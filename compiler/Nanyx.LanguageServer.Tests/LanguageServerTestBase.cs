@@ -35,7 +35,12 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
     /// </summary>
     public const string SerialCollection = "Language server timing";
 
-    protected static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// How long a test waits for the server. These tests check what the server answers, not how fast: the timing tests
+    /// are in <see cref="SerialCollection"/>. On the Windows runner the project's tests take over twice as long while the
+    /// compiler's tests run beside them, and 30 seconds ran out in a different test each time (#3300).
+    /// </summary>
+    protected static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
 
     /// <summary>
     /// Gives the test's requests <see cref="Timeout"/> from now and <paramref name="work"/> besides: for a request that
