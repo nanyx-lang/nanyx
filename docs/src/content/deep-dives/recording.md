@@ -12,11 +12,13 @@ is in `Nanyx.Compiler.Runtime/Recording`, and the command line's in `RecordComma
 
 # Wrappers and the trampoline
 
-A recorded or replayed run defines each import the program has of `wasi_snapshot_preview1` as a wrapper of its own,
-instead of Wasmtime's WASI (`RecordedImports.define`). Wasmtime's WASI can't be called from .NET, since it reads and
+A recorded or replayed run defines each import the program has of `wasi_snapshot_preview1`, and of the runtime's own
+HTTP client and wait, `nanyx:http` and `nanyx:async` (see [Async](./async)), as a wrapper of its own, instead of the
+real ones (`RecordedImports.define`). Wasmtime's WASI can't be called from .NET, since it reads and
 writes the memory of the WebAssembly instance that calls it, so a recording wrapper calls it through a trampoline: a
-small module that imports the program's memory and exports it as its own `memory`, and imports each WASI call the
-program makes and exports a function that calls it. WASI, called from the trampoline, writes into the program's memory.
+small module that imports the program's memory and exports it as its own `memory`, and imports each call the program
+makes and exports a function that calls it. WASI, called from the trampoline, writes into the program's memory, and so
+do the runtime's own imports, which are defined for it in the trampoline's linker.
 
 The trampoline needs the program's memory, so the program is built with its start function exported
 (`WasmOptions.ExportStart`): it is instantiated, the trampoline is instantiated over its memory
@@ -25,9 +27,14 @@ The trampoline needs the program's memory, so the program is built with its star
 Each WASI call the standard library makes has an entry in a table (`wasiCalls`) that says where it reads the program's
 memory, and where it writes it: `path_open` reads its path, `fd_write` the buffers of its iovecs, `fd_read` writes into
 its iovecs as many bytes as it read and the count. `args_get` and `environ_get` write as much as the `_sizes_get` before
-them said. A call that fails writes nothing. A program that imports a call the table doesn't have, or one of the
-runtime's own imports a recording can't hold yet, `nanyx:http` and `nanyx:async`, isn't recorded
-(`RecordedImports.unsupported`, NYX0323).
+them said. A call that fails writes nothing. The HTTP client's calls have entries too (`httpCalls`): `start` and
+`send` read the request, `poll`, once a request is answered, and `send` write the kind of answer and give its length,
+and `receive` writes the answer, as long as that length. A program that imports a call of these modules the table
+doesn't have isn't recorded (`RecordedImports.unsupported`, NYX0323).
+
+A request's answer is recorded where the program found it: each `poll` that found it not answered yet, the scheduler's
+`wait` and the `poll` that found it answered are calls of their own. So a replay is answered at the same `poll`, and
+its tasks take their turns as the recorded run's did, though it waits for nothing: `wait` isn't made on a replay.
 
 - **Recording**, a wrapper reads the bytes the call reads, makes the call through the trampoline, then reads the bytes it
   wrote, and appends the call to the recording.
@@ -63,7 +70,8 @@ does when the program writing it was killed: the calls before it replay, and the
 
 # The program's hash
 
-The hash a recording is of covers the compiler's version, the build options that change what the program does, and the
+The hash a recording is of covers the compiler's version, the build options that change what the program does
+(inlining, and `--yield-at-every-wait`, which makes each wait stop and changes the calls the program makes), and the
 text of each file of the program's own code, named as its table of places names it (`ProgramHash`). The standard
 library comes with the compiler, so its version stands for it. Debug probes are left out, since they make no call a
 recording holds, so a recording made without them replays in a build with them. A replay refuses a recording whose

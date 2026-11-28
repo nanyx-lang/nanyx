@@ -51,7 +51,7 @@ internal static partial class CliCommands
         if (record is not null)
         {
             (errors as RunBox.Writer)?.Box.Close("output");
-            return RunRecorded(shell, result, wasm, wat, programArguments, directories, packageRoot, inlineCalls, record, errors);
+            return RunRecorded(shell, result, wasm, wat, programArguments, directories, packageRoot, inlineCalls, yieldAtEveryWait, record, errors);
         }
 
         // The program's output follows the run's box, unmarked, and so does what the run reports after it.

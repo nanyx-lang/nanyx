@@ -61,8 +61,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
   ([#3257](https://github.com/nanyx-lang/nanyx/issues/3257)).
 - **How tasks interleave in a recording,** once async has tasks and processes that run at once
   ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890), [#1891](https://github.com/nanyx-lang/nanyx/issues/1891)),
-  and recording the runtime's own imports, `nanyx:http` and `nanyx:async`, and a served program
-  ([#2042](https://github.com/nanyx-lang/nanyx/issues/2042)).
+  and recording a served program ([#2042](https://github.com/nanyx-lang/nanyx/issues/2042)).
 - **Stepping backwards:** how often to snapshot, and how the adapter presents it
   ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)).
 - **Every local of a long function.** A statement's probe writes the parameters and the 64 locals bound last (see
@@ -96,7 +95,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Every frame's locals as of its call, by printers with a budget | [#3253](https://github.com/nanyx-lang/nanyx/issues/3253) | #2041 |
 | The crashing frame's locals, from a probe before each call that never returns | [#3257](https://github.com/nanyx-lang/nanyx/issues/3257) | #2041 |
 | Recording a run's calls of WASI and replaying it, `nanyx run --record` and `--replay`: built ([Recording and replay](../standard-tools/recording)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | |
-| Recording HTTP requests and the runtime's own imports | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
+| Recording HTTP requests and the scheduler's wait: built ([Recording and replay](../standard-tools/recording)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
 | The debugger on a replay, `nanyx run --debug --replay`, with steps marked in the recording | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
 | Stepping backwards (Planning) | [#2043](https://github.com/nanyx-lang/nanyx/issues/2043) | #2041, #2042 |
 | `dbg` output kept with each test by the test runner: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)) | [#2103](https://github.com/nanyx-lang/nanyx/issues/2103) | `nanyx test` |

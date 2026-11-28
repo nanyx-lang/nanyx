@@ -5,9 +5,11 @@ order: 7
 ---
 
 `nanyx run --record <file>` runs a program and records everything it reads from outside as it runs: its arguments and
-environment variables, the files it reads and lists, the time and the random numbers. `nanyx run --replay <file>` runs it
-again, answering each of those reads from the recording instead, so the replay does exactly what the recorded run did,
-whatever the files, the environment and the clock hold now. A bug seen once can be run again as often as you need:
+environment variables, the files it reads and lists, the time, the random numbers, and the responses to its HTTP
+requests. `nanyx run --replay <file>` runs it again, answering each of those reads from the recording instead, so the
+replay does exactly what the recorded run did, whatever the files, the environment, the clock and the servers it asked
+hold now. A replay sends no requests: each is answered as it was, and where the recorded run found it answered, so tasks
+that wait on requests take their turns as they did. A bug seen once can be run again as often as you need:
 
 ```text
 nanyx run --record bug.rec tool.nyx -- --verbose
@@ -21,7 +23,7 @@ written, and one it deletes isn't deleted.
 # What a recording holds
 
 **A recording holds everything the program read, in full**: the whole of each file it read, all its environment
-variables, not only those it asked for, and its arguments. `--record` says so when it starts. Check what is in a
+variables, not only those it asked for, its arguments, and each HTTP request it sent with its response. `--record` says so when it starts. Check what is in a
 recording before you share it: it may hold secrets, such as an API key in an environment variable. A recording has no
 size limit, so a program that reads a large file makes a large recording.
 
@@ -42,10 +44,10 @@ was recorded, so it means the recording was changed, or the program read somethi
 
 # What can't be recorded yet
 
-- A program that makes HTTP requests, or whose tasks wait on something the host does for them, such as a request
-  ([NYX0323](./errors#nyx0323-run-that-cant-be-recorded)). A recording that holds these is planned
-  ([#2042](https://github.com/nanyx-lang/nanyx/issues/2042)).
-- A program that is served, such as an HTTP host's, since it doesn't run once.
+- A program that is served, such as an HTTP host's, since it doesn't run once
+  ([NYX0323](./errors#nyx0323-run-that-cant-be-recorded)).
+- How tasks interleave, beyond waiting on requests: a program whose tasks run at once, once async has them, will need
+  the recording to hold that ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890)).
 - A run with `--debug`, `--profile`, `--check-memory`, `--memory` or `--dbg-to`.
 
 How the runtime records and replays a run is described in [Recording and replay](../deep-dives/recording).

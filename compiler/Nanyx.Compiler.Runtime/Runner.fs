@@ -284,10 +284,11 @@ module WasmRunner =
             // A recorded run's calls of WASI go through wrappers, which `connect` connects to the real WASI once the
             // program is instantiated, and before its start function runs, which it exports (see `RecordedImports`).
             let session = recording |> Option.map (RecordedImports.define linker module')
-            if session.IsNone then linker.DefineWasi()
-            let waits = AsyncImport.Waits()
-            AsyncImport.define linker waits
-            HttpImport.define linker waits
+            if session.IsNone then
+                linker.DefineWasi()
+                let waits = AsyncImport.Waits()
+                AsyncImport.define linker waits
+                HttpImport.define linker waits
             Probing.define linker (spanTable program) listener
             Probing.defineDbg linker dbg
             let reported = ref None
