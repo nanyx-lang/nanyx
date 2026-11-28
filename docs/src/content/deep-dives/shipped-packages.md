@@ -33,6 +33,9 @@ packages too ([#2770](https://github.com/nanyx-lang/nanyx/issues/2770)).
   as `C:\Users\RICHAR~1\...` (`LongPaths.ofPath`), so a path to a shipped package is spelt one way
   ([#3116](https://github.com/nanyx-lang/nanyx/issues/3116)). A test checks each shipped manifest's version against `Toolchain.version`, so a release bumps them with
   the compiler.
+- **The official linter's lint build ships beside them.** The compiler's build writes `nanyx.lint`'s lint build, assembled,
+  to `lint-builds` beside the compiler, with the checked library, so that the first lint after an upgrade loads it rather
+  than building it ([Lint builds](./lint-builds#built-once)).
 - **A release publishes them to the index.** Each shipped manifest names this repository, `repository =
   "nanyx-lang/nanyx"`, and the compilers it builds with: a library the one it ships with or a later one, and a host or
   a host library that one only, `=0.54.0`, since they use the compiler's internals. Each release attaches its

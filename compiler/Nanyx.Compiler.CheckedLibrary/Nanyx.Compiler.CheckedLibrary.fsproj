@@ -3,7 +3,8 @@
   <!--
     Checks the standard library and the packages the compiler ships once, when the compiler is built, and writes them to
     checked-library.bin beside this program, for every project that uses the compiler to have beside it (see
-    CheckedLibrary.targets and CheckedLibrary.fs in Nanyx.Compiler).
+    CheckedLibrary.targets and CheckedLibrary.fs in Nanyx.Compiler), and the official linter's lint build to lint-builds
+    beside it (see LintBuilds.fs).
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -18,6 +19,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nanyx.Compiler\NanyxCompiler.fsproj" />
+    <!-- To assemble the official linter's lint build (see LintBuilds.fs in Nanyx.Compiler). -->
+    <ProjectReference Include="..\Nanyx.Compiler.Wasm\Nanyx.Compiler.Wasm.fsproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,6 +35,20 @@
   -->
   <Target Name="WriteCheckedLibrary" AfterTargets="CoreBuild" Inputs="$(TargetPath);@(ReferenceCopyLocalPaths);@(ShippedPackageFile)" Outputs="$(OutDir)checked-library.bin">
     <Exec Command="dotnet &quot;$(TargetPath)&quot; &quot;$(OutDir)checked-library.bin&quot;" />
+  </Target>
+
+  <!--
+    The official linter's lint build, made from this program, the compiler's checker, the parser, the WebAssembly backend
+    and the files of a shipped package, so MSBuild runs this again when one of them is newer than the build. A compiler
+    project's change that can't change the lint build, as the formatter's, still makes the projects that reference it
+    compile again, but the build is deterministic, so their assemblies come out as they were: the writer then finds the
+    builds of the compiler, the parser and the backend, and the linter's files, as its `inputs` file has them, keeps the
+    lint build, and takes well under a second, where building it takes seconds (see LintBuilds.writeShipped). The
+    `inputs` file isn't shipped (see CheckedLibrary.targets). It runs after the checked library, as the same part of
+    Build.
+  -->
+  <Target Name="WriteLintBuilds" AfterTargets="WriteCheckedLibrary" Inputs="$(TargetPath);$(OutDir)NanyxCompiler.dll;$(OutDir)Nanyx.Parser.dll;$(OutDir)Nanyx.Compiler.Wasm.dll;@(ShippedPackageFile)" Outputs="$(OutDir)lint-builds\build">
+    <Exec Command="dotnet &quot;$(TargetPath)&quot; --lint-builds &quot;$(OutDir)lint-builds&quot;" />
   </Target>
 
 </Project>
