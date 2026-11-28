@@ -456,6 +456,8 @@ A `launch.json` configuration of type `nanyx` names what to debug. Its snippets,
 | `stopOnEntry` | Stops the program at its first statement. |
 | `console` | Where the program reads and writes: `integratedTerminal`, a terminal of its own, which is the default, or `debugConsole`, the Debug Console, with no input. |
 | `cwd` | The directory the program runs in. Without it, the script's directory, or the package's. |
+| `record` | Records the run to this file, as [`nanyx run --record`](./recording) does: everything the program reads, in full. Needs compiler 0.56.0 or later. |
+| `replay` | Replays the recording in this file, made by `nanyx run --record` of the same program: the session reads what the recorded run read, and the toolbar's **Step Back** and **Reverse** buttons step and continue backwards ([Stepping backwards](./debugger#stepping-backwards)). Needs compiler 0.56.0 or later. |
 
 How breakpoints move to a line with a statement, how stepping goes, and which locals a frame further out shows are on
 the [Debugger](./debugger) page.
