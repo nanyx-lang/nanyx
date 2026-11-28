@@ -1,6 +1,7 @@
 /// The printers `dbg` prints its value through: for each concrete type `dbg` is called at, a function that writes a
 /// value of the type as text, generated from the type the type checker resolved (see "Printing values" in the docs'
-/// work in progress). A printer reads no `ToString` the type has: it shows what the value is.
+/// work in progress). A printer reads no `ToString` the type has: it shows what the value is. A measured value is written
+/// as its derived `toString` writes it, in its units (see `MeasuredText`).
 ///
 /// A number, a bool and a string are written as a literal of their own is, a string quoted and escaped. A tag, a
 /// tuple, a record, a list, a map and a set are written as they would be made, each part through the printer of its
@@ -41,7 +42,11 @@ type PrinterTools =
       /// Whether the printers keep to a budget (see `Helpers.showBudget`): in a debug build, whose probes write each
       /// local with one, so that a large value costs no more to write than a small one. `dbg` and `assert` have no limit
       /// there, and a build without probes has printers without the checks.
-      Budgeted: bool }
+      Budgeted: bool
+      /// The units of measure a measured value is written in (see `MeasuredText`): the program's root module's, as a
+      /// printer is one function for each type, wherever it is called from. None where the program has no measured
+      /// value of its own, and so none of the prelude's functions that write one (see `LowerInput.Units`).
+      Units: UnitInfo list option }
 
 /// The text of a value of `ty` that holds nothing to read, if `ty` is such a type: unit, a function, an error.
 let private constantText (ty: Ty) : string option =
@@ -99,6 +104,7 @@ let printable (toIrType: Ty -> IrType) (ty: Ty) =
         | Sets.SetType elementTy
         | Arrays.ArrayType elementTy -> part elementTy
         | Maps.MapType(keyTy, valueTy) -> part keyTy && part valueTy
+        | TyMeasure(_, storage) -> part storage
         | _ -> false
     try
         toIrType ty |> ignore
@@ -168,6 +174,64 @@ let printerFunction (tools: PrinterTools) (callee: string -> Ty -> string) (name
     /// The text of `value`, a value of `ty`, after `prefix`: in brackets unless it has its own.
     let wrapped (prefix: string) (ty: Ty) (value: Atom) : Expr =
         show ty value (fun part -> text (if bracketed ty then [ Text prefix; part ] else [ Text prefix; Text "("; part; Text ")" ]))
+
+    /// The text of `value`, a measured value of `dimension` stored as `storage`, as its `toString` writes it, in the
+    /// units `tools.Units` sees (see `MeasuredText.plan`). The storage is the one the printer is specialised at, so a
+    /// value a generic function holds as a `Time(a)` is written in a unit chosen for its `int` or `float`. In a program
+    /// without the prelude's functions that write one, a value its library code holds is written as its dimension
+    /// around its number of default storage units, `Time(500000000)`.
+    let measured (dimension: Dimension) (storage: Ty) (value: Atom) : Expr =
+        match tools.Units with
+        | None -> wrapped (Dimension.applied dimension) storage value
+        | Some units ->
+            // The prelude's functions it calls take no type arguments, so their names are the definitions'.
+            let call (name: string) (args: Atom list) (resultTy: IrType) = Expr.make (Call(callee name (TyPrimitive "unit"), args)) resultTy
+            let bind (prefix: string) (ty: IrType) (made: Expr) (k: Atom -> Expr) =
+                let var = local prefix ty
+                Expr.letIn var made (k (AVar var))
+            let constants (atoms: Atom list) (elementTy: IrType) (k: Atom -> Expr) =
+                bind "__dbg_units" (IrList elementTy) (Expr.make (MakeList atoms) (IrList elementTy)) k
+            let texts (strings: string list) = constants (strings |> List.map AString) IrString
+            let integers (ns: bigint list) = constants (ns |> List.map (int64 >> AInt)) IrInt
+            let floats (xs: float list) (k: Atom -> Expr) =
+                let rec made (remaining: float list) (acc: Atom list) =
+                    match remaining with
+                    | [] -> constants (List.rev acc) IrFloat k
+                    | x :: rest -> bind "__dbg_scale" IrFloat (Expr.make (FloatConstant x) IrFloat) (fun atom -> made rest (atom :: acc))
+                made xs []
+            // Its number as an `int` or a `float`, through the prelude's conversion where its storage has one.
+            let number, stored =
+                match Unifier.unalias storage with
+                | TyPrimitive "int" -> Some (fun k -> k value), MeasuredText.StoredInt
+                | SizedIntegerType integer when SizedInteger.bits integer < 64 ->
+                    Some (bind "__dbg_number" IrInt (call (MeasuredText.toIntFunction integer) [ value ] IrInt)), MeasuredText.StoredInt
+                | TyPrimitive "float" -> Some (fun k -> k value), MeasuredText.StoredFloat
+                | TyPrimitive "F32" -> Some (bind "__dbg_number" IrFloat (call MeasuredText.f32ToFloatFunction [ value ] IrFloat)), MeasuredText.StoredFloat
+                | _ -> None, MeasuredText.StoredOther
+            let withNumber (k: Atom -> Expr) = number.Value k
+            match MeasuredText.plan dimension stored (MeasuredText.unitsFor (MeasuredText.largestFirst units) dimension) with
+            | MeasuredText.IntUnits(names, scales, display, decimalNames, decimalScales, before, after) ->
+                withNumber (fun n ->
+                    texts names (fun names ->
+                        integers scales (fun scales ->
+                            texts decimalNames (fun decimalNames ->
+                                integers decimalScales (fun decimalScales ->
+                                    call MeasuredText.intFunction [ n; names; scales; AString display; decimalNames; decimalScales; AString before; AString after ] IrString)))))
+            | MeasuredText.FloatUnits(factor, names, scales, display, before, after) ->
+                withNumber (fun x ->
+                    let scaled (k: Atom -> Expr) =
+                        match factor with
+                        | Some factor ->
+                            bind "__dbg_factor" IrFloat (Expr.make (FloatConstant factor) IrFloat) (fun factor ->
+                                bind "__dbg_number" IrFloat (Expr.make (Prim(FloatBinary "*", [ x; factor ])) IrFloat) k)
+                        | None -> k x
+                    scaled (fun x ->
+                        texts names (fun names ->
+                            floats scales (fun scales -> call MeasuredText.floatFunction [ x; names; scales; AString display; AString before; AString after ] IrString))))
+            | MeasuredText.RatioUnits(name, numerator, denominator, before, after) ->
+                withNumber (fun n ->
+                    call MeasuredText.ratioFunction [ n; AString name; AInt(int64 numerator); AInt(int64 denominator); AString before; AString after ] IrString)
+            | MeasuredText.Framed(before, after) -> show storage value (fun part -> text [ Text before; part; Text after ])
 
     /// Passes `k` the text of each of `fields` (by name, with their types) of the record `record`, each field read
     /// and written in turn.
@@ -339,8 +403,7 @@ let printerFunction (tools: PrinterTools) (callee: string -> Ty -> string) (name
                 let elements = local "__dbg_elements" (IrList(tools.ToIrType elementTy))
                 Expr.letIn elements (Expr.make (CallRuntime(Intrinsics.arrayToList, [ AVar value ], true)) elements.Type) (
                     listText elements elementTy "Array" (showElement elementTy) (ShowingRest(elementTy, false)))
-            // A measured value is written as its dimension around the number of default storage units it is:
-            // `Time(500000000)`, and `(Length / Time)(1.0)` for a derived dimension.
-            | TyMeasure(dimension, storage) -> wrapped (Dimension.applied dimension) storage (AVar value)
+            // A measured value is written as its `toString` writes it: `1.5s`, `25.0m/s`.
+            | TyMeasure(dimension, storage) -> takenFromBudget (measured dimension storage (AVar value))
             | other -> cannot $"`dbg` of a value of type '{Unifier.typeText Map.empty other}'"
         make [ value ] (unlessSpent (Expr.make (Atom(AString "…")) IrString) body)

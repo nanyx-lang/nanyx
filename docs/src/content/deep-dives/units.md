@@ -113,9 +113,7 @@ times its unit's `Scale`, and reads the literal as that plain number from then o
 `500000000` where `500ms` is written and lays the measured value out as its storage. In an integer storage the number
 must be whole, so `1.5ns` is an error that says how to store it as a `float`, and it must fit the storage, as a plain
 literal must. A plain literal where a measured value is expected is an error: a number with no unit is never a measured
-value. `dbg` writes a measured value as its dimension around its number of default storage units, `Time(500000000)`,
-and a derived dimension in brackets, `(Length / Time)(1.0)`, so that it doesn't read as `Length` over `Time(1.0)`
-(`Dimension.applied`).
+value. `dbg` writes a measured value as its `toString` does (see [Printing](#printing)).
 
 # Arithmetic
 
@@ -165,7 +163,20 @@ as a float is written, and zero as `0.0s`. A number within a millionth of a mill
 counts as that whole one, as float arithmetic rounds: `90kmh + 10m / 1s` is `3.4999999999999996e-8` of a metre a
 nanosecond, and is written `35.0m/s`. Any other storage, a type variable's among them, is written in the default storage unit through its own `ToString`, so the
 definition for a `Time(a)` requires `ToString(a)`. A module that can't write its dimension's default storage unit writes
-a number of default storage units as `dbg` does, `Time(1500000000)`.
+the dimension around a number of default storage units, `Time(1500000000)`, and a derived dimension in brackets,
+`(Length / Time)(1.0)`, so that it doesn't read as `Length` over `Time(1.0)` (`Dimension.applied`).
+
+Which prelude function writes a value, and with which units, is worked out once, in `MeasuredText.plan`, from the
+dimension, whether the storage is an integer, a float or neither, and the units, those `MeasuredText.unitsFor` picks of
+the ones the module sees: the derived definition turns the plan into a call in Nanyx, and `dbg`'s printer
+(`CoreIrLowerDbg`), which the debugger's locals, a test's output and live mode write values through too, into the same
+call in the backend's IR. So the two write a value the same, with one caveat: a printer is one function for each type,
+wherever it is called from, so it writes in the units the program's root module sees (`LowerInput.Units`), where a
+derived `toString` writes in those of the module it is in. A printer is compiled for the storage the function it is in
+is specialised at, so a `dbg` in a generic function writes a `Time(a)` called with a `Time(int)` as an `int`'s, `1500ms`,
+where the function's `toString`, which has only `ToString(a)`, writes `1500000000ns`. Linking keeps the functions the
+printers call (`MeasuredText.printerFunctions`), whatever the program names, as it keeps a map's `toList`; a program
+that writes no measured value doesn't reach them, and its code is as it was.
 
 The prelude's `Format` is derived for a measured value the same way, but only for one whose storage converts to a
 `float` without loss: an `int`, a sized integer narrower than 64 bits, a `float` or an `F32` (`StructuralInstances.formattedShapeOf`).

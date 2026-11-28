@@ -135,6 +135,21 @@ let ``A frame's locals are written as dbg writes them, those still alive where t
     Assert.Equal<(string * string) list>([ "twice", "12" ], (listen (statementAt 3) program).Locals)
 
 [<Fact>]
+let ``A frame's measured values are written as their toString writes them`` () =
+    let source =
+        """def pace = { t: Time(int), d: Time(float) ->
+  def total = t + 1s
+  "{total} {d}"
+}
+
+println(pace(1500ms, 2.5s))
+"""
+    let heard = listen (statementAt 2) source
+    Assert.Equal<(string * string) list>([ "d", "2.5s"; "t", "1500ms" ], heard.Locals)
+    // The prelude's functions that write them pass no probe while a probe writes.
+    Assert.Equal<string list>([], heard.Passed |> List.filter (fun probe -> probe.Contains "measured"))
+
+[<Fact>]
 let ``A statement writes every local of a small function in scope there, by name`` () =
     let source =
         """def total = { n: int ->

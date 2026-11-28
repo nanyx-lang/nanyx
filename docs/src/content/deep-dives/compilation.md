@@ -26,7 +26,8 @@ text to the binary format for `nanyx build` and `nanyx wasm` (below).
   instantiated, so that an embedder such as a page can reach the module's memory first and call it itself
   ([#2150](https://github.com/nanyx-lang/nanyx/issues/2150)); `WasmOptions.CheckMemory` exports it too.
 - `dbg(...)` of a value of any type writes the value through a printer function generated for its type
-  (`CoreIrLowerDbg.fs`), after where it was called: the line, and the file's path in its package or a script's name
+  (`CoreIrLowerDbg.fs`), a measured value as its `toString` does, in the units the root module sees
+  ([Units](./units#printing)), after where it was called: the line, and the file's path in its package or a script's name
   (`WasmOptions.SourceRoot`). A release build (`WasmOptions.Release`) lowers `dbg(x)` to `x`. The host decides where
   it goes: a module the runtime runs gives each `dbg` to `nanyx:debug` `dbg` first, with the file, line, column and
   text, and writes it to stderr itself, through WASI `fd_write` (`$dbg_str`), when the runtime leaves it to the program,
