@@ -7,12 +7,21 @@ open System.Threading
 open Nanyx.Runtime
 open Nanyx.Runtime.Recording
 
+/// An expression the client asks the value of where the program stopped, in a frame: the frame's file, as the table of
+/// places names it, its line, and its locals, each with its value as `dbg` wrote it.
+type EvaluationRequest =
+    { File: string
+      Line: int
+      Locals: (string * string) list
+      Expression: string }
+
 /// The program a debug session runs: the module, with debug probes and places; its command-line arguments, its name
 /// first; the directories it may reach, its current directory first; how a file the table of places names is found on
 /// disk (`fileOf`) and the other way round (`shownOf`); the words that say how a run that went wrong ended, with
 /// the exit code it ends with (see `RunError`); and whether the program has this process's standard streams, a
 /// terminal's, rather than an empty input and its output sent to the client (`InTerminal`); and, for a run recorded or
-/// replayed, how (`Recorded`).
+/// replayed, how (`Recorded`); and how an expression is evaluated where it stopped, giving its value as `dbg` writes it,
+/// or why it can't be (`Evaluate`, see the CLI's `EvaluateCommand`).
 type DebugTarget =
     { Wasm: byte array
       Arguments: string list
@@ -23,7 +32,8 @@ type DebugTarget =
       InTerminal: bool
       /// For a run recorded or replayed, `nanyx run --debug --record` or `--replay`, how, and the name the module
       /// exports its start function by, which it runs once the recording is connected (see `RecordedImports`).
-      Recorded: (RecordingMode * string) option }
+      Recorded: (RecordingMode * string) option
+      Evaluate: EvaluationRequest -> Result<string, string> }
 
 /// A frame where the program stopped, with the locals the debugger has for it and the line it had them at: the last
 /// time it asked for them, which for a frame it didn't stop in may be never (see `DebugServer`).
@@ -388,6 +398,7 @@ module DebugServer =
                         request
                         [ "supportsConfigurationDoneRequest", Dap.boolean true
                           "supportsTerminateRequest", Dap.boolean true
+                          "supportsEvaluateForHovers", Dap.boolean false
                           // A replay steps back by running again, which a run of its own can't.
                           "supportsStepBack", Dap.boolean isReplay ]
                     event "initialized" []
@@ -524,6 +535,21 @@ module DebugServer =
                 | "next" -> resumeWith request StepOver
                 | "stepIn" -> resumeWith request StepIn
                 | "stepOut" -> resumeWith request StepOut
+                | "evaluate" ->
+                    // In the frame asked for, the one the program stopped in by default, with its locals as the frame has them.
+                    let frames = lock gate (fun () -> stopped)
+                    let frameId = Dap.integer "frameId" arguments |> Option.defaultValue 1
+                    match frames |> List.tryItem (frameId - 1) with
+                    | Some { Frame = { Place = Some(file, line) }; Locals = Some(locals, _) } ->
+                        let expression = arguments.["expression"].GetValue<string>()
+                        match target.Evaluate { File = file; Line = line; Locals = locals; Expression = expression } with
+                        | Ok text ->
+                            let value = ValueTree.parse text
+                            let reference = lock gate (fun () -> referenceOf value.Parts)
+                            respond request [ "result", Dap.string text; "variablesReference", Dap.number reference ]
+                        | Error message -> refuse request message
+                    | Some _ -> refuse request "This frame has no locals yet: an expression is evaluated in a frame that has reached a statement"
+                    | None -> refuse request "The program isn't stopped"
                 | "pause" ->
                     Volatile.Write(&pauseAsked.contents, true)
                     respond request []
