@@ -579,3 +579,20 @@ let ``A frame with a map and a set shows them, though writing them runs code wit
     client.Resume "continue"
     Assert.Equal(0, client.Exited())
     Assert.Equal("([b => 2, a => 1], [1, 3])\n", client.Output.ToString().ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``Stepping into the standard library stops there, with its stack, and shows no locals`` () =
+    use client = session "import nanyx/random as random\n\ndef f = { n: int ->\n  def scores = Map[\"a\" => n, \"b\" => 2]\n  (scores, n)\n}\n\nprintln(f(random.below(1) + 1))\n"
+    Assert.Equal<int list>([ 4 ], client.Launch [ 4 ])
+    Assert.Equal("breakpoint", fst (client.Stopped()))
+    client.Resume "stepIn"
+    Assert.Equal("step", fst (client.Stopped()))
+    let stack = client.Stack()
+    Assert.True(List.length stack > 2, $"The stack was {stack}")
+    Assert.Equal<(string * int) list>([ "f", 4; "<top level>", 8 ], stack |> List.skip (List.length stack - 2))
+    Assert.Equal(("The standard library's and packages' locals aren't shown", []), client.Locals 1)
+    client.Resume "stepOut"
+    Assert.Equal("step", fst (client.Stopped()))
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+    Assert.Equal("([b => 2, a => 1], 1)\n", client.Output.ToString().ReplaceLineEndings "\n")
