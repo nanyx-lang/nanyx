@@ -15,8 +15,6 @@ let private makeGroup () =
                    "kind", IrTags [ "leaf", Some IrInt; "one", Some(IrSelf(0, (i + 1) % 6)); "many", Some(IrList(IrSelf(0, (i + 2) % 6))) ] ]
     IrRecursive(0, List.init 6 body)
 
-let private group = makeGroup ()
-
 /// How many names `name` builds.
 let private built (name: unit -> string) =
     let before = IrType.nameCount ()
@@ -25,15 +23,21 @@ let private built (name: unit -> string) =
 
 [<Fact>]
 let ``A type's name is built once, and a type around it builds only its own`` () =
-    Assert.True(built (fun () -> IrType.mangle group) > 0L)
+    // A group of its own, whose names no other test has built.
+    let group = makeGroup ()
+    // The group, each of its six records, their unions, and the lists in them.
+    Assert.Equal(19L, built (fun () -> IrType.mangle group))
     Assert.Equal(0L, built (fun () -> IrType.mangle group))
     // A list of the group is a name around the group's: only the list's own is built.
     Assert.Equal(1L, built (fun () -> IrType.mangle (IrList group)))
-    Assert.True(built (fun () -> IrType.show group) > 0L)
+    Assert.Equal(19L, built (fun () -> IrType.show group))
     Assert.Equal(0L, built (fun () -> IrType.show group))
+    // The names are kept with the instance, which is alive to here.
+    System.GC.KeepAlive group
 
 [<Fact>]
 let ``A type's name is the same kept as built`` () =
+    let group = makeGroup ()
     // A copy is another instance, whose name is built afresh.
     Assert.Equal(IrType.mangle group, IrType.mangle (makeGroup ()))
     Assert.Equal(IrType.show group, IrType.show (makeGroup ()))
