@@ -6,12 +6,15 @@ import {
   LineSplitter,
   listArguments,
   listingOf,
+  moduleId,
   modulesOf,
   parseLine,
   positionOf,
   resultOf,
+  rootId,
   runArguments,
   selectionOf,
+  testId,
   TestRunEvent
 } from "../tests";
 
@@ -50,6 +53,13 @@ test("a listing has its tests, its diagnostics, and whether it was built", () =>
   assert.deepEqual(listing.tests.map((t) => t.name), ["geometry.adds"]);
   assert.equal(listing.diagnostics.length, 1);
   assert.equal(listingOf(['{"type":"summary","built":false,"passed":0,"failed":0}']).built, false);
+});
+
+test("the IDs of a package, its module and its test differ, and none has a NUL, which VS Code refuses", () => {
+  const root = "d:\\playground\\cart-tests";
+  const ids = [rootId(root), moduleId(root, "pricing.tests"), testId(root, "pricing.tests.`adds up`")];
+  assert.equal(new Set(ids).size, 3);
+  assert.ok(ids.every((id) => !id.includes("\0")));
 });
 
 test("tests are grouped by module, in the order modules are first listed, each by where its tests are written", () => {
