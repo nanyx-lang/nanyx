@@ -37,24 +37,57 @@ let storeListCall (callee: string -> Ty -> string) (collection: Ty) (elementTy: 
     let listTy = Lists.ofType elementTy
     callee (match collection with Sets.SetType _ -> Sets.toList | _ -> Maps.toList) (TyFunc(collection, listTy, [])), listTy
 
+/// How many types this thread's `substitute` has built, rather than kept as they were: for a test, which counts them.
+let private substitutedNodes = new System.Threading.ThreadLocal<int64>(fun () -> 0L)
+
+/// How many types this thread's `substitute` has built (see `substitutedNodes`).
+let internal substitutedCount () = substitutedNodes.Value
+
+/// `ty` with the type variables `subst` binds replaced, and a packaged type's description by the type a `Type` match
+/// found for it, or else a boxed value's. A part with nothing replaced in it is kept as it is, the same instance, so
+/// that a closed type, as most of a program's are, is never copied, and later lookups of it find it by reference
+/// (#3276). Lowering substitutes the type of every expression it lowers.
 let rec substitute (subst: Map<int, Ty>) (ty: Ty) : Ty =
     let go = substitute subst
+    let same (a: Ty) (b: Ty) = obj.ReferenceEquals(a, b)
+    let built (made: Ty) =
+        substitutedNodes.Value <- substitutedNodes.Value + 1L
+        made
+    // Contexts as `FunctionContexts.flatten` leaves them: a list that has no union to spread and no context twice is
+    // left as it is.
+    let flattened (contexts: Ty list) = contexts |> List.forall (function TyUnion _ -> false | _ -> true) && List.distinct contexts = contexts
     match ty with
     | TyVar v -> subst |> Map.tryFind v.Id |> Option.defaultValue ty
     // A field's or an element's type in a type's description is the one a `Type` match found where the type is known
     // (see `CoreIrLowerTypeMatch`), and otherwise only known when the program runs: its values are boxed.
     | TypeValues.PackagedType id -> subst |> Map.tryFind id |> Option.defaultValue boxedTy
-    | TyFunc(input, output, contexts) -> TyFunc(go input, go output, contexts |> List.map go |> FunctionContexts.flatten)
-    | TyContexts contexts -> TyContexts(contexts |> List.map go |> FunctionContexts.flatten)
-    | TyRecord(fields, order) -> TyRecord(fields |> Map.map (fun _ -> go), order)
+    | TyFunc(input, output, contexts) ->
+        let input', output', contexts' = go input, go output, contexts |> List.map go
+        if same input input' && same output output' && List.forall2 same contexts contexts' && flattened contexts then ty
+        else built (TyFunc(input', output', contexts' |> FunctionContexts.flatten))
+    | TyContexts contexts ->
+        let contexts' = contexts |> List.map go
+        if List.forall2 same contexts contexts' && flattened contexts then ty
+        else built (TyContexts(contexts' |> FunctionContexts.flatten))
+    | TyRecord(fields, order) ->
+        let fields' = fields |> Map.map (fun _ -> go)
+        if fields |> Map.forall (fun name fieldTy -> same fieldTy fields'.[name]) then ty else built (TyRecord(fields', order))
     | TyOpenRecord(fields, rest) ->
-        let fields = fields |> Map.map (fun _ -> go)
+        let fields' = fields |> Map.map (fun _ -> go)
         // A record whose other fields are now known is closed.
         match subst |> Map.tryFind rest.Id |> Option.map Unifier.unalias with
-        | Some (TyRecord(others, order)) -> TyRecord(Map.fold (fun acc name fieldTy -> acc |> Map.add name fieldTy) others fields, order)
-        | Some (TyOpenRecord(others, rest')) -> TyOpenRecord(Map.fold (fun acc name fieldTy -> acc |> Map.add name fieldTy) others fields, rest')
-        | _ -> TyOpenRecord(fields, rest)
-    | _ -> Ty.map go ty
+        | Some (TyRecord(others, order)) -> built (TyRecord(Map.fold (fun acc name fieldTy -> acc |> Map.add name fieldTy) others fields', order))
+        | Some (TyOpenRecord(others, rest')) -> built (TyOpenRecord(Map.fold (fun acc name fieldTy -> acc |> Map.add name fieldTy) others fields', rest'))
+        | _ when fields |> Map.forall (fun name fieldTy -> same fieldTy fields'.[name]) -> ty
+        | _ -> built (TyOpenRecord(fields', rest))
+    | _ ->
+        let children = Ty.children ty
+        let children' = children |> List.map go
+        if List.forall2 same children children' then ty
+        else
+            // `Ty.map` reaches a type's parts in the order `Ty.children` gives them.
+            let replaced = System.Collections.Generic.Queue<Ty>(children')
+            built (Ty.map (fun _ -> replaced.Dequeue()) ty)
 
 /// The contexts a function type requires that are contexts rather than context variables: a variable still free
 /// stands for none. A scoped context's scope means nothing at run time, so it is left out.
