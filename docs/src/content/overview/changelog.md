@@ -8,6 +8,33 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.57.0
+
+*28 November 2026*
+
+A replay under the debugger steps backwards, and a program with a map or a set runs under the debugger again. `dbg`
+writes a measured value as `toString` does, and compiling a large program takes less time and memory.
+
+**Tools**
+
+- A replay under the debugger steps backwards: **Step back** goes to the statement before, and **Continue backwards** to
+  the breakpoint before, by running the replay again from its start
+  ([Stepping backwards](../standard-tools/debugger#stepping-backwards)).
+
+**Performance**
+
+- Compiling a large program to WebAssembly allocates about a third less and takes less time: a type's name is built
+  once and kept, and substituting into a type keeps the parts it changes nothing in.
+
+**Fixes**
+
+- A program with a map or a set local runs under the debugger, which ran out of stack, or read memory it shouldn't,
+  writing its locals. A frame of the standard library or a package shows no locals
+  ([Debugger](../standard-tools/debugger#the-stack-and-variables)).
+- `dbg`, the debugger and test output write a measured value as `toString` does, `1.5s` or `25.0m/s`, rather than
+  `Time(1500000000)`, and the debugger shows measured locals, which it left out
+  ([Units of measure](../advanced/units-of-measure)).
+
 # 0.56.0
 
 *28 November 2026*
