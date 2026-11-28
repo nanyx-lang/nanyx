@@ -37,6 +37,17 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
   A program that needs more is re-run on save only once the user turns it on for its script or package, from the Live
   mode view in the Nanyx sidebar, and then with those contexts for real; its files are still in memory. A save stops a
   run still going, and runs have a time limit.
+- **A run is recorded at the WebAssembly import boundary,** not in the hosts' context members: one implementation serves
+  every host, and nothing a member does behind its import escapes the recording. A replay checks each import's name,
+  arguments and the bytes it reads against the recording, and stops where the program asks for something else, naming
+  the call ([Recording and replay](../deep-dives/recording)).
+- **Recordings are the user's files,** made by `nanyx run --record <file>` and replayed by `--replay <file>`
+  ([Recording and replay](../standard-tools/recording)). `--record` says that a recording holds everything the program
+  read, in full, which may be secret, and a recording has no size limit.
+- **The format is appended to and versioned.** Its header has the compiler's version and a hash of the program's sources
+  and build options, without debug probes, and a replay refuses a recording another compiler made, or of another
+  program. A recording is only promised to replay on the compiler that made it. Each call says which strand made it,
+  so that how tasks and processes interleave can be added without changing the format.
 - **The console host first.** Debugging a request in the HTTP host, and a single test from the editor, come next; the
   browser host later.
 
@@ -48,7 +59,9 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
   and give every frame its locals as of its call ([#3253](https://github.com/nanyx-lang/nanyx/issues/3253)). A crash's
   frame could have its locals from a probe of its own before each call that never returns
   ([#3257](https://github.com/nanyx-lang/nanyx/issues/3257)).
-- **The recording's format,** how tasks interleave in it once async has them, and whether users keep recordings
+- **How tasks interleave in a recording,** once async has tasks and processes that run at once
+  ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890), [#1891](https://github.com/nanyx-lang/nanyx/issues/1891)),
+  and recording the runtime's own imports, `nanyx:http` and `nanyx:async`, and a served program
   ([#2042](https://github.com/nanyx-lang/nanyx/issues/2042)).
 - **Stepping backwards:** how often to snapshot, and how the adapter presents it
   ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)).
@@ -81,7 +94,9 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | The debug adapter: breakpoints, stepping and variables, in VS Code, with the program in a terminal: built ([Debugger](../standard-tools/debugger), [VS Code](../standard-tools/vs-code-extension#debugging)) | [#2041](https://github.com/nanyx-lang/nanyx/issues/2041) | |
 | Every frame's locals as of its call, by printers with a budget | [#3253](https://github.com/nanyx-lang/nanyx/issues/3253) | #2041 |
 | The crashing frame's locals, from a probe before each call that never returns | [#3257](https://github.com/nanyx-lang/nanyx/issues/3257) | #2041 |
-| Recording a run's effects and replaying it (Planning) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | |
+| Recording a run's calls of WASI and replaying it, `nanyx run --record` and `--replay`: built ([Recording and replay](../standard-tools/recording)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | |
+| Recording HTTP requests and the runtime's own imports | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
+| The debugger on a replay, `nanyx run --debug --replay`, with steps marked in the recording | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
 | Stepping backwards (Planning) | [#2043](https://github.com/nanyx-lang/nanyx/issues/2043) | #2041, #2042 |
 | `dbg` output kept with each test by the test runner: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)) | [#2103](https://github.com/nanyx-lang/nanyx/issues/2103) | `nanyx test` |
 | `dbg` values inline in the editor: built ([dbg values](../standard-tools/vs-code-extension#dbg-values)) | [#2054](https://github.com/nanyx-lang/nanyx/issues/2054) | |

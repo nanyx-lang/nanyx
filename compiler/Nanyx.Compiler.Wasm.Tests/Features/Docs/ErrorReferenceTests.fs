@@ -47,8 +47,8 @@ let ``A code's reference link is its section of this page`` () =
 
 /// The codes whose sections have no example, because no program reports them: the file given to `nanyx` is missing, a
 /// standard library module is broken, or the backend has a bug; or because an example can't show them: a package is
-/// packed, published or run, a file is fetched from GitHub, versions are chosen from the package index, or a script
-/// names a dependency by its version.
+/// packed, published or run, a file is fetched from GitHub, versions are chosen from the package index, a script
+/// names a dependency by its version, or a run is recorded or replayed.
 let private withoutExamples =
     [ DiagnosticCodes.FileNotFound
       DiagnosticCodes.InvalidStandardLibraryModule
@@ -62,6 +62,10 @@ let private withoutExamples =
       DiagnosticCodes.ShippedPackageDiffers
       DiagnosticCodes.ShippedPackageReplaced
       DiagnosticCodes.ShippedPackagesNotSeeded
+      DiagnosticCodes.RecordingOfAnotherProgram
+      DiagnosticCodes.ReplayDiverged
+      DiagnosticCodes.UnreadableRecording
+      DiagnosticCodes.RunNotRecordable
       DiagnosticCodes.BackendInternalError ]
     |> List.map _.Code
 

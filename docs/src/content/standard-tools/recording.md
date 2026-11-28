@@ -1,0 +1,51 @@
+---
+title: "Recording and replay"
+description: "Recording a run with nanyx run --record, and running it again exactly with --replay"
+order: 7
+---
+
+`nanyx run --record <file>` runs a program and records everything it reads from outside as it runs: its arguments and
+environment variables, the files it reads and lists, the time and the random numbers. `nanyx run --replay <file>` runs it
+again, answering each of those reads from the recording instead, so the replay does exactly what the recorded run did,
+whatever the files, the environment and the clock hold now. A bug seen once can be run again as often as you need:
+
+```text
+nanyx run --record bug.rec tool.nyx -- --verbose
+nanyx run --replay bug.rec tool.nyx
+```
+
+A replay is given the recorded run's arguments, so none need to be given again. What the program writes to its standard
+output and standard error is written again, as it was. Nothing else it does reaches outside: a file it writes isn't
+written, and one it deletes isn't deleted.
+
+# What a recording holds
+
+**A recording holds everything the program read, in full**: the whole of each file it read, all its environment
+variables, not only those it asked for, and its arguments. `--record` says so when it starts. Check what is in a
+recording before you share it: it may hold secrets, such as an API key in an environment variable. A recording has no
+size limit, so a program that reads a large file makes a large recording.
+
+The recording is written as the program runs, a call at a time, so a run that crashes, or is killed, keeps every call up
+to where it stopped. A replay of a recording that was cut short runs up to where it ends, and stops there.
+
+# When a recording replays
+
+A recording replays only on the compiler that made it, for the program it was made of: a change to the program's code,
+or to the options it was built with, means the recording is of another program, which the replay refuses
+([NYX0320](./errors#nyx0320-recording-of-another-program)). Debug probes don't count, so a recording made by `nanyx run`
+can be replayed by a build with them.
+
+A replay checks each read the program makes against the recording before it answers it: what is read, and from where,
+such as a file's path. One that differs stops the program there, naming the call and what differs
+([NYX0321](./errors#nyx0321-replay-that-diverged)). That can't happen for a program that is the same and reads only what
+was recorded, so it means the recording was changed, or the program read something a recording doesn't hold.
+
+# What can't be recorded yet
+
+- A program that makes HTTP requests, or whose tasks wait on something the host does for them, such as a request
+  ([NYX0323](./errors#nyx0323-run-that-cant-be-recorded)). A recording that holds these is planned
+  ([#2042](https://github.com/nanyx-lang/nanyx/issues/2042)).
+- A program that is served, such as an HTTP host's, since it doesn't run once.
+- A run with `--debug`, `--profile`, `--check-memory`, `--memory` or `--dbg-to`.
+
+How the runtime records and replays a run is described in [Recording and replay](../deep-dives/recording).
