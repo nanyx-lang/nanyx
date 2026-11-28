@@ -77,7 +77,10 @@ the checked package when it comes from one, and never works them out again: a pr
   instance, so a closed type is never copied and two lookups of one type share its parts; copying them made each lookup
   compare and hash whole trees afresh
   ([#3276](https://github.com/nanyx-lang/nanyx/issues/3276)). `CoreIrLowerTypes.substitutedCount` counts what it builds
-  for the tests.
+  for the tests. The memos look a type up by `TypeIdentity.equal`, which is structural equality but for stopping at
+  a part two types share, the same instance, and `TypeIdentity.hash`, which reads a type's outer six levels: of the 724
+  types `nanyx.lint`'s lint build converts, 664 hashes tell them apart; hashing and comparing every node of each at
+  every lookup made its compile allocate a gigabyte more. `TypeIdentity.comparedCount` counts the parts compared for the tests.
 - **A group is compared by reference.** Whether a reference is to a type of the group being lowered, or to the same
   type as another, is asked at every reference met, and comparing two groups' members structurally walks every type of
   the group (`CoreIrLowerTypes.sameGroup`). Their members are one list wherever the group's types are reached from, since

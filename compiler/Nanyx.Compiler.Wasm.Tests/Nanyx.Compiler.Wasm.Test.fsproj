@@ -323,6 +323,7 @@
     <Compile Include="Features\Types\IrTypeConversionTests.fs" />
     <Compile Include="Features\Types\IrTypeNameTests.fs" />
     <Compile Include="Features\Types\SubstitutionTests.fs" />
+    <Compile Include="Features\Types\TypeIdentityTests.fs" />
     <Compile Include="Features\Types\RunTypeCollectionNarrowingTests.fs" />
     <Compile Include="Features\Units\RunUnitLiteralTests.fs" />
     <Compile Include="Features\Units\RunMeasuredArithmeticTests.fs" />
