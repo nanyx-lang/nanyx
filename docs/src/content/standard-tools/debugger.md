@@ -71,6 +71,36 @@ cheap, a frame's locals are written at every statement with a budget of 256 char
 out ends in `…`, and the scope says its values are cut short: stop in that frame to see them whole
 ([#3253](https://github.com/nanyx-lang/nanyx/issues/3253)).
 
+# Evaluating at a breakpoint
+
+Where the program stopped, an expression typed in the editor's console, or added as a watch (in VS Code, the Debug
+Console and the **Watch** view), is evaluated with the frame's locals and the script's definitions in scope, and its
+value is written as [`dbg`](../stdlib/console#dbg) writes it, expanding as a local does:
+
+```nanyx fragment
+total / count       -- 2.5
+words |> list.map(string.length)
+```
+
+The expression is compiled against the script as it was when the program started, and run apart from the program, so
+evaluating it changes nothing the program sees. It can only call what is pure: one that needs a context, such as
+`println` or reading a file, is refused ([NYX0325](./errors#nyx0325-expression-at-a-breakpoint-that-has-effects)), and
+so is one that doesn't type-check, with the compiler's error. One that crashes says so, with the crash's message.
+
+Each local the expression names is rebuilt from how the frame wrote it, and checked: written again, it must read the
+same, or the expression is refused, naming the local ([NYX0324](./errors#nyx0324-value-an-expression-at-a-breakpoint-cant-use)).
+So a local the expression can't use is never used approximately. Those it can't use yet are:
+
+- a function, and a value no printer writes, `<value of …>`;
+- a mutable array, `MArray`, of which an expression would only get a copy;
+- a quantity stored as a float, which is written rounded to its display unit, `300.0ms`; one stored as an integer
+  is written exactly, and can be used;
+- a local of a frame further out whose value was cut short, `…`: stop in that frame to use it whole.
+
+Evaluating works in a frame of the script being debugged; a frame of the standard library's, or of a package's, can't
+evaluate an expression yet. In a replay, evaluating an expression doesn't change the run: the Calls scope, and where
+stepping back goes, are as they were.
+
 # Crashes
 
 A crash, an `assert` that fails, or an error the compiler deferred to run time stops the program where it crashed,

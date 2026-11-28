@@ -3114,6 +3114,31 @@ error NYX0323: Run that can't be recorded
 To fix it, run the program without the other flag, or without `--record` ([What can't be recorded
 yet](./recording#what-cant-be-recorded-yet)).
 
+# NYX0324: Value an expression at a breakpoint can't use
+
+An expression evaluated where the debugger stopped names a local whose value can't be rebuilt as it is: a function, a
+value no printer writes, a mutable array, a quantity stored as a float, which is written rounded to its display unit, or
+a local of a frame further out whose value was cut short. Or its value, written again, doesn't read the same. The
+message names the local and why:
+
+```text
+error NYX0324: Value an expression at a breakpoint can't use: 'delay' can't be used: it is a quantity stored as a float, which is written rounded to its display unit
+```
+
+To fix it, write the expression without that local, or stop in the frame that has it whole
+([Evaluating at a breakpoint](./debugger#evaluating-at-a-breakpoint)).
+
+# NYX0325: Expression at a breakpoint that has effects
+
+An expression evaluated where the debugger stopped needs a context, such as `Console` to print or `FileSystem` to read a
+file. An expression there can only call what is pure, so that evaluating it changes nothing outside the program:
+
+```text
+error NYX0325: Expression at a breakpoint that has effects: it needs the context 'Console', and an expression at a breakpoint can only call what is pure, so that evaluating it changes nothing outside
+```
+
+To fix it, evaluate the pure part of the expression, without the call that needs the context.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

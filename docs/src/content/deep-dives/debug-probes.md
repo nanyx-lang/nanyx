@@ -117,6 +117,32 @@ never pays for it. The crash then shows the frame that called the function that 
 The Variables view gets each local's text read back into a tree (`ValueTree`), whose parts are references the client
 expands, numbered afresh at each stop.
 
+# Evaluating at a breakpoint
+
+The server answers `evaluate` ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) in
+the frame the client names, with that frame's place and the text of its locals, through the target's `Evaluate`, which
+`nanyx run --debug` gives a script (`EvaluateCommand.cs`). The program isn't touched: the expression is compiled into a
+copy of the script and run as a program of its own, so whatever it does, the run, and a replay's calls and steps, are as
+they were.
+
+- **The snippet** (`Evaluation.snippetSource`) is the script with its top-level expressions blanked, so the copy runs
+  none of them, and each top-level value the entry computes replaced by `???`, which a value is built from only when it
+  is read. At its end the copy has a function, `nanyxEvaluatedAtBreakpoint`, that binds each local the expression
+  mentions (`Evaluation.mentioned`), `dbg`s each, then `dbg`s the expression, and a call of it.
+- **A local** is bound to the text the frame wrote for it, rebuilt as source (`Evaluation.rebuild`), with its type
+  written out when it has no type variables (`Evaluation.typeText`), so that `[]` and `"x"`, which a char's value is
+  written as, read as what they were. Braces in a string are escaped, and `NaN` and the infinities written as a
+  division. A local whose text can't read back is refused before compiling, with the reason: one cut short, a function,
+  a value no printer writes, an `MArray`, and a quantity stored as a float, which is written rounded to its display unit.
+- **Compiling** goes through `Script.compileSourceIn`, with the packages the program found. An error on a local's line
+  is NYX0324, since the local's text didn't read back. An error that the expression needs a context, `NYX0205` or
+  `NYX0211`, is NYX0325: an expression can only call what is pure. Any other error is given as the compiler gave it.
+- **Running** it with `WasmRunner.runBinaryWithDbg` collects each `dbg` by its line. The expression's is the answer. Each
+  local's is the round trip: the rebuilt value written again must be the text the frame wrote, or the expression is
+  refused, NYX0324, naming the local, so a value is never used approximately. A crash gives its message.
+
+The answer's text is read back into a tree, as a local's is, so a result expands in the client.
+
 # `dbg`
 
 A module with probes gives what each `dbg` prints to the runtime too: `nanyx:debug` `dbg(file, line, column, text)`,
