@@ -47,3 +47,19 @@ let ``Text that isn't well bracketed is a leaf, whole`` () =
     let tree = ValueTree.parse "(1, [2"
     Assert.Equal("(1, [2", tree.Text)
     Assert.Equal<(string * string) list>([], partsOf tree)
+
+[<Fact>]
+let ``A path names a local and then its parts, each after a dot, and nothing else is one`` () =
+    Assert.Equal(Some [ "p" ], ValueTree.path " p ")
+    Assert.Equal(Some [ "pair"; "0"; "name" ], ValueTree.path "pair.0.name")
+    for expression in [ ""; "p."; ".x"; "0.x"; "p + 1"; "f(p)"; "p..x"; "\"p\"" ] do
+        Assert.Equal(None, ValueTree.path expression)
+
+[<Fact>]
+let ``The part a path names is found by the names the Variables view gives`` () =
+    let tree = ValueTree.parse "(name = \"Ada\", langs = [\"en\", \"fr\"], at = (1, 2))"
+    Assert.Equal(Some "\"Ada\"", ValueTree.partAt tree [ "name" ] |> Option.map _.Text)
+    Assert.Equal(Some "2", ValueTree.partAt tree [ "at"; "1" ] |> Option.map _.Text)
+    Assert.Equal(Some tree.Text, ValueTree.partAt tree [] |> Option.map _.Text)
+    Assert.Equal(None, ValueTree.partAt tree [ "age" ])
+    Assert.Equal(None, ValueTree.partAt tree [ "name"; "length" ])

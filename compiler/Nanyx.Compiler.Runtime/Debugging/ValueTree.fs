@@ -137,3 +137,27 @@ module ValueTree =
                 // A nominal type is written by its name around its shape, whose parts it has.
                 { Text = text; Parts = (parse rest).Parts }
             | _ -> leaf text
+
+    /// The names in `expression` if it names a value by its path: a local's name, then the name of each part it is in,
+    /// each after a dot, as the Variables view names them: `p`, `p.x`, `pair.0`. None for any other expression.
+    let path (expression: string) : string list option =
+        let names = ResizeArray<string>()
+        let current = StringBuilder()
+        let mutable valid = true
+        for c in expression.Trim() do
+            if Char.IsLetterOrDigit c || c = '_' then
+                current.Append c |> ignore
+            elif c = '.' && current.Length > 0 then
+                names.Add(current.ToString())
+                current.Clear() |> ignore
+            else
+                valid <- false
+        names.Add(current.ToString())
+        // A local's name starts with a letter or `_`; a part's may be a place, as a tuple's are.
+        if valid && current.Length > 0 && not (Char.IsDigit names.[0].[0]) then Some(List.ofSeq names) else None
+
+    /// The part of `value` that `names` name, each a part of the one before.
+    let rec partAt (value: ValueTree) (names: string list) : ValueTree option =
+        match names with
+        | [] -> Some value
+        | name :: rest -> value.Parts |> List.tryFind (fst >> (=) name) |> Option.bind (fun (_, part) -> partAt part rest)

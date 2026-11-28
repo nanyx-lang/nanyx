@@ -101,6 +101,10 @@ So a local the expression can't use is never used approximately. Those it can't 
 - a local the frame has no value for at that line, though the source binds it, since the program's code doesn't keep
   it there: one it doesn't use again, or a function the compiler applied where it was bound.
 
+Hovering over a local while the program is stopped shows its value, and over `p.x`, the part `x` of `p`, with parts
+named as the Variables view names them; the value expands as it does there. Hovering never compiles anything, so it
+answers at once, and shows nothing over anything else: type an expression in the Debug Console to evaluate it.
+
 Evaluating works in a frame of the script being debugged; a frame of the standard library's, or of a package's, can't
 evaluate an expression yet. In a replay, evaluating an expression doesn't change the run: the Calls scope, and where
 stepping back goes, are as they were.

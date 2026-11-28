@@ -428,7 +428,9 @@ The extension adds a `nanyx` debug type, run by the [debugger](./debugger), `nan
 starts with the `nanyx` it [found](#finding-the-compiler). Press F5 in a `.nyx` editor, or choose **Debug** from the run
 button at the top right of the editor, or **Nanyx: Debug the current file** from the command palette, and the active
 file is debugged with no `launch.json`. Breakpoints are set in the gutter of a `.nyx` file. The Run and Debug view then
-steps the program, shows its stack and a frame's variables, and stops where it crashes.
+steps the program, shows its stack and a frame's variables, and stops where it crashes. Where it stopped, the Debug
+Console and the Watch view evaluate an expression, and hovering over a local shows its value
+([Evaluating at a breakpoint](./debugger#evaluating-at-a-breakpoint)).
 
 The program runs in a terminal of its own in the panel, so it reads what you type there and writes there, as a run
 does. The debugger listens on a port of 127.0.0.1 that the system chooses (`nanyx run --debug --dap-port 0`), and the
