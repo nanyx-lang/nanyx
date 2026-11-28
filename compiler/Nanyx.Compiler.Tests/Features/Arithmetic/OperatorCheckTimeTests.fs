@@ -1,4 +1,5 @@
 /// Functions of thousands of lines of arithmetic, which the type checker generalises a local def of at each line.
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module Nanyx.Compiler.Tests.Features.OperatorCheckTime
 
 open Xunit

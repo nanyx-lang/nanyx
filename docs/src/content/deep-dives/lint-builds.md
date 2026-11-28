@@ -91,7 +91,7 @@ package index, from GitHub or shipped with the compiler is in a directory that n
 once and keeps it, and a keystroke in the editor finds it made: it costs an instance and a call per module. A linter
 found by its `path` may be being edited, so a keystroke reads its package under the linter host and its files again to
 make the key, tens of milliseconds, and finds the build compiled already unless they changed. `LintBuilds.count` says how many lint builds the process has built, which a test of the
-language server counts. 
+language server counts.
 The official linter's lint build ships with the compiler, so that the first lint with `nanyx.lint` after an upgrade
 loads it rather than building it: building it from scratch takes seconds, in a Release build about 2 to check it and 6.5
 to compile it to WebAssembly, and grows with the rules the package implements
@@ -102,7 +102,10 @@ each program that uses the compiler, and in what it publishes, so the release's 
 reads a lint build from there first (`LintBuilds.shippedIn`), but only one of the files it was built from, by its
 SHA-256, and from this build of the compiler; then the package cache's; and builds one only when neither has it, as for
 a linter from the index or a path, or a compiler built from changed sources. The compiler built for the browser runs no
-linter packages, and goes without it (`ShipLintBuilds`).
+linter packages, and goes without it (`ShipLintBuilds`). A timing test,
+`FirstLintTimeTests`, keeps the three steps of a build from scratch under twenty-five seconds in a Release build, as the
+nightly Timing workflow runs it: half as much again as the 16.7 seconds it took on the workflow's runner, where checking
+is slower than here.
 
 Running it is stage 1a's: `LintAnswers.lintWith` answers the questions the build asks through `nanyx:lint`
 (`Nanyx.Runtime.WasmLinter`), from the module's `SemanticModel`, and reads its reports, and `Linters.run` makes them
