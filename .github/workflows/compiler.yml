@@ -395,7 +395,7 @@ jobs:
 
       # Also proves the embedded Wasmtime native library survives single-file publishing, and that the packages the
       # compiler ships (packages/, beside the binary) are where it finds them: a script and a new package both run
-      # under the console host.
+      # under the console host. And that the official linter's first lint loads the lint build the binary ships.
       - name: Smoke test the published binary
         if: matrix.rid == 'linux-x64'
         run: |
@@ -409,6 +409,12 @@ jobs:
           output="$(./publish/linux-x64/nanyx run smoke)"
           echo "$output"
           [ "$output" = "Hello, World!" ]
+          # The official linter's lint build is beside the binary, and its first lint loads it: nothing is built into
+          # the package cache (see LintBuilds.fs).
+          ls publish/linux-x64/lint-builds/*.wasm publish/linux-x64/lint-builds/build
+          printf '::linter nanyx.lint\n\nprintln("linted")\n' > linted.nyx
+          NANYX_PACKAGES="$RUNNER_TEMP/smoke-packages" ./publish/linux-x64/nanyx check linted.nyx
+          [ ! -d "$RUNNER_TEMP/smoke-packages/.lint" ]
 
       # The packages the compiler ships, each packed as the release publishes it to the package index: the release
       # carries <name>-<version>.nyxpkg beside the binaries, and the index's sync records it from there, as it does any

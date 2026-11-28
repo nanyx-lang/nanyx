@@ -68,6 +68,33 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
     /// Where the lint build whose files have the SHA-256 `sha` is kept in the cache of `store`, for this compiler.
     let cacheFile (store: PackageStore) (sha: string) = Path.Combine(store.Cache, ".lint", Toolchain.version, sha + ".wasm")
 
+    /// The directory beside the compiler that holds the lint builds it ships, each `<sha>.wasm` by the SHA-256 of its
+    /// files (see `fingerprint`), and `build`, the build of the compiler that wrote them (`CheckedLibrary.build`). The
+    /// compiler's build writes `nanyx.lint`'s there, with its checked library, so that the first lint with the official
+    /// linter after an upgrade loads it rather than building it, seconds of work that grows with the rules it implements
+    /// (#3261).
+    let shippedDirectory = Path.Combine(AppContext.BaseDirectory, "lint-builds")
+
+    /// The file in `directory` (see `shippedDirectory`) that says which build of the compiler wrote its lint builds.
+    let private buildFile (directory: string) = Path.Combine(directory, "build")
+
+    /// The lint build whose files have the SHA-256 `sha` in `directory` (see `shippedDirectory`), if it has one and this
+    /// build of the compiler wrote it: one another build wrote may not run under this one's runtime.
+    let shippedIn (directory: string) (sha: string) : byte array option =
+        let file = Path.Combine(directory, sha + ".wasm")
+        if File.Exists file && File.Exists(buildFile directory) && File.ReadAllText(buildFile directory).Trim() = CheckedLibrary.build then
+            Some(File.ReadAllBytes file)
+        else None
+
+    /// Where the lint build `wasmOf` gives came from.
+    type internal Found =
+        /// Shipped with the compiler (see `shippedDirectory`).
+        | Shipped
+        /// Built before, and kept in the package cache (see `cacheFile`).
+        | Cached
+        /// Built now, and kept in the package cache.
+        | Built
+
     /// How many lint builds this process has built, rather than read from the cache: for tests, which count them.
     let mutable private built = 0
 
@@ -77,12 +104,16 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
     /// Each lint build this process has compiled, by the SHA-256 of its files: the linter it runs, or why it can't be.
     let private loaded = ConcurrentDictionary<string, Lazy<Result<(byte array -> Result<byte array, string>) -> Result<byte array, string>, string>>>()
 
-    /// The lint build of `package`, a linter's package under the linter host, whose files have the SHA-256 `sha`: from
-    /// the cache of `store`, or built with `runner` and kept there. Or why it can't be built.
-    let private wasmOf (store: PackageStore) (runner: LintRunner) (linter: LinterPackage) (sha: string) : Result<byte array, string> =
+    /// The lint build of `package`, a linter's package under the linter host, whose files have the SHA-256 `sha`, with
+    /// where it came from: shipped with the compiler, the cache of `store`, or built with `runner` and kept there. Or why
+    /// it can't be built.
+    let internal wasmOf (store: PackageStore) (runner: LintRunner) (linter: LinterPackage) (sha: string) : Result<byte array * Found, string> =
         let file = cacheFile store sha
+        match shippedIn shippedDirectory sha with
+        | Some wasm -> Result.Ok(wasm, Shipped)
+        | None ->
         if File.Exists file then
-            Result.Ok(File.ReadAllBytes file)
+            Result.Ok(File.ReadAllBytes file, Cached)
         else
             match rootResult store linter with
             | Result.Error reason -> Result.Error reason
@@ -96,7 +127,7 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
                     let partial = $"{file}.{Guid.NewGuid():N}"
                     File.WriteAllBytes(partial, wasm)
                     File.Move(partial, file, true)
-                    Result.Ok wasm
+                    Result.Ok(wasm, Built)
                 | _, errors ->
                     let shown = errors |> List.truncate 3 |> List.map Manifest.describe |> String.concat "; "
                     Result.Error $"its lint build has errors: {shown}"
@@ -111,7 +142,7 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
         underHost store linter
         |> Result.bind (fun package ->
             let sha = fingerprint linter.Declaration package
-            loaded.GetOrAdd(sha, fun sha -> lazy (wasmOf store runner linter sha |> Result.bind runner.Load)).Value)
+            loaded.GetOrAdd(sha, fun sha -> lazy (wasmOf store runner linter sha |> Result.bind (fst >> runner.Load))).Value)
         |> Result.map (fun run ->
             { Name = linter.Declaration.Name
               Package = linter.Entry.Package
@@ -134,3 +165,56 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
                 let result = makeAfresh store runner linter
                 result |> Result.iter (fun found -> made.TryAdd(key, found) |> ignore)
                 result
+
+    /// The entry that names the official linter's package, `nanyx.lint`, at this compiler's version, as `::linter
+    /// nanyx.lint` does.
+    let officialEntry : LinterEntry =
+        { Package = Linters.official.Package
+          Path = None
+          Version = VersionRequirement.tryParse Toolchain.version
+          Span = Parser.Program.SourceSpan.none
+          Settings = None }
+
+    /// The SHA-256 of the files the lint build of `linter`, found in `store`, is built from (see `fingerprint`), or why
+    /// the linter host can't be read.
+    let internal shaOf (store: PackageStore) (linter: LinterPackage) : Result<string, string> =
+        underHost store linter |> Result.map (fingerprint linter.Declaration)
+
+    /// The file in `directory` (see `shippedDirectory`) that says what its lint build was made from, for the compiler's
+    /// build only: the builds of the compiler, the parser and the backend (`runnerBuild`), and the SHA-256 of the linter's
+    /// files.
+    let private inputsFile (directory: string) = Path.Combine(directory, "inputs")
+
+    /// Writes the lint build of `linter`, found in `store`, assembled with `runner`, into `directory`, with the build of the
+    /// compiler that wrote it (see `shippedDirectory`): what the compiler's build does for the official linter, with its
+    /// checked library. Or why it can't be built. The build is deterministic, so a change elsewhere, as the formatter's,
+    /// often leaves the compiler's assemblies as they were: when they, the backend's (`runnerBuild`, its
+    /// `ModuleVersionId`) and the linter's files all are, the lint build is kept, and only its files' times move on.
+    let writeShipped (directory: string) (store: PackageStore) (runnerBuild: string) (runner: LintRunner) (linter: LinterPackage) : Result<unit, string> =
+        shaOf store linter
+        |> Result.bind (fun sha ->
+            let parserBuild = typeof<Parser.Program.SourceSpan>.Assembly.ManifestModule.ModuleVersionId.ToString()
+            let inputs = String.Join("\n", [ CheckedLibrary.build; parserBuild; runnerBuild; sha ])
+            let wasmFile = Path.Combine(directory, sha + ".wasm")
+            let unchanged =
+                File.Exists wasmFile && File.Exists(buildFile directory) && File.Exists(inputsFile directory)
+                && File.ReadAllText(inputsFile directory) = inputs
+            if unchanged then
+                for file in [ wasmFile; buildFile directory; inputsFile directory ] do
+                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow)
+                Result.Ok()
+            else
+                rootResult store linter
+                |> Result.bind (fun root ->
+                    match root.Typed, root.Diagnostics |> List.filter Diagnostics.isError with
+                    | Some typed, [] ->
+                        Directory.CreateDirectory directory |> ignore
+                        for stale in Directory.GetFiles(directory, "*.wasm") do
+                            File.Delete stale
+                        File.WriteAllBytes(wasmFile, runner.Assemble typed)
+                        File.WriteAllText(buildFile directory, CheckedLibrary.build)
+                        File.WriteAllText(inputsFile directory, inputs)
+                        Result.Ok()
+                    | _, errors ->
+                        let shown = errors |> List.truncate 3 |> List.map Manifest.describe |> String.concat "; "
+                        Result.Error $"its lint build has errors: {shown}"))
