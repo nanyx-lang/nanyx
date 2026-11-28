@@ -97,12 +97,34 @@ let ``nanyx test of a test file runs its tests, and only its, as part of its pac
     Assert.Equal("Running 1 test in tested\n\nPASS geometry.tests.`doubles zero`\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 [<Fact>]
-let ``nanyx run of a test file says it is one, and to use nanyx test`` () =
+let ``nanyx run of a test file runs its tests, as nanyx test of it does`` () =
     use directory = testedPackage "tests/**/*.nyx" [ "src/geometry.nyx", geometry; "tests/geometry_tests.nyx", geometryTests ]
     let outcome = nanyxIn directory.Path [ "run"; "tests/geometry_tests.nyx" ]
-    Assert.Equal(1, outcome.ExitCode)
-    Assert.Contains("error NYX0045", outcome.StandardError)
-    Assert.Contains("It is a test file of tested, which its manifest's `tests` selects, and has no program: run its tests with `nanyx test tests/geometry_tests.nyx`", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("Running 1 test in tested\n\nPASS geometry.tests.`doubles zero`\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``nanyx run of a test file refuses an option only a program takes`` () =
+    use directory = testedPackage "tests/**/*.nyx" [ "src/geometry.nyx", geometry; "tests/geometry_tests.nyx", geometryTests ]
+    let outcome = nanyxIn directory.Path [ "run"; "--profile"; "out.json"; "tests/geometry_tests.nyx" ]
+    Assert.Equal(2, outcome.ExitCode)
+    Assert.Contains("tests/geometry_tests.nyx has no program, only tests, which `run` runs as `nanyx test` does: --profile is for a program.", outcome.StandardError)
+
+[<Fact>]
+let ``nanyx run of a script with tests and no program runs its tests`` () =
+    use directory = new TempDirectory()
+    directory.Write "maths.nyx" "def double: int -> int = { n -> n * 2 }\n\n@test\ndef `doubles` = {\n  assert(double(2) == 4)\n}\n"
+    let outcome = nanyxIn directory.Path [ "run"; "maths.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("Running 1 test in maths.nyx\n\nPASS maths.doubles\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``nanyx run of a script with statements and tests runs the statements, not the tests`` () =
+    use directory = new TempDirectory()
+    directory.Write "maths.nyx" "println(\"the script runs\")\n\n@test\ndef `doubles` = {\n  assert(2 * 2 == 4)\n}\n"
+    let outcome = nanyxIn directory.Path [ "run"; "maths.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("the script runs\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 [<Fact>]
 let ``nanyx test refuses a seed that isn't a whole number`` () =
