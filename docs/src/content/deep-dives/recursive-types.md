@@ -89,6 +89,10 @@ the checked package when it comes from one, and never works them out again: a pr
 - **Code that reads what a value is made of reads `IrType.unfold`.** It gives the selected body, with each `IrSelf` that
   stands for a type of its group that type, so the parts of a value are typed without free `IrSelf`s, and a value of a
   recursive type is laid out as its body is. A group's name in WebAssembly is a hash of its bodies, with which of them
-  it is (`IrType.mangle`), so that each of its types' names isn't as long as all of them.
+  it is (`IrType.mangle`), so that each of its types' names isn't as long as all of them. A type's name, as `mangle` and
+  `IrType.show` write it, is still as long as its parts', and the backend asks for it again at every drop function and
+  specialisation it names, so each name is kept with the type it names, the instance `toIrTypeIn` keeps: built again
+  each time, the names took a fifth of the compile of `nanyx.lint`'s lint build, and a third of what it allocated
+  ([#3276](https://github.com/nanyx-lang/nanyx/issues/3276)). `IrType.nameCount` counts the names built for the tests.
 - **A type that holds itself at other arguments isn't compiled.** `#node(T(list(a)))` inside `T(a)` would need ever
   more types, so `toIrTypeIn` reports `NYX0301` once a group reaches 64 types, or eight levels of groups of one.

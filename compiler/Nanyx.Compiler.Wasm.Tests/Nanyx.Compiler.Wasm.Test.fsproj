@@ -321,6 +321,7 @@
     <Compile Include="Features\Types\RunMutuallyRecursiveTypeTests.fs" />
     <Compile Include="Features\Types\MutuallyRecursiveTypeLoweringTests.fs" />
     <Compile Include="Features\Types\IrTypeConversionTests.fs" />
+    <Compile Include="Features\Types\IrTypeNameTests.fs" />
     <Compile Include="Features\Types\SubstitutionTests.fs" />
     <Compile Include="Features\Types\RunTypeCollectionNarrowingTests.fs" />
     <Compile Include="Features\Units\RunUnitLiteralTests.fs" />
