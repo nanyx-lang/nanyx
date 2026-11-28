@@ -211,6 +211,7 @@
     <Compile Include="DimensionHover.fs" />
     <Compile Include="Hover.fs" />
     <Compile Include="LambdaCaptureHover.fs" />
+    <Compile Include="Evaluation.fs" />
     <Compile Include="Definition.fs" />
     <Compile Include="NominalNames.fs" />
     <Compile Include="SemanticTokens.fs" />

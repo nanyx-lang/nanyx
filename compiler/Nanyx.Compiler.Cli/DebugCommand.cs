@@ -121,7 +121,12 @@ internal static partial class CliCommands
                 return Tuple.Create(text, exit);
             }),
             mode?.Port is not null,
-            recording is null ? null : FSharpOption<Tuple<RecordingMode, string>>.Some(Tuple.Create(recording, CodeGen.CheckedExports.start)));
+            recording is null ? null : FSharpOption<Tuple<RecordingMode, string>>.Some(Tuple.Create(recording, CodeGen.CheckedExports.start)),
+            // An expression evaluated where it stopped, in a script's frame (see `EvaluateCommand`).
+            packageRoot is null
+                ? ScriptEvaluator(shell.Packages, result, Path.Combine(debugFrom, Path.GetFileName(arguments.Head)), shown => FileOf(shown))
+                : FuncConvert.FromFunc<EvaluationRequest, FSharpResult<string, string>>(_ =>
+                    FSharpResult<string, string>.NewError("An expression is evaluated where a script stopped: a package's isn't yet")));
         if (mode?.Port is not { } port)
         {
             using var input = Console.OpenStandardInput();

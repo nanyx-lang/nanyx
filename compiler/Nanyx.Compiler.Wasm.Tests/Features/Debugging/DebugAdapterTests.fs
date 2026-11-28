@@ -38,7 +38,15 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
               ShownOf = Path.GetFileName
               Report = fun error -> $"{error}\n", 1
               InTerminal = false
-              Recorded = recorded |> Option.map (fun mode -> mode, CheckedExports.start) }
+              Recorded = recorded |> Option.map (fun mode -> mode, CheckedExports.start)
+              // The script compiled once an expression is evaluated, as the CLI does it (see `EvaluateCommand`).
+              Evaluate =
+                let evaluator =
+                    lazy
+                        (let path = Path.Combine(directory, file)
+                         let store = testStore ()
+                         CliCommands.ScriptEvaluator(store, NyxCompiler.Script.compileFileReportingIn store NyxCompiler.CompileListener.none path, path, Func<string, string>(fun shown -> Path.Combine(directory, shown))))
+                fun request -> evaluator.Value request }
         let serverIn = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle)
         let serverOut = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle)
         Thread(
@@ -562,5 +570,99 @@ let ``A run that isn't a replay can't step back`` () =
     let refused = client.Respond("stepBack", [ "threadId", Dap.number 1 ])
     Assert.False(refused.["success"].GetValue<bool>())
     Assert.Equal("Stepping back needs a recorded run: debug it with --replay", refused.["message"].GetValue<string>())
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+
+/// The value of `expression` in frame `frame` where `client`'s program stopped, or why it has none, as `Ok` or `Error`
+/// and the text, so that a failed comparison shows both.
+let private evaluate (client: Client) (frame: int) (expression: string) : string * string =
+    let response = client.Respond("evaluate", [ "expression", Dap.string expression; "frameId", Dap.number frame; "context", Dap.string "repl" ])
+    if response.["success"].GetValue<bool>() then "Ok", response.["body"].["result"].GetValue<string>()
+    else "Error", response.["message"].GetValue<string>()
+
+/// A script with a function that binds a record and then a string from it, and one of its own a call can use: at the
+/// string's line, `n` and `p` are alive.
+let private checking =
+    "def norm1 = { p: (x: int, y: int) -> p.x - p.y }\n\ndef check = { n: int ->\n  def p = (x = n, y = -2)\n  def label = \"n is {n}, {norm1(p)}\"\n  label\n}\n\nprintln(check(3))\n"
+
+[<Fact>]
+let ``An expression at a breakpoint uses the frame's locals and the script's functions, and its value expands`` () =
+    use client = session checking
+    Assert.Equal<int list>([ 5 ], client.Launch [ 5 ])
+    client.Stopped() |> ignore
+    Assert.Equal(("Ok", "30"), evaluate client 1 "n * 10")
+    Assert.Equal(("Ok", "5"), evaluate client 1 "norm1(p)")
+    Assert.Equal(("Ok", "-2"), evaluate client 1 "p.y")
+    let response = client.Request("evaluate", [ "expression", Dap.string "(p, n)"; "frameId", Dap.number 1; "context", Dap.string "watch" ])
+    Assert.Equal("((x = 3, y = -2), 3)", response.["result"].GetValue<string>())
+    let parts = client.Variables(response.["variablesReference"].GetValue<int>())
+    Assert.Equal<string list>([ "0"; "1" ], parts |> List.map (fun (name, _, _) -> name))
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+    // The program's own run went on as it would have.
+    Assert.Equal("n is 3, 5\n", client.Output.ToString().ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``An expression at a breakpoint that doesn't type-check, has effects or crashes says so`` () =
+    use client = session checking
+    client.Launch [ 5 ] |> ignore
+    client.Stopped() |> ignore
+    let failed (expression: string) =
+        match evaluate client 1 expression with
+        | "Error", message -> message
+        | _, value -> failwith $"{expression} gave {value}"
+    Assert.StartsWith("error NYX0201: Type mismatch", failed "n + \"a\"")
+    Assert.StartsWith("error NYX0325: Expression at a breakpoint that has effects: it needs the context 'Console'", failed "println(\"hi\")")
+    Assert.Contains("stop here", failed "crash(\"stop here\")")
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+    Assert.Equal("n is 3, 5\n", client.Output.ToString().ReplaceLineEndings "\n")
+
+/// A script with a local of each kind `dbg` writes, and a module whose type a value of can only be made in it.
+let private kinds =
+    """module temps =
+  export type Celsius = protected float
+
+  export def Celsius.of: float -> Celsius = { degrees -> Celsius(degrees) }
+
+import temps
+import nanyx/random as random
+
+def kinds = { n: int ->
+  def ratio = 0.1 + 0.2
+  def big = 1.0 / 0.0
+  def nothing = 0.0 / 0.0
+  def text = "tab\there \"q\" \\ é 😀 \{braces} {n}"
+  def letter: char = "é"
+  def scores = Map["a" => 1, "b" => 2]
+  def seen = Set[3, 1, 2]
+  def maybe = #some((x = 1, y = "a"))
+  def quantity = 1500ms
+  def drift = 0.30000000000000004s
+  def warm = Celsius.of(21.5)
+  def twice = { x: int -> x * 2 }
+  (ratio, big, nothing, text, letter, scores, seen, maybe, quantity, drift, warm == warm, twice(n), n)
+}
+
+println(kinds(random.below(1) + 1))
+"""
+
+[<Fact>]
+let ``Each local reads back as the value it is, or is refused by name`` () =
+    use client = session kinds
+    Assert.Equal<int list>([ 22 ], client.Launch [ 22 ])
+    client.Stopped() |> ignore
+    let locals = snd (client.Locals 1) |> Map.ofList
+    for name in [ "ratio"; "big"; "nothing"; "text"; "letter"; "scores"; "seen"; "maybe"; "quantity" ] do
+        Assert.Equal(("Ok", locals.[name]), evaluate client 1 name)
+    Assert.Equal(("Ok", "true"), evaluate client 1 "nothing != nothing")
+    Assert.Equal(("Ok", "0.6000000000000001"), evaluate client 1 "ratio * 2.0")
+    let refused (name: string) =
+        match evaluate client 1 name with
+        | "Error", message -> message
+        | _, value -> failwith $"{name} gave {value}"
+    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'drift' can't be used: it is a quantity stored as a float", refused "drift")
+    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'twice' can't be used: it is a function", refused "twice")
+    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'warm' can't be used:", refused "warm")
     client.Resume "continue"
     Assert.Equal(0, client.Exited())
