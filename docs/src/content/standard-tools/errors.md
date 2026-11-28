@@ -3103,8 +3103,8 @@ To fix it, give `--replay` a file `nanyx run --record` made.
 
 # NYX0323: Run that can't be recorded
 
-`nanyx run --record` or `--replay` was given with a flag it can't go with, `--debug`, `--profile`, `--check-memory`,
-`--memory` or `--dbg-to`, or both at once, or for a program a recording can't hold yet: one that is served. The command
+`nanyx run --record` or `--replay` was given with a flag it can't go with, `--profile`, `--check-memory`, `--memory` or
+`--dbg-to`, or both at once, or for a program a recording can't hold yet: one that is served. The command
 exits with 2, and the program doesn't run:
 
 ```text

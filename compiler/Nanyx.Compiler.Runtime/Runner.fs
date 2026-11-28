@@ -268,7 +268,7 @@ module WasmRunner =
         (listener: IProbeListener option)
         (profiled: (Result<byte array, string> -> unit) option)
         (dbg: DbgHit -> bool)
-        (recording: RecordingMode option)
+        (recording: (RecordingMode * RecordingWatch) option)
         : Result<'a, RunError> * 'b option =
         // On a thread of its own, so that the guest's stack limit comes before the end of the thread's (see `ProgramStack`).
         ProgramStack.run <| fun () ->
@@ -283,7 +283,7 @@ module WasmRunner =
             profiler |> Option.iter (fun profiler -> profiler.Watch store)
             // A recorded run's calls of WASI go through wrappers, which `connect` connects to the real WASI once the
             // program is instantiated, and before its start function runs, which it exports (see `RecordedImports`).
-            let session = recording |> Option.map (RecordedImports.define linker module')
+            let session = recording |> Option.map (fun (mode, watch) -> RecordedImports.define linker module' mode watch)
             if session.IsNone then
                 linker.DefineWasi()
                 let waits = AsyncImport.Waits()
@@ -320,11 +320,11 @@ module WasmRunner =
             // A recording ends with how the run ended; a replay the program ended before its end diverged.
             let outcome =
                 match recording, session, outcome with
-                | Some (Recording writer), _, _ ->
+                | Some (Recording writer, _), _, _ ->
                     RecordingFile.writeEntry writer (Ended (match outcome with Ok _ -> 0 | Error (Exited code) -> code | Error _ -> 1))
                     writer.Flush()
                     outcome
-                | Some (Replaying _), Some session, (Ok _ | Error (Exited _)) when session.Remaining > 0 ->
+                | Some (Replaying _, _), Some session, (Ok _ | Error (Exited _)) when session.Remaining > 0 ->
                     Error (ReplayDiverged($"the program ended where the recording has {session.Remaining} calls more", []))
                 | _ -> outcome
             outcome, instantiated |> Option.map inspect
@@ -342,7 +342,7 @@ module WasmRunner =
         (listener: IProbeListener option)
         (profiled: (Result<byte array, string> -> unit) option)
         (dbg: DbgHit -> bool)
-        (recording: RecordingMode option)
+        (recording: (RecordingMode * RecordingWatch) option)
         : Result<'a, RunError> * 'b option =
         let mutable finish = ignore
         try
@@ -389,7 +389,32 @@ module WasmRunner =
     /// Runs the module `wasm`, which exports its start function as `start` rather than running it when instantiated, with
     /// its calls of WASI recorded or replayed as `mode` says (see `RecordedImports`).
     let runRecorded (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (start: string) (mode: RecordingMode) : Result<unit, RunError> =
-        executeInspecting io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some mode) |> fst
+        executeInspecting io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some (mode, RecordingWatch.none)) |> fst
+
+    /// `runListening` for a module, `wasm`, that exports its start function as `start`, recorded or replayed as `mode`
+    /// says (see `runRecorded`): each call marked with the statement probes the program has passed, and given to `called`.
+    /// A replay that diverges tells `listener` as a crash does, before it stops the program.
+    let runListeningRecorded
+        (io: ProgramIo)
+        (arguments: string list)
+        (directories: string list)
+        (wasm: byte array)
+        (start: string)
+        (listener: IProbeListener)
+        (mode: RecordingMode)
+        (called: string * string -> Call -> unit)
+        : Result<unit, RunError> =
+        let steps = ref 0L
+        let counting =
+            { new IProbeListener with
+                member _.Probe probe =
+                    if probe.Kind = Statement then steps.Value <- steps.Value + 1L
+                    listener.Probe probe
+                member _.Local(name, text) = listener.Local(name, text)
+                member _.Written() = listener.Written()
+                member _.Crashed message = listener.Crashed message }
+        let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed }
+        executeInspecting io arguments directories (Binary wasm) (Some start) ignore ignore (Some counting) None Probing.leftToProgram (Some (mode, watch)) |> fst
 
     /// The imports of the module `wasm` a recording can't hold yet (see `RecordedImports.unsupported`), or why it isn't a
     /// module.

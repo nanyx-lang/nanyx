@@ -48,6 +48,7 @@ was recorded, so it means the recording was changed, or the program read somethi
   ([NYX0323](./errors#nyx0323-run-that-cant-be-recorded)).
 - How tasks interleave, beyond waiting on requests: a program whose tasks run at once, once async has them, will need
   the recording to hold that ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890)).
-- A run with `--debug`, `--profile`, `--check-memory`, `--memory` or `--dbg-to`.
+- A run with `--profile`, `--check-memory`, `--memory` or `--dbg-to`. A run with `--debug` can be recorded, or
+  replayed, and the debugger shows the calls it made ([A recorded run](./debugger#a-recorded-run)).
 
 How the runtime records and replays a run is described in [Recording and replay](../deep-dives/recording).

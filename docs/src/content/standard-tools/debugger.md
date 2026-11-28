@@ -18,7 +18,8 @@ nanyx run --debug tool.nyx -- --verbose
 What the program writes to its standard output and standard error goes to the editor, which shows it as the program
 runs, in VS Code's Debug Console. Its standard input is empty, so `readLine` sees the end of input at once. It can't be
 given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`, and a program that is served, such as an HTTP
-host's, can't be debugged yet.
+host's, can't be debugged yet. It can be given with `--record` or `--replay`, to debug a run as it is recorded, or a
+recorded run again ([A recorded run](#a-recorded-run)).
 
 # In a terminal
 
@@ -81,6 +82,23 @@ on the heap that the code had already handed on, or taken apart, on the way to t
 crash of another kind, such as an index out of range, shows the frame's locals as of its last statement, as for a frame
 further out. Continuing ends the program, as `nanyx run` ends it: the crash's stack goes to the
 Debug Console, or to the terminal the program runs in, and the program's exit code is 1.
+
+# A recorded run
+
+`nanyx run --debug --replay <file>` debugs a run [recorded](./recording) before, by `nanyx run --record`, with or
+without `--debug`: it reads the files, the environment, the time, the random numbers and the HTTP responses the
+recorded run read, so it stops at the same places with the same values, as often as you run it. `nanyx run --debug
+--record <file>` records the run it debugs.
+
+The frame the program stopped in has a second scope, **Calls**, with each call the run made to read or write outside,
+newest first, as many as the editor asks for at a time. Each is named by the function of the standard library or a
+package the program called that made it, with what it read, or its arguments, and what it gave back, as
+`file.read → path_open('data.txt') = 0`. It expands into its arguments, the bytes it read, its results and the bytes it
+wrote. A value longer than 256 characters is cut short, ending in `…`, and expands into the whole.
+
+A recording made under the debugger marks each call with the statements the program had run when it made it, and a
+replay under the debugger checks it: a replay that reaches a call at another statement stops there, as a crash does,
+with the message, and continuing ends it ([NYX0321](./errors#nyx0321-replay-that-diverged)).
 
 How the runtime keeps the stack, answers the probes and stops is described in
 [Debug probes](../deep-dives/debug-probes#the-debugger).
