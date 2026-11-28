@@ -40,9 +40,7 @@ internal static partial class CliCommands
 
         var why = record.Record is not null && record.Replay is not null
             ? "--record writes a recording and --replay reads one: give one or the other"
-            : debug is not null
-                ? "--debug can't be given with --record or --replay yet"
-                : others
+            : others
                     ? "--record and --replay can't be given with --profile, --check-memory, --memory or --dbg-to, which change what the run does"
                     : null;
         if (why is not null)
@@ -76,11 +74,15 @@ internal static partial class CliCommands
     }
 
     /// <summary>
-    /// Runs the program <paramref name="result"/>, compiled to <paramref name="wasm"/> with its start exported, recording
-    /// its run to <paramref name="mode"/>'s file or replaying its recording, and gives the exit code it ended with.
+    /// The recording <paramref name="mode"/> asks for, of the program <paramref name="result"/>, compiled to
+    /// <paramref name="wasm"/>: the file to write it to, created and with its header written, which
+    /// <paramref name="owner"/> closes, or the recording read and checked to be of this program on this compiler. Or the
+    /// exit code, having said why there is none.
     /// </summary>
-    private static int RunRecorded(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, bool inlineCalls, bool yieldAtEveryWait, RecordMode mode, TextWriter errors)
+    private static int? TryOpenRecording(Shell shell, CompileResult result, byte[] wasm, string wat, string? packageRoot, bool inlineCalls, bool yieldAtEveryWait, RecordMode mode, TextWriter errors, out RecordingMode? opened, out IDisposable? owner)
     {
+        opened = null;
+        owner = null;
         int Refuse(DiagnosticCode code, string message, int exitCode)
         {
             PrintDiagnostics(shell, ListModule.Singleton(Diagnostics.general(code, message)), errors);
@@ -100,73 +102,74 @@ internal static partial class CliCommands
         }
 
         var header = new Header(RecordingFile.formatVersion, Toolchain.version, ProgramHash(result, packageRoot, inlineCalls, yieldAtEveryWait));
-        FSharpResult<Unit, RunError> outcome;
         if (mode.Record is { } recordTo)
         {
             errors.WriteLine(
-                $"Recording the run to {shell.DisplayPath(recordTo)}. A recording holds everything the program reads, in full: its arguments and environment variables, the files it reads, the time and the random numbers. Check what is in it before you share it.");
-            using var stream = File.Create(recordTo);
-            using var writer = new BinaryWriter(stream);
+                $"Recording the run to {shell.DisplayPath(recordTo)}. A recording holds everything the program reads, in full: its arguments and environment variables, the files it reads, the responses to its HTTP requests, the time and the random numbers. Check what is in it before you share it.");
+            var writer = new BinaryWriter(File.Create(recordTo));
             RecordingFile.writeHeader(writer, header);
             writer.Flush();
-            outcome = WasmRunner.runRecorded(shell.Io, arguments, directories, wasm, CodeGen.CheckedExports.start, RecordingMode.NewRecording(writer));
+            opened = RecordingMode.NewRecording(writer);
+            owner = writer;
+            return null;
         }
-        else
+
+        var replayFrom = mode.Replay!;
+        if (!File.Exists(replayFrom))
         {
-            var replayFrom = mode.Replay!;
-            if (!File.Exists(replayFrom))
-            {
-                return Refuse(DiagnosticCodes.UnreadableRecording, $"there is no recording at {shell.DisplayPath(replayFrom)}", 1);
-            }
-
-            var read = RecordingFile.read(File.ReadAllBytes(replayFrom));
-            if (read.IsError)
-            {
-                var why = read.ErrorValue switch
-                {
-                    ReadError.UnsupportedFormat unsupported => $"it is in format {unsupported.version}, and this compiler reads format {RecordingFile.formatVersion}",
-                    var error when error.IsTruncated => "it ends in the middle of its header",
-                    _ => "it isn't a recording of a run"
-                };
-                return Refuse(DiagnosticCodes.UnreadableRecording, $"{shell.DisplayPath(replayFrom)} can't be replayed: {why}", 1);
-            }
-
-            var (recorded, entries) = read.ResultValue;
-            if (recorded.CompilerVersion != header.CompilerVersion)
-            {
-                return Refuse(
-                    DiagnosticCodes.RecordingOfAnotherProgram,
-                    $"the recording was made by nanyx {recorded.CompilerVersion}, and this is nanyx {header.CompilerVersion}: a recording replays only on the compiler that made it",
-                    1);
-            }
-
-            if (!recorded.ProgramHash.AsSpan().SequenceEqual(header.ProgramHash))
-            {
-                return Refuse(
-                    DiagnosticCodes.RecordingOfAnotherProgram,
-                    "the recording is of another program: the program's code or its build options have changed since it was made",
-                    1);
-            }
-
-            outcome = WasmRunner.runRecorded(shell.Io, arguments, directories, wasm, CodeGen.CheckedExports.start, RecordingMode.NewReplaying(entries));
+            return Refuse(DiagnosticCodes.UnreadableRecording, $"there is no recording at {shell.DisplayPath(replayFrom)}", 1);
         }
 
-        if (outcome.IsOk)
+        var read = RecordingFile.read(File.ReadAllBytes(replayFrom));
+        if (read.IsError)
         {
-            return 0;
-        }
-
-        if (outcome.ErrorValue is RunError.ReplayDiverged diverged)
-        {
-            Refuse(DiagnosticCodes.ReplayDiverged, diverged.message, 1);
-            if (!diverged.stack.IsEmpty)
+            var why = read.ErrorValue switch
             {
-                errors.WriteLine(WasmRunner.stackText(diverged.stack).TrimStart('\n'));
-            }
-
-            return 1;
+                ReadError.UnsupportedFormat unsupported => $"it is in format {unsupported.version}, and this compiler reads format {RecordingFile.formatVersion}",
+                var error when error.IsTruncated => "it ends in the middle of its header",
+                _ => "it isn't a recording of a run"
+            };
+            return Refuse(DiagnosticCodes.UnreadableRecording, $"{shell.DisplayPath(replayFrom)} can't be replayed: {why}", 1);
         }
 
-        return ReportRunError(outcome.ErrorValue, errors);
+        var (recorded, entries) = read.ResultValue;
+        if (recorded.CompilerVersion != header.CompilerVersion)
+        {
+            return Refuse(
+                DiagnosticCodes.RecordingOfAnotherProgram,
+                $"the recording was made by nanyx {recorded.CompilerVersion}, and this is nanyx {header.CompilerVersion}: a recording replays only on the compiler that made it",
+                1);
+        }
+
+        if (!recorded.ProgramHash.AsSpan().SequenceEqual(header.ProgramHash))
+        {
+            return Refuse(
+                DiagnosticCodes.RecordingOfAnotherProgram,
+                "the recording is of another program: the program's code or its build options have changed since it was made",
+                1);
+        }
+
+        opened = RecordingMode.NewReplaying(entries);
+        return null;
+    }
+
+    /// <summary>
+    /// Runs the program <paramref name="result"/>, compiled to <paramref name="wasm"/> with its start exported, recording
+    /// its run to <paramref name="mode"/>'s file or replaying its recording, and gives the exit code it ended with.
+    /// </summary>
+    private static int RunRecorded(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, bool inlineCalls, bool yieldAtEveryWait, RecordMode mode, TextWriter errors)
+    {
+        if (TryOpenRecording(shell, result, wasm, wat, packageRoot, inlineCalls, yieldAtEveryWait, mode, errors, out var opened, out var owner) is { } refused)
+        {
+            return refused;
+        }
+
+        FSharpResult<Unit, RunError> outcome;
+        using (owner)
+        {
+            outcome = WasmRunner.runRecorded(shell.Io, arguments, directories, wasm, CodeGen.CheckedExports.start, opened!);
+        }
+
+        return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, errors);
     }
 }
