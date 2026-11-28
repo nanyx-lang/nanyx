@@ -65,6 +65,14 @@ internal static partial class CliCommands
     /// recorded or replayed, as <see cref="RunRecorded"/> does, built with <paramref name="inlineCalls"/> and
     /// <paramref name="yieldAtEveryWait"/>. A served program can't be debugged yet.
     /// </summary>
+    /// <summary>The source files of the package at <paramref name="packageRoot"/>, full paths, found from those of <paramref name="codeFiles"/>, the program's, that are in it.</summary>
+    private static IEnumerable<string> OwnSourceFiles(PackageStore store, string packageRoot, IEnumerable<string> codeFiles)
+    {
+        var root = Path.GetFullPath(packageRoot) + Path.DirectorySeparatorChar;
+        var own = codeFiles.Select(Path.GetFullPath).FirstOrDefault(file => file.StartsWith(root, StringComparison.Ordinal));
+        return own is not null && PackageModule.sourceFilesOf(store, own) is { } files ? files.Value : [];
+    }
+
     private static int Debug(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, string debugFrom, DebugMode? mode, TextWriter errors, RecordMode? record, bool inlineCalls, bool yieldAtEveryWait)
     {
         if (WasmServer.serves(wat))
@@ -122,11 +130,10 @@ internal static partial class CliCommands
             }),
             mode?.Port is not null,
             recording is null ? null : FSharpOption<Tuple<RecordingMode, string>>.Some(Tuple.Create(recording, CodeGen.CheckedExports.start)),
-            // An expression evaluated where it stopped, in a script's frame (see `EvaluateCommand`).
+            // An expression evaluated where it stopped, in a frame of the script or of the package's own files (see `EvaluateCommand`).
             packageRoot is null
                 ? ScriptEvaluator(shell.Packages, result, Path.Combine(debugFrom, Path.GetFileName(arguments.Head)), shown => FileOf(shown))
-                : FuncConvert.FromFunc<EvaluationRequest, FSharpResult<string, string>>(_ =>
-                    FSharpResult<string, string>.NewError("An expression is evaluated where a script stopped: a package's isn't yet")));
+                : PackageEvaluator(shell.Packages, OwnSourceFiles(shell.Packages, packageRoot, codeFiles), shown => FileOf(shown), CompileListenerModule.none));
         if (mode?.Port is not { } port)
         {
             using var input = Console.OpenStandardInput();

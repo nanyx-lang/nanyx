@@ -70,10 +70,11 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
   linear, a probe could write each local once, where it is bound, with the runtime's frame keeping its text until its
   block ends, and a mutable object written again when it changes; that changes `nanyx:debug`, the runtime and the
   adapter, and has a debug session write every local whether it stops there or not.
-- **Evaluating at a breakpoint, what is left.** An expression is evaluated in a script's frame, pure, from its locals'
+- **Evaluating at a breakpoint, what is left.** An expression is evaluated in a frame of a script or of the package's
+  own files, pure, from its locals'
   printed text, and hovering shows a local or a part of one
   ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)). Still open:
-  - **A package's frames**, and the standard library's, which would need the snippet compiled into that package.
+  - **A dependency's frames**, and the standard library's, which would need the snippet compiled into that package.
   - **Locals it refuses**: a function, an `MArray`, and a quantity stored as a float, since the printer writes it
     rounded to its display unit. Printing a float quantity exactly would let it be used.
   - **Effects**, such as calling a function that reads a file. In a replay that would need the call answered from
@@ -111,5 +112,6 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Live mode: a switch between `dbg` values only and every value: built ([Live mode](../standard-tools/vs-code-extension#live-mode)) | [#3201](https://github.com/nanyx-lang/nanyx/issues/3201), [#3198](https://github.com/nanyx-lang/nanyx/issues/3198) | #2055 |
 | Traces of a function's calls, shown and replayed in the editor (Planning) | [#3199](https://github.com/nanyx-lang/nanyx/issues/3199) | #2042 |
 | Evaluating a pure expression in a script's frame, from its locals' printed text: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | #2041 |
+| Evaluating in a frame of the package's own files, in the module it stopped in: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | the above |
 | Hovering over a local or its fields while stopped, without compiling: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | the above |
 | Typed holes: a `???` says the type that goes there and what would fill it, in its error, on hover and as quick fixes: built ([Unimplemented code](../getting-started/basics#unimplemented-code)) | [#3200](https://github.com/nanyx-lang/nanyx/issues/3200) | |
