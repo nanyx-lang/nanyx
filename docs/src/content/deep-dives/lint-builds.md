@@ -94,7 +94,8 @@ make the key, tens of milliseconds, and finds the build compiled already unless 
 language server counts. The first lint with `nanyx.lint` after a compiler upgrade builds its lint build: in a Release build,
 about 2 seconds to check it and 6.5 to compile it to WebAssembly, which grows with the rules the package implements
 ([Recursive types](./recursive-types)). A timing test, `FirstLintTimeTests`, keeps the three steps of a build from
-scratch under fifteen seconds in a Release build, as the nightly Timing workflow runs it.
+scratch under twenty-five seconds in a Release build, as the nightly Timing workflow runs it: half as much again as the
+16.7 seconds it took on the workflow's runner, where checking is slower than here.
 
 Running it is stage 1a's: `LintAnswers.lintWith` answers the questions the build asks through `nanyx:lint`
 (`Nanyx.Runtime.WasmLinter`), from the module's `SemanticModel`, and reads its reports, and `Linters.run` makes them

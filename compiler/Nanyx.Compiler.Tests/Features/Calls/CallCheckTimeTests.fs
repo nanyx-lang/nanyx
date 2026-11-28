@@ -1,4 +1,5 @@
 /// Functions of thousands of calls, each checked in time that doesn't grow with the calls before it.
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module Nanyx.Compiler.Tests.Features.CallCheckTime
 
 open Xunit

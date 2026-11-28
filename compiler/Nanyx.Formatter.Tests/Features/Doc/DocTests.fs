@@ -1,3 +1,4 @@
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module Nanyx.Formatter.Tests.DocTests
 
 open Xunit
