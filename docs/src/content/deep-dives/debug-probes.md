@@ -104,7 +104,11 @@ grow. The server is its listener. It keeps the shadow stack and decides at each 
   goes on.
 
 To stop, the probe answers for the locals in full, the program writes the frame's locals, and its `written` blocks the
-program's thread until the client resumes it. At every other statement it asks for them within the budget, and keeps
+program's thread until the client resumes it. A probe in a file of the standard library or a package answers for none,
+and stops, when it does, in the probe itself: that code makes values a part at a time, an array with
+`__nanyx_array_new` before its elements, which a printer would read half made. While a probe's locals are written, the
+probes of the code the printers run, a map's `toList`, are passed over: they would write their own locals, a map among
+them, again without end, and their entries and returns come in pairs, so the shadow stack is as it was. At every other statement it asks for them within the budget, and keeps
 them without stopping. The server keeps each frame's locals by its depth, dropping a depth's when a frame is entered or
 left there, so a frame further out has its locals as of its last statement, the call it is in, each cut short at 256
 characters. The budget is what makes asking at every statement affordable: a recursion over a list of 5,000, whose

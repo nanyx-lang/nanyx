@@ -63,7 +63,9 @@ A frame's variables are its locals: its parameters, and the locals it has bound 
 written as [`dbg`](../stdlib/console#dbg) writes it. A record expands into its fields, a tuple into its parts, a list, a
 set or an array into its elements, a map into its entries by key, a tag into its payload's parts, and a type of your own
 into its shape's. A function's value says it is one, `<function int -> int>`, and a value no printer writes says its
-type, `<value of MArray(int)>`.
+type, `<value of MArray(int)>`. A frame of the standard library's or a package's shows no locals: their code makes
+values a part at a time, an array before its elements, which would be shown half made. Stepping into one, and stopping
+in it, works as in your own code.
 
 The frame the program stopped in shows its locals whole, as they are. A frame further out shows them as they were at
 its last statement, the call it is in, under **Locals at line N**, though the program never stopped there. To keep that
