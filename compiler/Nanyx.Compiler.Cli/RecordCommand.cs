@@ -104,7 +104,7 @@ internal static partial class CliCommands
         if (mode.Record is { } recordTo)
         {
             errors.WriteLine(
-                $"Recording the run to {shell.DisplayPath(recordTo)}. A recording holds everything the program reads, in full: its arguments and environment variables, the files it reads, the time and the random numbers. Check what is in it before you share it.");
+                $"Recording the run to {shell.DisplayPath(recordTo)}. A recording holds everything the program reads, in full: its arguments and environment variables, the files it reads, the responses to its HTTP requests, the time and the random numbers. Check what is in it before you share it.");
             using var stream = File.Create(recordTo);
             using var writer = new BinaryWriter(stream);
             RecordingFile.writeHeader(writer, header);
