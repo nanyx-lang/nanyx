@@ -125,14 +125,17 @@ expands, numbered afresh at each stop.
 
 The server answers `evaluate` ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) in
 the frame the client names, with that frame's place and the text of its locals, through the target's `Evaluate`, which
-`nanyx run --debug` gives a script (`EvaluateCommand.cs`). The program isn't touched: the expression is compiled into a
-copy of the script and run as a program of its own, so whatever it does, the run, and a replay's calls and steps, are as
+`nanyx run --debug` gives a script and a package (`EvaluateCommand.cs`). The program isn't touched: the expression is
+compiled into a copy of the file the frame is in and run as a program of its own, so whatever it does, the run, and a replay's calls and steps, are as
 they were.
 
 - **The snippet** (`Evaluation.snippetSource`) is the script with its top-level expressions blanked, so the copy runs
   none of them, and each top-level value the entry computes replaced by `???`, which a value is built from only when it
   is read. At its end the copy has a function, `nanyxEvaluatedAtBreakpoint`, that binds each local the expression
-  mentions (`Evaluation.mentioned`), `dbg`s each, then `dbg`s the expression, and a call of it.
+  mentions (`Evaluation.mentioned`), `dbg`s each, then `dbg`s the expression, and a call of it. A package's file is a
+  named module, which runs nothing at its top level, so the function is called by an `@entry` of the copy's own, and
+  the module's `@entry`, if it has one, is blanked; so is a file it imports (`Evaluation.withoutEntry`). The function is
+  inside the module, so it sees its private definitions and imports, and builds a value of a type the module declares.
 - **A local** is bound to the text the frame wrote for it, rebuilt as source (`Evaluation.rebuild`), with its type
   written out when it has no type variables (`Evaluation.typeText`), so that `[]` and `"x"`, which a char's value is
   written as, read as what they were. Braces in a string are escaped, and `NaN` and the infinities written as a
@@ -140,7 +143,12 @@ they were.
   a value no printer writes, an `MArray`, and a quantity stored as a float, which is written rounded to its display unit.
   So is a local the source has in scope there (`Evaluation.localsAt`) that the frame wrote no value for, which would
   otherwise read as unknown.
-- **Compiling** goes through `Script.compileSourceIn`, with the packages the program found. An error on a local's line
+- **Compiling** a script's copy goes through `Script.compileSourceIn`, with the packages the program found. A package's
+  goes through `Package.compileSourceReading` as the file the frame is in, so its imports resolve as the build's did,
+  with each of the package's files read as it was when the debugger started: the evaluator reads them all then
+  (`CliCommands.PackageEvaluator`). The modules it imports are checked once, and kept while their text is the same, as a
+  compile keeps any module it imports, so a later evaluation checks only the frame's module. The types of a frame's
+  locals come from its file as the build checked it, compiled once per file. An error on a local's line
   is NYX0324, since the local's text didn't read back. An error that the expression needs a context, `NYX0205` or
   `NYX0211`, is NYX0325: an expression can only call what is pure. Any other error is given as the compiler gave it.
 - **Running** it with `WasmRunner.runBinaryWithDbg` collects each `dbg` by its line. The expression's is the answer. Each

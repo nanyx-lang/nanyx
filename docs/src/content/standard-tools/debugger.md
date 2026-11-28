@@ -76,7 +76,8 @@ out ends in `…`, and the scope says its values are cut short: stop in that fra
 # Evaluating at a breakpoint
 
 Where the program stopped, an expression typed in the editor's console, or added as a watch (in VS Code, the Debug
-Console and the **Watch** view), is evaluated with the frame's locals and the script's definitions in scope, and its
+Console and the **Watch** view), is evaluated with the frame's locals in scope, and what the code there sees: the
+script's definitions, or, in a package, its module's definitions, private ones among them, and what it imports. Its
 value is written as [`dbg`](../stdlib/console#dbg) writes it, expanding as a local does:
 
 ```nanyx fragment
@@ -84,7 +85,8 @@ total / count       -- 2.5
 words |> list.map(string.length)
 ```
 
-The expression is compiled against the script as it was when the program started, and run apart from the program, so
+The expression is compiled against the script or the package as it was when the program started, whatever has been
+edited since, and run apart from the program, so
 evaluating it changes nothing the program sees. It can only call what is pure: one that needs a context, such as
 `println` or reading a file, is refused ([NYX0325](./errors#nyx0325-expression-at-a-breakpoint-that-has-effects)), and
 so is one that doesn't type-check, with the compiler's error. One that crashes says so, with the crash's message.
@@ -97,7 +99,8 @@ So a local the expression can't use is never used approximately. Those it can't 
 - a mutable array, `MArray`, of which an expression would only get a copy;
 - a quantity stored as a float, which is written rounded to its display unit, `300.0ms`; one stored as an integer
   is written exactly, and can be used;
-- a local of a frame further out whose value was cut short, `…`: stop in that frame to use it whole.
+- a local of a frame further out whose value was cut short, `…`: stop in that frame to use it whole;
+- a value of a protected or private type, in a frame outside the module that declares it, which can't build one;
 - a local the frame has no value for at that line, though the source binds it, since the program's code doesn't keep
   it there: one it doesn't use again, or a function the compiler applied where it was bound.
 
@@ -105,8 +108,8 @@ Hovering over a local while the program is stopped shows its value, and over `p.
 named as the Variables view names them; the value expands as it does there. Hovering never compiles anything, so it
 answers at once, and shows nothing over anything else: type an expression in the Debug Console to evaluate it.
 
-Evaluating works in a frame of the script being debugged; a frame of the standard library's, or of a package's, can't
-evaluate an expression yet. In a replay, evaluating an expression doesn't change the run: the Calls scope, and where
+Evaluating works in a frame of the script being debugged, or of the package's own files; a frame of the standard
+library's, or of a dependency's, can't evaluate an expression. In a replay, evaluating an expression doesn't change the run: the Calls scope, and where
 stepping back goes, are as they were.
 
 # Crashes

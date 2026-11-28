@@ -154,12 +154,29 @@ let typeText (typeDefs: Map<string, TypeDefInfo>) (ty: Ty) : string option =
         | _ -> Ty.children ty |> List.exists hasVariable
     if hasVariable ty then None else Some (Unifier.tyToDisplayStringIn typeDefs Source ty)
 
-/// The copy of the script `source` an expression is evaluated in, and where its own part starts: `items`, the script's
-/// syntax, each top-level expression blanked, so that it doesn't run, and each top-level value the script's entry
-/// computes with effects, one of `entryValues`, given `???` instead, then the expression's block. The block binds each
-/// local of `rebuilt`, writes each with `dbg` for the round trip, and writes `expression`'s value last. It is declared
-/// with no contexts, so the expression can only call what is pure.
-let snippetSource (source: string) (items: TopLevelItem list) (entryValues: Set<Identifier>) (rebuilt: (Identifier * string option * string) list) (expression: string) : string * int =
+/// The text of `source`, the file at `filePath`, with its `@entry` blanked, as a module the expression's module imports
+/// is read, so that the copy's only entry is the expression's block's. The text is the same if it doesn't parse.
+let withoutEntry (filePath: string) (source: string) : string =
+    match parseModuleFile filePath source with
+    | Result.Ok items ->
+        let text = StringBuilder(source.ReplaceLineEndings "\n")
+        for item in items do
+            match item.Kind with
+            | Attribute(name, _) when name = Attributes.entryAttribute ->
+                for index in item.Span.Start .. min (text.Length - 1) (item.Span.End - 1) do
+                    if text.[index] <> '\n' then text.[index] <- ' '
+            | _ -> ()
+        text.ToString()
+    | Result.Error _ -> source
+
+/// The copy of `source`, a script or a named module (`inModule`), an expression is evaluated in, and where its own part
+/// starts: `items`, its syntax, each top-level expression blanked, so that it doesn't run, and each top-level value the
+/// entry computes with effects, one of `entryValues`, given `???` instead, then the expression's block. The block binds
+/// each local of `rebuilt`, writes each with `dbg` for the round trip, and writes `expression`'s value last. It is
+/// declared with no contexts, so the expression can only call what is pure. A script calls it at its end; a named
+/// module runs nothing at its top level, so it is called by an `@entry` of its own, and the module's own `@entry`, if it
+/// has one, is blanked, so that the copy has one.
+let snippetSource (inModule: bool) (source: string) (items: TopLevelItem list) (entryValues: Set<Identifier>) (rebuilt: (Identifier * string option * string) list) (expression: string) : string * int =
     let text = StringBuilder(source)
     let blank (span: SourceSpan) =
         for index in span.Start .. min (source.Length - 1) (span.End - 1) do
@@ -168,6 +185,7 @@ let snippetSource (source: string) (items: TopLevelItem list) (entryValues: Set<
     for item in items do
         match item.Kind with
         | Expr _ -> blank item.Span
+        | Attribute(name, _) when inModule && name = Attributes.entryAttribute -> blank item.Span
         | Def (ValueDef(_, name, _, value)) when entryValues.Contains name -> replaced.Add((value.Span.Start, value.Span.End, "???"))
         | _ -> ()
     // From the end, so that each span is where it was.
@@ -182,5 +200,7 @@ let snippetSource (source: string) (items: TopLevelItem list) (entryValues: Set<
         | None -> block.Append($"  def {name} = {literal}\n") |> ignore
     for name, _, _ in rebuilt do
         block.Append($"  dbg({name})\n") |> ignore
-    block.Append($"  dbg({expression})\n  ()\n}}\n\n{blockName}()\n") |> ignore
+    block.Append($"  dbg({expression})\n  ()\n}}\n\n") |> ignore
+    if inModule then block.Append($"@{Attributes.entryAttribute}\ndef {blockName}Entry = {{\n  {blockName}()\n}}\n") |> ignore
+    else block.Append($"{blockName}()\n") |> ignore
     text.ToString() + block.ToString(), start

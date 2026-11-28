@@ -16,9 +16,17 @@ open Nanyx.Runtime.Recording
 open Transpiler.Wasm.CodeGen
 open TranspilerWasmTestHelpers
 
+/// A package's program for a session: its build's entry, the package's root, which its files are named from, and how an
+/// expression is evaluated in it.
+type private PackageProgram =
+    { Entry: NyxCompiler.CompileResult
+      Root: string
+      Evaluate: Lazy<EvaluationRequest -> Result<string, string>> }
+
 /// A client of a session for one program, as an editor is: it sends requests and reads the responses and events. The
-/// program's run is recorded or replayed as `recorded` says, if it says.
-type private Client(directory: string, file: string, recorded: RecordingMode option) =
+/// program is the script `file` in `directory`, or `package`'s, if it is given. Its run is recorded or replayed as
+/// `recorded` says, if it says.
+type private Client(directory: string, file: string, recorded: RecordingMode option, package: PackageProgram option) =
     let toServer = new AnonymousPipeServerStream(PipeDirection.Out)
     let fromServer = new AnonymousPipeServerStream(PipeDirection.In)
     let messages = new BlockingCollection<JsonObject>()
@@ -26,27 +34,35 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
     let mutable exitCode = -1
     let mutable evaluations = 0
     let server =
+        let options = { WasmOptions.Default with Places = true; Probes = true; CrashToRuntime = true; ExportStart = recorded.IsSome }
         let wat =
             Nanyx.LargeStack.run (fun () ->
-                transpileWatFileWith
-                    { WasmOptions.Default with Places = true; Probes = true; CrashToRuntime = true; ExportStart = recorded.IsSome }
-                    (Path.Combine(directory, file)))
+                match package with
+                | Some package -> transpileTypedModuleWithOptions { options with SourceRoot = Some package.Root } package.Entry.Typed.Value |> fst
+                | None -> transpileWatFileWith options (Path.Combine(directory, file)))
         let target =
             { Wasm = Transpiler.Wasm.WasmBinary.assemble wat
               Arguments = [ file ]
               Directories = [ directory ]
               FileOf = fun shown -> let path = Path.Combine(directory, shown) in if File.Exists path then Some path else None
-              ShownOf = Path.GetFileName
+              ShownOf =
+                match package with
+                | Some package -> fun path -> Path.GetRelativePath(package.Root, path).Replace('\\', '/')
+                | None -> Path.GetFileName
               Report = fun error -> $"{error}\n", 1
               InTerminal = false
               Recorded = recorded |> Option.map (fun mode -> mode, CheckedExports.start)
               // The script compiled once an expression is evaluated, as the CLI does it (see `EvaluateCommand`).
               Evaluate =
                 let evaluator =
-                    lazy
-                        (let path = Path.Combine(directory, file)
-                         let store = testStore ()
-                         CliCommands.ScriptEvaluator(store, NyxCompiler.Script.compileFileReportingIn store NyxCompiler.CompileListener.none path, path, Func<string, string>(fun shown -> Path.Combine(directory, shown))))
+                    match package with
+                    | Some package -> package.Evaluate
+                    | None ->
+                        lazy
+                            (let path = Path.Combine(directory, file)
+                             let store = testStore ()
+                             let evaluate = CliCommands.ScriptEvaluator(store, NyxCompiler.Script.compileFileReportingIn store NyxCompiler.CompileListener.none path, path, Func<string, string>(fun shown -> Path.Combine(directory, shown)))
+                             evaluate)
                 fun request ->
                     evaluations <- evaluations + 1
                     evaluator.Value request }
@@ -73,6 +89,9 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
 
     /// What the program has written, as `output` events, so far.
     member val Output = Text.StringBuilder()
+
+    /// The directory the session's files are named from.
+    member _.Directory = directory
 
     /// How many expressions the session has given the target to evaluate, each compiled.
     member _.Evaluations = evaluations
@@ -110,14 +129,18 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
         (this.Wait(fun message -> Dap.text "type" message = Some "event" && Dap.text "event" message = Some name)).["body"]
 
     /// Starts the program, with breakpoints at `lines`, and gives the lines they break at.
-    member this.Launch(lines: int list, ?stopOnEntry: bool) =
+    member this.Launch(lines: int list, ?stopOnEntry: bool) = this.LaunchIn(file, lines, ?stopOnEntry = stopOnEntry)
+
+    /// Launches the program with breakpoints at `lines` of the file `inFile`, named from the session's directory, and
+    /// gives the lines they were moved to.
+    member this.LaunchIn(inFile: string, lines: int list, ?stopOnEntry: bool) =
         this.Request("initialize", [ "adapterID", Dap.string "nanyx" ]) |> ignore
         this.Event "initialized" |> ignore
         this.Request("launch", [ "stopOnEntry", Dap.boolean (defaultArg stopOnEntry false) ]) |> ignore
         let set =
             this.Request(
                 "setBreakpoints",
-                [ "source", Dap.object [ "path", Dap.string (Path.Combine(directory, file)) ]
+                [ "source", Dap.object [ "path", Dap.string (Path.Combine(directory, inFile)) ]
                   "breakpoints", Dap.array (lines |> List.map (fun line -> Dap.object [ "line", Dap.number line ] :> JsonNode)) ])
         this.Request "configurationDone" |> ignore
         set.["breakpoints"].AsArray() |> Seq.map (fun breakpoint -> breakpoint.["line"].GetValue<int>()) |> List.ofSeq
@@ -192,7 +215,7 @@ println(ada.name)
 let private sessionWith (recorded: RecordingMode option) (source: string) =
     let directory = Directory.CreateTempSubdirectory("nanyx-dap-").FullName
     File.WriteAllText(Path.Combine(directory, "main.nyx"), source)
-    new Client(directory, "main.nyx", recorded)
+    new Client(directory, "main.nyx", recorded, None)
 
 let private session (source: string) = sessionWith None source
 
@@ -767,5 +790,89 @@ let ``Hovering shows a local or a part of one from the frame's locals, without c
     // The Debug Console still compiles.
     Assert.Equal(("Ok", "4"), evaluate client 1 "n + 1")
     Assert.Equal(1, client.Evaluations)
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+
+/// A session for a package under the console host whose files, in `src`, are `files`, its program built as `nanyx run`
+/// builds it, with an expression evaluated as `nanyx run --debug` evaluates one in a package, each module's check told to
+/// `listener`. The package's files are read when the session starts.
+let private packageSession (files: (string * string) list) (listener: NyxCompiler.CompileListener) =
+    let root = Directory.CreateTempSubdirectory("nanyx-dap-package-").FullName
+    Directory.CreateDirectory(Path.Combine(root, "src")) |> ignore
+    File.WriteAllText(Path.Combine(root, "app.nyxp"), $"(package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"]), dependencies = [], {consoleHostEntry})")
+    for path, text in files do
+        File.WriteAllText(Path.Combine(root, "src", path), text)
+    let store = testStore ()
+    let package =
+        match NyxCompiler.Package.findIn store root with
+        | Result.Ok package -> package
+        | Result.Error problems -> failwith (String.concat "\n" problems)
+    let build = Nanyx.LargeStack.run (fun () -> NyxCompiler.Package.buildReporting NyxCompiler.CompileListener.none package)
+    Assert.Empty(build.Diagnostics |> List.filter NyxCompiler.Diagnostics.isError)
+    let sources = (NyxCompiler.Package.sourceFilesOf store (Path.Combine(root, "src", "main.nyx"))).Value
+    let evaluate = CliCommands.PackageEvaluator(store, sources, Func<string, string>(fun shown -> Path.Combine(root, shown)), listener)
+    new Client(root, "src/main.nyx", None, Some { Entry = (NyxCompiler.Package.entryResult build).Value; Root = root; Evaluate = lazy evaluate })
+
+/// A package of two modules: `shapes`, with a protected type, a private function and an export that binds one of each,
+/// and `main`, whose entry calls it.
+let private shapesPackage =
+    [ "shapes.nyx",
+      "module shapes\n\nexport type Count = protected int\n\nexport def Count.of: int -> Count = { n -> Count(n) }\n\ndef doubled = { x: int -> x * 2 }\n\nexport def measure = { side: int ->\n  def count = Count.of(side + 1)\n  def total = doubled(side)\n  (count, total)\n}\n"
+      "main.nyx",
+      "module main\n\nimport shapes as shapes\nimport nanyx/random as random\n\n@entry\ndef main = {\n  def side = random.below(1) + 2\n  def first = shapes.Count.of(side)\n  def measured = shapes.measure(side)\n  dbg((first, measured))\n  println(side)\n}\n" ]
+
+/// The modules whose check `listener` was told of, by their files' names, in order.
+let private checkingListener () =
+    let started = Collections.Generic.List<string>()
+    let listener =
+        { new NyxCompiler.CompileListener with
+            member _.FileStarted _ = ()
+            member _.ModuleStarted name = lock started (fun () -> started.Add(Path.GetFileName name))
+            member _.ModuleFinished(_, _) = ()
+            member _.ModuleReused _ = () }
+    started, listener
+
+[<Fact>]
+let ``An expression in a package's module sees its private functions, its imports and its own protected type`` () =
+    let started, listener = checkingListener ()
+    use client = packageSession shapesPackage listener
+    Assert.Equal<int list>([ 12 ], client.LaunchIn("src/shapes.nyx", [ 12 ]))
+    client.Stopped() |> ignore
+    Assert.Equal<(string * int) list>([ "measure", 12; "main", 10 ], client.Stack() |> List.take 2)
+    let locals = snd (client.Locals 1) |> Map.ofList
+    // The protected type reads back in its home module.
+    Assert.Equal(("Ok", locals.["count"]), evaluate client 1 "count")
+    Assert.Equal(("Ok", "9"), evaluate client 1 "doubled(total) + 1")
+    Assert.Equal(("Ok", locals.["count"]), evaluate client 1 "Count.of(3)")
+    match evaluate client 1 "println(total)" with
+    | "Error", message -> Assert.StartsWith("error NYX0325: Expression at a breakpoint that has effects", message)
+    | _, value -> failwith $"println gave {value}"
+    // In the entry's frame, the import resolves, a private function of another module doesn't, and the protected type
+    // is outside its home module.
+    started.Clear()
+    let count = locals.["count"]
+    Assert.Equal(("Ok", $"({count}, 4)"), evaluate client 2 "shapes.measure(side)")
+    started.Clear()
+    Assert.Equal(("Ok", "3"), evaluate client 2 "side + 1")
+    // A second evaluation in the frame checks its own module again, and reuses the module it imports.
+    Assert.Equal<string list>([ "main.nyx" ], List.ofSeq started)
+    match evaluate client 2 "shapes.doubled(side)" with
+    | "Error", message -> Assert.StartsWith("error NYX", message)
+    | _, value -> failwith $"shapes.doubled gave {value}"
+    match evaluate client 2 "first" with
+    | "Error", message -> Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'first' can't be used", message)
+    | _, value -> failwith $"first gave {value}"
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+
+[<Fact>]
+let ``An expression in a package sees its files as they were when the program started`` () =
+    let _, listener = checkingListener ()
+    use client = packageSession shapesPackage listener
+    client.LaunchIn("src/shapes.nyx", [ 12 ]) |> ignore
+    client.Stopped() |> ignore
+    let shapes = Path.Combine(client.Directory, "src", "shapes.nyx")
+    File.WriteAllText(shapes, File.ReadAllText(shapes).Replace("x * 2", "x * 3"))
+    Assert.Equal(("Ok", "2"), evaluate client 1 "doubled(1)")
     client.Resume "continue"
     Assert.Equal(0, client.Exited())

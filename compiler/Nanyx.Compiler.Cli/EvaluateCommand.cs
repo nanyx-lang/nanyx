@@ -17,38 +17,95 @@ internal static partial class CliCommands
     /// <paramref name="program"/>, stopped, finding the packages it names in <paramref name="store"/>. A frame in a file
     /// the script imports isn't evaluated in yet.
     /// </summary>
-    internal static FSharpFunc<EvaluationRequest, FSharpResult<string, string>> ScriptEvaluator(PackageStore store, CompileResult program, string scriptPath, Func<string, string?> fileOf) =>
+    internal static FSharpFunc<EvaluationRequest, FSharpResult<string, string>> ScriptEvaluator(PackageStore store, CompileResult program, string scriptPath, Func<string, string?> fileOf)
+    {
+        scriptPath = Path.GetFullPath(scriptPath);
+        return Evaluator(request =>
+        {
+            if (fileOf(request.File) is not { } frameFile || Path.GetFullPath(frameFile) != scriptPath)
+            {
+                return Failed($"An expression is evaluated in a frame of the script itself: this one is in {request.File}");
+            }
+
+            if (program.Typed is null || program.Syntax is null)
+            {
+                return Failed("The program wasn't checked, so an expression can't be evaluated in it");
+            }
+
+            var source = File.ReadAllText(scriptPath).ReplaceLineEndings("\n");
+            return EvaluateIn(new EvaluatedFrame(source, program.Typed.Value, program.Syntax.Value, false, snippet => Script.compileSourceIn(store, scriptPath, snippet)), scriptPath, request);
+        });
+    }
+
+    /// <summary>
+    /// How the debugger evaluates an expression where a package's program stopped, in a frame of one of the package's
+    /// own source files, <paramref name="files"/>, full paths, finding its dependencies in <paramref name="store"/>. The
+    /// files are read now, as the program was built from them, so an edit made while debugging changes nothing an
+    /// expression sees. Each module's check is told to <paramref name="listener"/>. A frame of the standard library or a
+    /// dependency isn't evaluated in.
+    /// </summary>
+    internal static FSharpFunc<EvaluationRequest, FSharpResult<string, string>> PackageEvaluator(PackageStore store, IEnumerable<string> files, Func<string, string?> fileOf, CompileListener listener)
+    {
+        var snapshot = files.Select(Path.GetFullPath).Distinct().ToDictionary(file => file, file => File.ReadAllText(file).ReplaceLineEndings("\n"));
+        // A file the frame's module imports is read as it was; the package's `@entry`, if the module imports its file,
+        // is blanked, so that the expression's block is the copy's only entry.
+        string Read(string path) =>
+            snapshot.TryGetValue(Path.GetFullPath(path), out var text) ? Evaluation.withoutEntry(path, text) : File.ReadAllText(path);
+        var readFile = FuncConvert.FromFunc<string, string>(Read);
+        CompileResult Compile(string file, string source, CompileListener reporting) =>
+            PackageModule.compileSourceReading(store, reporting, readFile, Linters.none, file, source);
+        // Each frame's file as the build checked it, for its syntax and the types of its locals.
+        var checkedFiles = new Dictionary<string, CompileResult>();
+        return Evaluator(request =>
+        {
+            if (fileOf(request.File) is not { } found || !snapshot.TryGetValue(Path.GetFullPath(found), out var source))
+            {
+                return Failed($"An expression is evaluated in a frame of the program's own package: this one is in {request.File}");
+            }
+
+            var file = Path.GetFullPath(found);
+            if (!checkedFiles.TryGetValue(file, out var built))
+            {
+                built = Compile(file, source, CompileListenerModule.none);
+                checkedFiles[file] = built;
+            }
+
+            if (built.Typed is null || built.Syntax is null)
+            {
+                return Failed("The program wasn't checked, so an expression can't be evaluated in it");
+            }
+
+            return EvaluateIn(new EvaluatedFrame(source, built.Typed.Value, built.Syntax.Value, true, snippet => Compile(file, snippet, listener)), file, request);
+        });
+    }
+
+    /// <summary>The file a frame is in: its text, as checked to <paramref name="Typed"/> with the syntax <paramref name="Items"/>, whether it is a named module, and how a copy of it with the expression's block is compiled.</summary>
+    private sealed record EvaluatedFrame(string Source, TypedModule Typed, FSharpList<Parser.Program.TopLevelItem> Items, bool InModule, Func<string, CompileResult> Compile);
+
+    private static FSharpResult<string, string> Failed(string message) => FSharpResult<string, string>.NewError(message);
+
+    private static FSharpFunc<EvaluationRequest, FSharpResult<string, string>> Evaluator(Func<EvaluationRequest, FSharpResult<string, string>> evaluate) =>
         FuncConvert.FromFunc<EvaluationRequest, FSharpResult<string, string>>(request =>
         {
             try
             {
-                return EvaluateInScript(store, program, Path.GetFullPath(scriptPath), fileOf, request);
+                return evaluate(request);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                return FSharpResult<string, string>.NewError($"The expression couldn't be evaluated: {ex.Message}");
+                return Failed($"The expression couldn't be evaluated: {ex.Message}");
             }
         });
 
-    private static FSharpResult<string, string> EvaluateInScript(PackageStore store, CompileResult program, string scriptPath, Func<string, string?> fileOf, EvaluationRequest request)
+    private static FSharpResult<string, string> EvaluateIn(EvaluatedFrame frame, string file, EvaluationRequest request)
     {
-        FSharpResult<string, string> Fail(string message) => FSharpResult<string, string>.NewError(message);
+        FSharpResult<string, string> Fail(string message) => Failed(message);
         FSharpResult<string, string> Refuse(DiagnosticCode code, string message) => Fail($"error {code.Code}: {code.Title}: {message}");
 
-        if (fileOf(request.File) is not { } frameFile || Path.GetFullPath(frameFile) != scriptPath)
-        {
-            return Fail($"An expression is evaluated in a frame of the script itself: this one is in {request.File}");
-        }
-
-        if (program.Typed is null || program.Syntax is null)
-        {
-            return Fail("The program wasn't checked, so an expression can't be evaluated in it");
-        }
-
-        var typed = program.Typed.Value;
-        var source = File.ReadAllText(scriptPath).ReplaceLineEndings("\n");
+        var typed = frame.Typed;
+        var source = frame.Source;
         var offset = OffsetOfLine(source, request.Line);
-        var types = Evaluation.localsAt(typed, scriptPath, offset);
+        var types = Evaluation.localsAt(typed, file, offset);
         var names = ListModule.OfSeq(request.Locals.Select(local => local.Item1));
         // A local the source has in scope here that the frame wrote no value for: the program's code doesn't keep it at
         // this line, as when the compiler applied a function where it was bound. Unrefused, it would read as unknown.
@@ -75,8 +132,8 @@ internal static partial class CliCommands
             }
         }
 
-        var (snippet, start) = Evaluation.snippetSource(source, program.Syntax.Value, typed.ScriptEntryValues, ListModule.OfSeq(rebuilt), request.Expression);
-        var compiled = Script.compileSourceIn(store, scriptPath, snippet);
+        var (snippet, start) = Evaluation.snippetSource(frame.InModule, source, frame.Items, typed.ScriptEntryValues, ListModule.OfSeq(rebuilt), request.Expression);
+        var compiled = frame.Compile(snippet);
         // The errors in the expression's block are the expression's, or a local's that doesn't read back; any other is
         // the script's own, deferred as a debug build defers it.
         var blockLines = snippet[start..].Split('\n');
