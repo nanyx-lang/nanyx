@@ -216,8 +216,8 @@ let private convertedIn (layouts: ContextLayouts) : Converted =
     converted.GetValue(
         layouts,
         fun _ ->
-            { IrTypes = System.Collections.Concurrent.ConcurrentDictionary(HashIdentity.Structural)
-              Groups = System.Collections.Concurrent.ConcurrentDictionary(HashIdentity.Structural)
+            { IrTypes = System.Collections.Concurrent.ConcurrentDictionary(TypeIdentity.comparer)
+              Groups = System.Collections.Concurrent.ConcurrentDictionary(TypeIdentity.comparer)
               GroupTypes = System.Collections.Concurrent.ConcurrentDictionary(HashIdentity.Structural) })
 
 /// Whether what `toIrTypeIn` finds on this thread is kept (see `Converted`): for a test, which compares the code made

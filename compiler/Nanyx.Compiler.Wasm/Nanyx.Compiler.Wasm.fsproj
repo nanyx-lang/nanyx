@@ -29,6 +29,7 @@
     <Compile Include="CoreIrRegions.fs" />
     <Compile Include="CoreIrLayout.fs" />
     <Compile Include="CoreIrFacts.fs" />
+    <Compile Include="TypeIdentity.fs" />
     <Compile Include="CoreIrLowerTypes.fs" />
     <Compile Include="CoreIrLowerSyntax.fs" />
     <Compile Include="CoreIrTypeIds.fs" />
