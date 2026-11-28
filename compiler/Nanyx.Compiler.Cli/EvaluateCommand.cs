@@ -50,6 +50,16 @@ internal static partial class CliCommands
         var offset = OffsetOfLine(source, request.Line);
         var types = Evaluation.localsAt(typed, scriptPath, offset);
         var names = ListModule.OfSeq(request.Locals.Select(local => local.Item1));
+        // A local the source has in scope here that the frame wrote no value for: the program's code doesn't keep it at
+        // this line, as when the compiler applied a function where it was bound. Unrefused, it would read as unknown.
+        foreach (var name in Evaluation.mentioned(ListModule.OfSeq(types.Select(local => local.Key)), request.Expression))
+        {
+            if (!names.Contains(name))
+            {
+                return Refuse(DiagnosticCodes.ValueNotEvaluable, $"'{name}' can't be used: this frame has no value for it at this line, since the program's code doesn't keep it here");
+            }
+        }
+
         var rebuilt = new List<Tuple<string, FSharpOption<string>, string>>();
         foreach (var name in Evaluation.mentioned(names, request.Expression))
         {

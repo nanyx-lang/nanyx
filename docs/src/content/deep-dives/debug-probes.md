@@ -138,6 +138,8 @@ they were.
   written as, read as what they were. Braces in a string are escaped, and `NaN` and the infinities written as a
   division. A local whose text can't read back is refused before compiling, with the reason: one cut short, a function,
   a value no printer writes, an `MArray`, and a quantity stored as a float, which is written rounded to its display unit.
+  So is a local the source has in scope there (`Evaluation.localsAt`) that the frame wrote no value for, which would
+  otherwise read as unknown.
 - **Compiling** goes through `Script.compileSourceIn`, with the packages the program found. An error on a local's line
   is NYX0324, since the local's text didn't read back. An error that the expression needs a context, `NYX0205` or
   `NYX0211`, is NYX0325: an expression can only call what is pure. Any other error is given as the compiler gave it.

@@ -98,6 +98,8 @@ So a local the expression can't use is never used approximately. Those it can't 
 - a quantity stored as a float, which is written rounded to its display unit, `300.0ms`; one stored as an integer
   is written exactly, and can be used;
 - a local of a frame further out whose value was cut short, `…`: stop in that frame to use it whole.
+- a local the frame has no value for at that line, though the source binds it, since the program's code doesn't keep
+  it there: one it doesn't use again, or a function the compiler applied where it was bound.
 
 Evaluating works in a frame of the script being debugged; a frame of the standard library's, or of a package's, can't
 evaluate an expression yet. In a replay, evaluating an expression doesn't change the run: the Calls scope, and where

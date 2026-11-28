@@ -580,6 +580,36 @@ let private evaluate (client: Client) (frame: int) (expression: string) : string
     if response.["success"].GetValue<bool>() then "Ok", response.["body"].["result"].GetValue<string>()
     else "Error", response.["message"].GetValue<string>()
 
+[<Fact>]
+let ``An expression in a frame further out uses its locals, but not one written cut short`` () =
+    use client = session "import nanyx/random as random\n\ndef inner = { n: int ->\n  def m = n + 1\n  m\n}\n\ndef outer = { n: int ->\n  def long = [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199]\n  def r = inner(n)\n  (long, r)\n}\n\nprintln(outer(random.below(1) + 1))\n"
+    Assert.Equal<int list>([ 4 ], client.Launch [ 4 ])
+    Assert.Equal<(string * int) list>([ "inner", 4; "outer", 10; "<top level>", 14 ], (client.Stopped() |> ignore; client.Stack()))
+    Assert.Equal(("Ok", "11"), evaluate client 2 "n + 10")
+    match evaluate client 2 "long" with
+    | "Error", message -> Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'long' can't be used: its value was written cut short in this frame", message)
+    | _, value -> failwith $"long gave {value}"
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+
+[<Fact>]
+let ``Evaluating an expression in a replay leaves its calls and steps as they were`` () =
+    use client = replayOf twice
+    Assert.Equal<int list>([ 10 ], client.Launch [ 10 ])
+    Assert.Equal(("breakpoint", "<top level>", 10, [ "a", "2"; "b", "4" ]), stoppedWith client)
+    // References are numbered afresh at each request, so the calls are compared by what they say.
+    let calls () = callsPage client 0 50 |> fun (count, page) -> count, page |> List.map (fun (name, value, _) -> name, value)
+    let before = calls ()
+    Assert.Equal(("Ok", "6"), evaluate client 1 "a + b")
+    Assert.Equal(before, calls ())
+    client.Resume "stepBack"
+    Assert.Equal(("step", "<top level>", 9, [ "a", "2" ]), stoppedWith client)
+    client.Resume "continue"
+    Assert.Equal(("breakpoint", "<top level>", 10, [ "a", "2"; "b", "4" ]), stoppedWith client)
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+    Assert.Equal("2 4\n", client.Output.ToString().ReplaceLineEndings "\n")
+
 /// A script with a function that binds a record and then a string from it, and one of its own a call can use: at the
 /// string's line, `n` and `p` are alive.
 let private checking =
@@ -626,6 +656,7 @@ let private kinds =
   export def Celsius.of: float -> Celsius = { degrees -> Celsius(degrees) }
 
 import temps
+import nanyx/marray
 import nanyx/random as random
 
 def kinds = { n: int ->
@@ -645,16 +676,16 @@ def kinds = { n: int ->
   def counts = Array[1, 2, 3]
   def names = ["a", "b"]
   def cells = MArray.fromList([n, 2])
-  (ratio, big, low, nothing, text, letter, scores, seen, maybe, quantity, drift, warm == warm, twice(n), counts, names, cells, n)
+  ((ratio, big, low, nothing, text, letter, scores, seen), (maybe, quantity, drift, warm == warm, twice(n), counts, names, MArray.length(cells), n))
 }
 
-println(kinds(random.below(1) + 1))
+println(memory { kinds(random.below(1) + 1) })
 """
 
 [<Fact>]
 let ``Each local reads back as the value it is, or is refused by name`` () =
     use client = session kinds
-    Assert.Equal<int list>([ 26 ], client.Launch [ 26 ])
+    Assert.Equal<int list>([ 27 ], client.Launch [ 27 ])
     client.Stopped() |> ignore
     let locals = snd (client.Locals 1) |> Map.ofList
     for name in [ "ratio"; "big"; "low"; "nothing"; "text"; "letter"; "scores"; "seen"; "maybe"; "quantity"; "counts"; "names"; "n" ] do
@@ -666,9 +697,11 @@ let ``Each local reads back as the value it is, or is refused by name`` () =
         | "Error", message -> message
         | _, value -> failwith $"{name} gave {value}"
     Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'drift' can't be used: it is a quantity stored as a float", refused "drift")
-    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'twice' can't be used: it is a function", refused "twice")
+    // The program doesn't keep `twice` or `cells` at this line: the compiler applied the one where it was bound, and
+    // reads the other's length only. A local the source binds that the frame has no value for is refused by name.
+    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'twice' can't be used: this frame has no value for it at this line", refused "twice")
     Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'warm' can't be used:", refused "warm")
-    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'cells' can't be used: it is a mutable array", refused "cells")
+    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'cells' can't be used: this frame has no value for it at this line", refused "cells")
     Assert.Equal(("Ok", "3"), evaluate client 1 "n + 2")
     client.Resume "continue"
     Assert.Equal(0, client.Exited())
