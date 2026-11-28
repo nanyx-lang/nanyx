@@ -39,9 +39,10 @@ path that ends in `.nyx` is a script, run or checked on its own (see [Files and 
 ## `nanyx run`
 
 `nanyx run` compiles a program and runs it. Given a `.nyx` file, it runs the file as a script; given a package, or
-nothing, it checks every source file the manifest's `sources` select and runs the package's `@entry`. A test file, one
-the manifest's `tests` selects, has no program, and running one is an error that says to use `nanyx test`
-([NYX0045](./errors#nyx0045)).
+nothing, it checks every source file the manifest's `sources` select and runs the package's `@entry`. A file with tests
+and no program runs its tests, as [`nanyx test`](#nanyx-test) of it does: a test file, one the manifest's `tests`
+selects, and a script with no statements and no `@entry`. An option only a program takes, such as `--debug` or a
+program's argument, is then refused. A script with a program runs the program, and leaves its tests to `nanyx test`.
 
 ```bash
 nanyx run hello.nyx     # a script

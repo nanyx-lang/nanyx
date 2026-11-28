@@ -412,6 +412,43 @@ internal static partial class CliCommands
     /// <summary>A message that starts with a place, <c>src/geometry.nyx:14:5: </c>.</summary>
     private static readonly Regex StartsWithPlace = new(@"^[^\s:]*(:\d+){1,2}: ");
 
+    /// <summary>
+    /// What <c>nanyx run</c> does with the file <paramref name="path"/>, which has tests and no program: a test file of a
+    /// package, or a script with no statements and no <c>@entry</c>. It runs the tests, as <c>nanyx test</c> on the file
+    /// does, or refuses <paramref name="programOption"/>, an option given that only a program takes.
+    /// </summary>
+    internal static int RunTestsOf(Shell shell, string path, string? programOption, bool timings, bool filesInMemory)
+    {
+        if (programOption is not null)
+        {
+            shell.Error.WriteLine($"error: {path} has no program, only tests, which `run` runs as `nanyx test` does: {programOption} is for a program.");
+            return UsageError;
+        }
+
+        return TestIn(shell, [path], timings: timings, filesInMemory: filesInMemory);
+    }
+
+    /// <summary>The first option given to <c>nanyx run</c> that only a program takes, as it is written, or null.</summary>
+    internal static string? ProgramOption(string[] programArguments, MemoryCheck memoryCheck, string? profile, string? dbgTo, bool showValues, DebugMode? debug, RecordMode? record, string? host, bool yieldAtEveryWait, bool inlineCalls, string[] allowedDirectories) =>
+        programArguments.Length > 0 ? "a program's argument"
+        : memoryCheck == MemoryCheck.Report ? "--memory"
+        : memoryCheck == MemoryCheck.Check ? "--check-memory"
+        : profile is not null ? "--profile"
+        : dbgTo is not null ? "--dbg-to"
+        : showValues ? "--show-values"
+        : debug is not null ? "--debug"
+        : record?.Replay is not null ? "--replay"
+        : record is not null ? "--record"
+        : host is not null ? "--host"
+        : yieldAtEveryWait ? "--yield-at-every-wait"
+        : !inlineCalls ? "--no-inline"
+        : allowedDirectories.Length > 0 ? "--allow-dir"
+        : null;
+
+    /// <summary>Whether the script compiled to <paramref name="result"/> has tests and no program to run.</summary>
+    internal static bool HasOnlyTests(CompileResult result) =>
+        result.Typed is { } typed && LiveMode.entryOf(typed.Value) is null && !typed.Value.Tests.IsEmpty;
+
     /// <summary>Writes each line of <paramref name="text"/> to <paramref name="writer"/>, after <paramref name="indent"/>.</summary>
     private static void WriteIndented(TextWriter writer, string text, string indent)
     {

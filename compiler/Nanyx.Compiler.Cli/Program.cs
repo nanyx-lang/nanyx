@@ -303,8 +303,13 @@ internal static partial class CliCommands
 
         if (single is not null && !IsPackagePath(shell, single))
         {
-            return NoProgramInTestFile(shell, single)
-                ?? NoHostForScript(shell, host)
+            // A test file of a package has no program: running it runs its tests.
+            if (PackageModule.testFileOf(shell.FullPath(single)) is not null)
+            {
+                return RunTestsOf(shell, single, ProgramOption(programArguments, memoryCheck, profile, dbgTo, showValues, debug, record, host, yieldAtEveryWait, inlineCalls, directories), timings, filesInMemory);
+            }
+
+            return NoHostForScript(shell, host)
                 ?? Execute(shell, single, Target.Run, outputPath: null, memoryCheck: memoryCheck, timings: timings, programArguments: programArguments, inlineCalls: inlineCalls, allowedDirectories: directories, profile: profile, yieldAtEveryWait: yieldAtEveryWait, dbgTo: dbgTo, filesInMemory: filesInMemory, showValues: showValues, debug: debug, record: record);
         }
 
@@ -718,22 +723,6 @@ internal static partial class CliCommands
 
         var why = "It is a test package, which holds the tests of the packages it depends on and no program: run them with `nanyx test`";
         PrintDiagnostics(shell, General(DiagnosticCodes.NothingToRun, package.Manifest.Name, why), shell.Error);
-        return 1;
-    }
-
-    /// <summary>
-    /// An error, reported, when the file <paramref name="path"/> is a test file of a package, which only its test build
-    /// has: it is no script, and has no program to run. Null for any other file.
-    /// </summary>
-    private static int? NoProgramInTestFile(Shell shell, string path)
-    {
-        if (PackageModule.testFileOf(shell.FullPath(path)) is not { } tested)
-        {
-            return null;
-        }
-
-        var why = $"It is a test file of {tested.Value.Name}, which its manifest's `tests` selects, and has no program: run its tests with `nanyx test {path}`";
-        PrintDiagnostics(shell, General(DiagnosticCodes.NothingToRun, shell.DisplayPath(shell.FullPath(path)), why), shell.Error);
         return 1;
     }
 
@@ -1207,7 +1196,12 @@ internal static partial class CliCommands
     /// <paramref name="programArguments"/>, and it may read and write the shell's directory and each of
     /// <paramref name="allowedDirectories"/>, full paths. The Wasm tests call this to run programs in their own process.
     /// </summary>
-    internal static int RunScript(Shell shell, string inputFile, MemoryCheck memoryCheck, bool timings = false, string[]? programArguments = null, bool inlineCalls = true, string[]? allowedDirectories = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, bool filesInMemory = false, bool showValues = false, DebugMode? debug = null, RecordMode? record = null)
+    internal static int RunScript(Shell shell, string inputFile, MemoryCheck memoryCheck, bool timings = false, string[]? programArguments = null, bool inlineCalls = true, string[]? allowedDirectories = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, bool filesInMemory = false, bool showValues = false, DebugMode? debug = null, RecordMode? record = null) =>
+        RunScriptProgram(shell, inputFile, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, debug, record)
+        ?? RunTestsOf(shell, inputFile, ProgramOption(programArguments ?? [], memoryCheck, profile, dbgTo, showValues, debug, record, null, yieldAtEveryWait, inlineCalls, allowedDirectories ?? []), timings, filesInMemory);
+
+    /// <summary>What <see cref="RunScript"/> does with a script that has a program; null for one with only tests.</summary>
+    private static int? RunScriptProgram(Shell shell, string inputFile, MemoryCheck memoryCheck, bool timings, string[]? programArguments, bool inlineCalls, string[]? allowedDirectories, string? profile, bool yieldAtEveryWait, string? dbgTo, bool filesInMemory, bool showValues, DebugMode? debug, RecordMode? record)
     {
         // `run` is the user-facing command: its stdout belongs to the program, so compiler chatter is kept off it, and
         // on a terminal it goes in the run's box.
@@ -1227,7 +1221,7 @@ internal static partial class CliCommands
         }
 
         var result = CompileScript(compiling, inputFile, timings, filesInMemory);
-        return RunCompiledScript(compiling, inputFile, result, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, showValues, debug, record);
+        return HasOnlyTests(result) ? null : RunCompiledScript(compiling, inputFile, result, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, showValues, debug, record);
     }
 
     /// <summary>Runs the script <paramref name="inputFile"/>, compiled to <paramref name="result"/>, as <c>run</c> does
