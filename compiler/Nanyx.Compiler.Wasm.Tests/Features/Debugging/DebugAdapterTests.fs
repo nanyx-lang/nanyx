@@ -78,14 +78,18 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
 
     /// Sends the request `command` with `arguments`, and gives its response's body.
     member this.Request(command: string, ?arguments: (string * JsonNode) list) : JsonNode =
+        let response = this.Respond(command, defaultArg arguments [])
+        Assert.True(response.["success"].GetValue<bool>(), $"{command} failed: {response.ToJsonString()}")
+        response.["body"]
+
+    /// Sends the request `command` with `arguments`, and gives its response, whether it succeeded or not.
+    member this.Respond(command: string, arguments: (string * JsonNode) list) : JsonObject =
         sequence <- sequence + 1
         let seq = sequence
         Dap.write
             toServer
-            (Dap.object [ "seq", Dap.number seq; "type", Dap.string "request"; "command", Dap.string command; "arguments", Dap.object (defaultArg arguments []) ])
-        let response = this.Wait(fun message -> Dap.text "type" message = Some "response" && Dap.integer "request_seq" message = Some seq)
-        Assert.True(response.["success"].GetValue<bool>(), $"{command} failed: {response.ToJsonString()}")
-        response.["body"]
+            (Dap.object [ "seq", Dap.number seq; "type", Dap.string "request"; "command", Dap.string command; "arguments", Dap.object arguments ])
+        this.Wait(fun message -> Dap.text "type" message = Some "response" && Dap.integer "request_seq" message = Some seq)
 
     /// The next event named `name`'s body.
     member this.Event(name: string) : JsonNode =
@@ -481,3 +485,82 @@ let ``A run recorded without the debugger replays under it`` () =
     program.WaitForExit()
     Assert.Equal(recorded.StandardOutput.ReplaceLineEndings "\n", output.ReplaceLineEndings "\n")
     Assert.Contains("recorded", output)
+
+/// A program that calls a function twice, on a number the compiler can't know, then writes both results.
+let private twice =
+    "import nanyx/random as random\n\ndef double = { n: int ->\n  def twice = n * 2\n  twice\n}\n\ndef a = double(random.below(1) + 1)\ndef b = double(a)\nprintln(\"{a} {b}\")\n"
+
+/// A replay of `source`, recorded under the debugger with no breakpoints.
+let private replayOf (source: string) =
+    use stream = new MemoryStream()
+    let writer = new BinaryWriter(stream)
+    RecordingFile.writeHeader writer { FormatVersion = RecordingFile.formatVersion; CompilerVersion = "test"; ProgramHash = [||] }
+    using (sessionWith (Some(Recording writer)) source) (fun client ->
+        client.Launch [] |> ignore
+        Assert.Equal(0, client.Exited()))
+    writer.Flush()
+    match RecordingFile.read (stream.ToArray()) with
+    | Ok (_, entries) -> sessionWith (Some(Replaying entries)) source
+    | Error error -> failwith $"%A{error}"
+
+/// Where the program stopped: why, the innermost frame's name and line, and its locals.
+let private stoppedWith (client: Client) =
+    let reason, text = client.Stopped()
+    let stack = client.Stack()
+    if stack.IsEmpty then failwith $"stopped with {reason}, {text}, and no stack"
+    let name, line = List.head stack
+    reason, name, line, snd (client.Locals 1)
+
+[<Fact>]
+let ``A replay steps back to the statement before, and steps on from there, writing what the program writes once`` () =
+    use client = replayOf twice
+    Assert.Equal<int list>([ 10 ], client.Launch [ 10 ])
+    Assert.Equal(("breakpoint", "<top level>", 10, [ "a", "2"; "b", "4" ]), stoppedWith client)
+    client.Resume "stepBack"
+    Assert.Equal(("step", "<top level>", 9, [ "a", "2" ]), stoppedWith client)
+    client.Resume "stepBack"
+    Assert.Equal(("step", "<top level>", 8, []), stoppedWith client)
+    client.Resume "next"
+    Assert.Equal(("step", "<top level>", 9, [ "a", "2" ]), stoppedWith client)
+    // The breakpoint is reached again on the way on.
+    client.Resume "continue"
+    Assert.Equal(("breakpoint", "<top level>", 10, [ "a", "2"; "b", "4" ]), stoppedWith client)
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+    Assert.Equal("2 4\n", client.Output.ToString().ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``A replay continues backwards to the breakpoint before, or to its start`` () =
+    use client = replayOf twice
+    client.Launch [ 4; 10 ] |> ignore
+    Assert.Equal(("breakpoint", "double", 4, [ "n", "1" ]), stoppedWith client)
+    client.Resume "continue"
+    Assert.Equal(("breakpoint", "double", 4, [ "n", "2" ]), stoppedWith client)
+    client.Resume "continue"
+    Assert.Equal(("breakpoint", "<top level>", 10, [ "a", "2"; "b", "4" ]), stoppedWith client)
+    client.Resume "reverseContinue"
+    Assert.Equal(("breakpoint", "double", 4, [ "n", "2" ]), stoppedWith client)
+    client.Resume "reverseContinue"
+    Assert.Equal(("breakpoint", "double", 4, [ "n", "1" ]), stoppedWith client)
+    client.Resume "reverseContinue"
+    Assert.Equal(("pause", "<top level>", 8, []), stoppedWith client)
+    client.Resume "continue"
+    client.Stopped() |> ignore
+    client.Resume "continue"
+    client.Stopped() |> ignore
+    client.Resume "continue"
+    client.Stopped() |> ignore
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+    Assert.Equal("2 4\n", client.Output.ToString().ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``A run that isn't a replay can't step back`` () =
+    use client = session twice
+    client.Launch [ 9 ] |> ignore
+    client.Stopped() |> ignore
+    let refused = client.Respond("stepBack", [ "threadId", Dap.number 1 ])
+    Assert.False(refused.["success"].GetValue<bool>())
+    Assert.Equal("Stepping back needs a recorded run: debug it with --replay", refused.["message"].GetValue<string>())
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())

@@ -393,6 +393,7 @@ module WasmRunner =
 
     /// `runListening` for a module, `wasm`, that exports its start function as `start`, recorded or replayed as `mode`
     /// says (see `runRecorded`): each call marked with the statement probes the program has passed, and given to `called`.
+    /// A replay writes what the program writes only while `echoes` says.
     /// A replay that diverges tells `listener` as a crash does, before it stops the program.
     let runListeningRecorded
         (io: ProgramIo)
@@ -403,6 +404,7 @@ module WasmRunner =
         (listener: IProbeListener)
         (mode: RecordingMode)
         (called: string * string -> Call -> unit)
+        (echoes: unit -> bool)
         : Result<unit, RunError> =
         let steps = ref 0L
         let counting =
@@ -413,7 +415,7 @@ module WasmRunner =
                 member _.Local(name, text) = listener.Local(name, text)
                 member _.Written() = listener.Written()
                 member _.Crashed message = listener.Crashed message }
-        let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed }
+        let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed; Echoes = echoes }
         executeInspecting io arguments directories (Binary wasm) (Some start) ignore ignore (Some counting) None Probing.leftToProgram (Some (mode, watch)) |> fst
 
     /// The imports of the module `wasm` a recording can't hold yet (see `RecordedImports.unsupported`), or why it isn't a

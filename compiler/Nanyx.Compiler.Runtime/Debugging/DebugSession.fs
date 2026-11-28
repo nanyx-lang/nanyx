@@ -86,3 +86,30 @@ module DebugSession =
     let onEntry (at: Location) (session: DebugSession) : StopReason option * DebugSession =
         if session.Pausing then Some Paused, { session with Resume = (Continue, 0); Pausing = false; StoppedAt = None }
         else None, passed at session
+
+    /// The statements of `history` before the `current`th, by their count, that a debugger can stop at: those it shows
+    /// the frame of, which a function the compiler made, such as the host's start, isn't.
+    let private before (history: (Location * bool) list) (current: int64) =
+        history
+        |> List.mapi (fun index (place, shown) -> int64 (index + 1), place, shown)
+        |> List.filter (fun (step, _, shown) -> step < current && shown)
+
+    /// Where a replay stepping back from the statement it stopped at, the `current`th, goes, given `history`, the place of
+    /// each statement the run passed before it, by its count, and whether the debugger shows its frame: the last before
+    /// it at its depth or shallower that it shows, the statement a step over would have stopped at before this one. The
+    /// first it shows when there is none.
+    let stepBack (history: (Location * bool) list) (current: int64) (at: Location) : int64 =
+        let earlier = before history current
+        match earlier |> List.filter (fun (_, place, _) -> place.Depth <= at.Depth) |> List.tryLast with
+        | Some (step, _, _) -> step
+        | None -> earlier |> List.tryHead |> Option.map (fun (step, _, _) -> step) |> Option.defaultValue current
+
+    /// Where a replay continuing backwards from the `current`th statement goes, given `history` (see `stepBack`): the last
+    /// statement before it on a breakpoint of `session`, and that it is one; or the first the debugger shows, and that it
+    /// isn't.
+    let reverseContinue (session: DebugSession) (history: (Location * bool) list) (current: int64) : int64 * bool =
+        let earlier = before history current
+        let onBreakpoint (place: Location) = session.Breakpoints |> Map.tryFind place.File |> Option.exists (Set.contains place.Line)
+        match earlier |> List.filter (fun (_, place, _) -> onBreakpoint place) |> List.tryLast with
+        | Some (step, _, _) -> step, true
+        | None -> (earlier |> List.tryHead |> Option.map (fun (step, _, _) -> step) |> Option.defaultValue current), false

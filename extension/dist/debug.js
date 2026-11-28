@@ -59,11 +59,15 @@ function resolvedLaunch(config, active) {
 /**
  * The arguments of `nanyx` for a session that debugs `program` with `args`, which follow a `--`: on its standard
  * streams, or, given `portFile`, on a port of 127.0.0.1 the system chooses and `nanyx` writes to that file, the program
- * then having the terminal it runs in.
+ * then having the terminal it runs in. A run `recording` says to record, or to replay, is recorded or replayed.
  */
-function debugArguments(program, args = [], portFile) {
+function debugArguments(program, args = [], portFile, recording = {}) {
     const listening = portFile ? ["--dap-port", "0", "--dap-port-file", portFile] : [];
-    return ["run", "--debug", ...listening, program, ...(args.length > 0 ? ["--", ...args] : [])];
+    const recorded = [
+        ...(recording.record ? ["--record", recording.record] : []),
+        ...(recording.replay ? ["--replay", recording.replay] : [])
+    ];
+    return ["run", "--debug", ...listening, ...recorded, program, ...(args.length > 0 ? ["--", ...args] : [])];
 }
 /**
  * Where a session's program reads and writes, and why it isn't where `config` asked: in a terminal, as by default,

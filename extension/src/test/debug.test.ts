@@ -25,6 +25,29 @@ test("a session runs nanyx run --debug, with the program's arguments after a --"
   assert.deepEqual(debugArguments("/work/tool.nyx", ["--verbose", "in.txt"]), ["run", "--debug", "/work/tool.nyx", "--", "--verbose", "in.txt"]);
 });
 
+test("a session that records or replays its run passes the file before the program", () => {
+  assert.deepEqual(debugArguments("/work/tool.nyx", [], undefined, { replay: "/work/bug.rec" }), [
+    "run",
+    "--debug",
+    "--replay",
+    "/work/bug.rec",
+    "/work/tool.nyx"
+  ]);
+  assert.deepEqual(debugArguments("/work/tool.nyx", ["in.txt"], "/tmp/x.port", { record: "/work/run.rec" }), [
+    "run",
+    "--debug",
+    "--dap-port",
+    "0",
+    "--dap-port-file",
+    "/tmp/x.port",
+    "--record",
+    "/work/run.rec",
+    "/work/tool.nyx",
+    "--",
+    "in.txt"
+  ]);
+});
+
 test("a session runs in its cwd, or the script's directory, or the package's", () => {
   assert.equal(workingDirectory("/work/tool.nyx", "/elsewhere"), "/elsewhere");
   assert.equal(workingDirectory(path.join("/work", "tool.nyx"), undefined), path.join("/work"));

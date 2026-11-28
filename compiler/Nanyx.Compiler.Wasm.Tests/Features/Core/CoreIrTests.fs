@@ -410,6 +410,7 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       NamedTypes = Map.empty
       Dbg = CoreIrLowerInput.PrintedFrom None
       Probes = false
+      Units = None
       TypeIds = CoreIrTypeIds.TypeIds()
       TypeDefinitions = Map.empty }
 

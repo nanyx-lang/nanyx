@@ -307,15 +307,19 @@ module Compiler =
     /// error says which phase it came from. The check is reported to the listener of `checkedModules` as it starts
     /// and ends, by the module's `originKey`, with the imports' checks inside it.
     let rec internal typecheckModule (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        typecheckModuleAs false checkedModules origin source visited
+
+    /// `typecheckModule`, of a module another imports (`asImport`), or of a program's own.
+    and private typecheckModuleAs (asImport: bool) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
         checkedModules.Listener.ModuleStarted key
         let stopwatch = System.Diagnostics.Stopwatch.StartNew()
-        let checkedModule = checkModule checkedModules origin source visited
+        let checkedModule = checkModule asImport checkedModules origin source visited
         checkedModules.Listener.ModuleFinished(key, stopwatch.Elapsed)
         checkedModule
 
-    /// `typecheckModule`, unreported.
-    and private checkModule (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+    /// `typecheckModuleAs`, unreported.
+    and private checkModule (asImport: bool) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
         let buildHost, hostModules = hostOf checkedModules origin
         // A file of the host's package, or of a package it depends on, such as the interface package it implements.
@@ -847,13 +851,17 @@ module Compiler =
                     | SourceFile _
                     | InMemory -> written |> Set.filter (ModuleLinking.isAttachedName state.TypeDefs.ContainsKey)
                 let instances = merged.InlinedInstances |> Map.fold (fun acc id found -> acc |> Map.add id found) state.ContextInstances
+                // A program with measured values keeps the prelude's functions `dbg` writes one with. A module checked
+                // for an import keeps none, so that what a program inlines from it is as it was (see
+                // `MeasuredText.holdMeasured`).
+                let measured = not asImport && MeasuredText.holdMeasured subst state.ExprTypes.Values
                 let inlined =
                     merged.Inlined @ merged.PreludeInlined
                     |> List.filter (function
                         | Kind (Def (ValueDef(_, name, _, _))) -> not (ownNames.Contains name)
                         | _ -> true)
                     |> ModuleLinking.distinctDefinitions
-                    |> ModuleLinking.reachedItems instances backendOwn (merged.ComponentExports |> List.map _.Definition)
+                    |> ModuleLinking.reachedItems instances backendOwn (merged.ComponentExports |> List.map _.Definition) measured
                 // The names the imports and the prelude bring in, as written (`foo`, or `m.foo` under an
                 // alias), each meaning the definition the environment settled on (an explicit import's over
                 // the prelude's), less the names the module declares at the top level itself.
@@ -1094,7 +1102,7 @@ module Compiler =
                         | None ->
                             lazy
                                 (let own = CheckedModules(None, None, checkedModules.Listener)
-                                 let checkedModule = typecheckModule own origin source visited
+                                 let checkedModule = typecheckModuleAs true own origin source visited
                                  checkedModule, own.Imported)
                     let checking = checkedStandardLibrary.GetOrAdd((key, source), check)
                     if checking.IsValueCreated then checkedModules.Listener.ModuleReused key
@@ -1104,7 +1112,7 @@ module Compiler =
                     checkedModule
                 | SourceFile path when checkedModules.Edited.IsNone -> typecheckSourceFile checkedModules origin path visited
                 | SourceFile _
-                | InMemory -> typecheckModule checkedModules origin (readSource ()) visited
+                | InMemory -> typecheckModuleAs true checkedModules origin (readSource ()) visited
             checkedModules.[key] <- checkedModule
             checkedModule
 
@@ -1216,7 +1224,7 @@ module Compiler =
                 read.Add((file, text))
                 text
             let own = CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
-            let checkedModule = typecheckModule own origin (reading path) visited
+            let checkedModule = typecheckModuleAs true own origin (reading path) visited
             let imports = own.Imported
             for importKey, imported in imports do
                 checkedModules.AddImported(importKey, imported)

@@ -21,6 +21,10 @@ export interface NanyxLaunch {
   cwd?: string;
   /** Where the program reads and writes: a terminal of its own, or the Debug Console, with no input. */
   console?: DebugConsole;
+  /** A file to record the run to, as `nanyx run --record` does. */
+  record?: string;
+  /** A recording to replay, made by `nanyx run --record`, in which the session can step backwards. */
+  replay?: string;
 }
 
 /** Where a debugged program reads and writes. */
@@ -47,11 +51,20 @@ export function resolvedLaunch(config: NanyxLaunch, active: string | undefined):
 /**
  * The arguments of `nanyx` for a session that debugs `program` with `args`, which follow a `--`: on its standard
  * streams, or, given `portFile`, on a port of 127.0.0.1 the system chooses and `nanyx` writes to that file, the program
- * then having the terminal it runs in.
+ * then having the terminal it runs in. A run `recording` says to record, or to replay, is recorded or replayed.
  */
-export function debugArguments(program: string, args: string[] = [], portFile?: string): string[] {
+export function debugArguments(
+  program: string,
+  args: string[] = [],
+  portFile?: string,
+  recording: Pick<NanyxLaunch, "record" | "replay"> = {}
+): string[] {
   const listening = portFile ? ["--dap-port", "0", "--dap-port-file", portFile] : [];
-  return ["run", "--debug", ...listening, program, ...(args.length > 0 ? ["--", ...args] : [])];
+  const recorded = [
+    ...(recording.record ? ["--record", recording.record] : []),
+    ...(recording.replay ? ["--replay", recording.replay] : [])
+  ];
+  return ["run", "--debug", ...listening, ...recorded, program, ...(args.length > 0 ? ["--", ...args] : [])];
 }
 
 /**

@@ -131,6 +131,10 @@ type LowerInput =
       Dbg: DbgBuild
       /// Whether the module has debug probes (see `CoreIrProbes`).
       Probes: bool
+      /// The units of measure the module can write, which `dbg` writes a measured value in (see `MeasuredText`), if it
+      /// has the prelude's functions that write one: a program with no measured value of its own has none of them (see
+      /// `MeasuredText.holdMeasured`).
+      Units: UnitInfo list option
       /// The numbers the types `Type` values stand for are at run time (see `CoreIrTypeIds`).
       TypeIds: CoreIrTypeIds.TypeIds
       /// The type definitions in scope, by name: what a type's description says of it besides its structure, its doc
