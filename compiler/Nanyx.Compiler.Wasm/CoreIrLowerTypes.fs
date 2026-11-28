@@ -153,7 +153,7 @@ let private sameGroup (body: Ty) (body': Ty) : bool =
                     let first, first' = firstCopy first, firstCopy first'
                     if not (LanguagePrimitives.PhysicalEquality first first') then groupCopies.AddOrUpdate(first', first))
             same)
-    | _ -> body = body'
+    | _ -> TypeIdentity.equal body body'
 
 /// Which of its group's types the closed definition `body` is: its position for a member of a group, and 0 for a type
 /// that names only itself.
@@ -167,7 +167,8 @@ let private sameBody (body: Ty) (body': Ty) : bool = selectedIn body = selectedI
 
 /// Whether two references to recursive types, each by its definition and arguments (see `recursiveReference`), are to
 /// the same type at the same arguments.
-let private sameReference ((body, args): Ty * Ty list) ((body', args'): Ty * Ty list) : bool = sameBody body body' && args = args'
+let private sameReference ((body, args): Ty * Ty list) ((body', args'): Ty * Ty list) : bool =
+    sameBody body body' && args.Length = args'.Length && List.forall2 TypeIdentity.equal args args'
 
 /// The references `ty` holds to a type of the group of the closed definition `key` (see `sameGroup`), but for those
 /// inside such a reference: in the arguments of a reference to another recursive type, and anywhere else in the types it
@@ -231,13 +232,25 @@ let private conversions = new System.Threading.ThreadLocal<int64>(fun () -> 0L)
 /// How many types this thread has converted itself (see `conversions`).
 let internal conversionCount () = conversions.Value
 
-/// `ty` without the contexts its function types require, to compare types as values alone.
+/// `ty` without the contexts its function types require, to compare types as values alone. A part that requires none
+/// is kept as it is, the same instance, so that comparing two such types stops where they share one (see
+/// `TypeIdentity`).
 let rec private withoutContexts (ty: Ty) : Ty =
+    let same (a: Ty) (b: Ty) = obj.ReferenceEquals(a, b)
+    let all (tys: Ty list) (tys': Ty list) = List.forall2 same tys tys'
     match ty with
-    | TyFunc(input, output, _) -> TyFunc(withoutContexts input, withoutContexts output, [])
-    | TyRecord(fields, order) -> TyRecord(fields |> Map.map (fun _ -> withoutContexts), order)
-    | TyApply(name, args) -> TyApply(name, args |> List.map withoutContexts)
-    | TyUnion items -> TyUnion(items |> List.map withoutContexts)
+    | TyFunc(input, output, contexts) ->
+        let input', output' = withoutContexts input, withoutContexts output
+        if contexts.IsEmpty && same input input' && same output output' then ty else TyFunc(input', output', [])
+    | TyRecord(fields, order) ->
+        let fields' = fields |> Map.map (fun _ -> withoutContexts)
+        if fields |> Map.forall (fun name fieldTy -> same fieldTy fields'.[name]) then ty else TyRecord(fields', order)
+    | TyApply(name, args) ->
+        let args' = args |> List.map withoutContexts
+        if all args args' then ty else TyApply(name, args')
+    | TyUnion items ->
+        let items' = items |> List.map withoutContexts
+        if all items items' then ty else TyUnion items'
     | _ -> ty
 
 /// The names of the tags `ty` holds, through unions and aliases.
@@ -274,13 +287,14 @@ and private bindSchemeWith (rests: bool) (bindings: Map<int, Ty>) (scheme: Ty) (
     match Unifier.unalias scheme, Unifier.unalias instance with
     | TyVar v, _ ->
         match bindings |> Map.tryFind v.Id with
-        | Some bound when oneTagAsTag bound <> oneTagAsTag instance -> cannot "a type variable that stands for two types in one call"
+        | Some bound when not (TypeIdentity.equal (oneTagAsTag bound) (oneTagAsTag instance)) ->
+            cannot "a type variable that stands for two types in one call"
         | _ -> bindings |> Map.add v.Id instance
     | TyPrimitive a, TyPrimitive b when a = b -> bindings
     | TyFunc(input, output, contexts), TyFunc(input', output', contexts') ->
         bindScheme (bindScheme (bindContexts bindings contexts contexts') input input') output output'
     | TyContexts contexts, TyContexts contexts' -> bindContexts bindings contexts contexts'
-    | TyRecord(fields, _), TyRecord(fields', _) when Set.ofSeq fields.Keys = Set.ofSeq fields'.Keys ->
+    | TyRecord(fields, _), TyRecord(fields', _) when fields.Count = fields'.Count && fields.Keys |> Seq.forall fields'.ContainsKey ->
         fields |> Map.fold (fun acc key fieldTy -> bindScheme acc fieldTy fields'.[key]) bindings
     // A function that reads fields of any record that has them, used at a record: its other fields are the rest.
     | TyOpenRecord(fields, rest), TyRecord(fields', order) when fields.Keys |> Seq.forall fields'.ContainsKey ->
