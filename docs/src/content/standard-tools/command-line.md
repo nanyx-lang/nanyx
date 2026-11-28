@@ -24,6 +24,8 @@ nanyx api-check <older.nyxpkg> <newer.nyxpkg>
 nanyx publish [<package>]
 nanyx unlist <package> <version>
 nanyx manifest --json [<package>]
+nanyx traces list [<module.def>]
+nanyx traces pin <trace> | unpin <trace>
 nanyx search <query>
 nanyx lsp [<options>]
 nanyx hello
@@ -254,6 +256,20 @@ which test it is and no outcome, and a `summary`.
 
 A package whose manifest can't be read writes its error to standard error, as text, and nothing to standard output.
 The exit code is as with text.
+
+## `nanyx traces`
+
+A project keeps traces of its functions' calls, each the call's values and what it read, to be shown and replayed in
+the editor: what keeps them, and replaying one, are being built ([Debugging](../work-in-progress/debugging#plan)). They
+are in `.nanyx/traces` under the project's root, its manifest's directory, or the current directory for a script,
+which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
+pinned.
+
+- **`nanyx traces list`** lists them by function, newest first, each with when it was made, what made it, a test or a
+  request, whether it is pinned, and its file. With a function, as `shapes.measure`, or ``geometry.`adds points` ``
+  for a def whose name has spaces, it lists that function's alone, and exits with 1 if it has none.
+- **`nanyx traces pin <trace>`** keeps the trace whatever newer ones come, and **`unpin`** lets it go again: one older
+  than the function's newest 20 is deleted then. A file that isn't one of the project's traces exits with 1.
 
 ## Exit codes
 

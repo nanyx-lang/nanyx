@@ -106,3 +106,19 @@ text of each file of the program's own code, named as its table of places names 
 library comes with the compiler, so its version stands for it. Debug probes are left out, since they make no call a
 recording holds, so a recording made without them replays in a build with them. A replay refuses a recording whose
 compiler or hash isn't this one's (NYX0320): a recording is only promised to replay on the compiler that wrote it.
+
+# Traces
+
+A trace ([#3199](https://github.com/nanyx-lang/nanyx/issues/3199)) is a recording of one call of a function, kept to be
+shown and replayed in the editor through the code as it is then, so it has no program hash
+(`Nanyx.Compiler.Runtime/Recording/TraceFile.fs`). Its file is the bytes `NYXTRC`, the format's version, and a header:
+the function, its module's path and its def's name, what made the call, a test by its name or a request by its method
+and path, when, in milliseconds since 1970, and the compiler's version, its strings written by their UTF-8 length
+first, as .NET's `BinaryWriter` writes them. A recording of the call follows, as `RecordingFile` writes one, with an
+empty program hash.
+
+A project keeps its traces in `.nanyx/traces` under its root (`TraceStore`), which `save` makes with a `.gitignore` of
+`*`. Each function has a directory, `<module>/<def>`, each name escaped as a file's name can be on any system, a
+character it can't have written `%` and its code. A trace's file is named by when it was made, so its function's are in
+order by name, and a pinned one's name ends `.pinned.nyxtrace`. Saving a trace prunes its function's to the newest 20
+not pinned, and so does unpinning one. `nanyx traces` lists, pins and unpins them (`TracesCommand.cs`).

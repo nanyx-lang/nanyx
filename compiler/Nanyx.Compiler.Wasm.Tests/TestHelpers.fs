@@ -278,6 +278,7 @@ let private command (arguments: string list) : Shell -> int =
         fun shell ->
             CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput)
     | "pull" :: path -> fun shell -> CliCommands.PullIn(shell, Array.ofList path)
+    | "traces" :: rest -> fun shell -> CliCommands.TracesIn(shell, Array.ofList rest)
     | "bump" :: path -> fun shell -> CliCommands.BumpIn(shell, Array.ofList path)
     | [ "api-check"; older; newer ] -> fun shell -> CliCommands.ApiCheckIn(shell, older, newer)
     | "publish" :: path -> fun shell -> CliCommands.PublishIn(shell, Array.ofList path)
