@@ -30,6 +30,11 @@
     <Content Include="..\..\examples\fizzbuzzbaz.nyx;..\..\examples\Nim.nyx;..\..\examples\shop.nyx" Link="wwwroot\examples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The page runs no linter packages, so it goes without the official linter's lint build (see CheckedLibrary.targets). -->
+  <PropertyGroup>
+    <ShipLintBuilds>false</ShipLintBuilds>
+  </PropertyGroup>
+
   <Import Project="..\CheckedLibrary.targets" />
 
   <!--
