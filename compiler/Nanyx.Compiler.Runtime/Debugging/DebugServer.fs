@@ -93,6 +93,8 @@ module DebugServer =
         let gate = obj ()
         let mutable session = DebugSession.start
         let mutable stopOnEntry = false
+        // Whether the program is writing a probe's locals (see the listener's `Probe`).
+        let mutable writing = false
         let mutable terminating = false
         let mutable resumed: (Resume option) = None
         // Stepping back, in a replay: the program is run again from its start to the statement it steps back to, by its
@@ -186,6 +188,12 @@ module DebugServer =
                     session <- DebugSession.resume resume at session)
             | _ -> ()
 
+        let reasonName (reason: StopReason) =
+            match reason with
+            | AtBreakpoint -> "breakpoint"
+            | AfterStep -> "step"
+            | Paused -> "pause"
+
         let locationOf (probe: Probe) =
             match probe.Place with
             | (_, file, line, _) :: _ -> Some { File = file; Line = line; Depth = stack.Depth }
@@ -195,89 +203,104 @@ module DebugServer =
             { new IProbeListener with
                 member _.Probe probe =
                     if terminating || rewinding then raise Terminated
-                    let before = stack.Depth
-                    stack.Pass probe
-                    match probe.Kind with
-                    | Entry _ ->
-                        // A new frame: what the debugger had at its depth was another's.
-                        frameLocals.Remove(stack.Depth) |> ignore
-                        match locationOf probe with
-                        | None -> NoLocals
-                        | Some at ->
-                            let reason =
-                                lock gate (fun () ->
-                                    takePause ()
-                                    let reason, next = DebugSession.onEntry at session
-                                    session <- next
-                                    reason)
-                            match reason with
-                            | Some reason ->
-                                written.Clear()
-                                pending <- Some(reason, at)
-                                InFull
+                    // While a probe's locals are written, the printers run code of their own, a map's `toList`, whose
+                    // probes would write its locals again, without end: those probes are passed over, their entries and
+                    // returns in pairs, so the stack is as it was.
+                    if writing then NoLocals
+                    else
+                    let wanted =
+                        let before = stack.Depth
+                        stack.Pass probe
+                        match probe.Kind with
+                        | Entry _ ->
+                            // A new frame: what the debugger had at its depth was another's.
+                            frameLocals.Remove(stack.Depth) |> ignore
+                            match locationOf probe with
                             | None -> NoLocals
-                    | Return ->
-                        frameLocals.Remove before |> ignore
-                        locationOf probe |> Option.iter (fun at -> lock gate (fun () -> session <- DebugSession.passed at session))
-                        NoLocals
-                    // Just before a call that never returns: the locals are always asked for, and kept as the frame's.
-                    // It runs once, on the way into a crash, so it costs nothing a run that doesn't crash pays.
-                    | Crashing ->
-                        match locationOf probe with
-                        | None -> NoLocals
-                        | Some at ->
-                            written.Clear()
-                            recordingAt <- Some at
-                            InFull
-                    | Statement ->
-                        match locationOf probe with
-                        | None -> NoLocals
-                        | Some at ->
-                            steps <- steps + 1L
-                            furthest <- max furthest steps
-                            history.Add((at, stack.Innermost |> Option.exists (fun frame -> not (frame.Name.StartsWith "__"))))
-                            // The pause asked for taken, and the session read and written, at once, so that none is lost.
-                            let reason =
-                                lock gate (fun () ->
-                                    takePause ()
-                                    let reason, next =
-                                        match aiming with
-                                        // A run again stops at the statement it steps back to, and nowhere before it.
-                                        | Some (step, reason) when step = steps ->
-                                            aiming <- None
-                                            Some reason, { session with StoppedAt = None }
-                                        | Some _ -> None, session
-                                        | None when stopOnEntry ->
-                                            stopOnEntry <- false
-                                            Some Paused, { session with StoppedAt = None }
-                                        | None -> DebugSession.onStatement at session
-                                    session <- next
-                                    reason)
-                            written.Clear()
-                            match reason with
-                            | Some reason ->
-                                // It stops once the locals are written, before the statement runs (see `Written`), and
-                                // shows them whole.
-                                pending <- Some(reason, at)
-                                InFull
-                            | None ->
-                                // Each statement's locals are kept as its frame's, so that a frame further out shows its
-                                // locals as of its call. Within a budget each, so that a large value, written at every
-                                // statement, costs no more than a small one (#3253).
+                            | Some at ->
+                                let reason =
+                                    lock gate (fun () ->
+                                        takePause ()
+                                        let reason, next = DebugSession.onEntry at session
+                                        session <- next
+                                        reason)
+                                match reason with
+                                | Some reason when isLibrary at.File ->
+                                    stopHere (reasonName reason) None (Some at)
+                                    NoLocals
+                                | Some reason ->
+                                    written.Clear()
+                                    pending <- Some(reason, at)
+                                    InFull
+                                | None -> NoLocals
+                        | Return ->
+                            frameLocals.Remove before |> ignore
+                            locationOf probe |> Option.iter (fun at -> lock gate (fun () -> session <- DebugSession.passed at session))
+                            NoLocals
+                        // Just before a call that never returns: the locals are always asked for, and kept as the frame's.
+                        // It runs once, on the way into a crash, so it costs nothing a run that doesn't crash pays.
+                        | Crashing ->
+                            match locationOf probe with
+                            | None -> NoLocals
+                            | Some at when isLibrary at.File -> NoLocals
+                            | Some at ->
+                                written.Clear()
                                 recordingAt <- Some at
-                                WithinBudget
+                                InFull
+                        | Statement ->
+                            match locationOf probe with
+                            | None -> NoLocals
+                            | Some at ->
+                                steps <- steps + 1L
+                                furthest <- max furthest steps
+                                history.Add((at, stack.Innermost |> Option.exists (fun frame -> not (frame.Name.StartsWith "__"))))
+                                // The pause asked for taken, and the session read and written, at once, so that none is lost.
+                                let reason =
+                                    lock gate (fun () ->
+                                        takePause ()
+                                        let reason, next =
+                                            match aiming with
+                                            // A run again stops at the statement it steps back to, and nowhere before it.
+                                            | Some (step, reason) when step = steps ->
+                                                aiming <- None
+                                                Some reason, { session with StoppedAt = None }
+                                            | Some _ -> None, session
+                                            | None when stopOnEntry ->
+                                                stopOnEntry <- false
+                                                Some Paused, { session with StoppedAt = None }
+                                            | None -> DebugSession.onStatement at session
+                                        session <- next
+                                        reason)
+                                written.Clear()
+                                match reason with
+                                // A frame of the standard library's or a package's has no locals the debugger writes:
+                                // their code makes values a part at a time, an array before its elements, which a
+                                // printer would read half made. It stops there with none.
+                                | Some reason when isLibrary at.File ->
+                                    stopHere (reasonName reason) None (Some at)
+                                    NoLocals
+                                | None when isLibrary at.File -> NoLocals
+                                | Some reason ->
+                                    // It stops once the locals are written, before the statement runs (see `Written`), and
+                                    // shows them whole.
+                                    pending <- Some(reason, at)
+                                    InFull
+                                | None ->
+                                    // Each statement's locals are kept as its frame's, so that a frame further out shows its
+                                    // locals as of its call. Within a budget each, so that a large value, written at every
+                                    // statement, costs no more than a small one (#3253).
+                                    recordingAt <- Some at
+                                    WithinBudget
+                    writing <- wanted <> NoLocals
+                    wanted
                 member _.Local(name, text) = written.Add((name, text))
                 member _.Written() =
+                    writing <- false
                     match pending with
                     | Some(reason, at) ->
                         pending <- None
                         frameLocals.[at.Depth] <- (List.ofSeq written, at.Line)
-                        let reason =
-                            match reason with
-                            | AtBreakpoint -> "breakpoint"
-                            | AfterStep -> "step"
-                            | Paused -> "pause"
-                        stopHere reason None (Some at)
+                        stopHere (reasonName reason) None (Some at)
                     | None ->
                         match recordingAt with
                         | Some at ->
@@ -445,6 +468,8 @@ module DebugServer =
                                 $"Locals at line {line}, values cut short: stop in this frame to see them whole"
                             else $"Locals at line {line}"
                         respond request [ "scopes", Dap.array ((scope name reference :> JsonNode) :: callsScope) ]
+                    | Some { Frame = { Place = Some(file, _) } } when isLibrary file ->
+                        respond request [ "scopes", Dap.array ((scope "The standard library's and packages' locals aren't shown" 0 :> JsonNode) :: callsScope) ]
                     | Some _ ->
                         respond request [ "scopes", Dap.array ((scope "No locals yet: this frame hasn't reached a statement" 0 :> JsonNode) :: callsScope) ]
                     | None -> refuse request "There is no such frame"
