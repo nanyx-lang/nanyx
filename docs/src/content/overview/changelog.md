@@ -8,6 +8,26 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.56.0
+
+*28 November 2026*
+
+The debugger now works on a recorded or replayed run, `nanyx run` on a file of tests runs them, and two new
+refactorings turn a list of records into a table literal and back.
+
+**Tools**
+
+- `nanyx run --debug --replay <file>` debugs a recorded run, stopping at the same places with the same values every
+  time, and `--debug --record` records the run it debugs. The debugger's Calls scope lists each call the run made to read
+  or write outside, by the function the program called ([A recorded run](../standard-tools/debugger#a-recorded-run)).
+- `nanyx run` on a single file that has tests and no program runs its tests, as `nanyx test` on that file does: a test
+  file, which was `NYX0045`, and a script with no statements and no `@entry`, which ran nothing. An option only a program
+  takes, such as `--debug` or program arguments, is refused there with a usage error that names it
+  ([`nanyx run`](../standard-tools/command-line#nanyx-run)).
+- Two refactorings in the editor: **Convert to table** writes a list literal of records with the same named fields as a
+  table literal, and **Convert to list of records** writes a table literal back as the list it stands for
+  ([Refactorings](../standard-tools/vs-code-extension#refactorings)).
+
 # 0.55.0
 
 *28 November 2026*

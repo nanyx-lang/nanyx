@@ -87,7 +87,7 @@ compiles it ([#3098](https://github.com/nanyx-lang/nanyx/issues/3098)).
 
 ## Scripts
 
-`nanyx test file.nyx` runs the tests in a script. The script's top-level statements are its entry, so they are not run, as a package's `@entry` is not.
+`nanyx test file.nyx` runs the tests in a script. The script's top-level statements are its entry, so they are not run, as a package's `@entry` is not. `nanyx run` of a script with no statements and no `@entry`, or of a test file, runs its tests too, as there is no program to run.
 
 # Asserting
 

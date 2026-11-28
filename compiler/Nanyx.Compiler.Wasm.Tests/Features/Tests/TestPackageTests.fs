@@ -124,11 +124,10 @@ PASS pricing.tests.`the subtotal adds up every line`
     )
 
 [<Fact>]
-let ``nanyx run of a test package's test file says it is a test file, and to use nanyx test`` () =
+let ``nanyx run of a test package's test file runs its tests in the package's test build`` () =
     let outcome = nanyxBeside testPackage [ "run"; "cart-tests/tests/pricing.tests.nyx" ]
-    Assert.Equal(1, outcome.ExitCode)
-    Assert.Contains("error NYX0045", outcome.StandardError)
-    Assert.Contains("It is a test file of cart.tests", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Contains("PASS pricing.tests.`the subtotal adds up every line`", outcome.StandardOutput)
 
 [<Fact>]
 let ``nanyx check of a test package checks its test files`` () =

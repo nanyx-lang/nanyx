@@ -45,7 +45,7 @@ internal static partial class CliCommands
 
         if (debugFrom is not null)
         {
-            return Debug(shell, result, wasm, wat, programArguments, directories, packageRoot, debugFrom, debugMode, errors);
+            return Debug(shell, result, wasm, wat, programArguments, directories, packageRoot, debugFrom, debugMode, errors, record, inlineCalls, yieldAtEveryWait);
         }
 
         if (record is not null)
@@ -241,6 +241,10 @@ internal static partial class CliCommands
                 // The stack names the function, when there is one.
                 var function = arithmetic.stack.IsEmpty ? arithmetic.functionName : FSharpOption<string>.None;
                 errors.WriteLine($"Runtime error: {WasmRunner.describeFault(arithmetic.fault, function)}{WasmRunner.stackText(arithmetic.stack)}");
+                return 1;
+            // As the compiler writes a diagnostic with no place, and then the stack where the program asked.
+            case RunError.ReplayDiverged diverged:
+                errors.WriteLine($"error {DiagnosticCodes.ReplayDiverged.Code}: {DiagnosticCodes.ReplayDiverged.Title}\n  = {diverged.message}{WasmRunner.stackText(diverged.stack)}");
                 return 1;
             case RunError.CannotServe cannot:
                 errors.WriteLine($"error: the program can't be served on port {cannot.port}: {cannot.reason}. Give the host another `port` in its `settings`");

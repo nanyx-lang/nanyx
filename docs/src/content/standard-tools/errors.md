@@ -828,12 +828,11 @@ dependencies accept.
 
 `nanyx run` is given a package with no `@entry`, so there is nothing to run: a library, whose manifest names no host,
 or an application whose files declare no `@entry`. `nanyx run` and `nanyx build` report it for a
-[test package](../tour/packages#test-packages) too, and `nanyx run` for a test file, one the manifest's `tests` selects,
-which only a test build has. No example can show it, since it is reported by `nanyx run`, not by checking the package.
+[test package](../tour/packages#test-packages) too. A single test file is not an error: `nanyx run` runs its tests. No
+example can show it, since it is reported by `nanyx run`, not by checking the package.
 
 To fix it, run an application, or add an `@entry` to one of its files and name the host it runs under in its manifest,
-as `host = (package = "nanyx.cli.host", version = "...")`. Run a test package's tests, or a test file's, with
-`nanyx test`.
+as `host = (package = "nanyx.cli.host", version = "...")`. Run a test package's tests with `nanyx test`.
 
 # NYX0046: Keyword member whose type doesn't fit its kind
 
@@ -937,8 +936,8 @@ package cache and locked as any package from the index is, with the SHA-256 of i
 packs to another SHA-256 than the one the package index records for the same version, the copy its release attached:
 
 ```text
-warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.55.0'
-  = This compiler's nanyx.cli 0.55.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
+warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.56.0'
+  = This compiler's nanyx.cli 0.56.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
 ```
 
 The compiler builds with its own copy, which a lockfile it writes locks, so another machine that downloads the version
@@ -951,8 +950,8 @@ A warning, not an error: the build goes on. The package cache held a copy of a p
 compiler's version, that wasn't this compiler's, and the compiler replaced it with its own:
 
 ```text
-warning NYX0308: Stale copy of a shipped package replaced 'nanyx.cli.host 0.55.0'
-  = The package cache held a copy of nanyx.cli.host 0.55.0, in '…/.nanyx/packages/nanyx.cli.host/0.55.0', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. …
+warning NYX0308: Stale copy of a shipped package replaced 'nanyx.cli.host 0.56.0'
+  = The package cache held a copy of nanyx.cli.host 0.56.0, in '…/.nanyx/packages/nanyx.cli.host/0.56.0', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. …
 ```
 
 A compiler of the same version built from other sources leaves such a copy behind: one built from source whose
@@ -975,7 +974,7 @@ write to.
 # NYX0052: Package that needs another compiler
 
 The package's manifest says, with `nanyx` in its `package`, that it builds with a compiler newer than the one running,
-or with one compiler only, as `nanyx = "=0.55.0"`, which isn't the one running. The message names both versions:
+or with one compiler only, as `nanyx = "=0.56.0"`, which isn't the one running. The message names both versions:
 
 ```nanyx
 -- file: demo.nyxp
@@ -1015,7 +1014,7 @@ the new one. `nanyx.http` is the library's name now, so it is an error only wher
 -- file: demo.nyxp
 (
   package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "nanyx.console.core", version = "0.55.0")]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
+  dependencies = [(package = "nanyx.console.core", version = "0.56.0")]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
 )
 ```
 
@@ -3103,8 +3102,8 @@ To fix it, give `--replay` a file `nanyx run --record` made.
 
 # NYX0323: Run that can't be recorded
 
-`nanyx run --record` or `--replay` was given with a flag it can't go with, `--debug`, `--profile`, `--check-memory`,
-`--memory` or `--dbg-to`, or both at once, or for a program a recording can't hold yet: one that is served. The command
+`nanyx run --record` or `--replay` was given with a flag it can't go with, `--profile`, `--check-memory`, `--memory` or
+`--dbg-to`, or both at once, or for a program a recording can't hold yet: one that is served. The command
 exits with 2, and the program doesn't run:
 
 ```text

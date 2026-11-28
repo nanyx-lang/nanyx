@@ -39,7 +39,12 @@ its tasks take their turns as the recorded run's did, though it waits for nothin
 - **Recording**, a wrapper reads the bytes the call reads, makes the call through the trampoline, then reads the bytes it
   wrote, and appends the call to the recording.
 - **Replaying**, a wrapper checks the call against the next one in the recording: its name, its arguments and the bytes
-  it read. It then writes the recorded bytes into memory and returns the recorded results, without calling WASI. A call
+  it read. The arguments that are addresses in the program's memory aren't compared, since another build of the same
+  program, one with debug probes, puts its values elsewhere: each call's entry lists them, and the bytes they point to
+  are among those compared. It then writes the recorded bytes into memory and returns the recorded results, without calling WASI. It
+  writes them where this run's call puts them, a part at a time, each worked out as the parts before it left memory:
+  `fd_read`'s count first, then as much of its buffers as the count says. The pointers `args_get` and `environ_get`
+  write into their buffer move with it. A call
   that differs raises `ReplayDiverged`, which stops the program with its stack, as a trap does, and is reported as
   NYX0321. So is a call past the end of the recording, and a program that ends before the recording does. A write to
   standard output or standard error, and `proc_exit`, are made too, so the replay writes what the run wrote, and ends as
@@ -65,8 +70,19 @@ does when the program writing it was killed: the calls before it replay, and the
   at once will need the recording to hold how they interleave ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890),
   [#1891](https://github.com/nanyx-lang/nanyx/issues/1891)); each call already says which strand made it, so that can be
   added without changing the format.
-- **The step** is the count of statement probes the program had passed when it made the call, for the debugger to
-  replay to a step ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)). It is 0 in a build without probes.
+- **The step** is the count of statement probes the program had passed when it made the call, in a build with debug
+  probes (`WasmRunner.runListeningRecorded`), and 0 in one without. A replay under the debugger checks it against its
+  own count where both have one, and the debugger will replay to a step to step backwards
+  ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)).
+
+# Under the debugger
+
+`nanyx run --debug --record` and `--replay` run the program with debug probes and its start exported, and the debugger
+watches the run through a `RecordingWatch`: the step, each call made or answered, and a divergence, which it hears
+before the program stops, as it hears a crash, so it stops there with the frames still on the stack. It keeps each call,
+with the member that made it: the outermost frame of the shadow stack in a file of the standard library or a package,
+the function the program's own code called (`RecordedCalls.memberOf`). The Calls scope pages them by `start` and
+`count`, newest first, under a reference of its own, and writes each within the budget locals are written in.
 
 # The program's hash
 
