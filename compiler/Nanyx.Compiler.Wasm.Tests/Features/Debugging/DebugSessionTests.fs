@@ -70,3 +70,24 @@ let ``A pause stops at a function's entry too, and nothing else does`` () =
     let session = DebugSession.start |> DebugSession.withBreakpoints "main.nyx" [ 1 ]
     Assert.Equal(None, fst (DebugSession.onEntry (at 1 2) session))
     Assert.Equal(Some Paused, fst (DebugSession.onEntry (at 1 2) (DebugSession.pause session)))
+
+/// A run's statements: the host's start's, which the debugger doesn't show, then one at the top level, then three in a
+/// function it calls, then two more at the top level.
+let private run = (at 9 0, false) :: ([ at 1 1; at 2 2; at 3 2; at 4 2; at 6 1; at 7 1 ] |> List.map (fun place -> place, true))
+
+[<Fact>]
+let ``Stepping back goes to the statement before as deep or shallower, past the functions called in between`` () =
+    // From the 6th, at line 6, past the function's three, to the 2nd.
+    Assert.Equal(2L, DebugSession.stepBack run 6L (at 6 1))
+    // From inside the function, to the statement before it there.
+    Assert.Equal(4L, DebugSession.stepBack run 5L (at 4 2))
+    // From the first the debugger shows, it stays, rather than going into the host's start.
+    Assert.Equal(2L, DebugSession.stepBack run 2L (at 1 1))
+
+[<Fact>]
+let ``Continuing backwards goes to the last statement before on a breakpoint, or to the first the debugger shows`` () =
+    let session = DebugSession.withBreakpoints "main.nyx" [ 3; 6 ] DebugSession.start
+    Assert.Equal((6L, true), DebugSession.reverseContinue session run 7L)
+    Assert.Equal((4L, true), DebugSession.reverseContinue session run 6L)
+    // The start is the first statement the debugger shows, not the host's.
+    Assert.Equal((2L, false), DebugSession.reverseContinue session run 4L)

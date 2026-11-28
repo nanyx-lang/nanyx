@@ -100,5 +100,19 @@ A recording made under the debugger marks each call with the statements the prog
 replay under the debugger checks it: a replay that reaches a call at another statement stops there, as a crash does,
 with the message, and continuing ends it ([NYX0321](./errors#nyx0321-replay-that-diverged)).
 
+# Stepping backwards
+
+A replay can go backwards, as the editor offers once it has one (in VS Code, **Step Back** and **Reverse** in the debug
+toolbar):
+
+- **Step back** goes to the statement before, in the function it stopped in or the one that called it, as a step over
+  would have stopped at it going forwards.
+- **Continue backwards** goes to the last breakpoint before, or, with none, to the program's first statement.
+
+The debugger goes back by running the replay again from its start, to that statement, which a replay does exactly: the
+same values, the same stack, and the same calls in the Calls scope, as of then. It writes nothing the program wrote
+already, so the program's output doesn't repeat. Going back from far into a long run takes as long as the run took to
+get there. A run that isn't a replay can't step back: record it first.
+
 How the runtime keeps the stack, answers the probes and stops is described in
 [Debug probes](../deep-dives/debug-probes#the-debugger).

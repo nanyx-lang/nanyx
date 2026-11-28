@@ -405,6 +405,14 @@
                 "description": "The directory the program runs in. Without it, the script's directory, or the package's.",
                 "default": "${workspaceFolder}"
               },
+              "record": {
+                "type": "string",
+                "description": "Record the run to this file, as nanyx run --record does: everything the program reads, in full, so that a session can replay it."
+              },
+              "replay": {
+                "type": "string",
+                "description": "Replay the recording in this file, made by nanyx run --record of the same program: the session reads what the recorded run read, and can step backwards."
+              },
               "console": {
                 "type": "string",
                 "enum": [

@@ -26,11 +26,14 @@ type RecordingWatch =
       /// Each call made or answered, by its module and name, as the recording holds it.
       Called: string * string -> Call -> unit
       /// The replay is about to stop, having diverged as the message says, with the program's frames still on the stack.
-      Diverging: string -> unit }
+      Diverging: string -> unit
+      /// Whether a replay writes what the program writes to its standard output and error: not where the debugger
+      /// replays a run again to step back, up to where the run it stepped back from had written it.
+      Echoes: unit -> bool }
 
 module RecordingWatch =
     /// Nobody watching: a plain `nanyx run --record` or `--replay`.
-    let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore }
+    let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore; Echoes = fun () -> true }
 
 /// The program's calls of what is outside it recorded and replayed at the WebAssembly import boundary: each import the
 /// program has of WASI preview 1, and of the runtime's own HTTP client and wait (`HttpImport`, `AsyncImport`), is
@@ -63,7 +66,9 @@ module RecordedImports =
           /// What a later call needs to know of this one, worked out once it has written what it writes.
           After: Memory -> int64 array -> int64 list -> unit
           /// Whether the call is made on a replay too: one that writes to standard output or error, or ends the program.
-          Replayed: int64 array -> bool }
+          Replayed: int64 array -> bool
+          /// Whether it is made on a replay only when the replay echoes what the program writes (see `Echoes`).
+          Echoed: bool }
 
     let private none: Ranges = fun _ _ _ -> []
     let private at (pointer: int) (length: int) : Ranges = fun _ args _ -> [ int args.[pointer], length ]
@@ -89,7 +94,8 @@ module RecordedImports =
           Reads = reads
           Writes = writes |> List.map (fun ranges -> { Ranges = onSuccess ranges; MovedWith = None })
           After = fun _ _ _ -> ()
-          Replayed = fun _ -> false }
+          Replayed = fun _ -> false
+          Echoed = false }
 
     /// The calls of WASI preview 1 the standard library makes, for one run: `args_get` and `environ_get` write as much as
     /// the `_sizes_get` before them said they would, and the pointers they write into their buffer.
@@ -116,7 +122,8 @@ module RecordedImports =
           "random_get", call [ 0 ] none [ sized 0 1 ]
           "fd_write",
           { call [ 1; 3 ] (fun memory args _ -> iovecs memory (int args.[1]) (int args.[2]) Int32.MaxValue) [ at 3 4 ] with
-              Replayed = fun args -> args.[0] = 1L || args.[0] = 2L }
+              Replayed = fun args -> args.[0] = 1L || args.[0] = 2L
+              Echoed = true }
           "fd_read", readInto [ 1; 3 ] 2 1 3
           "fd_pread", readInto [ 1; 4 ] 2 1 4
           "fd_close", call [] none []
@@ -142,7 +149,8 @@ module RecordedImports =
               Reads = reads
               Writes = [ { Ranges = (fun _ args results -> if (answered results).IsSome then [ int args.[kind], 4 ] else []); MovedWith = None } ]
               After = fun _ _ results -> answered results |> Option.iter (fun length -> kept <- length)
-              Replayed = fun _ -> false }
+              Replayed = fun _ -> false
+              Echoed = false }
         [ "start", { call [ 0 ] (sized 0 1) [] with Writes = [] }
           "poll", keep [ 1 ] none 1
           "forget", { call [] none [] with Writes = [] }
@@ -342,7 +350,7 @@ module RecordedImports =
                             | Replaying _ ->
                                 let recorded = session.Next called call.Pointers (List.ofArray args) inputs session.Step
                                 session.Called called recorded
-                                if call.Replayed args then session.Call called args parameters |> ignore
+                                if call.Replayed args && (not call.Echoed || watch.Echoes()) then session.Call called args parameters |> ignore
                                 // Each part where this run's arguments put it, which another build may put elsewhere, the
                                 // parts before it written: so `fd_read` writes its count before the buffers it says.
                                 let mutable outputs = recorded.Outputs

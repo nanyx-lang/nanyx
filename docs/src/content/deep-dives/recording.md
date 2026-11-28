@@ -84,6 +84,20 @@ with the member that made it: the outermost frame of the shadow stack in a file 
 the function the program's own code called (`RecordedCalls.memberOf`). The Calls scope pages them by `start` and
 `count`, newest first, under a reference of its own, and writes each within the budget locals are written in.
 
+# Stepping backwards
+
+A replay steps backwards ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)) by running again from its start, as
+`stepBack` and `reverseContinue` ask, with `supportsStepBack` said for a replay alone. The debugger counts each run's
+statements and keeps where each was and whether it shows its frame (the host's start, a function the compiler made,
+isn't shown). From where it stopped, `DebugSession.stepBack` finds the last statement before at the same depth or
+shallower, and `DebugSession.reverseContinue` the last on a breakpoint, or the first it shows. The run it steps back
+from ends at its next probe, as a terminated one does, and the next runs, ignoring breakpoints, until it has passed that
+many statements, and stops there. Each run starts with a new store, shadow stack and Calls scope.
+
+A run again writes what the program writes (`RecordingWatch.Echoes`) only from the furthest statement any run had
+reached when it started: a run stopped before the statement it is at runs, so what came before it was written. No
+snapshots are kept: going back costs as long as the run took to get there.
+
 # The program's hash
 
 The hash a recording is of covers the compiler's version, the build options that change what the program does

@@ -102,7 +102,7 @@ function registerDebugger(compiler) {
                 const name = `Nanyx: debug ${path.basename(program)}`;
                 let terminal;
                 try {
-                    terminal = vscode.window.createTerminal({ name, shellPath: executable, shellArgs: (0, debug_1.debugArguments)(program, config.args, portFile), cwd });
+                    terminal = vscode.window.createTerminal({ name, shellPath: executable, shellArgs: (0, debug_1.debugArguments)(program, config.args, portFile, config), cwd });
                 }
                 catch (error) {
                     // A terminal that can't be made is no reason not to debug: the Debug Console has what the program writes.
@@ -129,7 +129,7 @@ function registerDebugger(compiler) {
             else if (where.note) {
                 notes.set(session.id, where.note);
             }
-            return new vscode.DebugAdapterExecutable(executable, (0, debug_1.debugArguments)(program, config.args), { cwd });
+            return new vscode.DebugAdapterExecutable(executable, (0, debug_1.debugArguments)(program, config.args, undefined, config), { cwd });
         }
     };
     return [

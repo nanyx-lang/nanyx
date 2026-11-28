@@ -49,6 +49,12 @@ type ShadowStack() =
     /// How many frames there are.
     member _.Depth = frames.Count
 
+    /// The innermost frame, if there is one.
+    member _.Innermost = if frames.Count = 0 then None else Some frames.[frames.Count - 1]
+
+    /// Drops every frame, for a run that starts again.
+    member _.Clear() = frames.Clear()
+
     /// Takes the program on past `probe`.
     member _.Pass(probe: Probe) =
         let place, column =

@@ -62,7 +62,8 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 - **How tasks interleave in a recording,** once async has tasks and processes that run at once
   ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890), [#1891](https://github.com/nanyx-lang/nanyx/issues/1891)),
   and recording a served program ([#2042](https://github.com/nanyx-lang/nanyx/issues/2042)).
-- **Stepping backwards:** how often to snapshot, and how the adapter presents it
+- **Snapshots for stepping backwards.** A step back runs the replay again from its start, which costs as long as the run
+  took to get there. Snapshots of the program's memory at intervals would let it start from the nearest one instead
   ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)).
 - **Every local of a long function.** A statement's probe writes the parameters and the 64 locals bound last (see
   [Debug probes](../deep-dives/debug-probes)), so a frame with more in scope shows only those. To show them all and stay
@@ -97,7 +98,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Recording a run's calls of WASI and replaying it, `nanyx run --record` and `--replay`: built ([Recording and replay](../standard-tools/recording)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | |
 | Recording HTTP requests and the scheduler's wait: built ([Recording and replay](../standard-tools/recording)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
 | The debugger on a recorded or replayed run, `nanyx run --debug --record` and `--replay`, with steps marked in the recording and a Calls scope: built ([A recorded run](../standard-tools/debugger#a-recorded-run)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
-| Stepping backwards (Planning) | [#2043](https://github.com/nanyx-lang/nanyx/issues/2043) | #2041, #2042 |
+| Stepping backwards in a replay, by running it again from its start: built ([Stepping backwards](../standard-tools/debugger#stepping-backwards)) | [#2043](https://github.com/nanyx-lang/nanyx/issues/2043) | #2041, #2042 |
 | `dbg` output kept with each test by the test runner: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)) | [#2103](https://github.com/nanyx-lang/nanyx/issues/2103) | `nanyx test` |
 | `dbg` values inline in the editor: built ([dbg values](../standard-tools/vs-code-extension#dbg-values)) | [#2054](https://github.com/nanyx-lang/nanyx/issues/2054) | |
 | Live mode: re-run on save when the entry needs only `Console`, `Async` and `FileSystem`: built ([Live mode](../standard-tools/vs-code-extension#live-mode)) | [#2055](https://github.com/nanyx-lang/nanyx/issues/2055) | #2054 |
