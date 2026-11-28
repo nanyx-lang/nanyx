@@ -231,8 +231,19 @@ let private command (arguments: string list) : Shell -> int =
             match rest with
             | "--dbg-to" :: file :: rest -> file, rest
             | _ -> null, rest
+        // `--record <file>` and `--replay <file>`, in that order, before the path.
+        let record, rest =
+            match rest with
+            | "--record" :: file :: rest -> file, rest
+            | _ -> null, rest
+        let replay, rest =
+            match rest with
+            | "--replay" :: file :: rest -> file, rest
+            | _ -> null, rest
+        let recordMode = if isNull record && isNull replay then null else RecordMode(record, replay)
         let _, _, timings, host, path = options (null, false, false, null, []) rest
-        fun shell -> CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null))
+        fun shell ->
+            CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode)
     | "build" :: rest ->
         let noInline, rest = takeFlag "--no-inline" rest
         let wat, rest = takeFlag "--wat" rest
@@ -334,6 +345,10 @@ let nanyxWithVariables (variables: (string * string) list) (arguments: string li
 /// Does what `nanyx` does with `arguments` in `directory`, as a user does who has changed to it (see `nanyxWithInput`).
 let nanyxIn (directory: string) (arguments: string list) : RunOutcome =
     inProcess directory "" [] (command arguments)
+
+/// `nanyxIn`, with the environment variables `variables`.
+let nanyxInWithVariables (directory: string) (variables: (string * string) list) (arguments: string list) : RunOutcome =
+    inProcess directory "" variables (command arguments)
 
 /// `nanyxIn` for a command that serves a program until `stop` is cancelled, as `nanyx run` does one whose host
 /// answers HTTP requests.

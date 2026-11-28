@@ -105,6 +105,7 @@ module WasmLinter =
         | ArithmeticError(fault, name, _) -> WasmRunner.describeFault fault name
         | Exited code -> $"it exited with {code}"
         | CannotServe(port, reason) -> $"it can't serve on port {port}: {reason}"
+        | ReplayDiverged(message, _) -> $"its replay diverged: {message}"
 
     /// `compile`, with why it failed, or why a run did, as `describe` says it: how the CLI loads a linter package's lint
     /// build (see `NyxCompiler.LintRunner`).

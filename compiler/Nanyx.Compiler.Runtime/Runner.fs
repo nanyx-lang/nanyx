@@ -2,6 +2,7 @@ namespace Nanyx.Runtime
 
 open System
 open Wasmtime
+open Nanyx.Runtime.Recording
 
 /// Arithmetic a program can't finish, which stops it.
 type ArithmeticFault =
@@ -41,6 +42,9 @@ type RunError =
     /// The program answers HTTP requests, and the port it was to be served on can't be listened on, for the reason
     /// given.
     | CannotServe of port: int * reason: string
+    /// The program, replaying a recording, asked for something other than what the recording holds next: why, and the
+    /// stack where it asked, innermost first (see `RecordedImports`).
+    | ReplayDiverged of message: string * stack: Frame list
 
 /// Where a program's standard streams are, and which environment variables it sees.
 type ProgramIo =
@@ -191,6 +195,11 @@ module WasmRunner =
     /// its exception is given whole, with its .NET stack, which the trap's message alone would lose.
     let internal trapped (table: SpanTable option) (reported: string option) (ex: WasmtimeException) =
         match ex with
+        | _ when (match ex.InnerException with Recording.ReplayDiverged _ -> true | _ -> false) ->
+            let stack = match ex with :? TrapException as trap -> stackOf table trap | _ -> []
+            match ex.InnerException with
+            | Recording.ReplayDiverged message -> ReplayDiverged(message, stack)
+            | _ -> Trapped(ex.Message, stack)
         | _ when not (isNull ex.InnerException) -> Trapped(ex.InnerException.ToString(), [])
         | :? TrapException as trap when trap.Type = TrapCode.Unreachable && List.tryHead (frameNames trap) = Some allocator ->
             OutOfMemory
@@ -259,6 +268,7 @@ module WasmRunner =
         (listener: IProbeListener option)
         (profiled: (Result<byte array, string> -> unit) option)
         (dbg: DbgHit -> bool)
+        (recording: RecordingMode option)
         : Result<'a, RunError> * 'b option =
         // On a thread of its own, so that the guest's stack limit comes before the end of the thread's (see `ProgramStack`).
         ProgramStack.run <| fun () ->
@@ -271,7 +281,10 @@ module WasmRunner =
             use store = new Store(engine)
             let profiler = profiled |> Option.map (fun _ -> GuestProfiler(engine, module', profileInterval))
             profiler |> Option.iter (fun profiler -> profiler.Watch store)
-            linker.DefineWasi()
+            // A recorded run's calls of WASI go through wrappers, which `connect` connects to the real WASI once the
+            // program is instantiated, and before its start function runs, which it exports (see `RecordedImports`).
+            let session = recording |> Option.map (RecordedImports.define linker module')
+            if session.IsNone then linker.DefineWasi()
             let waits = AsyncImport.Waits()
             AsyncImport.define linker waits
             HttpImport.define linker waits
@@ -285,6 +298,7 @@ module WasmRunner =
                 try
                     let instance = linker.Instantiate(store, module')
                     instantiated <- Some instance
+                    session |> Option.iter (RecordedImports.connect engine store module' instance)
                     // A program with no top-level code has no start function to export.
                     match start |> Option.map instance.GetAction with
                     | Some null
@@ -302,6 +316,16 @@ module WasmRunner =
             match profiled, profiler with
             | Some give, Some profiler -> give (profiler.Finish() |> Result.map (ProfilePlaces.withDefinitions (spanTable program)))
             | _ -> ()
+            // A recording ends with how the run ended; a replay the program ended before its end diverged.
+            let outcome =
+                match recording, session, outcome with
+                | Some (Recording writer), _, _ ->
+                    RecordingFile.writeEntry writer (Ended (match outcome with Ok _ -> 0 | Error (Exited code) -> code | Error _ -> 1))
+                    writer.Flush()
+                    outcome
+                | Some (Replaying _), Some session, (Ok _ | Error (Exited _)) when session.Remaining > 0 ->
+                    Error (ReplayDiverged($"the program ended where the recording has {session.Remaining} calls more", []))
+                | _ -> outcome
             outcome, instantiated |> Option.map inspect
 
     /// `executeIn`, with the program's standard streams `io`, its command-line arguments `arguments`, its name first, and
@@ -317,15 +341,16 @@ module WasmRunner =
         (listener: IProbeListener option)
         (profiled: (Result<byte array, string> -> unit) option)
         (dbg: DbgHit -> bool)
+        (recording: RecordingMode option)
         : Result<'a, RunError> * 'b option =
         let mutable finish = ignore
         try
-            executeIn (fun store -> finish <- configureIo io arguments directories store) program start read inspect listener profiled dbg
+            executeIn (fun store -> finish <- configureIo io arguments directories store) program start read inspect listener profiled dbg recording
         finally
             finish ()
 
     let private execute (io: ProgramIo) (arguments: string list) (directories: string list) (program: Program) (start: string option) (read: Instance option -> 'a) : Result<'a, RunError> =
-        executeInspecting io arguments directories program start read ignore None None Probing.leftToProgram |> fst
+        executeInspecting io arguments directories program start read ignore None None Probing.leftToProgram None |> fst
 
     /// The value of the exported global `name` of `instance`, an `i32` or an `i64`: 0 when it does not export it.
     let private globalValue (instance: Instance) (name: string) : int64 =
@@ -349,16 +374,27 @@ module WasmRunner =
     /// `runBinary`, with each `dbg` the program reaches given to `dbg`, which says whether it dealt with it: one it didn't,
     /// the program writes to its stderr (see `Probing.defineDbg`). `nanyx run --dbg-to` writes them to a channel.
     let runBinaryWithDbg (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (dbg: DbgHit -> bool) : Result<unit, RunError> =
-        executeInspecting io arguments directories (Binary wasm) None ignore ignore None None dbg |> fst
+        executeInspecting io arguments directories (Binary wasm) None ignore ignore None None dbg None |> fst
 
     /// `runBinary`, with the program's debug probes answered by `listener` (see `IProbeListener`).
     let runListening (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (listener: IProbeListener) : Result<unit, RunError> =
-        executeInspecting io arguments directories (Binary wasm) None ignore ignore (Some listener) None Probing.leftToProgram |> fst
+        executeInspecting io arguments directories (Binary wasm) None ignore ignore (Some listener) None Probing.leftToProgram None |> fst
 
     /// `runBinary`, with Wasmtime's guest profiler sampling the run every `profileInterval`, giving `profiled` the profile,
     /// in the Firefox profiler's format, once it has stopped, or why it couldn't be written (see `GuestProfiler`).
     let runProfiled (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (profiled: Result<byte array, string> -> unit) (dbg: DbgHit -> bool) : Result<unit, RunError> =
-        executeInspecting io arguments directories (Binary wasm) None ignore ignore None (Some profiled) dbg |> fst
+        executeInspecting io arguments directories (Binary wasm) None ignore ignore None (Some profiled) dbg None |> fst
+
+    /// Runs the module `wasm`, which exports its start function as `start` rather than running it when instantiated, with
+    /// its calls of WASI recorded or replayed as `mode` says (see `RecordedImports`).
+    let runRecorded (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (start: string) (mode: RecordingMode) : Result<unit, RunError> =
+        executeInspecting io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some mode) |> fst
+
+    /// The imports of the module `wasm` a recording can't hold yet (see `RecordedImports.unsupported`), or why it isn't a
+    /// module.
+    let unrecordable (wasm: byte array) : Result<string list, RunError> =
+        use engine = new Engine()
+        compile engine (Binary wasm) |> Result.map (fun module' -> use module' = module' in RecordedImports.unsupported module')
 
     /// What `runCounting` gives, for any `Program`.
     let private counting (io: ProgramIo) (arguments: string list) (directories: string list) (start: string) (globals: string array) (dbg: DbgHit -> bool) (program: Program) =
@@ -379,6 +415,7 @@ module WasmRunner =
             None
             None
             dbg
+            None
 
     /// Runs the module described by `wat`, which exports its start function as `start` rather than running it when
     /// instantiated, and gives the values of its exported `i32` globals `globals` once `start` has returned, as
