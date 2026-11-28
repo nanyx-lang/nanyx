@@ -80,7 +80,9 @@ the checked package when it comes from one, and never works them out again: a pr
   for the tests. The memos look a type up by `TypeIdentity.equal`, which is structural equality but for stopping at
   a part two types share, the same instance, and `TypeIdentity.hash`, which reads a type's outer six levels: of the 724
   types `nanyx.lint`'s lint build converts, 664 hashes tell them apart; hashing and comparing every node of each at
-  every lookup made its compile allocate a gigabyte more. `TypeIdentity.comparedCount` counts the parts compared for the tests.
+  every lookup made its compile allocate a gigabyte more. `TypeIdentity.comparedCount` counts the parts compared for the tests. Binding a generic definition's variables to a call's types
+  (`CoreIrLowerTypes.bindScheme`) compares the two types a variable met twice stands for the same way, without their
+  functions' contexts, keeping each part that requires none as it is, so that the comparison stops at what they share.
 - **A group is compared by reference.** Whether a reference is to a type of the group being lowered, or to the same
   type as another, is asked at every reference met, and comparing two groups' members structurally walks every type of
   the group (`CoreIrLowerTypes.sameGroup`). Their members are one list wherever the group's types are reached from, since
