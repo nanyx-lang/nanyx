@@ -268,8 +268,9 @@ A value prints in its parts' default display units, joined by `*` and `/` with n
 one part in brackets: `m/s`, `m*m`, `m/(s*s)`. Its own units make values but never print them: the units come from the
 declarations, not from the value's size, so the output is predictable, as a ratio has no best unit (`1.0m/s`,
 `1.0km/ks` and `0.001mm/ms` are one value). An `int` that is no whole number of the display units prints in the parts'
-default storage units, the only ones it is exact in, and a value whose part's display unit the module can't see prints
-as `dbg` writes it.
+default storage units, the only ones it is exact in, and so does a value whose part's display unit the module can't
+see. If it can't see a part's default storage unit either, the value prints as its dimension around its number of
+default storage units, in brackets for a derived dimension: `(Length / Time)(0.000001)`.
 
 ```nanyx
 dimension Length
@@ -325,8 +326,13 @@ Only the units the printing module can write are tried: its own, and those it im
 in the default storage unit, `1500000000ns`, and needs `ToString(a)`, as choosing a unit needs a comparison; a function
 that wants a unit chosen takes a `Time(int)` or a `Time(float)`. A value of a derived dimension is written in its
 parts' default display units (see [Units of a derived dimension](#units-of-a-derived-dimension)), and an `int` that is
-no whole number of them in their default storage units. `dbg` writes a measured value as its dimension around its number of default storage units,
-`Time(1500000000)`.
+no whole number of them in their default storage units. A module that can't see a dimension's default storage unit
+prints its value as the dimension around its number of default storage units, `Time(1500000000)`.
+
+`dbg` writes a measured value as `toString` does, in the units the program's main module sees, and so do the debugger
+and a test's output. In a generic function it can do better than `toString` there: it is compiled for the storage the
+function is called with, so a `Time(a)` called with a `Time(int)` is written `1500ms`, where the function's `toString`
+writes `1500000000ns`.
 
 [`format`](../stdlib/prelude-format) writes a measured value with a float's spec, in the unit named after a space at the
 spec's end, or else in the unit it prints in, then the unit:

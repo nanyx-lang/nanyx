@@ -46,11 +46,8 @@ module internal Units =
     /// The units of the dimension `dimension`, plain or derived, that `state`'s module can write, its own and those it
     /// imports by a name no other unit it imports has, the largest first.
     let seenOf (state: InferState) (dimension: Dimension) : UnitInfo list =
-        state.Units
-        |> Map.toList
-        |> List.filter (fun (name, info) -> info.Dimension = dimension && not (state.AmbiguousUnits.ContainsKey name))
-        |> List.map snd
-        |> List.sortWith (fun a b -> compare (b.Scale.Numerator * a.Scale.Denominator) (a.Scale.Numerator * b.Scale.Denominator))
+        let unambiguous = state.Units |> Map.filter (fun name _ -> not (state.AmbiguousUnits.ContainsKey name))
+        MeasuredText.largestFirst unambiguous.Values dimension
 
     /// The storage the dimension `dimension` is constrained to, as `dimension Bytes(int)` is to `int`, if it is. A derived
     /// dimension is constrained by its parts' types, which a number with one of its units is checked against as a value

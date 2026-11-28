@@ -743,6 +743,9 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
                 |> Map.map (fun _ info -> TyNominal(TypeDefInfo.nominalId info, info.Parameters |> List.map TyVar, info.Underlying, TypeDefInfo.facts info))
               Dbg = if options.Release then CoreIrLowerInput.Stripped else CoreIrLowerInput.PrintedFrom options.SourceRoot
               Probes = options.Probes
+              Units =
+                if defs |> List.exists (fun (name, _, _) -> name = MeasuredText.intFunction) then Some (typed.Units |> Map.toList |> List.map snd)
+                else None
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs }
         try CoreIrLowerModule.lowerModule input (emitFromCoreIr functionContextRequirements probeContext Set.empty >> ignore)

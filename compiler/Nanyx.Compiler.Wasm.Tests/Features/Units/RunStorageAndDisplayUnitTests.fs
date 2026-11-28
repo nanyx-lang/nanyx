@@ -1,5 +1,5 @@
-/// A dimension's default storage unit, which a measured value is stored as a number of and `dbg` writes, and its
-/// default display unit, which zero is written in (#2971).
+/// A dimension's default storage unit, which a measured value is stored as a number of, and its default display unit,
+/// which zero is written in (#2971). `dbg` writes a value as its `toString` does.
 module TranspilerWasmTests.Features.Units.RunStorageAndDisplayUnits
 
 open Xunit
@@ -25,7 +25,7 @@ def main = {
   dbg(2m)
 }
 """
-        runSource (normalized source) |> assertRanWithDbg $"0{marked}\n1500mm\n" "[main.nyx:11] Distance(2000)\n"
+        runSource (normalized source) |> assertRanWithDbg $"0{marked}\n1500mm\n" "[main.nyx:11] 2m\n"
 
 [<Fact>]
 let ``Run - a dimension with no @baseUnit is written in its default storage unit`` () =
@@ -61,7 +61,7 @@ def main = {
   println("{float(1.5m)} {float(1inch)} {float(0mm)}")
 }
 """
-    runSource (normalized source) |> assertRanWithDbg "1inch 1mm 2.6mm 26.4mm -2.6mm 2m 0m\n1.5m 1.0inch 0.0m\n" "[main.nyx:10] Distance(127)\n"
+    runSource (normalized source) |> assertRanWithDbg "1inch 1mm 2.6mm 26.4mm -2.6mm 2m 0m\n1.5m 1.0inch 0.0m\n" "[main.nyx:10] 1inch\n"
 
 [<Fact>]
 let ``Run - a made-up storage unit with no @baseUnit is displayed in the smallest unit it is a decimal of`` () =
@@ -91,4 +91,4 @@ def main = {
   dbg(500ms)
 }
 """
-    runSource (normalized source) |> assertRanWithDbg "0s\n0s\n0.0s\n1500ms\n" "[main.nyx:8] Time(500000000)\n"
+    runSource (normalized source) |> assertRanWithDbg "0s\n0s\n0.0s\n1500ms\n" "[main.nyx:8] 500ms\n"

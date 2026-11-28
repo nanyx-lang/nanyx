@@ -38,4 +38,6 @@ dbg(50.5KB)
 """
     runSource source
     |> withoutDbgLocations
-    |> assertRan "Time(500000000)\nTime(500000000)\nTime(500000000.0)\nTime(500000000)\nTime(-1500000)\nLength(5.0)\nBytes(50500)\n"
+    // `dbg` writes a value as its `toString` does: an `int` in the largest unit it is a whole number of, a `float` with
+    // its decimal point.
+    |> assertRan "500ms\n500ms\n500.0ms\n500ms\n-1500us\n5.0mm\n50500B\n"

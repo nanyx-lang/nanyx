@@ -300,106 +300,48 @@ module internal StructuralInstances =
     let private partName (index: int) = $"__p{index}"
 
 
-    /// The text a derived `toString` writes for `value`, a measured value of `dimension` stored as `storage`, by a
-    /// prelude function, where the storage is an `int` or a `float`, or a type that converts to one: its number of
-    /// default storage units, in the largest of `units` it is a whole number of for an integer, and in the largest its
-    /// magnitude is at least 1 of for a float. Zero is written in the dimension's default display unit, `0s`. Where
-    /// the default storage unit is made up, as no declared unit is one, an integer no unit fits is written as an exact
-    /// decimal of the smallest unit it is one of, `2.6mm`. An
-    /// integer no unit fits and a value of any other storage, one of a type variable's, are written in the default
-    /// storage unit, through the storage's own `ToString`, or as `dbg` writes them, `Time(500)`, if the module sees no
-    /// default storage unit. A value of a derived dimension is written in its parts' default display units, multiplied
-    /// and divided, `10.4m/s`, and never in its own units: an integer that is no whole number of them in its parts'
-    /// default storage units, `1500mm*mm`, and any value as `dbg` writes it if the module sees no default display unit
-    /// of a part.
-    /// The unit of a part of a derived dimension, `id`, among `units`, that `pick` picks.
-    let private partUnit (units: UnitInfo list) (pick: UnitInfo -> bool) (id: NominalId) =
-        units |> List.tryFind (fun info -> pick info && info.Dimension = Dimension.ofBase id)
-
-    /// What a measured value of `dimension` is written between when it is written as its number of default storage
-    /// units: nothing before and the unit after, `500ms`, or, if the module sees no default storage unit, its
-    /// dimension around it, `Time(500)`. A derived dimension's default storage units are its parts', `1500mm*mm`.
-    let private measuredFrame (dimension: Dimension) (units: UnitInfo list) : string * string =
-        let storageOf = partUnit units UnitInfo.isStorage
-        match units |> List.tryFind (fun info -> UnitInfo.isStorage info && info.Dimension = dimension) with
-        | _ when Dimension.isDerived dimension && dimension |> List.forall (fst >> storageOf >> Option.isSome) ->
-            "", Dimension.writtenWith (fun id -> (storageOf id).Value.Name) "*" "/" dimension
-        | Some storageUnit when not (Dimension.isDerived dimension) -> "", storageUnit.Name
-        | _ -> $"{Dimension.applied dimension}(", ")"
-
     /// `stored`, a number stored as `storage`, as an `int` or as a `float`, through the prelude's conversion to one where
     /// its storage has one that loses nothing.
     let private storedNumber (call: Identifier -> Expression list -> Expression) (storage: Ty) (stored: Expression) =
         match Unifier.unalias storage with
         | TyPrimitive "int" -> Some stored, None
-        | SizedIntegerType integer when SizedInteger.bits integer < 64 -> Some (call $"{SizedInteger.name integer}.toInt" [ stored ]), None
+        | SizedIntegerType integer when SizedInteger.bits integer < 64 -> Some (call (MeasuredText.toIntFunction integer) [ stored ]), None
         | TyPrimitive "float" -> None, Some stored
-        | TyPrimitive "F32" -> None, Some (call "F32.toFloat" [ stored ])
+        | TyPrimitive "F32" -> None, Some (call MeasuredText.f32ToFloatFunction [ stored ])
         | _ -> None, None
 
-    /// The name a derived dimension's value is written in, its parts' default display units multiplied and divided,
-    /// `m/s`, and how many of its parts' default storage units that is, if the module sees a display unit of each part.
-    let private derivedDisplay (dimension: Dimension) (units: UnitInfo list) : (string * Rational) option =
-        let displayOf = partUnit units _.IsDisplay
-        match dimension |> List.choose (fun (id, power) -> displayOf id |> Option.map (fun info -> info.Scale, power)) with
-        | displayed when displayed.Length = dimension.Length ->
-            let name = Dimension.writtenWith (fun id -> (displayOf id).Value.Name) "*" "/" dimension
-            Some (name, displayed |> List.fold (fun scale (part, power) -> Rational.multiply scale (Rational.power part power)) Rational.one)
-        | _ -> None
-
+    /// The text a derived `toString` writes for `value`, a measured value of `dimension` stored as `storage`, as
+    /// `MeasuredText.plan` says, by a prelude function where the storage is an `int` or a `float`, or a type that
+    /// converts to one, and otherwise through the storage's own `ToString`.
     let private measuredText (span: SourceSpan) (dimension: Dimension) (storage: Ty) (units: UnitInfo list) (value: Expression) : Expression =
         let expr = Expression.at span
         let call (callee: Identifier) (args: Expression list) = expr (FunctionCall(callee, None, args))
         let text (s: string) = expr (LiteralExpr (StringLit s))
+        let texts (strings: string list) = expr (ListExpr (strings |> List.map text))
         let integer (n: bigint) = expr (LiteralExpr (IntLit n))
+        let integers (ns: bigint list) = expr (ListExpr (ns |> List.map integer))
+        let floats (xs: float list) = expr (ListExpr (xs |> List.map (fun x -> expr (LiteralExpr (FloatLit x)))))
         let stored = call Units.storageIntrinsic [ value ]
-        let before, after = measuredFrame dimension units
         let asInt, asFloat = storedNumber call storage stored
-        let inUnits (helper: Identifier) (number: Expression) (names: string list) (scales: Expression list) (display: string) =
-            call helper [
-                number
-                expr (ListExpr (names |> List.map text))
-                expr (ListExpr scales)
-                text display
-                text before
-                text after ]
-        let asStored () = expr (InterpolatedString [ StringText before; StringExpr (call InterpolationHoles.holeFunction [ stored ]); StringText after ])
-        if Dimension.isDerived dimension then
-            match derivedDisplay dimension units with
-            | Some (name, scale) ->
-                match asInt, asFloat with
-                | Some number, _ ->
-                    call InterpolationHoles.measuredRatioFunction [
-                        number; text name; integer scale.Numerator; integer scale.Denominator; text before; text after ]
-                // Multiplied by how many display units a storage unit is, which rounds less than dividing by the scale.
-                | _, Some number ->
-                    let inDisplayUnits = expr (BinaryOp("*", None, number, expr (LiteralExpr (FloatLit (Rational.toFloat (Rational.divide Rational.one scale))))))
-                    inUnits InterpolationHoles.measuredFloatFunction inDisplayUnits [ name ] [ expr (LiteralExpr (FloatLit 1.0)) ] name
-                | None, None -> asStored ()
-            | None -> asStored ()
-        else
-            let display = units |> List.tryFind (fun info -> info.IsDisplay && info.Dimension = dimension) |> Option.map _.Name |> Option.defaultValue ""
-            let units = units |> List.filter (fun info -> info.Dimension = dimension)
+        let kind =
             match asInt, asFloat with
-            | Some number, _ ->
-                let whole = units |> List.filter (fun info -> Rational.isWhole info.Scale)
-                // Where the default storage unit is made up, a value no unit fits is written as a decimal of one.
-                let decimals =
-                    if units |> List.exists UnitInfo.isStorage then []
-                    else whole |> List.sortBy (fun info -> info.Scale.Numerator)
-                call InterpolationHoles.measuredIntFunction [
-                    number
-                    expr (ListExpr (whole |> List.map (_.Name >> text)))
-                    expr (ListExpr (whole |> List.map (fun info -> integer info.Scale.Numerator)))
-                    text display
-                    expr (ListExpr (decimals |> List.map (_.Name >> text)))
-                    expr (ListExpr (decimals |> List.map (fun info -> integer info.Scale.Numerator)))
-                    text before
-                    text after ]
-            | _, Some number ->
-                let scales = units |> List.map (fun info -> expr (LiteralExpr (FloatLit (Rational.toFloat info.Scale))))
-                inUnits InterpolationHoles.measuredFloatFunction number (units |> List.map _.Name) scales display
-            | None, None -> asStored ()
+            | Some _, _ -> MeasuredText.StoredInt
+            | _, Some _ -> MeasuredText.StoredFloat
+            | None, None -> MeasuredText.StoredOther
+        match MeasuredText.plan dimension kind units with
+        | MeasuredText.IntUnits(names, scales, display, decimalNames, decimalScales, before, after) ->
+            call MeasuredText.intFunction [
+                asInt.Value; texts names; integers scales; text display; texts decimalNames; integers decimalScales; text before; text after ]
+        | MeasuredText.FloatUnits(factor, names, scales, display, before, after) ->
+            let number =
+                match factor with
+                | Some factor -> expr (BinaryOp("*", None, asFloat.Value, expr (LiteralExpr (FloatLit factor))))
+                | None -> asFloat.Value
+            call MeasuredText.floatFunction [ number; texts names; floats scales; text display; text before; text after ]
+        | MeasuredText.RatioUnits(name, numerator, denominator, before, after) ->
+            call MeasuredText.ratioFunction [ asInt.Value; text name; integer numerator; integer denominator; text before; text after ]
+        | MeasuredText.Framed(before, after) ->
+            expr (InterpolatedString [ StringText before; StringExpr (call InterpolationHoles.holeFunction [ stored ]); StringText after ])
 
     /// What a derived `tryFormat` gives for `value`, a measured value of `dimension` stored as `storage`, written by
     /// `spec`: its number, as a `float`, written by a float's spec, in the unit of `units` named after a space at the
@@ -422,11 +364,11 @@ module internal StructuralInstances =
         let own = units |> List.filter (fun info -> info.Dimension = dimension)
         let picks, pickScales, display =
             if Dimension.isDerived dimension then
-                match derivedDisplay dimension units with
+                match MeasuredText.derivedDisplay dimension units with
                 | Some (name, scale) -> expr (ListExpr [ text name ]), expr (ListExpr [ number scale ]), name
                 | None -> expr (ListExpr []), expr (ListExpr []), ""
             else names own, scales own, own |> List.tryFind _.IsDisplay |> Option.map _.Name |> Option.defaultValue ""
-        let before, after = measuredFrame dimension units
+        let before, after = MeasuredText.frame dimension units
         // Each unit of each base part, by the part's position in the dimension, in the order `Dimension.text` writes the
         // parts in, for a composite unit.
         let parts = Dimension.multiply dimension []
@@ -723,14 +665,12 @@ module internal StructuralInstances =
         |> Option.bind (fun (ty, shape, vars) ->
             let shape =
                 match shape with
-                | MeasureShape([ dimension, 1 ], storage, _) -> MeasureShape([ dimension, 1 ], storage, Units.seenOf state [ dimension, 1 ])
-                // A derived dimension is written in the default display units of its parts, or else in their default
-                // storage units.
-                | MeasureShape(dimension, storage, _) ->
+                // `Format` takes each unit of a derived dimension's parts, for a spec's composite unit, `km/hr` (see
+                // `measuredFormat`).
+                | MeasureShape(dimension, storage, _) when ctxName = formatting && Dimension.isDerived dimension ->
                     let parts = dimension |> List.collect (fun (id, _) -> Units.seenOf state (Dimension.ofBase id))
-                    // `Format` takes each unit of a part, for a spec's composite unit, `km/hr` (see `measuredFormat`).
-                    if ctxName = formatting then MeasureShape(dimension, storage, Units.seenOf state dimension @ parts)
-                    else MeasureShape(dimension, storage, parts |> List.filter (fun info -> UnitInfo.isStorage info || info.IsDisplay))
+                    MeasureShape(dimension, storage, Units.seenOf state dimension @ parts)
+                | MeasureShape(dimension, storage, _) -> MeasureShape(dimension, storage, MeasuredText.unitsFor (Units.seenOf state) dimension)
                 | _ -> shape
             let names = ContextInference.varNames ty
             let state = namingUnseen names ty state
