@@ -8,6 +8,73 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.55.0
+
+*28 November 2026*
+
+Nanyx has a debugger: `nanyx run --debug` speaks the Debug Adapter Protocol, with breakpoints, stepping, the stack and
+each frame's values, and the VS Code extension drives it. A run can be recorded and replayed exactly, its HTTP requests
+included. A `???` says what type goes in its place and what in scope would fill it. The official linter now runs as its
+package, `nanyx.lint`, which the release ships ready to load.
+
+**Language**
+
+- A nominal type's parameters have a variance inferred from its definition, so an empty `Stack(undefined)` can be given
+  where a `Stack(int)` is expected, as a `list(undefined)` can be for a `list(int)`. A parameter the type takes in, or
+  holds to change, is still read strictly ([Top and bottom types](../tour/types#top-and-bottom-types)).
+- `x \toString` works on a list, a tuple, a record, a tag and a unit quantity, writing it as a hole would, and
+  `x \tryFormat(spec)` works on a unit quantity. `x \hash` and `x \compare(y)` work on lists, tuples, records and tags,
+  through their derived `Hash` and `Ord` ([Contexts](../advanced/contexts)).
+
+**Standard library**
+
+- A unit quantity's format spec may name a composite unit of its dimension's parts: `format(36.0km / 1hr, ".1f km/hr")`
+  is `"36.0km/hr"`, and `"{area:.0f mm*mm}"` works in a hole ([Units of measure](../advanced/units-of-measure)).
+
+**Tools**
+
+- `nanyx run --debug` runs a program under a debugger that speaks the Debug Adapter Protocol: breakpoints, stepping in,
+  over and out, pausing, the stack, and each frame's variables, with records, lists and maps to expand. A frame further
+  out shows its locals as of its call, and a crash shows the crashing frame's locals at the call that crashed
+  ([Debugger](../standard-tools/debugger)).
+- `nanyx run --debug --dap-port <port>` serves the debugger on a port of 127.0.0.1 and gives the program the terminal it
+  runs in, so a program that reads input can be debugged ([Debugger](../standard-tools/debugger#in-a-terminal)).
+- `nanyx run --record <file>` records everything a program reads from outside as it runs: its arguments, environment,
+  files, the time, random numbers and HTTP responses. `nanyx run --replay <file>` runs it again exactly from the
+  recording, whatever those hold now, and stops, naming the call, where the program asks for something different
+  ([Recording and replay](../standard-tools/recording)).
+- A `???` says the type the code around it expects and up to five names in scope that would fill it, in its error, on
+  hover and as quick fixes ([Unimplemented code](../getting-started/basics#unimplemented-code)).
+- The official linter runs as its package, `nanyx.lint`, turned on by an entry in a manifest's `linters` or a script's
+  `::linter nanyx.lint`, in `nanyx check`, `build`, `run`, `test` and the editor. The release ships its lint build, so
+  the first lint after an upgrade loads it rather than building it ([Official style linter](../standard-tools/official-linter)).
+- `nanyx test --show-output` shows what each test printed, its `dbg`s among it, for a test that passes too, and a
+  failing test's report shows its `dbg`s ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
+- `nanyx bump`, `nanyx publish` and `nanyx api-check` treat a change to a nominal type parameter's variance as a
+  breaking change when the parameter takes less than it did, and as a minor one when it takes more
+  ([Packages](../tour/packages)).
+- The formatter keeps comments where they were written: after a match arm's `->`, among a union's cases, and before an
+  `if`'s `else` ([Formatter](../standard-tools/formatter)).
+
+**Performance**
+
+- Compiling a program with large recursive types to WebAssembly is much faster: `nanyx.lint`'s lint build went from
+  37 s to under 4 s.
+
+**Fixes**
+
+- The debugger's **Pause** no longer waits behind a program running a tight loop
+  ([Debugger](../standard-tools/debugger#breakpoints-and-stepping)).
+- On Windows, `nanyx.exe` started through a short 8.3 path builds packages again, instead of failing with NYX0301.
+- A stale copy of a shipped package in the package cache, left by a compiler built from other sources, is replaced with
+  a warning, NYX0308, rather than failing the build ([Errors](../standard-tools/errors#nyx0308)).
+- Calling a function that multiplies or divides two of its parameters, with their types unwritten, with values of
+  dimensions it can't combine is one error that shows the function with its parameters' types written, rather than a
+  misleading mismatch or an internal error ([Units of measure](../advanced/units-of-measure#derived-dimensions)).
+- A derived dimension's parts are written in the same order however a program is compiled
+  ([Units of measure](../advanced/units-of-measure#derived-dimensions)).
+- A record type with a field named `values` or `env` can be built from its type description.
+
 # 0.54.0
 
 *28 November 2026*
