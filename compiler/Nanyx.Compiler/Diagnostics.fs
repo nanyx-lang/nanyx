@@ -261,6 +261,15 @@ module DiagnosticCodes =
     let ReferenceToTest = code 311 "Reference to a test" Severity.Error
     let TestContextNotProvided = code 312 "Context the test host doesn't provide" Severity.Error
 
+    // Recording a run and replaying it.
+    /// A recording made by another compiler, or of a program whose sources or build options have changed since.
+    let RecordingOfAnotherProgram = code 320 "Recording of another program" Severity.Error
+    /// A replay the program didn't follow: it asked for something other than what the recording holds next.
+    let ReplayDiverged = code 321 "Replay that diverged" Severity.Error
+    let UnreadableRecording = code 322 "Unreadable recording" Severity.Error
+    /// `--record` or `--replay` given with a flag it can't go with, or for a program a recording can't hold yet.
+    let RunNotRecordable = code 323 "Run that can't be recorded" Severity.Error
+
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
     /// A broken invariant of the backend: a bug in the compiler, not a feature it does not compile yet.
@@ -296,6 +305,7 @@ module DiagnosticCodes =
           NegativePowerOfFraction; StorageOnlyInResult; ConstrainedDimensionStorage; DerivedDimensionStorages; NotADimension; UnitOfDerivedDimension; UnitWorthNothing; UnitNotWholeStorageUnits
           ArgumentCount; NotAFunction; UnitPastStorage; BadFormatSpec
           NotATest; ReferenceToTest; TestContextNotProvided
+          RecordingOfAnotherProgram; ReplayDiverged; UnreadableRecording; RunNotRecordable
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

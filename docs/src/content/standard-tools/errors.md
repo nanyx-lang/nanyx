@@ -3065,6 +3065,56 @@ with it, and assert on what it recorded. A test that is meant to read the packag
 marked `@test(#io)` instead, which runs it with the console host's real `Console`, `Env` and `FileSystem`:
 where every context a test lacks is one of those, the message says so, and an editor offers to mark it.
 
+# NYX0320: Recording of another program
+
+`nanyx run --replay` was given a recording made by another compiler, or of the program before its code or its build
+options changed. A recording replays only on the compiler that made it, for the program it was made of, since the
+program's calls would be different. The message says which:
+
+```text
+error NYX0320: Recording of another program
+  = the recording is of another program: the program's code or its build options have changed since it was made
+```
+
+To fix it, record the run again with `nanyx run --record`, with this compiler and the program as it is now
+([Recording and replay](./recording)).
+
+# NYX0321: Replay that diverged
+
+A program being replayed asked for something other than what the recording holds next: another call, or the same call
+with other arguments, such as another file's path. The message names the call, how many calls the program had made, and
+what differs, and the stack follows. A recording that ends before the program does, because it was cut short, stops the
+replay the same way:
+
+```text
+error NYX0321: Replay that diverged
+  = the program called 'path_open' as its call 12 with 'data.txt', where the recording has 'data.txx'
+```
+
+A program replayed on the compiler that recorded it makes the same calls, so this means the recording was changed, or
+the program read something a recording doesn't hold. Record the run again.
+
+# NYX0322: Unreadable recording
+
+The file `nanyx run --replay` was given isn't there, isn't a recording, is of a format this compiler doesn't read, or
+ends in the middle of its header. A recording cut short after its header still replays, up to where it ends.
+
+To fix it, give `--replay` a file `nanyx run --record` made.
+
+# NYX0323: Run that can't be recorded
+
+`nanyx run --record` or `--replay` was given with a flag it can't go with, `--debug`, `--profile`, `--check-memory`,
+`--memory` or `--dbg-to`, or both at once, or for a program a recording can't hold yet: one that is served, or makes HTTP
+requests. The command exits with 2, and the program doesn't run:
+
+```text
+error NYX0323: Run that can't be recorded
+  = --record writes a recording and --replay reads one: give one or the other
+```
+
+To fix it, run the program without the other flag, or without `--record` ([What can't be recorded
+yet](./recording#what-cant-be-recorded-yet)).
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

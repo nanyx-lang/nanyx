@@ -1,0 +1,70 @@
+---
+title: "Recording and replay"
+description: "How nanyx run --record writes a run's calls of WASI to a file, and --replay answers a run from it"
+order: 24.5
+---
+
+`nanyx run --record` and `--replay` ([Recording and replay](../standard-tools/recording)) record a run at the
+WebAssembly import boundary: every value the program reads from outside comes through an import it calls, so a run is
+determined by what its imports gave it. Recording there, rather than in the hosts' context members, means one
+implementation serves every host, and nothing a member does behind its import escapes the recording. The runtime's code
+is in `Nanyx.Compiler.Runtime/Recording`, and the command line's in `RecordCommand.cs`.
+
+# Wrappers and the trampoline
+
+A recorded or replayed run defines each import the program has of `wasi_snapshot_preview1` as a wrapper of its own,
+instead of Wasmtime's WASI (`RecordedImports.define`). Wasmtime's WASI can't be called from .NET, since it reads and
+writes the memory of the WebAssembly instance that calls it, so a recording wrapper calls it through a trampoline: a
+small module that imports the program's memory and exports it as its own `memory`, and imports each WASI call the
+program makes and exports a function that calls it. WASI, called from the trampoline, writes into the program's memory.
+
+The trampoline needs the program's memory, so the program is built with its start function exported
+(`WasmOptions.ExportStart`): it is instantiated, the trampoline is instantiated over its memory
+(`RecordedImports.connect`), and then its start function is called.
+
+Each WASI call the standard library makes has an entry in a table (`wasiCalls`) that says where it reads the program's
+memory, and where it writes it: `path_open` reads its path, `fd_write` the buffers of its iovecs, `fd_read` writes into
+its iovecs as many bytes as it read and the count. `args_get` and `environ_get` write as much as the `_sizes_get` before
+them said. A call that fails writes nothing. A program that imports a call the table doesn't have, or one of the
+runtime's own imports a recording can't hold yet, `nanyx:http` and `nanyx:async`, isn't recorded
+(`RecordedImports.unsupported`, NYX0323).
+
+- **Recording**, a wrapper reads the bytes the call reads, makes the call through the trampoline, then reads the bytes it
+  wrote, and appends the call to the recording.
+- **Replaying**, a wrapper checks the call against the next one in the recording: its name, its arguments and the bytes
+  it read. It then writes the recorded bytes into memory and returns the recorded results, without calling WASI. A call
+  that differs raises `ReplayDiverged`, which stops the program with its stack, as a trap does, and is reported as
+  NYX0321. So is a call past the end of the recording, and a program that ends before the recording does. A write to
+  standard output or standard error, and `proc_exit`, are made too, so the replay writes what the run wrote, and ends as
+  it ended.
+
+# The file
+
+A recording is a header and then entries, appended as the program runs, flushed after each call, and never rewritten
+(`RecordingFile`). The header is the bytes `NYXREC`, the format's version, the compiler's version and the program's
+hash. Each entry starts with a byte that says its kind:
+
+| Kind | Holds |
+|---|---|
+| Import name | A number, and the module and name of the import it stands for in the calls that follow, written before the first call of it. |
+| Call | The strand that made it, the import's number, the step, the arguments, the bytes it read, its results, and the bytes it wrote, each with its address. |
+| Ended | The exit code the run ended with. |
+
+Numbers are LEB128, signed ones zigzagged, and strings and byte arrays are written by their length first. A reader stops
+at a kind it doesn't know, so a later version can add kinds, and at an entry the file ends in the middle of, as one
+does when the program writing it was killed: the calls before it replay, and the replay stops where they end.
+
+- **The strand** is the line of execution that made the call, always 0 for now. A program whose tasks or processes run
+  at once will need the recording to hold how they interleave ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890),
+  [#1891](https://github.com/nanyx-lang/nanyx/issues/1891)); each call already says which strand made it, so that can be
+  added without changing the format.
+- **The step** is the count of statement probes the program had passed when it made the call, for the debugger to
+  replay to a step ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)). It is 0 in a build without probes.
+
+# The program's hash
+
+The hash a recording is of covers the compiler's version, the build options that change what the program does, and the
+text of each file of the program's own code, named as its table of places names it (`ProgramHash`). The standard
+library comes with the compiler, so its version stands for it. Debug probes are left out, since they make no call a
+recording holds, so a recording made without them replays in a build with them. A replay refuses a recording whose
+compiler or hash isn't this one's (NYX0320): a recording is only promised to replay on the compiler that wrote it.
