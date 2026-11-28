@@ -133,11 +133,10 @@ let ``A file that isn't a recording, or isn't there, isn't replayed`` () =
     Assert.Contains("there is no recording at missing.rec", missing.StandardError)
 
 [<Fact>]
-let ``--record and --replay alone, with --debug, --profile, a memory check or --dbg-to, aren't run`` () =
+let ``--record and --replay together, or with --profile, a memory check or --dbg-to, aren't run`` () =
     use directory = directoryWith "hello"
     for options in
         [ [ "--record"; "a.rec"; "--replay"; "b.rec" ]
-          [ "--debug"; "--record"; "a.rec" ]
           [ "--profile"; "p.json"; "--record"; "a.rec" ]
           [ "--check-memory"; "--replay"; "a.rec" ]
           [ "--dbg-to"; "hits.jsonl"; "--record"; "a.rec" ] ] do

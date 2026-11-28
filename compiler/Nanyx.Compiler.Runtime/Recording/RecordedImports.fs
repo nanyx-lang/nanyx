@@ -48,9 +48,20 @@ module RecordedImports =
     /// worked out from the call's arguments and, for what it wrote, from its results and memory once it returned.
     type private Ranges = Memory -> int64 array -> int64 list -> (int * int) list
 
+    /// Some of what a call writes: the ranges, worked out from memory as the parts written before them left it. Its
+    /// bytes are addresses, each an `i32`, into the buffer the argument numbered `MovedWith` points to, when it is given:
+    /// a replay moves them with the buffer, which a build with debug probes, say, puts elsewhere.
+    type private Written = { Ranges: Ranges; MovedWith: int option }
+
     type private RecordedCall =
-        { Reads: Ranges
-          Writes: Ranges
+        { /// The arguments that are addresses in the program's memory, which a build with debug probes puts elsewhere: a
+          /// replay compares the bytes they point to, which `Reads` gives, rather than them.
+          Pointers: Set<int>
+          Reads: Ranges
+          /// What the call writes, in the order a replay writes it: a part that says how much the next writes first.
+          Writes: Written list
+          /// What a later call needs to know of this one, worked out once it has written what it writes.
+          After: Memory -> int64 array -> int64 list -> unit
           /// Whether the call is made on a replay too: one that writes to standard output or error, or ends the program.
           Replayed: int64 array -> bool }
 
@@ -71,47 +82,53 @@ module RecordedImports =
                   left <- left - length
                   yield pointer, length ]
 
-    let private reads (ranges: Ranges) = { Reads = ranges; Writes = none; Replayed = fun _ -> false }
-    let private writes (ranges: Ranges) = { Reads = none; Writes = ranges; Replayed = fun _ -> false }
+    /// A call whose arguments numbered `pointers` are addresses, which reads `reads` and writes, if it succeeds, each of
+    /// `writes` in turn.
+    let private call (pointers: int list) (reads: Ranges) (writes: Ranges list) =
+        { Pointers = set pointers
+          Reads = reads
+          Writes = writes |> List.map (fun ranges -> { Ranges = onSuccess ranges; MovedWith = None })
+          After = fun _ _ _ -> ()
+          Replayed = fun _ -> false }
 
     /// The calls of WASI preview 1 the standard library makes, for one run: `args_get` and `environ_get` write as much as
-    /// the `_sizes_get` before them said they would.
+    /// the `_sizes_get` before them said they would, and the pointers they write into their buffer.
     let private wasiCalls () : (string * RecordedCall) list =
         let sizes = Dictionary<string, int * int>()
         let sizesGet (kind: string) =
-            writes (onSuccess (fun memory args _ ->
-                sizes.[kind] <- (memory.ReadInt32 args.[0], memory.ReadInt32 args.[1])
-                [ int args.[0], 4; int args.[1], 4 ]))
+            { call [ 0; 1 ] none [ at 0 4; at 1 4 ] with
+                After = fun memory args results -> if results = [ 0L ] then sizes.[kind] <- (memory.ReadInt32 args.[0], memory.ReadInt32 args.[1]) }
         let get (kind: string) =
-            writes (onSuccess (fun _ args _ ->
-                let count, bytes = match sizes.TryGetValue kind with | true, found -> found | _ -> 0, 0
-                [ int args.[0], 4 * count; int args.[1], bytes ]))
-        let readInto (count: int) (vectors: int) (read: int) =
-            writes (onSuccess (fun memory args _ ->
-                let done' = memory.ReadInt32 args.[read]
-                iovecs memory (int args.[vectors]) (int args.[count]) done' @ [ int args.[read], 4 ]))
+            let sized (pick: int * int -> int) (pointer: int) : Ranges =
+                fun _ args _ -> [ int args.[pointer], (match sizes.TryGetValue kind with | true, found -> pick found | _ -> 0) ]
+            { call [ 0; 1 ] none [ sized snd 1 ] with
+                Writes =
+                    [ { Ranges = onSuccess (sized snd 1); MovedWith = None }
+                      { Ranges = onSuccess (sized (fst >> (*) 4) 0); MovedWith = Some 1 } ] }
+        // Into the iovecs at `vectors`, as many bytes as the count it writes at `read` says.
+        let readInto (pointers: int list) (count: int) (vectors: int) (read: int) =
+            call pointers none [ at read 4; (fun memory args _ -> iovecs memory (int args.[vectors]) (int args.[count]) (memory.ReadInt32 args.[read])) ]
         [ "args_sizes_get", sizesGet "args"
           "args_get", get "args"
           "environ_sizes_get", sizesGet "environ"
           "environ_get", get "environ"
-          "clock_time_get", writes (onSuccess (at 2 8))
-          "random_get", writes (onSuccess (sized 0 1))
+          "clock_time_get", call [ 2 ] none [ at 2 8 ]
+          "random_get", call [ 0 ] none [ sized 0 1 ]
           "fd_write",
-          { Reads = fun memory args _ -> iovecs memory (int args.[1]) (int args.[2]) Int32.MaxValue
-            Writes = onSuccess (at 3 4)
-            Replayed = fun args -> args.[0] = 1L || args.[0] = 2L }
-          "fd_read", readInto 2 1 3
-          "fd_pread", readInto 2 1 4
-          "fd_close", writes none
-          "fd_prestat_get", writes (onSuccess (at 1 8))
-          "fd_prestat_dir_name", writes (onSuccess (sized 1 2))
-          "fd_filestat_get", writes (onSuccess (at 1 64))
-          "fd_readdir", writes (onSuccess (fun memory args _ -> [ int args.[1], min (int args.[2]) (memory.ReadInt32 args.[4]); int args.[4], 4 ]))
-          "path_open", { Reads = sized 2 3; Writes = onSuccess (at 8 4); Replayed = fun _ -> false }
-          "path_filestat_get", { Reads = sized 2 3; Writes = onSuccess (at 4 64); Replayed = fun _ -> false }
-          "path_create_directory", reads (sized 1 2)
-          "path_unlink_file", reads (sized 1 2)
-          "proc_exit", { Reads = none; Writes = none; Replayed = fun _ -> true } ]
+          { call [ 1; 3 ] (fun memory args _ -> iovecs memory (int args.[1]) (int args.[2]) Int32.MaxValue) [ at 3 4 ] with
+              Replayed = fun args -> args.[0] = 1L || args.[0] = 2L }
+          "fd_read", readInto [ 1; 3 ] 2 1 3
+          "fd_pread", readInto [ 1; 4 ] 2 1 4
+          "fd_close", call [] none []
+          "fd_prestat_get", call [ 1 ] none [ at 1 8 ]
+          "fd_prestat_dir_name", call [ 1 ] none [ sized 1 2 ]
+          "fd_filestat_get", call [ 1 ] none [ at 1 64 ]
+          "fd_readdir", call [ 1; 4 ] none [ at 4 4; (fun memory args _ -> [ int args.[1], min (int args.[2]) (memory.ReadInt32 args.[4]) ]) ]
+          "path_open", call [ 2; 8 ] (sized 2 3) [ at 8 4 ]
+          "path_filestat_get", call [ 2; 4 ] (sized 2 3) [ at 4 64 ]
+          "path_create_directory", call [ 1 ] (sized 1 2) []
+          "path_unlink_file", call [ 1 ] (sized 1 2) []
+          "proc_exit", { call [] none [] with Replayed = fun _ -> true } ]
 
     /// The calls of the runtime's HTTP client (see `HttpImport`), for one run: `poll`, once a request is answered, and
     /// `send` write the kind of answer and give its length, which `receive` then writes. A request's answer is recorded
@@ -119,22 +136,22 @@ module RecordedImports =
     let private httpCalls () : (string * RecordedCall) list =
         let mutable kept = 0
         // The kind written at the argument numbered `kind`, once there is an answer, whose length `receive` writes.
-        let keep (kind: int) : Ranges =
-            fun _ args results ->
-                match results with
-                | [ length ] when length >= 0L ->
-                    kept <- int length
-                    [ int args.[kind], 4 ]
-                | _ -> []
-        [ "start", reads (sized 0 1)
-          "poll", writes (keep 1)
-          "forget", writes none
-          "send", { Reads = sized 0 1; Writes = keep 2; Replayed = fun _ -> false }
-          "receive", writes (fun _ args _ -> [ int args.[0], kept ]) ]
+        let answered (results: int64 list) = match results with [ length ] when length >= 0L -> Some (int length) | _ -> None
+        let keep (pointers: int list) (reads: Ranges) (kind: int) =
+            { Pointers = set pointers
+              Reads = reads
+              Writes = [ { Ranges = (fun _ args results -> if (answered results).IsSome then [ int args.[kind], 4 ] else []); MovedWith = None } ]
+              After = fun _ _ results -> answered results |> Option.iter (fun length -> kept <- length)
+              Replayed = fun _ -> false }
+        [ "start", { call [ 0 ] (sized 0 1) [] with Writes = [] }
+          "poll", keep [ 1 ] none 1
+          "forget", { call [] none [] with Writes = [] }
+          "send", keep [ 0; 2 ] (sized 0 1) 2
+          "receive", { call [ 0 ] none [] with Writes = [ { Ranges = (fun _ args _ -> [ int args.[0], kept ]); MovedWith = None } ] } ]
 
     /// The calls a recording holds, for one run, by their module and name.
     let private calls () : Map<string * string, RecordedCall> =
-        [ wasiModule, wasiCalls (); HttpImport.moduleName, httpCalls (); AsyncImport.moduleName, [ "wait", writes none ] ]
+        [ wasiModule, wasiCalls (); HttpImport.moduleName, httpCalls (); AsyncImport.moduleName, [ "wait", { call [] none [] with Writes = [] } ] ]
         |> List.collect (fun (moduleName, calls) -> calls |> List.map (fun (name, call) -> (moduleName, name), call))
         |> Map.ofList
 
@@ -247,14 +264,22 @@ module RecordedImports =
         /// Tells the watcher of the call `called` made or answered, as `call`.
         member internal _.Called (called: string * string) (call: Call) = watch.Called called call
 
+        /// Stops the replay, which diverged as `message` says.
+        member internal _.Diverge(message: string) : 'a =
+            watch.Diverging message
+            raise (ReplayDiverged message)
+
+        /// The calls the replay has made.
+        member internal _.Made = made
+
         /// The recorded call the replay is at, checked to be a call of `called` with `args` that read `inputs`, at the
-        /// step `step` if the recording and the run both count steps.
-        member internal _.Next (called: string * string) (args: int64 list) (inputs: byte array list) (step: int64) : Call =
+        /// step `step` if the recording and the run both count steps. The arguments numbered `pointers` are addresses,
+        /// which another build of the program may have elsewhere: the bytes they point to are among `inputs`.
+        member internal this.Next (called: string * string) (pointers: Set<int>) (args: int64 list) (inputs: byte array list) (step: int64) : Call =
             made <- made + 1
             let name = shownName called
-            let diverged (message: string) =
-                watch.Diverging message
-                raise (ReplayDiverged message)
+            let diverged (message: string) = this.Diverge message
+            let values (args: int64 list) = args |> List.mapi (fun index value -> if pointers.Contains index then None else Some value)
             match remaining with
             | [] ->
                 let why = if ended then "the recorded run had ended" else "the recording ends before it, cut short"
@@ -264,7 +289,7 @@ module RecordedImports =
                 if recorded <> Some called then
                     let recordedName = recorded |> Option.map shownName |> Option.defaultValue "?"
                     diverged $"the program called '{name}' as its call {made}, where the recording has '{recordedName}'"
-                if call.Arguments <> args then
+                if values call.Arguments <> values args then
                     let written = List.map string >> String.concat ", "
                     diverged $"the program called '{name}' as its call {made} with ({written args}), where the recording has ({written call.Arguments})"
                 match List.zip call.Inputs inputs |> List.tryFind (fun (recorded, read) -> recorded <> read) with
@@ -305,19 +330,40 @@ module RecordedImports =
                             match mode with
                             | Recording writer ->
                                 let given = session.Call called args parameters
-                                let outputs = call.Writes memory args given |> List.map (fun (start, length) -> start, memory.GetSpan(int64 start, length).ToArray())
+                                let outputs =
+                                    call.Writes
+                                    |> List.collect (fun written -> written.Ranges memory args given)
+                                    |> List.map (fun (start, length) -> start, memory.GetSpan(int64 start, length).ToArray())
+                                call.After memory args given
                                 let made = { Strand = 0; Import = 0; Step = session.Step; Arguments = List.ofArray args; Inputs = inputs; Results = given; Outputs = outputs }
                                 session.Record writer called made
                                 session.Called called made
                                 given
                             | Replaying _ ->
-                                let recorded = session.Next called (List.ofArray args) inputs session.Step
+                                let recorded = session.Next called call.Pointers (List.ofArray args) inputs session.Step
                                 session.Called called recorded
                                 if call.Replayed args then session.Call called args parameters |> ignore
-                                for start, bytes in recorded.Outputs do
-                                    bytes.AsSpan().CopyTo(memory.GetSpan(int64 start, bytes.Length))
-                                // What a later call needs to know of this one, as `receive` needs the length `poll` gave.
-                                call.Writes memory args recorded.Results |> ignore
+                                // Each part where this run's arguments put it, which another build may put elsewhere, the
+                                // parts before it written: so `fd_read` writes its count before the buffers it says.
+                                let mutable outputs = recorded.Outputs
+                                for written in call.Writes do
+                                    for start, length in written.Ranges memory args recorded.Results do
+                                        match outputs with
+                                        | (_, bytes) :: rest when bytes.Length = length ->
+                                            let span = memory.GetSpan(int64 start, length)
+                                            bytes.AsSpan().CopyTo span
+                                            // Addresses into a buffer move with it.
+                                            written.MovedWith |> Option.iter (fun pointer ->
+                                                let moved = int (args.[pointer] - recorded.Arguments.[pointer])
+                                                for offset in 0 .. 4 .. length - 4 do
+                                                    memory.WriteInt32(int64 (start + offset), memory.ReadInt32(int64 (start + offset)) + moved))
+                                            outputs <- rest
+                                        | (_, bytes) :: _ ->
+                                            session.Diverge
+                                                $"the program called '{shownName called}' as its call {session.Made} to write {length} bytes, where the recording wrote {bytes.Length}"
+                                        | [] ->
+                                            session.Diverge $"the program called '{shownName called}' as its call {session.Made} to write more than the recording wrote"
+                                call.After memory args recorded.Results
                                 recorded.Results
                         let mutable index = 0
                         for value in given do
