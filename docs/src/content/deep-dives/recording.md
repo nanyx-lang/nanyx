@@ -122,3 +122,10 @@ A project keeps its traces in `.nanyx/traces` under its root (`TraceStore`), whi
 character it can't have written `%` and its code. A trace's file is named by when it was made, so its function's are in
 order by name, and a pinned one's name ends `.pinned.nyxtrace`. Saving a trace prunes its function's to the newest 20
 not pinned, and so does unpinning one. `nanyx traces` lists, pins and unpins them (`TracesCommand.cs`).
+
+`nanyx test` keeps each test's run as a trace (`WasmTester.run`, given the name the test build exports its start
+function by). Each test runs in an instance of its own, so its wrappers record exactly its calls, as a recorded run's
+do (`RecordedImports.define`), and are connected to the real calls once it is instantiated, before its start function
+runs. The calls end with how the test ended, and the CLI saves them under the test's def, with its name as what made
+the call. A build with an import a recording can't hold runs its tests untraced. `--no-traces`, or a `CI` variable of
+`true`, builds the tests without their start exported, as before.

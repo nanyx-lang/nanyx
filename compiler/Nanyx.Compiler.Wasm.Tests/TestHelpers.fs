@@ -274,9 +274,10 @@ let private command (arguments: string list) : Shell -> int =
         let list, rest = takeFlag "--list" rest
         let filesInMemory, rest = takeFlag "--files-in-memory" rest
         let showOutput, rest = takeFlag "--show-output" rest
+        let noTraces, rest = takeFlag "--no-traces" rest
         let _, release, timings, _, path = options (null, false, false, null, []) rest
         fun shell ->
-            CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput)
+            CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput, noTraces)
     | "pull" :: path -> fun shell -> CliCommands.PullIn(shell, Array.ofList path)
     | "traces" :: rest -> fun shell -> CliCommands.TracesIn(shell, Array.ofList rest)
     | "bump" :: path -> fun shell -> CliCommands.BumpIn(shell, Array.ofList path)
@@ -1229,7 +1230,7 @@ let testBuildOf (directory: TempDirectory) : byte array * Diagnostic list =
 /// Each test of the test build `wasm`, by its full name, run as `nanyx test` runs it, with `seed` and a time limit of
 /// `timeout`, a `#io` test in this process's directory.
 let runTestsOf (wasm: byte array) (seed: int64) (timeout: TimeSpan) : Map<string, Nanyx.Runtime.TestRun> =
-    match Nanyx.Runtime.WasmTester.run wasm (Directory.GetCurrentDirectory()) [] (fun _ -> true) seed timeout ignore with
+    match Nanyx.Runtime.WasmTester.run wasm (Directory.GetCurrentDirectory()) [] (fun _ -> true) seed timeout None ignore with
     | Ok runs -> runs |> List.map (fun run -> run.Test.FullName, run) |> Map.ofList
     | Error error -> failwith $"%A{error}"
 

@@ -2,6 +2,7 @@ using Consolo;
 using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
 using Nanyx.Runtime;
+using Nanyx.Runtime.Recording;
 using NyxCompiler;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -28,6 +29,7 @@ internal static partial class CliCommands
     /// <param name="module">Run only the tests of the module of this name. A name that names no module with tests is an error.</param>
     /// <param name="filesInMemory">Run each @test(#io) test with its files in memory, over the real ones: it reads the real files, and nothing it writes, appends, makes or deletes reaches the disk. The tests are built from the test host's root for this.</param>
     /// <param name="showOutput">Write what each test printed, each dbg it reached among it, under its line, a passing test's too. Without it, only a failing test's is written: a passing test's is dropped.</param>
+    /// <param name="noTraces">Keep no traces of the tests' runs. Without it, each test's run is kept in the project's .nanyx/traces, to be shown and replayed in the editor, unless the CI environment variable is true.</param>
     [Consolo("test")]
     public static int Test(
         [Consolo("filter")] string? filter = null,
@@ -41,11 +43,12 @@ internal static partial class CliCommands
         [Consolo("module")] string? module = null,
         [Consolo("files-in-memory")] bool filesInMemory = false,
         [Consolo("show-output")] bool showOutput = false,
+        [Consolo("no-traces")] bool noTraces = false,
         params string[] path) =>
-        TestIn(Shell.Process, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput);
+        TestIn(Shell.Process, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces);
 
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -199,7 +202,10 @@ internal static partial class CliCommands
 
         // As nanyx run compiles a program, without debug probes, which nothing listens to; the test build gives its dbgs
         // and crashes to the runtime itself (see TestBuild.assemble).
-        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: false, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty);
+        // Each test's run is kept as a trace, recorded through its start function, which the build exports for it, unless
+        // that is turned off, or the run is CI's, which leaves the project's files alone.
+        var traced = !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty);
         var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
         var chosenSeed = givenSeed ?? Random.Shared.NextInt64();
         var tests = TestTable.read(wasm);
@@ -265,8 +271,15 @@ internal static partial class CliCommands
             FuncConvert.FromFunc<ListedTest, bool>(selected.Contains),
             chosenSeed,
             limit,
+            traced ? FSharpOption<string>.Some(CodeGen.CheckedExports.start) : FSharpOption<string>.None,
             FuncConvert.FromAction<TestRun>(run =>
             {
+                if (FSharpOption<FSharpList<Entry>>.get_IsSome(run.Calls))
+                {
+                    var header = new TraceHeader(new TracedFunction(run.Test.Module, run.Test.Name), TraceStart.NewTest(Shown(run.Test)), DateTimeOffset.Now, Toolchain.version);
+                    TraceStore.save(packageRoot ?? directory, header, run.Calls.Value);
+                }
+
                 if (run.Outcome.IsPassed)
                 {
                     passed++;
