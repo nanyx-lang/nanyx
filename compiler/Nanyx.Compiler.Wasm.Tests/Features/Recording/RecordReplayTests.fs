@@ -147,14 +147,65 @@ let ``--record and --replay alone, with --debug, --profile, a memory check or --
         Assert.Equal("", outcome.StandardOutput)
 
 [<Fact>]
-let ``A program that calls what a recording can't hold yet isn't recorded`` () =
+let ``A replay answers each HTTP request from the recording, with no server to ask`` () =
     use directory = new TempDirectory()
-    directory.Write "main.nyx" "::install nanyx.http\nimport nanyx.http/http as http\n\nprintln(http.get(\"http://localhost:1/\"))\n"
-    let outcome = nanyxIn directory.Path [ "run"; "--record"; "run.rec"; "main.nyx" ]
-    Assert.Equal(2, outcome.ExitCode)
-    Assert.Contains("error NYX0323: Run that can't be recorded", outcome.StandardError)
-    Assert.Contains("which a recording can't hold yet", outcome.StandardError)
-    Assert.False(File.Exists(Path.Combine(directory.Path, "run.rec")))
+    let server = new TestServer(fun _ path _ _ -> 200, [ "X-Greeting", "hi" ], $"Hello from {path}")
+    directory.Write
+        "main.nyx"
+        $"""::install nanyx.http
+
+import nanyx.http/http as http
+
+match http.get("{server.Url}/first")
+  | #some(response) -> println("{{response.status}} {{response.body}}")
+  | e -> println("failed: {{e}}")
+
+match http.get("{server.Url}/second")
+  | #some(response) -> println(response.body)
+  | e -> println("failed: {{e}}")
+"""
+    let recorded = nanyxIn directory.Path [ "run"; "--record"; "run.rec"; "main.nyx" ]
+    Assert.Equal("200 Hello from /first\nHello from /second\n", recorded.StandardOutput.ReplaceLineEndings "\n")
+    (server :> System.IDisposable).Dispose()
+    let replayed = nanyxIn directory.Path [ "run"; "--replay"; "run.rec"; "main.nyx" ]
+    Assert.Equal("", replayed.StandardError)
+    Assert.Equal(recorded.StandardOutput, replayed.StandardOutput)
+    // With no server, a plain run can't connect.
+    Assert.Contains("failed", (nanyxIn directory.Path [ "run"; "main.nyx" ]).StandardOutput)
+
+[<Fact>]
+let ``A request that waits replays where the recorded run found it answered, and the recording knows how the program waited`` () =
+    use directory = new TempDirectory()
+    use server = new TestServer(fun _ path _ _ -> 200, [], $"Hello from {path}")
+    directory.Write
+        "main.nyx"
+        $"::install nanyx.http\n\nimport nanyx.http/http as http\n\nprintln(http.get(\"{server.Url}/waited\"))\n"
+    // Every call that can wait stops once, so the program polls the request and waits for it.
+    let run (options: string list) = nanyxIn directory.Path ([ "run"; "--yield-at-every-wait" ] @ options @ [ "main.nyx" ])
+    let recorded = run [ "--record"; "run.rec" ]
+    Assert.Equal(0, recorded.ExitCode)
+    let replayed = run [ "--replay"; "run.rec" ]
+    Assert.Equal("", replayed.StandardError)
+    Assert.Equal(recorded.StandardOutput, replayed.StandardOutput)
+    let calls =
+        match RecordingFile.read (File.ReadAllBytes(Path.Combine(directory.Path, "run.rec"))) with
+        | Ok (_, entries) -> entries |> List.choose (function ImportName(_, moduleName, name) -> Some $"{moduleName}.{name}" | _ -> None)
+        | Error error -> failwith $"%A{error}"
+    Assert.Contains("nanyx:http.poll", calls)
+    // A replay made without the flag is of another build.
+    let other = nanyxIn directory.Path [ "run"; "--replay"; "run.rec"; "main.nyx" ]
+    Assert.Contains("error NYX0320: Recording of another program", other.StandardError)
+
+[<Fact>]
+let ``A call of WASI the standard library doesn't make can't be recorded`` () =
+    use engine = new Wasmtime.Engine()
+    let wat =
+        """(module
+  (import "wasi_snapshot_preview1" "sched_yield" (func (result i32)))
+  (import "wasi_snapshot_preview1" "fd_write" (func (param i32 i32 i32 i32) (result i32)))
+  (memory (export "memory") 1))"""
+    use module' = Wasmtime.Module.FromText(engine, "test", wat)
+    Assert.Equal<string list>([ "wasi_snapshot_preview1.sched_yield" ], RecordedImports.unsupported module')
 
 [<Fact>]
 let ``A served program isn't recorded`` () =

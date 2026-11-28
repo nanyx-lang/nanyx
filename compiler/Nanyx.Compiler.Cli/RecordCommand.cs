@@ -57,15 +57,15 @@ internal static partial class CliCommands
 
     /// <summary>
     /// What a recording of <paramref name="result"/> is of: a hash of the compiler's version, the build options that
-    /// change what the program does, and the text of each file of the program's own code, named as its table of places
+    /// change what the program does (inlining, and making every wait stop), and the text of each file of the program's own code, named as its table of places
     /// names it, from <paramref name="packageRoot"/>. Debug probes are left out, so that a build with them replays a
     /// recording made without. The standard library's files come with the compiler, so its version stands for them.
     /// </summary>
-    private static byte[] ProgramHash(CompileResult result, string? packageRoot, bool inlineCalls)
+    private static byte[] ProgramHash(CompileResult result, string? packageRoot, bool inlineCalls, bool yieldAtEveryWait)
     {
         var root = packageRoot is null ? FSharpOption<string>.None : FSharpOption<string>.Some(packageRoot);
         var text = new StringBuilder();
-        text.Append(Toolchain.version).Append('\0').Append(inlineCalls ? "inline" : "no-inline").Append('\0');
+        text.Append(Toolchain.version).Append('\0').Append(inlineCalls ? "inline" : "no-inline").Append('\0').Append(yieldAtEveryWait ? "yield" : "").Append('\0');
         var files = result.Typed is null ? [] : PackageModulesModule.codeFiles(result.Typed.Value.Module).Where(Path.IsPathRooted);
         foreach (var file in files.Select(file => (Shown: PackageModulesModule.shownFile(root, file), Full: file)).OrderBy(file => file.Shown, StringComparer.Ordinal))
         {
@@ -79,7 +79,7 @@ internal static partial class CliCommands
     /// Runs the program <paramref name="result"/>, compiled to <paramref name="wasm"/> with its start exported, recording
     /// its run to <paramref name="mode"/>'s file or replaying its recording, and gives the exit code it ended with.
     /// </summary>
-    private static int RunRecorded(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, bool inlineCalls, RecordMode mode, TextWriter errors)
+    private static int RunRecorded(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, bool inlineCalls, bool yieldAtEveryWait, RecordMode mode, TextWriter errors)
     {
         int Refuse(DiagnosticCode code, string message, int exitCode)
         {
@@ -99,7 +99,7 @@ internal static partial class CliCommands
             return Refuse(DiagnosticCodes.RunNotRecordable, $"the program calls {calls}, which a recording can't hold yet", UsageError);
         }
 
-        var header = new Header(RecordingFile.formatVersion, Toolchain.version, ProgramHash(result, packageRoot, inlineCalls));
+        var header = new Header(RecordingFile.formatVersion, Toolchain.version, ProgramHash(result, packageRoot, inlineCalls, yieldAtEveryWait));
         FSharpResult<Unit, RunError> outcome;
         if (mode.Record is { } recordTo)
         {

@@ -5,6 +5,7 @@ open System.Collections.Generic
 open System.IO
 open System.Text
 open Wasmtime
+open Nanyx.Runtime
 
 /// A replay the program didn't follow: it asked for something other than what the recording holds next.
 exception ReplayDiverged of message: string
@@ -17,32 +18,34 @@ type RecordingMode =
     /// answered from `entries`, a recording's, once it is checked to be the call the recording holds next.
     | Replaying of entries: Entry list
 
-/// The program's calls of WASI preview 1 recorded and replayed at the WebAssembly import boundary: each import the
-/// program has of `wasi_snapshot_preview1` is defined as a wrapper. Recording, the wrapper calls the real WASI, through a
-/// trampoline module that imports the program's memory and exports it as its own, since WASI writes into the memory of the
-/// instance that calls it, and writes down the call's arguments, the bytes it read from memory, its results and the bytes
-/// it wrote. Replaying, it checks the arguments and the bytes read against the recording's, and writes the recorded bytes
-/// and results without calling WASI: so a replay reads the files, the environment, the clock and the random numbers the
-/// recorded run read, whatever they are now. What the program writes to its standard output and error is written again.
+/// The program's calls of what is outside it recorded and replayed at the WebAssembly import boundary: each import the
+/// program has of WASI preview 1, and of the runtime's own HTTP client and wait (`HttpImport`, `AsyncImport`), is
+/// defined as a wrapper. Recording, the wrapper makes the call, through a trampoline module that imports the program's
+/// memory and exports it as its own, since WASI writes into the memory of the instance that calls it, and writes down the
+/// call's arguments, the bytes it read from memory, its results and the bytes it wrote. Replaying, it checks the arguments
+/// and the bytes read against the recording's, and writes the recorded bytes and results without making the call: so a
+/// replay reads the files, the environment, the clock, the random numbers and the HTTP responses the recorded run read,
+/// whatever they are now, and finds each request answered where the recorded run did. What the program writes to its
+/// standard output and error is written again.
 module RecordedImports =
     let wasiModule = "wasi_snapshot_preview1"
 
-    /// The modules of imports a recording doesn't hold yet: a program that has one can't be recorded.
-    let unsupportedModules = set [ "nanyx:http"; "nanyx:async" ]
-
     /// Where a call reads from the program's memory, and writes to it, each a range of addresses as a start and a length,
-    /// worked out from the call's arguments and, for what it wrote, from memory once it returned.
-    type private Ranges = Memory -> int64 array -> (int * int) list
+    /// worked out from the call's arguments and, for what it wrote, from its results and memory once it returned.
+    type private Ranges = Memory -> int64 array -> int64 list -> (int * int) list
 
-    type private WasiCall =
+    type private RecordedCall =
         { Reads: Ranges
           Writes: Ranges
           /// Whether the call is made on a replay too: one that writes to standard output or error, or ends the program.
           Replayed: int64 array -> bool }
 
-    let private none: Ranges = fun _ _ -> []
-    let private at (pointer: int) (length: int) : Ranges = fun _ args -> [ int args.[pointer], length ]
-    let private sized (pointer: int) (length: int) : Ranges = fun _ args -> [ int args.[pointer], int args.[length] ]
+    let private none: Ranges = fun _ _ _ -> []
+    let private at (pointer: int) (length: int) : Ranges = fun _ args _ -> [ int args.[pointer], length ]
+    let private sized (pointer: int) (length: int) : Ranges = fun _ args _ -> [ int args.[pointer], int args.[length] ]
+
+    /// `ranges`, for a WASI call that succeeded, with the error number 0: one that failed wrote nothing.
+    let private onSuccess (ranges: Ranges) : Ranges = fun memory args results -> if results = [ 0L ] then ranges memory args results else []
 
     /// The buffers of the `count` iovecs at `vectors`, each a pointer and a length, the first `limit` bytes of them.
     let private iovecs (memory: Memory) (vectors: int) (count: int) (limit: int) =
@@ -54,85 +57,120 @@ module RecordedImports =
                   left <- left - length
                   yield pointer, length ]
 
+    let private reads (ranges: Ranges) = { Reads = ranges; Writes = none; Replayed = fun _ -> false }
+    let private writes (ranges: Ranges) = { Reads = none; Writes = ranges; Replayed = fun _ -> false }
+
     /// The calls of WASI preview 1 the standard library makes, for one run: `args_get` and `environ_get` write as much as
     /// the `_sizes_get` before them said they would.
-    let private wasiCalls () : Map<string, WasiCall> =
+    let private wasiCalls () : (string * RecordedCall) list =
         let sizes = Dictionary<string, int * int>()
         let sizesGet (kind: string) =
-            { Reads = none
-              Writes =
-                fun memory args ->
-                    sizes.[kind] <- (memory.ReadInt32 args.[0], memory.ReadInt32 args.[1])
-                    [ int args.[0], 4; int args.[1], 4 ]
-              Replayed = fun _ -> false }
+            writes (onSuccess (fun memory args _ ->
+                sizes.[kind] <- (memory.ReadInt32 args.[0], memory.ReadInt32 args.[1])
+                [ int args.[0], 4; int args.[1], 4 ]))
         let get (kind: string) =
-            { Reads = none
-              Writes =
-                fun _ args ->
-                    let count, bytes = match sizes.TryGetValue kind with | true, found -> found | _ -> 0, 0
-                    [ int args.[0], 4 * count; int args.[1], bytes ]
-              Replayed = fun _ -> false }
-        let writes (ranges: Ranges) = { Reads = none; Writes = ranges; Replayed = fun _ -> false }
-        let reads (ranges: Ranges) = { Reads = ranges; Writes = none; Replayed = fun _ -> false }
+            writes (onSuccess (fun _ args _ ->
+                let count, bytes = match sizes.TryGetValue kind with | true, found -> found | _ -> 0, 0
+                [ int args.[0], 4 * count; int args.[1], bytes ]))
         let readInto (count: int) (vectors: int) (read: int) =
-            writes (fun memory args ->
+            writes (onSuccess (fun memory args _ ->
                 let done' = memory.ReadInt32 args.[read]
-                iovecs memory (int args.[vectors]) (int args.[count]) done' @ [ int args.[read], 4 ])
-        Map.ofList
-            [ "args_sizes_get", sizesGet "args"
-              "args_get", get "args"
-              "environ_sizes_get", sizesGet "environ"
-              "environ_get", get "environ"
-              "clock_time_get", writes (at 2 8)
-              "random_get", writes (sized 0 1)
-              "fd_write",
-              { Reads = fun memory args -> iovecs memory (int args.[1]) (int args.[2]) Int32.MaxValue
-                Writes = at 3 4
-                Replayed = fun args -> args.[0] = 1L || args.[0] = 2L }
-              "fd_read", readInto 2 1 3
-              "fd_pread", readInto 2 1 4
-              "fd_close", writes none
-              "fd_prestat_get", writes (at 1 8)
-              "fd_prestat_dir_name", writes (sized 1 2)
-              "fd_filestat_get", writes (at 1 64)
-              "fd_readdir", writes (fun memory args -> [ int args.[1], min (int args.[2]) (memory.ReadInt32 args.[4]); int args.[4], 4 ])
-              "path_open", { Reads = sized 2 3; Writes = at 8 4; Replayed = fun _ -> false }
-              "path_filestat_get", { Reads = sized 2 3; Writes = at 4 64; Replayed = fun _ -> false }
-              "path_create_directory", reads (sized 1 2)
-              "path_unlink_file", reads (sized 1 2)
-              "proc_exit", { Reads = none; Writes = none; Replayed = fun _ -> true } ]
+                iovecs memory (int args.[vectors]) (int args.[count]) done' @ [ int args.[read], 4 ]))
+        [ "args_sizes_get", sizesGet "args"
+          "args_get", get "args"
+          "environ_sizes_get", sizesGet "environ"
+          "environ_get", get "environ"
+          "clock_time_get", writes (onSuccess (at 2 8))
+          "random_get", writes (onSuccess (sized 0 1))
+          "fd_write",
+          { Reads = fun memory args _ -> iovecs memory (int args.[1]) (int args.[2]) Int32.MaxValue
+            Writes = onSuccess (at 3 4)
+            Replayed = fun args -> args.[0] = 1L || args.[0] = 2L }
+          "fd_read", readInto 2 1 3
+          "fd_pread", readInto 2 1 4
+          "fd_close", writes none
+          "fd_prestat_get", writes (onSuccess (at 1 8))
+          "fd_prestat_dir_name", writes (onSuccess (sized 1 2))
+          "fd_filestat_get", writes (onSuccess (at 1 64))
+          "fd_readdir", writes (onSuccess (fun memory args _ -> [ int args.[1], min (int args.[2]) (memory.ReadInt32 args.[4]); int args.[4], 4 ]))
+          "path_open", { Reads = sized 2 3; Writes = onSuccess (at 8 4); Replayed = fun _ -> false }
+          "path_filestat_get", { Reads = sized 2 3; Writes = onSuccess (at 4 64); Replayed = fun _ -> false }
+          "path_create_directory", reads (sized 1 2)
+          "path_unlink_file", reads (sized 1 2)
+          "proc_exit", { Reads = none; Writes = none; Replayed = fun _ -> true } ]
 
-    /// The imports of `module'` a recording can't hold, each as `module.name`: those of `unsupportedModules`, and the
-    /// calls of WASI preview 1 the standard library doesn't make.
+    /// The calls of the runtime's HTTP client (see `HttpImport`), for one run: `poll`, once a request is answered, and
+    /// `send` write the kind of answer and give its length, which `receive` then writes. A request's answer is recorded
+    /// where the program first found it answered, so a replay finds it there, and waits for nothing.
+    let private httpCalls () : (string * RecordedCall) list =
+        let mutable kept = 0
+        // The kind written at the argument numbered `kind`, once there is an answer, whose length `receive` writes.
+        let keep (kind: int) : Ranges =
+            fun _ args results ->
+                match results with
+                | [ length ] when length >= 0L ->
+                    kept <- int length
+                    [ int args.[kind], 4 ]
+                | _ -> []
+        [ "start", reads (sized 0 1)
+          "poll", writes (keep 1)
+          "forget", writes none
+          "send", { Reads = sized 0 1; Writes = keep 2; Replayed = fun _ -> false }
+          "receive", writes (fun _ args _ -> [ int args.[0], kept ]) ]
+
+    /// The calls a recording holds, for one run, by their module and name.
+    let private calls () : Map<string * string, RecordedCall> =
+        [ wasiModule, wasiCalls (); HttpImport.moduleName, httpCalls (); AsyncImport.moduleName, [ "wait", writes none ] ]
+        |> List.collect (fun (moduleName, calls) -> calls |> List.map (fun (name, call) -> (moduleName, name), call))
+        |> Map.ofList
+
+    /// The modules whose imports a recording holds: their calls are in `calls`.
+    let private recordedModules = set [ wasiModule; HttpImport.moduleName; AsyncImport.moduleName ]
+
+    /// Whether `linker` gets wrappers for the imports of `moduleName` in a recorded or replayed run, rather than the
+    /// runtime's own definitions.
+    let wraps (moduleName: string) = recordedModules.Contains moduleName
+
+    /// The imports of `module'` a recording can't hold, each as `module.name`: the calls of the modules it records that
+    /// `calls` doesn't have.
     let unsupported (module': Module) : string list =
-        let calls = wasiCalls ()
+        let known = calls ()
         module'.Imports
-        |> Seq.filter (fun import ->
-            unsupportedModules.Contains import.ModuleName || (import.ModuleName = wasiModule && not (calls.ContainsKey import.Name)))
+        |> Seq.filter (fun import -> recordedModules.Contains import.ModuleName && not (known.ContainsKey(import.ModuleName, import.Name)))
         |> Seq.map (fun import -> $"{import.ModuleName}.{import.Name}")
         |> List.ofSeq
+
+    /// A call as messages name it: by its name alone for WASI's, and with its module for the runtime's own.
+    let private shownName (moduleName: string, name: string) = if moduleName = wasiModule then name else $"{moduleName}.{name}"
 
     let private kindText (kind: ValueKind) =
         match kind with
         | ValueKind.Int32 -> "i32"
         | ValueKind.Int64 -> "i64"
-        | other -> raise (NotSupportedException $"a WASI call with a {other} parameter")
+        | ValueKind.Float32 -> "f32"
+        | ValueKind.Float64 -> "f64"
+        | other -> raise (NotSupportedException $"an import with a {other} parameter")
 
-    /// The trampoline for the WASI calls `calls`, each a name and its parameters' and results' kinds: a module that
-    /// imports the program's memory and each call, and exports the memory, as `memory`, and each call, as itself.
-    let private trampoline (calls: (string * ValueKind list * ValueKind list) list) =
+    /// The name the trampoline exports the call `name` of `moduleName` by.
+    let private exportName (moduleName: string, name: string) = $"{moduleName}.{name}"
+
+    /// The trampoline for the calls `imported`, each a module, a name and its parameters' and results' kinds: a module
+    /// that imports the program's memory and each call, and exports the memory, as `memory`, and each call, by
+    /// `exportName`.
+    let private trampoline (imported: ((string * string) * ValueKind list * ValueKind list) list) =
         let signature (parameters: ValueKind list) (results: ValueKind list) =
             let listed (keyword: string) (kinds: ValueKind list) =
                 if kinds.IsEmpty then "" else "(" + keyword + " " + (kinds |> List.map kindText |> String.concat " ") + ")"
             listed "param" parameters + " " + listed "result" results
         let imports =
-            calls
-            |> List.map (fun (name, parameters, results) -> $"  (import \"{wasiModule}\" \"{name}\" (func ${name} {signature parameters results}))")
+            imported
+            |> List.mapi (fun index ((moduleName, name), parameters, results) ->
+                $"  (import \"{moduleName}\" \"{name}\" (func $call{index} {signature parameters results}))")
         let exports =
-            calls
-            |> List.map (fun (name, parameters, results) ->
+            imported
+            |> List.mapi (fun index (call, parameters, results) ->
                 let gets = parameters |> List.mapi (fun index _ -> $"local.get {index}") |> String.concat " "
-                $"  (func (export \"{name}\") {signature parameters results} {gets} call ${name})")
+                $"  (func (export \"{exportName call}\") {signature parameters results} {gets} call $call{index})")
         [ yield "(module"
           yield "  (import \"program\" \"memory\" (memory 0))"
           yield! imports
@@ -149,14 +187,14 @@ module RecordedImports =
 
     /// What a recorded run is being given or answered from, and how far it has got: what `define` keeps for one run.
     type Session internal (mode: RecordingMode) =
-        let ids = Dictionary<string, int>()
+        let ids = Dictionary<string * string, int>()
         let mutable remaining =
             match mode with
             | Replaying entries -> entries |> List.choose (function CallMade call -> Some call | _ -> None)
             | Recording _ -> []
         let names =
             match mode with
-            | Replaying entries -> entries |> List.choose (function ImportName(id, _, name) -> Some (id, name) | _ -> None) |> Map.ofList
+            | Replaying entries -> entries |> List.choose (function ImportName(id, moduleName, name) -> Some (id, (moduleName, name)) | _ -> None) |> Map.ofList
             | Recording _ -> Map.empty
         let ended = match mode with Replaying entries -> entries |> List.exists (function Ended _ -> true | _ -> false) | Recording _ -> false
         let mutable made = 0
@@ -167,38 +205,40 @@ module RecordedImports =
         /// The calls the recording holds that the replay hasn't reached.
         member _.Remaining = remaining.Length
 
-        /// Calls the real WASI call `name` with `args`, through the trampoline.
-        member internal _.Call (name: string) (args: int64 array) (kinds: ValueKind list) : int64 list =
+        /// Makes the call `call` with `args`, through the trampoline.
+        member internal _.Call (call: string * string) (args: int64 array) (kinds: ValueKind list) : int64 list =
             let boxed = Array.map2 (fun (kind: ValueKind) (value: int64) -> if kind = ValueKind.Int64 then ValueBox.op_Implicit value else ValueBox.op_Implicit (int value)) (Array.ofList kinds) args
-            match forward.[name].Invoke(ReadOnlySpan boxed) with
+            match forward.[exportName call].Invoke(ReadOnlySpan boxed) with
             | null -> []
             | :? int as value -> [ int64 value ]
             | :? int64 as value -> [ value ]
-            | other -> raise (NotSupportedException $"a WASI call that gives {other}")
+            | other -> raise (NotSupportedException $"an import that gives {other}")
 
-        /// Writes the call of `name` down, as `call`.
-        member internal _.Record (writer: BinaryWriter) (name: string) (call: Call) =
+        /// Writes the call of `name` of `moduleName` down, as `call`.
+        member internal _.Record (writer: BinaryWriter) (moduleName: string, name: string) (call: Call) =
             let id =
-                match ids.TryGetValue name with
+                match ids.TryGetValue((moduleName, name)) with
                 | true, id -> id
                 | _ ->
                     let id = ids.Count
-                    ids.[name] <- id
-                    RecordingFile.writeEntry writer (ImportName(id, wasiModule, name))
+                    ids.[(moduleName, name)] <- id
+                    RecordingFile.writeEntry writer (ImportName(id, moduleName, name))
                     id
             RecordingFile.writeEntry writer (CallMade { call with Import = id })
             writer.Flush()
 
-        /// The recorded call the replay is at, checked to be a call of `name` with `args` that read `inputs`.
-        member internal _.Next (name: string) (args: int64 list) (inputs: byte array list) : Call =
+        /// The recorded call the replay is at, checked to be a call of `called` with `args` that read `inputs`.
+        member internal _.Next (called: string * string) (args: int64 list) (inputs: byte array list) : Call =
             made <- made + 1
+            let name = shownName called
             match remaining with
             | [] ->
                 let why = if ended then "the recorded run had ended" else "the recording ends before it, cut short"
                 raise (ReplayDiverged $"the program called '{name}' as its call {made}, but {why}")
             | call :: rest ->
-                let recordedName = names |> Map.tryFind call.Import |> Option.defaultValue "?"
-                if recordedName <> name then
+                let recorded = names |> Map.tryFind call.Import
+                if recorded <> Some called then
+                    let recordedName = recorded |> Option.map shownName |> Option.defaultValue "?"
                     raise (ReplayDiverged $"the program called '{name}' as its call {made}, where the recording has '{recordedName}'")
                 if call.Arguments <> args then
                     let written = List.map string >> String.concat ", "
@@ -214,40 +254,43 @@ module RecordedImports =
     let private bytesOf (memory: Memory) (ranges: (int * int) list) =
         ranges |> List.map (fun (start, length) -> memory.GetSpan(int64 start, length).ToArray())
 
-    /// Defines a wrapper in `linker` for each import of WASI preview 1 that `module'` has, recording or replaying as `mode`
-    /// says, and gives the session, which `connect` connects to the real WASI once the program is instantiated.
+    /// Defines a wrapper in `linker` for each import of `module'` of a module a recording holds (see `wraps`), recording
+    /// or replaying as `mode` says, and gives the session, which `connect` connects to the real calls once the program is
+    /// instantiated.
     let define (linker: Linker) (module': Module) (mode: RecordingMode) : Session =
         let session = Session(mode)
-        let calls = wasiCalls ()
+        let known = calls ()
         for import in module'.Imports do
             match import with
-            | :? FunctionImport as function' when import.ModuleName = wasiModule ->
-                let name = import.Name
-                let call = calls.[name]
+            | :? FunctionImport as function' when wraps import.ModuleName ->
+                let called = import.ModuleName, import.Name
+                let call = known.[called]
                 let parameters = List.ofSeq function'.Parameters
                 let results = List.ofSeq function'.Results
                 linker.DefineFunction(
-                    wasiModule,
-                    name,
+                    import.ModuleName,
+                    import.Name,
                     Function.UntypedCallbackDelegate(fun caller arguments answers ->
                         let args = Array.zeroCreate arguments.Length
                         for index in 0 .. arguments.Length - 1 do
                             args.[index] <- if parameters.[index] = ValueKind.Int64 then arguments.[index].AsInt64() else int64 (arguments.[index].AsInt32())
                         let memory = caller.GetMemory "memory"
-                        let inputs = bytesOf memory (call.Reads memory args)
+                        let inputs = bytesOf memory (call.Reads memory args [])
                         let given =
                             match mode with
                             | Recording writer ->
-                                let given = session.Call name args parameters
-                                let outputs = if given = [ 0L ] then call.Writes memory args |> List.map (fun (start, length) -> start, memory.GetSpan(int64 start, length).ToArray()) else []
-                                session.Record writer name
+                                let given = session.Call called args parameters
+                                let outputs = call.Writes memory args given |> List.map (fun (start, length) -> start, memory.GetSpan(int64 start, length).ToArray())
+                                session.Record writer called
                                     { Strand = 0; Import = 0; Step = 0L; Arguments = List.ofArray args; Inputs = inputs; Results = given; Outputs = outputs }
                                 given
                             | Replaying _ ->
-                                let recorded = session.Next name (List.ofArray args) inputs
-                                if call.Replayed args then session.Call name args parameters |> ignore
+                                let recorded = session.Next called (List.ofArray args) inputs
+                                if call.Replayed args then session.Call called args parameters |> ignore
                                 for start, bytes in recorded.Outputs do
                                     bytes.AsSpan().CopyTo(memory.GetSpan(int64 start, bytes.Length))
+                                // What a later call needs to know of this one, as `receive` needs the length `poll` gave.
+                                call.Writes memory args recorded.Results |> ignore
                                 recorded.Results
                         let mutable index = 0
                         for value in given do
@@ -259,20 +302,25 @@ module RecordedImports =
             | _ -> ()
         session
 
-    /// Connects `session` to the real WASI, defined in `store` by `wasi`, through a trampoline that writes into the memory
-    /// of `instance`, the program's, which imports each call `module'` does.
+    /// Connects `session` to the real calls, WASI and the runtime's own, defined in `store`, through a trampoline that
+    /// writes into the memory of `instance`, the program's, which imports each call `module'` does.
     let connect (engine: Engine) (store: Store) (module': Module) (instance: Instance) (session: Session) =
-        let calls =
+        let imported =
             module'.Imports
             |> Seq.choose (fun import ->
                 match import with
-                | :? FunctionImport as function' when import.ModuleName = wasiModule ->
-                    Some (import.Name, List.ofSeq function'.Parameters, List.ofSeq function'.Results)
+                | :? FunctionImport as function' when wraps import.ModuleName ->
+                    Some ((import.ModuleName, import.Name), List.ofSeq function'.Parameters, List.ofSeq function'.Results)
                 | _ -> None)
             |> List.ofSeq
         use linker = new Linker(engine)
         linker.DefineWasi()
+        let waits = AsyncImport.Waits()
+        AsyncImport.define linker waits
+        HttpImport.define linker waits
         linker.Define("program", "memory", instance.GetMemory "memory")
-        use trampolineModule = Module.FromText(engine, "nanyx:record", trampoline calls)
+        use trampolineModule = Module.FromText(engine, "nanyx:record", trampoline imported)
         let trampolineInstance = linker.Instantiate(store, trampolineModule)
-        session.Forward <- (calls |> List.map (fun (name, _, _) -> name, trampolineInstance.GetFunction name) |> dict |> Dictionary :> IReadOnlyDictionary<_, _>)
+        session.Forward <-
+            (imported |> List.map (fun (call, _, _) -> exportName call, trampolineInstance.GetFunction(exportName call)) |> dict |> Dictionary
+             :> IReadOnlyDictionary<_, _>)
