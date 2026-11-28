@@ -217,11 +217,19 @@ as `run` is: a type or name error in any module is reported, and fails only the 
 while the others pass or fail on their own ([Deferred errors](../tour/error-handling#deferred-errors)). An error that
 can't be deferred, such as a syntax error, stops the build, and no test runs.
 
+Each test's run is kept as a trace, in the project's `.nanyx/traces` ([`nanyx traces`](#nanyx-traces)): the calls it
+made of what is outside it, the files, environment variables and clock an `@test(#io)` test read, recorded as
+[`nanyx run --record`](./recording) records a run, to be shown and replayed in the editor. A test with no effects
+keeps a trace that says which test it is and how it ended. Recording adds about 1% to a run of the tests.
+`--no-traces` keeps none, and neither does a run where the `CI` environment variable is `true`, so a CI job leaves the
+project's files as they were.
+
 | Option | What it does |
 |--------|--------------|
 | `--filter <text>` | Runs only the tests whose full name, as `` geometry.`adds points` ``, contains the text. |
 | `--test <name>` | Runs only the test of that full name, exactly, as the report writes it or without its backticks. Several names go one on each line, a form mainly for tools such as an editor: in a shell, ``--test $'geometry.adds\nshapes.squares'``. A name that names no test is an error, which exits with 2. |
 | `--module <name>` | Runs only the tests of that module. A module with no tests is an error, which exits with 2. |
+| `--no-traces` | Keeps no trace of the tests' runs. |
 | `--show-output` | Shows what each test printed, each `dbg` it reached among it, under its line, a passing test's too. Without it, only a failing test's is shown. |
 | `--files-in-memory` | Runs each `@test(#io)` test with its files in memory, over the real ones, as [`nanyx run --files-in-memory`](#nanyx-run) runs a program: it reads the real files, and nothing it writes, appends, makes or deletes reaches the disk. Its `Console` and `Env` are still the real ones. The tests are built from the test host's root for this, `test.host.memory`, and a test build without the flag is built as before. The editor's live mode runs tests so. |
 | `--list` | Lists the tests that would run, each with where it is written, and runs none. |
@@ -260,7 +268,8 @@ The exit code is as with text.
 ## `nanyx traces`
 
 A project keeps traces of its functions' calls, each the call's values and what it read, to be shown and replayed in
-the editor: what keeps them, and replaying one, are being built ([Debugging](../work-in-progress/debugging#plan)). They
+the editor. [`nanyx test`](#nanyx-test) keeps each test's run; HTTP handlers' requests, and replaying a trace, are
+being built ([Debugging](../work-in-progress/debugging#plan)). They
 are in `.nanyx/traces` under the project's root, its manifest's directory, or the current directory for a script,
 which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
 pinned.
