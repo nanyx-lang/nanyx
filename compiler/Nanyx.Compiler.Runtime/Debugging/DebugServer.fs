@@ -95,6 +95,20 @@ module DebugServer =
         let mutable stopOnEntry = false
         let mutable terminating = false
         let mutable resumed: (Resume option) = None
+        // Stepping back, in a replay: the program is run again from its start to the statement it steps back to, by its
+        // count, which `rewindTo` says while the run it steps back from ends, and `aiming` while the next runs to it, with
+        // why it stops there. Each run counts its statements (`steps`) and keeps where each was (`history`), from which
+        // the statement it steps back to is found (see `DebugSession.stepBack`). A run again writes what the program writes
+        // only from the furthest statement a run had reached when it started (`echoFrom`): it wrote what came before.
+        let isReplay = match target.Recorded with Some (Replaying _, _) -> true | _ -> false
+        let mutable rewinding = false
+        let mutable rewindTo: (int64 * StopReason) option = None
+        let mutable aiming: (int64 * StopReason) option = None
+        let mutable steps = 0L
+        let history = Collections.Generic.List<Location * bool>()
+        let mutable furthest = 0L
+        let mutable echoFrom = 0L
+        let mutable stoppedAt: (int64 * Location) option = None
         // A pause the client asked for, which the program's thread takes into the session at its next probe. It is set
         // without `gate`, which a program running a tight loop takes and releases at every probe: a lock isn't fair, so
         // the client's thread could wait on it for as long as the loop runs.
@@ -146,6 +160,8 @@ module DebugServer =
                         { Frame = frame; Locals = (match frameLocals.TryGetValue depth with | true, found -> Some found | _ -> None) })
                     |> List.filter (fun stoppedFrame -> not (stoppedFrame.Frame.Name.StartsWith "__"))
                 references.Clear()
+                // Where it stopped, by its statement, for stepping back: where it stopped, or a crash's last statement.
+                stoppedAt <- (match at with Some at -> Some at | None when history.Count > 0 -> Some (fst history.[history.Count - 1]) | None -> None) |> Option.map (fun at -> steps, at)
                 resumed <- None)
             event
                 "stopped"
@@ -160,12 +176,13 @@ module DebugServer =
                     while resumed.IsNone && not terminating do
                         Monitor.Wait gate |> ignore
                     resumed)
-            if terminating then raise Terminated
+            if terminating || rewinding then raise Terminated
             match resume, at with
             | Some resume, Some at ->
                 lock gate (fun () ->
                     // A pause asked for while the program was stopped is undone by resuming it, as the session's is.
                     Volatile.Write(&pauseAsked.contents, false)
+                    stoppedAt <- None
                     session <- DebugSession.resume resume at session)
             | _ -> ()
 
@@ -177,7 +194,7 @@ module DebugServer =
         let listener =
             { new IProbeListener with
                 member _.Probe probe =
-                    if terminating then raise Terminated
+                    if terminating || rewinding then raise Terminated
                     let before = stack.Depth
                     stack.Pass probe
                     match probe.Kind with
@@ -216,15 +233,24 @@ module DebugServer =
                         match locationOf probe with
                         | None -> NoLocals
                         | Some at ->
+                            steps <- steps + 1L
+                            furthest <- max furthest steps
+                            history.Add((at, stack.Innermost |> Option.exists (fun frame -> not (frame.Name.StartsWith "__"))))
                             // The pause asked for taken, and the session read and written, at once, so that none is lost.
                             let reason =
                                 lock gate (fun () ->
                                     takePause ()
                                     let reason, next =
-                                        if stopOnEntry then
+                                        match aiming with
+                                        // A run again stops at the statement it steps back to, and nowhere before it.
+                                        | Some (step, reason) when step = steps ->
+                                            aiming <- None
+                                            Some reason, { session with StoppedAt = None }
+                                        | Some _ -> None, session
+                                        | None when stopOnEntry ->
                                             stopOnEntry <- false
                                             Some Paused, { session with StoppedAt = None }
-                                        else DebugSession.onStatement at session
+                                        | None -> DebugSession.onStatement at session
                                     session <- next
                                     reason)
                             written.Clear()
@@ -263,16 +289,37 @@ module DebugServer =
         // The program, once the client has set its breakpoints, on a thread of its own, which ends the session.
         let mutable exitCode = 0
         let mutable program: Thread = null
+        let runOnce () =
+            try
+                let io =
+                    if target.InTerminal then Inherited
+                    else ToFiles(emptyInput, (let _, file, _ = streams.[0] in file), (let _, file, _ = streams.[1] in file), [])
+                match target.Recorded with
+                | Some (mode, start) ->
+                    WasmRunner.runListeningRecorded io target.Arguments target.Directories target.Wasm start listener mode called (fun () -> steps >= echoFrom)
+                | None -> WasmRunner.runListening io target.Arguments target.Directories target.Wasm listener
+            with Terminated -> Ok()
         let run () =
-            let outcome =
-                try
-                    let io =
-                        if target.InTerminal then Inherited
-                        else ToFiles(emptyInput, (let _, file, _ = streams.[0] in file), (let _, file, _ = streams.[1] in file), [])
-                    match target.Recorded with
-                    | Some (mode, start) -> WasmRunner.runListeningRecorded io target.Arguments target.Directories target.Wasm start listener mode called
-                    | None -> WasmRunner.runListening io target.Arguments target.Directories target.Wasm listener
-                with Terminated -> Ok()
+            let mutable outcome = runOnce ()
+            // Each step back runs the replay again, from its start, with what the run before kept dropped.
+            while lock gate (fun () -> rewinding) do
+                flush ()
+                lock streams (fun () ->
+                    for _, file, offset in streams do
+                        File.WriteAllBytes(file, [||])
+                        offset.Value <- 0L)
+                lock gate (fun () ->
+                    rewinding <- false
+                    aiming <- rewindTo
+                    rewindTo <- None
+                    calls.Clear()
+                    references.Clear())
+                stack.Clear()
+                frameLocals.Clear()
+                history.Clear()
+                steps <- 0L
+                echoFrom <- furthest
+                outcome <- runOnce ()
             flush ()
             exitCode <-
                 match outcome with
@@ -314,7 +361,12 @@ module DebugServer =
                 let arguments = request.["arguments"]
                 match request.["command"].GetValue<string>() with
                 | "initialize" ->
-                    respond request [ "supportsConfigurationDoneRequest", Dap.boolean true; "supportsTerminateRequest", Dap.boolean true ]
+                    respond
+                        request
+                        [ "supportsConfigurationDoneRequest", Dap.boolean true
+                          "supportsTerminateRequest", Dap.boolean true
+                          // A replay steps back by running again, which a run of its own can't.
+                          "supportsStepBack", Dap.boolean isReplay ]
                     event "initialized" []
                 | "launch" ->
                     stopOnEntry <- (match arguments with null -> false | arguments -> match arguments.["stopOnEntry"] with null -> false | value -> value.GetValue<bool>())
@@ -422,6 +474,27 @@ module DebugServer =
                                     :> JsonNode)
                             | _ -> [])
                     respond request [ "variables", Dap.array variables ]
+                | "stepBack"
+                | "reverseContinue" when not isReplay ->
+                    refuse request "Stepping back needs a recorded run: debug it with --replay"
+                | "stepBack"
+                | "reverseContinue" ->
+                    match lock gate (fun () -> stoppedAt) with
+                    | None -> refuse request "The program isn't stopped"
+                    | Some (current, at) ->
+                        let earlier = List.ofSeq history |> List.truncate (int current)
+                        let target =
+                            if request.["command"].GetValue<string>() = "stepBack" then DebugSession.stepBack earlier current at, AfterStep
+                            else
+                                match DebugSession.reverseContinue session earlier current with
+                                | step, true -> step, AtBreakpoint
+                                | step, false -> step, Paused
+                        respond request []
+                        lock gate (fun () ->
+                            rewindTo <- Some target
+                            rewinding <- true
+                            resumed <- Some Continue
+                            Monitor.PulseAll gate)
                 | "continue" -> resumeWith request Continue
                 | "next" -> resumeWith request StepOver
                 | "stepIn" -> resumeWith request StepIn
