@@ -12,11 +12,13 @@ open System.Threading
 open Xunit
 open Nanyx.Runtime
 open Nanyx.Runtime.Debugging
+open Nanyx.Runtime.Recording
 open Transpiler.Wasm.CodeGen
 open TranspilerWasmTestHelpers
 
-/// A client of a session for one program, as an editor is: it sends requests and reads the responses and events.
-type private Client(directory: string, file: string) =
+/// A client of a session for one program, as an editor is: it sends requests and reads the responses and events. The
+/// program's run is recorded or replayed as `recorded` says, if it says.
+type private Client(directory: string, file: string, recorded: RecordingMode option) =
     let toServer = new AnonymousPipeServerStream(PipeDirection.Out)
     let fromServer = new AnonymousPipeServerStream(PipeDirection.In)
     let messages = new BlockingCollection<JsonObject>()
@@ -25,7 +27,9 @@ type private Client(directory: string, file: string) =
     let server =
         let wat =
             Nanyx.LargeStack.run (fun () ->
-                transpileWatFileWith { WasmOptions.Default with Places = true; Probes = true; CrashToRuntime = true } (Path.Combine(directory, file)))
+                transpileWatFileWith
+                    { WasmOptions.Default with Places = true; Probes = true; CrashToRuntime = true; ExportStart = recorded.IsSome }
+                    (Path.Combine(directory, file)))
         let target =
             { Wasm = Transpiler.Wasm.WasmBinary.assemble wat
               Arguments = [ file ]
@@ -33,7 +37,8 @@ type private Client(directory: string, file: string) =
               FileOf = fun shown -> let path = Path.Combine(directory, shown) in if File.Exists path then Some path else None
               ShownOf = Path.GetFileName
               Report = fun error -> $"{error}\n", 1
-              InTerminal = false }
+              InTerminal = false
+              Recorded = recorded |> Option.map (fun mode -> mode, CheckedExports.start) }
         let serverIn = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle)
         let serverOut = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle)
         Thread(
@@ -165,10 +170,13 @@ println(ada.name)
 """
 
 /// A client of a session for `source`, saved as `main.nyx`.
-let private session (source: string) =
+/// A session for `source`, its run recorded or replayed as `recorded` says, if it says.
+let private sessionWith (recorded: RecordingMode option) (source: string) =
     let directory = Directory.CreateTempSubdirectory("nanyx-dap-").FullName
     File.WriteAllText(Path.Combine(directory, "main.nyx"), source)
-    new Client(directory, "main.nyx")
+    new Client(directory, "main.nyx", recorded)
+
+let private session (source: string) = sessionWith None source
 
 [<Fact>]
 let ``The program stops at a breakpoint, moved to the next line with a statement, with the stack and the frame's locals`` () =
@@ -287,13 +295,14 @@ let ``--debug with --profile, a memory check or --dbg-to is a usage error, and t
         Assert.StartsWith("error: --debug runs the program under the debugger", outcome.StandardError)
         Assert.Equal("", outcome.StandardOutput)
 
-/// Starts `nanyx run --debug --dap-port 0` for `main.nyx` in `directory` as a process of its own, with `input` for its
-/// standard input, and gives it and the socket its debugger listens on, once it has written the port to its file.
-let private terminalSession (directory: string) (input: string) =
+/// Starts `nanyx run --debug --dap-port 0`, with the options `options`, for `main.nyx` in `directory` as a process of its
+/// own, with `input` for its standard input, and gives it and the socket its debugger listens on, once it has written the
+/// port to its file.
+let private terminalSession (directory: string) (options: string list) (input: string) =
     let host = Environment.GetEnvironmentVariable "DOTNET_HOST_PATH" |> Option.ofObj |> Option.defaultValue "dotnet"
     let portFile = Path.Combine(directory, "port")
     let start = Diagnostics.ProcessStartInfo(host, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = directory)
-    for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile; "main.nyx" ] do
+    for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile ] @ options @ [ "main.nyx" ] do
         start.ArgumentList.Add argument
     let program = Diagnostics.Process.Start start
     program.StandardInput.Write(input: string)
@@ -309,7 +318,7 @@ let private terminalSession (directory: string) (input: string) =
 let ``With --dap-port 0, the debugger listens on a port of 127.0.0.1 it writes to a file, and the program has the process's own streams`` () =
     use directory = new TempDirectory()
     directory.Write "main.nyx" "def line = readLine()\n\nmatch line\n  | #some(text) -> println(\"read {text}\")\n  | _ -> println(\"nothing\")\n"
-    let program, client = terminalSession directory.Path "typed\n"
+    let program, client = terminalSession directory.Path [] "typed\n"
     use program = program
     use client = client
     let stream = client.GetStream()
@@ -348,3 +357,127 @@ let ``--dap-port without --debug, a port file without a port and a port out of r
         Assert.Equal(2, outcome.ExitCode)
         Assert.Contains(says, outcome.StandardError)
         Assert.Equal("", outcome.StandardOutput)
+
+/// A program that reads the environment and a random number, then writes a line of 300 characters.
+let private reading =
+    "import nanyx/random as random\n\ndef greeting = variable(\"GREETING\")\ndef number = random.below(100)\nprintln(\"{greeting} {number}\")\nprintln(\""
+    + String.replicate 300 "x"
+    + "\")\nprintln(\"done\")\n"
+
+/// The page of the calls of the scope `scope` of `client`'s stopped frame from `start`, `count` of them: each one's name,
+/// value and reference.
+let private callsPage (client: Client) (start: int) (count: int) =
+    let scopes = (client.Request("scopes", [ "frameId", Dap.number 1 ])).["scopes"].AsArray()
+    let calls = scopes |> Seq.find (fun scope -> scope.["name"].GetValue<string>() = "Calls")
+    let reference = calls.["variablesReference"].GetValue<int>()
+    let page =
+        (client.Request("variables", [ "variablesReference", Dap.number reference; "filter", Dap.string "indexed"; "start", Dap.number start; "count", Dap.number count ])).["variables"].AsArray()
+        |> Seq.map (fun variable -> variable.["name"].GetValue<string>(), variable.["value"].GetValue<string>(), variable.["variablesReference"].GetValue<int>())
+        |> List.ofSeq
+    calls.["indexedVariables"].GetValue<int>(), page
+
+/// A run of `reading` recorded under the debugger, to `stream`, with a breakpoint at line 7, where `check` looks at it.
+let private recordedUnderTheDebugger (stream: MemoryStream) (check: Client -> unit) =
+    let writer = new BinaryWriter(stream)
+    RecordingFile.writeHeader writer { FormatVersion = RecordingFile.formatVersion; CompilerVersion = "test"; ProgramHash = [||] }
+    use client = sessionWith (Some(Recording writer)) reading
+    Assert.Equal<int list>([ 7 ], client.Launch [ 7 ])
+    Assert.Equal("breakpoint", fst (client.Stopped()))
+    check client
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+    writer.Flush()
+
+[<Fact>]
+let ``A recorded run's Calls scope gives its calls a page at a time, newest first, each by the member that made it`` () =
+    use stream = new MemoryStream()
+    recordedUnderTheDebugger stream (fun client ->
+        let count, newest = callsPage client 0 2
+        Assert.True(count >= 4, $"{count} calls")
+        Assert.Equal<string list>([ $"#{count}"; $"#{count - 1}" ], newest |> List.map (fun (name, _, _) -> name))
+        let _, value, reference = List.head newest
+        // The last call wrote the line of 300 characters, which is cut short.
+        Assert.Contains("fd_write('", value)
+        Assert.EndsWith("…", value)
+        let parts = client.Variables reference
+        Assert.Equal<string list>([ "arguments"; "read [0]"; "results"; $"wrote at {(parts |> List.last |> fun (name, _, _) -> name).Substring 9}" ], parts |> List.map (fun (name, _, _) -> name))
+        let _, read, readReference = parts.[1]
+        Assert.Equal(RecordedCalls.budget + 1, read.Length)
+        let _, whole, _ = List.exactlyOne (client.Variables readReference)
+        Assert.Contains(String.replicate 300 "x", whole)
+        // The page after holds the calls before, down to the first.
+        let _, rest = callsPage client 2 count
+        Assert.Equal(count - 2, rest.Length)
+        let _, first, _ = List.last rest
+        Assert.Contains("environ_sizes_get", first)
+        Assert.Contains(rest, fun (_, value, _) -> value.Contains "→ random_get"))
+
+[<Fact>]
+let ``A debug run that isn't recorded or replayed has no Calls scope`` () =
+    use client = session program
+    client.Launch [ 7 ] |> ignore
+    client.Stopped() |> ignore
+    let scopes = (client.Request("scopes", [ "frameId", Dap.number 1 ])).["scopes"].AsArray()
+    Assert.Equal<string list>([ "Locals" ], scopes |> Seq.map (fun scope -> scope.["name"].GetValue<string>()) |> List.ofSeq)
+    client.Resume "continue"
+    client.Exited() |> ignore
+
+[<Fact>]
+let ``A recording made under the debugger marks each call with its step, and a replay that reaches one at another step stops there`` () =
+    use stream = new MemoryStream()
+    recordedUnderTheDebugger stream ignore
+    let entries =
+        match RecordingFile.read (stream.ToArray()) with
+        | Ok (_, entries) -> entries
+        | Error error -> failwith $"%A{error}"
+    let steps = entries |> List.choose (function CallMade call -> Some call.Step | _ -> None)
+    Assert.All(steps, fun step -> Assert.True(step > 0L))
+    Assert.Equal<int64 list>(List.sort steps, steps)
+    // The random number's call recorded a step later than it is made.
+    let moved =
+        entries
+        |> List.map (function
+            | CallMade call when call.Outputs.Length = 1 && snd call.Outputs.Head |> Array.length = 8 && call.Inputs.IsEmpty && call.Arguments.Length = 2 ->
+                CallMade { call with Step = call.Step + 1L }
+            | entry -> entry)
+    use client = sessionWith (Some(Replaying moved)) reading
+    client.Launch [] |> ignore
+    let reason, text = client.Stopped()
+    Assert.Equal("exception", reason)
+    Assert.Contains("'random_get'", text.Value)
+    Assert.Contains("where the recording has it at step", text.Value)
+    client.Resume "continue"
+    Assert.Equal(1, client.Exited())
+
+[<Fact>]
+let ``A run recorded without the debugger replays under it`` () =
+    use directory = new TempDirectory()
+    directory.Write "main.nyx" "::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\nprintln(file.read(path.of(\"data.txt\")))\n"
+    directory.Write "data.txt" "recorded"
+    let recorded = nanyxIn directory.Path [ "run"; "--record"; "run.rec"; "main.nyx" ]
+    Assert.Equal(0, recorded.ExitCode)
+    directory.Write "data.txt" "changed"
+    let program, client = terminalSession directory.Path [ "--replay"; "run.rec" ] ""
+    use program = program
+    use client = client
+    let stream = client.GetStream()
+    let mutable sequence = 0
+    let request (command: string) (arguments: (string * JsonNode) list) =
+        sequence <- sequence + 1
+        Dap.write stream (Dap.object [ "seq", Dap.number sequence; "type", Dap.string "request"; "command", Dap.string command; "arguments", Dap.object arguments ])
+    let rec until (name: string) =
+        match Dap.read stream with
+        | Some message when Dap.text "event" message = Some name -> message
+        | Some _ -> until name
+        | None -> failwith $"The debugger ended before the {name} event"
+    request "initialize" [ "adapterID", Dap.string "nanyx" ]
+    until "initialized" |> ignore
+    request "launch" []
+    request "configurationDone" []
+    let exited = until "exited"
+    Assert.Equal(0, exited.["body"].["exitCode"].GetValue<int>())
+    request "disconnect" []
+    let output = program.StandardOutput.ReadToEnd()
+    program.WaitForExit()
+    Assert.Equal(recorded.StandardOutput.ReplaceLineEndings "\n", output.ReplaceLineEndings "\n")
+    Assert.Contains("recorded", output)

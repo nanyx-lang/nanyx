@@ -5,12 +5,14 @@ open System.IO
 open System.Text.Json.Nodes
 open System.Threading
 open Nanyx.Runtime
+open Nanyx.Runtime.Recording
 
 /// The program a debug session runs: the module, with debug probes and places; its command-line arguments, its name
 /// first; the directories it may reach, its current directory first; how a file the table of places names is found on
 /// disk (`fileOf`) and the other way round (`shownOf`); the words that say how a run that went wrong ended, with
 /// the exit code it ends with (see `RunError`); and whether the program has this process's standard streams, a
-/// terminal's, rather than an empty input and its output sent to the client (`InTerminal`).
+/// terminal's, rather than an empty input and its output sent to the client (`InTerminal`); and, for a run recorded or
+/// replayed, how (`Recorded`).
 type DebugTarget =
     { Wasm: byte array
       Arguments: string list
@@ -18,7 +20,10 @@ type DebugTarget =
       FileOf: string -> string option
       ShownOf: string -> string
       Report: RunError -> string * int
-      InTerminal: bool }
+      InTerminal: bool
+      /// For a run recorded or replayed, `nanyx run --debug --record` or `--replay`, how, and the name the module
+      /// exports its start function by, which it runs once the recording is connected (see `RecordedImports`).
+      Recorded: (RecordingMode * string) option }
 
 /// A frame where the program stopped, with the locals the debugger has for it and the line it had them at: the last
 /// time it asked for them, which for a frame it didn't stop in may be never (see `DebugServer`).
@@ -111,6 +116,15 @@ module DebugServer =
         let mutable stopped: StoppedFrame list = []
         // What each variables reference stands for, while the program is stopped: a frame's locals, or a value's parts.
         let references = Collections.Generic.Dictionary<int, (string * ValueTree) list>()
+
+        // The calls a recorded or replayed run has made, under `gate`, which the Calls scope shows, newest first, a page at
+        // a time: a run makes thousands. It is a scope of the frame the program stopped in, by a reference of its own.
+        let calls = Collections.Generic.List<ShownCall>()
+        let callsReference = Int32.MaxValue
+        let isLibrary = match table with Some table -> SpanTable.isLibrary table | None -> (fun _ -> false)
+        let called (import: string * string) (call: Call) =
+            lock gate (fun () ->
+                calls.Add { Number = calls.Count + 1; Member = RecordedCalls.memberOf isLibrary stack.Frames; Import = import; Call = call })
 
         let referenceOf (parts: (string * ValueTree) list) =
             if parts.IsEmpty then 0
@@ -252,13 +266,12 @@ module DebugServer =
         let run () =
             let outcome =
                 try
-                    WasmRunner.runListening
-                        (if target.InTerminal then Inherited
-                         else ToFiles(emptyInput, (let _, file, _ = streams.[0] in file), (let _, file, _ = streams.[1] in file), []))
-                        target.Arguments
-                        target.Directories
-                        target.Wasm
-                        listener
+                    let io =
+                        if target.InTerminal then Inherited
+                        else ToFiles(emptyInput, (let _, file, _ = streams.[0] in file), (let _, file, _ = streams.[1] in file), [])
+                    match target.Recorded with
+                    | Some (mode, start) -> WasmRunner.runListeningRecorded io target.Arguments target.Directories target.Wasm start listener mode called
+                    | None -> WasmRunner.runListening io target.Arguments target.Directories target.Wasm listener
                 with Terminated -> Ok()
             flush ()
             exitCode <-
@@ -357,6 +370,18 @@ module DebugServer =
                 | "scopes" ->
                     let frames = lock gate (fun () -> stopped)
                     let frameId = Dap.integer "frameId" arguments |> Option.defaultValue 1
+                    let scope (name: string) (reference: int) = Dap.object [ "name", Dap.string name; "variablesReference", Dap.number reference; "expensive", Dap.boolean false ]
+                    // The calls the run has made so far, on the frame it stopped in, in a run recorded or replayed alone.
+                    let callsScope =
+                        if frameId = 1 && target.Recorded.IsSome then
+                            let count = lock gate (fun () -> calls.Count)
+                            [ Dap.object
+                                  [ "name", Dap.string "Calls"
+                                    "variablesReference", Dap.number (if count = 0 then 0 else callsReference)
+                                    "indexedVariables", Dap.number count
+                                    "expensive", Dap.boolean false ]
+                              :> JsonNode ]
+                        else []
                     match frames |> List.tryItem (frameId - 1) with
                     | Some { Locals = Some(locals, line) } ->
                         let parts = locals |> List.map (fun (name, text) -> name, ValueTree.parse text)
@@ -367,22 +392,26 @@ module DebugServer =
                             elif locals |> List.exists (fun (_, text) -> text.Contains "…") then
                                 $"Locals at line {line}, values cut short: stop in this frame to see them whole"
                             else $"Locals at line {line}"
-                        respond request [ "scopes", Dap.array [ Dap.object [ "name", Dap.string name; "variablesReference", Dap.number reference; "expensive", Dap.boolean false ] ] ]
+                        respond request [ "scopes", Dap.array ((scope name reference :> JsonNode) :: callsScope) ]
                     | Some _ ->
-                        respond
-                            request
-                            [ "scopes",
-                              Dap.array
-                                  [ Dap.object
-                                        [ "name", Dap.string "No locals yet: this frame hasn't reached a statement"
-                                          "variablesReference", Dap.number 0
-                                          "expensive", Dap.boolean false ] ] ]
+                        respond request [ "scopes", Dap.array ((scope "No locals yet: this frame hasn't reached a statement" 0 :> JsonNode) :: callsScope) ]
                     | None -> refuse request "There is no such frame"
                 | "variables" ->
                     let reference = Dap.integer "variablesReference" arguments |> Option.defaultValue 0
                     let variables =
                         lock gate (fun () ->
                             match references.TryGetValue reference with
+                            // A page of the calls, newest first, from `start`, `count` of them, or all that are left.
+                            | _ when reference = callsReference ->
+                                let start = Dap.integer "start" arguments |> Option.defaultValue 0 |> max 0
+                                let count = Dap.integer "count" arguments |> Option.filter (fun count -> count > 0) |> Option.defaultValue calls.Count
+                                [ for index in start .. min (calls.Count - 1) (start + count - 1) do
+                                      let shown = calls.[calls.Count - 1 - index]
+                                      Dap.object
+                                          [ "name", Dap.string $"#{shown.Number}"
+                                            "value", Dap.string (RecordedCalls.summary shown)
+                                            "variablesReference", Dap.number (referenceOf (RecordedCalls.details shown)) ]
+                                      :> JsonNode ]
                             | true, parts ->
                                 parts
                                 |> List.map (fun (name, value) ->

@@ -18,6 +18,20 @@ type RecordingMode =
     /// answered from `entries`, a recording's, once it is checked to be the call the recording holds next.
     | Replaying of entries: Entry list
 
+/// What a recorded or replayed run tells the one watching it, the debugger, and asks of it.
+type RecordingWatch =
+    { /// The statement probes the program has passed, in a build with debug probes, which each call is marked with when
+      /// it is recorded, and checked against when it is replayed: none in a build without them.
+      Step: (unit -> int64) option
+      /// Each call made or answered, by its module and name, as the recording holds it.
+      Called: string * string -> Call -> unit
+      /// The replay is about to stop, having diverged as the message says, with the program's frames still on the stack.
+      Diverging: string -> unit }
+
+module RecordingWatch =
+    /// Nobody watching: a plain `nanyx run --record` or `--replay`.
+    let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore }
+
 /// The program's calls of what is outside it recorded and replayed at the WebAssembly import boundary: each import the
 /// program has of WASI preview 1, and of the runtime's own HTTP client and wait (`HttpImport`, `AsyncImport`), is
 /// defined as a wrapper. Recording, the wrapper makes the call, through a trampoline module that imports the program's
@@ -141,7 +155,7 @@ module RecordedImports =
         |> List.ofSeq
 
     /// A call as messages name it: by its name alone for WASI's, and with its module for the runtime's own.
-    let private shownName (moduleName: string, name: string) = if moduleName = wasiModule then name else $"{moduleName}.{name}"
+    let shownName (moduleName: string, name: string) = if moduleName = wasiModule then name else $"{moduleName}.{name}"
 
     let private kindText (kind: ValueKind) =
         match kind with
@@ -186,7 +200,7 @@ module RecordedImports =
         else $"{bytes.Length} bytes"
 
     /// What a recorded run is being given or answered from, and how far it has got: what `define` keeps for one run.
-    type Session internal (mode: RecordingMode) =
+    type Session internal (mode: RecordingMode, watch: RecordingWatch) =
         let ids = Dictionary<string * string, int>()
         let mutable remaining =
             match mode with
@@ -227,26 +241,37 @@ module RecordedImports =
             RecordingFile.writeEntry writer (CallMade { call with Import = id })
             writer.Flush()
 
-        /// The recorded call the replay is at, checked to be a call of `called` with `args` that read `inputs`.
-        member internal _.Next (called: string * string) (args: int64 list) (inputs: byte array list) : Call =
+        /// The step the program is at, 0 in a build without probes.
+        member internal _.Step = watch.Step |> Option.map (fun step -> step ()) |> Option.defaultValue 0L
+
+        /// Tells the watcher of the call `called` made or answered, as `call`.
+        member internal _.Called (called: string * string) (call: Call) = watch.Called called call
+
+        /// The recorded call the replay is at, checked to be a call of `called` with `args` that read `inputs`, at the
+        /// step `step` if the recording and the run both count steps.
+        member internal _.Next (called: string * string) (args: int64 list) (inputs: byte array list) (step: int64) : Call =
             made <- made + 1
             let name = shownName called
+            let diverged (message: string) =
+                watch.Diverging message
+                raise (ReplayDiverged message)
             match remaining with
             | [] ->
                 let why = if ended then "the recorded run had ended" else "the recording ends before it, cut short"
-                raise (ReplayDiverged $"the program called '{name}' as its call {made}, but {why}")
+                diverged $"the program called '{name}' as its call {made}, but {why}"
             | call :: rest ->
                 let recorded = names |> Map.tryFind call.Import
                 if recorded <> Some called then
                     let recordedName = recorded |> Option.map shownName |> Option.defaultValue "?"
-                    raise (ReplayDiverged $"the program called '{name}' as its call {made}, where the recording has '{recordedName}'")
+                    diverged $"the program called '{name}' as its call {made}, where the recording has '{recordedName}'"
                 if call.Arguments <> args then
                     let written = List.map string >> String.concat ", "
-                    raise (ReplayDiverged $"the program called '{name}' as its call {made} with ({written args}), where the recording has ({written call.Arguments})")
+                    diverged $"the program called '{name}' as its call {made} with ({written args}), where the recording has ({written call.Arguments})"
                 match List.zip call.Inputs inputs |> List.tryFind (fun (recorded, read) -> recorded <> read) with
-                | Some (recorded, read) ->
-                    raise (ReplayDiverged $"the program called '{name}' as its call {made} with {shown read}, where the recording has {shown recorded}")
+                | Some (recorded, read) -> diverged $"the program called '{name}' as its call {made} with {shown read}, where the recording has {shown recorded}"
                 | None -> ()
+                if step <> 0L && call.Step <> 0L && step <> call.Step then
+                    diverged $"the program called '{name}' as its call {made} at step {step}, where the recording has it at step {call.Step}"
                 remaining <- rest
                 call
 
@@ -255,10 +280,10 @@ module RecordedImports =
         ranges |> List.map (fun (start, length) -> memory.GetSpan(int64 start, length).ToArray())
 
     /// Defines a wrapper in `linker` for each import of `module'` of a module a recording holds (see `wraps`), recording
-    /// or replaying as `mode` says, and gives the session, which `connect` connects to the real calls once the program is
+    /// or replaying as `mode` says, for `watch` to watch, and gives the session, which `connect` connects to the real calls once the program is
     /// instantiated.
-    let define (linker: Linker) (module': Module) (mode: RecordingMode) : Session =
-        let session = Session(mode)
+    let define (linker: Linker) (module': Module) (mode: RecordingMode) (watch: RecordingWatch) : Session =
+        let session = Session(mode, watch)
         let known = calls ()
         for import in module'.Imports do
             match import with
@@ -281,11 +306,13 @@ module RecordedImports =
                             | Recording writer ->
                                 let given = session.Call called args parameters
                                 let outputs = call.Writes memory args given |> List.map (fun (start, length) -> start, memory.GetSpan(int64 start, length).ToArray())
-                                session.Record writer called
-                                    { Strand = 0; Import = 0; Step = 0L; Arguments = List.ofArray args; Inputs = inputs; Results = given; Outputs = outputs }
+                                let made = { Strand = 0; Import = 0; Step = session.Step; Arguments = List.ofArray args; Inputs = inputs; Results = given; Outputs = outputs }
+                                session.Record writer called made
+                                session.Called called made
                                 given
                             | Replaying _ ->
-                                let recorded = session.Next called (List.ofArray args) inputs
+                                let recorded = session.Next called (List.ofArray args) inputs session.Step
+                                session.Called called recorded
                                 if call.Replayed args then session.Call called args parameters |> ignore
                                 for start, bytes in recorded.Outputs do
                                     bytes.AsSpan().CopyTo(memory.GetSpan(int64 start, bytes.Length))

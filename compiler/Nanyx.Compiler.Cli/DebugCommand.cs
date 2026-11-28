@@ -4,6 +4,8 @@ using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
 using Nanyx.Runtime;
 using Nanyx.Runtime.Debugging;
+using Nanyx.Runtime.Recording;
+using Transpiler.Wasm;
 using NyxCompiler;
 
 /// <summary>
@@ -59,9 +61,11 @@ internal static partial class CliCommands
     /// <paramref name="arguments"/>, its name first, and <paramref name="directories"/>, and gives the exit code it ended
     /// with. Its files are named as the table of places names them, from <paramref name="packageRoot"/>, a package's
     /// directory, or by their names alone for a script, and found again on disk by the files its code is in, or else in
-    /// <paramref name="debugFrom"/>, the package's directory or the script's. A served program can't be debugged yet.
+    /// <paramref name="debugFrom"/>, the package's directory or the script's. With <paramref name="record"/>, the run is
+    /// recorded or replayed, as <see cref="RunRecorded"/> does, built with <paramref name="inlineCalls"/> and
+    /// <paramref name="yieldAtEveryWait"/>. A served program can't be debugged yet.
     /// </summary>
-    private static int Debug(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, string debugFrom, DebugMode? mode, TextWriter errors)
+    private static int Debug(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, string debugFrom, DebugMode? mode, TextWriter errors, RecordMode? record, bool inlineCalls, bool yieldAtEveryWait)
     {
         if (WasmServer.serves(wat))
         {
@@ -69,6 +73,15 @@ internal static partial class CliCommands
             return UsageError;
         }
 
+        // A run recorded or replayed under the debugger, its calls marked with its steps (see `RecordedImports`).
+        RecordingMode? recording = null;
+        IDisposable? owner = null;
+        if (record is not null && TryOpenRecording(shell, result, wasm, wat, packageRoot, inlineCalls, yieldAtEveryWait, record, errors, out recording, out owner) is { } refused)
+        {
+            return refused;
+        }
+
+        using var _ = owner;
         var root = packageRoot is null ? FSharpOption<string>.None : FSharpOption<string>.Some(packageRoot);
         // Each name the table of places gives a file of the program's code, with its full path: a name two share is left out.
         var codeFiles = result.Typed is null ? [] : PackageModulesModule.codeFiles(result.Typed.Value.Module).Where(Path.IsPathRooted).ToList();
@@ -107,7 +120,8 @@ internal static partial class CliCommands
                 var (text, exit) = Report(error);
                 return Tuple.Create(text, exit);
             }),
-            mode?.Port is not null);
+            mode?.Port is not null,
+            recording is null ? null : FSharpOption<Tuple<RecordingMode, string>>.Some(Tuple.Create(recording, CodeGen.CheckedExports.start)));
         if (mode?.Port is not { } port)
         {
             using var input = Console.OpenStandardInput();
