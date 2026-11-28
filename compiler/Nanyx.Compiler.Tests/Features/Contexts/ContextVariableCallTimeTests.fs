@@ -1,4 +1,5 @@
 /// Functions of thousands of calls that pass a lambda to a function with a context variable.
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module Nanyx.Compiler.Tests.Features.ContextVariableCallTime
 
 open Xunit

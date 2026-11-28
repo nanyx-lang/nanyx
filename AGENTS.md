@@ -119,8 +119,9 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   WebAssembly program's fuel (`WasmProgram.Work`), the type checker's full solves (`Solving.countingFullSolves`), the
   tokens the parser reads (`ParseState.TokensRead`), or, for a function with no count of its own, what it allocates
   (`TestSupport.allocatesLinearly`).
-  One that has to time something does it with `TestTiming.millisecondsOf` and is marked
-  `[<Trait("Category", "Timing")>]`. CI leaves those out, and the nightly Timing workflow runs them
+  One that has to time something does it with `TestTiming.millisecondsOf`, is marked
+  `[<Trait("Category", "Timing")>]`, and its module `[<Xunit.Collection(Nanyx.TestTiming.collection)>]`, whose tests run
+  one at a time. CI leaves those out, and the nightly Timing workflow runs them
   ([compiler/README.md](compiler/README.md#running-tests)). A change to what a timing test covers runs that test, with
   `--filter "Category=Timing"`, locally or with `gh workflow run Timing --ref <branch>`, and its PR says so.
 - **Show what differed.** A failing comparison should print the difference: use `Assert.Equal(expected,
