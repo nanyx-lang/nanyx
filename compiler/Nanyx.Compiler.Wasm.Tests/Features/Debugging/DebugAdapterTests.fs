@@ -631,6 +631,7 @@ import nanyx/random as random
 def kinds = { n: int ->
   def ratio = 0.1 + 0.2
   def big = 1.0 / 0.0
+  def low = -1.0 / 0.0
   def nothing = 0.0 / 0.0
   def text = "tab\there \"q\" \\ é 😀 \{braces} {n}"
   def letter: char = "é"
@@ -641,7 +642,10 @@ def kinds = { n: int ->
   def drift = 0.30000000000000004s
   def warm = Celsius.of(21.5)
   def twice = { x: int -> x * 2 }
-  (ratio, big, nothing, text, letter, scores, seen, maybe, quantity, drift, warm == warm, twice(n), n)
+  def counts = Array[1, 2, 3]
+  def names = ["a", "b"]
+  def cells = MArray.fromList([n, 2])
+  (ratio, big, low, nothing, text, letter, scores, seen, maybe, quantity, drift, warm == warm, twice(n), counts, names, cells, n)
 }
 
 println(kinds(random.below(1) + 1))
@@ -650,10 +654,10 @@ println(kinds(random.below(1) + 1))
 [<Fact>]
 let ``Each local reads back as the value it is, or is refused by name`` () =
     use client = session kinds
-    Assert.Equal<int list>([ 22 ], client.Launch [ 22 ])
+    Assert.Equal<int list>([ 26 ], client.Launch [ 26 ])
     client.Stopped() |> ignore
     let locals = snd (client.Locals 1) |> Map.ofList
-    for name in [ "ratio"; "big"; "nothing"; "text"; "letter"; "scores"; "seen"; "maybe"; "quantity" ] do
+    for name in [ "ratio"; "big"; "low"; "nothing"; "text"; "letter"; "scores"; "seen"; "maybe"; "quantity"; "counts"; "names"; "n" ] do
         Assert.Equal(("Ok", locals.[name]), evaluate client 1 name)
     Assert.Equal(("Ok", "true"), evaluate client 1 "nothing != nothing")
     Assert.Equal(("Ok", "0.6000000000000001"), evaluate client 1 "ratio * 2.0")
@@ -664,5 +668,7 @@ let ``Each local reads back as the value it is, or is refused by name`` () =
     Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'drift' can't be used: it is a quantity stored as a float", refused "drift")
     Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'twice' can't be used: it is a function", refused "twice")
     Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'warm' can't be used:", refused "warm")
+    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'cells' can't be used: it is a mutable array", refused "cells")
+    Assert.Equal(("Ok", "3"), evaluate client 1 "n + 2")
     client.Resume "continue"
     Assert.Equal(0, client.Exited())

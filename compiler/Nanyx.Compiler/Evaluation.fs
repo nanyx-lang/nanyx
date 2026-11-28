@@ -103,8 +103,8 @@ let rebuild (typeText: Ty -> string option) (name: Identifier) (ty: Ty option) (
     let refuse reason = Refused(name, reason)
     if text.Contains "…" then refuse "its value was written cut short in this frame: stop in it to use it whole"
     elif text.StartsWith "<function" then refuse "it is a function, which an expression at a breakpoint can't use yet"
-    elif text.Contains "<value of" then refuse "it holds a value no printer writes"
     elif ty |> Option.exists isMutableArray then refuse "it is a mutable array, which an expression would only get a copy of"
+    elif text.Contains "<value of" then refuse "it holds a value no printer writes"
     elif ty |> Option.exists isFloatQuantity then refuse "it is a quantity stored as a float, which is written rounded to its display unit"
     else Literal(name, ty |> Option.bind typeText, namedFloats (escapedBraces text))
 
