@@ -149,6 +149,12 @@ they were.
 
 The answer's text is read back into a tree, as a local's is, so a result expands in the client.
 
+Hovering, an `evaluate` whose `context` is `hover` (the server says `supportsEvaluateForHovers`), is answered from the
+frame's locals alone, and never reaches `Evaluate`: the editor asks at every move of the pointer, and compiling a snippet
+takes a second. The expression is read as a path (`ValueTree.path`), a local's name and the names of the parts it is
+in, `p.x` or `pair.0`, and found among the frame's locals read back as trees (`ValueTree.partAt`), which the server
+keeps by the frame and the name until the program goes on. Anything else is refused, and the editor shows nothing.
+
 # `dbg`
 
 A module with probes gives what each `dbg` prints to the runtime too: `nanyx:debug` `dbg(file, line, column, text)`,

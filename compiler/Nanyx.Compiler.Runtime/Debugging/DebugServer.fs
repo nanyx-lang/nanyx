@@ -142,6 +142,9 @@ module DebugServer =
         let mutable stopped: StoppedFrame list = []
         // What each variables reference stands for, while the program is stopped: a frame's locals, or a value's parts.
         let references = Collections.Generic.Dictionary<int, (string * ValueTree) list>()
+        // Each frame's locals read back as trees, by the frame and the local's name, as hovering asks for them, while the
+        // program is stopped: hovering over the same name again doesn't read its text again.
+        let hovered = Collections.Generic.Dictionary<struct (int * string), ValueTree>()
 
         // The calls a recorded or replayed run has made, under `gate`, which the Calls scope shows, newest first, a page at
         // a time: a run makes thousands. It is a scope of the frame the program stopped in, by a reference of its own.
@@ -172,6 +175,7 @@ module DebugServer =
                         { Frame = frame; Locals = (match frameLocals.TryGetValue depth with | true, found -> Some found | _ -> None) })
                     |> List.filter (fun stoppedFrame -> not (stoppedFrame.Frame.Name.StartsWith "__"))
                 references.Clear()
+                hovered.Clear()
                 // Where it stopped, by its statement, for stepping back: where it stopped, or a crash's last statement.
                 stoppedAt <- (match at with Some at -> Some at | None when history.Count > 0 -> Some (fst history.[history.Count - 1]) | None -> None) |> Option.map (fun at -> steps, at)
                 resumed <- None)
@@ -346,7 +350,8 @@ module DebugServer =
                     aiming <- rewindTo
                     rewindTo <- None
                     calls.Clear()
-                    references.Clear())
+                    references.Clear()
+                    hovered.Clear())
                 stack.Clear()
                 frameLocals.Clear()
                 history.Clear()
@@ -398,7 +403,7 @@ module DebugServer =
                         request
                         [ "supportsConfigurationDoneRequest", Dap.boolean true
                           "supportsTerminateRequest", Dap.boolean true
-                          "supportsEvaluateForHovers", Dap.boolean false
+                          "supportsEvaluateForHovers", Dap.boolean true
                           // A replay steps back by running again, which a run of its own can't.
                           "supportsStepBack", Dap.boolean isReplay ]
                     event "initialized" []
@@ -539,9 +544,30 @@ module DebugServer =
                     // In the frame asked for, the one the program stopped in by default, with its locals as the frame has them.
                     let frames = lock gate (fun () -> stopped)
                     let frameId = Dap.integer "frameId" arguments |> Option.defaultValue 1
+                    let expression = arguments.["expression"].GetValue<string>()
                     match frames |> List.tryItem (frameId - 1) with
+                    // Hovering is answered from the frame's locals alone, a local or a part of one by its path, and never
+                    // compiles: the editor asks at every move of the mouse.
+                    | Some { Locals = Some(locals, _) } when Dap.text "context" arguments = Some "hover" ->
+                        let local name =
+                            match hovered.TryGetValue(struct (frameId, name)) with
+                            | true, tree -> Some tree
+                            | _ ->
+                                locals
+                                |> List.tryFind (fst >> (=) name)
+                                |> Option.map (fun (_, text) ->
+                                    let tree = ValueTree.parse text
+                                    hovered.[struct (frameId, name)] <- tree
+                                    tree)
+                        let shown =
+                            lock gate (fun () ->
+                                match ValueTree.path expression with
+                                | Some(name :: parts) -> local name |> Option.bind (fun tree -> ValueTree.partAt tree parts) |> Option.map (fun value -> value, referenceOf value.Parts)
+                                | _ -> None)
+                        match shown with
+                        | Some(value, reference) -> respond request [ "result", Dap.string value.Text; "variablesReference", Dap.number reference ]
+                        | None -> refuse request "Hovering shows a local of this frame, or a part of one"
                     | Some { Frame = { Place = Some(file, line) }; Locals = Some(locals, _) } ->
-                        let expression = arguments.["expression"].GetValue<string>()
                         match target.Evaluate { File = file; Line = line; Locals = locals; Expression = expression } with
                         | Ok text ->
                             let value = ValueTree.parse text

@@ -24,6 +24,7 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
     let messages = new BlockingCollection<JsonObject>()
     let mutable sequence = 0
     let mutable exitCode = -1
+    let mutable evaluations = 0
     let server =
         let wat =
             Nanyx.LargeStack.run (fun () ->
@@ -46,7 +47,9 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
                         (let path = Path.Combine(directory, file)
                          let store = testStore ()
                          CliCommands.ScriptEvaluator(store, NyxCompiler.Script.compileFileReportingIn store NyxCompiler.CompileListener.none path, path, Func<string, string>(fun shown -> Path.Combine(directory, shown))))
-                fun request -> evaluator.Value request }
+                fun request ->
+                    evaluations <- evaluations + 1
+                    evaluator.Value request }
         let serverIn = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle)
         let serverOut = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle)
         Thread(
@@ -70,6 +73,9 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
 
     /// What the program has written, as `output` events, so far.
     member val Output = Text.StringBuilder()
+
+    /// How many expressions the session has given the target to evaluate, each compiled.
+    member _.Evaluations = evaluations
 
     /// The next message the predicate takes, recording what the program writes on the way.
     member this.Wait(predicate: JsonObject -> bool) =
@@ -737,3 +743,29 @@ let ``Stepping into the standard library stops there, with its stack, and shows 
     client.Resume "continue"
     Assert.Equal(0, client.Exited())
     Assert.Equal("([b => 2, a => 1], 1)\n", client.Output.ToString().ReplaceLineEndings "\n")
+
+/// What hovering over `expression` in frame `frame` shows: "Ok" and the value, with whether it expands, or "Error" and why
+/// not.
+let private hover (client: Client) (frame: int) (expression: string) =
+    let response = client.Respond("evaluate", [ "expression", Dap.string expression; "frameId", Dap.number frame; "context", Dap.string "hover" ])
+    if response.["success"].GetValue<bool>() then "Ok", response.["body"].["result"].GetValue<string>(), response.["body"].["variablesReference"].GetValue<int>() > 0
+    else "Error", response.["message"].GetValue<string>(), false
+
+[<Fact>]
+let ``Hovering shows a local or a part of one from the frame's locals, without compiling`` () =
+    use client = session checking
+    client.Launch [ 5 ] |> ignore
+    client.Stopped() |> ignore
+    Assert.Equal(("Ok", "3", false), hover client 1 "n")
+    Assert.Equal(("Ok", "(x = 3, y = -2)", true), hover client 1 "p")
+    Assert.Equal(("Ok", "-2", false), hover client 1 "p.y")
+    // Again, from the trees kept while the program is stopped.
+    Assert.Equal(("Ok", "-2", false), hover client 1 "p.y")
+    for expression in [ "p.z"; "label"; "norm1"; "n + 1"; "norm1(p)" ] do
+        Assert.Equal(("Error", "Hovering shows a local of this frame, or a part of one", false), hover client 1 expression)
+    Assert.Equal(0, client.Evaluations)
+    // The Debug Console still compiles.
+    Assert.Equal(("Ok", "4"), evaluate client 1 "n + 1")
+    Assert.Equal(1, client.Evaluations)
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
