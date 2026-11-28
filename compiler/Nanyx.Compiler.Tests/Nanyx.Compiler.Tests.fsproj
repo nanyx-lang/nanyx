@@ -266,6 +266,7 @@
     <Compile Include="Features\Refactorings\RenameTests.fs" />
     <Compile Include="Features\Refactorings\SelectionRangeTests.fs" />
     <Compile Include="Features\Refactorings\ShorthandLambdaTests.fs" />
+    <Compile Include="Features\Refactorings\ListAndTableTests.fs" />
     <Compile Include="Features\Refactorings\MatchAndIfTests.fs" />
     <Compile Include="Features\Refactorings\InterpolationTests.fs" />
     <Compile Include="Features\Refactorings\ImplementContextTests.fs" />

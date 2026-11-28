@@ -126,13 +126,16 @@ function modulesOf(tests) {
 function rootId(root) {
     return root;
 }
-/** The ID of the test item of the module `module` of the package at `root`. */
+/**
+ * The ID of the test item of the module `module` of the package at `root`. VS Code refuses an ID with a NUL in it, which
+ * it uses to join the IDs of an item's parents, so the parts are joined with `|`, which no path can hold.
+ */
 function moduleId(root, module) {
-    return `${root}\u0000${module}`;
+    return `${root}|module|${module}`;
 }
-/** The ID of the test item of the test whose full name is `name`, of the package at `root`. */
+/** The ID of the test item of the test whose full name is `name`, of the package at `root`, joined as `moduleId`'s. */
 function testId(root, name) {
-    return `${root}\u0000\u0000${name}`;
+    return `${root}|test|${name}`;
 }
 /** The arguments of `nanyx test` that list the tests of `target`, a package's directory or a script. */
 function listArguments(target) {

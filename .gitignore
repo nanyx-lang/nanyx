@@ -51,3 +51,6 @@ out
 **/obj/
 **/Debug/
 **/Release/
+
+# Test results, logs and hang dumps from dotnet test
+**/TestResults/
