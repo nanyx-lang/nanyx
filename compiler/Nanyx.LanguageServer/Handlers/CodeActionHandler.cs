@@ -336,6 +336,11 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             yield return convert;
         }
 
+        foreach (var convert in ListAndTable.at(options, document.FileName, document.Text, compiled, start, recompile))
+        {
+            yield return convert;
+        }
+
         foreach (var convert in MatchAndIf.at(options, document.FileName, document.Text, compiled, start, recompile))
         {
             yield return convert;
