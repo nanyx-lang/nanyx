@@ -76,7 +76,9 @@ dotnet test Nyx.Compiler.slnx --filter "Category!=Timing"
 
 and run them on their own, on a quiet machine, with `--filter "Category=Timing"`. A test times what it runs with
 `TestTiming.millisecondsOf` (`TestTiming.fs`, which each test project that times anything compiles), which fails unless
-the test is marked `[<Trait("Category", "Timing")>]`. Where a test can compare an amount of work instead of time, it
+the test is marked `[<Trait("Category", "Timing")>]` and its module `[<Xunit.Collection(Nanyx.TestTiming.collection)>]`:
+the tests of that collection run one at a time, after the others, so that no other test slows the one being timed, and
+the Timing workflow runs the test projects one at a time too. Where a test can compare an amount of work instead of time, it
 does: a WebAssembly program's fuel (`WasmProgram.Work`), which counts the instructions a call runs, the type
 checker's full solves (`Solving.countingFullSolves`), the tokens the parser reads (`ParseState.TokensRead`), or, for a
 function with no count of its own, the bytes it allocates on its thread (`TestSupport.allocatesLinearly`). Those are in

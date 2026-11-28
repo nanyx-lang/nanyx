@@ -1,6 +1,7 @@
 /// `string.build` makes a string of the pieces a block emits, through `Emit(string)`, copying each into one buffer that
 /// doubles when it is full (#2597): pieces come out in order, it takes time in proportion to the string's length, and it
 /// allocates a number of blocks that grows with the log of that length, not one per piece.
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module TranspilerWasmTests.Features.Strings.StringBuild
 
 open Xunit

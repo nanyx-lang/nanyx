@@ -49,9 +49,10 @@ jobs:
       - name: Build
         run: dotnet build Nyx.Compiler.slnx --no-restore --configuration Release
 
+      # One test project at a time (-m:1), so that one project's timing tests don't slow another's.
       - name: Test
         run: >
-          dotnet test Nyx.Compiler.slnx --no-build --configuration Release --filter "Category=Timing"
+          dotnet test Nyx.Compiler.slnx --no-build --configuration Release --filter "Category=Timing" -m:1
           --logger "trx" --results-directory "$RUNNER_TEMP/timing"
 
       - name: Write the times to the summary

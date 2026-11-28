@@ -1,3 +1,4 @@
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module TranspilerWasmTests.Features.Maps.MapWalkCost
 
 open Xunit

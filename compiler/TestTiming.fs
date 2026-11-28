@@ -16,8 +16,20 @@ let category = "Category"
 [<Literal>]
 let timing = "Timing"
 
-/// Fails unless the test running is in the `Timing` category: each way of timing checks it, so that a new test that
-/// times something can't leave it out.
+/// The collection of the modules that hold timing tests: `[<Collection(TestTiming.collection)>]`. Its tests run one at a
+/// time, after the others, so that no other test's work slows the one being timed.
+[<Literal>]
+let collection = "Timing"
+
+/// The definition of the timing tests' collection (see `collection`), which each test project that times anything
+/// compiles.
+[<CollectionDefinition(collection, DisableParallelization = true)>]
+type TimingCollection() =
+    class
+    end
+
+/// Fails unless the test running is in the `Timing` category, and its module in the `Timing` collection: each way of
+/// timing checks them, so that a new test that times something can't leave them out.
 let private requireTimingCategory () =
     let isTiming (data: CustomAttributeData) =
         data.AttributeType = typeof<TraitAttribute>
@@ -28,9 +40,16 @@ let private requireTimingCategory () =
         StackTrace().GetFrames()
         |> Array.choose (fun frame -> Option.ofObj (frame.GetMethod()))
         |> Array.tryFind (fun method -> method.IsDefined(typeof<FactAttribute>, true))
+    let inCollection (data: CustomAttributeData) =
+        data.AttributeType = typeof<CollectionAttribute>
+        && data.ConstructorArguments.Count = 1
+        && string data.ConstructorArguments[0].Value = collection
     match test with
-    | Some method when method.GetCustomAttributesData() |> Seq.exists isTiming -> ()
-    | Some method -> failwith $"'{method.Name}' times what it runs, so it needs [<Trait(\"{category}\", \"{timing}\")>]"
+    | Some method when not (method.GetCustomAttributesData() |> Seq.exists isTiming) ->
+        failwith $"'{method.Name}' times what it runs, so it needs [<Trait(\"{category}\", \"{timing}\")>]"
+    | Some method when not (method.DeclaringType.GetCustomAttributesData() |> Seq.exists inCollection) ->
+        failwith $"'{method.Name}' times what it runs, so its module needs [<Collection(\"{collection}\")>]"
+    | Some _ -> ()
     | None -> failwith "Timing is for a test, which calls it on its own thread"
 
 /// How many milliseconds `action` takes, in a test in the `Timing` category.

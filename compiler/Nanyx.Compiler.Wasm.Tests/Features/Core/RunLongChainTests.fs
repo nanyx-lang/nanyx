@@ -1,5 +1,6 @@
 /// Programs whose expressions nest thousands deep, which the backend recurses into once per level (#2299). A Debug
 /// build ran out of a 1 MB stack at 50 additions and 30 branches.
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module TranspilerWasmTests.Features.Core.RunLongChains
 
 open Xunit
