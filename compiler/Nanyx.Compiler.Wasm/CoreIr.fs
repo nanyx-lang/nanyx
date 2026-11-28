@@ -535,7 +535,41 @@ module IrType =
         | IrF32
         | IrWord -> false
 
-    let rec show (ty: IrType) =
+    /// The names `show` and `mangle` have built, by the type they name: a type's name is as long as all of its parts', and
+    /// a large program asks for the names of its types again and again, as each drop function and specialisation is named
+    /// (#3276). They are kept by the instance, which a type keeps while converted types are kept (see
+    /// `CoreIrLowerTypes.toIrTypeIn`), and the parts of a name built are kept with their own instances.
+    let private shown = System.Runtime.CompilerServices.ConditionalWeakTable<IrType, string>()
+
+    let private mangled = System.Runtime.CompilerServices.ConditionalWeakTable<IrType, string>()
+
+    /// How many names of types this thread has built, rather than found kept (see `shown`): for a test, which counts them.
+    let private namesBuilt = new System.Threading.ThreadLocal<int64>(fun () -> 0L)
+
+    /// How many names of types this thread has built (see `namesBuilt`).
+    let internal nameCount () = namesBuilt.Value
+
+    /// The name of `ty` in `names`, built by `build` if it has none yet. Only a type made of others is kept: another's name is
+    /// a word.
+    let private named (names: System.Runtime.CompilerServices.ConditionalWeakTable<IrType, string>) (build: IrType -> string) (ty: IrType) =
+        match ty with
+        | IrTags _
+        | IrRecord _
+        | IrList _
+        | IrArray _
+        | IrFunction _
+        | IrRecursive _ ->
+            match names.TryGetValue ty with
+            | true, name -> name
+            | false, _ ->
+                namesBuilt.Value <- namesBuilt.Value + 1L
+                names.GetValue(ty, fun ty -> build ty)
+        | _ -> build ty
+
+    /// The type as text, as messages and drop functions' comments write it: `list(int)`.
+    let rec show (ty: IrType) : string = named shown showAfresh ty
+
+    and private showAfresh (ty: IrType) =
         match ty with
         | IrInt -> "int"
         | IrSized integer -> SizedInteger.name integer
@@ -570,7 +604,9 @@ module IrType =
         | IrSelf(index, groupMember) -> $"self{index}.{groupMember}"
 
     /// The type as part of a WebAssembly name, such as `list_string` in `id__list_string`.
-    let rec mangle (ty: IrType) =
+    let rec mangle (ty: IrType) : string = named mangled mangleAfresh ty
+
+    and private mangleAfresh (ty: IrType) =
         match ty with
         | IrTags tags ->
             tags
@@ -579,12 +615,12 @@ module IrType =
                 | Some payloadTy -> $"{tag}_{mangle payloadTy}"
                 | None -> tag)
             |> String.concat "_"
-            |> sprintf "tags_%s"
+            |> (+) "tags_"
         | IrRecord fields ->
             fields
             |> List.map (fun (field, fieldTy) -> $"{field}_{mangle fieldTy}")
             |> String.concat "_"
-            |> sprintf "rec_%s"
+            |> (+) "rec_"
         | IrList element -> $"list_{mangle element}"
         | IrArray element -> $"array_{mangle element}"
         | IrFunction(input, output, members, waits) ->
