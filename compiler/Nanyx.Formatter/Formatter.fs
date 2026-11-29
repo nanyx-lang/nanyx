@@ -169,7 +169,7 @@ let format (options: Options) (parsed: SourceModule) : string =
         | IfExpr _ -> ifDoc e
         | TupleExpr items -> fieldsDoc e.Span.Start e.Span.End (List.map PositionalField items)
         | RecordExpr fields -> fieldsDoc e.Span.Start e.Span.End fields
-        | ListExpr items when sourceText.StartsWith e.Span "[|" -> tableDoc e.Span items
+        | ListExpr items when sourceText.IsTable e.Span -> tableDoc e.Span items
         | ListExpr items -> listDoc e.Span [ Choice1Of2 items ]
         | TagExpr(n, None) -> text ("#" + n)
         | TagExpr(n, Some (Kind UnitExpr)) -> text $"#{n}()"

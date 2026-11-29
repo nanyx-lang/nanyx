@@ -365,8 +365,10 @@ and private bracketItems (c: Cursor) : Choice<Choice<Expression list, Expression
         Choice2Of2(entries |> List.map (fun (key, value) -> Expression.from key (TupleExpr [ key; value ]))), span
     else c.Report start "A map literal has an item that is not an entry: write each item as `key => value`"
 
-/// `[| a | b |` and then rows of cells, a table: the list of a record for each row, with the header's fields
-///. Each row is on a line of its own, and spans its `|`s.
+/// A table (see `TableSyntax`): a header row of field names, `| a | b |`, and then rows of cells, each on a line of its
+/// own and spanning its `|`s, in `[` and `]`: the list of a record for each row, with the header's fields. The header
+/// row starts on the line after the `[` and the `]` goes on a line of its own, or the header follows the `[` straight
+/// away, `[| a | b |`, and the `]` the last row's `|`.
 and private table (c: Cursor) : Expression =
     let start = c.Start
     c.Expect LeftBracket |> ignore
@@ -401,7 +403,7 @@ and private table (c: Cursor) : Expression =
 /// `[a, b]`, `[a, ...xs]` or `[k => v]`: a list, a concatenation of its runs and spreads, or a map. A literal that is
 /// one spread, `[...xs]`, is `[] ++ xs`, so that it is still a literal, whose spread is checked as any other is.
 and private list (c: Cursor) : Expression =
-    if (match c.At 1 with Code next -> next.Kind = Bar && next.Start = c.Start + 1 | _ -> false) then table c else
+    if TableSyntax.startsAt c.Source c.Start then table c else
     match bracketItems c with
     | Choice1Of2 segments, span ->
         let segments =
