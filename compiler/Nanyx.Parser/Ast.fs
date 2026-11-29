@@ -109,6 +109,13 @@ type Literal =
     /// `UnitSyntax`).
     | UnitLit of WrittenNumber * unit: Identifier
 
+/// One context of a type's bound, `Num(a)` in `type [Num(a)] Length(a)`: the context's name, the names it is applied
+/// to, which must be the type's own parameters, and where it is written (see `TypeDefModifier.Bound`).
+type BoundContext =
+    { Context: Identifier
+      Arguments: Identifier list
+      Span: SourceSpan }
+
 type TypeDefModifier =
     | Export
     | Context
@@ -129,6 +136,10 @@ type TypeDefModifier =
     /// them: `elem` in `context Iter(c) = (elem: type, ...)`, which it reads as `Iter(c, elem)`. A signature doesn't
     /// write them (see `NyxCompiler.AssociatedTypes`).
     | AssociatedTypes of Identifier list
+    /// `type [Num(a)] Length(a) = (base: a)`: the contexts the type's parameters must have, its bound. A bound is only
+    /// a requirement on the type's arguments: it is never in scope in the type's body, and a value of the type carries
+    /// no instance.
+    | Bound of BoundContext list
 
 module TypeDefModifier =
     let isScoped (modifier: TypeDefModifier) =
@@ -140,7 +151,12 @@ module TypeDefModifier =
         | Protected
         | InScopeOf _
         | KindAt _
-        | AssociatedTypes _ -> false
+        | AssociatedTypes _
+        | Bound _ -> false
+
+    /// The contexts of the bound the declaration with `modifiers` writes (see `Bound`): empty when it writes none.
+    let bound (modifiers: TypeDefModifier list) =
+        modifiers |> List.collect (function Bound contexts -> contexts | _ -> [])
 
     /// The associated types the modifiers of a context's declaration name (see `AssociatedTypes`): none for any other.
     let associatedTypes (modifiers: TypeDefModifier list) =

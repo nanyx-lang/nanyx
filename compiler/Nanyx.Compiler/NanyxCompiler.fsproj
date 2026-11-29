@@ -116,6 +116,7 @@
     <Compile Include="HiddenKeywords.fs" />
     <Compile Include="ScopedTypes.fs" />
     <Compile Include="ContextInstances.fs" />
+    <Compile Include="TypeBounds.fs" />
     <Compile Include="ContextNames.fs" />
     <Compile Include="WorkflowRests.fs" />
     <Compile Include="WorkflowMembers.fs" />

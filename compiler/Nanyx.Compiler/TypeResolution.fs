@@ -683,6 +683,7 @@ let private readTypeDefBody (state: InferState) (name: Identifier) (modifiers: T
               Scope = None
               ContextVariable = None
               AssociatedTypes = []
+              Bound = TypeDefModifier.bound modifiers
               Symbol = None
               Members = Map.empty
               Doc = ""
@@ -890,6 +891,7 @@ let private setUpTypeDef (state: InferState) (name: Identifier) (modifiers: Type
           Scope = scope
           ContextVariable = contextVariable
           AssociatedTypes = []
+          Bound = TypeDefModifier.bound modifiers
           Symbol = None
           Members = Map.empty
           Doc = ""
@@ -953,6 +955,7 @@ let private finishTypeDef (originalTypeVars: Map<TypeVarKey, TyVar>) (setup: Typ
           Scope = scope
           ContextVariable = contextVariable
           AssociatedTypes = TypeDefModifier.associatedTypes modifiers
+          Bound = TypeDefModifier.bound modifiers
           Symbol = symbol
           Members = members
           Doc = ""

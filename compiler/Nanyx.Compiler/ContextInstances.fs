@@ -285,6 +285,13 @@ let internal hasInstance (env: TypeEnv) (state: InferState) (ctxName: Identifier
         | Some members -> members |> List.forall (fun (memberName, _) -> (tryResolveAttachedFunction env ty memberName).IsSome)
         | None -> false)
 
+/// Whether `argTys` have an instance of `ctxName`, as `hasInstance` says for a context of one parameter, and for one of
+/// several an instance in scope in `env`.
+let internal hasInstanceAt (env: TypeEnv) (state: InferState) (ctxName: Identifier) (argTys: Ty list) : bool =
+    match argTys with
+    | [ ty ] -> hasInstance env state ctxName ty
+    | _ -> (instanceInScope env state ctxName argTys).IsSome
+
 /// Whether `part` has a `memberName` (`==`, `hash` or `compare`) of its own: one attached to its type, if not a built-in
 /// one, an instance of it in scope that `partInstance` finds, or, for a type variable, the instance `hasInstance` says
 /// is in scope.

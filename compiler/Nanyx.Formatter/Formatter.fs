@@ -514,9 +514,20 @@ let format (options: Options) (parsed: SourceModule) : string =
             | Scoped _
             | InScopeOf _
             | KindAt _
-            | AssociatedTypes _ -> false
+            | AssociatedTypes _
+            | Bound _ -> false
             | Export
             | Context -> true
+        // `type [Num(a)] Length(a)`: the bound comes between `type` and the name.
+        let bound =
+            match TypeDefModifier.bound modifiers with
+            | [] -> ""
+            | contexts ->
+                let context (bound: BoundContext) =
+                    match bound.Arguments with
+                    | [] -> bound.Context
+                    | arguments -> $"""{bound.Context}({String.concat ", " arguments})"""
+                $"""[{contexts |> List.map context |> String.concat ", "}] """
         let head =
             match modifiers |> List.filter isHeadModifier with
             | [ Context ] -> cat [ scoped; text $"context {name}" ]
@@ -531,8 +542,9 @@ let format (options: Options) (parsed: SourceModule) : string =
                     | Scoped _
                     | InScopeOf _
                     | KindAt _
-                    | AssociatedTypes _ -> Doc.empty
-                cat [ cat (List.map modifier others); text $"type {name}" ]
+                    | AssociatedTypes _
+                    | Bound _ -> Doc.empty
+                cat [ cat (List.map modifier others); text $"type {bound}{name}" ]
         let parameter (p, typeOpt) =
             match typeOpt with
             | Some t -> cat [ text p; text " :: "; typeExpr t ]

@@ -132,6 +132,23 @@ let private kindModifier (c: Cursor) : TypeDefModifier list =
         [ (kindOf (c.Text token)).Value; KindAt(c.SpanOf token) ]
     | _ -> []
 
+/// A type's bound, `[Num(a), ToString(a)]` between `type` and its name: each context, and the names it is applied to.
+let private typeBound (c: Cursor) : TypeDefModifier =
+    c.Expect LeftBracket |> ignore
+    let context () =
+        let name, span = identifierWithSpan c
+        let arguments =
+            if c.Adjacent && c.Is LeftParen then
+                c.Take() |> ignore
+                let names = sepBy1If c (fun () -> fst (identifierWithSpan c)) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
+                c.Expect RightParen |> ignore
+                names
+            else []
+        { Context = name; Arguments = arguments; Span = c.SpanFrom span.Start }
+    let contexts = sepBy1If c context (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
+    c.Expect RightBracket |> ignore
+    Bound contexts
+
 /// A type's body, and `where` and a predicate after it if it has one (`TypeWhere`).
 let private bodyWithWhere (c: Cursor) : TypeExpr =
     let start = c.Start
@@ -187,6 +204,7 @@ let typeDefinition (c: Cursor) : Definition =
             elif c.IsKeyword "context" then (c.Take() |> ignore; modifiers.Add Context)
             else going <- false
         c.Expect(Keyword, "type") |> ignore
+        if c.Is LeftBracket then modifiers.Add(typeBound c)
         noDollar c
         let nameStart = c.Start
         let typeName, _ = identifierWithSpan c

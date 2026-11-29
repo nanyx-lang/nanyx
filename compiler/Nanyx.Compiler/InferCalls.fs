@@ -458,6 +458,9 @@ let rec internal inferCall
             | Some info ->
                 let madeTy, underlying, instantiated = ScopedTypes.made env state name info
                 let mutable current = recordConstructorReference expr info instantiated
+                // What a bounded type's constructor makes must be within its bound, once its arguments are known.
+                if not info.Bound.IsEmpty then
+                    current <- { current with PendingBounds = (expr.Span, info, madeTy) :: current.PendingBounds }
                 let argResults =
                     args
                     |> List.map (fun arg ->

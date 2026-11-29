@@ -1,0 +1,75 @@
+module Nanyx.Compiler.Tests.Features.BoundedTypes
+
+open Xunit
+open NyxCompiler
+open Nanyx.Compiler.Tests.TestSupport
+
+// `type [Num(a)] Length(a) = (base: a)`: a type whose parameters must have the contexts of its bound (NYX0326, NYX0327).
+
+let private length =
+    """
+type [Num(a)] Length(a) = (base: a)
+"""
+
+let private codesOf (source: string) =
+    (Compiler.compile (normalized source)).Diagnostics |> List.map _.Code
+
+[<Fact>]
+let ``A bounded type is made, written and read at arguments within its bound`` () =
+    let source =
+        length
+        + """
+def twice: Length(int) -> Length(int) = { l -> Length(base = l.base * 2) }
+
+def half: Length(float) -> float = { l -> l.base / 2.0 }
+"""
+    Assert.Empty(codesOf source)
+
+[<Fact>]
+let ``A type written with an argument outside its type's bound is an error at the type`` () =
+    let source = length + "\ndef f: Length(string) -> string = { l -> l.base }\n"
+    let diagnostic = Assert.Single (Compiler.compile (normalized source)).Diagnostics
+    Assert.Equal(DiagnosticCodes.TypeArgumentOutsideBound.Code, diagnostic.Code)
+    Assert.Equal(
+        "This type writes 'Length' at string, which has no instance of 'Num': `type [Num(a)] Length(a)` requires `Num(a)`",
+        diagnostic.Message
+    )
+
+[<Fact>]
+let ``Constructing a bounded type at an argument outside its bound is an error at the call`` () =
+    let source = length + "\ndef f = { -> Length(base = \"x\") }\n"
+    Assert.Equal<string list>([ DiagnosticCodes.TypeArgumentOutsideBound.Code ], codesOf source)
+
+[<Fact>]
+let ``A bound applied to none of the type's parameters is an error, so it can't hand a context to the type's values`` () =
+    let source =
+        """
+type [Console] Hide(a) = (secretlyPrintln: a -> ())
+"""
+    let diagnostic = Assert.Single (Compiler.compile (normalized source)).Diagnostics
+    Assert.Equal(DiagnosticCodes.InvalidTypeBound.Code, diagnostic.Code)
+    Assert.StartsWith("`Console` names none of 'Hide''s parameters", diagnostic.Message)
+
+[<Fact>]
+let ``A bound gives the type's body nothing: a field's function can't use the bound's context`` () =
+    let source =
+        """
+type [Num(a)] Doubler(a) = (double: a -> a)
+
+def doubler: Doubler(int) = Doubler(double = { x -> x * 2 })
+"""
+    Assert.Empty(codesOf source)
+    // The field's function requires nothing, whatever the bound: one that prints isn't one.
+    let printing =
+        """
+type [Num(a)] Shout(a) = (shout: a -> ())
+
+def shout: Shout(int) = Shout(shout = { x -> println(x) })
+"""
+    Assert.Equal<string list>([ DiagnosticCodes.ContextsNotAllowed.Code ], codesOf printing)
+
+[<Fact>]
+let ``A bound names a context, applied to as many of the type's own parameters as it takes`` () =
+    Assert.Equal<string list>([ DiagnosticCodes.InvalidTypeBound.Code ], codesOf "type [Nope(a)] T(a) = (x: a)\n")
+    Assert.Equal<string list>([ DiagnosticCodes.InvalidTypeBound.Code ], codesOf "type [Num(b)] T(a) = (x: a)\n")
+    Assert.Equal<string list>([ DiagnosticCodes.InvalidTypeBound.Code ], codesOf "type [Num(a, b)] T(a, b) = (x: a, y: b)\n")

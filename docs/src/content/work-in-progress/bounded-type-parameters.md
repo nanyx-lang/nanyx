@@ -4,22 +4,14 @@ description: "Generic types that exist only for type arguments with certain cont
 order: 2
 ---
 
-> **Status: proposed, not built.** The code on this page is proposed syntax, which the compiler does not read yet.
+> **Status: partly built.** A type can write a bound, `type [Num(a)] Length(a) = (base: a)`, and a concrete argument
+> outside it is an error where the type is written and where its constructor makes one
+> ([Bounded types](../advanced/contexts#bounded-types), [#3338](https://github.com/nanyx-lang/nanyx/issues/3338)).
+> This page is what is still to come, chiefly the implied bound. Its code is proposed, and the compiler doesn't read it
+> yet.
 
-A generic type will be able to say which contexts its type parameters must have. It writes a context list before its
-name, on the left of the `=`, as a def's type writes one before its parameters:
-
-```nanyx fragment
-type [Num(a)] Length(a) = (base: a)
-```
-
-`Length(a)` exists only for an `a` with a `Num` instance: there is a `Length(int)` and a `Length(float)`, but no
-`Length(string)`. The list is the type's **bound**. Two things follow from it:
-
-1. **The type is checked where it is written.** `Length(string)` is an error in a signature, an annotation, a field,
-   a type argument or anywhere else a type is written, and so is a value that would be one.
-2. **The bound is implied.** A def whose type mentions `Length(a)` requires `Num(a)` without writing it, so the two
-   signatures below are the same.
+**The bound will be implied.** A def whose type mentions `Length(a)` will require `Num(a)` without writing it, so the
+two signatures below will be the same:
 
 ```nanyx fragment
 def total: list(Length(a)) -> Length(a)
@@ -49,6 +41,11 @@ function that mentions the type. Haskell's `data Num a => Length a` was like tha
 `struct Length<T: Num>` is like that for every `impl`, which its implied-bounds work sets out to fix. Swift infers a
 function's requirements from the generic types in its signature, as this page proposes.
 
+A bound grants nothing, and that stays so when it is implied: a def that mentions `Length(a)` requires `Num(a)` of its
+callers, as if written, so a context only ever comes from the caller that supplies it. A bound can't name a context
+none of the type's parameters is given (`type [Console] Hide(a)` is NYX0326), and it is never in scope in the type's
+body.
+
 A value that hides its type and carries its instance instead, such as a list of things that can each be printed,
 is a different feature (an [existential type](./existential-types)) and not part of this proposal. A record of
 functions does that job today:
@@ -59,36 +56,28 @@ type Printable = (show: () -> string)
 def printable: [ToString(a)] a -> Printable = { x -> Printable(show = { toString(x) }) }
 ```
 
-# The rules
+# What is still to come
 
-- **Where the list goes.** On the left of the `=`, before the type's name. A type's context variable, as in
-  `type Thunk(a) = [k] protected (...)`, stays on the right: it is what the type's values need when they are used, and
-  a bound is what the type's parameters must have.
-- **What a bound can name.** Contexts applied to the type's own parameters, one or several, as in
-  `type [Num(a), ToString(a)] Gauge(a)` or `type [Convert(a, b)] Bridge(a, b)`. A context that names none of the
-  type's parameters, such as `[Console]` or a context variable `[c]`, is an error: it says nothing about the type.
-- **Constructing one.** A bounded type's constructor requires its bound: `Length(base = x)` is
-  `[Num(a)] (base: a) -> Length(a)`. A record literal checked against a `Length(a)` is the same.
-- **Reading one.** Reading a field needs nothing: `l.base` is an `a`. A def that reads it still requires `Num(a)` if
-  its type mentions `Length(a)`, as every such def does.
+- **Implied bounds.** A def's type, a lambda's parameter annotated `l: Length(a)`, and a local def's type imply the
+  bound of each bounded type they mention.
+- **Type variables checked.** `Length(b)` in a signature that neither writes nor implies `Num(b)` is an error; today
+  only concrete arguments are checked.
+- **Record literals.** A record literal checked against a `Length(a)` requires the bound, as the constructor does.
 - **Types that hold one.** A type whose definition mentions `Length(a)` with `a` one of its own parameters has the
   bound too, without writing it: `type Span(a) = (start: Length(a), end: Length(a))` is a `[Num(a)] Span(a)`, and
   `Span(string)` is an error that says why.
 - **Attached definitions and instances.** A definition attached to a bounded type is checked with the bound in scope,
   so `Length.add: Length(a), Length(a) -> Length(a)` can use `+` on the `base`s. A context instance synthesized from
   attached definitions, as an `Add(Length(a))` is from an attached `zero` and `+`, exists only for an `a` with `Num`.
-- **Lambdas and annotations.** A lambda's parameter annotated `l: Length(a)`, and a local def's type, imply the bound
-  as a def's type does.
-- **Concrete arguments.** `Length(int)` requires `Num(int)`, which the prelude has, so nothing is required of the code
-  around it. A type argument without an instance is an error where the type is written, naming the type, its bound
-  and the context the argument lacks.
 - **No storage in the result alone.** `() -> Length(a)` implies `Num(a)` with nothing at a call to say what `a` is,
   which is already an error ([NYX0236](../advanced/contexts)); the type-argument rule for a type variable only the
   result names (#2531) applies unchanged.
+- **Dimensions.** `dimension Time` declares a `type [Num(a)] Time(a)`, and the storage rule in `DimensionSignatures`
+  becomes this one.
 
 # Seeing the bound
 
-An implied requirement is easy to miss, so the tools show it:
+An implied requirement is easy to miss, so the tools will show it:
 
 - **Hover** on a def shows its type with the implied contexts written out, marked as implied by the type that gives
   them.
@@ -103,11 +92,11 @@ An implied requirement is easy to miss, so the tools show it:
    [Units and dimensions](./units-and-dimensions#open-questions) keeps `dimension Angle(float)` until something can.
 2. **Bounds on a context's parameters.** Whether a context, too, can write `context [Ord(k)] Index(k) = (...)`, so
    that an instance of `Index(k)` exists only for keys with an `Ord`, and whether that bound is implied in the same
-   way.
+   way. Today a context's bound is NYX0326.
 3. **Associated types in a bound.** Whether `type [Iter(c)] Walker(c) = (source: c, last: Iter(c).elem)` should let
    a type's fields name an associated type of its bound.
-4. **Error codes and wording,** for a type argument outside a bound and a bound that names none of the type's
-   parameters.
+4. **Contexts with effects.** Whether a bound may name a context whose instances come from a `use`, such as a
+   parameterised effect. Implied, it would be required of every caller without the signature showing it.
 
 # Related
 
