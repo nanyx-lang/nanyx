@@ -10,8 +10,14 @@ import { DbgView } from "./dbgView";
 import { endedText, isOn, LiveInfo, liveArguments, LiveShow, LiveTarget, LiveTests, packageDirectoryOf, Row, rowsOf, targetOf, testsOn } from "./live";
 import { TestExplorer } from "./testController";
 
-/** The command that turns live mode on or off for the active file's script or package. */
-export const COMMAND_TOGGLE_LIVE = "nanyx.toggleLiveMode";
+/** The command that starts live mode for the active file's script or package. */
+export const COMMAND_START_LIVE = "nanyx.startLiveMode";
+
+/** The command that stops live mode for every script and package, and every live run still going. */
+export const COMMAND_STOP_LIVE = "nanyx.stopLiveMode";
+
+/** The context key that says whether live mode is on for the active file, which picks the Live mode view's button. */
+const contextOn = "nanyx.liveModeOn";
 
 /** The command that switches a live run between showing its `dbg`s' values and every value (`nanyx.live.show`). */
 export const COMMAND_TOGGLE_SHOW = "nanyx.toggleShowValues";
@@ -34,11 +40,11 @@ interface Running {
 /**
  * Live mode (see `live.ts`): it re-runs a script, or a package's `@entry`, on every save, with its files in memory, no
  * input, and its `dbg`s shown in the editor, and writes what it printed to the "Nanyx Live" output channel, which it
- * shows only when the user turns live mode on, not on every save: the Live mode view's **Show live mode's output**
- * shows it any time. It is on
- * on its own where the entry point requires none but `Console`, `Async` and `FileSystem`, and elsewhere only once the
- * user turns it on, from the Live mode view in the Nanyx sidebar or **Nanyx: Toggle live mode**. A save while a run is
- * still going stops it and starts another, and a run past `nanyx.live.timeLimit` seconds is stopped. With
+ * shows only when the user starts live mode, not on every save: the Live mode view's **Show live mode's output** shows
+ * it any time. It is on only where the user started it, with **Nanyx: Start live mode** or the Live mode view in the
+ * Nanyx sidebar, for the active file's script or package; **Nanyx: Stop live mode** stops it everywhere, and every run
+ * still going. A save while a run is still going stops it and starts another, and a run past `nanyx.live.timeLimit`
+ * seconds is stopped. With
  * `nanyx.live.show` set to `every`, which the view's row and **Nanyx: Toggle showing every value** switch, a run shows
  * every value its code binds or gives.
  */
@@ -66,7 +72,9 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       this.output,
       this.changed,
       this.view,
-      vscode.commands.registerCommand(COMMAND_TOGGLE_LIVE, () => this.toggle()),
+      vscode.commands.registerCommand(COMMAND_START_LIVE, () => this.start()),
+      vscode.commands.registerCommand(COMMAND_STOP_LIVE, () => this.stop()),
+      this.changed.event(() => void this.updateContext()),
       vscode.commands.registerCommand(COMMAND_TOGGLE_SHOW, () => this.toggleShow()),
       vscode.commands.registerCommand(COMMAND_SHOW_OUTPUT, () => this.output.show(true)),
       vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("nanyx.live.show") && this.changed.fire()),
@@ -125,8 +133,9 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     item.description = row.description;
     item.tooltip = row.tooltip;
     if (row.label.startsWith("Live mode is")) {
-      item.contextValue = "liveSwitch";
-      item.iconPath = new vscode.ThemeIcon(row.label.endsWith("on") ? "pass-filled" : "circle-large-outline");
+      const on = row.label.endsWith("on");
+      item.contextValue = on ? "liveOn" : "liveOff";
+      item.iconPath = new vscode.ThemeIcon(on ? "pass-filled" : "circle-large-outline");
     } else if (row.label.startsWith("Shows ")) {
       item.contextValue = "showSwitch";
       item.iconPath = new vscode.ThemeIcon(row.label === "Shows every value" ? "eye" : "debug-console");
@@ -168,8 +177,15 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     }
   }
 
-  /** Turns live mode on or off for the active file's script or package, and runs it once when it is turned on. */
-  private async toggle(): Promise<void> {
+  /** Sets the context key the Live mode view's Start and Stop buttons read: whether live mode is on for the active file. */
+  private async updateContext(): Promise<void> {
+    const active = this.activeTarget();
+    const on = active !== undefined && this.setting(active.target) === true;
+    await vscode.commands.executeCommand("setContext", contextOn, on);
+  }
+
+  /** Starts live mode for the active file's script or package, and runs it, and its tests, once. */
+  private async start(): Promise<void> {
     const active = this.activeTarget();
     if (!active) {
       void vscode.window.showInformationMessage("Live mode is for a .nyx file: open one first.");
@@ -184,21 +200,29 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       void vscode.window.showInformationMessage(`${active.target.name} has no entry point or tests to run.`);
       return;
     }
-    const setting = this.setting(active.target);
-    const on = !(isOn(info, setting) || testsOn(tests, setting));
-    await this.state.update(settingsKey, { ...this.state.get<Record<string, boolean>>(settingsKey, {}), [active.target.key]: on });
+    await this.state.update(settingsKey, { ...this.state.get<Record<string, boolean>>(settingsKey, {}), [active.target.key]: true });
     this.changed.fire();
-    if (on) {
-      if (hasEntry) {
-        void this.run(active.target, true);
-      }
-      if (tests.count > 0) {
-        void this.runTests(file);
-      }
-    } else {
-      this.running.get(active.target.key)?.process.kill();
-      this.testRuns.get(file)?.cancel();
+    if (hasEntry) {
+      void this.run(active.target, true);
     }
+    if (tests.count > 0) {
+      void this.runTests(file);
+    }
+  }
+
+  /** Stops live mode for every script and package it is on for, and every live run and test run still going. */
+  private async stop(): Promise<void> {
+    const settings = this.state.get<Record<string, boolean>>(settingsKey, {});
+    const wasOn = Object.values(settings).filter((on) => on).length;
+    const running = this.running.size + this.testRuns.size;
+    await this.state.update(settingsKey, {});
+    this.running.forEach((run) => run.process.kill());
+    this.testRuns.forEach((cancel) => cancel.cancel());
+    this.changed.fire();
+    const stopped = running > 0 ? `, and ${running} run${running === 1 ? "" : "s"} still going stopped` : "";
+    void vscode.window.showInformationMessage(
+      wasOn + running === 0 ? "Live mode wasn't on anywhere." : `Live mode is off for ${wasOn === 1 ? "the 1 script or package" : `all ${wasOn} scripts and packages`} it was on for${stopped}.`
+    );
   }
 
   /** The tests written in `file`, as the Testing view last listed them, and how its last live run of them went. */
