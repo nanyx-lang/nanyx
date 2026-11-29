@@ -122,7 +122,7 @@ are seen from there too: a nominal type seen from outside its home module (`Modu
 not the file) is described as `#nominal`. So a function specialised at a nominal type can't pick its arm at compile
 time: it keeps every arm that could match, its structure's and `#nominal`'s, and matches on `__describe`. A
 description's `name` and `parameters` come from the alias or nominal type, its `doc` and its fields' `attributes`
-from the type's definition (`TypeDefInfo.Doc`, filled from the module's doc comments by `Compiler.withDocs`, and
+from the type's definition (`TypeDefInfo.Doc`, filled from the module's doc comments by `TypedItems.withDocs`, and
 `TypeDefInfo.FieldAttributes`, read by `TypeResolution.fieldAttributeArguments`), which the backend has as
 `LowerInput.TypeDefinitions`.
 
