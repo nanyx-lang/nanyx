@@ -85,14 +85,15 @@ let private concatenation (source: string) (typed: TypedModule) (expr: Expressio
 /// The refactoring at `offset` in `source`, the text of the root module of `result` compiled as `file`, laid out with
 /// `options`.
 ///
-/// On a `++` of a chain of them whose value is a string, converting the whole chain to an interpolated string: each
+/// Anywhere in a chain of `++` whose value is a string, converting the whole chain to an interpolated string: each
 /// string's text goes in as it is written, escapes and all, a call of `toString` (`x \toString`, `toString(x)`,
 /// `int.toString(x)`) becomes a hole on `x`, as interpolation converts a hole with its `ToString` instance, and any
 /// other operand is a hole as it is. Refused for a raw (single-quoted) string, which can't interpolate, and a string
 /// of several lines.
 ///
 /// In an interpolated string, converting it to a `++` chain of its texts and holes, writing `toString` for each hole
-/// whose value is not a string.
+/// whose value is not a string. Where the cursor is in both, the smaller is converted: an interpolated string that is
+/// an operand of a chain, or a chain in an interpolated string's hole.
 ///
 /// As `recompile` compiles a text of the module as `result` was compiled, either is refused where its result would not
 /// compile. Empty elsewhere, and where the module did not type-check.
@@ -115,23 +116,18 @@ let at
             |> List.filter isConcatenation
             |> List.map (fun expr -> expr.Id)
             |> Set.ofList
-        let rec links (expr: Expression) =
-            match expr.Kind with
-            | BinaryOp("++", Some operator, left, right) -> operator :: links left @ links right
-            | _ -> []
-        let chain =
-            concatenations
-            |> List.tryFind (fun expr ->
-                not (inner.Contains expr.Id)
-                && links expr |> List.exists (fun operator -> operator.Start <= offset && offset <= operator.End))
-        let interpolated =
-            expressions
-            |> List.filter (fun expr ->
-                (match expr.Kind with InterpolatedString _ -> true | _ -> false)
-                && expr.Span.Start <= offset
-                && offset <= expr.Span.End)
-            |> List.sortBy (fun expr -> expr.Span.End - expr.Span.Start)
-            |> List.tryHead
+        let holds (expr: Expression) = expr.Span.Start <= offset && offset <= expr.Span.End
+        let width (expr: Expression) = expr.Span.End - expr.Span.Start
+        let innermost (candidates: Expression list) = candidates |> List.filter holds |> List.sortBy width |> List.tryHead
+        // The whole chain the cursor is anywhere in, the innermost where one is in an operand of another.
+        let chain = concatenations |> List.filter (fun expr -> not (inner.Contains expr.Id)) |> innermost
+        let interpolated = expressions |> List.filter (fun expr -> match expr.Kind with InterpolatedString _ -> true | _ -> false) |> innermost
+        // Where the cursor is in both, the smaller is converted.
+        let chain, interpolated =
+            match chain, interpolated with
+            | Some outer, Some string when width string < width outer -> None, interpolated
+            | Some _, Some _ -> chain, None
+            | _ -> chain, interpolated
         let offer (title: string) (expr: Expression) (text: string) =
             Deferred(title, RefactoringKind.Rewrite, fun () ->
                 let after = appliedAndFormatted options file source [ expr.Span.Start, expr.Span.End, text ]
