@@ -604,6 +604,11 @@ These are for people working on the compiler and the standard library, and are n
 - `--yield-at-every-wait`, on `run`, makes every call that can wait stop once and be resumed, which runs each way a
   function that waits has of stopping and carrying on (see [Async](../deep-dives/async#how-tasks-are-compiled)). A
   program that behaves differently with it points at a bug in the compiler.
+- `nanyx compile-times file.nyx [--runs <n>]` compiles a script to WebAssembly again and again in one process, 11 times
+  unless `--runs` says otherwise, and prints how long checking and emitting took each time, then the median of every
+  run after the first, the one in which .NET compiles the compiler. That is how long a compile takes once the compiler
+  is warm, as in an editor. The Timing workflow records it each night for hello world and `examples/shop.nyx`, beside
+  how long a whole `nanyx wasm` process takes on them.
 - `nanyx stdlib-docs <directory>` writes the reference on each page of the docs site's
   [Standard Library](../stdlib/standard-library) section from the library's doc comments, or, on a page that pins a
   published package in its front matter (`package: nanyx.json 0.1.0`), from that version's, and with `--check` lists
