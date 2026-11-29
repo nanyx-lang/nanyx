@@ -35,6 +35,20 @@ let ``A chain becomes an interpolated string`` () =
         converted "def greet: string, int -> string = { name, age -> \"Hello, \" ++ name ++ \"! You are \" ++ age \\toString $$++ \".\" }\n")
 
 [<Fact>]
+let ``The chain is converted wherever the cursor is in it, not only on a ++`` () =
+    let expected = "def greet: string, int -> string = { name, age ->\n  \"Hello, {name}! You are {age}.\"\n}\n"
+    let at (marked: string) = converted $"def greet: string, int -> string = {{ name, age -> {marked} }}\n"
+    Assert.Equal(expected, at "\"Hel$$lo, \" ++ name ++ \"! You are \" ++ age \\toString ++ \".\"")
+    Assert.Equal(expected, at "\"Hello, \" ++ na$$me ++ \"! You are \" ++ age \\toString ++ \".\"")
+    Assert.Equal(expected, at "\"Hello, \" ++ name ++ \"! You are \" ++ age \\toStr$$ing ++ \".\"")
+
+[<Fact>]
+let ``With the cursor in an interpolated string in a chain, the string is converted, not the chain`` () =
+    match offersAt "def both: string, string -> string = { a, b -> \"{a} a$$nd\" ++ b }\n" with
+    | _, [ Available refactoring ] -> Assert.Equal("Convert to concatenation", refactoring.Title)
+    | _, offers -> failwithf "expected one offer, got %A" offers
+
+[<Fact>]
 let ``A call of toString becomes a hole on its argument`` () =
     Assert.Equal(
         "def show = { (n: int) -> \"n is {n}, and {n + 1}\" }\n",
