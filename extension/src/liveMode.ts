@@ -16,6 +16,9 @@ export const COMMAND_TOGGLE_LIVE = "nanyx.toggleLiveMode";
 /** The command that switches a live run between showing its `dbg`s' values and every value (`nanyx.live.show`). */
 export const COMMAND_TOGGLE_SHOW = "nanyx.toggleShowValues";
 
+/** The command that shows the "Nanyx Live" output channel, which a run on a save doesn't. */
+export const COMMAND_SHOW_OUTPUT = "nanyx.showLiveOutput";
+
 /** Where the user's choices are kept, by target, in the workspace's state. */
 const settingsKey = "nanyx.liveMode";
 
@@ -30,7 +33,9 @@ interface Running {
 
 /**
  * Live mode (see `live.ts`): it re-runs a script, or a package's `@entry`, on every save, with its files in memory, no
- * input, and its `dbg`s shown in the editor, and writes what it printed to the "Nanyx Live" output channel. It is on
+ * input, and its `dbg`s shown in the editor, and writes what it printed to the "Nanyx Live" output channel, which it
+ * shows only when the user turns live mode on, not on every save: the Live mode view's **Show live mode's output**
+ * shows it any time. It is on
  * on its own where the entry point requires none but `Console`, `Async` and `FileSystem`, and elsewhere only once the
  * user turns it on, from the Live mode view in the Nanyx sidebar or **Nanyx: Toggle live mode**. A save while a run is
  * still going stops it and starts another, and a run past `nanyx.live.timeLimit` seconds is stopped. With
@@ -63,6 +68,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       this.view,
       vscode.commands.registerCommand(COMMAND_TOGGLE_LIVE, () => this.toggle()),
       vscode.commands.registerCommand(COMMAND_TOGGLE_SHOW, () => this.toggleShow()),
+      vscode.commands.registerCommand(COMMAND_SHOW_OUTPUT, () => this.output.show(true)),
       vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("nanyx.live.show") && this.changed.fire()),
       vscode.window.onDidChangeActiveTextEditor(() => void this.refresh()),
       vscode.workspace.onDidSaveTextDocument((document) => void this.saved(document))
@@ -184,7 +190,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     this.changed.fire();
     if (on) {
       if (hasEntry) {
-        void this.run(active.target);
+        void this.run(active.target, true);
       }
       if (tests.count > 0) {
         void this.runTests(file);
@@ -248,8 +254,11 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     await Promise.all(runs);
   }
 
-  /** Runs `target` live, after stopping a run of it still going. */
-  private async run(target: LiveTarget): Promise<void> {
+  /**
+   * Runs `target` live, after stopping a run of it still going, showing the output channel if `reveal`: when the user
+   * has just turned live mode on, not on a save.
+   */
+  private async run(target: LiveTarget, reveal = false): Promise<void> {
     const executable = this.compiler();
     if (!executable) {
       return;
@@ -304,6 +313,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       });
     });
     this.running.set(target.key, { process, finished });
-    this.output.show(true);
+    if (reveal) {
+      this.output.show(true);
+    }
   }
 }
