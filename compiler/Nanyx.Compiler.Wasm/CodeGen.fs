@@ -587,6 +587,8 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
             |> Option.map (fun (_, written, _, _) -> CoreIrLowerInstances.writtenKeys contextLayouts written)
             |> Option.defaultValue []
         ofType @ ofLocal |> Set.ofList
+    // The lambdas of the context members nothing reads, before lifting takes them out of their `use`s.
+    let unreadMembers = UnreadMembers.lambdas (contextLayouts.Plain.Keys |> Set.ofSeq) module'
     let module', liftedOrigins, functionWrappers, useKeys, useBindingContexts = LambdaLifting.lift (externs |> Map.map (fun _ declared -> declared.Parameters.Length)) synthesizedMembers memberCaptures requiresContexts passedMembers typed.UseContexts (typed.AmbientMembers |> List.map _.Definition) module'
     let localContexts = localContextsOf typed checkedTypes liftedOrigins
     let withLocalContexts (exprTypes: Map<NodeId, Ty>) =
@@ -736,7 +738,10 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
                     name, CoreIrLowerInput.LiftedLambda(origin.Lambda, origin.Captured, origin.Owner, written))
                   yield! functionWrappers |> Map.toList |> List.map (fun (wrapped, wrapper) -> wrapper, CoreIrLowerInput.FunctionWrapper wrapped) ]
                 |> Map.ofList
+              UnreadMembers =
+                liftedOrigins |> Map.filter (fun _ origin -> unreadMembers.Contains origin.Lambda.Id) |> Map.keys |> Set.ofSeq
               TopLevel = topLevelExprs
+              Exported = options.ComponentExports |> List.map (fun (_, func) -> func.Export.Definition)
               NamedTypes =
                 typed.TypeDefs
                 |> Map.filter (fun _ info -> not info.IsContext)
@@ -748,7 +753,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
                 else None
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs }
-        try CoreIrLowerModule.lowerModule input (emitFromCoreIr functionContextRequirements probeContext Set.empty >> ignore)
+        try CoreIrLowerModule.lowerModule input CoreIrReach.namedBy (emitFromCoreIr functionContextRequirements probeContext Set.empty >> ignore)
         // What the passes after the lowering make has no place, even after a lowering that stopped part way.
         finally CoreIr.Places.Current <- None
 
