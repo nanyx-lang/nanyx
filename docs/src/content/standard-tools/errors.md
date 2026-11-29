@@ -3091,7 +3091,9 @@ error NYX0321: Replay that diverged
 ```
 
 A program replayed on the compiler that recorded it makes the same calls, so this means the recording was changed, or
-the program read something a recording doesn't hold. Record the run again.
+the program read something a recording doesn't hold. Record the run again. A trace replayed after an edit
+([`nanyx traces replay`](./command-line#nanyx-traces)) stops so where the code now reads something the traced run
+didn't: the stack says where.
 
 # NYX0322: Unreadable recording
 

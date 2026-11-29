@@ -177,6 +177,8 @@ module WasmRunner =
         if isNull trap.Frames then []
         else
             trap.Frames
+            // The trampoline a recorded run's calls go through has no places of the program's.
+            |> Seq.filter (fun frame -> frame.ModuleName <> Recording.RecordedImports.trampolineModuleName)
             |> Seq.collect (fun frame ->
                 let place = table |> Option.map (fun table -> SpanTable.placeAt table (int frame.ModuleOffset)) |> Option.defaultValue []
                 match place with
@@ -198,7 +200,8 @@ module WasmRunner =
         | _ when (match ex.InnerException with Recording.ReplayDiverged _ -> true | _ -> false) ->
             let stack = match ex with :? TrapException as trap -> stackOf table trap | _ -> []
             match ex.InnerException with
-            | Recording.ReplayDiverged message -> ReplayDiverged(message, stack)
+            | Recording.ReplayDiverged(message, Some trap) -> ReplayDiverged(message, stackOf table trap)
+            | Recording.ReplayDiverged(message, None) -> ReplayDiverged(message, stack)
             | _ -> Trapped(ex.Message, stack)
         | _ when not (isNull ex.InnerException) -> Trapped(ex.InnerException.ToString(), [])
         | :? TrapException as trap when trap.Type = TrapCode.Unreachable && List.tryHead (frameNames trap) = Some allocator ->
@@ -415,7 +418,7 @@ module WasmRunner =
                 member _.Local(name, text) = listener.Local(name, text)
                 member _.Written() = listener.Written()
                 member _.Crashed message = listener.Crashed message }
-        let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed; Echoes = echoes }
+        let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed; Echoes = echoes; WritesUnchecked = false }
         executeInspecting io arguments directories (Binary wasm) (Some start) ignore ignore (Some counting) None Probing.leftToProgram (Some (mode, watch)) |> fst
 
     /// The imports of the module `wasm` a recording can't hold yet (see `RecordedImports.unsupported`), or why it isn't a

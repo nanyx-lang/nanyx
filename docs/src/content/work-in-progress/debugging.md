@@ -55,7 +55,8 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
     function to trace can come later. `nanyx test --no-traces` keeps none, and neither does a run where the `CI`
     environment variable is `true`.
   - **What the editor shows:** every binding in the traced function, its value at the end of its line, as live mode's
-    "every value" setting shows them. A replayed test shows its values and its failure both, without stopping.
+    "every value" setting shows them. A replayed test shows its failure alongside its values: it stops at its first
+    failed `assert`, as a test does, with the values up to there.
   - **A context call the trace doesn't have:** after an edit, the replay stops at that call, and the editor marks it as
     not in the trace, with the values up to there. Nothing real is ever called, so replaying on every save is safe.
   - **Storage:** in the project, in a git-ignored `.nanyx/traces`, keeping the last 20 per function, with a command to
@@ -92,6 +93,9 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
     rounded to its display unit. Printing a float quantity exactly would let it be used.
   - **Effects**, such as calling a function that reads a file. In a replay that would need the call answered from
     outside the recording.
+- **Going on past a failed `assert` in a replay,** showing the values after it and every failure, not only the first.
+  The test build would have `assert` write its message and go on, and the runner fail the test if one did; a possible
+  later idea, with no issue yet.
 - **Leak checks:** a debug run reporting reference-counted values still alive at exit, on top of the memory report.
 - **Named holes,** `???name`, as in Agda and Idris: a hole with a name, so that the errors and the editor can tell two
   holes apart. Typed holes are built
@@ -121,7 +125,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Live mode: a switch between `dbg` values only and every value: built ([Live mode](../standard-tools/vs-code-extension#live-mode)) | [#3201](https://github.com/nanyx-lang/nanyx/issues/3201), [#3198](https://github.com/nanyx-lang/nanyx/issues/3198) | #2055 |
 | Traces 1: trace files and the store, `nanyx traces`: built ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)) | [#3310](https://github.com/nanyx-lang/nanyx/issues/3310) | #2042 |
 | Traces 2: each test's run kept as a trace: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)) | [#3311](https://github.com/nanyx-lang/nanyx/issues/3311) | #3310 |
-| Traces 3: replaying a trace through the code as it is now, showing every binding | [#3312](https://github.com/nanyx-lang/nanyx/issues/3312) | #3310 |
+| Traces 3: replaying a trace through the code as it is now, showing every binding: built ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)) | [#3312](https://github.com/nanyx-lang/nanyx/issues/3312) | #3310 |
 | Traces 4: the editor's Traces view, replaying the picked trace on save | [#3313](https://github.com/nanyx-lang/nanyx/issues/3313) | #3312 |
 | Traces 5: each request an HTTP handler receives kept as a trace | [#3314](https://github.com/nanyx-lang/nanyx/issues/3314) | #3310 |
 | Evaluating a pure expression in a script's frame, from its locals' printed text: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | #2041 |
