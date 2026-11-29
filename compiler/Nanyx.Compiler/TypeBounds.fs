@@ -2,7 +2,8 @@
 /// (see `TypeDefModifier.Bound`). The bound is only a requirement on the type's arguments. It is never in scope in the
 /// type's body, and a value of the type carries no instance, so a bound can't make a context available to anything.
 /// It must name contexts applied to the type's own parameters; each argument the type is written with, and each one
-/// its constructor is called at, must have them.
+/// its constructor is called at, must have them, from the type itself: an instance a `use` loads doesn't count, since
+/// one can have effects, which a bound would hide from every signature that names the type.
 module NyxCompiler.TypeBounds
 
 open Parser.Program
@@ -73,7 +74,7 @@ let private outside (env: TypeEnv) (state: InferState) (info: TypeDefInfo) (args
         | Some indices ->
             let applied = indices |> List.map (fun index -> resolveSoFar state args[index])
             let concrete = applied |> List.forall (fun ty -> (TypeEnv.freeTyVars ty).IsEmpty)
-            if concrete && not (ContextInstances.hasInstanceAt env state (WrittenContexts.canonical state context.Context) applied) then
+            if concrete && not (ContextInstances.hasInstanceFromType env state (WrittenContexts.canonical state context.Context) applied) then
                 Some (context, applied)
             else None
         | None -> None)
@@ -84,7 +85,7 @@ let private outsideError (span: SourceSpan) (info: TypeDefInfo) (context: BoundC
     let applied = args |> List.map Unifier.tyToString |> String.concat ", "
     let declared = $"""type [{info.Bound |> List.map written |> String.concat ", "}] {parameters}"""
     Diagnostics.at DiagnosticCodes.TypeArgumentOutsideBound span
-        $"{what} '{info.Name}' at {applied}, which has no instance of '{context.Context}': `{declared}` requires `{written context}`"
+        $"{what} '{info.Name}' at {applied}, which has no instance of '{context.Context}' of its own: `{declared}` requires `{written context}` of the type itself, and a `use` can't supply it"
     |> Diagnostics.about info.Name
 
 /// Whether `typeExpr` names a type variable or a part left to inference anywhere in it.

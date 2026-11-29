@@ -46,6 +46,12 @@ callers, as if written, so a context only ever comes from the caller that suppli
 none of the type's parameters is given (`type [Console] Hide(a)` is NYX0326), and it is never in scope in the type's
 body.
 
+**A bound takes only the type's own instance (decided).** An instance a `use` loads can have effects, and an implied
+bound would require it of every caller without the signature showing it. So a bound is met only by an instance the
+type gives itself: made of its attached definitions, or the compiler's own for a well-known context. This is built for
+concrete arguments (NYX0327); when the bound is implied, an instance for a type variable must come the same way, from
+the type it turns out to be at each call.
+
 A value that hides its type and carries its instance instead, such as a list of things that can each be printed,
 is a different feature (an [existential type](./existential-types)) and not part of this proposal. A record of
 functions does that job today:
@@ -95,8 +101,6 @@ An implied requirement is easy to miss, so the tools will show it:
    way. Today a context's bound is NYX0326.
 3. **Associated types in a bound.** Whether `type [Iter(c)] Walker(c) = (source: c, last: Iter(c).elem)` should let
    a type's fields name an associated type of its bound.
-4. **Contexts with effects.** Whether a bound may name a context whose instances come from a `use`, such as a
-   parameterised effect. Implied, it would be required of every caller without the signature showing it.
 
 # Related
 

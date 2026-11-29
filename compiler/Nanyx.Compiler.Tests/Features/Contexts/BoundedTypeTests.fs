@@ -31,7 +31,7 @@ let ``A type written with an argument outside its type's bound is an error at th
     let diagnostic = Assert.Single (Compiler.compile (normalized source)).Diagnostics
     Assert.Equal(DiagnosticCodes.TypeArgumentOutsideBound.Code, diagnostic.Code)
     Assert.Equal(
-        "This type writes 'Length' at string, which has no instance of 'Num': `type [Num(a)] Length(a)` requires `Num(a)`",
+        "This type writes 'Length' at string, which has no instance of 'Num' of its own: `type [Num(a)] Length(a)` requires `Num(a)` of the type itself, and a `use` can't supply it",
         diagnostic.Message
     )
 
@@ -67,6 +67,29 @@ type [Num(a)] Shout(a) = (shout: a -> ())
 def shout: Shout(int) = Shout(shout = { x -> println(x) })
 """
     Assert.Equal<string list>([ DiagnosticCodes.ContextsNotAllowed.Code ], codesOf printing)
+
+[<Fact>]
+let ``A bound takes the instance a type gives itself, and not one a use loads, which could have effects`` () =
+    let source =
+        """
+context Labelled(k) = (label: k -> string)
+
+type Box = protected (n: int)
+
+def Box.label: Box -> string = { b -> "box {b.n}" }
+
+type [Labelled(k)] Shelf(k) = (key: k)
+
+def good: Shelf(Box) = Shelf(key = Box(n = 1))
+
+def bad = { ->
+  use Labelled(int)(label = { k -> "#{k}" })
+  Shelf(key = 1)
+}
+"""
+    let diagnostic = Assert.Single (Compiler.compile (normalized source)).Diagnostics
+    Assert.Equal(DiagnosticCodes.TypeArgumentOutsideBound.Code, diagnostic.Code)
+    Assert.Equal(Some ((normalized source).IndexOf "Shelf(key = 1)"), diagnostic.Span |> Option.map _.Start)
 
 [<Fact>]
 let ``A bound names a context, applied to as many of the type's own parameters as it takes`` () =
