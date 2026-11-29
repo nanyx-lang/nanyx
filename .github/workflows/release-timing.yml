@@ -61,22 +61,24 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nanyx-$version-linux-x64.tar.gz" -C "$RUNNER_TEMP/nanyx"
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      # The first run is the cold one. The median of the ten after it is a start with the binary in the OS's file
-      # cache and the packages seeded.
+      # Two runs: the first is cold, and seeds the shipped packages; the second is warm, with the binary in the OS's
+      # file cache and the packages seeded. And the sizes, in bytes, of the binary and of everything installed beside it.
       - name: Time nanyx hello
         run: |
-          nanyx="$RUNNER_TEMP/nanyx/nanyx"
+          install="$RUNNER_TEMP/nanyx"
           ms() {
             local start
             start=$(date +%s%N)
-            "$nanyx" hello > /dev/null
+            "$install/nanyx" hello > /dev/null
             echo $(( ($(date +%s%N) - start) / 1000000 ))
           }
-          first=$(ms)
-          rest=$(for _ in $(seq 10); do ms; done | sort -n | awk '{ v[NR] = $1 } END { print (v[5] + v[6]) / 2 }')
-          echo "$VERSION: first run $first ms, then $rest ms"
+          cold=$(ms)
+          warm=$(ms)
+          binary=$(stat -c %s "$install/nanyx")
+          installed=$(du -sb "$install" | cut -f1)
+          echo "$VERSION: cold $cold ms, warm $warm ms, binary $binary bytes, installed $installed bytes"
           mkdir -p timing
-          echo "$VERSION,$first,$rest" > "timing/$VERSION.csv"
+          echo "$VERSION,$cold,$warm,$binary,$installed" > "timing/$VERSION.csv"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -99,17 +101,17 @@ jobs:
       - name: Write the times to the summary
         run: |
           {
-            echo "version,first_ms,median_ms"
+            echo "version,cold_ms,warm_ms,binary_bytes,installed_bytes"
             cat timing/*.csv | sort -t, -k1,1Vr
           } > release-timing.csv
           {
             echo "### nanyx hello, by release"
             echo
-            echo "On a fresh ubuntu-latest runner each, from the release's linux-x64 archive. The first run is cold; the median is of the ten after it."
+            echo "On a fresh ubuntu-latest runner each, from the release's linux-x64 archive: run once cold, then once warm."
             echo
-            echo "| Release | First run (ms) | Median (ms) |"
-            echo "|---|---:|---:|"
-            tail -n +2 release-timing.csv | awk -F, '{ print "| " $1 " | " $2 " | " $3 " |" }'
+            echo "| Release | Cold (ms) | Warm (ms) | Binary (MB) | Installed (MB) |"
+            echo "|---|---:|---:|---:|---:|"
+            tail -n +2 release-timing.csv | awk -F, '{ printf "| %s | %s | %s | %.1f | %.1f |\n", $1, $2, $3, $4 / 1048576, $5 / 1048576 }'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
