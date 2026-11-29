@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.49",
+  "version": "0.9.50",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -123,9 +123,14 @@
     },
     "commands": [
       {
-        "command": "nanyx.toggleLiveMode",
-        "title": "Nanyx: Toggle live mode",
-        "icon": "$(debug-restart)"
+        "command": "nanyx.startLiveMode",
+        "title": "Nanyx: Start live mode",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveMode",
+        "title": "Nanyx: Stop live mode",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "nanyx.toggleShowValues",
@@ -242,8 +247,13 @@
           "group": "navigation"
         },
         {
-          "command": "nanyx.toggleLiveMode",
-          "when": "view == nanyx.live",
+          "command": "nanyx.startLiveMode",
+          "when": "view == nanyx.live && !nanyx.liveModeOn",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.stopLiveMode",
+          "when": "view == nanyx.live && nanyx.liveModeOn",
           "group": "navigation"
         },
         {
@@ -269,8 +279,13 @@
           "group": "inline"
         },
         {
-          "command": "nanyx.toggleLiveMode",
-          "when": "view == nanyx.live && viewItem == liveSwitch",
+          "command": "nanyx.startLiveMode",
+          "when": "view == nanyx.live && viewItem == liveOff",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.stopLiveMode",
+          "when": "view == nanyx.live && viewItem == liveOn",
           "group": "inline"
         },
         {

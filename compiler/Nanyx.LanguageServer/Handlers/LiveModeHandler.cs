@@ -14,15 +14,13 @@ public sealed record LiveModeParams : IRequest<LiveModeResult>
 
 /// <summary>
 /// What live mode knows of a document: its entry point's kind, <c>statements</c> for a script's or
-/// <c>entryDefinition</c> for a def marked <c>@entry</c>, or <c>null</c> for none; the contexts that entry point
-/// requires; and whether live mode is offered on its own, which it is when they are among <c>Console</c>,
-/// <c>Async</c> and <c>FileSystem</c>.
+/// <c>entryDefinition</c> for a def marked <c>@entry</c>, or <c>null</c> for none; and the contexts that entry point
+/// requires, which the Live mode view shows.
 /// </summary>
 public sealed record LiveModeResult
 {
     public string? Entry { get; init; }
     public required IReadOnlyList<string> Contexts { get; init; }
-    public required bool Offered { get; init; }
 }
 
 /// <summary>
@@ -33,7 +31,7 @@ public sealed class LiveModeHandler : IJsonRpcRequestHandler<LiveModeParams, Liv
 {
     public const string Method = "nanyx/liveMode";
 
-    private static readonly LiveModeResult None = new() { Contexts = [], Offered = false };
+    private static readonly LiveModeResult None = new() { Contexts = [] };
 
     private readonly DocumentStore _documents;
 
@@ -53,8 +51,7 @@ public sealed class LiveModeHandler : IJsonRpcRequestHandler<LiveModeParams, Liv
         return Task.FromResult(new LiveModeResult
         {
             Entry = entry.Kind.IsStatements ? "statements" : "entryDefinition",
-            Contexts = entry.Contexts.ToList(),
-            Offered = LiveMode.offered(entry)
+            Contexts = entry.Contexts.ToList()
         });
     }
 }

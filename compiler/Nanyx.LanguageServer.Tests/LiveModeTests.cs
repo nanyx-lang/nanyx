@@ -6,9 +6,8 @@ using Xunit;
 namespace Nanyx.LanguageServer.Tests;
 
 /// <summary>
-/// <c>nanyx/liveMode</c>: a document's entry point and the contexts it requires, which say whether the extension's live
-/// mode is offered on its own (#2055). Which entry points are offered is <c>LiveMode</c>'s, tested in the compiler's
-/// tests.
+/// <c>nanyx/liveMode</c>: a document's entry point and the contexts it requires, which the extension's Live mode view
+/// shows (#2055). Which entry points there are is <c>LiveMode</c>'s, tested in the compiler's tests.
 /// </summary>
 public sealed class LiveModeTests : LanguageServerTestBase
 {
@@ -23,22 +22,20 @@ public sealed class LiveModeTests : LanguageServerTestBase
     }
 
     [Fact]
-    public async Task A_script_that_prints_is_offered_live_mode()
+    public async Task A_script_that_prints_is_an_entry_point_that_needs_Console()
     {
         var live = await LiveMode("prints.nyx", "println(\"hi\")\n");
 
         Assert.Equal("statements", live.Entry);
         Assert.Equal(["Console"], live.Contexts);
-        Assert.True(live.Offered);
     }
 
     [Fact]
-    public async Task A_script_that_reads_its_arguments_is_not_offered_it_on_its_own()
+    public async Task A_script_that_reads_its_arguments_needs_Env()
     {
         var live = await LiveMode("arguments.nyx", "println(\"{args()}\")\n");
 
         Assert.Contains("Env", live.Contexts);
-        Assert.False(live.Offered);
     }
 
     [Fact]
@@ -48,6 +45,5 @@ public sealed class LiveModeTests : LanguageServerTestBase
 
         Assert.Null(live.Entry);
         Assert.Empty(live.Contexts);
-        Assert.False(live.Offered);
     }
 }
