@@ -88,6 +88,7 @@
     <Compile Include="SyntaxTree.fs" />
     <Compile Include="LambdaCaptures.fs" />
     <Compile Include="DimensionSignatures.fs" />
+    <Compile Include="BoundSignatures.fs" />
     <Compile Include="EmitLambdas.fs" />
     <Compile Include="ProtectedShapes.fs" />
     <Compile Include="DuplicateFields.fs" />

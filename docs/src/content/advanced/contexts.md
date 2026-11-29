@@ -557,9 +557,27 @@ The instance must be the type's own: made of the definitions attached to it, as 
 compiler's own for a well-known context such as `ToString`. One a `use` loads doesn't count, since a `use` can supply
 an instance with effects, which a bound would hide from every signature that names the type.
 
-A type argument that is a type variable, as in `def total: [Num(a)] list(Length(a)) -> Length(a)`, isn't checked
-against the bound yet, and a def doesn't yet require the bound without writing it. Both are planned
-([Bounded type parameters](../work-in-progress/bounded-type-parameters)).
+The bound is implied. A function whose type names a bounded type at a type variable requires the bound without
+writing it, so its body can use the bound's members, and each call passes the instance for the type it is called at:
+
+```nanyx
+type [Num(a)] Length(a) = (base: a)
+
+def total: Length(a), list(Length(a)) -> Length(a) = { first, rest ->
+  Length(base = rest \fold(first.base, { acc, l -> acc + l.base }))
+}
+
+println(total(Length(base = 1), [Length(base = 2)]).base)
+println(total(Length(base = 1.5), [Length(base = 2.0)]).base)
+```
+
+`total` is `[Num(a)] Length(a), list(Length(a)) -> Length(a)`, as hover and `nanyx check` write it, and writing the
+`[Num(a)]` by hand changes nothing. A type that holds a bounded type at one of its own parameters has its bound too:
+`type Span(a) = (start: Length(a), end: Length(a))` is a `[Num(a)] Span(a)`, so `Span(string)` is an error and a
+function that takes a `Span(a)` can subtract its ends.
+
+A lambda's annotated parameter doesn't imply a bound yet ([Bounded type
+parameters](../work-in-progress/bounded-type-parameters)).
 
 # Common contexts
 

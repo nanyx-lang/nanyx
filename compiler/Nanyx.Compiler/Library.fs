@@ -441,6 +441,9 @@ module Compiler =
                 // A signature that names a dimension is read with the storages it leaves out, each of which requires `Num`
                 // (see `DimensionSignatures`).
                 let desugared, signatureErrors = DimensionSignatures.ofModule state.TypeDefs desugared
+                // A signature that names a bounded type requires its bound, and a type that holds one has it (see
+                // `BoundSignatures`).
+                let desugared = BoundSignatures.ofModule state.TypeDefs desugared
                 let desugared, typeArgumentErrors = TypeArguments.rewrite desugared
                 let desugared, associatedErrors = AssociatedTypes.rewrite state.TypeDefs desugared
                 let associatedErrors = signatureErrors @ typeArgumentErrors @ associatedErrors
