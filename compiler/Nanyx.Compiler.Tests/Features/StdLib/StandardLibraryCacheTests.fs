@@ -227,7 +227,6 @@ let ``The checked library has the shipped packages' modules, with paths beside t
           "nanyx.fs/src/filesystem.nyx"
           "nanyx.fs/src/path.nyx"
           "nanyx.http/src/client.nyx"
-          "nanyx.http/src/http.nyx"
           "nanyx.http/src/request.nyx"
           "nanyx.http/src/response.nyx"
           "nanyx.http/src/wire.nyx"

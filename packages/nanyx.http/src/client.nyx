@@ -1,10 +1,12 @@
---| Outbound HTTP, as a context a host provides.
+--| Making HTTP requests, through a context a host provides.
 
-  Code that makes requests declares `[Async, Http]` and calls the functions of [`http`](http), which come
-  from whichever `Http` instance its caller supplies. The console host (`nanyx.cli.host`) supplies
-  one to the program's entry point; a host that doesn't provide it guarantees that nothing in the
-  program reaches the network. A library depends on `nanyx.http` and imports
-  `nanyx.http/client`.
+  Code that makes requests declares `[Async, Http]` and calls [`get`], [`post`] or [`send`], which
+  go through whichever `Http` instance its caller supplies. Each waits for the response, and gives
+  it, or why there was none as an [`HttpError`]. The console host (`nanyx.cli.host`) supplies `Http`
+  to the program's entry point; a host that doesn't provide it guarantees that nothing in the
+  program reaches the network. Import the module as `import nanyx.http/client as client` to call
+  `client.get`, `client.post` and `client.send` by those names; a library depends on `nanyx.http`
+  and imports it the same way.
 export module client
 
 import (
@@ -23,9 +25,24 @@ export type HttpError =
   | #cancelled
   | #other(string)
 
---| Outbound HTTP, which a host supplies. Its member is what a host implements; code calls the
-  functions of [`http`](http), which are written on it.
+--| Outbound HTTP, which a host supplies. Its member is what a host implements; code calls
+  [`get`], [`post`] and [`send`], which are written on it.
 export context Http = (
   --| Sends `request`, waiting for its response. Only the instance that sends it waits.
   sendRequest: [Async] Request -> #some(Response) | HttpError
 )
+
+--| Sends `request`, and gives its response.
+export def send: [Async, Http] Request -> #some(Response) | HttpError = { request ->
+  sendRequest(request)
+}
+
+--| Gets `url`, and gives the response.
+export def get: [Async, Http] string -> #some(Response) | HttpError = { url ->
+  sendRequest(Request.of(#get, url))
+}
+
+--| Posts `body` to `url`, and gives the response.
+export def post: [Async, Http] string, string -> #some(Response) | HttpError = { url, body ->
+  sendRequest(Request.of(#post, url) with body = body)
+}

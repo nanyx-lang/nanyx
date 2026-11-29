@@ -72,11 +72,11 @@ let ``A request in a task race cancels gives #cancelled, so a timeout is a race 
             $"""::install nanyx.http
 
 import (
-  nanyx.http/http as http
+  nanyx.http/client as client
   nanyx.http/request as (Request)
 )
 
-def get = {{ url: string -> http.send(Request.of(#get, url) with timeout = 10min) }}
+def get = {{ url: string -> client.send(Request.of(#get, url) with timeout = 10min) }}
 
 def fetch: [Async, Console, Http] string -> #some(string) | #cancelled | #failed = {{ url ->
   match get(url)
@@ -111,11 +111,11 @@ let ``Cancelling a task cancels every task it started`` () =
             $"""::install nanyx.http
 
 import (
-  nanyx.http/http as http
+  nanyx.http/client as client
   nanyx.http/request as (Request)
 )
 
-def get = {{ url: string -> http.send(Request.of(#get, url) with timeout = 10min) }}
+def get = {{ url: string -> client.send(Request.of(#get, url) with timeout = 10min) }}
 
 def child: [Async, Console, Http] string -> string = {{ url ->
   match get(url)

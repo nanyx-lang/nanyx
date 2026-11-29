@@ -34,7 +34,7 @@ let private withHttp (source: string) =
     withFinalNewline (
         """module main
 
-import nanyx.http/http as http
+import nanyx.http/client as client
 
 """
         + normalized source
@@ -46,7 +46,7 @@ let ``A function that calls http.get is inferred to require Async and Http`` () 
         hoveredTypeOf "fetchName" (
             withHttp
                 """def fetchName = { url: string ->
-  def response = http.get(url) \orCrash("no name")
+  def response = client.get(url) \orCrash("no name")
   response.body
 }"""
         )
@@ -58,7 +58,7 @@ let ``list.map takes a lambda that requires Async, and the function calling it r
         hoveredTypeOf "bodies" (
             withHttp
                 """def bodies = { urls: list(string) ->
-  urls \list.map { url -> http.get(url) \orCrash("no answer") } \list.map { response -> response.body }
+  urls \list.map { url -> client.get(url) \orCrash("no answer") } \list.map { response -> response.body }
 }"""
         )
     Assert.Equal(Some "[Async, Http] list(string) -> list(string)", ty)
@@ -69,7 +69,7 @@ let ``The host provides Async to the entry point`` () =
         hoveredTypeOf "main" (
             withHttp
                 """def fetchName: [Async, Http] string -> string = { url ->
-  def response = http.get(url) \orCrash("no name")
+  def response = client.get(url) \orCrash("no name")
   response.body
 }
 
@@ -79,17 +79,17 @@ def main = { println("Hello, {fetchName("https://example.com/name")}") }"""
     Assert.Equal(Some "[Async, Console, Http] () -> ()", ty)
 
 [<Fact>]
-let ``http.get in a def whose type doesn't declare Async is the missing-context error`` () =
+let ``client.get in a def whose type doesn't declare Async is the missing-context error`` () =
     let source =
         withHttp
             """def fetchName: [Http] string -> string = { url ->
-  def response = http.get(url) \orCrash("no name")
+  def response = client.get(url) \orCrash("no name")
   response.body
 }"""
     let code, message, text = onlyDiagnosticIn source (compiledFile source)
     Assert.Equal(DiagnosticCodes.UndeclaredContext.Code, code)
-    Assert.StartsWith("'http.get' requires the context 'Async', which 'fetchName' does not declare", message)
-    Assert.Equal("http.get", text)
+    Assert.StartsWith("'client.get' requires the context 'Async', which 'fetchName' does not declare", message)
+    Assert.Equal("client.get", text)
 
 [<Fact>]
 let ``A file read requires Async too`` () =

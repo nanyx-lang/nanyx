@@ -178,10 +178,10 @@ A `#delay` keyword rewrites nothing but itself: `kw! e` is a call of the keyword
 @customKeywordType(#delay)
 export def Async.start: [Async, TaskScope, c] ([Async, c] () -> a) -> Task(a) = { work -> ... }
 
-def pages = { urls -> urls \map { url -> start! http.get(url) } }   -- start({ http.get(url) })
+def pages = { urls -> urls \map { url -> start! client.get(url) } }   -- start({ client.get(url) })
 ```
 
-Like `try`, every keyword takes the whole expression after it. For a `#delay` keyword that matters: in `start! http.get(url) \orCrash("failed")` the pipe is inside the lambda, so `orCrash` runs in the task, not on the `Task` that `start!` gives back.
+Like `try`, every keyword takes the whole expression after it. For a `#delay` keyword that matters: in `start! client.get(url) \orCrash("failed")` the pipe is inside the lambda, so `orCrash` runs in the task, not on the `Task` that `start!` gives back.
 
 A keyword's kind is the one its member's or attached def's declaration gives it, in the module or in a module it imports.
 

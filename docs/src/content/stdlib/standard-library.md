@@ -50,8 +50,7 @@ in its manifest's `dependencies`, and imports its modules; the console host prov
 The HTTP client's interface package, `nanyx.http`, is shipped too, and named in the same way; the console host
 provides `Http`:
 
-- [client](./client) — the `Http` context and `HttpError` (`nanyx.http/client`)
-- [http](./http) — making requests (`nanyx.http/http`)
+- [client](./client) — making requests, the `Http` context and `HttpError` (`nanyx.http/client`)
 - [request](./request) — `Request` and `Method` (`nanyx.http/request`)
 - [response](./response) — `Response` (`nanyx.http/response`)
 - [wire](./wire) — how the runtime's HTTP imports write requests and responses, for hosts (`nanyx.http/wire`)
