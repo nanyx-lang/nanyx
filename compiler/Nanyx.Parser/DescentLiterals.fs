@@ -159,10 +159,23 @@ let stringLiteral (c: Cursor) : Literal * SourceSpan =
 
 /// A literal: an integer, a float, a number with a unit, `true` or `false`, or a string with no holes.
 let literal (c: Cursor) : Literal * SourceSpan =
-    match c.AttemptIf(numberNext c, fun () -> intLiteral c) with
+    // Whether the number at the cursor, as `numberNext` finds one, is one `reads` says a reading takes, given where it is
+    // and its token. Where it isn't, the reading would fail having taken it and its sign, and this notes that (#3329).
+    let numberReads (reads: int -> Token -> bool) =
+        numberNext c
+        && (let offset = if c.Is(Operator, "-") || c.Is(Operator, "+") then 1 else 0
+            match c.At offset with
+            | Code token when reads offset token -> true
+            | _ ->
+                c.NoteAt(offset + 1)
+                false)
+    // `intLiteral` puts the cursor back from a float, and from a number with a unit.
+    let integer (offset: int) (token: Token) =
+        isInteger (c.Text token) && not (hasUnit c token) && not (c.AdjacentAt(offset + 1) && c.IsAt(offset + 1, Dot))
+    match c.AttemptIf(numberReads integer, fun () -> intLiteral c) with
     | Some literal -> literal
     | None ->
-    match c.AttemptIf(numberNext c, fun () -> unitLiteral c) with
+    match c.AttemptIf(numberReads (fun _ token -> hasUnit c token), fun () -> unitLiteral c) with
     | Some literal -> literal
     | None ->
         match c.AttemptIf(numberNext c, fun () -> floatLiteral c) with

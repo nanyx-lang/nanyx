@@ -134,8 +134,16 @@ and private recordPatternByPosition (c: Cursor) =
 and private recordMemberPattern (c: Cursor) =
     let start = c.Start
     c.Expect LeftParen |> ignore
+    // A name and `=` after it, as the reading of a renamed member takes them, which would fail without them having
+    // taken the name, noting what `Expect Equals` would (see `Cursor.AttemptIf`).
+    let renamedNext () =
+        if not (nameNext c) then false
+        elif c.IsAt(1, Equals) then true
+        else
+            c.NoteAt(1, "`=`")
+            false
     let memberPattern () =
-        match c.Attempt(fun () -> let named = identifierWithSpan c in c.Expect Equals |> ignore; named) with
+        match c.AttemptIf(renamedNext (), fun () -> let named = identifierWithSpan c in c.Expect Equals |> ignore; named) with
         | Some (name, nameSpan) ->
             let value = pattern c
             c.Declare NamedFieldValue value.Id [ name, nameSpan ]
@@ -222,7 +230,36 @@ and private tagPattern (c: Cursor) =
         let gap = c.Source.Substring(c.LastEnd, c.Start - c.LastEnd)
         if gap = "" || gap |> Seq.exists (fun ch -> ch <> ' ' && ch <> '\t') || c.Is Keyword then raise NoMatch
         singlePattern c
-    let bracketedPayload () = first c [ (fun () -> unitPattern c); (fun () -> recordMemberPattern c); parenPayload ]
+    // `()`, which `unitPattern` would fail at having taken the `(`, noting what `Expect RightParen` would.
+    let unitNext () =
+        if c.IsAt(1, RightParen) then true
+        else
+            c.NoteAt(1, "`)`")
+            false
+    // A record member pattern has a member written `name = p`, and starts with a name. Brackets that don't start with
+    // one, or hold only names separated by `,`, `(x)` and `(a, b)`, would fail once it had read them: at the first `_`,
+    // which no member is named, or else at the `)`. This notes what it would have noted there: a `=`, and after a name
+    // other than `_`, a `,` (#3329). Brackets that may hold more are left to it.
+    let recordMemberNext () =
+        let isWord (offset: int) = c.IsAt(offset, Name) || c.IsAt(offset, Keyword)
+        let isUnderscore (offset: int) = c.IsAt(offset, Name, "_")
+        let rec failsAt (name: int) =
+            if isUnderscore name && (c.IsAt(name + 1, Comma) || c.IsAt(name + 1, RightParen)) then Some(name + 1, false)
+            elif c.IsAt(name + 1, RightParen) then Some(name + 1, true)
+            elif c.IsAt(name + 1, Comma) && isWord (name + 2) then failsAt (name + 2)
+            else None
+        if not (isWord 1) then
+            c.NoteAt 1
+            false
+        else
+            match failsAt 1 with
+            | Some(at, commaNoted) ->
+                c.NoteAt(at, "`=`")
+                if commaNoted then c.NoteAt(at, "`,`")
+                false
+            | None -> true
+    let bracketedPayload () =
+        firstThat c [ unitNext, (fun () -> unitPattern c); recordMemberNext, (fun () -> recordMemberPattern c); (fun () -> true), parenPayload ]
     let payload () =
         if c.Adjacent && c.Is LeftParen then c.Attempt bracketedPayload
         else c.Attempt inlinePayload
@@ -293,8 +330,10 @@ and singlePattern (c: Cursor) : Pattern =
           (fun () -> c.StartsWith LeftParen), (fun () -> unitPattern c)
           (fun () -> c.StartsWith LeftParen), (fun () -> tuplePattern c)
           (fun () -> c.Expects(Name, "_")), (fun () -> wildcardPattern c)
-          (fun () -> true), (fun () -> identifierPattern c)
-          (fun () -> true), (fun () -> c.Fail "a pattern") ]
+          // A name is read as `identifierWithSpan` reads one, which fails noting nothing where there is none.
+          (fun () -> nameNext c), (fun () -> identifierPattern c)
+          // Nothing else is a pattern: what `Fail` notes, without the exception (#3329).
+          (fun () -> c.Expecting "a pattern"; false), (fun () -> c.Fail "a pattern") ]
 
 /// A pattern: single patterns joined by `&`, an and-pattern.
 and pattern (c: Cursor) : Pattern =
