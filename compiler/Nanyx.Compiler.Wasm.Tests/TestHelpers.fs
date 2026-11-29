@@ -212,6 +212,7 @@ let private command (arguments: string list) : Shell -> int =
         let filesInMemory, rest = takeFlag "--files-in-memory" rest
         let showValues, rest = takeFlag "--show-values" rest
         let debug, rest = takeFlag "--debug" rest
+        let noTraces, rest = takeFlag "--no-traces" rest
         let checkMemory, rest = takeFlag "--check-memory" rest
         let memory, rest = takeFlag "--memory" rest
         let memoryCheck = if memory then MemoryCheck.Report elif checkMemory then MemoryCheck.Check else MemoryCheck.Off
@@ -243,7 +244,7 @@ let private command (arguments: string list) : Shell -> int =
         let recordMode = if isNull record && isNull replay then null else RecordMode(record, replay)
         let _, _, timings, host, path = options (null, false, false, null, []) rest
         fun shell ->
-            CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode)
+            CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode, noTraces)
     | "build" :: rest ->
         let noInline, rest = takeFlag "--no-inline" rest
         let wat, rest = takeFlag "--wat" rest
@@ -356,6 +357,10 @@ let nanyxInWithVariables (directory: string) (variables: (string * string) list)
 /// answers HTTP requests.
 let nanyxInUntil (stop: Threading.CancellationToken) (directory: string) (arguments: string list) : RunOutcome =
     inProcessWith None None stop directory "" [] (command arguments)
+
+/// `nanyxInUntil`, with the environment variables `variables`.
+let nanyxInUntilWith (stop: Threading.CancellationToken) (directory: string) (variables: (string * string) list) (arguments: string list) : RunOutcome =
+    inProcessWith None None stop directory "" variables (command arguments)
 
 /// `nanyxIn`, with the package cache and index of `store` in place of the user's.
 let nanyxInStore (store: NyxCompiler.PackageStore) (directory: string) (arguments: string list) : RunOutcome =

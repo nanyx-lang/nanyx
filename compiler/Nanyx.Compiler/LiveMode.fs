@@ -20,7 +20,7 @@ module LiveMode =
 
     /// The def `module'` passes to its host's `run`, if it passes one: what `Attributes` and `Scripts` make of an
     /// `@entry`, and of a script's statements once they are typed (see `Scripts.asDefinition`).
-    let private entryName (module': Module) =
+    let entryName (module': Module) =
         module'
         |> List.tryPick (fun item ->
             match item.Kind with

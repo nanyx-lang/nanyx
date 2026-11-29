@@ -302,7 +302,7 @@ module WasmRunner =
                 try
                     let instance = linker.Instantiate(store, module')
                     instantiated <- Some instance
-                    session |> Option.iter (RecordedImports.connect engine store module' instance)
+                    session |> Option.iter (RecordedImports.connect engine store module' instance ignore)
                     // A program with no top-level code has no start function to export.
                     match start |> Option.map instance.GetAction with
                     | Some null

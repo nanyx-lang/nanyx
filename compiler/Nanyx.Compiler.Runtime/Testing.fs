@@ -163,7 +163,7 @@ module WasmTester =
                     use _ = new Timer((fun _ -> engine.IncrementEpoch()), null, timeout, Timeout.InfiniteTimeSpan)
                     try
                         let instance = linker.Instantiate(store, module')
-                        session |> Option.iter (RecordedImports.connect engine store module' instance)
+                        session |> Option.iter (RecordedImports.connect engine store module' instance ignore)
                         match start |> Option.map instance.GetAction with
                         | Some null
                         | None -> ()

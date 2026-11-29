@@ -99,6 +99,7 @@ program is answered with a 500, and the reason is written to standard error. See
 | `--dap-port-file <file>` | With `--dap-port`, writes the port the debugger listens on to `<file>` too, whole, for the editor that started it. |
 | `--record <file>` | Records the run to `<file>`: everything the program reads from outside, its arguments, environment variables, files, the time, random numbers and HTTP responses, so that `--replay` runs it again exactly ([Recording and replay](./recording)). The recording holds everything read, in full, which the command says when it starts. With `--debug`, the debugger records the run it debugs ([A recorded run](./debugger#a-recorded-run)). It can't be given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`, nor for a program that is served. |
 | `--replay <file>` | Runs the program again from the recording in `<file>`, made by `--record` of the same program on this compiler: each read is answered from it, whatever the files, the environment and the clock hold now, and the program stops where it asks for something the recording doesn't hold. It writes what the recorded run wrote to standard output and standard error, and nothing else reaches outside. With `--debug`, the debugger runs the replay, as often as you like. The same flags can't be given with it as with `--record`. |
+| `--no-traces` | For a served program, keeps no trace of its requests (see below). |
 | `--show-values` | With `--dbg-to`, writes to its file each value the program's own code binds or gives too, a line whose `kind` is `value`: each `def` that isn't a function, at the `def`, or at the value of one at the top level; each statement whose value isn't `()`, a block's last among them and a script's top-level ones; and the body of a lambda that isn't a block. A value of a type `dbg` couldn't write is written by its type, `<value of MArray(int)>`, and a sequence always is, `<sequence of int>`, so that writing it never runs it. Only the code of the script, or of the package's own files, is shown, not the library's. It is how the editor's [live mode](./vs-code-extension#live-mode) shows every value, and without `--dbg-to` it is an error. |
 | `--timings` | Writes how long each module took to check (see [Timings](#timings)). |
 
@@ -117,6 +118,14 @@ Memory
   peak live bytes    824
   peak heap          9,260 bytes (1 page)
 ```
+
+A program that is served, as one under the [HTTP host](../advanced/hosts#the-http-host) is, keeps a trace of each
+request it answers in the project's `.nanyx/traces` ([`nanyx traces`](#nanyx-traces)): the request, in full, and what
+its handler read, to be shown and replayed in the editor. They are kept under the program's entry, the handler every
+request goes to, so only its newest 20 requests are kept in all: pin one to keep it. `nanyx run` says so once when it
+starts serving, since a request may hold secrets, such as a token in a header. `--no-traces` keeps none, and neither
+does a run where the `CI` environment variable is `true`, nor one with `--debug`, `--record` or `--replay`. A program
+`nanyx build` writes never keeps traces.
 
 ## `nanyx check`
 
@@ -269,8 +278,8 @@ The exit code is as with text.
 ## `nanyx traces`
 
 A project keeps traces of its functions' calls, each the call's values and what it read, to be shown and replayed in
-the editor. [`nanyx test`](#nanyx-test) keeps each test's run; HTTP handlers' requests, and the editor's view of them,
-are being built ([Debugging](../work-in-progress/debugging#plan)). They
+the editor. [`nanyx test`](#nanyx-test) keeps each test's run, and `nanyx run` each request a served program answers,
+under the program's entry. Replaying a request's trace is being built ([Debugging](../work-in-progress/debugging#plan)). They
 are in `.nanyx/traces` under the project's root, its manifest's directory, or the current directory for a script,
 which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
 pinned.

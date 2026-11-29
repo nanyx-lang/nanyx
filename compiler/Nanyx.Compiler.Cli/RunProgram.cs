@@ -1,6 +1,7 @@
 using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
 using Nanyx.Runtime;
+using Nanyx.Runtime.Recording;
 using NyxCompiler;
 using Transpiler.Wasm;
 
@@ -22,7 +23,7 @@ internal static partial class CliCommands
     /// files binds or gives (see <c>ShownValues</c>). With <paramref name="debugFrom"/>, a package's directory or a script's,
     /// it runs under the debugger instead (see <see cref="Debug"/>).
     /// </summary>
-    private static int RunProgram(Shell shell, CompileResult result, bool errorsDeferred = false, MemoryCheck memoryCheck = MemoryCheck.Off, bool timings = false, string[]? arguments = null, bool inlineCalls = true, string[]? allowedDirectories = null, int port = 3000, string? packageRoot = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, string? showValuesOf = null, string? debugFrom = null, DebugMode? debugMode = null, RecordMode? record = null)
+    private static int RunProgram(Shell shell, CompileResult result, bool errorsDeferred = false, MemoryCheck memoryCheck = MemoryCheck.Off, bool timings = false, string[]? arguments = null, bool inlineCalls = true, string[]? allowedDirectories = null, int port = 3000, string? packageRoot = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, string? showValuesOf = null, string? debugFrom = null, DebugMode? debugMode = null, RecordMode? record = null, bool noTraces = false)
     {
         var programArguments = ListModule.OfSeq(arguments ?? ["nanyx"]);
         var directories = ListModule.OfSeq<string>([shell.Directory, .. allowedDirectories ?? []]);
@@ -30,7 +31,8 @@ internal static partial class CliCommands
         // Without debug probes: nothing listens to them on a run, and they made most of a program's code. The debugger
         // will compile with them when it attaches. A dbg still gives what it prints to the runtime, which the console
         // runner leaves to the program and a server writes to its log.
-        var options = new CodeGen.WasmOptions(memoryCheck != MemoryCheck.Off, inlineCalls, false, SourceRoot(packageRoot), true, debugFrom is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: record is not null, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: yieldAtEveryWait, frameDrops: false, showValuesIn: ListModule.OfSeq(OwnFiles(result, showValuesOf)));
+        CodeGen.WasmOptions OptionsExporting(bool exportStart) => new CodeGen.WasmOptions(memoryCheck != MemoryCheck.Off, inlineCalls, false, SourceRoot(packageRoot), true, debugFrom is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: yieldAtEveryWait, frameDrops: false, showValuesIn: ListModule.OfSeq(OwnFiles(result, showValuesOf)));
+        var options = OptionsExporting(record is not null);
         if (!TryEmitWat(shell, result, errors, out var wat, options, errorsDeferred, timings))
         {
             return 1;
@@ -74,7 +76,21 @@ internal static partial class CliCommands
                 return UsageError;
             }
 
-            return Serve(shell, programArguments, wasm, port, errors);
+            // Each request is kept as a trace, unless that is turned off or the run is CI's: the program is built again,
+            // with its start exported, which the trace's wrappers are connected before (see `WasmServer.answer`).
+            RequestTracing? tracing = null;
+            if (!noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true"))
+            {
+                if (!TryEmitWat(shell, result, errors, out var traced, OptionsExporting(true), errorsDeferred, false) || !TryAssemble(errors, traced, out wasm))
+                {
+                    return 1;
+                }
+
+                tracing = RequestTracingOf(result, packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!, programArguments.Head);
+                errors.WriteLine($"Keeping a trace of each request in {shell.DisplayPath(TraceStore.directoryIn(packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!))}, the newest {TraceStore.keep}: the requests are kept in full, which may be secret. --no-traces keeps none.");
+            }
+
+            return Serve(shell, programArguments, wasm, port, errors, tracing);
         }
 
         if (profile is not null)
@@ -164,7 +180,7 @@ internal static partial class CliCommands
     /// answered by a fresh instance of it; one that stops without answering is a 500, which is said on
     /// <paramref name="errors"/>, and the server carries on.
     /// </summary>
-    private static int Serve(Shell shell, FSharpList<string> arguments, byte[] wasm, int port, TextWriter errors)
+    private static int Serve(Shell shell, FSharpList<string> arguments, byte[] wasm, int port, TextWriter errors, RequestTracing? tracing)
     {
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(shell.Stop);
         ConsoleCancelEventHandler interrupted = (_, pressed) =>
@@ -196,7 +212,8 @@ internal static partial class CliCommands
                 port,
                 stopping.Token,
                 FuncConvert.FromAction<string>(address => Report($"Serving {address} (Ctrl+C to stop)")),
-                FuncConvert.FromAction<string>(Report));
+                FuncConvert.FromAction<string>(Report),
+                tracing is null ? FSharpOption<RequestTracing>.None : FSharpOption<RequestTracing>.Some(tracing));
             return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, errors);
         }
         finally
@@ -206,6 +223,26 @@ internal static partial class CliCommands
                 Console.CancelKeyPress -= interrupted;
             }
         }
+    }
+
+    /// <summary>
+    /// How the requests of the served program <paramref name="result"/> are traced: each saved in the store of the project
+    /// at <paramref name="root"/>, under the program's entry, the def its host's <c>run</c> is given, in its module, or a
+    /// script's, named by the script <paramref name="script"/>.
+    /// </summary>
+    private static RequestTracing RequestTracingOf(CompileResult result, string root, string script)
+    {
+        var entry = result.Typed is null ? null : LiveMode.entryName(result.Typed.Value.Module);
+        var function = new TracedFunction(
+            result.ModuleName is { } named ? named.Value : Path.GetFileNameWithoutExtension(script),
+            entry is null ? "entry" : entry.Value);
+        return new RequestTracing(
+            CodeGen.CheckedExports.start,
+            FuncConvert.FromFunc<string, string, FSharpList<Entry>, Unit>((method, path, entries) =>
+            {
+                TraceStore.save(root, new TraceHeader(function, TraceStart.NewRequest(method, path), DateTimeOffset.Now, Toolchain.version), entries);
+                return null!;
+            }));
     }
 
     /// <summary>The tour's section on tail recursion, which a program that ran out of stack is pointed to.</summary>
