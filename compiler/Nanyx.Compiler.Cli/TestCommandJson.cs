@@ -132,6 +132,8 @@ internal static partial class CliCommands
                 json.WriteNumber("line", hit.Line);
                 json.WriteNumber("column", hit.Column);
                 json.WriteString("value", hit.Text);
+                // A value a replay shows (see `nanyx traces replay`), or a dbg the test writes.
+                json.WriteString("kind", hit.Shown ? "value" : "dbg");
                 json.WriteEndObject();
             }
 
@@ -231,6 +233,12 @@ internal static partial class CliCommands
                 break;
             case var _ when error.IsOutOfMemory:
                 json.WriteString("kind", "outOfMemory");
+                break;
+            // A replayed trace's test asked for something the trace doesn't have (see `nanyx traces replay`).
+            case RunError.ReplayDiverged diverged:
+                json.WriteString("kind", "diverged");
+                json.WriteString("message", diverged.message);
+                WriteJsonStack(json, diverged.stack);
                 break;
             default:
                 json.WriteString("kind", "other");

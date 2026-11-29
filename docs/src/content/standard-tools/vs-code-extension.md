@@ -481,6 +481,21 @@ it was meant to crash, or crashed with another message says that. What a test pr
 panel, under the test, and the run's seed is at the top, for `nanyx test --seed`. When the tests can't be built, every
 test the run would have run is marked errored, with the build's errors. Stopping the run stops `nanyx test`.
 
+## Traces
+
+The **Traces** view, in the Nanyx sidebar, lists the traces each workspace folder's project keeps of its functions'
+calls, as [`nanyx traces list`](./command-line#nanyx-traces) lists them: each function, then its traces, newest first,
+each by what made it, a test's run or a request, and when. Each test that runs keeps one, so the view fills as you run
+your tests; it is listed again as traces are made and deleted, and by its refresh button.
+
+Click a trace to pick it: it is replayed through the code as it is now (`nanyx traces replay`), with what the traced
+call read answered from the trace, and every value its code binds is shown at the end of its line, as live mode's
+"every value" shows them. While it is picked, it is replayed again each time a file of its project is saved, so an
+edit's effect on that call shows as you save. A replay that reaches a call the trace doesn't have, such as reading a
+file the traced call didn't, stops there, and its line is marked **not in the trace**, with the call; the values up to
+there are shown. The view's stop button unpicks the trace. A trace's pin button keeps it whatever newer ones come,
+and its unpin button lets it go. Needs compiler 0.58.0 or later.
+
 # Commands
 
 | Command | What it does |
@@ -491,6 +506,8 @@ test the run would have run is marked errored, with the build's errors. Stopping
 | **Nanyx: Toggle live mode** | Turns live mode on or off for the active file's script or package. See [Live mode](#live-mode). |
 | **Nanyx: Toggle showing every value** | Switches a live run between showing its `dbg`s' values and every value, `nanyx.live.show`. See [Live mode](#live-mode). |
 | **Nanyx: Show info view** | Shows and focuses the view that shows what the compiler knows at the cursor. See [Info view](#info-view). |
+| **Nanyx: Refresh traces** | Lists the workspace's traces again. See [Traces](#traces). |
+| **Nanyx: Stop replaying the trace** | Unpicks the trace the Traces view replays at each save. See [Traces](#traces). |
 | **Nanyx: Search library by type** | Searches the standard library by name or type, and inserts the match you choose with its import. See [Searching the library](#searching-the-library). |
 | **Nanyx: Download the compiler** | Looks for the newest compiler release straight away and downloads it. |
 | **Nanyx: Restart the language server** | Stops the server and starts it again. |

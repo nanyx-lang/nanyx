@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.47",
+  "version": "0.9.48",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -114,6 +114,10 @@
         {
           "id": "nanyx.live",
           "name": "Live mode"
+        },
+        {
+          "id": "nanyx.traces",
+          "name": "Traces"
         }
       ]
     },
@@ -169,6 +173,30 @@
         "command": "nanyx.library.search",
         "title": "Nanyx: Search library by type",
         "icon": "$(search)"
+      },
+      {
+        "command": "nanyx.traces.pick",
+        "title": "Replay this trace"
+      },
+      {
+        "command": "nanyx.traces.unpick",
+        "title": "Nanyx: Stop replaying the trace",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "nanyx.traces.pin",
+        "title": "Pin this trace",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "nanyx.traces.unpin",
+        "title": "Unpin this trace",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "nanyx.traces.refresh",
+        "title": "Nanyx: Refresh traces",
+        "icon": "$(refresh)"
       }
     ],
     "keybindings": [
@@ -188,6 +216,18 @@
         {
           "command": "nanyx.library.addImport",
           "when": "false"
+        },
+        {
+          "command": "nanyx.traces.pick",
+          "when": "false"
+        },
+        {
+          "command": "nanyx.traces.pin",
+          "when": "false"
+        },
+        {
+          "command": "nanyx.traces.unpin",
+          "when": "false"
         }
       ],
       "view/title": [
@@ -199,6 +239,16 @@
         {
           "command": "nanyx.toggleLiveMode",
           "when": "view == nanyx.live",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.traces.refresh",
+          "when": "view == nanyx.traces",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.traces.unpick",
+          "when": "view == nanyx.traces",
           "group": "navigation"
         }
       ],
@@ -216,6 +266,16 @@
         {
           "command": "nanyx.toggleShowValues",
           "when": "view == nanyx.live && viewItem == showSwitch",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.traces.pin",
+          "when": "view == nanyx.traces && viewItem == trace",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.traces.unpin",
+          "when": "view == nanyx.traces && viewItem == pinnedTrace",
           "group": "inline"
         }
       ],

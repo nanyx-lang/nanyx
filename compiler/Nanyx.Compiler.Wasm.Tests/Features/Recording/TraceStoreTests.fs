@@ -87,3 +87,22 @@ let ``nanyx traces lists a project's traces by function, and pins and unpins one
     Assert.Equal(1, (nanyxIn directory.Path [ "traces"; "list"; "shapes.nothing" ]).ExitCode)
     Assert.Equal(1, (nanyxIn directory.Path [ "traces"; "pin"; Path.Combine(directory.Path, "app.nyxp") ]).ExitCode)
     Assert.Equal(2, (nanyxIn directory.Path [ "traces"; "prune" ]).ExitCode)
+
+[<Fact>]
+let ``nanyx traces list --format json writes a trace a line, for an editor`` () =
+    use directory = new TempDirectory()
+    let saved = TraceStore.save directory.Path (headerAt measure (Request("GET", "/area")) 1) [ call ]
+    let pinned = TraceStore.pin (TraceStore.save directory.Path (headerAt { Module = "geometry"; Name = "adds points" } (Test "geometry.`adds points`") 2) [ call ])
+    let lines = (nanyxIn directory.Path [ "traces"; "list"; "--format"; "json" ]).StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    let parsed = lines |> Array.map (fun line -> Text.Json.JsonDocument.Parse(line).RootElement)
+    let byPath (path: string) = parsed |> Array.find (fun trace -> trace.GetProperty("path").GetString() = path)
+    let request = byPath saved
+    Assert.Equal("shapes.measure", request.GetProperty("function").GetString())
+    Assert.Equal("request", request.GetProperty("start").GetProperty("kind").GetString())
+    Assert.Equal("/area", request.GetProperty("start").GetProperty("path").GetString())
+    Assert.False(request.GetProperty("pinned").GetBoolean())
+    let test = byPath pinned
+    Assert.Equal("geometry.`adds points`", test.GetProperty("function").GetString())
+    Assert.Equal("adds points", test.GetProperty("name").GetString())
+    Assert.Equal("geometry.`adds points`", test.GetProperty("start").GetProperty("name").GetString())
+    Assert.True(test.GetProperty("pinned").GetBoolean())

@@ -67,3 +67,18 @@ let ``A replay stops at a call the trace doesn't have, and says where, but write
     Assert.DoesNotContain("__tests.nyx", output)
     Assert.Contains("#some(\"Ada\")", output)
     Assert.Contains("about to read", output)
+
+[<Fact>]
+let ``A replay reports as nanyx test --format json does, its values and where it diverged among it`` () =
+    let directory, trace = traced ()
+    use directory = directory
+    directory.Write "checks.nyx" (greets "!" "  def config = file.read(path.of(\"config.txt\"))\n")
+    let lines = (nanyxIn directory.Path [ "traces"; "replay"; trace; "--format"; "json" ]).StandardOutput.Split('\n', System.StringSplitOptions.RemoveEmptyEntries)
+    let test = lines |> Array.map (fun line -> JsonDocument.Parse(line).RootElement) |> Array.find (fun element -> element.GetProperty("type").GetString() = "test")
+    let failure = test.GetProperty("failure")
+    Assert.Equal("diverged", failure.GetProperty("kind").GetString())
+    Assert.StartsWith("the program called", failure.GetProperty("message").GetString())
+    let frames = failure.GetProperty("stack").EnumerateArray() |> Seq.map (fun frame -> frame.GetProperty("function").GetString(), frame.GetProperty("line").GetInt32()) |> List.ofSeq
+    Assert.Contains(("greets", 13), frames)
+    let values = test.GetProperty("dbg").EnumerateArray() |> Seq.map (fun hit -> hit.GetProperty("kind").GetString(), hit.GetProperty("value").GetString()) |> List.ofSeq
+    Assert.Contains(("value", "#some(\"Ada\")"), values)

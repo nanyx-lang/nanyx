@@ -41,6 +41,7 @@ const compiler_1 = require("./compiler");
 const developmentMode_1 = require("./developmentMode");
 const infoView_1 = require("./infoView");
 const library_1 = require("./library");
+const tracesView_1 = require("./tracesView");
 const dbgView_1 = require("./dbgView");
 const liveMode_1 = require("./liveMode");
 const run_1 = require("./run");
@@ -79,9 +80,10 @@ async function activate(context) {
     dbgView = values;
     const explorer = new testController_1.TestExplorer(() => compiler, log, values);
     const live = new liveMode_1.LiveMode(context.workspaceState, () => compiler, () => client, values, explorer);
+    const traces = new tracesView_1.TracesView(() => compiler, values);
     liveMode = live;
     testExplorer = explorer;
-    context.subscriptions.push(view, library, values, explorer, live, vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()), vscode.commands.registerCommand(COMMAND_DOWNLOAD, async () => {
+    context.subscriptions.push(view, library, values, traces, explorer, live, vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()), vscode.commands.registerCommand(COMMAND_DOWNLOAD, async () => {
         declinedDownload = false;
         const settings = (0, compiler_1.readSettings)();
         const version = await (0, compiler_1.versionToDownload)(context, settings, log);

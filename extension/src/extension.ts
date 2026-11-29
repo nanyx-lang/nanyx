@@ -14,6 +14,7 @@ import {
 import { copyBuild, removeOldCopies, watchBuild } from "./developmentMode";
 import { InfoView } from "./infoView";
 import { LibraryView } from "./library";
+import { TracesView } from "./tracesView";
 import { DbgView } from "./dbgView";
 import { LiveMode } from "./liveMode";
 import { deleteDbgChannels, runFile } from "./run";
@@ -56,6 +57,7 @@ export async function activate(context: vscode.ExtensionContext) {
   dbgView = values;
   const explorer = new TestExplorer(() => compiler, log, values);
   const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, explorer);
+  const traces = new TracesView(() => compiler, values);
   liveMode = live;
   testExplorer = explorer;
 
@@ -63,6 +65,7 @@ export async function activate(context: vscode.ExtensionContext) {
     view,
     library,
     values,
+    traces,
     explorer,
     live,
     vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()),
