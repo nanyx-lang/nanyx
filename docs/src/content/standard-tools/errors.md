@@ -190,6 +190,11 @@ def total = 1
 
 To fix it, write the directive as the message describes: here, the directory the package is in, `../util`.
 
+A script names the exact version of a package it uses, since it has no lockfile to record one, so a range such as
+`::install nanyx.regex 0.4` is this error too. In the editor, its fix writes the newest version the index lists that
+the range accepts, such as `0.4.2`, and the editor completes a version on a `::install` line from the versions the
+index lists, newest first.
+
 # NYX0010: Directive in a package
 
 A file that is part of a package has a `::` directive. Directives are for a script, which has no manifest; in a

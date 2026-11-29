@@ -5,6 +5,11 @@ namespace Nanyx.LanguageServer;
 /// <param name="Written">What is written of it so far, without the opening quote.</param>
 public sealed record ImportPath(bool IsFile, string Written);
 
+/// <summary>A package's version written up to the cursor, on a script's <c>::install</c> or <c>::host</c> line.</summary>
+/// <param name="Package">The package the line names.</param>
+/// <param name="Written">What is written of the version so far.</param>
+public sealed record DirectiveVersion(string Package, string Written);
+
 /// <summary>
 /// What surrounds the cursor in the text being typed, read from the characters alone, since the text being typed
 /// rarely parses. Offsets are into the text as the parser sees it (see <see cref="SourcePositions"/>).
@@ -48,6 +53,20 @@ public static class CompletionContext
 
         return IsCode(text, wordStart);
     }
+
+    /// <summary>
+    /// The version being written at <paramref name="cursor"/>, if the cursor is after the package a <c>::install</c> or
+    /// <c>::host</c> line names, and a space: <c>::install nanyx.regex 0.</c>. <c>null</c> elsewhere.
+    /// </summary>
+    public static DirectiveVersion? DirectiveVersionAt(string text, int cursor)
+    {
+        var lineStart = cursor == 0 ? 0 : text.LastIndexOf('\n', cursor - 1) + 1;
+        var match = DirectiveVersionPattern.Match(text[lineStart..cursor]);
+        return match.Success ? new DirectiveVersion(match.Groups["package"].Value, match.Groups["version"].Value) : null;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex DirectiveVersionPattern =
+        new(@"^\s*::(install|host)\s+(?<package>[^\s/\\]+)\s+(?<version>\S*)$");
 
     /// <summary>
     /// The import path being written at <paramref name="cursor"/>, if the cursor is on an item of an <c>import</c>:

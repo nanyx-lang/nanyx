@@ -156,4 +156,27 @@ public sealed class CompletionContextTests
     [InlineData("import (\n  nanyx/text\n)|")]
     public void There_is_no_import_path_outside_an_imports_items(string marked) =>
         Assert.Null(ImportPathAt(marked));
+
+    private static DirectiveVersion? DirectiveVersionAt(string marked)
+    {
+        var cursor = marked.IndexOf('|');
+        return CompletionContext.DirectiveVersionAt(marked.Remove(cursor, 1), cursor);
+    }
+
+    [Theory]
+    [InlineData("::install nanyx.regex |", "nanyx.regex", "")]
+    [InlineData("::install nanyx.regex 0.|", "nanyx.regex", "0.")]
+    [InlineData("module main\n\n::install acme.core 1.2|", "acme.core", "1.2")]
+    [InlineData("::host nanyx.cli.host 0|", "nanyx.cli.host", "0")]
+    public void The_version_a_directive_writes_up_to_the_cursor_is_read(string marked, string package, string written) =>
+        Assert.Equal(new DirectiveVersion(package, written), DirectiveVersionAt(marked));
+
+    [Theory]
+    [InlineData("::install nanyx.reg|")]
+    [InlineData("::install ../regex |")]
+    [InlineData("::install nanyx.regex 0.4 |")]
+    [InlineData("::linter nanyx.lint |")]
+    [InlineData("def a = 1 |")]
+    public void There_is_no_directive_version_but_after_a_package_an_install_or_host_names(string marked) =>
+        Assert.Null(DirectiveVersionAt(marked));
 }

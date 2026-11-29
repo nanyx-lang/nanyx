@@ -157,6 +157,33 @@ let ``The editor's fix for a package named with no version writes the newest the
     Assert.Equal((atEnd, atEnd, " 1.2.0"), (edit.Span.Start, edit.Span.End, edit.NewText))
 
 [<Fact>]
+let ``The editor's fix for a range a script names writes the newest version the range accepts`` () =
+    use directory = new TempDirectory()
+    let store = storeIn directory
+    publishCore directory store "1.0.0" 1 ""
+    publishCore directory store "1.2.0" 2 ""
+    publishCore directory store "2.0.0" 3 ""
+    let script = scriptWith directory "::install acme.core 1"
+    let source = File.ReadAllText script
+    let diagnostic = Assert.Single (Script.readFromWithoutIndex store script source).Diagnostics
+    Assert.Equal(DiagnosticCodes.InvalidDirective.Code, diagnostic.Code)
+    let span, fix = Assert.Single(Script.newestVersionFixes store script source)
+    Assert.Equal(diagnostic.Span, Some span)
+    Assert.Equal("Use acme.core 1.2.0", fix.Title)
+    let edit = Assert.Single fix.Edits
+    let range = source.IndexOf "acme.core 1" + "acme.core ".Length
+    Assert.Equal((range, range + 1, "1.2.0"), (edit.Span.Start, edit.Span.End, edit.NewText))
+
+[<Fact>]
+let ``The versions a script's version is completed from are those the index lists, oldest first`` () =
+    use directory = new TempDirectory()
+    let store = storeIn directory
+    publishCore directory store "1.0.0" 1 ""
+    publishCore directory store "1.2.0" 2 ""
+    Assert.Equal<string list>([ "1.0.0"; "1.2.0" ], Script.choosableIn store "acme.core" |> List.map string)
+    Assert.Empty(Script.choosableIn store "acme.unlisted")
+
+[<Fact>]
 let ``Run - a script whose pinned packages are all in the cache runs without the index`` () =
     use directory = new TempDirectory()
     let store = storeIn directory

@@ -239,18 +239,23 @@ module Script =
             let packages, packageErrors = if errors.IsEmpty then Package.scriptLinters store first.Span entries else [], []
             Some options, packages, errors @ packageErrors
 
-    /// The newest version of each package that a new resolution could choose, as an index last gave it, and when.
-    let private newestFound = Collections.Concurrent.ConcurrentDictionary<string * string, DateTime * SemanticVersion option>()
+    /// The versions of each package that a new resolution could choose, as an index last gave them, and when.
+    let private choosableFound = Collections.Concurrent.ConcurrentDictionary<string * string, DateTime * SemanticVersion list>()
+
+    /// The versions of `name` in the index of `store` that a new resolution could choose, oldest first (see
+    /// `Resolution.choosable`): none if it lists none or can't be read. The editor checks a script as it is typed, and
+    /// offers these as a `::install`'s version is typed, so what the index gives is kept for five minutes.
+    let choosableIn (store: PackageStore) (name: string) : SemanticVersion list =
+        match choosableFound.TryGetValue((store.Index, name)) with
+        | true, (found, choosable) when DateTime.UtcNow - found < TimeSpan.FromMinutes 5.0 -> choosable
+        | _ ->
+            let choosable = Resolution.choosable store name |> Result.defaultValue []
+            choosableFound.[(store.Index, name)] <- (DateTime.UtcNow, choosable)
+            choosable
 
     /// The newest version of `name` in the index of `store` that a new resolution could choose, if it has one and can be
-    /// read. The editor checks a script as it is typed, so what the index gives is kept for five minutes.
-    let private newestIn (store: PackageStore) (name: string) : SemanticVersion option =
-        match newestFound.TryGetValue((store.Index, name)) with
-        | true, (found, newest) when DateTime.UtcNow - found < TimeSpan.FromMinutes 5.0 -> newest
-        | _ ->
-            let newest = Resolution.newest store name |> Result.toOption |> Option.flatten
-            newestFound.[(store.Index, name)] <- (DateTime.UtcNow, newest)
-            newest
+    /// read (see `choosableIn`).
+    let private newestIn (store: PackageStore) (name: string) : SemanticVersion option = choosableIn store name |> List.tryLast
 
     /// The fix that writes `version` after `package`, the name a `::install` gives with no version.
     let private useVersion (package: DirectiveWord) (version: SemanticVersion) : Fix =
@@ -397,15 +402,22 @@ module Script =
     let readFromWithoutIndex (store: PackageStore) (filePath: string) (source: string) : ScriptDirectives =
         readWith (fun _ -> None) Hosts.consolePackage store filePath source
 
-    /// The fix that writes the newest version the index of `store` lists of each package a `::install` of `source`, the
-    /// text of the script at `filePath`, names with no version and the compiler doesn't ship, with the span of the
-    /// package's name: what `readFromWithoutIndex` leaves out, for the editor to offer when it is asked for fixes there.
+    /// The fixes that write a version the index of `store` lists, for the editor to offer when it is asked for fixes
+    /// there, each with the span of the error it fixes, of a `::install` in `source`, the text of the script at
+    /// `filePath`: the newest version of a package named with no version that the compiler doesn't ship, at the
+    /// package's name, which `readFromWithoutIndex` leaves out; and the newest a range accepts in place of the range,
+    /// `0.4.2` for `0.4`, since a script names the exact version it uses.
     let newestVersionFixes (store: PackageStore) (filePath: string) (source: string) : (SourceSpan * Fix) list =
         let filePath = if filePath = "" then "" else Path.GetFullPath filePath
         settings (Directives.read filePath source)
         |> List.choose (function
             | _, Result.Ok(DependencySetting(package, Shipped)) when (PackageStore.seededCopy store package.Text).IsNone ->
                 newestIn store package.Text |> Option.map (fun version -> package.Span, useVersion package version)
+            | _, Result.Ok(DependencySetting(package, AtVersion version)) when (SemanticVersion.tryParse version.Text).IsNone ->
+                VersionRequirement.tryParse version.Text
+                |> Option.bind (fun requirement -> choosableIn store package.Text |> List.filter (VersionRequirement.accepts requirement) |> List.tryLast)
+                |> Option.map (fun newest ->
+                    version.Span, { Title = $"Use {package.Text} {newest}"; Edits = [ { Span = version.Span; NewText = string newest } ] })
             | _ -> None)
 
     /// The packages from the index the script at `filePath`, whose text is `source`, pins with its `::host` and
