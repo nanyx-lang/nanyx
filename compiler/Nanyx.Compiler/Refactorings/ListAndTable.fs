@@ -1,5 +1,5 @@
 /// Convert a list of records to a table literal and back: `[(name = "Alex", age = 22), (name = "Sam", age = 28)]` and
-/// `[| name | age | ... |]`. Positions are character offsets into the source as the parser saw it, with line endings
+/// a `[` with a `| name | age |` header row and a row for each record (see `TableSyntax`). Positions are character offsets into the source as the parser saw it, with line endings
 /// normalised to `\n`, as for `Hover`.
 module NyxCompiler.Refactorings.ListAndTable
 
@@ -40,7 +40,7 @@ let private converted (source: string) (list: Expression) : (string * Result<str
         else
             let rows = rows |> List.map Option.get
             let names = rows |> List.map (List.map fst)
-            let isTable = (SourceSpan.textIn source list.Span).StartsWith "[|"
+            let isTable = TableSyntax.startsAt source list.Span.Start
             let title = if isTable then toList else toTable
             let written (name: string) = Names.written name
             if hasComments source list items then Some (title, Error "A comment among the items has no line to go on")
@@ -53,10 +53,11 @@ let private converted (source: string) (list: Expression) : (string * Result<str
             elif rows |> List.exists (List.exists (fun (_, value) -> (textOf value).Contains '\n' || (textOf value).Contains '|')) then
                 Some (title, Error "A value is written over more than one line, or with a `|`, which a table's cell can't hold")
             else
-                let line (opening: string) (cells: string list) = opening + " " + String.concat " | " cells + " |"
-                let header = line "[|" (names.Head |> List.map written)
-                let body = rows |> List.map (fun row -> line " |" (row |> List.map (snd >> textOf)))
-                Some (title, Ok (String.concat "\n" (header :: body) + "]"))
+                // Formatted once applied, so its columns are lined up then.
+                let line (cells: string list) = "| " + String.concat " | " cells + " |"
+                let header = line (names.Head |> List.map written)
+                let body = rows |> List.map (fun row -> line (row |> List.map (snd >> textOf)))
+                Some (title, Ok ("[\n" + String.concat "\n" (header :: body) + "\n]"))
     | _ -> None
 
 /// The refactoring at `offset` in `source`, the text of the root module of `result` compiled as `file`, laid out with

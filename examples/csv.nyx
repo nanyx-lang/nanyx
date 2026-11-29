@@ -15,10 +15,12 @@ type Stock = (
 
 -- A table literal is a list of records with the same shape
 def stocks: list(Stock) =
-  [| ticker | name            | price  | change | pct     |
-   | "GOOG" | "Google Inc."   | 505.24 | 0.47   | 0.09    |
-   | "YHOO" | "Yahoo! Inc."   | 27.38  | 0.33   | 1.22    |
-   | "CNET" | "CNET Networks" | 8.62   | -0.13  | -1.4901 |]
+  [
+    | ticker | name            | price  | change | pct     |
+    | "GOOG" | "Google Inc."   | 505.24 | 0.47   | 0.09    |
+    | "YHOO" | "Yahoo! Inc."   | 27.38  | 0.33   | 1.22    |
+    | "CNET" | "CNET Networks" | 8.62   | -0.13  | -1.4901 |
+  ]
 
 def quote: string -> string = { s ->
   "\"" ++ s ++ "\""

@@ -47,11 +47,13 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
             bracketed "[" "]" (List.mapi entryDoc entries)
 
     /// A table literal, the records of a list written as a header of their fields' names and a row of values for each,
-    /// with each column's `|` lined up:
+    /// with each column's `|` lined up, the rows indented in the `[` and `]`, which are on lines of their own:
     ///
-    ///   [| name     | age |
-    ///    | "Alex"   | 22  |
-    ///    | "Taylor" | 30  |]
+    ///   [
+    ///     | name     | age |
+    ///     | "Alex"   | 22  |
+    ///     | "Taylor" | 30  |
+    ///   ]
     ///
     /// A cell is printed on one line. With a comment among the rows, the table is printed as the list it stands for,
     /// one record per line, so that the comments have lines to go on.
@@ -69,11 +71,10 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
             let widths =
                 header
                 |> List.mapi (fun column name -> (name :: (cells |> List.map (List.item column))) |> List.map String.length |> List.max)
-            let line (opening: string) (values: string list) =
+            let line (values: string list) =
                 let padded = List.map2 (fun (value: string) width -> value.PadRight width) values widths
-                text (opening + " " + String.concat " | " padded + " |")
-            let rowLines = cells |> List.map (fun values -> cat [ hard; line "|" values ])
-            cat [ line "[|" header; Doc.nest 1 (cat rowLines); text "]" ]
+                cat [ hard; text ("| " + String.concat " | " padded + " |") ]
+            cat [ text "["; nest (cat (line header :: List.map line cells)); hard; text "]" ]
 
     /// Items between brackets, on one line separated by commas if they fit, or else one per line, separated by line
     /// breaks, with the closing bracket on a line of its own (as a record's fields or a list's items may be written):

@@ -64,7 +64,7 @@ fields on the nodes because that is what the parser makes, and because only the 
 doesn't encode it.
 
 Two things the formatter reads that aren't in the tree's shape come from the text through spans, as now: a literal as
-written (`0xFF`, `1_000`, escapes), and whether a list was written as a table, `[|`.
+written (`0xFF`, `1_000`, escapes), and whether a list was written as a table, a `[` followed by `|`.
 
 # The contract
 

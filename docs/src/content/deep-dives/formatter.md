@@ -76,11 +76,12 @@ construct are written once, as documents, and the printer decides where to break
   has no span of its own: `SourceText.WrittenStringText` finds it in the source after the opening quote or the hole before it,
   and keeps it if `StringEscapes.decode` gives back the parsed text.
 - Identifiers, operators and keywords are printed as written; the formatter never renames.
-- A table literal is parsed as the list of records it stands for, so the formatter tells it from one by its source
-  starting `[|` (`CallPrinter.tableDoc`). It prints each cell flat, pads each column to its widest cell, and indents the
-  rows one column in from the line the table starts on. With a comment among the rows, it prints the list instead, one
-  record per line, as the rows give a comment no line of its own to go on. A table stays where it was written: moving
-  one from a def's line to the next would make the def's value a block.
+- A table literal is parsed as the list of records it stands for, so the formatter tells it from one by its source, a
+  `[` whose next character but whitespace is a `|` (`TableSyntax.startsAt`, which the parser reads too), and prints
+  it with `CallPrinter.tableDoc`. It prints the `[` and the `]` on lines of their own and each row indented between
+  them, each cell flat, and pads each column to its widest cell, so a table written `[| a | b |` comes out in that form.
+  With a comment among the rows, it prints the list instead, one record per line, as the rows give a comment no line of
+  its own to go on.
 - Whether a construct spans more than one line, which decides the blank lines around it, depends on its layout, which
   depends on where it starts, so the renderer decides it (`Doc.Stack`): a construct is multi-line if it always breaks,
   or if it does not fit flat in the width left at its indent.
