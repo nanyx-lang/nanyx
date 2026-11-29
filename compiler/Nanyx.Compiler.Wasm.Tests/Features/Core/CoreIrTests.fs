@@ -406,7 +406,9 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       RecordConstructors = Set.empty
       ShapeWrappers = Set.empty
       Lifted = Map.empty
+      UnreadMembers = Set.empty
       TopLevel = []
+      Exported = []
       NamedTypes = Map.empty
       Dbg = CoreIrLowerInput.PrintedFrom None
       Probes = false
@@ -417,7 +419,7 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
 [<Fact>]
 let ``Every intermediate value in the core IR is named`` () =
     let input = lowerInput (typedModule "def f = { x, y -> (x + 1) * (y - 2) }\n")
-    let lowered = CoreIrLowerModule.lowerModule input id
+    let lowered = CoreIrLowerModule.lowerModule input (fun _ -> []) id
     let func, _ = lowered.Roots.["f"]
     let printed = CoreIr.Print.func func
     let expected =
@@ -449,7 +451,7 @@ let ``A script of 2,000 top-level statements compiles on a 1 MB stack`` () =
 let ``A broken invariant in the emitter is an internal error, said once, that asks for a bug report`` () =
     let input = lowerInput (typedModule "def f = { x -> x + 1 }\n")
     // An emitter that finds the core IR broken, as `CoreIrEmit` does when a temporary is never used.
-    let lowered = CoreIrLowerModule.lowerModule input (fun _ -> CoreIr.internalError "a temporary in the core IR is never used")
+    let lowered = CoreIrLowerModule.lowerModule input (fun _ -> []) (fun _ -> CoreIr.internalError "a temporary in the core IR is never used")
     match lowered.Failures with
     | [ "f", failure, span ] ->
         let diagnostic = lowerFailureDiagnostic failure span

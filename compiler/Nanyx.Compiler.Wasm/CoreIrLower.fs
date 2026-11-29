@@ -1284,13 +1284,13 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
           Body = body
           Place = None }
 
-    /// The definition `name` as a function called `functionName` that reports `messages`, errors deferred to run time,
-    /// as soon as it is called: what a definition that cannot be lowered because of them is instead. It takes the
-    /// parameters it would take lowered as `lowering` says, and results in what it would, so that a call through a
-    /// function value calls it at the signature the value's type gives. Where even those cannot be lowered, it takes
-    /// the parameters the definition does, context members included, as values of no known type.
-    member this.Trap (lowering: Lowering) (name: string) (functionName: string) (typeArguments: IrType list) (messages: string list) : Function =
-        let crash = Expr.make (Crash(messages, true)) IrError
+    /// The definition `name` as a function called `functionName` that writes `messages` (`deferred`: see `Crash`) as soon
+    /// as it is called: a definition that can't be lowered for errors deferred to run time, or an unread member's (see
+    /// `UnreadMembers`). It takes the parameters it would take lowered as `lowering` says, and results in what it would,
+    /// so that a call through a function value calls it at the signature the value's type gives. Where even those cannot
+    /// be lowered, it takes the parameters the definition does, context members included, as values of no known type.
+    member this.Trap (lowering: Lowering) (name: string) (functionName: string) (typeArguments: IrType list) (messages: string list) (deferred: bool) : Function =
+        let crash = Expr.make (Crash(messages, deferred)) IrError
         let asWritten =
             match lowering with
             | AsDefined
