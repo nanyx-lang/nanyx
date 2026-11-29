@@ -1235,6 +1235,49 @@ module Compiler =
             | _ -> checkedSourceFiles.TryRemove key |> ignore
             checkedModule
 
+    /// The module of `source`, the text of the file at `origin` of the package `checkedModules` compiles, checked as a
+    /// program's own is (see `typecheckModule`), for a build of each of the package's files (see `compileAll`). It is
+    /// kept as an import's check is (see `checkedSourceFiles`), so that a later file that imports it, however deep, does
+    /// not check it again (#3326). The package's modules `checkedModules` has already are offered to the check, so that
+    /// it doesn't check them again either: each one it needs adds the files its own check read, as `checkedSourceFiles`
+    /// keeps them. One whose reads aren't known, because it has errors, say, keeps this module from being kept.
+    and internal typecheckPackageFile (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        let key = originKey origin
+        let read = ResizeArray<string * string>([ key, source ])
+        let reading (file: string) =
+            let text = checkedModules.ReadFile file
+            read.Add((file, text))
+            text
+        let own = CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
+        let mutable readsKnown = true
+        let offered =
+            match checkedModules.Package with
+            | None -> []
+            | Some package ->
+                [ for KeyValue(offeredKey, result) in Seq.toList checkedModules do
+                      if PackageModules.contains package offeredKey then
+                          let offer =
+                              lazy
+                                  (match checkedSourceFiles.TryGetValue offeredKey, result with
+                                   | (true, kept), Ok checked when kept.Package = checkedModules.Package && obj.ReferenceEquals(kept.Module, checked) ->
+                                       read.AddRange kept.Read
+                                       for importKey, imported in kept.Imports do
+                                           own.AddImported(importKey, imported)
+                                   | _ -> readsKnown <- false
+                                   result)
+                          own.AddImported(offeredKey, offer)
+                          yield offer ]
+        let checkedModule = typecheckModuleAs false own origin source Set.empty
+        let unused = System.Collections.Generic.HashSet(offered |> List.filter (fun offer -> not offer.IsValueCreated), HashIdentity.Reference)
+        let imports = own.Imported |> List.filter (fun (_, imported) -> not (unused.Contains imported))
+        for importKey, imported in imports do
+            checkedModules.AddImported(importKey, imported)
+        match checkedModule with
+        | Ok checked when checked.Errors.IsEmpty && readsKnown && checkedModules.Writing.IsNone ->
+            checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = read |> Seq.distinct |> List.ofSeq; Module = checked; Imports = imports }
+        | _ -> ()
+        checkedModule
+
     /// Checks every module of the standard library, and of the console host's package and the packages it depends on,
     /// as an import of it from a loose script does, and writes them to the file at `path` (see `CheckedLibrary`), with the
     /// library's exports and the module each file of those packages declares. Only the
