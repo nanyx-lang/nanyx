@@ -223,6 +223,9 @@ type InferState =
             PendingCallContexts: (Identifier * Ty * SourceSpan) list;
             /// The calls whose instances are found once the def around them is inferred (see `PendingContextInstance`).
             PendingContextInstances: PendingContextInstance list;
+            /// The calls of a bounded type's constructor, each with where it is written, the type's definition and the
+            /// type the call made: checked against the type's bound once the module is inferred (see `TypeBounds`).
+            PendingBounds: (SourceSpan * TypeDefInfo * Ty) list;
             /// The nodes of the functions named as values among `PendingContextInstances`: one whose type is still open
             /// once it is resolved is never called at that type, and needs no instance (see
             /// `ContextInstances.resolvePendingInstances`).
@@ -555,6 +558,7 @@ let emptyState =
             DeferredContextUses = [];
             PendingCallContexts = [];
             PendingContextInstances = [];
+            PendingBounds = [];
             PendingReferences = Set.empty;
             PendingArithmetic = [];
             PendingFractions = [];

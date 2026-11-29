@@ -43,6 +43,8 @@ let private modifier (value: TypeDefModifier) =
     | InScopeOf contexts -> DTag("inScopeOf", DList(contexts |> List.map (fun (name, at) -> tuple [ text name; span at ])))
     | KindAt at -> DTag("kindAt", span at)
     | AssociatedTypes names -> DTag("associatedTypes", DList(List.map text names))
+    | Bound contexts ->
+        DTag("bound", DList(contexts |> List.map (fun context -> tuple [ text context.Context; DList(List.map text context.Arguments); span context.Span ])))
 
 let rec private typeExpr (written: TypeExpr) : LintData =
     let kind =

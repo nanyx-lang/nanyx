@@ -3142,6 +3142,35 @@ error NYX0325: Expression at a breakpoint that has effects: it needs the context
 
 To fix it, evaluate the pure part of the expression, without the call that needs the context.
 
+# NYX0326: Invalid bound
+
+A type's bound, the list of contexts between `type` and its name, names something other than a context applied to the
+type's own parameters. A bound says which contexts the type's arguments must have, so a context applied to none of them
+would say nothing about the type, and a bound never makes a context available to the type's values:
+
+```nanyx
+type [Console] Hide(a) = (show: a -> ())  -- error NYX0326: `Console` names none of 'Hide''s parameters: a bound says which contexts the type's parameters must have, as in `type [Num(a)] Hide(a)`, and gives the type's values nothing
+```
+
+It is also reported for a name that isn't a context, a name that isn't one of the type's parameters, and a context given
+more or fewer types than it takes.
+
+To fix it, apply each context to the type's parameters, as in `type [Num(a)] Length(a)`, or leave the bound out
+([Bounded types](../advanced/contexts#bounded-types)).
+
+# NYX0327: Type argument outside its type's bound
+
+A bounded type is written, or made by its constructor, with an argument that doesn't have a context its bound requires:
+
+```nanyx
+type [Num(a)] Length(a) = (base: a)
+
+def label: Length(string) -> string = { l -> l.base }  -- error NYX0327: This type writes 'Length' at string, which has no instance of 'Num': `type [Num(a)] Length(a)` requires `Num(a)`
+```
+
+To fix it, use an argument that has the context, such as `Length(int)`, or give the argument's type an instance of it
+([Bounded types](../advanced/contexts#bounded-types)).
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

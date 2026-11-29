@@ -573,6 +573,8 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
             check item
         settling <- not derived.IsEmpty
     state <- { StructuralInstances.callInstances state with HoleScopes = Map.empty }
+    // Bounded types written, or made, with arguments outside their bounds, now that every instance is known.
+    errors <- errors @ TypeBounds.writtenErrors env state module' @ TypeBounds.constructorErrors env state
 
     do
         // The ambient contexts each unannotated function needs: those its body uses, and those the unannotated

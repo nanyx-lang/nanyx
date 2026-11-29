@@ -530,6 +530,33 @@ def describe: [Named(a)] Type(a) -> string = { t -> nameOf(t) }
 def describeElements: [Iterable(c), Named(elem)] c -> string = { xs -> describe(type Iterable(c).elem) }
 ```
 
+## Bounded types
+
+A generic type can say which contexts its parameters must have. It writes them between `type` and its name, its
+**bound**:
+
+```nanyx
+type [Num(a)] Length(a) = (base: a)
+
+def double: Length(int) -> Length(int) = { l ->
+  Length(base = l.base * 2)
+}
+
+println(double(Length(base = 21)).base)
+```
+
+There is a `Length(int)` and a `Length(float)`, but no `Length(string)`: writing one anywhere a type is written is an
+error, and so is making one with the constructor, `Length(base = "x")` ([NYX0327](../standard-tools/errors#nyx0327)).
+
+A bound is only a requirement on the type's arguments. It isn't in scope in the type's body, and a value of the type
+carries no instance, so a bound never makes a context available to anything: a field of type `a -> a` holds a
+function that requires nothing, whatever the bound. A bound must apply each of its contexts to the type's own
+parameters, so `type [Console] Hide(a)` is an error ([NYX0326](../standard-tools/errors#nyx0326)).
+
+A type argument that is a type variable, as in `def total: [Num(a)] list(Length(a)) -> Length(a)`, isn't checked
+against the bound yet, and a def doesn't yet require the bound without writing it. Both are planned
+([Bounded type parameters](../work-in-progress/bounded-type-parameters)).
+
 # Common contexts
 
 In practice, a small set of capability contexts appears frequently in generic APIs.
