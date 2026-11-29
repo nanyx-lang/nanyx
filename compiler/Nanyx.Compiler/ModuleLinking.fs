@@ -341,18 +341,22 @@ module internal ModuleLinking =
             | _ -> None)
         |> Map.ofList
 
-    /// The name the import `item` of `checkedModule` inlines its definition `name` under (see `inlinedItemsForImport`).
-    let internal inlinedName (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) (name: string) =
-        inlinedRenames qualified item checkedModule |> Map.tryFind name |> Option.defaultValue name
+    /// The name the import `item` of `checkedModule` inlines each of its definitions under (see `inlinedItemsForImport`).
+    /// The renames are worked out once, when it is given the import, so give it the import once and look names up in
+    /// what it gives back: working them out for each name is quadratic in the size of the module.
+    let internal inlinedNames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : string -> string =
+        let renames = inlinedRenames qualified item checkedModule
+        fun name -> renames |> Map.tryFind name |> Option.defaultValue name
 
     /// The names the definitions an import of `checkedModule` inlines are written by, by the names they are inlined
     /// under (see `TypedModule.WrittenNames`): those it inlined itself, and its own.
     let internal writtenNamesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
+        let inlinedName = inlinedNames qualified item checkedModule
         checkedModule.Own
         |> List.fold (fun acc own ->
             match own.Kind with
             | Def (ValueDef(_, name, _, _)) ->
-                let inlined = inlinedName qualified item checkedModule name
+                let inlined = inlinedName name
                 let written = nameAsWritten checkedModule.Name name
                 if inlined = written then acc else acc |> Map.add inlined written
             | _ -> acc) checkedModule.Typed.WrittenNames
