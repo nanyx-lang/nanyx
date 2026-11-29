@@ -377,7 +377,9 @@ jobs:
           key: nuget-publish-${{ matrix.rid }}-${{ runner.os }}-${{ hashFiles('compiler/**/*.fsproj', 'compiler/**/*.csproj', 'compiler/*.props', 'compiler/*.targets') }}
           restore-keys: nuget-publish-${{ matrix.rid }}-${{ runner.os }}-
 
-      # One self-contained, single-file executable per platform, so users need no .NET runtime.
+      # One self-contained, single-file executable per platform, so users need no .NET runtime. ReadyToRun compiles it
+      # ahead of time: a command lasts about a second, and without it the first 0.8 s or so of each is the JIT compiling
+      # the compiler (a check of a small script takes 0.73 s rather than 1.16 s, a run 1.03 s rather than 1.85 s).
       - name: Publish
         run: >
           dotnet publish Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj
@@ -385,6 +387,7 @@ jobs:
           --runtime ${{ matrix.rid }}
           --self-contained
           -p:PublishSingleFile=true
+          -p:PublishReadyToRun=true
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:DebugType=none
           --output publish/${{ matrix.rid }}

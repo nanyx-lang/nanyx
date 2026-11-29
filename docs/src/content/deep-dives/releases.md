@@ -17,7 +17,8 @@ The `Compiler` workflow (`.github/workflows/compiler.yml`) publishes `nanyx` for
 `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64`. It builds them on a push to `main`, and on a run of
 a branch only when the branch's version is new, with no `compiler/<version>` tag yet, as a release PR's is. Its
 `Version` job reads the version and looks for the tag, and the publish jobs wait for it. Each build is self-contained and a single file, so
-no .NET runtime is needed, and is packed as `nanyx-<version>-<rid>.zip` on Windows and `nanyx-<version>-<rid>.tar.gz`
+no .NET runtime is needed. It is compiled ahead of time with ReadyToRun, so that a command doesn't spend its first
+second JIT-compiling the compiler. It is packed as `nanyx-<version>-<rid>.zip` on Windows and `nanyx-<version>-<rid>.tar.gz`
 elsewhere. An archive holds the executable, `nanyx.exe` or `nanyx` (with its executable bit set), and beside it the
 files the compiler reads from there: the checked standard library and `packages/`, the
 [packages the compiler ships](../advanced/hosts#packages-the-compiler-ships) as source directories
