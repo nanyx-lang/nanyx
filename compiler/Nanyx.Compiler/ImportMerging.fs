@@ -249,6 +249,7 @@ module internal ImportMerging =
                 (fun acc name signature -> acc |> Map.add (ModuleLinking.importedName qualifier name) signature)
                 (state.ContextSignatures |> Map.filter (fun name _ -> not (replaced.Contains name)))
         let typeDefs = ModuleLinking.mergeTypeDefs typeDefs exportedTypeDefs
+        let inlinedName = ModuleLinking.inlinedNames qualifies item imported
         // A unit is written unqualified, as in `500ms`, under an alias too: an import brings in the units its module
         // exports, or those it selects. Two units of one name are ambiguous where the name is written (see `Units`), but
         // for the prelude's, which another import's replaces.
@@ -339,7 +340,7 @@ module internal ImportMerging =
                     |> List.fold (fun acc (name, target) ->
                         let written = ModuleLinking.importedName qualifier name
                         match imported.Exports |> Map.tryFind target, imported.Typed.TypeDefs |> Map.tryFind target |> Option.bind _.Symbol with
-                        | Some symbol, _ -> acc |> Map.add written (symbol.Id, ModuleLinking.inlinedName qualifies item imported target)
+                        | Some symbol, _ -> acc |> Map.add written (symbol.Id, inlinedName target)
                         // A type is inlined under its own name.
                         | None, Some symbol -> acc |> Map.add written (symbol, target)
                         | None, None -> acc) state.ImportedBlockNames
@@ -352,7 +353,7 @@ module internal ImportMerging =
                             |> Set.fold (fun acc name ->
                                 match exports |> Map.tryFind name with
                                 | Some symbol when not (acc.ContainsKey name) ->
-                                    let inlined = ModuleLinking.inlinedName true item imported name
+                                    let inlined = inlinedName name
                                     if inlined = name then acc else acc |> Map.add name (symbol.Id, inlined)
                                 | _ -> acc) names
                         else
