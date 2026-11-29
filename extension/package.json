@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.48",
+  "version": "0.9.49",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -133,6 +133,11 @@
         "icon": "$(eye)"
       },
       {
+        "command": "nanyx.showLiveOutput",
+        "title": "Nanyx: Show live mode's output",
+        "icon": "$(output)"
+      },
+      {
         "command": "nanyx.downloadCompiler",
         "title": "Nanyx: Download the compiler"
       },
@@ -238,6 +243,11 @@
         },
         {
           "command": "nanyx.toggleLiveMode",
+          "when": "view == nanyx.live",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.showLiveOutput",
           "when": "view == nanyx.live",
           "group": "navigation"
         },

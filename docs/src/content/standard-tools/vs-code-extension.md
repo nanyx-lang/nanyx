@@ -377,7 +377,9 @@ writes each `dbg` to standard error, as always.
 ## Live mode
 
 Live mode re-runs a program, and a file's tests, every time you save, like a notebook: its [`dbg` values](#dbg-values) update in the editor,
-and what it prints is in the **Nanyx Live** output channel, with how the run ended and how long it took. It runs a
+and what it prints is in the **Nanyx Live** output channel, with how the run ended and how long it took. The channel
+is brought to the front when you turn live mode on, not on every save; the Live mode view's **Show live mode's output**
+button (and the command of that name) shows it any time. It runs a
 script, or a package's `@entry`; saving any `.nyx` file of a package re-runs the package. A live run is
 [`nanyx run --files-in-memory`](./command-line#nanyx-run): it reads the real files, and keeps what it writes, appends,
 makes and deletes in memory, so a save never changes a file on disk. It is given no input, so `readLine` sees the end
