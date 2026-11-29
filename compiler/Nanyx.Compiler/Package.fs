@@ -775,7 +775,7 @@ module Package =
                 | true, checkedModule ->
                     listener.ModuleReused key
                     Result.Ok checkedModule
-                | false, _ -> Compiler.typecheckModule checkedModules origin source Set.empty
+                | false, _ -> Compiler.typecheckPackageFile checkedModules origin source
             for KeyValue(checkedKey, result) in Seq.append checkedModules [ Collections.Generic.KeyValuePair(key, checkedModule) ] do
                 match result with
                 | Result.Ok checked -> checkedOnce.TryAdd(checkedKey, checked) |> ignore

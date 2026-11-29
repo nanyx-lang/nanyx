@@ -144,6 +144,61 @@ src/main.nyx
     Assert.Equal(expected.ReplaceLineEndings "\n", shape)
 
 [<Fact>]
+let ``Check --timings - a module checked as a file of the package is cached where an import beneath another imports it`` () =
+    // `a` is checked first, as a file of its own; `b` then imports `c`, which imports `a`, two imports down (#3326).
+    let a =
+        """module a
+
+export def zero = 0
+"""
+    let b =
+        """module b
+
+import c
+
+export def two = one + 1
+"""
+    let c =
+        """module c
+
+import a
+
+export def one = zero + 1
+"""
+    let main =
+        """module main
+
+import b
+
+@entry
+def main = {
+  println("{two}")
+}
+"""
+    let outcome, _ =
+        nanyxOnPackage
+            ([ "a.nyx", a; "b.nyx", b; "c.nyx", c; "main.nyx", main ] |> List.map (fun (file, text) -> file, text.ReplaceLineEndings "\n"))
+            [ "check"; "--timings"; "{package}" ]
+    assertSucceeded outcome
+    let shipped (line: string) = line.Contains(Hosts.consolePackage + "/") || line.Contains(Hosts.consolePackage + ".core/")
+    let shape =
+        (normalizeOutput outcome.StandardError).Split('\n')
+        |> Array.filter (fun line -> line.Contains ".nyx" && not (shipped line))
+        |> Array.map (fun line ->
+            let line = Regex.Replace(line, @"\S*src[\\/](\w+\.nyx)", "src/$1")
+            Regex.Replace(line, @" \((\d+\.\d\ds of )?\d+\.\d\ds\)", ""))
+        |> String.concat "\n"
+    let expected =
+        """src/a.nyx
+src/b.nyx
+├── src/c.nyx
+│   ├── src/a.nyx (cached)
+src/c.nyx (cached)
+src/main.nyx
+├── src/b.nyx (cached)"""
+    Assert.Equal(expected.ReplaceLineEndings "\n", shape)
+
+[<Fact>]
 let ``Check --timings - to a pipe, writes only the finished tree, with no live view`` () =
     let outcome, _ =
         nanyxOnPackage
