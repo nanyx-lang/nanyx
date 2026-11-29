@@ -8,6 +8,21 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.59.0
+
+*29 November 2026*
+
+A generic type can say which contexts its parameters must have.
+
+**Language**
+
+- Bounded types: a type writes the contexts its parameters must have between `type` and its name, as
+  `type [Num(a)] Length(a) = (base: a)`. Writing `Length(string)`, or making one with the constructor, is an error
+  (NYX0327), and so is a bound that doesn't apply its contexts to the type's own parameters (NYX0326). A bound is met
+  only by an instance the type gives itself, from its attached definitions or the compiler's own, never one a `use`
+  loads. A bound grants nothing to the type's body, and a type argument that is a type variable isn't checked yet
+  ([Bounded types](../advanced/contexts#bounded-types)).
+
 # 0.58.0
 
 *29 November 2026*
