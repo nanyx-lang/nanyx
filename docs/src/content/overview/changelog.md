@@ -8,6 +8,44 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.58.0
+
+*29 November 2026*
+
+Tests and requests leave traces you can replay through the code as it is now, and the debugger evaluates expressions
+where it stopped. The binaries are compiled ahead of time, so every command starts faster, and checking and compiling
+take less time.
+
+**Tools**
+
+- Traces: `nanyx test` keeps each test's run as a trace in `.nanyx/traces`, and `nanyx run` keeps one of each request
+  a served program answers. `nanyx traces list`, `pin` and `unpin` manage them, and `nanyx traces replay` runs a traced
+  test through the code as it is now, showing its values. The editor's Traces view lists and replays them. Replaying a
+  request's trace isn't supported yet ([`nanyx traces`](../standard-tools/command-line#nanyx-traces),
+  [Traces](../standard-tools/vs-code-extension#traces)).
+- The debugger evaluates an expression where it stopped, in the Debug Console and the Watch view, in a script's frames
+  and a package's own. Hovering a local while stopped shows its value, or a part of it
+  ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)).
+
+**Performance**
+
+- The binaries are compiled ahead of time with ReadyToRun, so a command no longer starts by compiling the compiler:
+  `nanyx check` of a small script takes about 0.7 s rather than 1.2 s, and `nanyx run` of `examples/shop.nyx` about
+  1.0 s rather than 1.9 s. The binary is bigger, about 154 MB on Windows rather than 116 MB
+  ([Releases](../deep-dives/releases)).
+- Checking a package takes less time: importing a module is no longer quadratic in its size, and a file of the package
+  that another of its files imports is checked once. `nanyx check packages/nanyx.wasi` takes about 2.4 s rather than
+  3.8 s.
+- Compiling to WebAssembly takes less time and memory. A program's code is lowered only where its start reaches it, so
+  hello world lowers 44 functions rather than about 150, and comparing the backend's types stops at the parts they
+  share, which allocates about 40% less on a large program
+  ([Memory management](../deep-dives/memory-management)).
+- The parser skips the readings the next few tokens rule out, rather than try each one to fail.
+
+**Fixes**
+
+- A program with code the WebAssembly backend can't compile yet builds when nothing the program runs reaches that code.
+
 # 0.57.0
 
 *28 November 2026*

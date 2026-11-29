@@ -74,7 +74,7 @@ root and prelude (built, [#3172](https://github.com/nanyx-lang/nanyx/issues/3172
       ]
     )
   )
-  dependencies = [(package = "nanyx.analysis", version = "0.57.0")]
+  dependencies = [(package = "nanyx.analysis", version = "0.58.0")]
 )
 ```
 
