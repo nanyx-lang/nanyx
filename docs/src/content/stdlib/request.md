@@ -19,7 +19,7 @@ HTTP requests.
 
 A [`Request`](#request) is a record: its [`Method`](#method), its URL, its headers, its body and how long to wait
 for an answer. [`Request.of`](#requestof) makes one with no headers and no body, and `with` changes the rest:
-`Request.of(#post, url) with body = text`. Send one with `http.send`, from `nanyx.http/http`.
+`Request.of(#post, url) with body = text`. Send one with `client.send`, from `nanyx.http/client`.
 
 ## `Method`
 

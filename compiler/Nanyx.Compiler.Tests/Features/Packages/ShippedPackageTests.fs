@@ -56,7 +56,7 @@ let ``The HTTP interface package is shipped beside the compiler, with no depende
     Assert.Equal(("nanyx.http", Toolchain.version), (http.Name, http.Version))
     Assert.Equal(None, http.Declares)
     Assert.Empty(http.Dependencies)
-    Assert.Equal<string list>([ "client"; "http"; "request"; "response"; "wire" ], (ShippedPackages.tryModules "nanyx.http").Value.PublicModules |> List.sort)
+    Assert.Equal<string list>([ "client"; "request"; "response"; "wire" ], (ShippedPackages.tryModules "nanyx.http").Value.PublicModules |> List.sort)
 
 [<Fact>]
 let ``The HTTP host is shipped beside the compiler, and takes a port, 3000 by default`` () =

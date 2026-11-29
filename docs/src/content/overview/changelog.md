@@ -1475,7 +1475,7 @@ refactorings. Several changes break existing code; they are marked below.
   ([Math](../stdlib/math)).
 - Shipped packages: `nanyx.fs` for files and directories (`file.lines` reads lazily), `nanyx.json` with decoders and
   encoders, and `nanyx.http.core` with an HTTP client ([File system](../stdlib/filesystem), [JSON](../stdlib/json),
-  [HTTP](../stdlib/http)).
+  [HTTP](../stdlib/client)).
 - **This breaks code** that calls `panic`: it is `crash`, and `orCrash` joins it.
 - **This breaks code** that calls `count` for a size: maps, sets, `MList` and `MStack` have `length`, as every other
   collection does.

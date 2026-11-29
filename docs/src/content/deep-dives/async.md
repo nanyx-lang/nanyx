@@ -129,7 +129,7 @@ otherwise an ordinary function:
 
 ```nanyx fragment
 def greeting: [Async, Http] () -> string = {
-  def response = http.get("https://example.com/name") \orCrash("no name")
+  def response = client.get("https://example.com/name") \orCrash("no name")
   "Hello, {response.text}"
 }
 ```
@@ -155,7 +155,7 @@ A and B both put "this can wait" in the type; the difference is who pays for it.
   the second standard library C# and Rust live with. Every function between the entry and the network call is written
   in the workflow too.
 - **With B,** the prelude's higher-order functions are already generic in contexts (`[c] a -> b`), so
-  `urls \map { url -> http.get(url) }` works, and is `[Async]` because its lambda is.
+  `urls \map { url -> client.get(url) }` works, and is `[Async]` because its lambda is.
 - **A function stored in data, in both.** A record field typed `string -> int` can hold neither A's
   `string -> Task(int)` nor B's `[Async] string -> int`. What differs is the fix. In A the field is made generic in
   its result, `type Handler(r) = (run: string -> r)`, and whoever calls `run` gets a `Task(int)` from one handler and
@@ -294,5 +294,5 @@ Nothing starts it: like `Console`, the host provides it.
   first read would be an implicit conversion, which Nanyx doesn't have.
 - **`Task`, not `Process`.** A task shares the instance and lives in a scope; a process, when there are processes, is
   isolated and runs on its own. The names keep the two levels apart.
-- **The scope is the def, not the nearest lambda,** so that `urls \map { url -> start! http.get(url) }` starts every
+- **The scope is the def, not the nearest lambda,** so that `urls \map { url -> start! client.get(url) }` starts every
   request at once: the def, not `map`'s lambda, waits for them.

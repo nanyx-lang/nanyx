@@ -9,10 +9,10 @@ A function that can wait, on an HTTP request or a file, requires `Async`, and is
 ```nanyx fragment
 ::install nanyx.http
 
-import nanyx.http/http as http
+import nanyx.http/client as client
 
 def fetchName: [Async, Http] string -> string = { url ->
-  def response = http.get(url) \orCrash("no name")
+  def response = client.get(url) \orCrash("no name")
   response.body
 }
 
@@ -96,7 +96,7 @@ def Async.start: [Async, TaskScope, c] ([Async, c] () -> a) -> Task(a)
 
 Starts a task that runs `work`, and gives it back at once: the task runs at the same time as the code that
 started it, from the next time that code waits. It belongs to the innermost scope, the def that started it. It
-is a `#delay` keyword: `start! e` is `start({ e })`, so `start! http.get(url) \orCrash("failed")` runs the
+is a `#delay` keyword: `start! e` is `start({ e })`, so `start! client.get(url) \orCrash("failed")` runs the
 `orCrash` in the task.
 
 ## `Async.await`
@@ -118,7 +118,7 @@ Runs each of `contestants` as a task, and gives back what the first to finish ga
 the others, which it cancels, have returned. A cancelled task carries on until it next waits:
 then each call that waits gives back `#cancelled`, as `http.get` does, and a `sleep` returns at
 once, so it returns soon, through its own error handling. A timeout is a race against a sleep:
-`race([{ #some(http.get(url)) }, { sleep(5s); #timedOut }])`. It crashes when `contestants`
+`race([{ #some(client.get(url)) }, { sleep(5s); #timedOut }])`. It crashes when `contestants`
 is empty, which has no first.
 
 <!-- End of the generated reference. -->

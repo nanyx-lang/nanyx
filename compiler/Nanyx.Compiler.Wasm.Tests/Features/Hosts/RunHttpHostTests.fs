@@ -170,13 +170,13 @@ let ``A handler makes requests of its own, through Http`` () =
     let port = freePort ()
     writePackage directory.Path port $"""module main
 
-import nanyx.http/http as http
+import nanyx.http/client as client
 
 @entry
 def main: [Async, Http] Request -> Response = {{ request ->
   match Request.path(request)
     | "/proxy" ->
-      match http.get("http://localhost:{port}/inner")
+      match client.get("http://localhost:{port}/inner")
         | #some(inner) -> Response.text(200, "proxied: {{inner.body}}")
         | _ -> Response.text(502, "Bad Gateway")
     | _ -> Response.text(200, "inner")
@@ -242,13 +242,13 @@ let ``A request is answered while another's handler waits on a request of its ow
     let port = freePort ()
     writePackage directory.Path port $"""module main
 
-import nanyx.http/http as http
+import nanyx.http/client as client
 
 @entry
 def main = {{ request: Request ->
   match Request.path(request)
     | "/wait" ->
-      match http.get("http://localhost:{slowPort}/")
+      match client.get("http://localhost:{slowPort}/")
         | #some(answer) -> Response.text(200, answer.body)
         | _ -> Response.text(502, "Bad Gateway")
     | _ -> Response.text(200, "quick")

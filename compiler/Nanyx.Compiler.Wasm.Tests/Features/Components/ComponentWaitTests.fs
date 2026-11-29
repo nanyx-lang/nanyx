@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Another task sleeps while a request's body is written, and wakes before the host has taken it`` () =
     let main =
-        "module main\n\nimport nanyx.http/http as http\n\n@entry\ndef main = {\n  def sending = start! http.post(\"http://example.com/\", \"a body\")\n  def sleeping = start! sleep(10ms)\n  await(sleeping)\n  ignore(await(sending))\n}\n"
+        "module main\n\nimport nanyx.http/client as client\n\n@entry\ndef main = {\n  def sending = start! client.post(\"http://example.com/\", \"a body\")\n  def sleeping = start! sleep(10ms)\n  await(sleeping)\n  ignore(await(sending))\n}\n"
     let host = FakeWasiHost()
     let engine, store, instance = instantiateCoreWith host.Implement (consoleComponentCore main)
     use _ = engine

@@ -25,7 +25,7 @@ println(both())
 -- answer: 42
 ```
 
-`start!` takes the whole expression after it, so in `start! http.get(url) \orCrash("failed")` the `orCrash` runs in
+`start!` takes the whole expression after it, so in `start! client.get(url) \orCrash("failed")` the `orCrash` runs in
 the task, not on the `Task`. A task can be awaited more than once, and each `await` gives back the same value.
 
 Starting a task in a lambda starts one each time the lambda runs, so `map` starts a task for each element, and they all
@@ -149,7 +149,7 @@ are in flight at once, and take about as long together as the slowest of them:
 
 ```nanyx fragment
 def pages: [Async, Http] list(string) -> list(string) = { urls ->
-  urls \list.map { url -> start! http.get(url) } \list.map { task -> (await(task) \orCrash("failed")).body }
+  urls \list.map { url -> start! client.get(url) } \list.map { task -> (await(task) \orCrash("failed")).body }
 }
 ```
 
@@ -180,7 +180,7 @@ The functions may each need different contexts: the list is of functions that ma
 A timeout is a race against a sleep:
 
 ```nanyx fragment
-def limited = { url: string -> race([{ #some(http.get(url)) }, { sleep(5s); #timedOut }]) }
+def limited = { url: string -> race([{ #some(client.get(url)) }, { sleep(5s); #timedOut }]) }
 ```
 
 # Cancelling
@@ -191,7 +191,7 @@ A request in flight stops waiting as soon as its task is cancelled; a file's fun
 A task that never waits can't be cancelled until it does.
 
 ```nanyx fragment
-match http.get(url)
+match client.get(url)
   | #some(response) -> response.body
   | #cancelled -> ""  -- only once the task was cancelled; usually passed on with `try`
   | e -> crash("failed: {e}")

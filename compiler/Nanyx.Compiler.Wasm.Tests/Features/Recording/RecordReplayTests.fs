@@ -155,13 +155,13 @@ let ``A replay answers each HTTP request from the recording, with no server to a
         "main.nyx"
         $"""::install nanyx.http
 
-import nanyx.http/http as http
+import nanyx.http/client as client
 
-match http.get("{server.Url}/first")
+match client.get("{server.Url}/first")
   | #some(response) -> println("{{response.status}} {{response.body}}")
   | e -> println("failed: {{e}}")
 
-match http.get("{server.Url}/second")
+match client.get("{server.Url}/second")
   | #some(response) -> println(response.body)
   | e -> println("failed: {{e}}")
 """
@@ -180,7 +180,7 @@ let ``A request that waits replays where the recorded run found it answered, and
     use server = new TestServer(fun _ path _ _ -> 200, [], $"Hello from {path}")
     directory.Write
         "main.nyx"
-        $"::install nanyx.http\n\nimport nanyx.http/http as http\n\nprintln(http.get(\"{server.Url}/waited\"))\n"
+        $"::install nanyx.http\n\nimport nanyx.http/client as client\n\nprintln(client.get(\"{server.Url}/waited\"))\n"
     // Every call that can wait stops once, so the program polls the request and waits for it.
     let run (options: string list) = nanyxIn directory.Path ([ "run"; "--yield-at-every-wait" ] @ options @ [ "main.nyx" ])
     let recorded = run [ "--record"; "run.rec" ]
