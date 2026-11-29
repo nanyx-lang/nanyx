@@ -1,7 +1,10 @@
 using Consolo;
+using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
+using Nanyx.Runtime;
 using Nanyx.Runtime.Recording;
 using NyxCompiler;
+using Transpiler.Wasm;
 
 /// <summary>
 /// <c>nanyx traces</c>: listing, pinning and unpinning the traces a project keeps of its functions' calls (#3199, see
@@ -84,17 +87,119 @@ internal static partial class CliCommands
         }
 
         var replayed = read.Value.ResultValue;
-        if (replayed.Header.Start is not TraceStart.Test test)
+        if (replayed.Header.Start is TraceStart.Request request)
         {
-            shell.Error.WriteLine("Replaying a request's trace isn't supported yet (#3314)");
-            return 1;
+            return ReplayRequest(shell, root, replayed, request, dbgTo, format);
         }
+
+        var test = (TraceStart.Test)replayed.Header.Start;
 
         // A package's test runs in its package, and a script's in the script its module is.
         var tested = ManifestModule.tryFind(root) is { IsOk: true } found && found.ResultValue is not null
             ? root
             : Path.Combine(root, replayed.Header.Function.Module + ".nyx");
         return TestIn(shell, [tested], test: test.name, format: format, replaying: replayed, dbgTo: dbgTo);
+    }
+
+    /// <summary>
+    /// Replays the trace <paramref name="replayed"/> of the request <paramref name="request"/> in the project at
+    /// <paramref name="root"/>: builds its program as <c>nanyx run</c> does, showing each value the project's own code
+    /// binds or gives, and answers the request with one instance, each call answered from the trace (see
+    /// <c>WasmServer.replay</c>). It is reported as <c>nanyx test</c> reports a test, named by the request, its response and
+    /// values as its output, so that an editor reads it as it reads a test's replay.
+    /// </summary>
+    private static int ReplayRequest(Shell shell, string root, Trace replayed, TraceStart.Request request, string? dbgTo, string? format)
+    {
+        // A package's program, or a script's, named by its module.
+        string? packageRoot = null;
+        CompileResult? built;
+        if (ManifestModule.tryFind(root) is { IsOk: true } found && found.ResultValue is not null)
+        {
+            if (PackageModule.findIn(shell.Packages, root) is not { IsOk: true } package)
+            {
+                shell.Error.WriteLine($"error: the package at {shell.DisplayPath(root)} can't be read");
+                return 1;
+            }
+
+            packageRoot = package.ResultValue.Manifest.Root;
+            var build = PackageModule.buildReporting(CompileListenerModule.none, package.ResultValue);
+            PrintDiagnostics(shell, WorthStoppingFor(build.Diagnostics), shell.Error);
+            built = PackageModule.entryResult(build)?.Value;
+        }
+        else
+        {
+            built = CompileScript(shell, Path.Combine(root, replayed.Header.Function.Module + ".nyx"), false);
+        }
+
+        var program = packageRoot ?? Path.Combine(root, replayed.Header.Function.Module + ".nyx");
+        var options = new CodeGen.WasmOptions(false, true, false, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: true, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(built is null ? [] : OwnFiles(built, program)));
+        if (built is null || !TryEmitWat(shell, built, shell.Error, out var wat, options, ErrorsDeferred(built)) || !TryAssemble(shell.Error, wat, out var wasm))
+        {
+            shell.Error.WriteLine("error: the program can't be built, so the request can't be replayed");
+            return 1;
+        }
+
+        using var channel = dbgTo is null ? null : DbgChannel.Open(shell.FullPath(dbgTo), built, packageRoot, shell.Error);
+        if (dbgTo is not null && channel is null)
+        {
+            return 1;
+        }
+
+        var answered = WasmServer.replay(shell.Io, ListModule.OfSeq([replayed.Header.Function.Module]), Program.NewBinary(wasm), CodeGen.CheckedExports.start, replayed.Entries);
+        if (answered.IsError)
+        {
+            return ReportRunError(answered.ErrorValue, shell.Error);
+        }
+
+        var run = RequestRun(replayed.Header.Function, request, answered.ResultValue);
+        foreach (var hit in channel is null ? [] : run.Dbg)
+        {
+            channel!.Write(hit);
+        }
+
+        var passed = run.Outcome.IsPassed;
+        if (format == JsonFormat)
+        {
+            WriteJsonStart(shell.Out, replayed.Header.Function.Module, 1, 0, 0);
+            WriteJsonTest(shell.Out, run);
+            WriteJsonSummary(shell.Out, true, passed ? 1 : 0, passed ? 0 : 1, null);
+        }
+        else
+        {
+            Report(shell.Out, run, channel is null);
+        }
+
+        return passed ? 0 : 1;
+    }
+
+    /// <summary>The replay <paramref name="answered"/> of <paramref name="request"/>, a request to <paramref name="function"/>, as a test's run: one that gave a response passes, and its output is its values and the response.</summary>
+    private static TestRun RequestRun(TracedFunction function, TraceStart.Request request, WasmServer.ReplayedRequest answered)
+    {
+        var output = new System.Text.StringBuilder();
+        foreach (var hit in answered.Dbg)
+        {
+            output.Append(hit).Append('\n');
+        }
+
+        if (FSharpOption<Tuple<int, FSharpList<Tuple<string, string>>, byte[]>>.get_IsSome(answered.Response))
+        {
+            var (status, headers, body) = answered.Response.Value;
+            output.Append($"Response {status}\n");
+            foreach (var (name, value) in headers)
+            {
+                output.Append($"{name}: {value}\n");
+            }
+
+            output.Append('\n').Append(System.Text.Encoding.UTF8.GetString(body)).Append('\n');
+        }
+
+        var outcome = answered.Outcome.IsError
+            ? TestOutcome.NewFailed(answered.Outcome.ErrorValue)
+            : FSharpOption<Tuple<int, FSharpList<Tuple<string, string>>, byte[]>>.get_IsSome(answered.Response)
+                ? TestOutcome.Passed
+                : TestOutcome.NewFailed(RunError.NewTrapped("it gave no response", FSharpList<Frame>.Empty));
+        var listed = new ListedTest(function.Module, $"{request.method} {request.path}", "", 0, 0, false, FSharpOption<Nanyx.Runtime.ExpectedCrash>.None);
+        return new TestRun(0, listed, outcome, output.ToString(), "", answered.Dbg, FSharpOption<FSharpList<Entry>>.None);
     }
 
     /// <summary>The root of the project in <paramref name="shell"/>'s directory: its manifest's directory, or the directory itself.</summary>

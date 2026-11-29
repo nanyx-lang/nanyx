@@ -56,18 +56,27 @@ module WasmServer =
         let headers = [ for name in request.Headers.AllKeys -> name.ToLowerInvariant(), request.Headers.[name] ]
         HttpImport.writtenRequest request.HttpMethod (request.Url.ToString()) headers (body.ToArray())
 
-    /// Answers the request `context` holds with a fresh instance of `module'`, run with the standard streams `io` and
-    /// the command-line arguments `arguments`; a request it doesn't answer is a 500, and why is given to `report`, as is
-    /// what its `dbg`s print.
-    /// `gate` is held while what the instance wrote to redirected streams is copied to them.
-    let private answer engine (module': Module) (table: SpanTable option) io arguments (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (context: HttpListenerContext) =
-        let request = incoming context
-        let what = $"{context.Request.HttpMethod} {context.Request.Url.PathAndQuery}"
+    /// What is done with a request's calls of what is outside it.
+    type private Answering =
+        /// They are made, as a program's are.
+        | Untraced
+        /// They are made and recorded, its start called by the name given, once the wrappers are connected.
+        | Traced of start: string
+        /// None is made: each is answered from a trace's calls, but for what it writes, as a trace is replayed (see
+        /// `RecordingWatch.WritesUnchecked`), its start called by the name given.
+        | ReplayedFrom of start: string * Entry list
+
+    /// Answers `request`, a request written as `nanyx.http/wire` reads it, with a fresh instance of `module'`, run with
+    /// the standard streams `io` and the command-line arguments `arguments`, its places in `table`, its calls dealt with
+    /// as `answering` says, and each `dbg` it reaches given to `dbg`. `gate` is held while what the instance wrote to
+    /// redirected streams is copied to them. Gives how it ended, the response it gave, if it gave one, and its calls,
+    /// ended by how it ended, when they were recorded.
+    let private answerRequest engine (module': Module) (table: SpanTable option) io arguments (gate: obj) (answering: Answering) (dbg: DbgHit -> bool) (request: byte array) =
         let response = ref None
         let mutable finish = ignore
         use recorded = new MemoryStream()
         use writer = new BinaryWriter(recorded)
-        // The functions of `nanyx:serve`, in the program's linker, or in the trampoline's when the request is traced.
+        // The functions of `nanyx:serve`, in the program's linker, or in the trampoline's when its calls are traced.
         let defineServe (linker: Linker) =
             linker.DefineFunction(moduleName, "requestLength", Func<int>(fun () -> request.Length))
             linker.DefineFunction(
@@ -84,13 +93,16 @@ module WasmServer =
             try
                 use linker = new Linker(engine)
                 use store = new Store(engine)
-                // A traced request's calls, its request among them, go through wrappers, connected to the real calls once
-                // the instance is made, before its start function runs, as a recorded run's do (see `RecordedImports`).
-                let session =
-                    tracing
-                    |> Option.map (fun _ ->
+                // A traced or replayed request's calls, its request among them, go through wrappers, connected to the
+                // real calls once the instance is made, before its start function runs (see `RecordedImports`).
+                let session, start =
+                    match answering with
+                    | Untraced -> None, None
+                    | Traced start ->
                         RecordingFile.writeHeader writer { FormatVersion = RecordingFile.formatVersion; CompilerVersion = ""; ProgramHash = [||] }
-                        RecordedImports.define linker module' (Recording writer) RecordingWatch.none)
+                        Some(RecordedImports.define linker module' (Recording writer) RecordingWatch.none), Some start
+                    | ReplayedFrom(start, entries) ->
+                        Some(RecordedImports.define linker module' (Replaying entries) { RecordingWatch.none with WritesUnchecked = true }), Some start
                 if session.IsNone then
                     linker.DefineWasi()
                     let waits = AsyncImport.Waits()
@@ -100,52 +112,97 @@ module WasmServer =
                 Probing.define linker table None
                 let reported = ref None
                 CrashImport.define linker reported (ref false)
-                // What the handler's `dbg` prints goes to the server's log, with the request, and never into the response.
-                Probing.defineDbg linker (fun hit ->
-                    report $"dbg ({what}): {hit}"
-                    true)
+                Probing.defineDbg linker dbg
                 finish <- WasmRunner.configureIo io arguments [] store
                 try
                     let instance = linker.Instantiate(store, module')
-                    match session, tracing with
-                    | Some session, Some tracing ->
+                    match session, start with
+                    | Some session, Some start ->
                         RecordedImports.connect engine store module' instance defineServe session
-                        match instance.GetAction tracing.Start with
+                        match instance.GetAction start with
                         | null -> ()
                         | start -> start.Invoke()
                     | _ -> ()
                     Ok()
                 with
                 | :? WasmtimeException as ex when WasmRunner.exitedCleanly ex -> Ok()
-                | :? WasmtimeException as ex when ex.ExitCode.HasValue -> Error $"it exited with code {ex.ExitCode.Value}"
-                | :? WasmtimeException as ex ->
-                    match WasmRunner.trapped table reported.Value ex with
-                    | Trapped(message, stack) -> Error(message + WasmRunner.stackText stack)
-                    | Crashed(message, place, stack) ->
-                        let at = place |> Option.map (fun (file, line, column) -> $" at {file}:{line}:{column}") |> Option.defaultValue ""
-                        let why = message |> Option.map (fun message -> $": {message}") |> Option.defaultValue ""
-                        Error($"it crashed{at}{why}" + WasmRunner.stackText stack)
-                    | OutOfMemory -> Error "it ran out of memory"
-                    | StackOverflow _ -> Error "it ran out of stack"
-                    | ArithmeticError(fault, functionName, stack) -> Error(WasmRunner.describeFault fault functionName + WasmRunner.stackText stack)
-                    | other -> Error(string other)
+                | :? WasmtimeException as ex when ex.ExitCode.HasValue -> Error(Exited ex.ExitCode.Value)
+                | :? WasmtimeException as ex -> Error(WasmRunner.trapped table reported.Value ex)
             finally
                 lock gate finish
+        let calls =
+            match answering with
+            | Traced _ ->
+                writer.Flush()
+                match RecordingFile.read (recorded.ToArray()) with
+                | Ok(_, entries) -> Some(entries @ [ Ended(match outcome with Ok() -> 0 | Error _ -> 1) ])
+                | Error _ -> None
+            | _ -> None
+        outcome, response.Value, calls
+
+    /// Why an instance stopped without answering, as the server's log says it.
+    let private stoppedText (error: RunError) =
+        match error with
+        | Exited code -> $"it exited with code {code}"
+        | Trapped(message, stack) -> message + WasmRunner.stackText stack
+        | Crashed(message, place, stack) ->
+            let at = place |> Option.map (fun (file, line, column) -> $" at {file}:{line}:{column}") |> Option.defaultValue ""
+            let why = message |> Option.map (fun message -> $": {message}") |> Option.defaultValue ""
+            $"it crashed{at}{why}" + WasmRunner.stackText stack
+        | OutOfMemory -> "it ran out of memory"
+        | StackOverflow _ -> "it ran out of stack"
+        | ArithmeticError(fault, functionName, stack) -> WasmRunner.describeFault fault functionName + WasmRunner.stackText stack
+        | other -> string other
+
+    /// Answers the request `context` holds with a fresh instance of `module'`, run with the standard streams `io` and
+    /// the command-line arguments `arguments`; a request it doesn't answer is a 500, and why is given to `report`, as is
+    /// what its `dbg`s print. With `tracing`, its calls are recorded, and its trace given to `tracing.Save`.
+    /// `gate` is held while what the instance wrote to redirected streams is copied to them.
+    let private answer engine (module': Module) (table: SpanTable option) io arguments (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (context: HttpListenerContext) =
+        let what = $"{context.Request.HttpMethod} {context.Request.Url.PathAndQuery}"
+        let answering = match tracing with Some tracing -> Traced tracing.Start | None -> Untraced
+        // What the handler's `dbg` prints goes to the server's log, with the request, and never into the response.
+        let dbg (hit: DbgHit) =
+            report $"dbg ({what}): {hit}"
+            true
+        let outcome, response, calls = answerRequest engine module' table io arguments gate answering dbg (incoming context)
         // The request's trace, however it ended.
-        tracing
-        |> Option.iter (fun tracing ->
-            writer.Flush()
-            match RecordingFile.read (recorded.ToArray()) with
-            | Ok(_, entries) -> tracing.Save context.Request.HttpMethod context.Request.Url.PathAndQuery (entries @ [ Ended(match outcome with Ok() -> 0 | Error _ -> 1) ])
-            | Error _ -> ())
-        match outcome, response.Value |> Option.bind HttpImport.responseOf with
+        match tracing, calls with
+        | Some tracing, Some calls -> tracing.Save context.Request.HttpMethod context.Request.Url.PathAndQuery calls
+        | _ -> ()
+        match outcome, response |> Option.bind HttpImport.responseOf with
         | Ok(), Some(status, headers, body) -> reply context status headers body
         | Ok(), None ->
             report $"error: the program gave no response to {what}"
             reply context 500 [ "Content-Type", "text/plain; charset=utf-8" ] (Encoding.UTF8.GetBytes "Internal Server Error")
         | Error why, _ ->
-            report $"error: the program stopped while answering {what}: {why}"
+            report $"error: the program stopped while answering {what}: {stoppedText why}"
             reply context 500 [ "Content-Type", "text/plain; charset=utf-8" ] (Encoding.UTF8.GetBytes "Internal Server Error")
+
+    /// A request's trace replayed (see `replay`): how the instance ended, the response it gave, as its status, headers and
+    /// body, if it gave one, and each `dbg` and value it showed, in order.
+    type ReplayedRequest =
+        { Outcome: Result<unit, RunError>
+          Response: (int * (string * string) list * byte array) option
+          Dbg: DbgHit list }
+
+    /// Replays a request's trace, `entries`, in `program`, a served program built with its start exported as `start`:
+    /// answers the request the trace holds with one fresh instance, run with the standard streams `io` and the
+    /// command-line arguments `arguments`, each call answered from the trace and none made, but for what it writes. A call
+    /// the trace doesn't have stops it, as a replay that diverged.
+    let replay (io: ProgramIo) (arguments: string list) (program: Program) (start: string) (entries: Entry list) : Result<ReplayedRequest, RunError> =
+        use engine = ProgramStack.engine id
+        match WasmRunner.compile engine program with
+        | Error error -> Error error
+        | Ok module' ->
+            use module' = module'
+            let hits = ResizeArray<DbgHit>()
+            let dbg (hit: DbgHit) =
+                lock hits (fun () -> hits.Add hit)
+                true
+            let outcome, response, _ =
+                ProgramStack.run (fun () -> answerRequest engine module' (WasmRunner.spanTable program) io arguments (obj ()) (ReplayedFrom(start, entries)) dbg [||])
+            Ok { Outcome = outcome; Response = response |> Option.bind HttpImport.responseOf; Dbg = List.ofSeq hits }
 
     /// Serves `program` on `port` of this machine until `stop` is cancelled, answering each request with a fresh
     /// instance of it, with the standard streams `io` and the command-line arguments `arguments`, its name first. Once it

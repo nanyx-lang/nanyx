@@ -146,6 +146,12 @@ trampoline's linker (`RecordedImports.connect`'s `defineOwn`). A trace is kept u
 host's `run` is given (`LiveMode.entryName`), by its method and path. The program is built again with its start exported
 for this, once, when `nanyx run` finds it is served; `nanyx build` never exports it.
 
+`nanyx traces replay` replays a request's trace (`WasmServer.replay`) by answering it with one instance of the program
+as it is now, built with its start exported and showing its own files' values, through the same code that answers a
+request when serving (`answerRequest`), its calls replayed from the trace with its writes unchecked. `respond` is made,
+so the replay has the response the edited handler gives. The CLI reports it as `nanyx test` reports a test, named by the
+request, so the editor's Traces view reads a request's replay as it reads a test's.
+
 A replay that diverges, a run's or a trace's, stops with the program's stack. A host function that throws makes a trap
 with no frames, so the wrapper calls a function of the trampoline that traps (`nanyx.diverge`), whose frames are the
 program's under it, and the divergence carries that trap (`ReplayDiverged`); the trampoline's own frame is left out.
