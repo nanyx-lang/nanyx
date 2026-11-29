@@ -134,6 +134,20 @@ let ``fields are not aligned to the bracket when the first one shares its line``
     |> should equal true
 
 [<Fact>]
+let ``A field's or named argument's value can start on the line after its =, indented further`` () =
+    lines [ "def r = f("; "  p ="; "    5"; "  q = 1"; ")" ] |> parsesLike "def r = f(p = 5, q = 1)"
+    lines [ "def r = ("; "  p ="; "    [1, 2]"; ")" ] |> parsesLike "def r = (p = [1, 2])"
+    lines [ "def r = ("; "  p ="; "    [| a | b |"; "     | 1 | 2 |]"; ")" ] |> parsesLike "def r = (p = [| a | b |\n | 1 | 2 |])"
+
+[<Fact>]
+let ``A field's value on the lines after its = may be a block of statements, as a def's may`` () =
+    match parseModule (lines [ "def r = f("; "  p ="; "    def a = 2"; "    a * 3"; "  q = 1"; ")" ]) with
+    | Result.Ok [ Kind (Def (ValueDef (_, "r", _, Kind (FunctionCall ("f", _, [ Kind (RecordExpr [ NamedField ("p", Kind (Block statements)); NamedField ("q", _) ]) ]))))) ] ->
+        statements |> List.length |> should equal 2
+    | Result.Ok other -> failwith $"Unexpected parse: %A{other}"
+    | Result.Error err -> failwith $"Parse failed: {err}"
+
+[<Fact>]
 let ``Parse record feature files`` () =
     parseFeatureNyxFiles "Records"
     |> Array.iter (fun (filePath, result) ->
