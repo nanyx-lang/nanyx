@@ -3165,7 +3165,7 @@ A bounded type is written, or made by its constructor, with an argument that doe
 ```nanyx
 type [Num(a)] Length(a) = (base: a)
 
-def label: Length(string) -> string = { l -> l.base }  -- error NYX0327: This type writes 'Length' at string, which has no instance of 'Num': `type [Num(a)] Length(a)` requires `Num(a)`
+def label: Length(string) -> string = { l -> l.base }  -- error NYX0327: This type writes 'Length' at string, which has no instance of 'Num' of its own: `type [Num(a)] Length(a)` requires `Num(a)` of the type itself, and a `use` can't supply it
 ```
 
 To fix it, use an argument that has the context, such as `Length(int)`, or give the argument's type an instance of it

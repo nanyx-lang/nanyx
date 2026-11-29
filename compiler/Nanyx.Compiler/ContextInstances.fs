@@ -285,12 +285,30 @@ let internal hasInstance (env: TypeEnv) (state: InferState) (ctxName: Identifier
         | Some members -> members |> List.forall (fun (memberName, _) -> (tryResolveAttachedFunction env ty memberName).IsSome)
         | None -> false)
 
-/// Whether `argTys` have an instance of `ctxName`, as `hasInstance` says for a context of one parameter, and for one of
-/// several an instance in scope in `env`.
-let internal hasInstanceAt (env: TypeEnv) (state: InferState) (ctxName: Identifier) (argTys: Ty list) : bool =
+/// Whether a definition is attached to `ty` for each of the members of `ctxName`, which has some, as `int.+` is for
+/// `Num`'s `+`: the instance they make is the type's own.
+let private attachesEveryMember (env: TypeEnv) (state: InferState) (ctxName: Identifier) (ty: Ty) : bool =
+    match contextMemberTypes state ctxName [ ty ] with
+    | Some ((_ :: _) as members) -> members |> List.forall (fun (memberName, _) -> (tryResolveAttachedFunction env ty memberName).IsSome)
+    | _ -> false
+
+/// Whether `argTys` have an instance of `ctxName` that the types themselves give: one made of the definitions attached
+/// to the type, or the compiler's own for a well-known context, such as `ToString(int)`, or for a context of several
+/// parameters one the module declares. Not one a `use` loads, which a bound doesn't accept: an instance a `use`
+/// supplies can have effects, which a bound, implied where its type is named, would hide (see `TypeBounds`).
+let rec internal hasInstanceFromType (env: TypeEnv) (state: InferState) (ctxName: Identifier) (argTys: Ty list) : bool =
     match argTys with
-    | [ ty ] -> hasInstance env state ctxName ty
-    | _ -> (instanceInScope env state ctxName argTys).IsSome
+    | [ ty ] ->
+        attachesEveryMember env state ctxName ty
+        || (match wellKnownInstanceAtCall env ctxName [ ty ] (fun part -> hasInstanceFromType env state ctxName [ part ]) with
+            | Some (_, WellKnownContexts.Attached)
+            | Some (_, WellKnownContexts.BuiltIn) -> true
+            | _ -> false)
+    | _ ->
+        match instanceInScope env state ctxName argTys with
+        | Some (_, FromUse _)
+        | None -> false
+        | Some _ -> true
 
 /// Whether `part` has a `memberName` (`==`, `hash` or `compare`) of its own: one attached to its type, if not a built-in
 /// one, an instance of it in scope that `partInstance` finds, or, for a type variable, the instance `hasInstance` says

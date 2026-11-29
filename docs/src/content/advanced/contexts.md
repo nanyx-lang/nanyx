@@ -553,6 +553,10 @@ carries no instance, so a bound never makes a context available to anything: a f
 function that requires nothing, whatever the bound. A bound must apply each of its contexts to the type's own
 parameters, so `type [Console] Hide(a)` is an error ([NYX0326](../standard-tools/errors#nyx0326)).
 
+The instance must be the type's own: made of the definitions attached to it, as `int.+` makes `Num(int)`, or the
+compiler's own for a well-known context such as `ToString`. One a `use` loads doesn't count, since a `use` can supply
+an instance with effects, which a bound would hide from every signature that names the type.
+
 A type argument that is a type variable, as in `def total: [Num(a)] list(Length(a)) -> Length(a)`, isn't checked
 against the bound yet, and a def doesn't yet require the bound without writing it. Both are planned
 ([Bounded type parameters](../work-in-progress/bounded-type-parameters)).
