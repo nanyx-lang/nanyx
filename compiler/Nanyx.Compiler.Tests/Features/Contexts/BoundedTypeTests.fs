@@ -26,6 +26,40 @@ def half: Length(float) -> float = { l -> l.base / 2.0 }
     Assert.Empty(codesOf source)
 
 [<Fact>]
+let ``A signature that names a bounded type at a type variable requires its bound without writing it`` () =
+    let source =
+        length
+        + """
+def total: Length(a), list(Length(a)) -> Length(a) = { first, ls ->
+  Length(base = ls \fold(first.base, { acc, l -> acc + l.base }))
+}
+
+def Length.add: Length(a), Length(a) -> Length(a) = { x, y -> Length(base = x.base + y.base) }
+
+def make: a -> Length(a) = { x -> (base = x) }
+
+def written: [Num(a)] Length(a) -> a = { l -> l.base * l.base }
+"""
+    Assert.Empty(codesOf source)
+    // Without the bound, `+` on an `a` is a missing context.
+    let unbounded = "type Length(a) = (base: a)\n\ndef add: Length(a), Length(a) -> a = { x, y -> x.base + y.base }\n"
+    Assert.Equal<string list>([ DiagnosticCodes.MissingContextMembers.Code ], codesOf unbounded |> List.distinct)
+
+[<Fact>]
+let ``A type that holds a bounded type at its own parameter has that type's bound`` () =
+    let source =
+        length
+        + """
+type Span(a) = (start: Length(a), end: Length(a))
+
+def width: Span(a) -> a = { s -> s.end.base - s.start.base }
+"""
+    Assert.Empty(codesOf source)
+    let diagnostic = Assert.Single (Compiler.compile (normalized (source + "\ndef f: Span(string) -> () = { s -> () }\n"))).Diagnostics
+    Assert.Equal(DiagnosticCodes.TypeArgumentOutsideBound.Code, diagnostic.Code)
+    Assert.StartsWith("This type writes 'Span' at string, which has no instance of 'Num' of its own", diagnostic.Message)
+
+[<Fact>]
 let ``A type written with an argument outside its type's bound is an error at the type`` () =
     let source = length + "\ndef f: Length(string) -> string = { l -> l.base }\n"
     let diagnostic = Assert.Single (Compiler.compile (normalized source)).Diagnostics
