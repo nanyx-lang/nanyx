@@ -4,7 +4,7 @@ description: The privileged layer a host is written on
 order: 14
 ---
 
-Only a host imports `nanyx/host.runtime`, as the console host the compiler ships, `nanyx.cli.host/cli.host`, does. How hosts work, and how to write one, is described in [Hosts](../advanced/hosts).
+Only a host imports it, through [`nanyx/host`](host), as the console host the compiler ships, `nanyx.cli.host/cli.host`, does. How hosts work, and how to write one, is described in [Hosts](../advanced/hosts).
 
 # Reference
 

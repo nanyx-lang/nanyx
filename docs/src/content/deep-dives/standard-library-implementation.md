@@ -26,6 +26,28 @@ library's modules are the names its files declare (`StandardLibrary.moduleNames`
 definitions into the program the backend sees; importing a module the library does not have is a
 compile error that lists the ones it does.
 
+## Public modules and files
+
+The files are organised by topic, and a program imports the library by what it is for. So, as in any package, the
+modules a program imports are those declared `export module` (`StandardLibrary.isPublic` and `publicModuleNames`,
+read from the same `module` line), and most of them are facades: a file that defines nothing and re-exports the
+files that do, with whole-module re-exports. `nanyx/collections` re-exports `stack`, `queue`, `trie`, `array` and
+`slice`; `nanyx/collections.mutable` the mutable ones; `nanyx/memory` `mref`; and `nanyx/host` the `host.*` files.
+`text`, `math`, `async`, `random` and `clock` are each one file, declared `export module` themselves. The files the
+facades re-export are plain `module`s, which the library's own files import directly
+([#2029](https://github.com/nanyx-lang/nanyx/issues/2029)).
+
+`list`, `seq`, `map`, `set`, `Time` and `Instant` are the prelude's, written in its files, since the prelude's code
+and theirs use each other and every other module imports the prelude: the prelude re-exporting them from another
+module would be an import cycle. So `nanyx/collections` and `nanyx/time` re-export them from the prelude, selecting
+each by its type, which brings the definitions attached to it, `list.map` with `list`, though the prelude only
+attaches to `list` and doesn't define it (`ModuleLinking.selectedExports`). A program that imports one of them merges
+the prelude a second time, selected, as the re-export's made-up import; the prelude's definitions for the backend
+are still those of its own first, whole import (`ImportMerging.mergeImport`).
+
+For now a program can still import a file that is not public; making that an error (`NYX0025`) waits for
+`nanyx.regex` to import `nanyx/collections.mutable` rather than `nanyx/marray`.
+
 The compiler's build checks every standard-library module once and writes the result beside the compiler, so a
 compile checks none of them ([#837](https://github.com/nanyx-lang/nanyx/issues/837)). `Nanyx.Compiler.CheckedLibrary`,
 a small program, calls `Compiler.writeCheckedLibrary` when it is built, which checks each module as an import of it

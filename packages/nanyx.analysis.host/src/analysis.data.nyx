@@ -8,10 +8,7 @@
   hand for each kind of node.
 module analysis.data
 
-import (
-  nanyx/host.memory
-  nanyx/host.runtime
-)
+import nanyx/host
 
 --| A value as it crosses: a record's fields by name, a tuple's by position (`0`, `1`, ...), and a
   tag with its payload, `#unit` for a tag without one.

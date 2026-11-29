@@ -4,10 +4,10 @@ description: Slices, views of part of an array that share its storage
 order: 10.52
 ---
 
-Import it as `nanyx/slice`. Reach for a `Slice` to work on part of an array without copying it: `xs \slice(1, 4)` views the elements from index 1 up to 4, and a slice of a slice copies nothing either. `Slice.toArray` copies the run, which lets go of the larger array.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. Reach for a `Slice` to work on part of an array without copying it: `xs \slice(1, 4)` views the elements from index 1 up to 4, and a slice of a slice copies nothing either. `Slice.toArray` copies the run, which lets go of the larger array.
 
 ```nanyx
-import nanyx/slice
+import nanyx/collections
 
 def xs = Array[1, 2, 3, 4, 5]
 def middle = xs \slice(1, 4) -- 2, 3, 4
@@ -36,7 +36,7 @@ A function that makes new elements, such as [`Slice.map`](#slicemap), [`Slice.fi
 gives them in an `Array` of their own. [`Slice.take`](#slicetake) and [`Slice.skip`](#sliceskip) give a slice of the same
 array, as [`Slice.slice`](#sliceslice) does, and copy nothing.
 
-Each function is attached to `Slice`, so with `import nanyx/slice` it is called as
+Each function is attached to `Slice`, so with `import nanyx/collections` it is called as
 `Slice.length(s)`, or as `s \length`; `xs \slice(1, 4)` makes a slice of the array `xs`, and the
 literal `Slice[1, 2, 3]` a slice of all of a new array.
 

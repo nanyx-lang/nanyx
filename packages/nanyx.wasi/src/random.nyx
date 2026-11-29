@@ -1,7 +1,7 @@
 --| `wasi:random`, as `Random` draws from it.
 export module random
 
-import nanyx/host.runtime
+import nanyx/host
 
 @extern("wasi:random/random@0.3.0", "get-random-u64")
 def getRandomU64: [HostRuntime] () -> I64

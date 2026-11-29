@@ -4,10 +4,10 @@ description: Mutable arrays, fixed-length and changed in place
 order: 10.55
 ---
 
-Import it as `nanyx/marray`. Reach for an `MArray` inside a `memory` block when you change elements by index: `set` changes one in place, and `at` reads any of them in the same time. It has the length it was made with for good. Like an [`MRef`](mref), it belongs to the block it was made in and can't leave it, so give back an [`Array`](array) copy of it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MArray` inside a `memory` block when you change elements by index: `set` changes one in place, and `at` reads any of them in the same time. It has the length it was made with for good. Like an [`MRef`](mref), it belongs to the block it was made in and can't leave it, so give back an [`Array`](array) copy of it.
 
 ```nanyx
-import nanyx/marray
+import nanyx/collections.mutable
 
 def xs = memory {
   def ys = MArray.init(3, { i -> i * 10 })
@@ -34,7 +34,7 @@ to the `MArray` it was copied into or from. An index out of range is `#notFound`
 never a trap. A mutable array has no `==`, order, hash or `toString`: compare or write what
 [`MArray.toArray`](#marraytoarray) gives instead.
 
-Each function is attached to `MArray`, so with `import nanyx/marray` it is called as
+Each function is attached to `MArray`, so with `import nanyx/collections.mutable` it is called as
 `MArray.set(xs, 1, 99)`, or as `xs \set(1, 99)`.
 
 ## `MArray`

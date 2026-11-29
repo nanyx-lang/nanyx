@@ -4,14 +4,14 @@ description: Lists, maps, sets, and mutability
 order: 8
 ---
 
-Collections are typically immutable in Nanyx, although [it is possible to use and create mutable versions](../advanced/memory). Mutable versions have an `M` prefix in their name (for example, `MList` vs `list`), and each is a module of its own: [`nanyx/mlist`](../stdlib/mlist), [`nanyx/mstack`](../stdlib/mstack), [`nanyx/marray`](../stdlib/marray), [`nanyx/mslice`](../stdlib/mslice) and [`nanyx/mref`](../stdlib/mref).
+Collections are typically immutable in Nanyx, although [it is possible to use and create mutable versions](../advanced/memory). Mutable versions have an `M` prefix in their name (for example, `MList` vs `list`), and they are imported from [`nanyx/collections.mutable`](../stdlib/collections-mutable): [`MList`](../stdlib/mlist), [`MStack`](../stdlib/mstack), [`MArray`](../stdlib/marray) and [`MSlice`](../stdlib/mslice), and a single cell, [`MRef`](../stdlib/mref), from [`nanyx/memory`](../stdlib/memory).
 
 # Immutable vs mutable
 
 Immutable collections are persistent data structures, while mutable collections are optimized for in-place updates.
 
 ```nanyx
-import nanyx/mlist
+import nanyx/collections.mutable
 
 -- Immutable list
 
@@ -36,7 +36,7 @@ An immutable list can be updated in place too, when nothing else can see the cha
 An `Array(a)` holds its elements in one block, so reading one by its index takes the same time wherever it is, where a list walks to it. It never changes, so it needs no `Memory`. Calling an array reads an element, and gives `#notFound` past the end rather than stopping the program:
 
 ```nanyx
-import nanyx/slice
+import nanyx/collections
 
 def xs = Array[10, 20, 30, 40, 50]
 
@@ -62,10 +62,10 @@ Most of the time, Nanyx programs don't care very much about the specific impleme
 | `list(a)` | - | Indexable collections |
 | `set(a)` | - | Membership checks |
 | `map(k, v)` | - | Key/value lookup (a map is callable: `m(k)` gives `#some(v) \| #notFound`) |
-| `Array(a)` | - | Fixed length, read by index in constant time (`import nanyx/array`; an array is callable: `xs(i)` gives `#some(a) \| #notFound`) |
-| `Stack(a)` | - | Last in, first out (`import nanyx/stack`) |
-| `Queue(a)` | - | First in, first out (`import nanyx/queue`) |
-| `Trie(k, v)`, `StringTrie(v)` | - | Lookup by a sequence of keys, and every key that starts with a prefix (`import nanyx/trie`) |
+| `Array(a)` | - | Fixed length, read by index in constant time (`import nanyx/collections`; an array is callable: `xs(i)` gives `#some(a) \| #notFound`) |
+| `Stack(a)` | - | Last in, first out (`import nanyx/collections`) |
+| `Queue(a)` | - | First in, first out (`import nanyx/collections`) |
+| `Trie(k, v)`, `StringTrie(v)` | - | Lookup by a sequence of keys, and every key that starts with a prefix (`import nanyx/collections`) |
 | `Sequence(a)` | `seq(a)` | Lazy sequences, which may never end, such as the range `0..` ([sequences](../stdlib/prelude-sequences)) |
 
 ```nanyx
@@ -110,10 +110,7 @@ println(seq.take(0.., 3) \set.fromSeq)
 This prints `[1, 4, 9, 16]`, `[1, 2, 0]` and `[0, 1, 2]`. An endless sequence such as `0..` must be cut with `seq.take` first. When the sequence's steps need a context, so does making the collection: `fromSeq` of a `[Console] seq(int)` requires `Console`.
 
 ```nanyx
-import (
-  nanyx/queue
-  nanyx/trie
-)
+import nanyx/collections
 
 def jobs = Queue["build", "test"] \enqueue("deploy")
 def commands = StringTrie["git" => 1, "git push" => 2, "go" => 3]
@@ -165,7 +162,7 @@ The standard library's `list`, `set`, `map`, `Array`, `Slice`, `seq` (`seq[1, 2,
 Anything that can be iterated can be spread into a literal: a list, an array, a set, a map, a slice, a sequence, or a type of your own that attaches `toSeq`. A sequence is pulled when the literal is built, and spreading one whose steps need a context makes the literal need it:
 
 ```nanyx
-import nanyx/slice
+import nanyx/collections
 
 def s = set[1, 2]
 

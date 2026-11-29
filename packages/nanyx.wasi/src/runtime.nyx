@@ -6,9 +6,8 @@ export module runtime
 import (
   nanyx/async as (Async)
   nanyx/clock as (wholeMilliseconds)
-  nanyx/host.async as (cancelled, waitOnHost)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host as (cancelled, waitOnHost)
+  nanyx/host
   nanyx.http/client as (HttpError)
   nanyx.http/request as (Request)
   nanyx.http/response as (Response)

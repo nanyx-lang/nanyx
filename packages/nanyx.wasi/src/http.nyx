@@ -5,9 +5,8 @@ export module http
 
 import (
   nanyx/async as (Async)
-  nanyx/host.async as (cancelled)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host as (cancelled)
+  nanyx/host
   nanyx/text
   abi as (Output, aligned8, freeOptionalString, listFrom, readableEnd, returned, takeString, writableEnd)
   nanyx.http/client as (HttpError)

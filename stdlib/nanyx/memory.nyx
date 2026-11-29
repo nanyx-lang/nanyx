@@ -1,0 +1,6 @@
+--| Memory blocks' mutable cells: `MRef`, a single value that can be read and replaced in place.
+
+  The mutable collections are in [`nanyx/collections.mutable`](collections.mutable).
+export module memory
+
+export nanyx/mref

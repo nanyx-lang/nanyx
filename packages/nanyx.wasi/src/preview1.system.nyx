@@ -6,11 +6,10 @@
 @partial export module preview1.system
 
 import (
-  nanyx/array
   nanyx/async as (Async)
-  nanyx/host.async as (cancelled)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/collections
+  nanyx/host as (cancelled)
+  nanyx/host
   nanyx/text
   files as (bytesAt, within)
   nanyx.cli/console as (Console, IoError)

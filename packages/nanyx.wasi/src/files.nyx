@@ -4,9 +4,8 @@
 export module files
 
 import (
-  nanyx/array
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/collections
+  nanyx/host
   nanyx/text
   nanyx.fs/path as (Path)
   nanyx.fs/path as path

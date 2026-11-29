@@ -113,7 +113,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
     }
 
     /// <summary>
-    /// What can follow the import path written up to <paramref name="cursor"/>: the standard library's modules
+    /// What can follow the import path written up to <paramref name="cursor"/>: the standard library's public modules
     /// after <c>nanyx/</c>, a level at a time (<c>nanyx/text.</c> offers the modules under <c>text</c>), and in quotes
     /// the <c>.nyx</c> files and folders beside the document, or in the folder the path has reached. An untitled
     /// document has no folder, so it is offered no files. Each item replaces only the part of the path after its last
@@ -175,7 +175,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
 
         var level = written[prefix.Length..(separator + 1)];
         return new CompletionList(
-            StandardLibrary.moduleNames
+            StandardLibrary.publicModuleNames
                 .Where(name => name.StartsWith(level, StringComparison.Ordinal))
                 .Select(name => name[level.Length..])
                 .GroupBy(rest => rest.Split('.')[0])

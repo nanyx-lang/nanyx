@@ -10,8 +10,7 @@
 export module analysis.host
 
 import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
   nanyx.analysis.host/analysis.data as (Data, fromData, readAt, sizeOf, toData, writeAt)
   nanyx.analysis/analysis as (Analysis, DocComment, Report, Symbol, Ty)
   nanyx.analysis/syntax as (Module, NodeId)

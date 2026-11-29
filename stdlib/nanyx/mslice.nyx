@@ -13,7 +13,7 @@
   `from` up to but not including `to`, each moved into `0` to the length. Reading or setting one
   element gives `#notFound` or `#outOfRange` past the end, never a trap.
 
-  Each function is attached to `MSlice`, so with `import nanyx/mslice` it is called as
+  Each function is attached to `MSlice`, so with `import nanyx/collections.mutable` it is called as
   `MSlice.sort(s)`, or as `s \sort`; `xs \slice(0, 3)` makes a slice of the mutable array `xs`.
   Sorting a whole array is here too, as the sort of the slice of all of it: `MArray.sort(xs)`,
   `MArray.sortBy(xs, key)` and the rest, each stable.

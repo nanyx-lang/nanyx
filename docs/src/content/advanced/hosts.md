@@ -268,8 +268,7 @@ The root module exports `run`, which takes the entry point, loads the contexts t
 export module shout.host
 
 import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
   nanyx/text
   shout.log as (Log)
 )
@@ -328,7 +327,7 @@ A foreign function can be called, but naming one as a value, rather than calling
 
 ## Host memory
 
-A foreign function deals in addresses in the module's linear memory: WASI's `fd_write` reads the bytes it writes from a buffer, and `args_get` writes the arguments into one. [`nanyx/host.memory`](../stdlib/host-memory) gives a host that access. Every function in it requires `HostRuntime`:
+A foreign function deals in addresses in the module's linear memory: WASI's `fd_write` reads the bytes it writes from a buffer, and `args_get` writes the arguments into one. [`host.memory`](../stdlib/host-memory), which a host imports through `nanyx/host`, gives it that access. Every function in it requires `HostRuntime`:
 
 - `allocate` and `free` a block of bytes;
 - `readByte`, `readI32` and `readI64`, and `writeByte`, `writeI32` and `writeI64`, at an address;
@@ -342,7 +341,7 @@ These are the only unchecked operations a host performs. A read or a write outsi
 
 A call that waits, such as a request, shouldn't hold up the program's other [tasks](./async). A host's code that waits
 starts what it waits for, then looks whether it has finished, and between looks calls
-[`nanyx/host.async`](../stdlib/host-async)'s `waitOnHost`. That stops the task, and the scheduler runs the others. Once
+[`host.async`](../stdlib/host-async)'s `waitOnHost`, from `nanyx/host`. That stops the task, and the scheduler runs the others. Once
 every task is waiting, the scheduler calls the host's wait, the function `waitOnHost` was given, which blocks until
 something the host started may have finished, or until a timeout. Then each task that waited on the host looks again.
 The console host's requests work this way, on the runtime's `nanyx:http` and its `nanyx:async` wait:

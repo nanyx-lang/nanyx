@@ -4,10 +4,10 @@ description: Mutable stacks, last in, first out
 order: 10.7
 ---
 
-Import it as `nanyx/mstack`. Reach for an `MStack` to keep a stack inside a `memory` block: `push` and `pop` change it in place, each in constant time. Like an [`MRef`](mref), it belongs to the block it was made in, and can't leave it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MStack` to keep a stack inside a `memory` block: `push` and `pop` change it in place, each in constant time. Like an [`MRef`](mref), it belongs to the block it was made in, and can't leave it.
 
 ```nanyx
-import nanyx/mstack
+import nanyx/collections.mutable
 
 def top = memory {
   def stack = MStack.empty()
@@ -28,7 +28,7 @@ An `MStack(a)` is a stack that [`MStack.push`](#mstackpush) and [`MStack.pop`](#
 constant time. It holds its elements in an [`MRef`](mref), so it belongs to the `memory` block it
 was made in: every operation requires that block's `Memory`, and the stack can't leave the block.
 
-Each function is attached to `MStack`, so with `import nanyx/mstack` it is called as
+Each function is attached to `MStack`, so with `import nanyx/collections.mutable` it is called as
 `MStack.push(stack, 5)`, or as `stack \push(5)`. For an immutable stack, which needs no `memory`
 block, see [`Stack`](stack).
 

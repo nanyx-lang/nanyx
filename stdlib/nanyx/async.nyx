@@ -11,8 +11,7 @@
   that started it, which waits for its tasks before it returns. `start` and `await` are attached to
   `Async`, so they are in scope wherever it is. How to use them is on the
   [Async](../advanced/async) page.
-module async
-
+export module async
 --| The capability to wait. It has no members: the functions that wait, such as `http.get` and
   `file.read`, require it, so their type says that they can. Only a host provides it: its prelude
   exports `Async` and its `run` requires it, so the program's top level has it, and the host's `run`

@@ -4,7 +4,7 @@ description: Reading an element of an array, which calling the array does
 order: 8.5
 ---
 
-The part of an array's functions that is in the [prelude](prelude), so no import is needed: what calling an array reads, `xs(i)`. The rest of them are in [`nanyx/array`](array).
+The part of an array's functions that is in the [prelude](prelude), so no import is needed: what calling an array reads, `xs(i)`. The rest of them are in [`array`](array), imported from [`nanyx/collections`](collections).
 
 # Reference
 

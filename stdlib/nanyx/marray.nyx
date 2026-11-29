@@ -10,7 +10,7 @@
   never a trap. A mutable array has no `==`, order, hash or `toString`: compare or write what
   [`MArray.toArray`] gives instead.
 
-  Each function is attached to `MArray`, so with `import nanyx/marray` it is called as
+  Each function is attached to `MArray`, so with `import nanyx/collections.mutable` it is called as
   `MArray.set(xs, 1, 99)`, or as `xs \set(1, 99)`.
 module marray
 

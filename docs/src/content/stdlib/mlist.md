@@ -4,10 +4,10 @@ description: Mutable lists that grow at the end
 order: 10.8
 ---
 
-Import it as `nanyx/mlist`. Reach for an `MList` to build up a list inside a `memory` block: `add` puts an element at the end in constant time, and `set` changes one in place. Like an [`MRef`](mref), it belongs to the block it was made in, and can't leave it, so give back `MList.toList` of it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MList` to build up a list inside a `memory` block: `add` puts an element at the end in constant time, and `set` changes one in place. Like an [`MRef`](mref), it belongs to the block it was made in, and can't leave it, so give back `MList.toList` of it.
 
 ```nanyx
-import nanyx/mlist
+import nanyx/collections.mutable
 
 def squares = memory {
   def items: MList(int) = MList.empty()
@@ -31,7 +31,7 @@ when the `MList` isn't used afterwards. [`MList.at`](#mlistat) and [`MList.set`]
 `list.at` does, so code that reads or changes elements by index wants an [`MArray`](marray),
 whose `at` and `set` take constant time; an `MList` is for building a list.
 
-Each function is attached to `MList`, so with `import nanyx/mlist` it is called as
+Each function is attached to `MList`, so with `import nanyx/collections.mutable` it is called as
 `MList.add(items, 5)`, or as `items \add(5)`, and `items += 5` adds too.
 
 ## `MList`
