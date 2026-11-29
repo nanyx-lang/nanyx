@@ -1,0 +1,119 @@
+name: Release timing
+
+# How long each of the last dozen compiler releases takes to run `nanyx hello`, downloaded as a user gets it, each on a
+# fresh runner of its own: nothing of the release is cached, so its first run is cold and seeds its shipped packages as
+# a new install does. It runs after a Compiler run on main that released (a release made with the Actions token fires
+# no `release` event), and on demand with `gh workflow run "Release timing"`. The run's summary has the table, and its
+# artifact the CSV (see docs/src/content/deep-dives/releases.md, "Release timing").
+on:
+  workflow_run:
+    workflows: [Compiler]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  releases:
+    name: Releases
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      tags: ${{ steps.list.outputs.tags }}
+    steps:
+      # The last dozen compiler releases, newest first. After a Compiler run, only if that run released: the newest
+      # release is of the commit it ran on.
+      - name: List the releases to time
+        id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[] | select(.tag_name | startswith("compiler/"))][:12]')
+          newest=$(echo "$releases" | jq -r '.[0].target_commitish')
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ] && [ "$newest" != "$HEAD_SHA" ]; then
+            echo "The Compiler run on $HEAD_SHA released nothing."
+            echo "tags=[]" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=$(echo "$releases" | jq -c '[.[].tag_name]')" >> "$GITHUB_OUTPUT"
+          fi
+
+  time:
+    name: Time ${{ matrix.tag }}
+    needs: releases
+    if: needs.releases.outputs.tags != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJson(needs.releases.outputs.tags) }}
+    steps:
+      - name: Install the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          version="${TAG#compiler/}"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "nanyx-$version-linux-x64.tar.gz" --dir "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/nanyx"
+          tar -xzf "$RUNNER_TEMP/nanyx-$version-linux-x64.tar.gz" -C "$RUNNER_TEMP/nanyx"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # The first run is the cold one. The median of the ten after it is a start with the binary in the OS's file
+      # cache and the packages seeded.
+      - name: Time nanyx hello
+        run: |
+          nanyx="$RUNNER_TEMP/nanyx/nanyx"
+          ms() {
+            local start
+            start=$(date +%s%N)
+            "$nanyx" hello > /dev/null
+            echo $(( ($(date +%s%N) - start) / 1000000 ))
+          }
+          first=$(ms)
+          rest=$(for _ in $(seq 10); do ms; done | sort -n | awk '{ v[NR] = $1 } END { print (v[5] + v[6]) / 2 }')
+          echo "$VERSION: first run $first ms, then $rest ms"
+          mkdir -p timing
+          echo "$VERSION,$first,$rest" > "timing/$VERSION.csv"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-timing-${{ env.VERSION }}
+          path: timing/*.csv
+          retention-days: 1
+
+  summary:
+    name: Summary
+    needs: time
+    if: ${{ !cancelled() && needs.time.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-timing-*
+          path: timing
+          merge-multiple: true
+
+      - name: Write the times to the summary
+        run: |
+          {
+            echo "version,first_ms,median_ms"
+            cat timing/*.csv | sort -t, -k1,1Vr
+          } > release-timing.csv
+          {
+            echo "### nanyx hello, by release"
+            echo
+            echo "On a fresh ubuntu-latest runner each, from the release's linux-x64 archive. The first run is cold; the median is of the ten after it."
+            echo
+            echo "| Release | First run (ms) | Median (ms) |"
+            echo "|---|---:|---:|"
+            tail -n +2 release-timing.csv | awk -F, '{ print "| " $1 " | " $2 " | " $3 " |" }'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-timing
+          path: release-timing.csv
+          retention-days: 90

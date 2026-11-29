@@ -42,6 +42,20 @@ bump without its section fails before it is merged. What a release PR must chang
 
 The binaries aren't signed, so macOS quarantines a browser download until the user removes the flag.
 
+## Release timing
+
+The `Release timing` workflow (`.github/workflows/release-timing.yml`) times how long each of the last dozen compiler
+releases takes to run `nanyx hello`, as a user would get it: it downloads each release's `linux-x64` archive onto a
+fresh `ubuntu-latest` runner of its own, so nothing of the release is cached, and times the first run, which is cold and
+seeds the shipped packages as a new install does, and the median of the ten after it. Its summary has a table of the
+releases, newest first, and its artifact, `release-timing.csv`, the same as CSV. It runs after every Compiler run on
+`main` that released: a release made with the Actions token fires no `release` event, so it is started by the Compiler
+run, and goes on only if the newest release is of the commit that run built. `gh workflow run "Release timing"` runs it
+whenever.
+
+Each release runs on a different runner, so the times carry the runners' noise. A change of a few percent between two
+releases is within it; what the table shows is the trend, and steps such as ReadyToRun's.
+
 # The shipped packages
 
 Each release also publishes the [packages the compiler ships](./shipped-packages) to the
