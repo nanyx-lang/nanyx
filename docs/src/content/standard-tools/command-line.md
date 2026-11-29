@@ -26,6 +26,7 @@ nanyx unlist <package> <version>
 nanyx manifest --json [<package>]
 nanyx traces list [<module.def>]
 nanyx traces pin <trace> | unpin <trace>
+nanyx traces replay <trace> [--dbg-to <file>]
 nanyx search <query>
 nanyx lsp [<options>]
 nanyx hello
@@ -268,8 +269,8 @@ The exit code is as with text.
 ## `nanyx traces`
 
 A project keeps traces of its functions' calls, each the call's values and what it read, to be shown and replayed in
-the editor. [`nanyx test`](#nanyx-test) keeps each test's run; HTTP handlers' requests, and replaying a trace, are
-being built ([Debugging](../work-in-progress/debugging#plan)). They
+the editor. [`nanyx test`](#nanyx-test) keeps each test's run; HTTP handlers' requests, and the editor's view of them,
+are being built ([Debugging](../work-in-progress/debugging#plan)). They
 are in `.nanyx/traces` under the project's root, its manifest's directory, or the current directory for a script,
 which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
 pinned.
@@ -277,6 +278,16 @@ pinned.
 - **`nanyx traces list`** lists them by function, newest first, each with when it was made, what made it, a test or a
   request, whether it is pinned, and its file. With a function, as `shapes.measure`, or ``geometry.`adds points` ``
   for a def whose name has spaces, it lists that function's alone, and exits with 1 if it has none.
+- **`nanyx traces replay <trace>`** runs the traced test through the code as it is now, as `nanyx test` runs it, and
+  reports it as `nanyx test` does, with each value the project's own code binds or gives under it, at its line. Each
+  call of what is outside it, a file or an environment variable it reads, is answered from the trace, and none is made,
+  so it reads what the traced run read, whatever is there now, and an edit's effect shows without its effects. What it
+  writes to its standard output and error is written, since that reads nothing. A call the trace doesn't have, such as
+  reading a file the traced run didn't, stops it there, as a test that fails, with
+  [NYX0321](./errors#nyx0321-replay-that-diverged) and the stack. An `assert` that now fails fails it as it fails a test,
+  with the values up to there. With `--dbg-to <file>`, the values go to that file, as
+  [`nanyx run --dbg-to`](#nanyx-run) writes them, for an editor to show where they are. A replay keeps no trace of its
+  own. Replaying a request's trace isn't supported yet.
 - **`nanyx traces pin <trace>`** keeps the trace whatever newer ones come, and **`unpin`** lets it go again: one older
   than the function's newest 20 is deleted then. A file that isn't one of the project's traces exits with 1.
 

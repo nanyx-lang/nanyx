@@ -48,7 +48,7 @@ internal static partial class CliCommands
         TestIn(Shell.Process, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces);
 
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -203,9 +203,11 @@ internal static partial class CliCommands
         // As nanyx run compiles a program, without debug probes, which nothing listens to; the test build gives its dbgs
         // and crashes to the runtime itself (see TestBuild.assemble).
         // Each test's run is kept as a trace, recorded through its start function, which the build exports for it, unless
-        // that is turned off, or the run is CI's, which leaves the project's files alone.
-        var traced = !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
-        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty);
+        // that is turned off, or the run is CI's, which leaves the project's files alone. A test replayed from a trace
+        // (see `nanyx traces replay`) keeps none, and shows each value its project's own code binds or gives.
+        var traced = replaying is null && !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        var shownFiles = replaying is null ? [] : OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!));
+        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles));
         var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
         var chosenSeed = givenSeed ?? Random.Shared.NextInt64();
         var tests = TestTable.read(wasm);
@@ -264,6 +266,13 @@ internal static partial class CliCommands
         }
 
         var passed = 0;
+        using var channel = dbgTo is null ? null : DbgChannel.Open(shell.FullPath(dbgTo), root.Value, packageRoot, shell.Error);
+        if (dbgTo is not null && channel is null)
+        {
+            return 1;
+        }
+
+        var recording = replaying is not null ? TestRecording.NewReplayedFrom(replaying.Entries) : traced ? TestRecording.Recorded : TestRecording.Unrecorded;
         var runs = WasmTester.run(
             wasm,
             directory,
@@ -271,9 +280,16 @@ internal static partial class CliCommands
             FuncConvert.FromFunc<ListedTest, bool>(selected.Contains),
             chosenSeed,
             limit,
-            traced ? FSharpOption<string>.Some(CodeGen.CheckedExports.start) : FSharpOption<string>.None,
+            options.ExportStart ? FSharpOption<string>.Some(CodeGen.CheckedExports.start) : FSharpOption<string>.None,
+            recording,
             FuncConvert.FromAction<TestRun>(run =>
             {
+                // A replay's values go to the channel, for an editor to show where they are, or else under its line.
+                foreach (var hit in channel is null ? [] : run.Dbg)
+                {
+                    channel!.Write(hit);
+                }
+
                 if (FSharpOption<FSharpList<Entry>>.get_IsSome(run.Calls))
                 {
                     var header = new TraceHeader(new TracedFunction(run.Test.Module, run.Test.Name), TraceStart.NewTest(Shown(run.Test)), DateTimeOffset.Now, Toolchain.version);
@@ -291,7 +307,7 @@ internal static partial class CliCommands
                 }
                 else
                 {
-                    Report(shell.Out, run, showOutput);
+                    Report(shell.Out, run, showOutput || (replaying is not null && channel is null));
                 }
             }));
         if (runs.IsError)

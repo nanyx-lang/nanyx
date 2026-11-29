@@ -12,7 +12,7 @@ internal static partial class CliCommands
     /// <summary>
     /// List, pin or unpin the traces this project keeps, in .nanyx/traces: the calls of its tests and handlers, each kept to be shown and replayed in the editor.
     /// </summary>
-    /// <param name="arguments">`list`, with a function's name, as module.def, for its traces alone; or `pin` or `unpin` and a trace's file.</param>
+    /// <param name="arguments">`list`, with a function's name, as module.def, for its traces alone; `pin` or `unpin` and a trace's file; or `replay` and a trace's file, to run its function through the code as it is now, with `--dbg-to` and a file to write the values it shows to.</param>
     [Consolo("traces")]
     public static int Traces(params string[] arguments) => TracesIn(Shell.Process, arguments);
 
@@ -52,10 +52,45 @@ internal static partial class CliCommands
                 }
 
                 return 0;
+            case ["replay", var trace]:
+                return ReplayTrace(shell, root, trace, null);
+            case ["replay", var trace, "--dbg-to", var file]:
+                return ReplayTrace(shell, root, trace, file);
             default:
-                shell.Error.WriteLine("error: `nanyx traces` takes `list`, with a function's name for its traces alone, or `pin` or `unpin` and a trace's file");
+                shell.Error.WriteLine("error: `nanyx traces` takes `list`, with a function's name for its traces alone, `pin` or `unpin` and a trace's file, or `replay` and a trace's file, with `--dbg-to <file>` for its values");
                 return UsageError;
         }
+    }
+
+    /// <summary>
+    /// Replays the trace at <paramref name="trace"/> in the project at <paramref name="root"/>: runs its function through
+    /// the code as it is now, as <c>nanyx test</c> runs a test, with each call of what is outside it answered from the
+    /// trace and none made, showing each value the project's own code binds or gives, under its report or, with
+    /// <paramref name="dbgTo"/>, on that channel (see <c>DbgChannel</c>). A call the trace doesn't have stops it, as a
+    /// replay that diverged.
+    /// </summary>
+    private static int ReplayTrace(Shell shell, string root, string trace, string? dbgTo)
+    {
+        var path = shell.FullPath(trace);
+        FSharpResult<Trace, TraceReadError>? read = File.Exists(path) ? TraceFile.read(File.ReadAllBytes(path)) : null;
+        if (read is not { IsOk: true })
+        {
+            shell.Error.WriteLine($"'{trace}' isn't a trace: give a file `nanyx traces list` lists");
+            return 1;
+        }
+
+        var replayed = read.Value.ResultValue;
+        if (replayed.Header.Start is not TraceStart.Test test)
+        {
+            shell.Error.WriteLine("Replaying a request's trace isn't supported yet (#3314)");
+            return 1;
+        }
+
+        // A package's test runs in its package, and a script's in the script its module is.
+        var tested = ManifestModule.tryFind(root) is { IsOk: true } found && found.ResultValue is not null
+            ? root
+            : Path.Combine(root, replayed.Header.Function.Module + ".nyx");
+        return TestIn(shell, [tested], test: test.name, replaying: replayed, dbgTo: dbgTo);
     }
 
     /// <summary>The root of the project in <paramref name="shell"/>'s directory: its manifest's directory, or the directory itself.</summary>

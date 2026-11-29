@@ -129,3 +129,13 @@ do (`RecordedImports.define`), and are connected to the real calls once it is in
 runs. The calls end with how the test ended, and the CLI saves them under the test's def, with its name as what made
 the call. A build with an import a recording can't hold runs its tests untraced. `--no-traces`, or a `CI` variable of
 `true`, builds the tests without their start exported, as before.
+
+`nanyx traces replay` runs a traced test as `nanyx test` runs one test (`TestIn`, given the trace), its build showing
+the values of the project's own files (`--show-values`), and the test's wrappers replaying the trace's calls
+(`TestRecording.ReplayedFrom`). Its code may have been edited since, so its writes to standard output and error are left
+out of what is checked (`RecordingWatch.WritesUnchecked`): the trace's are passed over, and the code's are made. The
+values come back as the test's `dbg` hits do, and go under its report or to `--dbg-to`'s channel.
+
+A replay that diverges, a run's or a trace's, stops with the program's stack. A host function that throws makes a trap
+with no frames, so the wrapper calls a function of the trampoline that traps (`nanyx.diverge`), whose frames are the
+program's under it, and the divergence carries that trap (`ReplayDiverged`); the trampoline's own frame is left out.

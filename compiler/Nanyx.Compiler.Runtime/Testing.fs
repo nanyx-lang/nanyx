@@ -21,6 +21,16 @@ type TestOutcome =
     /// It was marked to expect a crash whose message contains `expected`, and crashed, as `error` says, with another.
     | CrashedOtherwise of expected: string * error: RunError
 
+/// What is done with a test's calls of what is outside it.
+type TestRecording =
+    /// They are made, as a program's are.
+    | Unrecorded
+    /// They are made, and recorded, for the test's trace (#3199, see `TestRun.Calls`).
+    | Recorded
+    /// None is made: each is answered from a trace's calls, `Entry list`, and a call the trace doesn't have fails the
+    /// test, as a replay that diverged (see `RecordedImports`).
+    | ReplayedFrom of Entry list
+
 /// What running one test of a test build did.
 type TestRun =
     { /// The test's index in the build (see `TestTable`).
@@ -83,6 +93,7 @@ module WasmTester =
         | Crashed(message, place, stack) -> Crashed(message, place, withinTest test stack)
         | ArithmeticError(fault, functionName, stack) -> ArithmeticError(fault, functionName, withinTest test stack)
         | Trapped(message, stack) -> Trapped(message, withinTest test stack)
+        | RunError.ReplayDiverged(message, stack) -> RunError.ReplayDiverged(message, withinTest test stack)
         | other -> other
 
     /// The outcome of `test`, which ended as `ran`, given the crash it expects: one that expects a crash passes by reaching
@@ -102,9 +113,9 @@ module WasmTester =
     /// stops it after `timeout`, its places in `table`, with `seed`, on a thread with the stack a program runs with. A
     /// test marked `@test(#io)` runs in `directory`, which it may read and write, with the environment variables
     /// `variables`; any other reaches no directory and sees none. A build that exports its start function, by `start`,
-    /// has it called once it is instantiated, and with `recorded`, the test's calls of what is outside it are recorded
-    /// before then, as `nanyx run --record` records a run's.
-    let private runOne (engine: Engine) (module': Module) (table: SpanTable option) (directory: string) (variables: (string * string) list) (seed: int64) (timeout: TimeSpan) (start: string option) (recorded: bool) (index: int) (test: ListedTest) =
+    /// has it called once it is instantiated, and its calls of what is outside it go through the wrappers `recording`
+    /// asks for, defined before then, as `nanyx run --record` and `--replay` define them.
+    let private runOne (engine: Engine) (module': Module) (table: SpanTable option) (directory: string) (variables: (string * string) list) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (index: int) (test: ListedTest) =
         ProgramStack.run <| fun () ->
             let output = StringBuilder()
             let hits = ResizeArray<DbgHit>()
@@ -112,8 +123,8 @@ module WasmTester =
             let printed = new IO.MemoryStream()
             let errors = new IO.MemoryStream()
             let mutable finish = ignore
-            use recording = new MemoryStream()
-            use writer = new BinaryWriter(recording)
+            use recordedCalls = new MemoryStream()
+            use writer = new BinaryWriter(recordedCalls)
             // Set by a crash that is an error the compiler deferred to run time (see `CrashImport`).
             let deferred = ref false
             // The store holds the files WASI writes the test's standard streams to until it is disposed, and Windows
@@ -125,10 +136,13 @@ module WasmTester =
                     // A traced test's calls of WASI go through wrappers, connected to the real calls once it is
                     // instantiated, before its start function runs (see `RecordedImports`).
                     let session =
-                        if recorded then
+                        match recording with
+                        | Recorded ->
                             RecordingFile.writeHeader writer { FormatVersion = RecordingFile.formatVersion; CompilerVersion = ""; ProgramHash = [||] }
                             Some(RecordedImports.define linker module' (Recording writer) RecordingWatch.none)
-                        else None
+                        // A trace is replayed through code that may have been edited: what it writes isn't checked.
+                        | ReplayedFrom entries -> Some(RecordedImports.define linker module' (Replaying entries) { RecordingWatch.none with WritesUnchecked = true })
+                        | Unrecorded -> None
                     if session.IsNone then
                         linker.DefineWasi()
                         AsyncImport.define linker (AsyncImport.Waits())
@@ -165,10 +179,10 @@ module WasmTester =
                     IO.File.Delete input
             let written = Encoding.UTF8.GetString(errors.ToArray())
             let calls =
-                if not recorded then None
+                if recording <> Recorded then None
                 else
                     writer.Flush()
-                    match RecordingFile.read (recording.ToArray()) with
+                    match RecordingFile.read (recordedCalls.ToArray()) with
                     | Ok(_, entries) -> Some(entries @ [ Ended(match outcome with Passed -> 0 | Failed(Exited code) -> code | _ -> 1) ])
                     | Error _ -> None
             { Index = index
@@ -182,23 +196,23 @@ module WasmTester =
     /// Runs the tests of the test build `wasm` (see `TestTable`) that `selected` chooses, one at a time and each in an
     /// instance of its own, with `seed` for their `Random`, stopping each that runs for longer than `timeout`, and gives
     /// each to `report` as it ends; a `#io` test runs in `directory`, the package's or the script's, with the environment
-    /// variables `variables`. With `traced`, the name a build that exports its start function exports it by, each test's
-    /// calls are recorded, for its trace (see `TestRun.Calls`), unless the build makes a call a recording can't hold
-    /// (see `RecordedImports.unsupported`), when it runs untraced. Gives the runs, in the order of their indexes, or why
-    /// the build can't be run.
-    let run (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (traced: string option) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+    /// variables `variables`. A build that exports its start function gives its name, `start`, and its tests' calls go
+    /// as `recording` says: recorded, for each test's trace, unless the build makes a call a recording can't hold (see
+    /// `RecordedImports.unsupported`), when they are made unrecorded; or answered from a trace. Gives the runs, in the
+    /// order of their indexes, or why the build can't be run.
+    let run (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (report: TestRun -> unit) : Result<TestRun list, RunError> =
         use engine = ProgramStack.engine (fun config -> config.WithEpochInterruption true)
         match WasmRunner.compile engine (Binary wasm) with
         | Error error -> Error error
         | Ok module' ->
             use module' = module'
             let table = SpanTable.read wasm
-            let recorded = traced.IsSome && List.isEmpty (RecordedImports.unsupported module')
+            let recording = if recording = Recorded && not (List.isEmpty (RecordedImports.unsupported module')) then Unrecorded else recording
             TestTable.read wasm
             |> List.indexed
             |> List.filter (snd >> selected)
             |> List.map (fun (index, test) ->
-                let run = runOne engine module' table directory variables seed timeout traced recorded index test
+                let run = runOne engine module' table directory variables seed timeout start recording index test
                 report run
                 run)
             |> Ok

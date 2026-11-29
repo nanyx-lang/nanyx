@@ -78,6 +78,8 @@ let ``A replay that asks for something else stops there, naming the call and wha
     Assert.Contains("error NYX0321: Replay that diverged", replayed.StandardError)
     Assert.Contains("the program called 'path_open'", replayed.StandardError)
     Assert.Contains("with 'data.txt', where the recording has 'data.txx'", replayed.StandardError)
+    // With the stack where it diverged, the program's own line among it, and none of the trampoline's.
+    Assert.Contains("<top level> (main.nyx:11)", replayed.StandardError)
     // What the program wrote before it diverged is written again.
     Assert.StartsWith("start\n#some(hi)\n", replayed.StandardOutput)
 

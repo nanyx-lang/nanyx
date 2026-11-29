@@ -7,8 +7,9 @@ open System.Text
 open Wasmtime
 open Nanyx.Runtime
 
-/// A replay the program didn't follow: it asked for something other than what the recording holds next.
-exception ReplayDiverged of message: string
+/// A replay the program didn't follow: it asked for something other than what the recording holds next. `trap` is a trap
+/// made where it did, whose frames are the program's stack there (see `RecordedImports.trampoline`), when there is one.
+exception ReplayDiverged of message: string * trap: TrapException option
 
 /// Where a recording is written to, or read from, as a program runs.
 type RecordingMode =
@@ -29,11 +30,16 @@ type RecordingWatch =
       Diverging: string -> unit
       /// Whether a replay writes what the program writes to its standard output and error: not where the debugger
       /// replays a run again to step back, up to where the run it stepped back from had written it.
-      Echoes: unit -> bool }
+      Echoes: unit -> bool
+      /// Whether a replay leaves the program's writes to its standard output and error out of what it checks: each is
+      /// made, and the recording's are passed over. A trace is replayed so (#3312), through code that may have been
+      /// edited since: what the code writes reads nothing, so it can't change what the code sees, and an `assert` that
+      /// now fails writes its message.
+      WritesUnchecked: bool }
 
 module RecordingWatch =
     /// Nobody watching: a plain `nanyx run --record` or `--replay`.
-    let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore; Echoes = fun () -> true }
+    let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore; Echoes = (fun () -> true); WritesUnchecked = false }
 
 /// The program's calls of what is outside it recorded and replayed at the WebAssembly import boundary: each import the
 /// program has of WASI preview 1, and of the runtime's own HTTP client and wait (`HttpImport`, `AsyncImport`), is
@@ -193,9 +199,16 @@ module RecordedImports =
     /// The name the trampoline exports the call `name` of `moduleName` by.
     let private exportName (moduleName: string, name: string) = $"{moduleName}.{name}"
 
+    /// The export of the trampoline that traps, which a replay calls where it diverges: a trap a host function raises has
+    /// no frames, and this one has the program's under it.
+    let private divergeName = "nanyx.diverge"
+
+    /// The trampoline's module name, whose frames are left out of a stack.
+    let trampolineModuleName = "nanyx:record"
+
     /// The trampoline for the calls `imported`, each a module, a name and its parameters' and results' kinds: a module
-    /// that imports the program's memory and each call, and exports the memory, as `memory`, and each call, by
-    /// `exportName`.
+    /// that imports the program's memory and each call, and exports the memory, as `memory`, each call, by
+    /// `exportName`, and a function that traps, by `divergeName`.
     let private trampoline (imported: ((string * string) * ValueKind list * ValueKind list) list) =
         let signature (parameters: ValueKind list) (results: ValueKind list) =
             let listed (keyword: string) (kinds: ValueKind list) =
@@ -215,6 +228,7 @@ module RecordedImports =
           yield! imports
           yield "  (export \"memory\" (memory 0))"
           yield! exports
+          yield $"  (func (export \"{divergeName}\") unreachable)"
           yield ")" ]
         |> String.concat "\n"
 
@@ -227,14 +241,21 @@ module RecordedImports =
     /// What a recorded run is being given or answered from, and how far it has got: what `define` keeps for one run.
     type Session internal (mode: RecordingMode, watch: RecordingWatch) =
         let ids = Dictionary<string * string, int>()
-        let mutable remaining =
-            match mode with
-            | Replaying entries -> entries |> List.choose (function CallMade call -> Some call | _ -> None)
-            | Recording _ -> []
         let names =
             match mode with
             | Replaying entries -> entries |> List.choose (function ImportName(id, moduleName, name) -> Some (id, (moduleName, name)) | _ -> None) |> Map.ofList
             | Recording _ -> Map.empty
+        let known = calls ()
+        let mutable remaining =
+            match mode with
+            | Replaying entries ->
+                entries
+                |> List.choose (function CallMade call -> Some call | _ -> None)
+                // A write to standard output or error isn't checked, when the watcher says so (see `WritesUnchecked`).
+                |> List.filter (fun call ->
+                    not watch.WritesUnchecked
+                    || not (names |> Map.tryFind call.Import |> Option.exists (fun called -> known.[called].Echoed && known.[called].Replayed (Array.ofList call.Arguments))))
+            | Recording _ -> []
         let ended = match mode with Replaying entries -> entries |> List.exists (function Ended _ -> true | _ -> false) | Recording _ -> false
         let mutable made = 0
         let mutable forward: IReadOnlyDictionary<string, Function> = Dictionary<string, Function>()
@@ -272,10 +293,18 @@ module RecordedImports =
         /// Tells the watcher of the call `called` made or answered, as `call`.
         member internal _.Called (called: string * string) (call: Call) = watch.Called called call
 
-        /// Stops the replay, which diverged as `message` says.
+        /// Stops the replay, which diverged as `message` says, with the program's stack, from a trap the trampoline makes.
         member internal _.Diverge(message: string) : 'a =
             watch.Diverging message
-            raise (ReplayDiverged message)
+            let trap =
+                match forward.TryGetValue divergeName with
+                | true, diverge ->
+                    try
+                        diverge.Invoke() |> ignore
+                        None
+                    with :? TrapException as trap -> Some trap
+                | _ -> None
+            raise (ReplayDiverged(message, trap))
 
         /// The calls the replay has made.
         member internal _.Made = made
@@ -347,6 +376,7 @@ module RecordedImports =
                                 session.Record writer called made
                                 session.Called called made
                                 given
+                            | Replaying _ when watch.WritesUnchecked && call.Echoed && call.Replayed args -> session.Call called args parameters
                             | Replaying _ ->
                                 let recorded = session.Next called call.Pointers (List.ofArray args) inputs session.Step
                                 session.Called called recorded
@@ -400,8 +430,9 @@ module RecordedImports =
         AsyncImport.define linker waits
         HttpImport.define linker waits
         linker.Define("program", "memory", instance.GetMemory "memory")
-        use trampolineModule = Module.FromText(engine, "nanyx:record", trampoline imported)
+        use trampolineModule = Module.FromText(engine, trampolineModuleName, trampoline imported)
         let trampolineInstance = linker.Instantiate(store, trampolineModule)
         session.Forward <-
-            (imported |> List.map (fun (call, _, _) -> exportName call, trampolineInstance.GetFunction(exportName call)) |> dict |> Dictionary
+            ((divergeName, trampolineInstance.GetFunction divergeName)
+             :: (imported |> List.map (fun (call, _, _) -> exportName call, trampolineInstance.GetFunction(exportName call))) |> dict |> Dictionary
              :> IReadOnlyDictionary<_, _>)

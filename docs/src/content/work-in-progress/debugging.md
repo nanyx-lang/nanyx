@@ -121,7 +121,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Live mode: a switch between `dbg` values only and every value: built ([Live mode](../standard-tools/vs-code-extension#live-mode)) | [#3201](https://github.com/nanyx-lang/nanyx/issues/3201), [#3198](https://github.com/nanyx-lang/nanyx/issues/3198) | #2055 |
 | Traces 1: trace files and the store, `nanyx traces`: built ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)) | [#3310](https://github.com/nanyx-lang/nanyx/issues/3310) | #2042 |
 | Traces 2: each test's run kept as a trace: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)) | [#3311](https://github.com/nanyx-lang/nanyx/issues/3311) | #3310 |
-| Traces 3: replaying a trace through the code as it is now, showing every binding | [#3312](https://github.com/nanyx-lang/nanyx/issues/3312) | #3310 |
+| Traces 3: replaying a trace through the code as it is now, showing every binding: built ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)) | [#3312](https://github.com/nanyx-lang/nanyx/issues/3312) | #3310 |
 | Traces 4: the editor's Traces view, replaying the picked trace on save | [#3313](https://github.com/nanyx-lang/nanyx/issues/3313) | #3312 |
 | Traces 5: each request an HTTP handler receives kept as a trace | [#3314](https://github.com/nanyx-lang/nanyx/issues/3314) | #3310 |
 | Evaluating a pure expression in a script's frame, from its locals' printed text: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | #2041 |
