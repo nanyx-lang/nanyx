@@ -11,7 +11,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// <summary>
 /// Offers the names in scope at the cursor, with their types, and the language's keywords; after a dot, the fields
 /// of a record or the names under a prefix (an import's alias, a type's attached definitions); and in an import, the
-/// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>). Completion is asked
+/// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>); and on a script's
+/// <c>::install</c> or <c>::host</c> line, the versions of its package the index lists (see <see cref="Versions"/>). Completion is asked
 /// for while the user types, when the text often does not parse, so these come from the document's last compile that
 /// was typed, at the place there nearest the cursor (see <see cref="OpenDocument.NearestInLastGood"/>): a name
 /// declared since is not offered until the text parses again. Nothing is offered in a comment or a string, or where a
@@ -52,6 +53,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
             return ImportPaths(request.TextDocument.Uri, document, import, cursor);
         }
 
+        if (CompletionContext.DirectiveVersionAt(text, cursor) is { } version)
+        {
+            return Versions(document, version, cursor);
+        }
+
         var wordStart = CompletionContext.WordStart(text, cursor);
         if (CompletionContext.StartsShorthandMember(text, wordStart))
         {
@@ -85,6 +91,25 @@ public sealed class CompletionHandler : CompletionHandlerBase
             SortText = $"3{keyword}"
         });
         return new CompletionList(names.Concat(keywords));
+    }
+
+    /// <summary>
+    /// The versions of the package a script's <c>::install</c> or <c>::host</c> line names that the package index lists
+    /// and a new resolution could choose (see <see cref="Script.choosableIn"/>), newest first, each replacing what is
+    /// written of the version so far. A script names the exact version it uses, so these are exact versions.
+    /// </summary>
+    private CompletionList Versions(OpenDocument document, DirectiveVersion version, int cursor)
+    {
+        var range = document.Positions.ToRange(cursor - version.Written.Length, cursor);
+        var versions = Script.choosableIn(_settings.PackageStore(), version.Package).Reverse().ToList();
+        return new CompletionList(versions.Select((found, index) => new CompletionItem
+        {
+            Label = found.ToString(),
+            Kind = CompletionItemKind.Value,
+            Detail = index == 0 ? $"{version.Package}, newest" : version.Package,
+            SortText = index.ToString("D4"),
+            TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = range, NewText = found.ToString() })
+        }));
     }
 
     /// <summary>

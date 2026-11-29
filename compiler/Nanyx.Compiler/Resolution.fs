@@ -219,13 +219,18 @@ module Resolution =
                 |> List.map (fun name -> $"'{locked.Name}' {locked.Version} depends on '{name}', which it doesn't lock"))
         List.distinct (required @ reached)
 
-    /// The newest version of `name` that `store` lists (see `PackageIndex.listing`) and a new resolution could choose, if
-    /// there is one; or why the index can't be read.
-    let newest (store: PackageStore) (name: string) : Result<SemanticVersion option, string> =
+    /// The versions of `name` that `store` lists (see `PackageIndex.listing`) and a new resolution could choose, oldest
+    /// first: none that is unlisted, that this compiler can't build, or that is a pre-release. Or why the index can't be
+    /// read.
+    let choosable (store: PackageStore) (name: string) : Result<SemanticVersion list, string> =
         PackageIndex.listing store name
         |> Result.map (fun (_, listed, _) ->
             listed
             |> List.map (candidate store name None)
             |> List.filter (fun version -> version.Unusable.IsNone && version.Version.PreRelease.IsEmpty)
-            |> List.map _.Version
-            |> List.tryLast)
+            |> List.map _.Version)
+
+    /// The newest version of `name` that `store` lists and a new resolution could choose (see `choosable`), if there is
+    /// one; or why the index can't be read.
+    let newest (store: PackageStore) (name: string) : Result<SemanticVersion option, string> =
+        choosable store name |> Result.map List.tryLast
