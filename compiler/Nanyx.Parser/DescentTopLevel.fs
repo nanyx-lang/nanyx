@@ -211,7 +211,23 @@ let typeDefinition (c: Cursor) : Definition =
         c.Across(fun c -> c.Token.IsSome) |> ignore
         let body = bodyWithWhere c
         declaring name nameSpan (TypeDef(name, withKind (List.ofSeq modifiers) kind @ scope, parameters, body))
-    match c.Attempt contextDefinition with
+    // Whether `contextDefinition` can read past `context`, after the `export` and `scoped` it takes before it: where
+    // `context` isn't there, or `type` is the name after it, it would fail having taken what came before, and this notes
+    // what it would have noted (#3329).
+    let contextNext () =
+        let exportFirst = c.IsAt(0, Keyword, "export")
+        let afterExport = if exportFirst then 1 else 0
+        let scoped = c.IsAt(afterExport, Name, "scoped")
+        let afterScoped = if scoped then afterExport + 1 else afterExport
+        let at = if scoped && not exportFirst && c.IsAt(afterScoped, Keyword, "export") then afterScoped + 1 else afterScoped
+        if not (c.IsAt(at, Keyword, "context")) then
+            c.NoteAt(at, "`context`")
+            false
+        elif c.IsAt(at + 1, Keyword, "type") then
+            c.NoteAt(at + 2)
+            false
+        else true
+    match c.AttemptIf(contextNext (), contextDefinition) with
     | Some definition -> definition
     | None -> typeDefinition ()
 

@@ -291,7 +291,6 @@ and private typeTag (c: Cursor) =
                     TypeExpr.at (c.SpanFrom fieldsStart) (TypeRecord items)
                 // Positional types, then named fields, as a record type writes them: `#rect(string, width: float)`.
                 let mixed () =
-                    if not (mayHoldField c -1) then raise NoMatch
                     let fieldsStart = c.Start
                     let positional =
                         many c (fun () ->
@@ -306,11 +305,21 @@ and private typeTag (c: Cursor) =
                     let r = payload ()
                     if not (c.Is RightParen) then raise NoMatch
                     r
+                // Whether `fields` can read past its first field's name: a name with a `:` or `::` after it on its line.
+                // Where the name is there without one, it would fail having taken the name, and this notes that (#3329).
+                // A `?` after it is left to `fields`, which reports it.
+                let fieldsNext () =
+                    if not (c.IsAt(0, Name) || c.IsAt(0, Keyword)) then false
+                    elif c.AdjacentAt 1 && c.IsAt(1, Operator, "?") then true
+                    elif c.OnSameLineAt 1 && (c.IsAt(1, Colon) || c.IsAt(1, DoubleColon)) then true
+                    else
+                        c.NoteAt 1
+                        false
                 let inner =
-                    match c.Attempt(closed fields) with
+                    match c.AttemptIf(fieldsNext (), closed fields) with
                     | Some record -> record
                     | None ->
-                        match c.Attempt(closed mixed) with
+                        match c.AttemptIf(mayHoldField c -1, closed mixed) with
                         | Some record -> record
                         | None -> typeListToType (typeList c)
                 c.Expect RightParen |> ignore
@@ -439,8 +448,11 @@ and private typeAtom (c: Cursor) : TypeExpr =
           fun () ->
               c.AttemptIf((if c.Is LeftParen then mayHoldField c 0 else c.StartsWith LeftParen), fun () -> typeRecord c)
           fun () -> c.AttemptIf(c.StartsWith LeftParen, fun () -> typeTupleOrParen c)
-          fun () -> c.Attempt(fun () -> typeIdentifier c)
-          fun () -> c.Attempt(fun () -> c.Fail "a type") ]
+          // A name, read as `identifierWithSpan` reads one, which fails noting nothing where there is none, or a `$`,
+          // which `noDollar` reports.
+          fun () -> c.AttemptIf(c.Is Name || c.Is Keyword || c.Is Dollar, fun () -> typeIdentifier c)
+          // Nothing else is a type: what `Fail` notes, without the exception (#3329).
+          fun () -> c.Expecting "a type"; None ]
 
 /// A type, `mut T` (a cell's type), and no `?` after it.
 and internal typePostfix (c: Cursor) =

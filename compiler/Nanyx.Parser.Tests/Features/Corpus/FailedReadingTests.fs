@@ -20,15 +20,29 @@ let ``A def whose every part has one reading is read with no reading that fails`
     Assert.Equal((0, 200), failedReadings "t.nyx" source)
 
 [<Fact>]
-let ``The standard library and the packages are read with fewer readings that fail than lines`` () =
-    // prelude-lists.nyx tried 31 a line.
+let ``Qualified names, tag payloads, record member patterns and type definitions are read with no reading that fails`` () =
+    // Each line tried 9 readings that failed (#3329): `r.a` as a call, `(x)` as `()` and as a record member pattern,
+    // `(a, b)`'s names as `a = ...`, `#some(int)` as named fields and as mixed ones, and `type` as a context's definition.
+    let source =
+        [ for i in 1..100 ->
+              $"""type T{i} = #some(int) | #none
+def f{i} = {{ r -> match r.a
+  | #some(x) -> x
+  | #pair(a, b) -> a + b
+  | _ -> 0 }}""" ]
+        |> String.concat "\n"
+    Assert.Equal((0, 500), failedReadings "t.nyx" (source.ReplaceLineEndings "\n"))
+
+[<Fact>]
+let ``The standard library and the packages are read with fewer readings that fail than one in five lines`` () =
+    // prelude-lists.nyx tried 31 a line; then, before #3329, the library and the packages tried more than one in two.
     let files =
         Corpus.files.Value
         |> List.filter (fun piece -> piece.Name.StartsWith "stdlib" || piece.Name.StartsWith "packages")
         |> List.map (fun piece -> failedReadings piece.Name piece.Source)
     let failed = files |> List.sumBy fst
     let lines = files |> List.sumBy snd
-    Assert.InRange(failed, 0, lines - 1)
+    Assert.InRange(failed, 0, lines / 5)
 
 [<Fact>]
 let ``The prelude's lists are read with fewer readings that fail than lines`` () =

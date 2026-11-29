@@ -31,8 +31,11 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
   than a token, so where the token at the cursor rules an alternative out, the parser skips it rather than try it
   (`Cursor.AttemptIf`, and `sepBy1If` and `manyIf` for a list's separators and items): it asks what the alternative
   would read first, and where that isn't there notes what the alternative would have noted, so that a syntax error's
-  message is the same as trying it gives (`Cursor.Expects`, `Cursor.NoteAt`). `ParseState.NoMatches` counts the
-  alternatives that were tried and failed, fewer than one a line in the standard library. The files read, in order: types, with a field's default and a `where` constraint read as
+  message is the same as trying it gives (`Cursor.Expects`, `Cursor.NoteAt`). Where an alternative would read a few
+  tokens before failing, the parser looks that far ahead: a qualified name with no call after it, `#some(int)` read as
+  named fields, a tag's payload `(x)` or `(a, b)` read as a record member pattern, an integer reading at a float
+  ([#3329](https://github.com/nanyx-lang/nanyx/issues/3329)). `ParseState.NoMatches` counts the alternatives that were
+  tried and failed, fewer than one in five lines of the standard library and the packages. The files read, in order: types, with a field's default and a `where` constraint read as
   expressions; literals, with a `+` or `-` written straight before a number as its sign and `1.` as a float, though the
   lexer reads both apart, and a number with a unit as a `UnitLit` that keeps the number exactly, as digits and a power
   of ten (`WrittenNumber`), and whether it was written whole or as a decimal; patterns, with a guard's lambda and a custom pattern's arguments read as expressions;
