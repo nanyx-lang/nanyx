@@ -59,7 +59,7 @@ export interface TestRunEvent extends ListedTest {
   output?: string;
   errors?: string;
   /** Each `dbg` it reached, in order, its file named as a failure's place names it. */
-  dbg?: { file: string; line: number; column: number; value: string }[];
+  dbg?: { file: string; line: number; column: number; value: string; kind?: string }[];
 }
 
 export interface DiagnosticEvent {

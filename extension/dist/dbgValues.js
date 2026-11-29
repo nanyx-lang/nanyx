@@ -130,9 +130,12 @@ function sitesOf(hits, keep = exports.keptValues) {
         return [file, inOrder(sites)];
     }));
 }
-/** The hits of a test run, its `dbg` objects, with their files from `root`, the package's directory or a script's. */
+/**
+ * The hits of a test run, its `dbg` objects, with their files from `root`, the package's directory or a script's, each a
+ * `dbg` the test writes or a value a replay shows (see `traces.ts`).
+ */
 function testHits(root, hits) {
-    return hits.map((hit) => ({ ...hit, file: path.isAbsolute(hit.file) ? hit.file : path.join(root, hit.file), kind: "dbg" }));
+    return hits.map((hit) => ({ ...hit, file: path.isAbsolute(hit.file) ? hit.file : path.join(root, hit.file), kind: hit.kind === "value" ? "value" : "dbg" }));
 }
 /** How long a value is shown at the end of a line before it is cut short. */
 const shownLength = 80;

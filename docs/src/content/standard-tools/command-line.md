@@ -24,9 +24,9 @@ nanyx api-check <older.nyxpkg> <newer.nyxpkg>
 nanyx publish [<package>]
 nanyx unlist <package> <version>
 nanyx manifest --json [<package>]
-nanyx traces list [<module.def>]
+nanyx traces list [<module.def>] [--format json]
 nanyx traces pin <trace> | unpin <trace>
-nanyx traces replay <trace> [--dbg-to <file>]
+nanyx traces replay <trace> [--dbg-to <file> | --format json]
 nanyx search <query>
 nanyx lsp [<options>]
 nanyx hello
@@ -254,8 +254,8 @@ With `--format json`, `nanyx test` writes one JSON object on each line of standa
   `null`, `{}` for `@test(#crashes)`, or `{"text": ...}`), its `outcome` (`passed`, `failed`, `timedOut` with
   `timeoutSeconds`, `didNotCrash`, or `crashedOtherwise` with the text it `expected`), what it printed (`output`),
   what it wrote to its standard error (`errors`), and each [`dbg`](../stdlib/console#dbg) it reached, in order (`dbg`),
-  with its `file`, `line`, `column` and `value`, which `output` has too. A test that failed or crashed otherwise has a `failure`: its `kind` (`crashed`, `trapped`, `arithmetic`, `stackOverflow`, `outOfMemory`,
-  `exited` or `other`), its `message`, the `place` of the program's code a crash was in, with its `file`, `line` and
+  with its `file`, `line`, `column`, `value` and `kind`, `dbg` or, in a replay, `value`, which `output` has too. A test that failed or crashed otherwise has a `failure`: its `kind` (`crashed`, `trapped`, `arithmetic`, `stackOverflow`, `outOfMemory`,
+  `exited`, `diverged` for a replayed trace, or `other`), its `message`, the `place` of the program's code a crash was in, with its `file`, `line` and
   `column`, and its `stack`, innermost first, each frame's `function` with its `file` and `line`.
 - **`summary`**, last: whether the tests were `built`, how many `passed` and `failed`, and the `seed`. A build that
   fails writes its diagnostics and a summary with `built` false, and a package with no tests a summary alone.
@@ -277,7 +277,10 @@ pinned.
 
 - **`nanyx traces list`** lists them by function, newest first, each with when it was made, what made it, a test or a
   request, whether it is pinned, and its file. With a function, as `shapes.measure`, or ``geometry.`adds points` ``
-  for a def whose name has spaces, it lists that function's alone, and exits with 1 if it has none.
+  for a def whose name has spaces, it lists that function's alone, and exits with 1 if it has none. With
+  `--format json`, it writes a JSON object a line, for a tool such as the editor's Traces view: each trace's
+  `function`, as written, its `module` and `name`, its `path`, when it was made (`madeAt`), whether it is `pinned`, and
+  what made it (`start`: `{"kind": "test", "name": ...}` or `{"kind": "request", "method": ..., "path": ...}`).
 - **`nanyx traces replay <trace>`** runs the traced test through the code as it is now, as `nanyx test` runs it, and
   reports it as `nanyx test` does, with each value the project's own code binds or gives under it, at its line. Each
   call of what is outside it, a file or an environment variable it reads, is answered from the trace, and none is made,
@@ -286,8 +289,10 @@ pinned.
   reading a file the traced run didn't, stops it there, as a test that fails, with
   [NYX0321](./errors#nyx0321-replay-that-diverged) and the stack. An `assert` that now fails fails it as it fails a test,
   with the values up to there. With `--dbg-to <file>`, the values go to that file, as
-  [`nanyx run --dbg-to`](#nanyx-run) writes them, for an editor to show where they are. A replay keeps no trace of its
-  own. Replaying a request's trace isn't supported yet.
+  [`nanyx run --dbg-to`](#nanyx-run) writes them, for an editor to show where they are. With `--format json`, it
+  reports as [`nanyx test --format json`](#json) does, the values among the test's `dbg` with the `kind` `value`, and a
+  replay that stopped at a call the trace doesn't have with the failure `kind` `diverged`. A replay keeps no trace of
+  its own. Replaying a request's trace isn't supported yet.
 - **`nanyx traces pin <trace>`** keeps the trace whatever newer ones come, and **`unpin`** lets it go again: one older
   than the function's newest 20 is deleted then. A file that isn't one of the project's traces exits with 1.
 
