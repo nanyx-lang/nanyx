@@ -92,7 +92,12 @@ module that a compile imports is kept too, once it checks without errors (`check
 every file its check read: its own, its other fragments' and those of the modules it imports, all the way down. A
 later compile reuses it while each of those files reads the same, through the compile's own reader (the editor's
 buffer for a file it has open), and while the package's module table is the same; otherwise it is checked again
-([#1270](https://github.com/nanyx-lang/nanyx/issues/1270)). So typing in a small file that imports a large module
+([#1270](https://github.com/nanyx-lang/nanyx/issues/1270)). A file a package build checks as one of its own is kept
+the same way (`Compiler.typecheckPackageFile`), so an import of it from beneath another file's import, which is checked
+on its own to record what it reads, reuses it rather than checking it again
+([#3326](https://github.com/nanyx-lang/nanyx/issues/3326)). The package's modules the build has already checked are
+offered to it, each adding the files its own check read; one whose reads aren't known, as one with errors, means the
+file isn't kept. So typing in a small file that imports a large module
 does not check the large one again on every change. A package build also hands each file's compile the modules the
 files before it checked (`Package.build`).
 
