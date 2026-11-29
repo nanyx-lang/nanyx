@@ -59,7 +59,7 @@ root and prelude (built, [#3172](https://github.com/nanyx-lang/nanyx/issues/3172
   package = (
     name = "acme.lint"
     version = "1.0.0"
-    nanyx = "0.57"
+    nanyx = "0.58"
     sources = ["src/**/*.nyx"]
     linter = (
       root = "acme.lint"
