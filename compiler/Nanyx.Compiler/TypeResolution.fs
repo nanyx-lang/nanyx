@@ -559,7 +559,7 @@ let private unknownTypeErrors (state: InferState) (parameters: Set<Identifier>) 
                 |> Diagnostics.about typeName
             else
                 Diagnostics.at DiagnosticCodes.UnknownType span
-                    ($"'{typeName}' is not in scope" + StandardLibraryImports.hint state.StandardLibraryExports.Value typeName)
+                    ($"'{typeName}' is not in scope" + StandardLibraryImports.hint state.StandardLibraryImports.Value typeName)
                 |> Diagnostics.about typeName)
     let outside =
         named

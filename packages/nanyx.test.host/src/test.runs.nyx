@@ -6,8 +6,7 @@ module test.runs
 
 import (
   nanyx/async as (Async)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
   nanyx/random as random
   nanyx/random as (Random)
   nanyx.cli/console as (Console, IoError)

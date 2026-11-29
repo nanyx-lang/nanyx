@@ -8,7 +8,7 @@
   `list.at` does, so code that reads or changes elements by index wants an [`MArray`](marray),
   whose `at` and `set` take constant time; an `MList` is for building a list.
 
-  Each function is attached to `MList`, so with `import nanyx/mlist` it is called as
+  Each function is attached to `MList`, so with `import nanyx/collections.mutable` it is called as
   `MList.add(items, 5)`, or as `items \add(5)`, and `items += 5` adds too.
 module mlist
 

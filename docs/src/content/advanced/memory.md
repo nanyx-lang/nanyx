@@ -97,10 +97,10 @@ A cell can be passed to a function, but nothing else can hold one: `mut T` anywh
 
 # References
 
-A reference, `MRef(a)` from [`nanyx/mref`](../stdlib/mref), is a cell that is a value. It can be held in a record, a list or another reference, passed without `mut`, and returned from a function, and every holder sees what `MRef.set` changes:
+A reference, `MRef(a)` from [`nanyx/memory`](../stdlib/memory), is a cell that is a value. It can be held in a record, a list or another reference, passed without `mut`, and returned from a function, and every holder sees what `MRef.set` changes:
 
 ```nanyx
-import nanyx/mref
+import nanyx/memory
 
 def bump: [Memory] MRef(int) -> () = { r ->
   MRef.update(r, { n -> n + 1 })
@@ -159,7 +159,7 @@ A lambda that captures one of the block's references, or a value that holds one,
 Nor may an inner block keep what requires its own `Memory` in an outer block's cell or reference, which outlives it. Storing what a reference holds is fine:
 
 ```nanyx
-import nanyx/mref
+import nanyx/memory
 
 def total = memory {
   mut kept = []
@@ -228,10 +228,10 @@ That costs a little at a store. A reference, a captured cell and a mutable array
 
 # Mutable collections
 
-A stack or a list that changes in place is a value, as a reference is, and belongs to its block in the same way. To keep a stack in a block, use an `MStack` from [`nanyx/mstack`](../stdlib/mstack): `push` and `pop` change it in place, each in constant time.
+A stack or a list that changes in place is a value, as a reference is, and belongs to its block in the same way. To keep a stack in a block, use an `MStack` from [`nanyx/collections.mutable`](../stdlib/collections-mutable) ([reference](../stdlib/mstack)): `push` and `pop` change it in place, each in constant time.
 
 ```nanyx
-import nanyx/mstack
+import nanyx/collections.mutable
 
 def top = memory {
   def stack = MStack.empty()
@@ -242,10 +242,10 @@ def top = memory {
 }
 ```
 
-An `MList` from [`nanyx/mlist`](../stdlib/mlist) grows at the end with `add`, or `+=`, and reads and sets its elements by index. Both are written in Nanyx over `MRef`, so every operation requires the block's `Memory`, and neither can leave the block. Each says so in its declaration, `type MStack(a) = [Memory] private MRef(list(a))`, as a type of your own that holds an `MRef` or an `MArray` must ([Types in a scope](./contexts#types-in-a-scope)).
+An [`MList`](../stdlib/mlist), from `nanyx/collections.mutable` too, grows at the end with `add`, or `+=`, and reads and sets its elements by index. Both are written in Nanyx over `MRef`, so every operation requires the block's `Memory`, and neither can leave the block. Each says so in its declaration, `type MStack(a) = [Memory] private MRef(list(a))`, as a type of your own that holds an `MRef` or an `MArray` must ([Types in a scope](./contexts#types-in-a-scope)).
 
 ```nanyx
-import nanyx/mlist
+import nanyx/collections.mutable
 
 def names = memory {
   def items: MList(string) = MList.empty()
@@ -257,13 +257,10 @@ def names = memory {
 
 `+=` is a [spare operator](../tour/operators#the-operators) that `MList` attaches, so `items += x` is `MList.add(items, x)`, and gives `()`. It doesn't assign: a `mut` cell changes with `:=`, so `count += 1` on one is an error that says to write `count := count + ...`.
 
-An `MArray` from [`nanyx/marray`](../stdlib/marray) is a fixed-length array whose elements `set` changes in place, laid out in one block as an [`Array`](../stdlib/array) is. It belongs to its block too. Converting between an `Array` and an `MArray` copies, so an `Array` never changes. An `MSlice` from [`nanyx/mslice`](../stdlib/mslice) is a view of part of an `MArray`: setting, sorting, filling or reversing it changes that part of the array, and nothing else. `MArray.sort(xs)` sorts a whole array in place, with no copy to a list and back; it and `sortDescending`, `sortBy`, `sortByDescending` and `sortWith`, the family `list` has, are stable, and come with `nanyx/mslice`.
+An [`MArray`](../stdlib/marray), from `nanyx/collections.mutable`, is a fixed-length array whose elements `set` changes in place, laid out in one block as an [`Array`](../stdlib/array) is. It belongs to its block too. Converting between an `Array` and an `MArray` copies, so an `Array` never changes. An [`MSlice`](../stdlib/mslice) is a view of part of an `MArray`: setting, sorting, filling or reversing it changes that part of the array, and nothing else. `MArray.sort(xs)` sorts a whole array in place, with no copy to a list and back; it and `sortDescending`, `sortBy`, `sortByDescending` and `sortWith`, the family `list` has, are stable, and come with `MSlice`.
 
 ```nanyx
-import (
-  nanyx/marray
-  nanyx/mslice
-)
+import nanyx/collections.mutable
 
 def scores = Array[3, 1, 4, 1, 5]
 

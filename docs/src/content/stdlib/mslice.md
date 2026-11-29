@@ -4,13 +4,10 @@ description: Mutable slices, views of part of a mutable array, changed in place
 order: 10.56
 ---
 
-Import it as `nanyx/mslice`. Reach for an `MSlice` to change part of an [`MArray`](marray) in place: `ys \slice(0, 3) \sort` sorts its first three elements and leaves the rest. Like the array it views, a slice belongs to the `memory` block it was made in, and can't leave it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MSlice` to change part of an [`MArray`](marray) in place: `ys \slice(0, 3) \sort` sorts its first three elements and leaves the rest. Like the array it views, a slice belongs to the `memory` block it was made in, and can't leave it.
 
 ```nanyx
-import (
-  nanyx/marray
-  nanyx/mslice
-)
+import nanyx/collections.mutable
 
 def sorted = memory {
   def ys = MArray.fromArray(Array[5, 3, 9, 1])
@@ -38,7 +35,7 @@ Bounds clamp, as an [`Slice`](slice)'s do: `MArray.slice(xs, from, to)` is the e
 `from` up to but not including `to`, each moved into `0` to the length. Reading or setting one
 element gives `#notFound` or `#outOfRange` past the end, never a trap.
 
-Each function is attached to `MSlice`, so with `import nanyx/mslice` it is called as
+Each function is attached to `MSlice`, so with `import nanyx/collections.mutable` it is called as
 `MSlice.sort(s)`, or as `s \sort`; `xs \slice(0, 3)` makes a slice of the mutable array `xs`.
 Sorting a whole array is here too, as the sort of the slice of all of it: `MArray.sort(xs)`,
 `MArray.sortBy(xs, key)` and the rest, each stable.

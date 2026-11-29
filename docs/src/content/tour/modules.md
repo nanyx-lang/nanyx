@@ -115,7 +115,7 @@ The standard library is available under the `nanyx` package and is available in 
 ```nanyx fragment
 module main
 
-import nanyx/queue
+import nanyx/collections
 ...
 ```
 
@@ -435,17 +435,17 @@ import shared
 
 # Modules in the standard library
 
-Nanyx's standard library appears as a package called `nanyx` and is organized into modules:
+Nanyx's standard library appears as a package called `nanyx`. Its files are organised by topic, and a program imports
+it by what it is for, through its public modules: `nanyx/collections`, `nanyx/collections.mutable`, `nanyx/memory`,
+`nanyx/time`, `nanyx/text`, `nanyx/math`, `nanyx/async`, `nanyx/random` and `nanyx/clock`
+([Standard library](../stdlib/standard-library)):
 
-```nanyx skip=#870
-import (
-  nanyx/collections
-  nanyx/map
-  nanyx/set
-  nanyx/string
-  nanyx/math
-  nanyx/option
-)
+```nanyx
+import nanyx/collections
+
+def stack = Stack.empty \push(1) \push(2)
+
+println(stack)
 ```
 
 One module is never imported by name: the **prelude**, `nanyx/prelude`, is imported into every module automatically, so what it defines is in scope in a file with no imports at all. It holds `proc`, [`crash`](./error-handling), [`ignore`](../stdlib/prelude#ignore) and the [option helpers](../stdlib/prelude-results#options). A module's own definitions and its explicit imports take precedence over the prelude's, so defining your own `proc` is fine.

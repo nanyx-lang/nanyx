@@ -4,32 +4,40 @@ description: "The modules of the standard library"
 order: 1
 ---
 
-The standard library is the modules under `nanyx/`. The [prelude](./prelude) is imported into every module, so what it defines needs no import; any other module is imported by name, as `import nanyx/math`, except that what a module attaches to a built-in type, as `nanyx/text` does to `string`, is in scope without an import. Each page in this section describes one file of the library, and its reference is generated from the doc comments in the library's source, `stdlib/nanyx/`.
+The standard library is the modules under `nanyx/`. The [prelude](./prelude) is imported into every module, so what it defines needs no import. Anything else is imported from one of the library's public modules, by what it is for, as `import nanyx/collections`, except that what a module attaches to a built-in type, as `nanyx/text` does to `string`, is in scope without an import. The library's files are organised by topic, and the public modules re-export them: each page in this section describes a public module, or one file of the library, whose reference is generated from the doc comments in the library's source, `stdlib/nanyx/`.
 
-# Modules in this section
+# Public modules
 
 - [prelude](./prelude) — what every module sees, written across files by topic:
   [contexts](./prelude-contexts), [numbers](./prelude-numbers), [sized numbers](./prelude-sized-numbers),
-  [chars](./prelude-chars), [time](./prelude-time), [instant](./prelude-instant), [format](./prelude-format), [conversions](./prelude-conversions), [lists](./prelude-lists), [sequences](./prelude-sequences),
-  [maps and sets](./prelude-maps), [arrays](./prelude-arrays) and [results and options](./prelude-results)
-- [array](./array) — immutable arrays with constant-time indexing (`nanyx/array`)
-- [slice](./slice) — views of part of an array, which share its storage (`nanyx/slice`)
-- [marray](./marray) — mutable arrays, fixed-length and changed in place (`nanyx/marray`)
-- [mslice](./mslice) — views of part of a mutable array, changed in place (`nanyx/mslice`)
-- [mref](./mref) — mutable references, cells that are values (`nanyx/mref`)
-- [mstack](./mstack) — mutable stacks (`nanyx/mstack`)
-- [mlist](./mlist) — mutable lists that grow at the end (`nanyx/mlist`)
-- [stack](./stack) — immutable stacks (`nanyx/stack`)
-- [queue](./queue) — immutable queues (`nanyx/queue`)
-- [trie](./trie) — maps whose keys are sequences, with prefix queries (`nanyx/trie`)
+  [chars](./prelude-chars), [format](./prelude-format), [conversions](./prelude-conversions), [arrays](./prelude-arrays)
+  and [results and options](./prelude-results), with the collections and time below
+- [collections](./collections) — the immutable collections (`nanyx/collections`):
+  - [lists](./prelude-lists), [sequences](./prelude-sequences) and [maps and sets](./prelude-maps), which the prelude
+    puts in scope everywhere
+  - [array](./array) — immutable arrays with constant-time indexing
+  - [slice](./slice) — views of part of an array, which share its storage
+  - [stack](./stack) — immutable stacks
+  - [queue](./queue) — immutable queues
+  - [trie](./trie) — maps whose keys are sequences, with prefix queries
+- [collections.mutable](./collections-mutable) — the collections that change in place, in a `memory` block
+  (`nanyx/collections.mutable`):
+  - [mlist](./mlist) — mutable lists that grow at the end
+  - [mstack](./mstack) — mutable stacks
+  - [marray](./marray) — mutable arrays, fixed-length and changed in place
+  - [mslice](./mslice) — views of part of a mutable array, changed in place
+- [memory](./memory) — [mref](./mref), mutable references, cells that are values (`nanyx/memory`)
+- [time](./time) — [`Time`](./prelude-time) and [`Instant`](./prelude-instant), which the prelude puts in scope
+  everywhere (`nanyx/time`)
 - [text](./text) — functions on strings (`nanyx/text`)
 - [math](./math) — numeric functions and constants (`nanyx/math`)
 - [async](./async) — `Async`, the context of the functions that can wait (`nanyx/async`)
 - [random](./random) — `Random`, random numbers from the host or from a seed (`nanyx/random`)
 - [clock](./clock) — `Clock`, the time of day from `now`, a timer from `ticks`, and `sleep` (`nanyx/clock`)
-- [host.runtime](./host-runtime) — the privileged layer a host is written on (`nanyx/host.runtime`)
-- [host.memory](./host-memory) — a host's access to linear memory, for the foreign functions it calls (`nanyx/host.memory`)
-- [host.async](./host-async) — a host's calls that wait on the host while the program's other tasks run (`nanyx/host.async`)
+- [host](./host) — what a host package is written on, which a program never imports (`nanyx/host`):
+  - [host.runtime](./host-runtime) — the privileged layer a host is written on
+  - [host.memory](./host-memory) — a host's access to linear memory, for the foreign functions it calls
+  - [host.async](./host-async) — a host's calls that wait on the host while the program's other tasks run
 
 # Shipped with the compiler
 

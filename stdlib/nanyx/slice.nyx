@@ -14,7 +14,7 @@
   gives them in an `Array` of their own. [`Slice.take`] and [`Slice.skip`] give a slice of the same
   array, as [`Slice.slice`] does, and copy nothing.
 
-  Each function is attached to `Slice`, so with `import nanyx/slice` it is called as
+  Each function is attached to `Slice`, so with `import nanyx/collections` it is called as
   `Slice.length(s)`, or as `s \length`; `xs \slice(1, 4)` makes a slice of the array `xs`, and the
   literal `Slice[1, 2, 3]` a slice of all of a new array.
 module slice

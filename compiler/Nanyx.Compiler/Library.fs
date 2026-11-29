@@ -338,7 +338,8 @@ module Compiler =
                         DelayCalls = delayCalls
                         Home = origin
                         ScriptEntry = script |> Option.map snd
-                        StandardLibraryExports = CheckedLibrary.standardLibraryExportPaths }
+                        StandardLibraryExports = CheckedLibrary.standardLibraryExportPaths
+                        StandardLibraryImports = CheckedLibrary.standardLibraryImportPaths }
                   Errors = []
                   DeferredImportErrors = []
                   Inlined = []
@@ -926,7 +927,7 @@ module Compiler =
         | Some moduleName, _ ->
             match StandardLibrary.tryLoadSource moduleName with
             | None ->
-                let available = Diagnostics.listed (StandardLibrary.moduleNames |> List.map (fun name -> $"'{StandardLibrary.importPrefix}{name}'"))
+                let available = Diagnostics.listed (StandardLibrary.publicModuleNames |> List.map (fun name -> $"'{StandardLibrary.importPrefix}{name}'"))
                 Error [ Diagnostics.at DiagnosticCodes.UnknownStandardLibraryModule item.Span $"The modules are {available}" |> Diagnostics.about $"{StandardLibrary.importPrefix}{moduleName}" ]
             | Some moduleSource ->
                 match checkImport (StandardLibraryModule moduleName) (fun () -> moduleSource) with
@@ -1301,7 +1302,7 @@ module Compiler =
                              | Some package, SourceFile path when PackageModules.contains package path -> PackageExports.importable package checkedModules.ReadFile path
                              | _ -> [])
                     imported
-                    @ (ImportFixes.addFrom packageExports CheckedLibrary.standardLibraryExportPaths.Value (normalizeSource source) checkedModule.Syntax checkedModule.Errors
+                    @ (ImportFixes.addFrom packageExports CheckedLibrary.standardLibraryImportPaths.Value (normalizeSource source) checkedModule.Syntax checkedModule.Errors
                        |> MatchArmFixes.place (normalizeSource source) checkedModule.Syntax)
                     @ checkedModule.Warnings
               Typed = Some typed

@@ -9,7 +9,7 @@ export module cli.host.memory
 import (
   nanyx/async as (Async)
   nanyx/clock as (Clock)
-  nanyx/host.runtime
+  nanyx/host
   nanyx/random as (Random)
   nanyx.cli.host/cli.host as host
   nanyx.cli/console as (Console)

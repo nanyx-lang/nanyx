@@ -93,7 +93,8 @@ let internal moduleExports (moduleName: string) : ModuleExports =
         lazy
             (let typed = (compileOf moduleName).Typed.Value
              let byFile = StandardLibraryDocs.exportsOf moduleName typed (fun _ -> None)
-             let import = if moduleName = StandardLibrary.preludeModuleName then None else Some $"import {StandardLibrary.importPrefix}{moduleName}"
+             // Imported through its public module, `nanyx/collections` for `stack`'s exports.
+             let import = StandardLibrary.publicModuleOf moduleName |> Option.map (fun publicModule -> $"import {StandardLibrary.importPrefix}{publicModule}")
              let exports =
                  StandardLibrary.moduleFiles moduleName
                  |> List.collect (fun file -> byFile |> Map.tryFind file |> Option.defaultValue [])

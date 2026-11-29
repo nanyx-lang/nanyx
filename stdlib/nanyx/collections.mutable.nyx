@@ -1,0 +1,10 @@
+--| Collections that change in place: `MList`, `MStack`, `MArray` and `MSlice`.
+
+  Each lives in a memory block, so a function that makes or changes one requires `Memory`; see
+  [`nanyx/memory`](memory). For the immutable collections, see [`nanyx/collections`](collections).
+export module collections.mutable
+
+export nanyx/mlist
+export nanyx/mstack
+export nanyx/marray
+export nanyx/mslice

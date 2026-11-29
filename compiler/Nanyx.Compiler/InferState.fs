@@ -340,9 +340,11 @@ type InferState =
             /// the official linter's `redundantTypeName` draws faint (#3159).
             RedundantTypeNames: Set<NodeId>;
             /// The standard-library modules that export each value, type and context, as their import paths
-            /// (`nanyx/text`), by the name they export it under: where the error for a name that is not in scope, or
-            /// for a pipe that could not reach a definition, says to find it.
+            /// (`nanyx/text`), by the name they export it under: where a built-in type's owned definitions are found.
             StandardLibraryExports: Lazy<Map<string, string list>>;
+            /// `StandardLibraryExports` with each module named by the public module a program imports it through
+            /// (`nanyx/collections` for `nanyx/stack`): the imports the error for a name that is not in scope suggests.
+            StandardLibraryImports: Lazy<Map<string, string list>>;
             /// The operators that call a definition, by the operator's node, with the name they call it by: `x + y`
             /// in a function that requires `[Sum(a)]` calls the context's `` `+` ``, and on a `Vector` it calls
             /// `` Vector.`+` `` when that is attached.
@@ -596,6 +598,7 @@ let emptyState =
             PipeTargets = Map.empty;
             RedundantTypeNames = Set.empty;
             StandardLibraryExports = lazy Map.empty;
+            StandardLibraryImports = lazy Map.empty;
             OperatorCalls = Map.empty;
             OperatorInstances = Map.empty;
             ReadAs = Map.empty;

@@ -1958,10 +1958,7 @@ modules of the host's package, the package whose `run` runs the program's entry 
 through the contexts the host provides.
 
 ```nanyx
-import (
-  nanyx/host.memory
-  nanyx/host.runtime
-)
+import nanyx/host
 
 def peek = { address -> readByte(address) }  -- error NYX0238: 'peek' requires the context 'HostRuntime', which only a host's package, and the host libraries it depends on, may require: ...
 ```
@@ -2007,7 +2004,7 @@ types, written `I32`, `I64`, `F32` and `F64`, or `()` for no result. Strings, re
 boundary: a host passes addresses and lengths in the module's memory instead.
 
 ```nanyx
-import nanyx/host.runtime
+import nanyx/host
 
 @extern("env", "log")
 def log: [HostRuntime] string -> ()  -- error NYX0241: A foreign function takes and returns only WebAssembly's value types, I32, I64, F32 and F64, not 'string'
@@ -2029,7 +2026,7 @@ call a foreign function, and a library reaches the outside world only through th
 def schedYield: () -> I32  -- error NYX0242: A foreign function's type must require 'HostRuntime', so that only a host can call it: write [HostRuntime] before it
 ```
 
-To fix it, import `nanyx/host.runtime` and write `[HostRuntime]` before the type:
+To fix it, import `nanyx/host` and write `[HostRuntime]` before the type:
 `def schedYield: [HostRuntime] () -> I32`.
 
 # NYX0243: Import declared with different types
@@ -2038,7 +2035,7 @@ Two foreign functions name the same import, its module and name, with different 
 each function once, at one type.
 
 ```nanyx
-import nanyx/host.runtime
+import nanyx/host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
 def procExit: [HostRuntime] I32 -> ()
@@ -2255,7 +2252,7 @@ context. Like a function type, a type never hides a context: the declaration say
 (see [Types in a scope](../advanced/contexts#types-in-a-scope)).
 
 ```nanyx
-import nanyx/mref
+import nanyx/memory
 
 type Stack(a) = private MRef(list(a))  -- error NYX0256: 'Stack' holds a value of type 'MRef', which belongs to a 'Memory' scope: declare it `type Stack(a) = [Memory] private ...`
 ```
@@ -2562,7 +2559,7 @@ is built as a component.
 export module shout.host.wasi
 
 import (
-  nanyx/host.runtime
+  nanyx/host
   shout.log as (Log)
   shout.extra as (Extra)
 )
@@ -2583,7 +2580,7 @@ module, for a host's component root to take the request it answers and give the 
 declare one. It is reported at the declaration.
 
 ```nanyx
-import nanyx/host.runtime
+import nanyx/host
 
 -- error NYX0276: 'argument' imports from "nanyx:component", which is the compiler's own, for a host's component root: ...
 @extern("nanyx:component", "argument")

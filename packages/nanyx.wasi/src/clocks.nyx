@@ -4,9 +4,8 @@ export module clocks
 
 import (
   nanyx/async as (Async)
-  nanyx/host.async as (cancelled)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host as (cancelled)
+  nanyx/host
   abi as (aligned8)
   waits as (awaitCallAsync)
 )

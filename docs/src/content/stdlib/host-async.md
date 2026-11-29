@@ -4,7 +4,7 @@ description: How a host's code waits on the host while the program's other tasks
 order: 16.5
 ---
 
-Only a host imports `nanyx/host.async`, for its calls that wait on the host. How hosts use it is described in [Hosts](../advanced/hosts#waiting-on-the-host).
+Only a host imports it, through [`nanyx/host`](host), for its calls that wait on the host. How hosts use it is described in [Hosts](../advanced/hosts#waiting-on-the-host).
 
 # Reference
 

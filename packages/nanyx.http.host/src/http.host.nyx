@@ -15,8 +15,7 @@ export module http.host
 import (
   nanyx/async as (Async)
   nanyx/clock as (Clock)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
   nanyx/random as (Random)
   nanyx.http/client as (Http)
   nanyx.http/request as (Request)

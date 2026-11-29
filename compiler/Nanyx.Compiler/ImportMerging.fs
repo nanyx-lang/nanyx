@@ -374,7 +374,10 @@ module internal ImportMerging =
             Env = env
             State = state
             Inlined = if importedKey = preludeKey then merged.Inlined else merged.Inlined @ inlinedItems
-            PreludeInlined = if importedKey = preludeKey then inlinedItems else merged.PreludeInlined
+            // The prelude's definitions are those of its own import, which every module has first: a public module that
+            // re-exports some of the prelude's, as `nanyx/collections` does `list`, merges it again, selected, and that
+            // must not take their place.
+            PreludeInlined = if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then inlinedItems else merged.PreludeInlined
             PreludeTypeNames = preludeTypeNames
             InlinedTypes = ModuleLinking.inlinedTypesForImport qualifies item imported |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.InlinedTypes
             InlinedInstances = ModuleLinking.inlinedInstancesForImport qualifies item imported |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances

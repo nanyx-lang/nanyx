@@ -9,8 +9,7 @@ export module http.service
 
 import (
   nanyx/async as (Async)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
   nanyx/text
   abi as (aligned8, freeOptionalString, readableEnd, takeString, writableEnd)
   http as (bodyFrom, fieldsOf, headersOf)

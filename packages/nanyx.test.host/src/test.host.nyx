@@ -17,7 +17,7 @@ export module test.host
 
 import (
   nanyx/async as (Async)
-  nanyx/host.runtime
+  nanyx/host
   nanyx/random as (Random)
   nanyx.cli/console as (Console)
   nanyx.cli/env as (Env)

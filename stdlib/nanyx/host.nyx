@@ -1,0 +1,7 @@
+--| What a host package uses: its memory (`host.memory`), its runtime's calls (`host.runtime`) and
+  waiting on the host (`host.async`). A program never imports it; a host and a host library do.
+export module host
+
+export nanyx/host.memory
+export nanyx/host.runtime
+export nanyx/host.async
