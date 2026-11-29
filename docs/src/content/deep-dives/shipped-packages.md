@@ -12,6 +12,10 @@ official ones are ordinary packages: packages from the package index that come s
 it imports ([#2632](https://github.com/nanyx-lang/nanyx/issues/2632)), and whether parts of the standard library become
 packages too ([#2770](https://github.com/nanyx-lang/nanyx/issues/2770)).
 
+Each has a short `README.md` in its directory under `packages/`, saying what it is, how a program or a manifest names
+it, and which docs pages describe it. They name no version, so a release doesn't change them: a host's says it builds
+with the compiler of its own version, and a manifest it shows writes `<the compiler's version>`.
+
 # Why the official ones are ordinary packages
 
 - **What's special can't be replaced.** A team that wants different lint rules, or a host for a different platform,
