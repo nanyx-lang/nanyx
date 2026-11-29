@@ -53,6 +53,10 @@ module RecordingWatch =
 module RecordedImports =
     let wasiModule = "wasi_snapshot_preview1"
 
+    /// The module a served program takes its request through and gives its response to (see `WasmServer`).
+    [<Literal>]
+    let serveModule = "nanyx:serve"
+
     /// Where a call reads from the program's memory, and writes to it, each a range of addresses as a start and a length,
     /// worked out from the call's arguments and, for what it wrote, from its results and memory once it returned.
     type private Ranges = Memory -> int64 array -> int64 list -> (int * int) list
@@ -163,14 +167,26 @@ module RecordedImports =
           "send", keep [ 0; 2 ] (sized 0 1) 2
           "receive", { call [ 0 ] none [] with Writes = [ { Ranges = (fun _ args _ -> [ int args.[0], kept ]); MovedWith = None } ] } ]
 
+    /// The calls of a served program's request (see `WasmServer`), for one request: `request` writes as many bytes as
+    /// `requestLength` said, so a request's trace holds its request, and a replay is given it; `respond` is made on a
+    /// replay too, as a write to standard output is, so that a replay gives its response.
+    let private serveCalls () : (string * RecordedCall) list =
+        let mutable length = 0
+        [ "requestLength", { call [] none [] with Writes = []; After = fun _ _ results -> match results with [ given ] -> length <- int given | _ -> () }
+          "request", { call [ 0 ] none [] with Writes = [ { Ranges = (fun _ args _ -> [ int args.[0], length ]); MovedWith = None } ] }
+          "respond", { call [ 0 ] (sized 0 1) [] with Writes = []; Replayed = (fun _ -> true); Echoed = true } ]
+
     /// The calls a recording holds, for one run, by their module and name.
     let private calls () : Map<string * string, RecordedCall> =
-        [ wasiModule, wasiCalls (); HttpImport.moduleName, httpCalls (); AsyncImport.moduleName, [ "wait", { call [] none [] with Writes = [] } ] ]
+        [ wasiModule, wasiCalls ()
+          HttpImport.moduleName, httpCalls ()
+          AsyncImport.moduleName, [ "wait", { call [] none [] with Writes = [] } ]
+          serveModule, serveCalls () ]
         |> List.collect (fun (moduleName, calls) -> calls |> List.map (fun (name, call) -> (moduleName, name), call))
         |> Map.ofList
 
     /// The modules whose imports a recording holds: their calls are in `calls`.
-    let private recordedModules = set [ wasiModule; HttpImport.moduleName; AsyncImport.moduleName ]
+    let private recordedModules = set [ wasiModule; HttpImport.moduleName; AsyncImport.moduleName; serveModule ]
 
     /// Whether `linker` gets wrappers for the imports of `moduleName` in a recorded or replayed run, rather than the
     /// runtime's own definitions.
@@ -414,8 +430,9 @@ module RecordedImports =
         session
 
     /// Connects `session` to the real calls, WASI and the runtime's own, defined in `store`, through a trampoline that
-    /// writes into the memory of `instance`, the program's, which imports each call `module'` does.
-    let connect (engine: Engine) (store: Store) (module': Module) (instance: Instance) (session: Session) =
+    /// writes into the memory of `instance`, the program's, which imports each call `module'` does; those of a module
+    /// only the caller defines, a served program's `nanyx:serve`, `defineOwn` defines in the trampoline's linker.
+    let connect (engine: Engine) (store: Store) (module': Module) (instance: Instance) (defineOwn: Linker -> unit) (session: Session) =
         let imported =
             module'.Imports
             |> Seq.choose (fun import ->
@@ -429,6 +446,7 @@ module RecordedImports =
         let waits = AsyncImport.Waits()
         AsyncImport.define linker waits
         HttpImport.define linker waits
+        defineOwn linker
         linker.Define("program", "memory", instance.GetMemory "memory")
         use trampolineModule = Module.FromText(engine, trampolineModuleName, trampoline imported)
         let trampolineInstance = linker.Instantiate(store, trampolineModule)

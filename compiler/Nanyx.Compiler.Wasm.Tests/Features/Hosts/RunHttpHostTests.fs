@@ -34,12 +34,16 @@ let private writePackage (directory: string) (port: int) (main: string) =
 
 /// Runs `nanyx run` on the package in `directory`, which serves on `port`, calls `requests` with a client once it
 /// answers, then stops it, and gives what the run printed.
-let private serving (directory: string) (port: int) (requests: HttpClient -> unit) : RunOutcome =
+let rec private serving (directory: string) (port: int) (requests: HttpClient -> unit) : RunOutcome =
+    servingWith [] [] directory port requests
+
+/// `serving`, with the environment variables `variables` and `options` after `run`.
+and private servingWith (variables: (string * string) list) (options: string list) (directory: string) (port: int) (requests: HttpClient -> unit) : RunOutcome =
     use stop = new CancellationTokenSource()
     // On a thread of its own, not the thread pool's, which it would hold for as long as it serves: the pool also
     // finishes the requests it answers, and the test's own, and on a loaded machine is slow to make up a thread it lacks
     // (#2367).
-    let run = Task.Factory.StartNew((fun () -> nanyxInUntil stop.Token directory [ "run" ]), TaskCreationOptions.LongRunning)
+    let run = Task.Factory.StartNew((fun () -> nanyxInUntilWith stop.Token directory variables ("run" :: options)), TaskCreationOptions.LongRunning)
     use client = new HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 30.0)
     let deadline = DateTime.UtcNow.AddSeconds 60.0
     let rec waitForServer () =
@@ -263,3 +267,64 @@ def main = {{ request: Request ->
     |> ignore
     slow.Stop()
     answeringSlowly.Wait()
+
+/// A handler that reads the clock, and answers with the path and whether the clock goes forward.
+let private greeting = """module main
+
+@entry
+def main: [Clock] Request -> Response = { request ->
+  def start = ticks()
+  Response.text(200, "{Request.path(request)} {ticks() >= start}")
+}
+"""
+
+[<Fact>]
+let ``nanyx run keeps a trace of each request, under the program's entry, saying so once`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port greeting
+    let outcome =
+        servingWith [] [] directory.Path port (fun client ->
+            Assert.Equal((200, "/a true"), get client "/a")
+            Assert.Equal((200, "/b true"), get client "/b"))
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal(1, outcome.StandardError.Split("Keeping a trace of each request").Length - 1)
+    Assert.Contains("the requests are kept in full", outcome.StandardError)
+    let traces = Nanyx.Runtime.Recording.TraceStore.list directory.Path None
+    // The server's first request, to see that it answers, is traced too.
+    let paths = traces |> List.map (fun trace -> trace.Header.Start) |> List.choose (function Nanyx.Runtime.Recording.Request(method, path) -> Some(method, path) | _ -> None)
+    Assert.Contains(("GET", "/a"), paths)
+    Assert.Contains(("GET", "/b"), paths)
+    Assert.All(traces, fun trace -> Assert.Equal({ Nanyx.Runtime.Recording.Module = "main"; Nanyx.Runtime.Recording.Name = "main" }, trace.Header.Function))
+    let traced = traces |> List.find (fun trace -> trace.Header.Start = Nanyx.Runtime.Recording.Request("GET", "/a"))
+    match Nanyx.Runtime.Recording.TraceFile.read (File.ReadAllBytes traced.Path) with
+    | Ok trace ->
+        let names = trace.Entries |> List.choose (function Nanyx.Runtime.Recording.ImportName(_, moduleName, name) -> Some $"{moduleName}.{name}" | _ -> None)
+        Assert.Contains("nanyx:serve.request", names)
+        Assert.Contains("nanyx:serve.respond", names)
+        Assert.Contains("wasi_snapshot_preview1.clock_time_get", names)
+    | Error error -> Assert.Fail $"%A{error}"
+
+[<Fact>]
+let ``nanyx run keeps no traces of requests with --no-traces, or when the CI variable is true`` () =
+    use directory = new TempDirectory()
+    writePackage directory.Path (freePort ()) greeting
+    for variables, options in [ [], [ "--no-traces" ]; [ "CI", "true" ], [] ] do
+        let port = freePort ()
+        writePackage directory.Path port greeting
+        let outcome = servingWith variables options directory.Path port (fun client -> get client "/a" |> ignore)
+        Assert.Equal(0, outcome.ExitCode)
+        Assert.DoesNotContain("Keeping a trace", outcome.StandardError)
+    Assert.False(Directory.Exists(Nanyx.Runtime.Recording.TraceStore.directoryIn directory.Path))
+
+[<Fact>]
+let ``A program nanyx build writes never traces: its start isn't exported, and the build keeps none`` () =
+    use directory = new TempDirectory()
+    writePackage directory.Path (freePort ()) greeting
+    let built = nanyxIn directory.Path [ "build"; "--core" ]
+    Assert.True(built.ExitCode = 0, built.StandardError + built.StandardOutput)
+    let wasm = Directory.GetFiles(Path.Combine(directory.Path, "out"), "*.wasm") |> Array.exactlyOne
+    use engine = new Wasmtime.Engine()
+    use built = Wasmtime.Module.FromBytes(engine, "built", File.ReadAllBytes wasm)
+    Assert.DoesNotContain(Transpiler.Wasm.CodeGen.CheckedExports.start, built.Exports |> Seq.map _.Name)
+    Assert.False(Directory.Exists(Nanyx.Runtime.Recording.TraceStore.directoryIn directory.Path))

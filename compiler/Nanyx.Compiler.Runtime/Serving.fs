@@ -6,7 +6,14 @@ open System.Net
 open System.Text
 open System.Threading
 open System.Threading.Tasks
+open Nanyx.Runtime.Recording
 open Wasmtime
+
+/// How a served program's requests are traced (#3199): the name its build exports its start function by, and what is
+/// given each request's trace, with the request's method and path, once it is answered.
+type RequestTracing =
+    { Start: string
+      Save: string -> string -> Entry list -> unit }
 
 /// Serving a program whose host answers HTTP requests, as the HTTP host (`nanyx.http.host`) does, for local development.
 /// Such a host imports the runtime's own `nanyx:serve`: each request is answered by a fresh instance of the program,
@@ -22,7 +29,7 @@ open Wasmtime
 module WasmServer =
     /// The import module's name.
     [<Literal>]
-    let moduleName = "nanyx:serve"
+    let moduleName = RecordedImports.serveModule
 
     /// Whether the program in the WebAssembly text `wat` answers HTTP requests: its host imports `nanyx:serve`.
     let serves (wat: string) = wat.Contains $"(import \"{moduleName}\""
@@ -53,30 +60,43 @@ module WasmServer =
     /// the command-line arguments `arguments`; a request it doesn't answer is a 500, and why is given to `report`, as is
     /// what its `dbg`s print.
     /// `gate` is held while what the instance wrote to redirected streams is copied to them.
-    let private answer engine (module': Module) (table: SpanTable option) io arguments (gate: obj) (report: string -> unit) (context: HttpListenerContext) =
+    let private answer engine (module': Module) (table: SpanTable option) io arguments (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (context: HttpListenerContext) =
         let request = incoming context
         let what = $"{context.Request.HttpMethod} {context.Request.Url.PathAndQuery}"
         let response = ref None
         let mutable finish = ignore
+        use recorded = new MemoryStream()
+        use writer = new BinaryWriter(recorded)
+        // The functions of `nanyx:serve`, in the program's linker, or in the trampoline's when the request is traced.
+        let defineServe (linker: Linker) =
+            linker.DefineFunction(moduleName, "requestLength", Func<int>(fun () -> request.Length))
+            linker.DefineFunction(
+                moduleName,
+                "request",
+                CallerAction<int>(fun caller destination ->
+                    request.AsSpan().CopyTo((caller.GetMemory "memory").GetSpan(int64 destination, request.Length))))
+            linker.DefineFunction(
+                moduleName,
+                "respond",
+                CallerAction<int, int>(fun caller address length ->
+                    response.Value <- Some((caller.GetMemory "memory").GetSpan(int64 address, length).ToArray())))
         let outcome =
             try
                 use linker = new Linker(engine)
                 use store = new Store(engine)
-                linker.DefineWasi()
-                let waits = AsyncImport.Waits()
-                AsyncImport.define linker waits
-                HttpImport.define linker waits
-                linker.DefineFunction(moduleName, "requestLength", Func<int>(fun () -> request.Length))
-                linker.DefineFunction(
-                    moduleName,
-                    "request",
-                    CallerAction<int>(fun caller destination ->
-                        request.AsSpan().CopyTo((caller.GetMemory "memory").GetSpan(int64 destination, request.Length))))
-                linker.DefineFunction(
-                    moduleName,
-                    "respond",
-                    CallerAction<int, int>(fun caller address length ->
-                        response.Value <- Some((caller.GetMemory "memory").GetSpan(int64 address, length).ToArray())))
+                // A traced request's calls, its request among them, go through wrappers, connected to the real calls once
+                // the instance is made, before its start function runs, as a recorded run's do (see `RecordedImports`).
+                let session =
+                    tracing
+                    |> Option.map (fun _ ->
+                        RecordingFile.writeHeader writer { FormatVersion = RecordingFile.formatVersion; CompilerVersion = ""; ProgramHash = [||] }
+                        RecordedImports.define linker module' (Recording writer) RecordingWatch.none)
+                if session.IsNone then
+                    linker.DefineWasi()
+                    let waits = AsyncImport.Waits()
+                    AsyncImport.define linker waits
+                    HttpImport.define linker waits
+                    defineServe linker
                 Probing.define linker table None
                 let reported = ref None
                 CrashImport.define linker reported (ref false)
@@ -86,7 +106,14 @@ module WasmServer =
                     true)
                 finish <- WasmRunner.configureIo io arguments [] store
                 try
-                    linker.Instantiate(store, module') |> ignore
+                    let instance = linker.Instantiate(store, module')
+                    match session, tracing with
+                    | Some session, Some tracing ->
+                        RecordedImports.connect engine store module' instance defineServe session
+                        match instance.GetAction tracing.Start with
+                        | null -> ()
+                        | start -> start.Invoke()
+                    | _ -> ()
                     Ok()
                 with
                 | :? WasmtimeException as ex when WasmRunner.exitedCleanly ex -> Ok()
@@ -104,6 +131,13 @@ module WasmServer =
                     | other -> Error(string other)
             finally
                 lock gate finish
+        // The request's trace, however it ended.
+        tracing
+        |> Option.iter (fun tracing ->
+            writer.Flush()
+            match RecordingFile.read (recorded.ToArray()) with
+            | Ok(_, entries) -> tracing.Save context.Request.HttpMethod context.Request.Url.PathAndQuery (entries @ [ Ended(match outcome with Ok() -> 0 | Error _ -> 1) ])
+            | Error _ -> ())
         match outcome, response.Value |> Option.bind HttpImport.responseOf with
         | Ok(), Some(status, headers, body) -> reply context status headers body
         | Ok(), None ->
@@ -116,7 +150,8 @@ module WasmServer =
     /// Serves `program` on `port` of this machine until `stop` is cancelled, answering each request with a fresh
     /// instance of it, with the standard streams `io` and the command-line arguments `arguments`, its name first. Once it
     /// is listening, it calls `listening` with where; it gives what goes wrong to `report`, and what each request's `dbg`s
-    /// print, with the request (see `Probing.defineDbg`).
+    /// print, with the request (see `Probing.defineDbg`). With `tracing`, each request's calls are recorded, and its trace
+    /// given to `tracing.Save` once it is answered.
     let serve
         (io: ProgramIo)
         (arguments: string list)
@@ -125,6 +160,7 @@ module WasmServer =
         (stop: CancellationToken)
         (listening: string -> unit)
         (report: string -> unit)
+        (tracing: RequestTracing option)
         : Result<unit, RunError> =
         use engine = ProgramStack.engine id
         match WasmRunner.compile engine program with
@@ -150,7 +186,7 @@ module WasmServer =
                             // the stack a program runs with (see `ProgramStack`).
                             let task =
                                 Task.Factory.StartNew(
-                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments gate report context)),
+                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments gate report tracing context)),
                                     TaskCreationOptions.LongRunning)
                             answering.TryAdd(task, ()) |> ignore
                             task.ContinueWith(fun (finished: Task) -> answering.TryRemove finished |> ignore) |> ignore

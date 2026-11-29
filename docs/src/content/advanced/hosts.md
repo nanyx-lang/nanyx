@@ -123,6 +123,12 @@ settings = (port = 8080))`, and `nanyx run` serves it there, on 3000 when no por
 settings it takes, each with its default, so a setting it doesn't take is an error at the setting. See the
 [HTTP server cookbook](../cookbook/http-server).
 
+`nanyx run` keeps a trace of each request it answers, in full, with what the handler read, in the project's
+`.nanyx/traces`, to be shown and replayed in the editor, and says so when it starts: a request may hold secrets, such as
+a token in a header. They are kept under the entry, so its newest 20 requests are kept, and one you pin. `nanyx run
+--no-traces` keeps none ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)). A component `nanyx build`
+writes keeps none.
+
 ## Served as a component
 
 `nanyx build` writes a program under the HTTP host as a [WebAssembly component](../deep-dives/components) of the world

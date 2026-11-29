@@ -136,6 +136,16 @@ the values of the project's own files (`--show-values`), and the test's wrappers
 out of what is checked (`RecordingWatch.WritesUnchecked`): the trace's are passed over, and the code's are made. The
 values come back as the test's `dbg` hits do, and go under its report or to `--dbg-to`'s channel.
 
+A served program's requests are traced by `nanyx run` (`WasmServer.answer`, given a `RequestTracing`). Each request is
+answered by a fresh instance in a store of its own, so a request's calls are already apart from another's, whatever
+runs at once, and each instance gets a recording session of its own. The request comes in, and the response goes out,
+through `nanyx:serve`, which the call table holds too: `request` writes as many bytes as `requestLength` said, and
+`respond` is made on a replay, as a write to standard output is. So a request's trace is a plain recording, its request
+among its calls, and a replay is given the request as it is given any input. The real `nanyx:serve` is defined in the
+trampoline's linker (`RecordedImports.connect`'s `defineOwn`). A trace is kept under the program's entry, the def its
+host's `run` is given (`LiveMode.entryName`), by its method and path. The program is built again with its start exported
+for this, once, when `nanyx run` finds it is served; `nanyx build` never exports it.
+
 A replay that diverges, a run's or a trace's, stops with the program's stack. A host function that throws makes a trap
 with no frames, so the wrapper calls a function of the trampoline that traps (`nanyx.diverge`), whose frames are the
 program's under it, and the divergence carries that trap (`ReplayDiverged`); the trampoline's own frame is left out.
