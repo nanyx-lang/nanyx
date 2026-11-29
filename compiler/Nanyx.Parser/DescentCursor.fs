@@ -434,6 +434,8 @@ module Forward =
     /// An expression that starts with a keyword: `if`, `match`, `for`, `while`, `do`, `use ... in`, `return`, `try`,
     /// `yield`, `mut x` and `type T` (`DescentControl.keywordExpression`).
     let keywordExpression: (Cursor -> Expression) ref = ref (unfilled "a keyword's expression")
+    /// The statements of a block opened by an `Indent`, to its `Dedent` (`DescentBlocks.indentedBlock`).
+    let indentedBlock: (Cursor -> Expression) ref = ref (unfilled "an indented block")
 
 /// Reports the first backslash in `text`, a double-quoted string's text that starts at `offset`, that isn't an escape,
 /// with what the escapes are.

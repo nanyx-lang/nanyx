@@ -102,8 +102,9 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
 # The layout rules
 
 Columns are counted from the start of the line, and a line is the first token on it and the tokens after it. An
-_opener_ is a token that can open a block, as the last token on its line: `{`, `=` (a def's, a type's or a module
-block's), `->` (a lambda's or an arm's), `then`, `else`, `do`, `in`, or `match` with its scrutinee on the lines after
+_opener_ is a token that can open a block, as the last token on its line: `{`, `=` (a def's, a type's, a module
+block's, or a field's or a named argument's in brackets, whose value may then start on the next line, indented
+further, as a single expression or a block of statements), `->` (a lambda's or an arm's), `then`, `else`, `do`, `in`, or `match` with its scrutinee on the lines after
 it. A keyword written straight after `#` or `.` is a name, as the tag `#match` is, and opens nothing. A block is a run of
 items at one column; the pass keeps a stack of them, with the brackets and braces open inside them.
 

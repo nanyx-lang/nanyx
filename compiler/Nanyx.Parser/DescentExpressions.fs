@@ -164,7 +164,16 @@ and private recordField (c: Cursor) : RecordField =
     let named () =
         let fieldName, nameSpan = name c
         c.Expect Equals |> ignore
-        let value = expression Crossing c
+        // A value on the lines after the `=`, indented further, is a block the layout pass opens, as a def's is (rule 2):
+        // its single expression, or its statements.
+        let value =
+            match c.At 0 with
+            | Indent _ ->
+                c.Index <- c.Index + 1
+                match Forward.indentedBlock.Value c with
+                | { Kind = Block [ { Kind = ExprStatement single } ] } -> single
+                | block -> block
+            | _ -> expression Crossing c
         c.Declare NamedFieldValue value.Id [ fieldName, nameSpan ]
         NamedField(fieldName, value)
     // `named` takes a name and then expects `=`: where a name has no `=` after it, it would fail there, and is not tried.
