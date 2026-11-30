@@ -77,7 +77,9 @@ standard error with the stack under it: each function it was in, with the file a
 first (see [Crash stacks](../deep-dives/crash-stacks)). It exits with 1.
 
 A package runs under the host its manifest's `host` names. A package without a `host` is a library, which can't be
-run. A script runs under the console host, `nanyx.cli.host`, unless a `::host` directive names another.
+run. A script runs under the console host, `nanyx.cli.host`, unless a `::host` directive names another. A source file of
+a package, `nanyx run src/main.nyx`, as the editor's Run button runs it, runs as part of its package: under its host,
+with its settings, keeping its traces in the package's `.nanyx/traces`.
 
 A program whose host answers HTTP requests, as the HTTP host `nanyx.http.host` does, is served rather than run once: `run`
 listens on `http://localhost:<port>/`, the port the host's `port` setting gives (3000 by default), says so on standard
@@ -120,7 +122,8 @@ Memory
 ```
 
 A program that is served, as one under the [HTTP host](../advanced/hosts#the-http-host) is, keeps a trace of each
-request it answers in the project's `.nanyx/traces` ([`nanyx traces`](#nanyx-traces)): the request, in full, and what
+request it answers in the project's `.nanyx/traces` ([`nanyx traces`](#nanyx-traces)), under its package's root when
+it is a package's, however it was run: the request, in full, and what
 its handler read, to be shown and replayed in the editor. They are kept under the program's entry, the handler every
 request goes to, so only its newest 20 requests are kept in all: pin one to keep it. `nanyx run` says so once when it
 starts serving, since a request may hold secrets, such as a token in a header. `--no-traces` keeps none, and neither

@@ -306,6 +306,17 @@ let ``nanyx run keeps a trace of each request, under the program's entry, saying
     | Error error -> Assert.Fail $"%A{error}"
 
 [<Fact>]
+let ``nanyx run of one file of a package keeps its traces under the package's root, not beside the file (#3397)`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port greeting
+    let outcome = servingWith [] [ Path.Combine("src", "main.nyx") ] directory.Path port (fun client -> get client "/a" |> ignore)
+    Assert.Equal(0, outcome.ExitCode)
+    let traces = Nanyx.Runtime.Recording.TraceStore.list directory.Path None
+    Assert.Contains(Nanyx.Runtime.Recording.Request("GET", "/a"), traces |> List.map _.Header.Start)
+    Assert.False(Directory.Exists(Nanyx.Runtime.Recording.TraceStore.directoryIn (Path.Combine(directory.Path, "src"))))
+
+[<Fact>]
 let ``nanyx run keeps no traces of requests with --no-traces, or when the CI variable is true`` () =
     use directory = new TempDirectory()
     writePackage directory.Path (freePort ()) greeting

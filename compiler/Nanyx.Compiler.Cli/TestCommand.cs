@@ -206,6 +206,8 @@ internal static partial class CliCommands
         // that is turned off, or the run is CI's, which leaves the project's files alone. A test replayed from a trace
         // (see `nanyx traces replay`) keeps none, and shows each value its project's own code binds or gives.
         var traced = replaying is null && !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        // Under a package's root, a script's that is a file of a package too, or else beside the script.
+        var tracesIn = packageRoot ?? PackageRootOf(shell, shell.FullPath(single!)) ?? directory;
         var shownFiles = replaying is null ? [] : OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!));
         var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles));
         var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
@@ -293,7 +295,7 @@ internal static partial class CliCommands
                 if (FSharpOption<FSharpList<Entry>>.get_IsSome(run.Calls))
                 {
                     var header = new TraceHeader(new TracedFunction(run.Test.Module, run.Test.Name), TraceStart.NewTest(Shown(run.Test)), DateTimeOffset.Now, Toolchain.version);
-                    TraceStore.save(packageRoot ?? directory, header, run.Calls.Value);
+                    TraceStore.save(tracesIn, header, run.Calls.Value);
                 }
 
                 if (run.Outcome.IsPassed)
