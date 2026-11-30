@@ -127,6 +127,35 @@ public sealed class CompletionContextTests
     public void There_is_no_piped_value_where_the_word_follows_no_pipe(string marked) =>
         Assert.Null(PipedPathAt(marked));
 
+    /// <summary>The names of the record a <c>with</c> updates, dot-separated, if a field's name goes at <c>|</c>.</summary>
+    private static string? UpdatedPathAt(string marked)
+    {
+        var cursor = marked.IndexOf('|');
+        var text = marked.Remove(cursor, 1);
+        return CompletionContext.UpdatedPath(text, CompletionContext.WordStart(text, cursor)) is { } updated
+            ? string.Join('.', updated.Path)
+            : null;
+    }
+
+    [Theory]
+    [InlineData("def b = a with |", "a")]
+    [InlineData("def b = a with x|", "a")]
+    [InlineData("def b = p.inner with (|", "p.inner")]
+    [InlineData("def b = a with (x = f(1, 2), y|", "a")]
+    [InlineData("def b = a with (\n  x = 1,\n  y|", "a")]
+    public void A_fields_name_after_with_is_read_with_the_record_it_updates(string marked, string path) =>
+        Assert.Equal(path, UpdatedPathAt(marked));
+
+    [Theory]
+    [InlineData("def b = a with x = |")]
+    [InlineData("def b = a with (x = |")]
+    [InlineData("def b = a with (x = f(1, |")]
+    [InlineData("def b = f(a, |")]
+    [InlineData("def b = f(x) with |")]
+    [InlineData("def b = a -- with |")]
+    public void No_record_is_updated_where_a_fields_name_does_not_go(string marked) =>
+        Assert.Null(UpdatedPathAt(marked));
+
     private static ImportPath? ImportPathAt(string marked)
     {
         var cursor = marked.IndexOf('|');

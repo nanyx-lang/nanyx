@@ -3,7 +3,8 @@
 /// says nothing about it. Once the module is inferred, this reads what it is in instead: the parameter of the call it is
 /// an argument of, the type a def writes, the other branches of an `if` or a `match`, the other elements of a list, the
 /// other operand of an operator, or a field of the record type a literal is checked against. NYX0111 says the type and
-/// the names (see `withExpectedTypes`), and hover shows them (see `Hover.holeAt`).
+/// the names (see `withExpectedTypes`), and hover shows them (see `Hover.holeAt`). Completion reads the same of a name
+/// being written, to offer first what fits there (see `expectedAt`).
 module internal NyxCompiler.TypedHoles
 
 open System.Collections.Generic
@@ -194,11 +195,11 @@ let rec private expectedOf (typing: Typing) (child: Expression) (parents: Parent
         | TagExpr(name, Some _) -> expectedOf typing parent outer |> Option.bind (payloadOf name) |> settled
         | _ -> None
 
-/// Each hole in `module'` with what it is in, innermost first, and the names of the defs around it.
-let private holesIn (module': Module) : (Expression * Parent list) list =
+/// Each expression in `module'` that `isTarget` picks, outermost first, with what it is in, innermost first.
+let private findIn (isTarget: Expression -> bool) (module': Module) : (Expression * Parent list) list =
     let found = ResizeArray()
     let rec walk (parents: Parent list) (expr: Expression) =
-        if isHole expr then found.Add((expr, parents))
+        if isTarget expr then found.Add((expr, parents))
         let inner = InExpr expr :: parents
         let children, statements = SyntaxTree.childrenOf expr
         children |> List.iter (walk inner)
@@ -215,9 +216,41 @@ let private holesIn (module': Module) : (Expression * Parent list) list =
     module' |> List.iter item
     List.ofSeq found
 
+/// Each hole in `module'` with what it is in, innermost first.
+let private holesIn (module': Module) = findIn isHole module'
+
+/// The type of the argument at `index` of a call of a function of type `callee` whose arguments aren't all written
+/// yet: a field of its input for one of several, or its input for the first of one.
+let private slotOf (callee: Ty) (index: int) : Ty option =
+    match Unifier.unalias callee with
+    | TyFunc(input, _, _) ->
+        match Unifier.unalias input with
+        | TyRecord(fields, _) when fields.Count > 1 && fields.ContainsKey (TypeResolution.tupleFieldName 0) ->
+            fields.TryFind (TypeResolution.tupleFieldName index)
+        | TyPrimitive "unit" -> None
+        | _ when index = 0 -> Some input
+        | _ -> None
+    | _ -> None
+
+/// The type the code around `offset` expects of a name being written there, if it says (see `expectedOf`): of the name
+/// whose span covers `offset`, or of the path it starts (`p.name`), or, in a call's brackets where no argument covers
+/// `offset`, of the argument that goes there.
+let expectedAt (typing: Typing) (module': Module) (offset: int) : Ty option =
+    let covers (span: SourceSpan) = not (SourceSpan.isNone span) && span.Start <= offset && offset < span.End
+    let rec outOfPath (expr: Expression) (parents: Parent list) =
+        match parents with
+        | InExpr ({ Kind = MemberAccess(target, _, _) } as path) :: outer when target.Id = expr.Id -> outOfPath path outer
+        | _ -> expr, parents
+    match findIn (fun expr -> covers expr.Span) module' |> List.tryLast with
+    | Some ({ Kind = IdentifierExpr _ } as name, parents) -> outOfPath name parents ||> expectedOf typing
+    | Some ({ Kind = FunctionCall(_, Some nameSpan, args) } as call, _) when nameSpan.End <= offset && not (args |> List.exists (fun arg -> covers arg.Span)) ->
+        let index = args |> List.filter (fun arg -> arg.Span.End <= offset) |> List.length
+        typing.CalleeOf call.Id |> Option.bind (fun callee -> slotOf callee index) |> Option.filter informative
+    | _ -> None
+
 /// Whether a value of type `candidate` fits where one of type `expected` goes. A variable of `candidate` that `expected`
 /// doesn't share stands for any type when `generic`, the same one each time it is written; any other is only itself.
-let private fits (generic: bool) (candidate: Ty) (expected: Ty) =
+let internal fits (generic: bool) (candidate: Ty) (expected: Ty) =
     let shared = HashSet<int>()
     let rec collect ty =
         match ty with
