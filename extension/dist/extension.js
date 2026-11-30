@@ -78,7 +78,7 @@ async function activate(context) {
     libraryView = library;
     const values = new dbgView_1.DbgView(() => client);
     dbgView = values;
-    const explorer = new testController_1.TestExplorer(() => compiler, log, values);
+    const explorer = new testController_1.TestExplorer(() => compiler, () => client, log, values);
     const live = new liveMode_1.LiveMode(context.workspaceState, () => compiler, () => client, values, explorer);
     const traces = new tracesView_1.TracesView(() => compiler, values);
     liveMode = live;

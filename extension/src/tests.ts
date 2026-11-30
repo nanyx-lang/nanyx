@@ -138,27 +138,10 @@ export class LineSplitter {
   }
 }
 
-/** The tests of a listing, the `test` events of `nanyx test --list --format json`, and whether it was built. */
+/** A package's or a script's tests, as the language server lists them, and whether its test build checked. */
 export interface Listing {
   built: boolean;
   tests: ListedTest[];
-  diagnostics: DiagnosticEvent[];
-}
-
-/** The listing the lines `lines` of `nanyx test --list --format json` give. */
-export function listingOf(lines: string[]): Listing {
-  const listing: Listing = { built: false, tests: [], diagnostics: [] };
-  for (const line of lines) {
-    const event = parseLine(line);
-    if (event?.type === "test") {
-      listing.tests.push(event);
-    } else if (event?.type === "diagnostic") {
-      listing.diagnostics.push(event);
-    } else if (event?.type === "summary") {
-      listing.built = event.built;
-    }
-  }
-  return listing;
 }
 
 /** A module of a package and its tests, in the order they are written. */
@@ -202,10 +185,6 @@ export function testId(root: string, name: string): string {
 /** What a run runs of a package: all its tests, a module's, or the tests named. */
 export type Selection = { kind: "all" } | { kind: "module"; module: string } | { kind: "tests"; names: string[] };
 
-/** The arguments of `nanyx test` that list the tests of `target`, a package's directory or a script. */
-export function listArguments(target: string): string[] {
-  return ["test", target, "--list", "--format", "json"];
-}
 
 /**
  * The arguments of `nanyx test` that run `selection` of `target`, a package's directory or a script, reporting as JSON,

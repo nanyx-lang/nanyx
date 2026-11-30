@@ -207,6 +207,7 @@
     <Compile Include="ScriptDependencies.fs" />
     <Compile Include="NewPackage.fs" />
     <Compile Include="Script.fs" />
+    <Compile Include="TestListing.fs" />
     <Compile Include="Migration.fs" />
     <Compile Include="PackageDependencies.fs" />
     <Compile Include="BuiltInTypeHover.fs" />
