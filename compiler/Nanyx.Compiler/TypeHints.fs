@@ -204,23 +204,39 @@ let private hints (names: TypeNotation) (file: string) (result: CompileResult) :
                       Kind = symbol.Kind
                       Context = contextOf annotations symbol.Declaration
                       Annotation = if canAnnotate defs lambdas symbol && not (mentionsError ty) then Some annotation else None }
+                // A def's type is written after the contexts it requires, as hover writes it, except that a def that
+                // writes its contexts has its type shown after them, so only the parameterised ones it was inferred to
+                // need are written.
+                let contextsOf (symbol: Symbol) =
+                    let required =
+                        if (contextOf annotations symbol.Declaration).IsSome then typed.InferredContextTypes
+                        else typed.ContextTypes
+                    required |> Map.tryFind symbol.Id |> Option.defaultValue []
                 // The types written for a reader in `names`, or as source writes them, by the names the file writes.
                 let writtenIn notation =
                     let named = if notation = Source then Signatures.writable typed.TypeDefs typed.Symbols else id
                     let memberTypes = List.map named memberTypes
+                    // A local def's type is written after the contexts it was inferred to require, as a top-level def's is.
+                    let memberContexts =
+                        members
+                        |> List.map (fun symbol ->
+                            if symbol.Kind = LocalValue then (contextsOf symbol |> List.map named) else [])
+                    // Each member's type after its contexts, from the types and contexts written together, `written`.
+                    let withMemberContexts (written: string list) =
+                        let typesWritten, contextsWritten = List.splitAt memberTypes.Length written
+                        let _, members =
+                            List.zip typesWritten memberContexts
+                            |> List.fold (fun (rest: string list, done') (typeWritten, contexts) ->
+                                let own, rest = List.splitAt contexts.Length rest
+                                rest, done' @ [ Signatures.withContexts own typeWritten ]) (contextsWritten, [])
+                        members
+                    let others = memberTypes @ List.concat memberContexts
                     match def |> Option.bind (fun symbol -> typed.SymbolTypes |> Map.tryFind symbol.Id |> Option.map (fun ty -> symbol, named ty)) with
                     | Some (symbol, defType) ->
-                        // The def's type is written after the contexts it requires, as hover writes it, except that a
-                        // def that writes its contexts has its type shown after them, so only the parameterised ones it
-                        // was inferred to need are written.
-                        let contexts =
-                            let required =
-                                if (contextOf annotations symbol.Declaration).IsSome then typed.InferredContextTypes
-                                else typed.ContextTypes
-                            required |> Map.tryFind symbol.Id |> Option.defaultValue [] |> List.map named
-                        let defWritten, membersWritten = Signatures.typesWithContexts typed.TypeDefs notation defType contexts memberTypes
-                        (if isInferred symbol then [ (symbol, defType), defWritten ] else []), membersWritten
-                    | None -> [], Unifier.tysToDisplayStringsIn typed.TypeDefs notation memberTypes
+                        let contexts = contextsOf symbol |> List.map named
+                        let defWritten, othersWritten = Signatures.typesWithContexts typed.TypeDefs notation defType contexts others
+                        (if isInferred symbol then [ (symbol, defType), defWritten ] else []), withMemberContexts othersWritten
+                    | None -> [], withMemberContexts (Unifier.tysToDisplayStringsIn typed.TypeDefs notation others)
                 let lens, membersWritten = writtenIn names
                 let lensSource, membersSource = writtenIn Source
                 List.map2 (fun (typed, written) (_, source) -> hint typed (written, source)) lens lensSource,

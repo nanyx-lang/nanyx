@@ -439,7 +439,18 @@ def inc = { x -> x + 1 } -- int -> int: `1` is an int
 def diff = { x, y -> x + y - x } -- [Add(a), Sub(a)] a, a -> a
 ```
 
-Adding, subtracting and multiplying values of one type needs `Num` alone, which has every member of `Add` and `Sub`. A function inside another function that doesn't write its type requires no contexts, so its arithmetic is on ints or floats. A top-level function passed as a value keeps its contexts: `add` in `xs \list.fold(0.0, add)` is passed with the `Add(float)` found where it is named.
+Adding, subtracting and multiplying values of one type needs `Num` alone, which has every member of `Add` and `Sub`. A top-level function passed as a value keeps its contexts: `add` in `xs \list.fold(0.0, add)` is passed with the `Add(float)` found where it is named.
+
+A function inside another function that doesn't write its type is inferred to require them too, and each call passes the instance for the type it is called with. A function that calls it with its own parameter requires the context in turn:
+
+```nanyx
+def doubled = { n -> -- [Add(a)] a -> a
+  def twice = { v -> v + v } -- [Add(a)] a -> a
+  twice(n)
+}
+```
+
+An inner function's operators that need `Num`, such as `*`, are on ints or floats for now: `Num`'s `fraction` is not inferred for one yet. Nor are those of an inner function that writes its type, which requires only the contexts it writes.
 
 Operators on two of a function's type variables need the contexts of each, and each operator calls the member of its own variable's instance, though both members have one name:
 
