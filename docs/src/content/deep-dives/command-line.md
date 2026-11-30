@@ -119,7 +119,9 @@ of an account. `GitHubApi.createRelease` finishes a release a publish left part 
 with the same asset (by the `digest` GitHub records) or none yet, so running `publish` again finishes it. The index
 those pull requests change is described on [The package index](./package-index). The cache and the index a command uses are the
 `Shell`'s `Packages`, `PackageStore.user ()` (`NANYX_PACKAGES`, `NANYX_INDEX`); the Wasm tests give their own.
-A manifest is read by `Manifest.fs` as a data-only Nanyx record. It is Nanyx rather than TOML because every package
+A manifest is read by `Manifest.fs` as a data-only Nanyx record (`DataValue.read`), written without its brackets: the
+parser's `DescentTopLevel.tryReadUnbracketedRecord` reads a file whose first code is `name =` as a record's fields, one to
+a line, and the formatter prints a `.nyxp` file's record that way (`Formatter.formatData`). It is Nanyx rather than TOML because every package
 name has a dot, which a TOML table header must quote, and because settings a package declares can be checked as Nanyx
 values. A manifest's `Dependency` says where the package is found with a `DependencySource`: `AtPath`, `Shipped`, `FromIndex`
 or `OnGitHub`. `nanyx migrate`, `nanyx install` and `nanyx new` hold the entries they write as that union, and write

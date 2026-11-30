@@ -43,16 +43,14 @@ When you create a new project with `nanyx new`, the default linter is already co
 Linters are declared in the `linters` list of the package manifest (the `.nyxp` file, see [Packages and projects](../tour/packages)). Each entry names a linter's package and version, or the directory it is in (see [Writing a linter](#writing-a-linter)), and its `settings` can configure its individual rules. The default linter is the package `nanyx.lint`:
 
 ```nanyx fragment
-(
-  package = (name = "acme.web", version = "1.2.0")
-  linters = [
-    (
-      package = "nanyx.lint"
-      version = "0.63.0"
-      settings = (rules = (unusedBindings = #warning, shadowedPreludeNames = #info, unusedResults = #warning))
-    )
-  ]
-)
+package = (name = "acme.web", version = "1.2.0")
+linters = [
+  (
+    package = "nanyx.lint"
+    version = "0.63.0"
+    settings = (rules = (unusedBindings = #warning, shadowedPreludeNames = #info, unusedResults = #warning))
+  )
+]
 ```
 
 A linter runs only if the manifest has an entry for it, so removing the `nanyx.lint` entry uninstalls the default linter. An entry without `settings` runs every rule at its default severity:
@@ -90,26 +88,24 @@ Because severity is configured per project, a team that wants strictness can pro
 A linter is a Nanyx package. Its manifest declares that it is a linter, with the module that exports its `lint`, its name, and its rules, and it depends on `nanyx.analysis`, the package every linter is written against, at the compiler's version:
 
 ```nanyx fragment
-(
-  package = (
-    name = "acme.lint"
-    version = "1.0.0"
-    sources = ["src/**/*.nyx"]
-    linter = (
-      root = "acme.lint"
-      name = "acme"
-      rules = [
-        (
-          id = "shortNames"
-          title = "Short name"
-          severity = #warning
-          description = "A top-level definition whose name is shorter than three letters."
-        )
-      ]
-    )
+package = (
+  name = "acme.lint"
+  version = "1.0.0"
+  sources = ["src/**/*.nyx"]
+  linter = (
+    root = "acme.lint"
+    name = "acme"
+    rules = [
+      (
+        id = "shortNames"
+        title = "Short name"
+        severity = #warning
+        description = "A top-level definition whose name is shorter than three letters."
+      )
+    ]
   )
-  dependencies = [(package = "nanyx.analysis", version = "0.63.0")]
 )
+dependencies = [(package = "nanyx.analysis", version = "0.63.0")]
 ```
 
 Name the package for what it checks, with `.lint` at the end, as `acme.lint`. Its `name` is the first part of its rules' codes, so the rule above reports as `acme/shortNames`, and `@allow(acme/shortNames)` suppresses it. Each rule has an `id`, in camelCase, a `title`, which heads each diagnostic it reports, a default `severity`, and a `description`; `unnecessary = true` says that what it reports is code that does nothing, which the editor draws faded. Because the rules are in the manifest, the compiler checks a project's `settings` and `@allow` against them without running the linter.

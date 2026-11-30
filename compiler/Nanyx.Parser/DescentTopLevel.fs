@@ -533,6 +533,34 @@ let tryReadModuleWithState (file: string) (source: string) : Result<TopLevelItem
     | GiveUp _
     | NoMatch -> Error(directiveAfterCode blanked (cursor.Value.Unexpected()))
 
+/// `source`, the text of the file at `file`, read as a record written without its brackets, its fields one to a line, as
+/// a manifest is (`DataValues.read`), with what is kept beside it (`ParseState`); None when its first code is not
+/// `name =`, and the file is read as a module; or its first mistake.
+let tryReadUnbracketedRecord (file: string) (source: string) : Result<(Expression * ParseState) option, ParseError> =
+    fill ()
+    let blanked = Header.Directives.blank source
+    let mutable cursor = None
+    try
+        let c = cursorOf file blanked
+        cursor <- Some c
+        skipLayout c
+        if not ((c.Is Name || c.Is Keyword || c.Is BacktickedName) && c.IsAt(1, Equals)) then
+            Ok None
+        else
+            let fields, span = unbracketedFields c
+            skipLayout c
+            if not (c.Is EndOfFile) then raise NoMatch
+            let state =
+                { ParseState.empty () with
+                    StringTexts = c.StringTexts
+                    TokensRead = c.TokensRead
+                    Comments = c.Comments }
+            Ok(Some(Expression.at span (RecordExpr fields), state))
+    with
+    | Reported error -> Error error
+    | GiveUp _
+    | NoMatch -> Error(directiveAfterCode blanked (cursor.Value.Unexpected()))
+
 /// The offset in `source` of the start of the line `offset` is on.
 let private lineStartOf (source: string) (offset: int) =
     if offset = 0 then 0 else source.LastIndexOf('\n', offset - 1) + 1

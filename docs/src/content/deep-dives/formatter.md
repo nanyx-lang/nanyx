@@ -130,6 +130,14 @@ error whatever their order (#155). If imports ever gain effects, this rule chang
 looks only at its `formatter` field (`Settings.read`); the compiler checks the rest of the manifest. The language
 server uses the same settings for the document it formats.
 
+# Manifests
+
+A `.nyxp` manifest is one record written without its brackets. `FormatCommand` parses one with `parseDataWithTrivia`,
+which reads such a file as a single item, the record, and prints it with `Formatter.formatData`: a record with named
+fields, written with its brackets or without, is printed as its fields at the top level, one to a line, with the blank
+lines and comments among them kept as they are among a module's items. A directory's manifests are formatted with its
+`.nyx` files (`SourceFiles.formattedUnder`).
+
 # The command
 
 `--stdin` formats the input as a file named `<stdin>` in the current directory, with that directory's settings, and

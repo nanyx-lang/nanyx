@@ -12,10 +12,8 @@ The compiler ships this package, at its own version, with its lint build, so its
 A new package turns it on in its manifest, which `nanyx new` writes:
 
 ```nanyx
-(
-  package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
-  linters = [(package = "nanyx.lint", version = "<the compiler's version>")]
-)
+package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
+linters = [(package = "nanyx.lint", version = "<the compiler's version>")]
 ```
 
 Each rule can be set to `#error`, `#warning`, `#info`, `#hint` or `#off`:

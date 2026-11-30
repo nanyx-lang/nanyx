@@ -34,7 +34,7 @@ let formatRange (options: Formatter.Options) (path: string) (text: string) (star
         let original = text.Replace("\r\n", "\n").Replace('\r', '\n')
         let formatted = formatted.Replace("\r\n", "\n")
         let itemsOf (source: string) =
-            match parseModuleWithTrivia path source with
+            match parseFor path source with
             | Result.Ok parsed -> parsed.Items
             | Result.Error _ -> []
         let originalItems, formattedItems = itemsOf original, itemsOf formatted

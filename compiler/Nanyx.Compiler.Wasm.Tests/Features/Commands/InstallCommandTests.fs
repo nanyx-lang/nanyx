@@ -17,7 +17,7 @@ let private appWith (directory: TempDirectory) (manifest: string) =
 
 let private manifestOf (app: string) = File.ReadAllText(Path.Combine(app, "app.nyxp")).ReplaceLineEndings "\n"
 
-let private plain = $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  {consoleHostEntry}\n)\n"
+let private plain = $"package = (name = \"app\", version = \"0.1.0\")\n{consoleHostEntry}\n"
 
 [<Fact>]
 let ``A package in a directory is added by its path, on a line of its own, and then builds`` () =
@@ -28,7 +28,7 @@ let ``A package in a directory is added by its path, on a line of its own, and t
     Assert.Equal("Added acme.util to app.nyxp\n", outcome.StandardOutput.ReplaceLineEndings "\n")
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal(
-        $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  dependencies = [(package = \"acme.util\", path = \"../util\")]\n  {consoleHostEntry}\n)\n",
+        $"package = (name = \"app\", version = \"0.1.0\")\ndependencies = [(package = \"acme.util\", path = \"../util\")]\n{consoleHostEntry}\n",
         manifestOf app)
     Assert.Equal("hi!\n", (nanyxIn app [ "run" ]).StandardOutput.ReplaceLineEndings "\n")
 

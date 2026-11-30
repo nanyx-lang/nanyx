@@ -16,10 +16,8 @@ cd my_server
 Then name the HTTP host in the manifest, `my_server.nyxp`, in place of the console host, with the port to serve on:
 
 ```nanyx fragment
-(
-  package = (name = "my_server", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.http.host", settings = (port = 3000))
-)
+package = (name = "my_server", version = "0.1.0", sources = ["src/**/*.nyx"])
+host = (package = "nanyx.http.host", settings = (port = 3000))
 ```
 
 # The code

@@ -133,16 +133,22 @@ module DataValue =
         | _ -> Result.Error [ NotData(expression.Span, $"{whatCode expression} is code, but this file holds only data") ]
 
     /// The text of the file at `filePath` read as one data value: record, list and tuple literals, strings, numbers,
-    /// `true` and `false`, and tags. A name, a call, an operator, a definition or anything else that is code is an
+    /// `true` and `false`, and tags. A record may be written without its brackets, its fields one to a line from the
+    /// start of a line, as a manifest is. A name, a call, an operator, a definition or anything else that is code is an
     /// error, so the file is read without running or type-checking anything.
     let read (filePath: string) (text: string) : Result<DataValue, DataError list> =
         let source = normalizeSource text
         let directives =
             Directives.read filePath source
             |> List.map (fun directive -> NotData(directive.Span, "A `::` directive is for a script, but this file holds only data"))
-        match runModuleParser filePath source with
+        let parsed =
+            match DescentTopLevel.tryReadUnbracketedRecord filePath source with
+            | Result.Ok(Some(record, _)) -> Result.Ok [ TopLevelItem.at record.Span (Expr record) ]
+            | Result.Ok None -> runModuleParser filePath source |> Result.map fst
+            | Result.Error error -> Result.Error error
+        match parsed with
         | Result.Error error -> Result.Error [ NotParsed error ]
-        | Result.Ok (items, _) ->
+        | Result.Ok items ->
             let notData (item: TopLevelItem) =
                 NotData(item.Span, "this file holds one value written as data, and no definitions, imports or attributes")
             match directives, items with

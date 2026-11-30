@@ -43,22 +43,25 @@ let private lockfile =
           { Name = "acme.core"; Version = version "2.3.1"; Sha256 = hashOf 'a'; Dependencies = [] } ] }
 
 [<Fact>]
-let ``A lockfile is written sorted by name, and read back`` () =
+let ``A lockfile is written sorted by name, without its record's brackets, and read back`` () =
     let written = Lockfile.write lockfile
     let expected =
         $"""-- Written by nanyx, which keeps it up to date: don't edit it by hand.
-(
-  version = 1
-  packages = [
-    (package = "acme.core", version = "2.3.1", sha256 = "{hashOf 'a'}", dependencies = [])
-    (package = "acme.web", version = "1.2.0", sha256 = "{hashOf 'b'}", dependencies = ["acme.core"])
-  ]
-)
+version = 1
+packages = [
+  (package = "acme.core", version = "2.3.1", sha256 = "{hashOf 'a'}", dependencies = [])
+  (package = "acme.web", version = "1.2.0", sha256 = "{hashOf 'b'}", dependencies = ["acme.core"])
+]
 """
     Assert.Equal(expected.ReplaceLineEndings "\n", written)
     let read = okOf (Lockfile.check "nanyx.lock" written)
     Assert.Equal<string list>([ "acme.core"; "acme.web" ], read.Packages |> List.map _.Name)
     Assert.Equal(version "1.2.0", (Lockfile.tryFind "acme.web" read).Value.Version)
+
+[<Fact>]
+let ``A lockfile written in its record's brackets still reads`` () =
+    let bracketed = $"(\n  version = 1\n  packages = [(package = \"acme.core\", version = \"2.3.1\", sha256 = \"{hashOf 'a'}\", dependencies = [])]\n)\n"
+    Assert.Equal<string list>([ "acme.core" ], (okOf (Lockfile.check "nanyx.lock" bracketed)).Packages |> List.map _.Name)
 
 [<Fact>]
 let ``A lockfile with a package locked twice, or a hash that isn't one, is refused`` () =

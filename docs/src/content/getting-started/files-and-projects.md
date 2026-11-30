@@ -105,11 +105,9 @@ For larger projects, turn the code into a _package_ by adding a package manifest
 A package is described by a `.nyxp` file at the package root: one Nanyx record, written as data, with no code in it. It names the package, selects its source files, and says which linters check them and which host runs them:
 
 ```nanyx fragment
-(
-  package = (name = "word_counter", version = "0.1.0", sources = ["src/**/*.nyx"])
-  linters = [(package = "nanyx.lint")]
-  host = (package = "nanyx.cli.host")
-)
+package = (name = "word_counter", version = "0.1.0", sources = ["src/**/*.nyx"])
+linters = [(package = "nanyx.lint")]
+host = (package = "nanyx.cli.host")
 ```
 
 `nanyx new` creates this file for you. The full manifest format, and how packages are grouped into projects, is covered in [Packages and projects](../tour/packages).

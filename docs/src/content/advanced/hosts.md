@@ -13,10 +13,8 @@ A host is an ordinary Nanyx package. The compiler ships one, the console host `n
 A package names its host in its manifest's `host` field. A host the compiler ships is named at the compiler's version:
 
 ```nanyx fragment
-(
-  package = (name = "acme.tool", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.cli.host")
-)
+package = (name = "acme.tool", version = "0.1.0", sources = ["src/**/*.nyx"])
+host = (package = "nanyx.cli.host")
 ```
 
 Any other host is found by its directory, relative to the manifest, as a dependency is, and has no version: `host = (package = "acme.server", path = "../server")`. `nanyx new` writes the console host into a new package's manifest.
@@ -68,10 +66,8 @@ match args()
 `Console` and `Env` are declared in a separate package, `nanyx.cli`, which the compiler ships too. A library has no host, so it sees no host's prelude: it lists `nanyx.cli` in its dependencies, at the compiler's version, and imports what it uses:
 
 ```nanyx fragment
-(
-  package = (name = "acme.report", version = "0.1.0")
-  dependencies = [(package = "nanyx.cli", version = "0.63.0")]
-)
+package = (name = "acme.report", version = "0.1.0")
+dependencies = [(package = "nanyx.cli", version = "0.63.0")]
 ```
 
 ```nanyx fragment
@@ -203,13 +199,11 @@ A host provides the contexts a program may require, and only those. A function t
 A host is a package whose manifest says it is one, in its `package`'s `host` field: `root` names the module that exports `run`, and `prelude`, which may be left out, the module whose exports every module of a program it runs sees.
 
 ```nanyx fragment
-(
-  package = (
-    name = "acme.shout.host"
-    version = "0.1.0"
-    sources = ["src/**/*.nyx"]
-    host = (root = "shout.host", prelude = "shout.prelude")
-  )
+package = (
+  name = "acme.shout.host"
+  version = "0.1.0"
+  sources = ["src/**/*.nyx"]
+  host = (root = "shout.host", prelude = "shout.prelude")
 )
 ```
 
@@ -372,9 +366,7 @@ done, and the other tasks run after it.
 Hosts share what they are written on through _host libraries_: packages whose manifest says `hostLibrary = true` in its `package`. A host library's modules may require `HostRuntime`, as a host's own do, when the build host's package depends on it, or when the library is checked or packed on its own, so two hosts call the same foreign functions without each declaring them:
 
 ```nanyx fragment
-(
-  package = (name = "acme.platform", version = "0.1.0", sources = ["src/**/*.nyx"], hostLibrary = true)
-)
+package = (name = "acme.platform", version = "0.1.0", sources = ["src/**/*.nyx"], hostLibrary = true)
 ```
 
 A program that depends on a host library can import it, but can't call what requires `HostRuntime` there, since the program's own code may not require it. The compiler ships one, `nanyx.wasi`, which the console host and the HTTP host are written on.

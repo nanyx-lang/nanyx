@@ -16,11 +16,9 @@ module NewPackage =
     /// and the console host runs it. Both name no version, so they are those of whichever compiler builds it.
     let manifest (name: string) (toolVersion: string) =
         let shipped package = $"(package = {Manifest.quotedString package})"
-        $"""(
-  package = (name = {Manifest.quotedString name}, version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{nanyxOf toolVersion}")
-  linters = [{shipped "nanyx.lint"}]
-  host = {shipped Hosts.consolePackage}
-)
+        $"""package = (name = {Manifest.quotedString name}, version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{nanyxOf toolVersion}")
+linters = [{shipped "nanyx.lint"}]
+host = {shipped Hosts.consolePackage}
 """
             .ReplaceLineEndings "\n"
 

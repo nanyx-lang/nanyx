@@ -197,6 +197,13 @@ and internal parenFields (c: Cursor) : RecordField list * SourceSpan =
     c.Expect RightParen |> ignore
     fields, span
 
+/// A record's fields written without its brackets, one to a line at the top of a file, as a manifest's are, and the
+/// span from the first to the last.
+and internal unbracketedFields (c: Cursor) : RecordField list * SourceSpan =
+    let start = c.Start
+    let fields = byCommaOrLine c (fun () -> recordField c)
+    fields, c.SpanFrom start
+
 /// `(args)`, as a call's arguments: none, one, a tuple of them, or a record, and the lambda after them on the line,
 /// a trailing one, if there is one.
 and private callArguments (c: Cursor) : Expression list =
