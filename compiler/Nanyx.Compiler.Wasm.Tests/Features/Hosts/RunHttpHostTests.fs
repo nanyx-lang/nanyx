@@ -24,8 +24,8 @@ let private writePackage (directory: string) (port: int) (main: string) =
     let manifest =
         $"""(
   package = (name = "server", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.http.host", version = "{NyxCompiler.Toolchain.version}", settings = (port = {port}))
-  dependencies = [(package = "nanyx.http", version = "{NyxCompiler.Toolchain.version}")]
+  host = (package = "nanyx.http.host", from = #version("{NyxCompiler.Toolchain.version}"), settings = (port = {port}))
+  dependencies = [(package = "nanyx.http", from = #version("{NyxCompiler.Toolchain.version}"))]
 )
 """
     Directory.CreateDirectory(Path.Combine(directory, "src")) |> ignore
@@ -207,7 +207,7 @@ let ``A setting the host doesn't take, or of another kind, is an error at the se
     let manifest =
         $"""(
   package = (name = "server", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.http.host", version = "{NyxCompiler.Toolchain.version}", settings = {settings})
+  host = (package = "nanyx.http.host", from = #version("{NyxCompiler.Toolchain.version}"), settings = {settings})
 )
 """
     Directory.CreateDirectory(Path.Combine(directory.Path, "src")) |> ignore

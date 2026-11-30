@@ -8,7 +8,7 @@ package: nanyx.regex 0.1.3
 `nanyx.regex` isn't part of the standard library: it is a package published to the
 [package index](https://github.com/nanyx-lang/packages) from [nanyx-lang/regex](https://github.com/nanyx-lang/regex),
 whose README says how its engine works. An application lists it in its manifest's `dependencies`,
-`(package = "nanyx.regex", version = "0.1")`, which `nanyx install nanyx.regex` adds, and a script names the version it
+`(package = "nanyx.regex", from = #version("0.1"))`, which `nanyx install nanyx.regex` adds, and a script names the version it
 uses in a `::install nanyx.regex 0.1.3` line. Import `nanyx.regex/regex`, and call its functions through the type
 they are attached to, `Regex.find`, or pipe a text into them, `text \Regex.find(digits)`. It is pure, so it needs no
 context. The [cookbook](../cookbook/regular-expressions) shows it at work.

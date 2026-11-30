@@ -37,7 +37,7 @@ let ``A package under the console host is built as a component of nanyx:console/
 let ``A package under the HTTP host is built as a component of wasi:http/service`` () =
     use app = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(app.Path, "src")) |> ignore
-    let host = $"host = (package = \"nanyx.http.host\", version = \"{Toolchain.version}\")"
+    let host = $"host = (package = \"nanyx.http.host\", from = #version(\"{Toolchain.version}\"))"
     File.WriteAllText(Path.Combine(app.Path, "app.nyxp"), $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), {host})""" + "\n")
     let main = "module main\n\n@entry\ndef main: Request -> Response = { request -> Response.text(200, request.url) }\n"
     File.WriteAllText(Path.Combine(app.Path, "src", "main.nyx"), main)
@@ -137,7 +137,7 @@ and private buildOf (main: string) (host: (string * string) list) =
     use app = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(app.Path, "src")) |> ignore
     let hostPath = hostDirectory.Path.Replace("\\", "/")
-    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.extra.host", path = "{hostPath}"))"""
+    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.extra.host", from = #path("{hostPath}")))"""
     File.WriteAllText(Path.Combine(app.Path, "app.nyxp"), manifest + "\n")
     File.WriteAllText(Path.Combine(app.Path, "src", "main.nyx"), main)
     nanyxIn app.Path [ "build"; "--release" ]

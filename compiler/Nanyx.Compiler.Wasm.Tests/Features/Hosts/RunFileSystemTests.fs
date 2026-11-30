@@ -163,7 +163,7 @@ let ``A library that requires FileSystem runs under the console host`` () =
     let library = Path.Combine(directory.Path, "config")
     Directory.CreateDirectory library |> ignore
     let manifest =
-        $"""(package = (name = "acme.config", version = "0.1.0"), dependencies = [(package = "nanyx.fs", version = "{NyxCompiler.Toolchain.version}")])"""
+        $"""(package = (name = "acme.config", version = "0.1.0"), dependencies = [(package = "nanyx.fs", from = #version("{NyxCompiler.Toolchain.version}"))])"""
     File.WriteAllText(Path.Combine(library, "acme.config.nyxp"), manifest)
     let config =
         """export module config

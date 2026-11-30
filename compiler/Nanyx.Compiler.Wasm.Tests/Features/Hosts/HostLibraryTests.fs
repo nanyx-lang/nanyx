@@ -26,7 +26,7 @@ export def exitWith: [HostRuntime] () -> () = { -> procExit(7) }
       "acme.quiet.host/acme.quiet.host.nyxp",
       """(
   package = (name = "acme.quiet.host", version = "0.1.0", host = (root = "quiet.host"))
-  dependencies = [(package = "acme.exits", path = "../acme.exits")]
+  dependencies = [(package = "acme.exits", from = #path("../acme.exits"))]
 )
 """
       "acme.quiet.host/quiet.host.nyx",
@@ -55,7 +55,7 @@ let private runUnder (hostLibrary: bool) =
     use app = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(app.Path, "src")) |> ignore
     let hostPath = Path.Combine(packages.Path, "acme.quiet.host").Replace("\\", "/")
-    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.quiet.host", path = "{hostPath}"))"""
+    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.quiet.host", from = #path("{hostPath}")))"""
     File.WriteAllText(Path.Combine(app.Path, "app.nyxp"), manifest + "\n")
     File.WriteAllText(Path.Combine(app.Path, "src", "main.nyx"), "module main\n\n@entry\ndef main = { -> () }\n")
     nanyxIn app.Path [ "run" ]

@@ -13,7 +13,7 @@ let ``Running a package with a file on GitHub not pulled yet says to pull it`` (
         "app/app.nyxp"
         $"""(
   package = (name = "app", version = "0.1.0")
-  dependencies = [(module = "retry", github = "acme/snippets/retry.nyx", rev = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")]
+  modules = [(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"))]
   {consoleHostEntry}
 )
 """

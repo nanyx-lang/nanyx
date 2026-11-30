@@ -203,22 +203,32 @@ module Script =
         |> fst
 
     /// The entry the package `package`, found at `place`, is in a manifest, written at `span`, with `fields` after it:
-    /// `::install acme.util ../util` is `(package = "acme.util", path = "../util")`. A package the compiler ships,
-    /// named with neither, is named at the compiler's version.
+    /// `::install acme.util ../util` is `(package = "acme.util", from = #path("../util"))`. A package named with
+    /// neither is named at the compiler's version, `#version`. A file on GitHub is a module's entry, as `modules` lists
+    /// them, `(name = "retry", from = #github(...))`.
     let private entryOf (span: SourceSpan) (package: DirectiveWord) (place: DirectivePlace) (fields: DataField list) : DataValue =
-        let field name (word: DirectiveWord) = { Name = name; NameSpan = word.Span; Value = { Data = DataString word.Text; Location = word.Span } }
+        let text (word: DirectiveWord) = { Data = DataString word.Text; Location = word.Span }
+        let field name (value: DataValue) = { Name = name; NameSpan = value.Location; Value = value }
+        let from tag (payload: DataValue) = [ field "from" { Data = DataTag(tag, Some payload); Location = payload.Location } ]
         let named, where =
             match place with
-            | AtVersion version -> field "package" package, [ field "version" version ]
-            | AtPath path -> field "package" package, [ field "path" path ]
-            | Shipped -> field "package" package, [ field "version" { Text = Toolchain.version; Span = package.Span } ]
-            // `github:acme/snippets/retry.nyx@<commit>` is `github = "acme/snippets/retry.nyx", rev = "<commit>"`, and
-            // names a module, since it is a file.
+            | AtVersion version -> field "package" (text package), from "version" (text version)
+            | AtPath path -> field "package" (text package), from "path" (text path)
+            | Shipped -> field "package" (text package), from "version" (text { Text = Toolchain.version; Span = package.Span })
+            // `github:acme/snippets/retry.nyx@<commit>` is `#github(repo = "acme/snippets/retry.nyx", commit =
+            // "<commit>")`, and names a module, since it is a file.
             | AtGitHub place ->
                 let github, rev, isFile = gitHubPlace place
-                field (if isFile then "module" else "package") package,
-                [ field "github" { place with Text = github } ] @ (rev |> Option.map (fun rev -> field "rev" { place with Text = rev }) |> Option.toList)
+                let commit = rev |> Option.map (fun rev -> field "commit" (text { place with Text = rev })) |> Option.toList
+                field (if isFile then "name" else "package") (text package),
+                from "github" { Data = DataRecord([ field "repo" (text { place with Text = github }) ] @ commit); Location = place.Span }
         { Data = DataRecord([ named ] @ where @ fields); Location = span }
+
+    /// Whether `place` is a file on GitHub, whose entry is a module's.
+    let private isModule (place: DirectivePlace) =
+        match place with
+        | AtGitHub place -> let _, _, isFile = gitHubPlace place in isFile
+        | _ -> false
 
     /// The linter options the `::linter` and `::lint` directives of `settings` make, as the manifest's `linters` and
     /// `lint` their entries stand for would, with what is wrong with them; none when there is no `::linter`.
@@ -374,7 +384,9 @@ module Script =
                 | _ -> None, []
             let dependencies, files, dependencyErrors =
                 if unshipped.IsEmpty then
-                    Manifest.dependencyEntries root { Data = DataList(dependencies |> List.map (fun (directive, package, place) -> entryOf directive.Span package place [])); Location = first.Span }
+                    let modules, packages = dependencies |> List.partition (fun (_, _, place) -> isModule place)
+                    let listed entries = { Data = DataList(entries |> List.map (fun (directive: Directive, package, place) -> entryOf directive.Span package place [])); Location = first.Span }
+                    Manifest.dependencyEntries root (listed packages) (listed modules)
                 else
                     [], [], []
             let locked, lockErrors =

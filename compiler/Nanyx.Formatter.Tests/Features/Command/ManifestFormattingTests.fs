@@ -54,8 +54,8 @@ let ``A field that spans lines is set apart by blank lines, as a module's def is
 (
   package = (name = "demo", version = "0.1.0")
   dependencies = [
-    (package = "acme.web", version = "1.2.0")
-    (package = "acme.core", version = "2.0.0")
+    (package = "acme.web", from = #version("1.2.0"))
+    (package = "acme.core", from = #version("2.0.0"))
   ]
   host = (package = "nanyx.cli.host")
 )
@@ -64,8 +64,8 @@ let ``A field that spans lines is set apart by blank lines, as a module's def is
         """package = (name = "demo", version = "0.1.0")
 
 dependencies = [
-  (package = "acme.web", version = "1.2.0")
-  (package = "acme.core", version = "2.0.0")
+  (package = "acme.web", from = #version("1.2.0"))
+  (package = "acme.core", from = #version("2.0.0"))
 ]
 
 host = (package = "nanyx.cli.host")

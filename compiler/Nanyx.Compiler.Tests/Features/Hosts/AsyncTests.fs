@@ -13,8 +13,8 @@ let private compiledFile (source: string) =
         $"""(
   package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
   dependencies = [
-    (package = "nanyx.http", version = "{Toolchain.version}")
-    (package = "nanyx.fs", version = "{Toolchain.version}")
+    (package = "nanyx.http", from = #version("{Toolchain.version}"))
+    (package = "nanyx.fs", from = #version("{Toolchain.version}"))
   ]
   {consoleHostEntry}
 )

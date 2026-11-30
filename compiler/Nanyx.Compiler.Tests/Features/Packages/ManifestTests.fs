@@ -49,7 +49,7 @@ let ``A manifest is read with comments, its sources, public modules, formatter, 
   )
   dependencies = []
   formatter = (lineWidth = 100)
-  host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+  host = (package = "nanyx.cli.host", from = #version("{Toolchain.version}"))
 )
 """
     Assert.Equal("acme.demo", manifest.Name)
@@ -61,7 +61,7 @@ let ``Linters turn on the linters they name, with the severities their settings 
     use package =
         new TempPackage(
             [ "demo.nyxp",
-              $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error, linterFailed = #off)))])"""
+              $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", from = #version("{Toolchain.version}"), settings = (rules = (unusedBindings = #error, linterFailed = #off)))])"""
               "main.nyx", "export module main\n\nexport def answer = 42\n" ]
         )
     match Package.findIn (SeededPackages.user ()) package.Root with
@@ -105,17 +105,17 @@ package = (name = "acme.demo", version = "1.2.0", sources = ["src/**/*.nyx"])
 
 -- Its linter.
 linters = [
-  (package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))
+  (package = "nanyx.lint", from = #version("{Toolchain.version}"), settings = (rules = (unusedBindings = #error)))
 ]
-host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+host = (package = "nanyx.cli.host", from = #version("{Toolchain.version}"))
 """
     let bracketed =
         okOf
             $"""
 (
   package = (name = "acme.demo", version = "1.2.0", sources = ["src/**/*.nyx"])
-  linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]
-  host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+  linters = [(package = "nanyx.lint", from = #version("{Toolchain.version}"), settings = (rules = (unusedBindings = #error)))]
+  host = (package = "nanyx.cli.host", from = #version("{Toolchain.version}"))
 )
 """
     Assert.Equal("acme.demo", unbracketed.Name)
@@ -202,14 +202,14 @@ let ``An unknown field is an error at its name`` () =
         | Result.Ok _ -> failwith "Expected errors"
     Assert.Equal<string list>([ DiagnosticCodes.UnknownManifestField.Code; DiagnosticCodes.UnknownManifestField.Code ], errors |> List.map _.Code)
     Assert.Equal<string list>(
-        [ "The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'lint', 'host', 'formatter'"
+        [ "The manifest has no field 'extras': its fields are 'package', 'dependencies', 'modules', 'linters', 'lint', 'host', 'formatter'"
           "Package has no field 'colour': its fields are 'name', 'version', 'sources', 'tests', 'repository', 'nanyx', 'host', 'hostLibrary', 'linter'" ],
         errors |> List.map _.Message
     )
     let extras = errors.[0].Span.Value
     Assert.Equal((2, 2), (extras.StartLine, extras.StartColumn))
     Assert.Equal("extras", text.Substring(extras.Start, extras.End - extras.Start))
-    Assert.EndsWith("demo.nyxp:3:3: error NYX0021: The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'lint', 'host', 'formatter'", Manifest.describe errors.[0])
+    Assert.EndsWith("demo.nyxp:3:3: error NYX0021: The manifest has no field 'extras': its fields are 'package', 'dependencies', 'modules', 'linters', 'lint', 'host', 'formatter'", Manifest.describe errors.[0])
 
 [<Fact>]
 let ``A missing package, name or version is an error`` () =
@@ -227,25 +227,25 @@ let ``A missing package, name or version is an error`` () =
 let ``A host without a package is an error`` () =
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.MissingManifestField.Code, "The host has no package, which it needs" ],
-        errorsOf $"""(package = (name = "demo", version = "0.1.0"), host = (version = "{Toolchain.version}"))"""
+        errorsOf $"""(package = (name = "demo", version = "0.1.0"), host = (from = #version("{Toolchain.version}")))"""
     )
 
 [<Fact>]
-let ``A host or linter the compiler ships, without a version, is the compiler's own`` () =
+let ``A host or linter the compiler ships, without a from, is the compiler's own`` () =
     let manifest = okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], host = (package = "nanyx.cli.host"))"""
     let compilers = VersionRequirement.tryParse Toolchain.version
     Assert.Equal(Some compilers, manifest.Host |> Option.map _.Version)
     Assert.Equal<VersionRequirement option list>([ compilers ], manifest.LinterPackages |> List.map _.Version)
 
 [<Fact>]
-let ``A host the compiler doesn't ship needs a version`` () =
+let ``A host the compiler doesn't ship needs a from`` () =
     Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code, "The host has no version, which it needs" ],
+        [ DiagnosticCodes.MissingManifestField.Code, "The host 'acme.host' has no `from`: give the directory its package is in, `from = #path(\"../server\")`, or the version to download, `from = #version(\"1.0.0\")`" ],
         errorsOf """(package = (name = "demo", version = "0.1.0"), host = (package = "acme.host"))"""
     )
 
 [<Fact>]
-let ``A dependency on a package the compiler ships, without a version, is the compiler's own`` () =
+let ``A dependency on a package the compiler ships, without a from, is the compiler's own`` () =
     let manifest = okOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "nanyx.fs")])"""
     let dependency = Assert.Single manifest.Dependencies
     Assert.Equal(("nanyx.fs", FromIndex (VersionRequirement.tryParse Toolchain.version).Value), (dependency.Name, dependency.Source))
@@ -253,10 +253,97 @@ let ``A dependency on a package the compiler ships, without a version, is the co
     Assert.Equal("""(package = "nanyx.fs")""", Manifest.entryText "" dependency.Name dependency.Source)
 
 [<Fact>]
-let ``A dependency the compiler doesn't ship needs a path or a version`` () =
+let ``A dependency the compiler doesn't ship needs a from`` () =
     let code, message = Assert.Single(errorsOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "acme.util")])""")
     Assert.Equal(DiagnosticCodes.MissingManifestField.Code, code)
-    Assert.StartsWith("A dependency has no `path` or `version`", message)
+    Assert.StartsWith("A dependency has no `from`", message)
+
+// Where a package is found: one `from` tag per entry.
+
+[<Fact>]
+let ``A dependency's from says where it is found: a path, a version, or a commit on GitHub`` () =
+    let commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"
+    let manifest =
+        okOf
+            $"""
+package = (name = "demo", version = "0.1.0")
+dependencies = [
+  (package = "acme.core", from = #path("../core"))
+  (package = "acme.web", from = #version("1.2"))
+  (package = "acme.http", from = #github(repo = "acme/http", commit = "{commit}"))
+]
+"""
+    let root = Path.GetDirectoryName(Path.GetFullPath "demo.nyxp")
+    Assert.Equal<(string * DependencySource) list>(
+        [ "acme.core", AtPath(Path.GetFullPath(Path.Combine(root, "../core")))
+          "acme.web", FromIndex (VersionRequirement.tryParse "1.2").Value
+          "acme.http", OnGitHub { Repository = { Owner = "acme"; Name = "http" }; File = None; Commit = commit } ],
+        manifest.Dependencies |> List.map (fun dependency -> dependency.Name, dependency.Source)
+    )
+
+[<Fact>]
+let ``A module from GitHub is listed in modules, by its name`` () =
+    let commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"
+    let manifest =
+        okOf $"""(package = (name = "demo", version = "0.1.0"), modules = [(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", commit = "{commit}"))])"""
+    let file = Assert.Single manifest.Files
+    Assert.Equal(("retry", "acme/snippets/retry.nyx", commit), (file.Module, string file.Reference, file.Reference.Commit))
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.InvalidManifestValue.Code,
+          "A module is a file on GitHub, `from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"<SHA>\")`: a package in a directory or from the package index is a dependency" ],
+        errorsOf """(package = (name = "demo", version = "0.1.0"), modules = [(name = "retry", from = #path("../retry"))])"""
+    )
+
+[<Fact>]
+let ``A host and a linter are found by a path or a version, not on GitHub`` () =
+    let manifest =
+        okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "acme.lint", from = #path("../lint"))], host = (package = "acme.server.host", from = #version("1.0.0")))"""
+    Assert.Equal(Some(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath "demo.nyxp"), "../lint"))), (Assert.Single manifest.LinterPackages).Path)
+    Assert.Equal(Some "1.0.0", manifest.Host |> Option.bind _.Version |> Option.map string)
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.InvalidManifestValue.Code, "The linter 'acme.lint' must be found by its path, `#path`, or from the package index, `#version`, not on GitHub" ],
+        errorsOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "acme.lint", from = #github(repo = "acme/lint", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"))])"""
+    )
+
+[<Fact>]
+let ``A from that is not one of its tags is an error saying what it must be`` () =
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.InvalidManifestValue.Code,
+          "A dependency's `from` must be `#path(\"../core\")`, `#version(\"1.2\")` or `#github(repo = \"acme/web\", commit = \"<SHA>\")`, not the string \"../core\"" ],
+        errorsOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "acme.core", from = "../core")])"""
+    )
+
+[<Theory>]
+[<InlineData("""(package = "acme.core", path = "../core")""", "path", """`from = #path("../core")`""")>]
+[<InlineData("""(package = "acme.web", version = "1.2")""", "version", """`from = #version("1.2")`""")>]
+[<InlineData("""(package = "acme.web", github = "acme/web", rev = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")""", "github", """`from = #github(repo = "acme/web", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")`""")>]
+[<InlineData("""(package = "acme.web", github = "acme/web", rev = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")""", "rev", """`from = #github(repo = "acme/web", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")`""")>]
+let ``A dependency's old field is an error that gives the from to write`` (entry: string, field: string, from: string) =
+    let errors = errorsOf $"""(package = (name = "demo", version = "0.1.0"), dependencies = [{entry}])"""
+    let code, message = errors |> List.find (fun (_, message) -> message.StartsWith $"A dependency has no field '{field}'")
+    Assert.Equal(DiagnosticCodes.UnknownManifestField.Code, code)
+    Assert.Equal($"A dependency has no field '{field}': where a package is found is its `from`: {from}", message.Replace(", where `commit` is a full commit SHA", ""))
+
+[<Fact>]
+let ``A module dependency is an error that says it is listed in modules`` () =
+    let commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"
+    let errors = errorsOf $"""(package = (name = "demo", version = "0.1.0"), dependencies = [(module = "retry", github = "acme/snippets/retry.nyx", rev = "{commit}")])"""
+    Assert.Contains(
+        (DiagnosticCodes.UnknownManifestField.Code,
+         $"A dependency has no field 'module': a file from GitHub is a module of the package, listed in the manifest's `modules`: `modules = [(name = \"retry\", from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"{commit}\"))]`"),
+        errors)
+
+[<Fact>]
+let ``A host's and a linter's old fields are errors that give the from to write`` () =
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.UnknownManifestField.Code, """The host has no field 'path': where a package is found is its `from`: `from = #path("../server")`"""
+          DiagnosticCodes.MissingManifestField.Code,
+          "The host 'acme.server.host' has no `from`: give the directory its package is in, `from = #path(\"../server\")`, or the version to download, `from = #version(\"1.0.0\")`" ],
+        errorsOf """(package = (name = "demo", version = "0.1.0"), host = (package = "acme.server.host", path = "../server"))"""
+    )
+    Assert.Contains(
+        (DiagnosticCodes.UnknownManifestField.Code, """A linter has no field 'version': where a package is found is its `from`: `from = #version("1.0.0")`"""),
+        errorsOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "acme.lint", version = "1.0.0")])""")
 
 [<Fact>]
 let ``A value of the wrong kind is an error saying what it must be`` () =
@@ -297,8 +384,8 @@ let ``A host's settings must be a record`` () =
             $"""
 (
   package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.util", path = "../util")]
-  host = (package = "nanyx.http.host", version = "{Toolchain.version}", settings = 3000)
+  dependencies = [(package = "acme.util", from = #path("../util"))]
+  host = (package = "nanyx.http.host", from = #version("{Toolchain.version}"), settings = 3000)
 )
 """
     )
@@ -312,7 +399,7 @@ let ``A linter must be named at the version the compiler ships, exactly, since t
             """
 (
   package = (name = "demo", version = "0.1.0")
-  linters = [(package = "nanyx.lint", version = "0.1.0")]
+  linters = [(package = "nanyx.lint", from = #version("0.1.0"))]
 )
 """
     )
@@ -324,24 +411,15 @@ let ``A host or a dependency the compiler ships is named at a version, as any pa
             """
 (
   package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "nanyx.cli", version = "0.42.0")]
-  host = (package = "nanyx.cli.host", version = "99.0.0")
+  dependencies = [(package = "nanyx.cli", from = #version("0.42.0"))]
+  host = (package = "nanyx.cli.host", from = #version("99.0.0"))
 )
 """
     Assert.Equal<(string * string) list>(
         [ "nanyx.cli", "0.42.0" ],
         manifest.Dependencies |> List.map (fun dependency -> dependency.Name, match dependency.Source with FromIndex requirement -> string requirement | other -> string other))
     Assert.Equal(Some("nanyx.cli.host", Some "99.0.0"), manifest.Host |> Option.map (fun host -> host.Package, host.Version |> Option.map string))
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.InvalidManifestValue.Code, "The dependency 'acme.util' is found by its path, so it has no version: give one or the other" ],
-        errorsOf
-            """
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.util", path = "../util", version = "1.0.0")]
-)
-"""
-    )
+
 
 [<Fact>]
 let ``A dependency listed twice is an error at the repeat`` () =
@@ -349,7 +427,7 @@ let ``A dependency listed twice is an error at the repeat`` () =
         """
 (
   package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.web", path = "../web"), (package = "acme.web", path = "../web")]
+  dependencies = [(package = "acme.web", from = #path("../web")), (package = "acme.web", from = #path("../web"))]
 )
 """
     let errors =
@@ -360,7 +438,7 @@ let ``A dependency listed twice is an error at the repeat`` () =
         [ DiagnosticCodes.InvalidManifestValue.Code, "The dependency 'acme.web' is listed twice, but a package lists each package it depends on once: remove one" ],
         errors |> List.map (fun error -> error.Code, error.Message)
     )
-    Assert.Equal<(int * int) list>([ 3, 70 ], errors |> List.map (fun error -> error.Span.Value.StartLine, error.Span.Value.StartColumn))
+    Assert.Equal<(int * int) list>([ 3, 77 ], errors |> List.map (fun error -> error.Span.Value.StartLine, error.Span.Value.StartColumn))
 
 [<Fact>]
 let ``The compiler's version is its release, with no commit`` () =
@@ -369,7 +447,7 @@ let ``The compiler's version is its release, with no commit`` () =
 [<Fact>]
 let ``An entry is written with its strings escaped`` () =
     let reference = { Repository = { Owner = "acme"; Name = "web" }; File = None; Commit = "v\"1\\2" }
-    Assert.Equal("""(package = "acme.web", github = "acme/web", rev = "v\"1\\2")""", Manifest.entryText "" "acme.web" (OnGitHub reference))
+    Assert.Equal("""(package = "acme.web", from = #github(repo = "acme/web", commit = "v\"1\\2"))""", Manifest.entryText "" "acme.web" (OnGitHub reference))
 [<Fact>]
 let ``A package's nanyx is the oldest compiler it builds with, which the JSON of the manifest gives`` () =
     let manifest = okOf """(package = (name = "acme.demo", version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "0.32"))"""

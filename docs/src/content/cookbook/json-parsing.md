@@ -16,7 +16,7 @@ cd json_parsing
 nanyx install nanyx.json
 ```
 
-`nanyx install` adds `(package = "nanyx.json", version = "0.5")` to the manifest's `dependencies`, locks the newest
+`nanyx install` adds `(package = "nanyx.json", from = #version("0.5"))` to the manifest's `dependencies`, locks the newest
 0.5 version in `nanyx.lock` and downloads it. A script names the exact version it uses in a `::install` line
 instead, which `nanyx run` downloads:
 

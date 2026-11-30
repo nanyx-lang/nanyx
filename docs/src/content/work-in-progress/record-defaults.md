@@ -4,10 +4,10 @@ description: "Fields of a named record type that a literal may leave out, and th
 order: 38
 ---
 
-> **Status: decided, not built.** Record defaults are
-> [#3387](https://github.com/nanyx-lang/nanyx/issues/3387). The manifest's `from` tags are
-> [#3388](https://github.com/nanyx-lang/nanyx/issues/3388), and checking a manifest with the type checker is
-> [#3389](https://github.com/nanyx-lang/nanyx/issues/3389). Defaults on a function's parameters are an
+> **Status: decided; the manifest's first step is built.** Record defaults are
+> [#3387](https://github.com/nanyx-lang/nanyx/issues/3387). The manifest's `from` tags
+> ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)) are built, and checking a manifest with the type checker
+> is [#3389](https://github.com/nanyx-lang/nanyx/issues/3389). Defaults on a function's parameters are an
 > [open question](#open-questions). Code in plain blocks is proposed syntax, which the compiler does not read.
 
 # Why
@@ -69,29 +69,11 @@ How other languages compare:
 
 The manifest gets there in two steps.
 
-**First, every entry of a list has one shape**
-([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)). Today a dependency is one of several records told apart
-by which fields it has: `(package, path)`, `(package, version)`, `(package, github, rev)` or `(module, github, rev)`.
-No record type can say that. Where a package is found becomes a tag in one field, `from`:
-
-```
-package = (name = "acme.app", version = "0.1.0")
-dependencies = [
-  (package = "acme.core", from = #path("../core"))
-  (package = "acme.web", from = #version("1.2"))
-  (package = "acme.http", from = #github(repo = "acme/http", commit = "<SHA>"))
-]
-modules = [(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", commit = "<SHA>"))]
-host = (package = "acme.server", from = #path("../server"))
-```
-
-- A file from GitHub that the package takes as one of its modules moves to a `modules` list of its own, so a
-  dependency always names a `package`.
-- `rev` goes, and `commit` is the only pin. A `commit` that names a tag or a branch is the not-pinned error, whose fix
-  writes in the commit it names now.
-- A package the compiler ships is still `#version` at the compiler's version. A linter or a host with no `from` is
-  one the compiler ships.
-- Which fields may be left out doesn't change in this step.
+**First, every entry of a list has one shape**, which is built
+([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)): where a package is found is a tag in one field, `from`,
+`#path(...)`, `#version(...)` or `#github(repo = ..., commit = ...)`, and a file from GitHub is listed in `modules`
+([Package dependencies](../tour/packages#package-dependencies)). Before, entries were told apart by which fields they
+had, which no record type can say.
 
 **Then the manifest is checked against record types declared in Nanyx**
 ([#3389](https://github.com/nanyx-lang/nanyx/issues/3389)), with their defaults, by the ordinary type checker. A

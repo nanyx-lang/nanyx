@@ -216,8 +216,8 @@ let ``A served program isn't recorded`` () =
         "server.nyxp"
         $"""(
   package = (name = "server", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.http.host", version = "{version}")
-  dependencies = [(package = "nanyx.http", version = "{version}")]
+  host = (package = "nanyx.http.host", from = #version("{version}"))
+  dependencies = [(package = "nanyx.http", from = #version("{version}"))]
 )
 """
     directory.Write "src/main.nyx" "module main\n\n@entry\ndef handle: Request -> Response = { _ -> Response.text(\"hi\") }\n"

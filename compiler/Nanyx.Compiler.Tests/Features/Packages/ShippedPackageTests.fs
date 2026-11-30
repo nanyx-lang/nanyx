@@ -94,7 +94,7 @@ let ``A library uses Console by depending on the console's interface package and
         use package = new TempPackage(library dependencies)
         let file = package.Path "src/greet.nyx"
         (Package.compileSourceWith (SeededPackages.user ()) Linters.none file (File.ReadAllText file)).Diagnostics
-    Assert.Empty(diagnosticsOf $"""[(package = "nanyx.cli", version = "{Toolchain.version}")]""")
+    Assert.Empty(diagnosticsOf $"""[(package = "nanyx.cli", from = #version("{Toolchain.version}"))]""")
     // A library sees no host's prelude, so without the dependency it can't name the package.
     let diagnostic = Assert.Single(diagnosticsOf "[]")
     Assert.Equal(DiagnosticCodes.ImportNotFound.Code, diagnostic.Code)

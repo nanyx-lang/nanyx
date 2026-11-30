@@ -410,7 +410,7 @@ compiler's minor version as the oldest the package builds with, `nanyx = "0.65"`
   whose `sources` select the files it migrated.
 - Each `::` [directive](../getting-started/files-and-projects#directives) becomes the manifest entry it stands for,
   and is removed from its file, with the `#!` line: `::install acme.util ../util` becomes
-  `(package = "acme.util", path = "../util")` in `dependencies`, and each `::lint` goes into the `settings` of the
+  `(package = "acme.util", from = #path("../util"))` in `dependencies`, and each `::lint` goes into the `settings` of the
   linter above it.
 - A script with top-level statements becomes `module main`, and its statements move into an `@entry` def, with the
   console host unless a `::host` names another. Any other file becomes a module named for the file, and the package's
@@ -432,7 +432,7 @@ nanyx install nanyx.cli         # a package the compiler ships, at the compiler'
 ```
 
 A package from the index is written at the versions `--version` accepts, or else at the newest version the index has,
-`version = "1.4.2"`, which accepts it and the later versions compatible with it. It is then locked in `nanyx.lock` and
+`from = #version("1.4.2")`, which accepts it and the later versions compatible with it. It is then locked in `nanyx.lock` and
 downloaded, as `nanyx pull` does, and `install` says which version it locked. If no versions satisfy every dependency
 with it, `install` explains why (`NYX0047`) and leaves the manifest as it was. A directory must hold a package of the
 name you give, and a package already listed is an error.

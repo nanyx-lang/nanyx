@@ -48,7 +48,7 @@ let spanOf (diagnostic: Diagnostic) =
 /// The one diagnostic compiling `source` gives.
 /// A manifest's `host` entry naming the console host the compiler ships, at its version: what an application with an
 /// `@entry` writes.
-let consoleHostEntry = $"host = (package = \"{Hosts.consolePackage}\", version = \"{Toolchain.version}\")"
+let consoleHostEntry = $"host = (package = \"{Hosts.consolePackage}\", from = #version(\"{Toolchain.version}\"))"
 
 /// The console host's file, in the package the compiler ships (see `ShippedPackages`).
 let consoleHostFile = Path.Combine(ShippedPackages.directoryOf Hosts.consolePackage, "src", "cli.host.nyx")
@@ -120,7 +120,7 @@ type TempPackage(files: (string * string) list) =
 let consoleCoreApp =
     $"""(
   package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
-  dependencies = [(package = "nanyx.cli", version = "{Toolchain.version}")]
+  dependencies = [(package = "nanyx.cli", from = #version("{Toolchain.version}"))]
   {consoleHostEntry}
 )
 """

@@ -5,7 +5,7 @@ open Xunit
 open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
 
-// A package that depends on another in a directory on disk, `(package = "acme.util", path = "../util")`, and imports
+// A package that depends on another in a directory on disk, `(package = "acme.util", from = #path("../util"))`, and imports
 // its public modules as `acme.util/strings`.
 
 /// A manifest of the package `name`, which depends on `dependencies`, each a package's name and the directory beside
@@ -13,7 +13,7 @@ open Nanyx.Compiler.Tests.TestSupport
 let private manifest (name: string) (dependencies: (string * string) list) =
     let dependencies =
         dependencies
-        |> List.map (fun (name, directory) -> $"(package = \"{name}\", path = \"../{directory}\")")
+        |> List.map (fun (name, directory) -> $"(package = \"{name}\", from = #path(\"../{directory}\"))")
         |> String.concat ", "
     $"(\n  package = (name = \"{name}\", version = \"0.1.0\")\n  dependencies = [{dependencies}]\n)\n"
 
@@ -66,7 +66,7 @@ let ``A dependency is read as its name and the directory it is in`` () =
 
 [<Fact>]
 let ``A version is read as the versions it accepts, found through the lockfile`` () =
-    let manifest = """(package = (name = "app", version = "0.1.0"), dependencies = [(package = "acme.util", version = "1.2")])"""
+    let manifest = """(package = (name = "app", version = "0.1.0"), dependencies = [(package = "acme.util", from = #version("1.2"))])"""
     let dependency = (okOf (Manifest.check "app.nyxp" manifest)).Dependencies |> List.exactlyOne
     Assert.Equal(Some "1.2", (match dependency.Source with FromIndex requirement -> Some(string requirement) | _ -> None))
 

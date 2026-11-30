@@ -16,7 +16,7 @@ let private linterManifest (rules: string) =
     sources = ["src/**/*.nyx"]
     linter = (root = "acme.lint", name = "acme", rules = [{rules}])
   )
-  dependencies = [(package = "nanyx.analysis", version = "{Toolchain.version}")]
+  dependencies = [(package = "nanyx.analysis", from = #version("{Toolchain.version}"))]
 )
 """
 
@@ -52,7 +52,7 @@ let private project (directory: TempDirectory) (settings: string) (source: strin
         "app/app.nyxp"
         $"""(
   package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
-  linters = [(package = "acme.lint", path = "../lint"{settings})]
+  linters = [(package = "acme.lint", from = #path("../lint"){settings})]
   {consoleHostEntry}
 )
 """
@@ -109,7 +109,7 @@ let ``A package named in linters that doesn't declare itself a linter is an erro
     let app = project directory "" source
     directory.Write
         "lint/acme.lint.nyxp"
-        $"""(package = (name = "acme.lint", version = "1.0.0"), dependencies = [(package = "nanyx.analysis", version = "{Toolchain.version}")])"""
+        $"""(package = (name = "acme.lint", version = "1.0.0"), dependencies = [(package = "nanyx.analysis", from = #version("{Toolchain.version}"))])"""
     let checkedOnce = nanyxIn app [ "check" ]
     Assert.Equal(1, checkedOnce.ExitCode)
     Assert.Contains("'acme.lint' is not a linter", normalizeOutput checkedOnce.StandardError)
@@ -120,7 +120,7 @@ let ``A linter written against another nanyx.analysis than the compiler's is an 
     let app = project directory "" source
     directory.Write
         "lint/acme.lint.nyxp"
-        ((linterManifest shortNames).Replace($"""(package = "nanyx.analysis", version = "{Toolchain.version}")""", """(package = "nanyx.analysis", version = "0.1.0")"""))
+        ((linterManifest shortNames).Replace($"""(package = "nanyx.analysis", from = #version("{Toolchain.version}"))""", """(package = "nanyx.analysis", from = #version("0.1.0"))"""))
     let checkedOnce = nanyxIn app [ "check" ]
     Assert.Equal(1, checkedOnce.ExitCode)
     Assert.Contains("is written against nanyx.analysis 0.1.0", normalizeOutput checkedOnce.StandardError)

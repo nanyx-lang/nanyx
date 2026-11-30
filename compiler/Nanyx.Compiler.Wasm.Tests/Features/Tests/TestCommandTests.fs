@@ -204,7 +204,7 @@ let private testingWithFiles (files: (string * string) list) =
     use directory = new TempDirectory()
     directory.Write
         "app.nyxp"
-        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), dependencies = [(package = "nanyx.fs", version = "{NyxCompiler.Toolchain.version}")], {consoleHostEntry})"""
+        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), dependencies = [(package = "nanyx.fs", from = #version("{NyxCompiler.Toolchain.version}"))], {consoleHostEntry})"""
     for path, text in files do
         directory.Write path text
     nanyxWithVariables [ "NANYX_TEST_GREETING", "hello" ] [ "test"; directory.Path ]
@@ -241,7 +241,7 @@ let ``A test build reports no entry point as unused, and still reports a private
     use directory = new TempDirectory()
     directory.Write
         "app.nyxp"
-        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"], tests = ["tests/**/*.nyx"]), {consoleHostEntry}, linters = [(package = "nanyx.lint", version = "{NyxCompiler.Toolchain.version}")])"""
+        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"], tests = ["tests/**/*.nyx"]), {consoleHostEntry}, linters = [(package = "nanyx.lint", from = #version("{NyxCompiler.Toolchain.version}"))])"""
     directory.Write "src/main.nyx" main
     directory.Write "tests/checks.nyx" checks
     let outcome = nanyxIn directory.Path [ "test" ]
@@ -253,7 +253,7 @@ let ``A test build reports no entry point as unused, and still reports a private
 let ``A test build keeps the HTTP host's prelude for the program's modules, so a module that names Request runs its tests`` () =
     let main =
         "module main\n\ndef greeting: Request -> string = { request -> \"hello {Request.path(request)}\" }\n\n@entry\ndef main: Request -> Response = { request -> Response.text(200, greeting(request)) }\n\n@test\ndef `adds up` = {\n  assert(1 + 1 == 2)\n}\n"
-    let outcome = testingApplication $"host = (package = \"nanyx.http.host\", version = \"{NyxCompiler.Toolchain.version}\")" [ "main.nyx", main ]
+    let outcome = testingApplication $"host = (package = \"nanyx.http.host\", from = #version(\"{NyxCompiler.Toolchain.version}\"))" [ "main.nyx", main ]
     Assert.Equal(0, outcome.ExitCode)
     Assert.Contains("PASS main.`adds up`", outcome.StandardOutput)
 

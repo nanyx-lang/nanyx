@@ -12,8 +12,8 @@ type GitHubRepository =
 
     override this.ToString() = $"{this.Owner}/{this.Name}"
 
-/// A manifest's reference to code in a GitHub repository, pinned to a commit: a whole package, `github = "acme/web"`,
-/// or one file, `github = "acme/snippets/retry.nyx"`.
+/// A manifest's reference to code in a GitHub repository, pinned to a commit: a whole package, `#github(repo =
+/// "acme/web", ...)`, or one file, `#github(repo = "acme/snippets/retry.nyx", ...)`.
 type GitHubReference =
     { Repository: GitHubRepository
       /// The file's path in the repository, `retry.nyx`; none for a whole package.

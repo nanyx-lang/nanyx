@@ -13,13 +13,13 @@ A new package turns it on in its manifest, which `nanyx new` writes:
 
 ```nanyx
 package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
-linters = [(package = "nanyx.lint", version = "<the compiler's version>")]
+linters = [(package = "nanyx.lint", from = #version("<the compiler's version>"))]
 ```
 
 Each rule can be set to `#error`, `#warning`, `#info`, `#hint` or `#off`:
 
 ```nanyx
-linters = [(package = "nanyx.lint", version = "<the compiler's version>", settings = (rules = (unusedBindings = #error)))]
+linters = [(package = "nanyx.lint", from = #version("<the compiler's version>"), settings = (rules = (unusedBindings = #error)))]
 ```
 
 A script turns it on with a `::linter nanyx.lint` line.

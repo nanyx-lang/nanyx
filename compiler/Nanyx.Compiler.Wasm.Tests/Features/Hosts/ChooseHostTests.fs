@@ -32,23 +32,23 @@ let private onPackage (host: string) (source: string) (arguments: string list) =
 
 [<Fact>]
 let ``A package whose host is the console host runs under it`` () =
-    let outcome = onPackage $"""host = (package = "nanyx.cli.host", version = "{Toolchain.version}")""" main [ "run" ]
+    let outcome = onPackage $"""host = (package = "nanyx.cli.host", from = #version("{Toolchain.version}"))""" main [ "run" ]
     Assert.Equal("", outcome.StandardError)
     Assert.Equal("hello\n", outcome.StandardOutput)
     Assert.Equal(0, outcome.ExitCode)
 
 [<Fact>]
 let ``A host the compiler doesn't ship, with no path, is an error saying how to find it`` () =
-    let outcome = onPackage $"""host = (package = "nanyx.nope", version = "{Toolchain.version}")""" main [ "check" ]
+    let outcome = onPackage $"""host = (package = "nanyx.nope", from = #version("{Toolchain.version}"))""" main [ "check" ]
     Assert.Equal(1, outcome.ExitCode)
     Assert.Contains(
-        $"""error NYX0048: The host 'nanyx.nope' {Toolchain.version} is neither one the compiler ships nor locked in 'nanyx.lock': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `host = (package = "nanyx.nope", path = "../nanyx.nope")`""",
+        $"""error NYX0048: The host 'nanyx.nope' {Toolchain.version} is neither one the compiler ships nor locked in 'nanyx.lock': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `host = (package = "nanyx.nope", from = #path("../nanyx.nope"))`""",
         outcome.StandardError)
 
 [<Fact>]
 let ``A host is found by its path`` () =
     let path = (ShippedPackages.directoryOf Hosts.consolePackage).Replace("\\", "/")
-    let outcome = onPackage $"""host = (package = "nanyx.cli.host", path = "{path}")""" main [ "run" ]
+    let outcome = onPackage $"""host = (package = "nanyx.cli.host", from = #path("{path}"))""" main [ "run" ]
     Assert.Equal("", outcome.StandardError)
     Assert.Equal("hello\n", outcome.StandardOutput)
     Assert.Equal(0, outcome.ExitCode)
@@ -58,19 +58,19 @@ let ``A package whose manifest doesn't declare it a host is not one`` () =
     use other = new TempDirectory()
     File.WriteAllText(Path.Combine(other.Path, "acme.util.nyxp"), "(package = (name = \"acme.util\", version = \"0.1.0\"))\n")
     let path = other.Path.Replace("\\", "/")
-    let outcome = onPackage $"""host = (package = "acme.util", path = "{path}")""" main [ "check" ]
+    let outcome = onPackage $"""host = (package = "acme.util", from = #path("{path}"))""" main [ "check" ]
     Assert.Equal(1, outcome.ExitCode)
     Assert.Contains("'acme.util' is not a host: a host's manifest declares that it is one", outcome.StandardError)
 
 [<Fact>]
 let ``A setting for a host that takes none is an error at the setting`` () =
-    let outcome = onPackage $"""host = (package = "nanyx.cli.host", version = "{Toolchain.version}", settings = (port = 3000))""" main [ "build" ]
+    let outcome = onPackage $"""host = (package = "nanyx.cli.host", from = #version("{Toolchain.version}"), settings = (port = 3000))""" main [ "build" ]
     Assert.Equal(1, outcome.ExitCode)
-    Assert.Contains("app.nyxp:3:71: error NYX0021: The host 'nanyx.cli.host' takes no settings", outcome.StandardError)
+    Assert.Contains("app.nyxp:3:78: error NYX0021: The host 'nanyx.cli.host' takes no settings", outcome.StandardError)
 
 [<Fact>]
 let ``A host without a package is an error`` () =
-    let outcome = onPackage $"""host = (version = "{Toolchain.version}")""" main [ "run" ]
+    let outcome = onPackage $"""host = (from = #version("{Toolchain.version}"))""" main [ "run" ]
     Assert.Equal(1, outcome.ExitCode)
     Assert.Contains("error NYX0022: The host has no package, which it needs", outcome.StandardError)
 [<Theory>]
@@ -141,7 +141,7 @@ let ``An entry that doesn't fit the package's host names the host, in the editor
     let manifest =
         $"""(
   package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+  host = (package = "nanyx.cli.host", from = #version("{Toolchain.version}"))
 )
 """
     File.WriteAllText(Path.Combine(root, "app.nyxp"), manifest)

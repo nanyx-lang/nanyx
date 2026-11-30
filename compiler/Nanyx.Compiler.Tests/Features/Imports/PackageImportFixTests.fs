@@ -16,7 +16,7 @@ let private util =
 
 /// The app's manifest, which depends on acme.util and is run by the console host.
 let private manifest =
-    $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  dependencies = [(package = \"acme.util\", path = \"../util\")]\n  {consoleHostEntry}\n)\n"
+    $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  dependencies = [(package = \"acme.util\", from = #path(\"../util\"))]\n  {consoleHostEntry}\n)\n"
 
 /// The module `billing`, which exports a type, a value and a context.
 let private billing =

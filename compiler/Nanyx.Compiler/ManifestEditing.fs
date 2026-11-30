@@ -140,6 +140,20 @@ module ManifestEditing =
         |> Option.filter (fun index -> index < tokens.Length && tokens[index].Kind = StringLiteral)
         |> Option.map (fun index -> (textOf source tokens[index]).Trim('"'))
 
+    /// The text of the string `frame`'s `from` gives as the payload of the tag `tag`, if it is that tag: `../server` in
+    /// `from = #path("../server")`.
+    let private fromIn (source: string) (tokens: Token array) (frame: Frame) (tag: string) =
+        writtenIn source tokens frame
+        |> List.tryFind (fst >> (=) "from")
+        |> Option.map (fun (_, index) -> index + 2)
+        |> Option.filter (fun index ->
+            index + 3 < tokens.Length
+            && tokens[index].Kind = Hash
+            && textOf source tokens[index + 1] = tag
+            && tokens[index + 2].Kind = LeftParen
+            && tokens[index + 3].Kind = StringLiteral)
+        |> Option.map (fun index -> (textOf source tokens[index + 3]).Trim('"'))
+
     /// A value as a manifest writes it, for a setting's default.
     let private written (value: DataValue) =
         match value.Data with
@@ -162,7 +176,7 @@ module ManifestEditing =
                 match stringIn source tokens host "package" with
                 | Some package when path <> "" ->
                     let root = Path.GetDirectoryName path
-                    Package.hostNamed store root package (stringIn source tokens host "path") (stringIn source tokens host "version")
+                    Package.hostNamed store root package (fromIn source tokens host "path") (fromIn source tokens host "version")
                     |> Option.map (fun found -> found.Settings |> List.map (fun setting -> setting.Name, Some $"{setting.Name} = {written setting.Value}", None))
                     |> Option.defaultValue []
                 | _ -> []

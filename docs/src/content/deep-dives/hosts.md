@@ -19,8 +19,7 @@ in progress.
   ([Shipped packages](./shipped-packages#how-shipped-packages-are-built)). `HostPackages.console` is the console host, read
   from the compiler's own copy, which a loose script runs under unless it names another. The host is imported as
   `nanyx.cli.host/cli.host` (`Host.Import`), and its prelude as `nanyx.cli.host/cli.prelude` (`Host.PreludeImport`).
-- **A package chooses its host.** `Manifest.check` reads the manifest's `host`, `(package = "nanyx.cli.host", version
-  = "0.28.0")` or `(package = "acme.host", path = "../acme.host")`, into `Manifest.Host` (a `HostEntry`; none without a
+- **A package chooses its host.** `Manifest.check` reads the manifest's `host`, `(package = "nanyx.cli.host", from = #version("0.28.0"))` or `(package = "acme.host", from = #path("../acme.host"))`, into `Manifest.Host` (a `HostEntry`; none without a
   `host` field: a library, whose `@entry` `Attributes.applyAttributes` reports as `NYX0031`). A host the compiler
   doesn't ship, named without a path, is `NYX0023`, saying how to give its path; a host with both a path and a version
   is an error. Its `settings` are a record, checked against the settings the host declares, with their defaults, in its

@@ -13,9 +13,9 @@ compiler writes, under a host the compiler ships, run once per thing it checks.
 # Reading a linter package
 
 `Manifest.check` reads a manifest's `linters`. Each entry is a `LinterEntry`, in `Manifest.LinterPackages`: a package
-found by its `path`, or one from the index at a `version`, which `Resolution` locks in `nanyx.lock` as it locks a host,
-though it is no part of the program. A linter the compiler ships, as the official linter, `nanyx.lint`, is at the
-compiler's version, which its entry may leave out. A script's `::linter` directives are read the same way
+found by its path, `from = #path(...)`, or one from the index at a version, `from = #version(...)`, which `Resolution`
+locks in `nanyx.lock` as it locks a host, though it is no part of the program. A linter the compiler ships, as the
+official linter, `nanyx.lint`, is at the compiler's version, and its entry needs no `from`. A script's `::linter` directives are read the same way
 (`Manifest.linterEntries`), naming a linter the compiler ships or one at a version, but none by its path;
 `Package.scriptLinters` reads its package from the store, a shipped one from its seeded copy, with no lockfile.
 
@@ -88,7 +88,7 @@ kept in the package cache, at `.lint/<compiler version>/<sha>.wasm`, so the next
 it, and each process compiles each lint build once, keeping the function `Load` gives by its key. A linter from the
 package index, from GitHub or shipped with the compiler is in a directory that never changes, so each process makes it
 once and keeps it, and a keystroke in the editor finds it made: it costs an instance and a call per module. A linter
-found by its `path` may be being edited, so a keystroke reads its package under the linter host and its files again to
+found by its path may be being edited, so a keystroke reads its package under the linter host and its files again to
 make the key, tens of milliseconds, and finds the build compiled already unless they changed. `LintBuilds.count` says how many lint builds the process has built, which a test of the
 language server counts.
 The official linter's lint build ships with the compiler, so that the first lint with `nanyx.lint` after an upgrade

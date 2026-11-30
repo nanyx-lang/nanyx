@@ -67,7 +67,7 @@ let ``A shown value no printer writes is written by its type, where a dbg of it 
 [<Fact>]
 let ``A package shows the values of its own files, and none of the library's`` () =
     use directory = new TempDirectory()
-    directory.Write "app.nyxp" $"(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"nanyx.cli.host\", version = \"{Toolchain.version}\")\n)\n"
+    directory.Write "app.nyxp" $"(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"nanyx.cli.host\", from = #version(\"{Toolchain.version}\"))\n)\n"
     directory.Write "src/shapes.nyx" "module shapes\n\nexport def area: int -> int = { side ->\n  def squared = side * side\n  squared\n}\n"
     directory.Write "src/main.nyx" "module main\n\nimport shapes as shapes\n\n@entry\ndef main = {\n  println([1, 2] \\list.map(shapes.area))\n}\n"
     let outcome = nanyxIn directory.Path [ "run"; "--show-values"; "--dbg-to"; "hits.jsonl" ]
