@@ -205,14 +205,18 @@ module internal ImportMerging =
                     if item.Alias.IsSome then { state with Scopes = state.Scopes |> Map.add import.Id (Scope.wholeModule item.Span.File) }
                     else state
                 Map.ofList [ import.Id, import ], importedThroughSymbol import.Id, importedFiles, state
-        // A type an explicit import exports replaces the prelude's type of the same name.
+        // A type an explicit import exports replaces the prelude's type of the same name, and the host's prelude's
+        // (#3290), unless it is that type, as `nanyx/clock`'s `Clock` is the prelude's.
         let preludeTypeNames =
-            if importedKey = preludeKey then Set.ofSeq exportedTypeDefs.Keys else merged.PreludeTypeNames
+            if importedKey = preludeKey then Set.union merged.PreludeTypeNames (Set.ofSeq exportedTypeDefs.Keys) else merged.PreludeTypeNames
+        let replacesPrelude name (existing: TypeDefInfo) =
+            preludeTypeNames.Contains name
+            && exportedTypeDefs |> Map.tryFind name |> Option.exists (fun info -> info.Home <> existing.Home)
         let typeDefs =
             if importedKey = preludeKey then
                 state.TypeDefs
             else
-                state.TypeDefs |> Map.filter (fun name _ -> not (preludeTypeNames.Contains name && exportedTypeDefs.ContainsKey name))
+                state.TypeDefs |> Map.filter (fun name existing -> not (replacesPrelude name existing))
         // An aliased import's types are written with the alias (`m.Email`). Their own names stay known for
         // the signatures that name them, but cannot be written unless something else brings them in. An
         // unaliased import's types can, and replace a type only an aliased import brought in. One that selects
