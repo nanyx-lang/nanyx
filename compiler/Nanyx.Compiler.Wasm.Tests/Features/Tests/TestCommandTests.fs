@@ -119,6 +119,23 @@ let ``nanyx run of a script with tests and no program runs its tests`` () =
     Assert.Equal("Running 1 test in maths.nyx\n\nPASS maths.doubles\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 [<Fact>]
+let ``nanyx run of a script with no program and no tests says so, naming @entry first for its def main`` () =
+    use directory = new TempDirectory()
+    directory.Write "hello.nyx" "def main: [Console] () -> () = { _ ->\n  println(\"hello\")\n}\n"
+    let outcome = nanyxIn directory.Path [ "run"; "hello.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("", outcome.StandardOutput)
+    Assert.Contains("hello.nyx has nothing to run: mark its def main @entry, write statements at its top level, or mark a def @test", outcome.StandardError)
+
+[<Fact>]
+let ``nanyx run of a script with only defs, none of them main, says it has nothing to run`` () =
+    use directory = new TempDirectory()
+    directory.Write "maths.nyx" "def double: int -> int = { n -> n * 2 }\n"
+    let outcome = nanyxIn directory.Path [ "run"; "maths.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Contains("maths.nyx has nothing to run: mark a def @entry, write statements at its top level, or mark a def @test", outcome.StandardError)
+
+[<Fact>]
 let ``nanyx run of a script with statements and tests runs the statements, not the tests`` () =
     use directory = new TempDirectory()
     directory.Write "maths.nyx" "println(\"the script runs\")\n\n@test\ndef `doubles` = {\n  assert(2 * 2 == 4)\n}\n"

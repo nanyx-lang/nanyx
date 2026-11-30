@@ -46,6 +46,9 @@ nothing, it checks every source file the manifest's `sources` select and runs th
 and no program runs its tests, as [`nanyx test`](#nanyx-test) of it does: a test file, one the manifest's `tests`
 selects, and a script with no statements and no `@entry`. An option only a program takes, such as `--debug` or a
 program's argument, is then refused. A script with a program runs the program, and leaves its tests to `nanyx test`.
+A script with no statements, no `@entry` and no tests has nothing to run: `nanyx run` says so, naming the ways to give
+it a program or tests, starting with `@entry` for a def named `main`, and exits 0, as `nanyx test` of a file with no tests
+does.
 
 ```bash
 nanyx run hello.nyx     # a script
