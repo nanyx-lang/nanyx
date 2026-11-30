@@ -170,7 +170,9 @@ the defs an instance built from attached definitions picks up, which nothing nam
 and `unawaitedTask` added three more ([#3177](https://github.com/nanyx-lang/nanyx/issues/3177)): `expandedTypeOf`, a
 node's type with its alias unfolded; `isPure`, whether an expression can do nothing but give its value
 (`ExpressionPurity`); and `taskResultOf`, what a task of `nanyx/async` gives back. `describe` writes a type as the
-compiler's messages do, as they need.
+compiler's messages do, as they need. The style rules added one
+([#3178](https://github.com/nanyx-lang/nanyx/issues/3178)): `preludeNames`, the names the prelude brings into scope,
+for `shadowedPreludeNames`.
 
 ## What a linter reports
 
@@ -270,7 +272,8 @@ and its tests show it reports what it did:
    [#3175](https://github.com/nanyx-lang/nanyx/issues/3175): `lint.unused` in the package); `unreachableArms` and
    `unreachableCode`; `unusedResults`,
    `uselessExpressions` and `unawaitedTask`; the style rules (`semicolons`, `strayDocComments`, `useInBraces`,
-   `shadowedPreludeNames`); the rules about types (`unannotatedExports`, `resultOnlyTypeVariable`,
+   `shadowedPreludeNames`; built, [#3178](https://github.com/nanyx-lang/nanyx/issues/3178): `lint.style` in the
+   package); the rules about types (`unannotatedExports`, `resultOnlyTypeVariable`,
    `unconstructibleType`, `noTagInCommon`, `redundantTypeNames`); `repeatedPulls`; `nonTailRecursion`. The tests in
    `Features/Linters` stay, and run the package: same codes, messages, spans and fixes.
    `unusedAllows` moves to the host as `lint/unusedAllows` in this stage too.
