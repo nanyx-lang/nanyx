@@ -155,7 +155,7 @@ def main: [KeyValue] Request -> Response = { _ ->
 keeps it out of git: what one request sets, a later one gets, and so does a restarted server. Each request still has an
 instance of its own, and reads the store through a call of the host's, so a request's trace holds what it read there,
 as it holds the time it read. [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api)
-keeps its todos in it.
+keeps its todos in it, each as its JSON.
 
 A test gives the code it tests a store kept in memory, with no host and no file, with `keyvalue.inMemory`, which takes
 the entries the store starts with; a `use` of `KeyValue(get = ..., set = ..., delete = ..., keys = ...)` makes any

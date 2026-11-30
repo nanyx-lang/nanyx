@@ -1,12 +1,15 @@
 module todos
 
-import nanyx/keyvalue as keyvalue
+import (
+  nanyx/keyvalue as keyvalue
+  nanyx.json/json as json
+)
 
 --| Something to do, with the number it was given when it was added.
 export type Todo = (id: int, title: string, done: bool)
 
--- The todos are kept in `KeyValue`, each under `todo/<id>` as its box and title, `[ ] Ship it`, and the number the next
--- one is given under `next`.
+-- The todos are kept in `KeyValue`, each under `todo/<id>` as its JSON, `{"id":1,"title":"Ship it","done":false}`, and
+-- the number the next one is given under `next`.
 
 --| The key the todo numbered `id` is kept under.
 def keyOf: int -> string = { id ->
@@ -30,12 +33,13 @@ export def all: [KeyValue] () -> list(Todo) = { _ ->
   list.sortBy(kept, { t -> t.id })
 }
 
---| The todo numbered `id`.
+--| The todo numbered `id`, or `#notFound` if there is none, or what is kept under its key isn't a todo.
 export def find: [KeyValue] int -> #some(Todo) | #notFound = { id ->
   match get(keyOf(id))
     | #some(kept) ->
-      def title = string.substring(kept, start = 4, length = string.length(kept) - 4)
-      #some(Todo(id = id, title = title, done = string.startsWith(kept, "[x]")))
+      match json.decode(type Todo, kept)
+        | #some(t) -> #some(t)
+        | _ -> #notFound
     | #notFound -> #notFound
 }
 
@@ -50,44 +54,19 @@ export def add: [KeyValue] string -> Todo = { title ->
       | #notFound -> 1
 
   def todo = Todo(id = id, title = title, done = false)
-  keep(todo)
+  update(todo)
   set("next", "{id + 1}")
   todo
 }
 
---| Marks the todo numbered `id` done, and gives it, or `#notFound` if there is none.
-export def markDone: [KeyValue] int -> #some(Todo) | #notFound = { id ->
-  match find(id)
-    | #some(t) ->
-      def finished = t with done = true
-      keep(finished)
-      #some(finished)
-    | #notFound -> #notFound
+--| Keeps `t` in place of the todo with its number.
+export def update: [KeyValue] Todo -> () = { t ->
+  set(keyOf(t.id), json.encode(t) \orCrash("a todo is written as JSON"))
 }
 
 --| Removes the todo numbered `id`.
 export def remove: [KeyValue] int -> () = { id ->
   delete(keyOf(id))
-}
-
---| Keeps `t`, in place of the todo with its number.
-def keep: [KeyValue] Todo -> () = { t ->
-  set(keyOf(t.id), "{box(t)} {t.title}")
-}
-
---| `[x]` if `t` is done, or `[ ]` if not.
-def box: Todo -> string = { t ->
-  if t.done then "[x]" else "[ ]"
-}
-
---| A todo as a line of text: its number, `[x]` if it is done or `[ ]` if not, and its title.
-export def show: Todo -> string = { t ->
-  "{t.id} {box(t)} {t.title}"
-}
-
---| The todos, one line each.
-export def showAll: list(Todo) -> string = { ts ->
-  string.join(list.map(ts, show), "\n")
 }
 
 @test
@@ -106,7 +85,7 @@ def `numbers each todo one more than the last added` = {
 @test
 def `finds a todo by its number` = {
   keyvalue.inMemory(
-    [("todo/2", "[ ] Write a server")]
+    [("todo/2", '{"id":2,"title":"Write a server","done":false}')]
     { _ ->
       assert(find(2) == #some(Todo(id = 2, title = "Write a server", done = false)))
       assert(find(9) == #notFound)
@@ -115,14 +94,13 @@ def `finds a todo by its number` = {
 }
 
 @test
-def `marks only the todo it names done` = {
+def `changes only the todo it is given` = {
   keyvalue.inMemory(
     []
     { _ ->
       add("Read the tour")
-      add("Write a server")
-      assert(markDone(2) == #some(Todo(id = 2, title = "Write a server", done = true)))
-      assert(markDone(9) == #notFound)
+      def server = add("Write a server")
+      update(server with done = true)
       assert(list.map(all(), { t -> t.done }) == [false, true])
     }
   )
@@ -137,14 +115,4 @@ def `lists the todos in the order they were added` = {
       assert(all() == added)
     }
   )
-}
-
-@test
-def `shows a todo as a line` = {
-  def ts = [
-    Todo(id = 1, title = "Read the tour", done = true)
-    Todo(id = 2, title = "Write a server", done = false)
-  ]
-
-  assert(showAll(ts) == "1 [x] Read the tour\n2 [ ] Write a server")
 }
