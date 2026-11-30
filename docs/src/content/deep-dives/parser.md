@@ -76,7 +76,8 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
   (`DescentTopLevel.readModuleRecovering`), which goes on after a mistake: the top-level item it is in is left out,
   the error is noted, and reading goes on at the first line after the item's start, from the error's line on, that
   starts at the first column. An item read before the error that runs on into its line, as `def d = c +` does into a
-  `def` under it, is left out with it. Every error is reported, the lexer's too, except a parse error after the first
+  `def` under it, is left out with it, and so are the attributes before an item left out, so an `@entry` whose def has
+  a mistake isn't then reported as misplaced. Every error is reported, the lexer's too, except a parse error after the first
   of the lexer's, which has taken the rest of its line or the file. The items that read are typed, so the editor has
   hover, completion and the outline around the mistake, but only the syntax errors are reported (`compileChecked`), as
   the errors that come of the items left out aren't the user's to fix, and the module can't be run or imported. The

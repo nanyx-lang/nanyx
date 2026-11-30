@@ -41,6 +41,24 @@ let ``Entry attribute must precede a definition, and is reported at the attribut
     let span = diagnostic.Span.Value
     Assert.Equal((0, 6), (span.Start, span.End))
 
+[<Theory>]
+[<InlineData("entry")>]
+[<InlineData("test")>]
+let ``An attribute before a def with a syntax error is not reported as misplaced`` (attribute: string) =
+    let source =
+        $"""@{attribute}
+def main = {{
+  println(1 +)
+}}
+"""
+    let result = Compiler.compile (source.ReplaceLineEndings "\n")
+    Assert.Equal<string list>([ DiagnosticCodes.SyntaxError.Code ], result.Diagnostics |> List.map _.Code)
+
+[<Fact>]
+let ``An attribute at the end of the file is misplaced`` () =
+    let result = Compiler.compile "def main = { 1 }\n@entry"
+    Assert.Equal<string list>([ DiagnosticCodes.MisplacedAttribute.Code ], result.Diagnostics |> List.map _.Code)
+
 [<Fact>]
 let ``Entry attribute with an argument is an error, reported at the argument`` () =
     let result = Compiler.compile "@entry(#now)\ndef main = { 1 }"

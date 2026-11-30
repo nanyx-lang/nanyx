@@ -574,7 +574,7 @@ let private startsTopLevelLine (source: string) (token: Token) =
 /// parser): an item that doesn't read is left out, its error is noted, and reading goes on at the first line after the
 /// item's start, from the error's line on, that starts at the first column, as the next top-level item. So an item left
 /// open, as `def b = (1 +` is, loses only itself when the error is found on the line of the item after it, and an item
-/// read before the error that runs on into its line is left out too. The lexer's mistakes are noted too, and an
+/// read before the error that runs on into its line is left out too, as are the attributes before an item left out. The lexer's mistakes are noted too, and an
 /// error at or after the first of them, which has taken the rest of the line or the file, isn't. The errors are in the
 /// order they are in the text.
 let readModuleRecovering (file: string) (source: string) : TopLevelItem list * ParseState * ParseError list =
@@ -608,7 +608,13 @@ let readModuleRecovering (file: string) (source: string) : TopLevelItem list * P
             let errorLine = lineStartOf blanked (min error.Span.Start blanked.Length)
             let runOn = all |> Seq.filter (fun item -> item.Span.Start >= resumedAt && item.Span.End > errorLine) |> List.ofSeq
             all.RemoveAll(fun item -> List.contains item runOn) |> ignore
+            // The attributes written for the item that is left out go with it, rather than be left with no item after
+            // them: the syntax error is the item's mistake, not theirs.
             let from = runOn |> List.fold (fun from item -> min from item.Span.Start) itemStart
+            while all.Count > 0
+                  && all[all.Count - 1].Span.Start < from
+                  && (match all[all.Count - 1].Kind with Attribute _ -> true | _ -> false) do
+                all.RemoveAt(all.Count - 1)
             c.Index <- 0
             let resumes () =
                 match c.Token with
