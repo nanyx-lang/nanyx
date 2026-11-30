@@ -4,7 +4,7 @@ module lint.results
 
 import (
   lint.edits as (removal)
-  lint.tree as (blocksWithin, isUndefined, itemExprs, moduleExprs)
+  lint.tree as (blocksWithin, forLoop, isUndefined, itemExprs, moduleExprs)
   nanyx.analysis/analysis as (Analysis, Fix, Report, Ty)
   nanyx.analysis/syntax as (Expr, Module, NodeId, Statement)
 )
@@ -140,21 +140,11 @@ def lastEndsWith: list(Statement) -> list(((#some(Statement) | #none), Expr)) = 
     | #emptyList -> []
 }
 
---| The body of a `for` loop, if an expression is one: a call of `__for` with its iterables and
-  then its loop lambda.
+--| The body of a `for` loop, if an expression is one.
 def loopBody: Expr -> list(Expr) = { e ->
-  match e.kind
-    | #call(c) ->
-      if c.name == "__for" and list.length(c.arguments) >= 2 then
-        match list.last(c.arguments)
-          | #some(loop) ->
-            match loop.kind
-              | #lambda(l) -> [l.body]
-              | _ -> []
-          | #emptyList -> []
-      else
-        []
-    | _ -> []
+  match forLoop(e)
+    | #some(loop) -> [loop.body]
+    | #none -> []
 }
 
 --| The statements of the module's blocks other than their last that are expressions, each with

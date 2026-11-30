@@ -11,7 +11,7 @@ open Nanyx.Compiler.Tests.TestSupport
 /// What `default/nonTailRecursion` reports in the standard-library module `moduleName`, compiled as the library
 /// compiles it (with its intrinsics in scope): each message with the line it is reported on.
 let private nonTailRecursionIn (moduleName: string) (source: string) =
-    let result = Compiler.compileFrom Linters.everyLinter (StandardLibraryModule moduleName) source
+    let result = Compiler.compileFrom (everyLinter ()) (StandardLibraryModule moduleName) source
     Assert.True(result.TypeChecked, $"%A{result.Diagnostics}")
     result.Diagnostics
     |> List.filter (fun diagnostic -> diagnostic.Code = "default/nonTailRecursion")
@@ -26,7 +26,7 @@ let ``The linter finds no recursion outside tail position in the standard librar
 
 [<Fact>]
 let ``The linter finds no recursion outside tail position in the console host the compiler ships`` () =
-    let result = compileAsHost Linters.everyLinter (System.IO.File.ReadAllText consoleHostFile)
+    let result = compileAsHost (everyLinter ()) (System.IO.File.ReadAllText consoleHostFile)
     Assert.True(result.TypeChecked, $"%A{result.Diagnostics}")
     Assert.Empty(result.Diagnostics |> List.filter (fun diagnostic -> diagnostic.Code = "default/nonTailRecursion"))
 
