@@ -158,6 +158,13 @@ let ``A component root may provide fewer contexts than its core root: a program 
     Assert.Contains("it doesn't provide 'Extra': a component build of 'acme.extra.host' can't provide it yet, though `nanyx run` may", built.StandardOutput)
 
 [<Fact>]
+let ``A component root with no wit directory is reported, not a crash`` () =
+    // `acme.extra.host` writes no WIT for its world, so the componentizer has none to read (#3412).
+    let built = buildUnder (extraHost notProviding notProviding)
+    Assert.Equal(1, built.ExitCode)
+    Assert.Contains("The program can't be built as a component of wasi:cli/command@0.3.0: its host has no WIT for it: there is no directory", built.StandardError)
+
+[<Fact>]
 let ``A package with defs marked @component is built as a component of its own world, whose WIT is written beside it`` () =
     use app = consoleApp "module main\n\nimport shapes as shapes\n\n@entry\ndef main = { println(\"hello\") }\n"
     let shapes = "module shapes\n\n@component\nexport def area: float, float -> float = { w, h -> w * h }\n"
