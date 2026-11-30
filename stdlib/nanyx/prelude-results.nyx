@@ -4,7 +4,7 @@
 
 -- Results ---------------------------------------------------------------------------------------
 --
--- A function that can fail gives `#some` (or `#ok`) on success and a tag of its own for each way it
+-- A function that can fail gives `#some` on success and a tag of its own for each way it
 -- fails, `#some(Config) | #notFound | #invalid(string)`, and the option helpers below work on it.
 
 --| The context of the result workflow, which `proc` runs its block under: a `try`, `return` or
@@ -99,6 +99,22 @@ export def bindSome: [c] (#some(a) | r), ([c] a -> #some(b) | r) -> #some(b) | r
   | #some(value), f -> f(value)
   | other, _ -> other
 }
+
+--| The value of an option that can only be `#some`, one whose type has no other tag, such as a
+  `proc` block that uses no `try`. A union with any other tag is a type error, so it can't fail.
+
+  ```nanyx
+  def sign: int -> string = { n ->
+    proc {
+      if n < 0 then return "negative"
+      return "not negative"
+    } \fromSome
+  }
+
+  println(sign(-3))
+  -- negative
+  ```
+export def fromSome: #some(a) -> a = { | #some(value) -> value }
 
 --| The value of `#some`, or `fallback` for any other tag.
 export def someOr: (#some(a) | r), a -> a = {

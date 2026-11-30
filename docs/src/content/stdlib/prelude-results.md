@@ -8,7 +8,7 @@ The `proc` workflow, and the helpers for option-like unions. They are in the [pr
 
 # Results
 
-A function that can fail gives `#some` with its value, or `#ok` when it has none, on success, and a tag of its own for each way it fails, with what there is to say about it as the tag's payload. There is no `Result` type: the option helpers below work on any such union, and keep its failures as they are.
+A function that can fail gives `#some` with its value on success, and a tag of its own for each way it fails, with what there is to say about it as the tag's payload. There is no `Result` type: the option helpers below work on any such union, and keep its failures as they are.
 
 ```nanyx
 def parse: string -> #some(int) | #notANumber(string) = { s ->
@@ -119,6 +119,27 @@ Continues with `f` on the value of `#some`. The other tags of both steps are kep
 and a step given with other tags adds them to it, so `#some("42") \bindSome(int.fromString)` on a
 `#some(string) | #notFound` is a `#some(int) | #notFound | #invalidInt`. A union has one rest, so a
 function generic in both steps shares one `r` too: `#some(b) | r | s` is an error (NYX0259).
+
+## `fromSome`
+
+```nanyx fragment
+def fromSome: #some(a) -> a
+```
+
+The value of an option that can only be `#some`, one whose type has no other tag, such as a
+`proc` block that uses no `try`. A union with any other tag is a type error, so it can't fail.
+
+```nanyx
+def sign: int -> string = { n ->
+  proc {
+    if n < 0 then return "negative"
+    return "not negative"
+  } \fromSome
+}
+
+println(sign(-3))
+-- negative
+```
 
 ## `someOr`
 
