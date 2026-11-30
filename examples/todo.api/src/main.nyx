@@ -1,47 +1,91 @@
 module main
 
-import todos as todos & (Todo)
+import (
+  nanyx/keyvalue as keyvalue
+  nanyx.json/json as json
+  todos as todos & (Todo)
+)
 
---| A todo API in plain text:
-  - `GET /todos` lists the todos, one a line;
-  - `POST /todos` adds one, whose title is the request's body;
+--| A todo API that speaks JSON. A todo is an object, `{"id": 1, "title": "Ship it", "done": false}`, and
+  - `GET /todos` lists the todos, as an array;
+  - `POST /todos` adds one, from a body such as `{"title": "Ship it"}`, and answers 201 with it;
   - `GET /todos/<id>` gets one;
-  - `POST /todos/<id>/done` marks one done, and answers with the todos;
-  - `DELETE /todos/<id>` removes one, and answers with the todos that are left;
-  - anything else is a 404.
+  - `PATCH /todos/<id>` changes one, from a body with a `title`, a `done` or both, and answers with it;
+  - `DELETE /todos/<id>` removes one, and answers 204, with no body.
+
+  A body that isn't JSON, or isn't what the route reads, is a 400, a method the path doesn't take a 405, and any other
+  path a 404, each answered with an error object, `{"error": "..."}`.
 
   The HTTP host answers each request with a fresh instance of the program, so the todos are kept in the `KeyValue` it
   provides: under `nanyx run`, in the project's `.nanyx`, where a later request, and a restarted server, find them.
 @entry
 def main: [KeyValue] Request -> Response = { request ->
-  match (request.method, string.split(Request.path(request), on = "/"))
-    | (#get, ["", "todos"]) -> Response.text(200, todos.showAll(todos.all()))
-    | (#post, ["", "todos"]) -> create(string.trim(request.body))
-    | (#get, ["", "todos", id]) -> withTodo(id, { t -> Response.text(200, todos.show(t)) })
-    | (#post, ["", "todos", id, "done"]) ->
-      withTodo(
-        id
-        { t ->
-          todos.markDone(t.id)
-          Response.text(200, todos.showAll(todos.all()))
-        }
-      )
-    | (#delete, ["", "todos", id]) ->
-      withTodo(
-        id
-        { t ->
-          todos.remove(t.id)
-          Response.text(200, todos.showAll(todos.all()))
-        }
-      )
-    | _ -> notFound
+  def segments = string.split(Request.path(request), on = "/")
+
+  match request.method, segments
+    | #get, ["", "todos"] -> answer(200, todos.all())
+    | #post, ["", "todos"] -> create(request.body)
+    | _, ["", "todos"] -> notAllowed("GET, POST")
+    | #get, ["", "todos", id] -> withTodo(id, { t -> answer(200, t) })
+    | #patch, ["", "todos", id] -> withTodo(id, { t -> change(t, request.body) })
+    | #delete, ["", "todos", id] -> withTodo(id, remove)
+    | _, ["", "todos", _] -> notAllowed("GET, PATCH, DELETE")
+    | _ -> problem(404, "There is nothing at {Request.path(request)}")
 }
 
---| Adds a todo titled `title` and answers 201 with it, or 400 if the title is blank.
-def create: [KeyValue] string -> Response = { title ->
-  if string.isBlank(title)
-    then Response.text(400, "A todo needs a title")
-    else Response.text(201, todos.show(todos.add(title)))
+--| What `POST /todos` reads: the new todo's title.
+type NewTodo = (title: string)
+
+--| What `PATCH /todos/<id>` reads: a new title, whether the todo is done, or both.
+type TodoChange = (title: #some(string) | #none, done: #some(bool) | #none)
+
+--| What an error is answered with.
+type Problem = (error: string)
+
+--| Adds the todo `body` describes, and answers 201 with it and where it is, or 400 if `body` isn't a `NewTodo` or its
+  title is blank.
+def create: [KeyValue] string -> Response = { body ->
+  match json.decode(type NewTodo, body)
+    | #some(new) -> titled(new.title, { title -> added(todos.add(title)) })
+    | failure -> problem(400, json.describe(failure))
+}
+
+--| Answers 201 with `t`, the todo just added, and where it is.
+def added: Todo -> Response = { t ->
+  answerWith(201, [("location", "/todos/{t.id}")], t)
+}
+
+--| Changes `t` as `body` says, and answers with the changed todo, or 400 if `body` isn't a `TodoChange` or its title is
+  blank.
+def change: [KeyValue] Todo, string -> Response = { t, body ->
+  match json.decode(type TodoChange, body)
+    | #some(asked) ->
+      def done =
+        match asked.done
+          | #some(d) -> d
+          | #none -> t.done
+
+      match asked.title
+        | #some(title) -> titled(title, { kept -> changed(t with title = kept, done = done) })
+        | #none -> changed(t with done = done)
+    | failure -> problem(400, json.describe(failure))
+}
+
+--| Keeps `t`, a changed todo, and answers with it.
+def changed: [KeyValue] Todo -> Response = { t ->
+  todos.update(t)
+  answer(200, t)
+}
+
+--| Removes `t` and answers 204.
+def remove: [KeyValue] Todo -> Response = { t ->
+  todos.remove(t.id)
+  Response(status = 204, headers = [], body = "")
+}
+
+--| Answers with `then` of `title` trimmed, or with a 400 if `title` is blank.
+def titled: [c] string, ([c] string -> Response) -> Response = { title, then ->
+  if string.isBlank(title) then problem(400, "A todo needs a title") else then(string.trim(title))
 }
 
 --| Answers with `answer` for the todo numbered `id`, or with a 404 if `id` isn't a number or no todo has it.
@@ -50,8 +94,93 @@ def withTodo: [KeyValue, c] string, ([c] Todo -> Response) -> Response = { id, a
     | #some(n) ->
       match todos.find(n)
         | #some(t) -> answer(t)
-        | #notFound -> notFound
-    | #invalidInt -> notFound
+        | #notFound -> problem(404, "There is no todo {id}")
+    | #invalidInt -> problem(404, "There is no todo {id}")
 }
 
-def notFound: Response = Response.text(404, "Not Found")
+--| Answers `status` with `value` as JSON.
+def answer: [Typed(a)] int, a -> Response = { status, value ->
+  answerWith(status, [], value)
+}
+
+--| Answers `status` with `value` as JSON, and with `headers` as well as its content type.
+def answerWith: [Typed(a)] int, list((string, string)), a -> Response = { status, headers, value ->
+  Response(
+    status = status
+    headers = [("content-type", "application/json")] ++ headers
+    body = json.encode(value) \orCrash("the API's types are written as JSON")
+  )
+}
+
+--| Answers `status` with an error object whose `error` is `message`.
+def problem: int, string -> Response = { status, message ->
+  answer(status, Problem(error = message))
+}
+
+--| Answers 405, saying which methods the path takes.
+def notAllowed: string -> Response = { methods ->
+  answerWith(405, [("allow", methods)], Problem(error = "The path takes {methods}"))
+}
+
+--| Sends `main` a request of `method` for `path`, with `body`.
+def send: [KeyValue] Method, string, string -> Response = { method, path, body ->
+  main(Request.of(method, "http://localhost{path}") with body = body)
+}
+
+@test
+def `adds a todo and lists it` = {
+  keyvalue.inMemory(
+    []
+    { _ ->
+      def created = send(#post, "/todos", '{"title": "  Ship it "}')
+      assert(created.status == 201)
+      assert(created.body == '{"id":1,"title":"Ship it","done":false}')
+      assert(Response.header(created, "Location") == #some("/todos/1"))
+      assert(Response.header(created, "Content-Type") == #some("application/json"))
+      assert(send(#get, "/todos", "").body == '[{"id":1,"title":"Ship it","done":false}]')
+    }
+  )
+}
+
+@test
+def `changes and removes a todo` = {
+  keyvalue.inMemory(
+    []
+    { _ ->
+      send(#post, "/todos", '{"title": "Ship it"}')
+      def changed = send(#patch, "/todos/1", '{"done": true}')
+      assert(changed.status == 200)
+      assert(changed.body == '{"id":1,"title":"Ship it","done":true}')
+      assert(send(#delete, "/todos/1", "").status == 204)
+      assert(send(#get, "/todos/1", "").status == 404)
+    }
+  )
+}
+
+@test
+def `answers a bad body with a 400 and why` = {
+  keyvalue.inMemory(
+    []
+    { _ ->
+      def blank = send(#post, "/todos", '{"title": " "}')
+      assert(blank.status == 400)
+      assert(blank.body == '{"error":"A todo needs a title"}')
+      assert(send(#post, "/todos", '{"name": "Ship it"}').status == 400)
+      assert(send(#post, "/todos", "Ship it").status == 400)
+    }
+  )
+}
+
+@test
+def `answers other paths and methods with errors` = {
+  keyvalue.inMemory(
+    []
+    { _ ->
+      assert(send(#get, "/todos/9", "").status == 404)
+      assert(send(#get, "/elsewhere", "").status == 404)
+      def put = send(#put, "/todos", "")
+      assert(put.status == 405)
+      assert(Response.header(put, "Allow") == #some("GET, POST"))
+    }
+  )
+}
