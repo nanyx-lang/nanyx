@@ -279,8 +279,7 @@ module UnusedPrivateDefinitions =
           Description =
             "A top-level def, type or context that the module does not export, or a member of such a context, that nothing in the module uses. `@entry`'s def, a `@test`, defs an instance picks up from a type's attached definitions, and names starting with `_` are not reported." }
 
-/// The official linter's `noTagInCommon` rule: `==` or `!=` on two values of closed tag types that share no tag, such
-/// as `#red == #some(1)`. The operands are joined, not made equal (see "Eq(a)" in the docs' Contexts page), so this type-checks, and is always false (or always true).
+/// The official linter's `noTagInCommon` rule, which its package, `nanyx.lint`, implements (`lint.types`).
 module NoTagInCommon =
     let rule =
         { Id = "noTagInCommon"
@@ -289,41 +288,6 @@ module NoTagInCommon =
           Unnecessary = false
           Description =
             "`==` or `!=` on two values whose types are closed tag unions with no tag in common, so that the comparison is always false (or always true)." }
-
-    /// The names of the tags a value of the type `ty` can be, if it is a tag or a union closed to others.
-    let private closedTags (ty: Ty) : Set<string> option =
-        let tagName (item: Ty) =
-            match Unifier.unalias item with
-            | TyTag(name, _) -> Some name
-            | _ -> None
-        match Unifier.unalias ty with
-        | TyTag(name, _) -> Some (Set.singleton name)
-        | TyUnion items when items |> List.forall (tagName >> Option.isSome) -> Some (items |> List.choose tagName |> Set.ofList)
-        | _ -> None
-
-    let lint (model: SemanticModel) : Report list =
-        model.Syntax
-        |> List.collect SyntaxTree.ofItem
-        |> List.collect SyntaxTree.expressionsWithin
-        |> List.choose (fun expr ->
-            match expr.Kind with
-            | BinaryOp(op, _, left, right) when EqualityOperators.isOperator op ->
-                match model.Types |> Map.tryFind left.Id, model.Types |> Map.tryFind right.Id with
-                | Some leftTy, Some rightTy ->
-                    match closedTags leftTy, closedTags rightTy with
-                    | Some leftTags, Some rightTags when (Set.intersect leftTags rightTags).IsEmpty ->
-                        let tys = Unifier.tysToDisplayStrings Ascii [ leftTy; rightTy ]
-                        let always = if op = EqualityOperators.equals then "false" else "true"
-                        Some
-                            { Rule = rule.Id
-                              Subject = None
-                              Span = expr.Span
-                              Message = $"'{tys.[0]}' and '{tys.[1]}' have no tag in common, so this is always {always}"
-                              Related = []
-                              Fixes = [] }
-                    | _ -> None
-                | _ -> None
-            | _ -> None)
 
 /// The official linter's `unreachableCode` rule: the statements of a block after one that never gives a value, whose
 /// type is `undefined` (a call to `crash`, say), or after a workflow's `return`, which ends the block. They can never run. It is reported once per block, at the statements
@@ -477,10 +441,7 @@ module StrayDocComments =
               Related = []
               Fixes = [ { Title = "Make it an ordinary comment"; Edits = [ { Span = comment.Span; NewText = asOrdinaryComment written } ] } ] })
 
-/// The official linter's `unannotatedExports` rule: an exported top-level def, a `module name =` block's among them,
-/// that does not write its type. Its fix writes the type it was inferred to have after its name, with the contexts it
-/// requires, as hover shows it (`Signatures`). A destructuring def (`export def (a, b) = ...`) has no one name to write
-/// a type after, so it is left alone.
+/// The official linter's `unannotatedExports` rule, which its package, `nanyx.lint`, implements (`lint.types`).
 module UnannotatedExports =
     let rule =
         { Id = "unannotatedExports"
@@ -489,59 +450,7 @@ module UnannotatedExports =
           Unnecessary = false
           Description = "An exported top-level def that does not write its type. Other modules use it by its type, so write it down." }
 
-    /// The value defs the module writes, a `module name =` block's among them, each with whether it writes its
-    /// type.
-    let rec private valueDefsOf (items: TopLevelItem list) : (TopLevelItem * bool) list =
-        items
-        |> List.collect (fun item ->
-            match item.Kind with
-            | Def (ValueDef(_, _, annotation, _)) -> [ item, annotation.IsSome ]
-            | ModuleBlock(_, items) -> valueDefsOf items
-            | Def (TypeDef _)
-            | ModuleDecl _
-            | Import _
-            | ReExport _
-            | Attribute _
-            | DimensionDecl _
-            | UnitDecl _
-            | Expr _ -> [])
-
-    let lint (model: SemanticModel) : Report list =
-        let defs = valueDefsOf model.Syntax
-        // The defs a destructuring def stands for share its span.
-        let destructuring =
-            defs |> List.countBy (fun (item, _) -> item.Span) |> List.filter (fun (_, count) -> count > 1) |> List.map fst |> Set.ofList
-        let topLevel =
-            model.Symbols |> Map.values |> Seq.filter (fun symbol -> symbol.Kind = TopLevelValue) |> List.ofSeq
-        defs
-        |> List.filter (fun (item, annotated) -> not annotated && not (destructuring.Contains item.Span))
-        // A def's own name is the only top-level symbol declared within it.
-        |> List.choose (fun (item, _) -> topLevel |> List.tryFind (fun symbol -> SourceSpan.contains item.Span symbol.Declaration))
-        |> List.filter (fun symbol -> symbol.IsExported)
-        |> List.choose (fun symbol ->
-            model.SymbolTypes
-            |> Map.tryFind symbol.Id
-            |> Option.map (fun ty ->
-                let contexts = model.ContextTypes |> Map.tryFind symbol.Id |> Option.defaultValue []
-                let named = Signatures.writable model.TypeDefs model.Symbols
-                let written = Signatures.typeWithContexts model.TypeDefs Source (named ty) (List.map named contexts)
-                let afterName = symbol.Declaration.End
-                { Rule = rule.Id
-                  Subject = Some symbol.Name
-                  Span = symbol.Declaration
-                  Message = $"Its type isn't written: write `: {written}` after its name"
-                  Related = []
-                  Fixes =
-                    [ { Title = $"Write the type of `{symbol.Name}`"
-                        Edits = [ { Span = TextEdit.spanBetween model.Source symbol.Declaration afterName afterName; NewText = $": {written}" } ] } ] }))
-        |> List.sortBy (fun report -> report.Span.Start)
-
-/// The official linter's `resultOnlyTypeVariable` rule: a top-level def of a function whose type has a variable that a
-/// context it requires names and its result has, but that no parameter fixes, as `[Decode(a)] string -> a` has. A
-/// parameter fixes a variable its type has, and so does a context that names one a parameter fixes, as
-/// `[Iterable(c, elem = a)] c -> a` fixes `a` through `c`. Nothing at a call says which type such a variable is but a
-/// type written on its result, so the rule suggests a type argument, which says it at the call. A def that requires
-/// `Typed` is left alone: it is given the type at the call already.
+/// The official linter's `resultOnlyTypeVariable` rule, which its package, `nanyx.lint`, implements (`lint.types`).
 module ResultOnlyTypeVariables =
     let rule =
         { Id = "resultOnlyTypeVariable"
@@ -550,50 +459,6 @@ module ResultOnlyTypeVariables =
           Unnecessary = false
           Description =
             "A function whose result has a type variable that a context it requires names but no parameter fixes: nothing at a call says which type it is but a type written on the result. Take it as a type argument." }
-
-    /// The variables of `ty` that no parameter of it fixes, which a context of `contexts` names and its result has.
-    let private unfixed (ty: Ty) (contexts: Ty list) : int list =
-        match Unifier.unalias ty with
-        | TyFunc(input, output, _) when not (contexts |> List.exists (FunctionContexts.contextName >> (=) (Some TypeValues.typedContext))) ->
-            let named = contexts |> List.map TypeEnv.freeTyVars
-            // The variables a parameter fixes, and those a context naming one of them fixes with it.
-            let rec closed (fixedVars: Set<int>) =
-                let more = named |> List.filter (Set.intersect fixedVars >> Set.isEmpty >> not) |> List.fold Set.union fixedVars
-                if more = fixedVars then fixedVars else closed more
-            let fixedVars = closed (TypeEnv.freeTyVars input)
-            let result = TypeEnv.freeTyVars output
-            named |> Set.unionMany |> Set.filter (fun var -> result.Contains var && not (fixedVars.Contains var)) |> Set.toList
-        | _ -> []
-
-    let lint (model: SemanticModel) : Report list =
-        model.Symbols
-        |> Map.values
-        |> Seq.filter (fun symbol -> symbol.Kind = TopLevelValue)
-        |> Seq.choose (fun symbol ->
-            match model.SymbolTypes |> Map.tryFind symbol.Id, model.ContextTypes |> Map.tryFind symbol.Id with
-            | Some ty, Some contexts ->
-                match unfixed ty contexts with
-                | [] -> None
-                | vars ->
-                    // Each variable as the def's type is written, by hover and `unannotatedExports`' fix.
-                    let varTys = ContextInference.varsInOrder ty |> List.filter (fun var -> vars |> List.contains var.Id) |> List.map TyVar
-                    let written =
-                        Unifier.tysToDisplayStringsIn model.TypeDefs Source (ty :: contexts @ varTys)
-                        |> List.skip (1 + contexts.Length)
-                    let first = List.head written
-                    let quoted = Diagnostics.listed (written |> List.map (fun name -> "'" + name + "'"))
-                    Some
-                        { Rule = rule.Id
-                          Subject = Some symbol.Name
-                          Span = symbol.Declaration
-                          Message =
-                            $"Only its result has {quoted}, which a context it requires names, so nothing at a call says which type it is but a type written on the result: "
-                            + $"take it as a type argument, `Type({first})`, or a named one, `{first}: Type({first})`, which a call passes as `type T`"
-                          Related = []
-                          Fixes = [] }
-            | _ -> None)
-        |> List.ofSeq
-        |> List.sortBy (fun report -> report.Span.Start)
 
 /// The official linter's `shadowedPreludeNames` rule: a top-level def, a local def, a lambda's argument or a variable a
 /// pattern binds whose name is one the prelude brings into scope, which it hides wherever it is in scope itself. Only
@@ -701,13 +566,8 @@ module Semicolons =
                   Fixes = fixes }))
         |> List.sortBy (fun report -> report.Span.Start)
 
-/// The official linter's `unconstructibleType` rule: an exported `protected` or `private` type that nothing its module
-/// exports gives out, so that code outside the module can name the type but never get a value of it. An exported def
-/// gives one out when the type is in an output position of its type: its result, a value of it, an argument of a
-/// callback the caller passes, a field of a protected type it gives out, or an argument of a context instance. A
-/// context, a type the module does not export and a structural type are never reported. The rule sees one module at a
-/// time, so a type another module of the package gives out is reported too. Its fix adds an exported `of` that wraps the
-/// type's representation.
+/// The official linter's `unconstructibleType` rule, which its package, `nanyx.lint`, implements (`lint.types`), and the
+/// `of` its fix adds, which making a type nominal adds too (`MakeNominal`).
 module UnconstructibleTypes =
     let rule =
         { Id = "unconstructibleType"
@@ -716,27 +576,6 @@ module UnconstructibleTypes =
           Unnecessary = false
           Description =
             "An exported `protected` or `private` type that nothing its module exports gives out, so no code outside the module can get a value of it. Export a function that returns one." }
-
-    /// Whether the nominal type `target` is in an output position of `ty`: one its holder gives out when `positive`, and
-    /// one its holder is given when not. A protected type's fields can be read anywhere, so a nominal type that is not
-    /// private gives out what its fields hold; `seen` are those already looked into.
-    let rec private givesOut (target: NominalId) (seen: Set<NominalId>) (positive: bool) (ty: Ty) : bool =
-        match ty with
-        | TyNominal(id, _, _, _) when id = target -> positive
-        | TyNominal(id, args, underlying, isPrivate) ->
-            args |> List.exists (givesOut target seen positive)
-            || (not isPrivate.IsPrivate && not (seen.Contains id) && givesOut target (seen.Add id) positive underlying)
-        | TyFunc(input, output, contexts) ->
-            givesOut target seen (not positive) input
-            || givesOut target seen positive output
-            || contexts |> List.exists (givesOut target seen positive)
-        | _ -> Ty.exists (givesOut target seen positive) ty
-
-    /// The type definitions and value defs of each module the file writes, the file's own and each `module name =`
-    /// block's, with the module's name where it has one.
-    let rec private modulesOf (name: string option) (items: TopLevelItem list) : (string option * TopLevelItem list) list =
-        let blocks = items |> List.collect (function Kind (ModuleBlock(block, blockItems)) -> modulesOf (Some block) blockItems | _ -> [])
-        (name, items |> List.filter (function Kind (Def _) -> true | _ -> false)) :: blocks
 
     /// The definition of `name.of`, which takes the type's `representation`, as written, and wraps it in the type, whose
     /// parameters are `parameters`: exported when `exported`.
@@ -748,54 +587,16 @@ module UnconstructibleTypes =
         let export = if exported then "export " else ""
         $"{export}def {name}.of: {representation} -> {applied} = {{ value -> {name}(value) }}"
 
-    /// The fix: an exported `of` after the type's declaration that takes its representation, as written, and wraps it.
-    let private ofStub (model: SemanticModel) (item: TopLevelItem) (name: string) (parameters: (Identifier * TypeExpr option) list) (body: TypeExpr) =
-        let indent = String(' ', item.Span.StartColumn)
-        let representation = model.Source.Substring(body.Span.Start, body.Span.End - body.Span.Start)
-        let stub = ofDefinition true name (List.map fst parameters) representation
-        { Title = $"Export `{name}.of`, which makes a `{name}`"
-          Edits = [ { Span = TextEdit.spanBetween model.Source item.Span item.Span.End item.Span.End; NewText = $"\n\n{indent}{stub}" } ] }
-
-    let lint (model: SemanticModel) : Report list =
-        let symbolWithin (item: TopLevelItem) (kind: SymbolKind) =
-            model.Symbols |> Map.values |> Seq.filter (fun symbol -> symbol.Kind = kind && SourceSpan.contains item.Span symbol.Declaration) |> List.ofSeq
-        modulesOf (model.Syntax |> List.tryPick (function Kind (ModuleDecl(_, name)) -> Some name | _ -> None)) model.Syntax
-        |> List.collect (fun (moduleName, items) ->
-            let exportedTypes =
-                items
-                |> List.filter (function Kind (Def (TypeDef _)) -> true | _ -> false)
-                |> List.collect (fun item -> symbolWithin item TypeDefinition |> List.map (fun symbol -> item, symbol))
-            let exportedValues =
-                items
-                |> List.filter (function Kind (Def (ValueDef _)) -> true | _ -> false)
-                |> List.collect (fun item -> symbolWithin item TopLevelValue)
-                |> List.filter _.IsExported
-                |> List.choose (fun symbol -> model.SymbolTypes |> Map.tryFind symbol.Id)
-            exportedTypes
-            |> List.choose (fun (item, symbol) ->
-                match item.Kind with
-                | Def (TypeDef(qualified, modifiers, parameters, body)) when
-                    symbol.IsExported && symbol.Name = qualified && TypeDefModifier.isNominal modifiers && not (List.contains Context modifiers)
-                    ->
-                    // A block's type is declared as `block.Name`, but written by its own name.
-                    let name = qualified.Substring(qualified.LastIndexOf '.' + 1)
-                    model.TypeDefs
-                    |> Map.values
-                    |> Seq.tryFind (fun info -> info.Symbol = Some symbol.Id)
-                    |> Option.filter (fun info ->
-                        let target = TypeDefInfo.nominalId info
-                        not (exportedValues |> List.exists (givesOut target Set.empty true)))
-                    |> Option.map (fun info ->
-                        let kind = if info.IsPrivate then "private" else "protected"
-                        let owner = moduleName |> Option.map (fun moduleName -> $"'{moduleName}'") |> Option.defaultValue "its module"
-                        { Rule = rule.Id
-                          Subject = Some name
-                          Span = symbol.Declaration
-                          Message = $"'{name}' is {kind}, and nothing {owner} exports returns one, so no code outside {owner} can get a '{name}'"
-                          Related = []
-                          Fixes = [ ofStub model item name parameters body ] })
-                | _ -> None))
-        |> List.sortBy (fun report -> report.Span.Start)
+/// The official linter's `redundantTypeName` rule, which its package, `nanyx.lint`, implements (`lint.types`) from the
+/// type checker's answer (`InferState.RedundantTypeNames`, #3159).
+module RedundantTypeNames =
+    let rule =
+        { Id = "redundantTypeName"
+          Title = "Redundant type name"
+          DefaultSeverity = Severity.Hint
+          Unnecessary = true
+          Description =
+            "A pipe names the type a definition is attached to, as in `people \\list.map`, where the piped value's type already finds it: `people \\map` calls the same definition." }
 
 /// The official linter's `unusedContexts` rule, which its package, `nanyx.lint`, implements (`lint.unused`).
 module UnusedContexts =
@@ -893,11 +694,9 @@ module Linters =
           Lint =
             fun model ->
                 NonTailRecursion.lint model @ UnreachableArms.lint model
-                @ NoTagInCommon.lint model @ UnreachableCode.lint model @ UseInBraces.lint model
-                @ StrayDocComments.lint model @ UnannotatedExports.lint model @ ResultOnlyTypeVariables.lint model
+                @ UnreachableCode.lint model @ UseInBraces.lint model @ StrayDocComments.lint model
                 @ UnusedResults.lint model @ UselessExpressions.lint model @ UnawaitedTasks.lint model @ ShadowedPreludeNames.lint model @ Semicolons.lint model
-                @ UnconstructibleTypes.lint model @ RepeatedPulls.lint model @ RedundantTypeNames.lint model
-                @ UndefinedPayloadArms.lint model }
+                @ RepeatedPulls.lint model @ UndefinedPayloadArms.lint model }
 
     /// The linters the compiler has, which a manifest's `linters` or a script's `::linter` directives can turn on.
     let all = [ official ]
@@ -905,7 +704,10 @@ module Linters =
     /// The ids of the official linter's rules that its package, `nanyx.lint`, implements, which the compiler's own rules
     /// leave to it. The rules move to the package a group at a time; the compiler runs the rest beside it.
     let packageRules : Set<string> =
-        set [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id ]
+        set
+            [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id
+              UnannotatedExports.rule.Id; ResultOnlyTypeVariables.rule.Id; UnconstructibleTypes.rule.Id; NoTagInCommon.rule.Id
+              RedundantTypeNames.rule.Id ]
 
     /// The linter `builtIn`, one of `all`, run as its package's linter `made` runs it: the package's reports, and the
     /// compiler's own for each rule the package doesn't implement yet (see `packageRules`), rule by rule in the order

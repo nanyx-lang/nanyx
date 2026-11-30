@@ -7,6 +7,7 @@
 export module lint
 
 import (
+  lint.types as (noTagInCommon, redundantTypeNames, resultOnlyTypeVariable, unannotatedExports, unconstructibleType)
   lint.unused as (unusedBindings, unusedContexts, unusedImports, unusedPrivateDefinitions)
   nanyx.analysis/analysis as (Analysis, Report)
   nanyx.analysis/syntax as (Module)
@@ -15,6 +16,16 @@ import (
 --| The reports of every rule implemented here about a module.
 export def lint: [Analysis] Module -> list(Report) = { m ->
   list.flatten(
-    [unusedBindings(m), unusedImports(m), unusedPrivateDefinitions(m), unusedContexts(m)]
+    [
+      unusedBindings(m)
+      unusedImports(m)
+      unusedPrivateDefinitions(m)
+      unusedContexts(m)
+      noTagInCommon(m)
+      unannotatedExports(m)
+      resultOnlyTypeVariable(m)
+      unconstructibleType(m)
+      redundantTypeNames(m)
+    ]
   )
 }

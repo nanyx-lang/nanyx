@@ -1,0 +1,581 @@
+--| The rules about types: `unannotatedExports`, `resultOnlyTypeVariable`, `unconstructibleType`,
+  `noTagInCommon` and `redundantTypeName`.
+module lint.types
+
+import (
+  lint.edits as (spanBetween)
+  lint.tree as (contains, moduleExprs, sameSpan)
+  nanyx.analysis/analysis as (Analysis, Fix, Report, Symbol, SymbolKind, Ty)
+  nanyx.analysis/syntax as (Module, Span, TopLevelItem, TypeDefinition)
+)
+
+--| The name of a module, where it has one.
+type ModuleName = #some(string) | #none
+
+--| Whether `symbol` is a `kind` declared within `span`.
+def declaredWithin: Span, SymbolKind, Symbol -> bool = { span, kind, symbol ->
+  match symbol.declaration
+    | #some(at) -> symbol.kind == kind and contains(span, at)
+    | #none -> false
+}
+
+--| `items` as a message lists them: "a", "a and b", "a, b and c".
+def listed: list(string) -> string = { items ->
+  def count = list.length(items)
+
+  if count <= 1 then
+    string.join(items, "")
+  else
+    string.join(list.take(items, count - 1), ", ") ++ " and " ++ string.join(
+      list.skip(items, count - 1)
+      ""
+    )
+}
+
+--| What a type stands for once each alias it is is unfolded: the type itself if it isn't an alias.
+def unaliased: [Analysis] Ty -> Ty = { ty ->
+  match ty
+    | #named(n) ->
+      if n.isNominal then
+        ty
+      else
+        match unfold(ty)
+          | #some(underlying) -> unaliased(underlying)
+          | #none -> ty
+    | _ -> ty
+}
+
+--| The types a type is made of, one level down. A nominal type's or an alias's representation is
+  not among them, but its arguments are.
+def parts: Ty -> list(Ty) = {
+  | #named(n) -> n.arguments
+  | #function(f) -> [f.input, f.output, ...f.contexts]
+  | #record(fields) -> list.map(fields, { field -> field.1 })
+  | #openRecord(fields) -> list.map(fields, { field -> field.1 })
+  | #tag(t) ->
+    match t.payload
+      | #some(payload) -> [payload]
+      | #none -> []
+  | #union(u) -> u.tags
+  | #applied(a) -> a.arguments
+  | _ -> []
+}
+
+--| The type variables of a type, each once.
+def variablesOf: Ty -> list(string) = { ty ->
+  match ty
+    | #variable(name) -> [name]
+    | _ -> list.distinct(list.flatMap(parts(ty), variablesOf))
+}
+
+--| The type variables of a type, each once, in the order a type is written with them: a function's
+  contexts' before its parameters'. A nominal type's arguments are not among them.
+def variablesInOrder: Ty -> list(string) = { ty ->
+  def inOrder =
+    match ty
+      | #variable(name) -> [name]
+      | #named(n) -> (if n.isNominal then [] else list.flatMap(n.arguments, variablesInOrder))
+      | #function(f) -> list.flatMap([...f.contexts, f.input, f.output], variablesInOrder)
+      | _ -> list.flatMap(parts(ty), variablesInOrder)
+
+  list.distinct(inOrder)
+}
+
+--| The names of the tags a value of a type can be, if it is a tag or a union closed to others.
+def closedTags: [Analysis] Ty -> #some(list(string)) | #none = { ty ->
+  def tagName: Ty -> #some(string) | #skip = { item ->
+    match unaliased(item)
+      | #tag(t) -> #some(t.name)
+      | _ -> #skip
+  }
+
+  match unaliased(ty)
+    | #tag(t) -> #some([t.name])
+    | #union(u) ->
+      def names = list.filterMap(u.tags, tagName)
+
+      if not u.isOpen and list.length(names) == list.length(u.tags) then #some(names) else #none
+    | _ -> #none
+}
+
+--| `noTagInCommon`: `==` or `!=` on two values of closed tag types that share no tag, such as
+  `#red == #some(1)`. The operands are joined, not made equal, so this type-checks, and is always
+  false (or always true).
+export def noTagInCommon: [Analysis] Module -> list(Report) = { m ->
+  def compared: string, Span, Ty, Ty -> #some(Report) | #skip = { operator, span, left, right ->
+    match (closedTags(left), closedTags(right))
+      | (#some(leftTags), #some(rightTags)) ->
+        if list.any(leftTags, { name -> list.contains(rightTags, name) }) then
+          #skip
+        else
+          def written = describeAll([left, right])
+          def always = if operator == "==" then "false" else "true"
+
+          def message =
+            match written
+              | [leftWritten, rightWritten] ->
+                "'{leftWritten}' and '{rightWritten}' have no tag in common, so this is always {always}"
+              | _ -> crash("Two types were written as {list.length(written)}")
+
+          #some(
+            rule = "noTagInCommon"
+            span = span
+            message = message
+            subject = #none
+            related = []
+            fixes = []
+          )
+      | _ -> #skip
+  }
+
+  list.filterMap(
+    moduleExprs(m)
+    { e ->
+      match e.kind
+        | #binary(b) ->
+          if b.operator == "==" or b.operator == "!=" then
+            match (typeOf(b.left.id), typeOf(b.right.id))
+              | (#some(left), #some(right)) -> compared(b.operator, e.span, left, right)
+              | _ -> #skip
+          else
+            #skip
+        | _ -> #skip
+    }
+  )
+}
+
+--| The value defs a module writes, a `module name =` block's among them, each with whether it
+  writes its type.
+def valueDefsOf: list(TopLevelItem) -> list((TopLevelItem, bool)) = { items ->
+  list.flatMap(
+    items
+    { item ->
+      match item.kind
+        | #def(d) ->
+          match d.annotation
+            | #some(_) -> [(item, true)]
+            | #none -> [(item, false)]
+        | #moduleBlock(b) -> valueDefsOf(b.items)
+        | _ -> []
+    }
+  )
+}
+
+--| `unannotatedExports`: an exported top-level def, a `module name =` block's among them, that does
+  not write its type. Its fix writes the type it was inferred to have after its name, with the
+  contexts it requires, as hover shows it. A destructuring def (`export def (a, b) = ...`) has no
+  one name to write a type after, so it is left alone.
+export def unannotatedExports: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+  def defs = valueDefsOf(m)
+  def topLevel = list.filter(symbols(), { symbol -> symbol.kind == #topLevel })
+
+  -- The defs a destructuring def stands for share its span.
+  def isDestructuring: TopLevelItem -> bool = { item ->
+    list.count(defs, { other -> sameSpan(other.0.span, item.span) }) > 1
+  }
+
+  def reportFor: Symbol -> #some(Report) | #skip = { symbol ->
+    match (symbol.declaration, signatureOf(symbol.id))
+      | (#some(at), #some(written)) ->
+        def fix = (
+          title = "Write the type of `{symbol.name}`"
+          edits = [(span = spanBetween(text, at.end, at.end), newText = ": {written}")]
+        )
+
+        #some(
+          rule = "unannotatedExports"
+          span = at
+          message = "Its type isn't written: write `: {written}` after its name"
+          subject = #some(symbol.name)
+          related = []
+          fixes = [fix]
+        )
+      | _ -> #skip
+  }
+
+  def reports =
+    list.filterMap(
+      defs
+      { entry ->
+        def (item, annotated) = entry
+
+        if annotated or isDestructuring(item) then
+          #skip
+        else
+          -- A def's own name is the only top-level symbol declared within it.
+          match list.find(topLevel, { symbol -> declaredWithin(item.span, #topLevel, symbol) })
+            | #some(symbol) -> (if symbol.isExported then reportFor(symbol) else #skip)
+            | #notFound -> #skip
+      }
+    )
+
+  list.sortBy(reports, { r -> r.span.start })
+}
+
+--| Whether a context a def requires is `Typed`, which gives it the type at the call.
+def isTyped: Ty -> bool = {
+  | #applied(a) -> a.name == "Typed"
+  | #named(n) -> n.name == "Typed"
+  | _ -> false
+}
+
+--| `fixedVars`, the variables a function's parameters fix, with those each context of `named`, the
+  variables of the contexts it requires, that names one of them fixes with it.
+def closed: list(list(string)), list(string) -> list(string) = { named, fixedVars ->
+  def more =
+    list.distinct(
+      list.flatten(
+        [
+          fixedVars
+          ...list.filter(named, { vars -> list.any(vars, { v -> list.contains(fixedVars, v) }) })
+        ]
+      )
+    )
+
+  if list.length(more) == list.length(fixedVars) then fixedVars else closed(named, more)
+}
+
+--| The variables of a function's type `ty` that no parameter of it fixes, which a context of
+  `contexts` names and its result has.
+def unfixed: [Analysis] Ty, list(Ty) -> list(string) = { ty, contexts ->
+  match unaliased(ty)
+    | #function(f) ->
+      if list.any(contexts, isTyped) then
+        []
+      else
+        def named = list.map(contexts, variablesOf)
+        def fixedVars = closed(named, variablesOf(f.input))
+        def result = variablesOf(f.output)
+
+        list.filter(
+          list.distinct(list.flatten(named))
+          { v -> list.contains(result, v) and not list.contains(fixedVars, v) }
+        )
+    | _ -> []
+}
+
+--| `resultOnlyTypeVariable`: a top-level def of a function whose type has a variable that a
+  context it requires names and its result has, but that no parameter fixes, as
+  `[Decode(a)] string -> a` has. A parameter fixes a variable its type has, and so does a context
+  that names one a parameter fixes, as `[Iterable(c, elem = a)] c -> a` fixes `a` through `c`.
+  Nothing at a call says which type such a variable is but a type written on its result, so the
+  rule suggests a type argument, which says it at the call. A def that requires `Typed` is left
+  alone: it is given the type at the call already.
+export def resultOnlyTypeVariable: [Analysis] Module -> list(Report) = { _ ->
+  def reportFor: Symbol, Span, Ty -> #some(Report) | #skip = { symbol, at, ty ->
+    def contexts = contextsOf(symbol.id)
+
+    match unfixed(ty, contexts)
+      | [] -> #skip
+      | vars ->
+        -- Each variable as the def's type is written, by hover and `unannotatedExports`' fix.
+        def ordered = list.filter(variablesInOrder(ty), { v -> list.contains(vars, v) })
+
+        def written =
+          list.skip(
+            describeAll([ty, ...contexts, ...list.map(ordered, { v -> #variable(v) })])
+            1 + list.length(contexts)
+          )
+
+        def first = list.head(written) \orCrash("The def's type has no variable to write")
+        def quoted = listed(list.map(written, { name -> "'{name}'" }))
+
+        #some(
+          rule = "resultOnlyTypeVariable"
+          span = at
+          message = "Only its result has {quoted}, which a context it requires names, so nothing at a call says which type it is but a type written on the result: " ++
+            "take it as a type argument, `Type({first})`, or a named one, `{first}: Type({first})`, which a call passes as `type T`"
+          subject = #some(symbol.name)
+          related = []
+          fixes = []
+        )
+  }
+
+  def reports =
+    list.filterMap(
+      symbols()
+      { symbol ->
+        match (symbol.kind, symbol.declaration)
+          | (#topLevel, #some(at)) ->
+            match typeOfSymbol(symbol.id)
+              | #some(ty) -> reportFor(symbol, at, ty)
+              | #unknown -> #skip
+          | _ -> #skip
+      }
+    )
+
+  list.sortBy(reports, { r -> r.span.start })
+}
+
+--| Whether the nominal type named `target` is in an output position of `ty`: one its holder gives
+  out when `positive`, and one its holder is given when not. A protected type's fields can be read
+  anywhere, so a nominal type that is not private gives out what its fields hold; `seen` are those
+  already looked into.
+def givesOut: [Analysis] string, list(string), bool, Ty -> bool = { target, seen, positive, ty ->
+  def within = { inner -> givesOut(target, seen, positive, inner) }
+
+  match ty
+    | #named(n) ->
+      if n.isNominal and n.name == target then
+        positive
+      else if list.any(n.arguments, within) then
+        true
+      else if n.isNominal and list.contains(seen, n.name) then
+        false
+      else
+        def looked = if n.isNominal then [n.name, ...seen] else seen
+
+        match unfold(ty)
+          | #some(underlying) -> givesOut(target, looked, positive, underlying)
+          | #none -> false
+    | #function(f) ->
+      def ofInput = givesOut(target, seen, not positive, f.input)
+
+      ofInput or givesOut(target, seen, positive, f.output) or list.any(f.contexts, within)
+    | _ -> list.any(parts(ty), within)
+}
+
+--| The type definitions and value defs of each module a file writes, the file's own and each
+  `module name =` block's, with the module's name where it has one.
+def modulesOf
+  : ModuleName, list(TopLevelItem) -> list((ModuleName, list(TopLevelItem)))
+  = { name, items ->
+    def blocks =
+      list.flatMap(
+        items
+        { item ->
+          match item.kind
+            | #moduleBlock(b) -> modulesOf(#some(b.name), b.items)
+            | _ -> []
+        }
+      )
+
+    def definitions =
+      list.filter(
+        items
+        { item ->
+          match item.kind
+            | #def(_) -> true
+            | #typeDef(_) -> true
+            | _ -> false
+        }
+      )
+
+    [(name, definitions), ...blocks]
+  }
+
+--| The name of the module a file declares, if it declares one.
+def fileModuleName: Module -> ModuleName = { m ->
+  def named =
+    list.filterMap(
+      m
+      { item ->
+        match item.kind
+          | #moduleDeclaration(d) -> #some(d.name)
+          | _ -> #skip
+      }
+    )
+
+  match named
+    | [name, ..._] -> #some(name)
+    | [] -> #none
+}
+
+--| Whether a type definition's modifiers make it nominal: `private` or `protected`, and not a
+  context.
+def isNominalType: TypeDefinition -> bool = { definition ->
+  def nominal =
+    list.any(
+      definition.modifiers
+      {
+        | #private -> true
+        | #protected -> true
+        | _ -> false
+      }
+    )
+
+  def isContext =
+    list.any(
+      definition.modifiers
+      {
+        | #context -> true
+        | _ -> false
+      }
+    )
+
+  nominal and not isContext
+}
+
+--| The fix for an unconstructible type: an exported `of` after its declaration, `item`, that takes
+  its representation, as written, and wraps it.
+def ofStub: string, TopLevelItem, string, TypeDefinition -> Fix = { text, item, name, definition ->
+  def indent = string.repeat(" ", item.span.column)
+  def body = definition.body.span
+
+  def representation =
+    string.substring(text, start = body.start, length = body.end - body.start)
+
+  def parameters = list.map(definition.parameters, { parameter -> parameter.0 })
+  def applied = if list.isEmpty(parameters) then name else "{name}({string.join(parameters, ", ")})"
+  def stub = "export def {name}.of: {representation} -> {applied} = \{ value -> {name}(value) \}"
+
+  (
+    title = "Export `{name}.of`, which makes a `{name}`"
+    edits = [
+      (span = spanBetween(text, item.span.end, item.span.end), newText = "\n\n{indent}{stub}")
+    ]
+  )
+}
+
+--| `unconstructibleType`: an exported `protected` or `private` type that nothing its module exports
+  gives out, so that code outside the module can name the type but never get a value of it. An
+  exported def gives one out when the type is in an output position of its type: its result, a
+  value of it, an argument of a callback the caller passes, a field of a protected type it gives
+  out, or an argument of a context instance. A context, a type the module does not export and a
+  structural type are never reported. The rule sees one module at a time, so a type another
+  module of the package gives out is reported too. Its fix adds an exported `of` that wraps the
+  type's representation.
+export def unconstructibleType: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+  def all = symbols()
+
+  def symbolsWithin: TopLevelItem, SymbolKind -> list(Symbol) = { item, kind ->
+    list.filter(all, { symbol -> declaredWithin(item.span, kind, symbol) })
+  }
+
+  def reportsIn: ModuleName, list(TopLevelItem) -> list(Report) = { moduleName, items ->
+    def exportedValues =
+      list.filterMap(
+        list.flatMap(
+          items
+          { item ->
+            match item.kind
+              | #def(_) -> symbolsWithin(item, #topLevel)
+              | _ -> []
+          }
+        )
+        { symbol ->
+          if symbol.isExported then
+            match typeOfSymbol(symbol.id)
+              | #some(ty) -> #some(ty)
+              | #unknown -> #skip
+          else
+            #skip
+        }
+      )
+
+    def owner =
+      match moduleName
+        | #some(name) -> "'{name}'"
+        | #none -> "its module"
+
+    def reportFor
+      : TopLevelItem, TypeDefinition, Symbol -> #some(Report) | #skip
+      = { item, definition, symbol ->
+        match symbol.declaration
+          | #some(at) ->
+            -- A block's type is declared as `block.Name`, but written by its own name.
+            if symbol.isExported and symbol.name == definition.name and
+              isNominalType(definition) and
+              not list.any(exportedValues, { ty -> givesOut(symbol.name, [], true, ty) }) then
+              def name =
+                match string.lastIndexOf(definition.name, ".")
+                  | #some(dot) -> string.skip(definition.name, dot + 1)
+                  | #notFound -> definition.name
+
+              def isPrivate =
+                list.any(
+                  definition.modifiers
+                  {
+                    | #private -> true
+                    | _ -> false
+                  }
+                )
+
+              def kind = if isPrivate then "private" else "protected"
+
+              #some(
+                rule = "unconstructibleType"
+                span = at
+                message = "'{name}' is {kind}, and nothing {owner} exports returns one, so no code outside {owner} can get a '{name}'"
+                subject = #some(name)
+                related = []
+                fixes = [ofStub(text, item, name, definition)]
+              )
+            else
+              #skip
+          | #none -> #skip
+      }
+
+    list.flatMap(
+      items
+      { item ->
+        match item.kind
+          | #typeDef(definition) ->
+            list.filterMap(
+              symbolsWithin(item, #typeDefinition)
+              { symbol -> reportFor(item, definition, symbol) }
+            )
+          | _ -> []
+      }
+    )
+  }
+
+  list.sortBy(
+    list.flatMap(modulesOf(fileModuleName(m), m), { found -> reportsIn(found.0, found.1) })
+    { r -> r.span.start }
+  )
+}
+
+--| `redundantTypeName`: a pipe to a definition written with the name of the type it is attached
+  to, `people \list.map { ... }`, where the piped value's type already says it: `people \map { ... }`
+  calls the same definition. The type checker decides it where it resolves the pipe, as the name
+  without the type's would be resolved, so it is reported only where removing the name calls the
+  same definition. Drawn faint, as unused code is.
+export def redundantTypeNames: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+
+  def reportAt: string, Span -> #some(Report) | #skip = { name, nameSpan ->
+    match string.lastIndexOf(name, ".")
+      | #some(dot) ->
+        def typeName = string.take(name, dot)
+
+        def written =
+          string.substring(text, start = nameSpan.start, length = nameSpan.end - nameSpan.start)
+
+        -- The type's name and its dot, as written: `list.` of `list.map`.
+        if not string.startsWith(written, typeName ++ ".") then
+          #skip
+        else
+          def span = spanBetween(text, nameSpan.start, nameSpan.start + dot + 1)
+          def unqualified = string.skip(name, dot + 1)
+
+          #some(
+            rule = "redundantTypeName"
+            span = span
+            message = "`{unqualified}` is found from the piped value's type, which is a `{typeName}`: `{typeName}.` can be left out"
+            subject = #some(name)
+            related = []
+            fixes = [(title = "Remove `{typeName}.`", edits = [(span = span, newText = "")])]
+          )
+      | #notFound -> #skip
+  }
+
+  def reports =
+    list.filterMap(
+      moduleExprs(m)
+      { e ->
+        match e.kind
+          | #pipe(p) ->
+            match p.nameSpan
+              | #some(nameSpan) -> (if redundantTypeName(e.id)
+                then reportAt(p.name, nameSpan)
+                else #skip)
+              | #none -> #skip
+          | _ -> #skip
+      }
+    )
+
+  list.sortBy(list.distinctBy(reports, { r -> r.span.start }), { r -> r.span.start })
+}

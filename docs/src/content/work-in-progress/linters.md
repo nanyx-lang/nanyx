@@ -158,7 +158,7 @@ linter gets, rather than written again in Nanyx, where it would drift from the c
 - `coveringArms: (NodeId, int) -> list(int)`, of a `match`, the arms before an arm that between them match every value
   it does, from the pattern space that exhaustiveness checking uses (`PatternSpace.fs`), for `unreachableArms`;
 - `redundantTypeName: NodeId -> bool`, whether a pipe's target is written with a type's name that the name without it
-  reaches as well (`InferState.RedundantTypeNames`), for `redundantTypeNames`;
+  reaches as well (`InferState.RedundantTypeNames`), for `redundantTypeName`;
 - `docComments: () -> list(DocComment)`, each doc comment with what it documents, as the parser attaches them, for
   `strayDocComments`.
 
@@ -166,7 +166,11 @@ A rule that needs another such answer adds a query in the same way. A purely syn
 tail position, is the linter's own. The `unused*` rules added three
 ([#3175](https://github.com/nanyx-lang/nanyx/issues/3175)): `isContext`, whether the module can name a context by a
 name; `contextOfMember`, the context whose member a node refers to, an operator among them; and `instanceDefinitions`,
-the defs an instance built from attached definitions picks up, which nothing names.
+the defs an instance built from attached definitions picks up, which nothing names. The rules about types added three
+more ([#3179](https://github.com/nanyx-lang/nanyx/issues/3179)): `describeAll`, types written together, so that a
+variable they share has one name; `unfold`, what an alias, or a nominal type that isn't private, stands for; and
+`signatureOf`, a def's type and contexts as an annotation of it writes them. `describe` and `describeAll` write the
+type the linter was given, so its variables are told apart as the compiler tells them.
 
 ## What a linter reports
 
@@ -266,8 +270,9 @@ and its tests show it reports what it did:
    [#3175](https://github.com/nanyx-lang/nanyx/issues/3175): `lint.unused` in the package); `unreachableArms` and
    `unreachableCode`; `unusedResults`,
    `uselessExpressions` and `unawaitedTask`; the style rules (`semicolons`, `strayDocComments`, `useInBraces`,
-   `shadowedPreludeNames`); the rules about types (`unannotatedExports`, `resultOnlyTypeVariable`,
-   `unconstructibleType`, `noTagInCommon`, `redundantTypeNames`); `repeatedPulls`; `nonTailRecursion`. The tests in
+   `shadowedPreludeNames`); the rules about types (built, [#3179](https://github.com/nanyx-lang/nanyx/issues/3179):
+   `lint.types` in the package, `unannotatedExports`, `resultOnlyTypeVariable`, `unconstructibleType`,
+   `noTagInCommon` and `redundantTypeName`); `repeatedPulls`; `nonTailRecursion`. The tests in
    `Features/Linters` stay, and run the package: same codes, messages, spans and fixes.
    `unusedAllows` moves to the host as `lint/unusedAllows` in this stage too.
 4. **The F# rules go.** `Linters.fs` keeps only the host, the `Linter*.fs` rule files are deleted, and a Deep dives

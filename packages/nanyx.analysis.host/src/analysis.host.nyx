@@ -50,6 +50,8 @@ def ask: [HostRuntime] Type(a), Data -> a = { t, question ->
 
 type MaybeTy = #some(Ty) | #unknown
 
+type MaybeUnfolded = #some(Ty) | #none
+
 type MaybeSymbol = #some(Symbol) | #none
 
 type MaybeName = #some(string) | #none
@@ -76,6 +78,10 @@ export def run: [HostRuntime] ([Analysis] Module -> list(Report)) -> () = { lint
       referencesTo = { id -> ask(type list(NodeId), about("referencesTo", id)) }
       lowered = { node -> ask(type list(NodeId), about("lowered", node)) }
       describe = { ty -> ask(type string, #tag("describe", toData(ty, type Ty))) }
+      describeAll = { tys -> ask(type list(string), #tag("describeAll", toData(tys, type list(Ty))))
+      }
+      unfold = { ty -> ask(type MaybeUnfolded, #tag("unfold", toData(ty, type Ty))) }
+      signatureOf = { id -> ask(type MaybeName, about("signatureOf", id)) }
       coveringArms = { node, index -> ask(
           type list(int)
           #tag("coveringArms", #record([("0", #int(node)), ("1", #int(index))]))

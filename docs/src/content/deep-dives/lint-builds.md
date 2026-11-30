@@ -59,7 +59,11 @@ alone, without those that have moved. The linter tests (`Features/Linters`) and 
 linter as a project does, through the package (`TestSupport.officialLinter`, `LanguageServerTestBase.TestSettings`).
 
 The package's rules walk the tree in `lint.tree`, as `SyntaxTree` does in the compiler, and make their fixes' edits in
-`lint.edits`, as `SourceEdits` does. Its spans are offsets into the module's text, as the compiler's are.
+`lint.edits`, as `SourceEdits` does. Its spans are offsets into the module's text, as the compiler's are. The rules
+about types (`lint.types`) pass types they were given back to the compiler, to write them (`describe`, `describeAll`)
+or to unfold an alias (`unfold`). `LintAnswers.answerer` keeps each type it gives out by its data, so the type a rule
+passes back is the one the compiler gave it, with its variables told apart and its aliases' meaning, which the data
+alone doesn't carry.
 
 ## The lint build
 

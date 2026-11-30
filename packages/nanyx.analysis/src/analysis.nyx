@@ -108,6 +108,15 @@ export context Analysis = (
   lowered: NodeId -> list(NodeId)
   --| A type written as the compiler's messages and hover write it.
   describe: Ty -> string
+  --| Types written together, as a message that names several writes them: a type variable they
+    share has one name in each.
+  describeAll: list(Ty) -> list(string)
+  --| What an alias, or a nominal type that isn't private, stands for, its arguments put in for
+    its parameters: `#none` for any other type.
+  unfold: Ty -> #some(Ty) | #none
+  --| A top-level def's type with the contexts it requires, written as an annotation of it would
+    be, as hover writes it: `[Add(a)] a, a -> a`.
+  signatureOf: SymbolId -> #some(string) | #none
   --| Of the `match` at the node, the positions of the arms before the arm at the position given
     that between them match every value it does, from the pattern space exhaustiveness checking
     uses: none for an arm that can match.
