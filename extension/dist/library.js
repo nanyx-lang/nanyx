@@ -36,6 +36,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.LibraryView = exports.COMMAND_SEARCH = exports.COMMAND_ADD_IMPORT = exports.COMMAND_OPEN_EXPORT = void 0;
 const vscode = __importStar(require("vscode"));
 const infoView_1 = require("./infoView");
+const libraryExports_1 = require("./libraryExports");
 /** The language server's requests for the standard library's modules and exports (see `LibraryHandlers` in the compiler). */
 const MODULES_REQUEST = "nanyx/libraryModules";
 const MODULE_REQUEST = "nanyx/libraryModule";
@@ -44,17 +45,10 @@ const SEARCH_REQUEST = "nanyx/librarySearch";
 exports.COMMAND_OPEN_EXPORT = "nanyx.library.open";
 exports.COMMAND_ADD_IMPORT = "nanyx.library.addImport";
 exports.COMMAND_SEARCH = "nanyx.library.search";
-/** The groups a module's exports are shown in, in this order, with attached definitions after them by their type. */
-const GROUPS = [
-    ["function", "Functions"],
-    ["value", "Values"],
-    ["type", "Types"],
-    ["context", "Contexts"]
-];
 /**
- * The *Library* view: the standard library's modules, the prelude first, each with what it exports grouped by kind,
- * attached definitions under the type they attach to. An export opens its declaration in the library's source, and
- * its button imports its module into the active document.
+ * The *Library* view: the standard library's public modules, the prelude first, each with what it exports, what it
+ * re-exports included, grouped by kind, attached definitions under the type they attach to. An export opens its
+ * declaration in the library's source, and its button adds the import it needs to the active document.
  */
 class LibraryView {
     constructor(client) {
@@ -67,8 +61,9 @@ class LibraryView {
             vscode.window.registerTreeDataProvider(LibraryView.viewId, this),
             vscode.commands.registerCommand(exports.COMMAND_OPEN_EXPORT, (location) => (0, infoView_1.openLocation)(location)),
             vscode.commands.registerCommand(exports.COMMAND_ADD_IMPORT, (node) => {
-                if (node.kind === "export") {
-                    void this.addImport(node.module);
+                const module = node.kind === "export" ? (0, libraryExports_1.moduleToImport)(node.export) : undefined;
+                if (module) {
+                    void this.addImport(module);
                 }
             }),
             vscode.commands.registerCommand(exports.COMMAND_SEARCH, () => this.search())
@@ -93,10 +88,10 @@ class LibraryView {
             return modules.map((module) => ({ kind: "module", module }));
         }
         if (node.kind === "module") {
-            return groupsOf(node.module.name, await this.exportsOf(client, node.module.name));
+            return (0, libraryExports_1.groupsOf)(await this.exportsOf(client, node.module.name)).map((group) => ({ kind: "group", ...group }));
         }
         if (node.kind === "group") {
-            return node.exports.map((item) => ({ kind: "export", module: node.module, export: item }));
+            return node.exports.map((item) => ({ kind: "export", export: item }));
         }
         return [];
     }
@@ -104,7 +99,7 @@ class LibraryView {
         switch (node.kind) {
             case "module": {
                 const item = new vscode.TreeItem(node.module.name, vscode.TreeItemCollapsibleState.Collapsed);
-                item.description = summaryOf(node.module.documentation);
+                item.description = (0, libraryExports_1.summaryOf)(node.module.documentation);
                 item.tooltip = node.module.documentation ? new vscode.MarkdownString(node.module.documentation) : undefined;
                 item.iconPath = new vscode.ThemeIcon("package");
                 return item;
@@ -237,28 +232,6 @@ class LibraryView {
 }
 exports.LibraryView = LibraryView;
 LibraryView.viewId = "nanyx.library";
-/** A module's exports in groups: by kind, then the attached definitions by the type they attach to. Empty groups are left out. */
-function groupsOf(module, exports) {
-    const byKind = GROUPS.map(([kind, label]) => ({
-        kind: "group",
-        module,
-        label,
-        exports: exports.filter((item) => item.kind === kind)
-    }));
-    const attachedTo = [...new Set(exports.filter((item) => item.kind === "attached").map((item) => item.attachedTo ?? ""))].sort();
-    const attached = attachedTo.map((type) => ({
-        kind: "group",
-        module,
-        label: type,
-        exports: exports.filter((item) => item.kind === "attached" && item.attachedTo === type)
-    }));
-    return [...byKind, ...attached].filter((group) => group.kind === "group" && group.exports.length > 0);
-}
-/** The first line of a doc comment, without its links' targets, for a module's line in the tree. */
-function summaryOf(documentation) {
-    const firstLine = documentation?.split("\n").find((line) => line.trim() !== "");
-    return firstLine?.replace(/\[`([^`]+)`\]\([^)]*\)/g, "$1").replace(/`/g, "");
-}
 /** An export's signature, doc comment and the import it needs, as hover shows them. */
 function tooltipOf(exported) {
     const tooltip = new vscode.MarkdownString();
