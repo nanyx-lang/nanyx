@@ -287,8 +287,10 @@ module internal NumericLiterals =
     /// one type. Only arithmetic leaves a literal to be whatever number the code around it settles: any other operator
     /// reads its operands' type, once they are one type, so a literal still of its own variable then is of its default
     /// type, as in `1 == 2`, while `x == 1` is `x`'s. An operand that failed to check says nothing of the other, so the
-    /// two are not made one type, and a literal there is of its default type.
+    /// two are not made one type, and a literal there is of its default type. An operand of type `undefined`, as `???`
+    /// is, is the one given, since `undefined` agrees with a type only where it is given for it (#3279).
     let atOperator (arithmetic: bool) (left: Ty) (right: Ty) (state: InferState) : InferState * InferState =
+        let left, right = if Unifier.isBottom (resolveSoFar state right) then right, left else left, right
         let state = if arithmetic then state else settleLiterals (openIn [ left ] (addConstraint left right state)) state
         let constrained =
             if [ left; right ] |> List.exists (fun ty -> Unifier.isError (resolveSoFar state ty)) then settleWithin [ left; right ] state
