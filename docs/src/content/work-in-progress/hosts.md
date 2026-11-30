@@ -110,10 +110,10 @@ A library for a kind of host depends on the host's interface package, never on t
 
 # The test runner is a host
 
-`nanyx test` runs the program under a test host. It discovers test functions instead of an `@entry`, and it provides
-fake or recording instances of the contexts the code under test requires. The same mechanism that lets production
-code run as a CLI or a web service lets it run in a test with no IO. That's a useful check that the design is general
-enough. [Testing](./testing) proposes how tests are written and run.
+`nanyx test` runs the program under a test host, `nanyx.test.host`, which runs test functions instead of an `@entry`
+([Test builds](../deep-dives/test-builds)). The same mechanism that lets production code run as a CLI or a web service
+lets it run in a test with no IO. That's a useful check that the design is general enough. What is still open about
+tests is on [Testing](./testing).
 
 # Composing hosts
 
@@ -134,7 +134,7 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 
 1. **The browser host**: `init`, `update` and `view`, with `Dom`, `Clock` and `Log`, and the JavaScript it ships
    beside the module. The [Nim demo](./nim-demo) is its first user.
-2. **The test host**, with [Testing](./testing).
+2. **The test host**: built ([Test builds](../deep-dives/test-builds)).
 3. **The rest of [Serving HTTP](#serving-http).** The HTTP host's component root, exporting `wasi:http/handler`, is
    built ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)).
 

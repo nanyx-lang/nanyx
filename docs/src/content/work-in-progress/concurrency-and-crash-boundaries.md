@@ -34,8 +34,8 @@ That rules out the obvious designs:
   crash happened is better done from outside, as below.
 
 So the unit a crash can be contained in is **an instance**: its own linear memory, which a trap leaves the others'
-untouched. The [HTTP host](../advanced/hosts#the-http-host) runs each request in one, and the proposed
-[test runner](./testing) runs each test in one.
+untouched. The [HTTP host](../advanced/hosts#the-http-host) runs each request in one, and the
+[test runner](../deep-dives/test-builds#the-runner) runs each test in one.
 
 # Recommendation in brief
 
@@ -75,7 +75,7 @@ Direct style is decided and built: a function that can wait requires `Async`, th
 keyword, and a host that can suspend provides `Async` ([Async](../deep-dives/async)). What follows is why it
 is safe, what is built of tasks, and what is still open.
 
-The test host, when there is one ([Testing](./testing)), provides `Async` too, and can provide a deterministic one,
+The test host provides `Async` too, and could provide a deterministic one ([Testing](./testing#left-for-later)),
 with simulated time and a fixed task order, so a test of `timeout` or `race` runs instantly and the same way every
 time.
 
@@ -316,6 +316,6 @@ The rest of async is filed in stages. The crash-boundary steps are proposals, no
 |---|---|---|
 | Async 3: channels, and `seq.buffer`, `conflate` and `merge` | [#1891](https://github.com/nanyx-lang/nanyx/issues/1891) | Planning: full channels, cancelled streams |
 | Tasks on stack switching, once it's standard and widely supported | [#2164](https://github.com/nanyx-lang/nanyx/issues/2164) | Planning |
-| Crash reports: `Crash` with message, span and stack, used by the console, HTTP and test hosts | [#2933](https://github.com/nanyx-lang/nanyx/issues/2933) | Ready (testing's stage 1) |
+| Crash reports: `Crash` with message, span and stack, used by the console, HTTP and test hosts | [#2933](https://github.com/nanyx-lang/nanyx/issues/2933) | Built ([Crash stacks](../deep-dives/crash-stacks#the-runtime)) |
 | `isolate` and the deep copy, once a use needs it that a host's instance per call can't cover | | proposed |
 | `nanyx.process`: typed mailboxes and supervisors, and hot streams on them | | proposed |
