@@ -47,6 +47,19 @@ let parseModuleWithTrivia (filePath: string) (input: string) : Result<SourceModu
           Trivia = collectTrivia filePath normalized state.Comments state.StringTexts
           Source = normalized })
 
+/// Parses the source of a file of data, a `.nyxp` manifest, as `parseModuleWithTrivia` does. A record written without
+/// its brackets, its fields one to a line, is one item, the record, whose span runs from its first field to its last.
+let parseDataWithTrivia (filePath: string) (input: string) : Result<SourceModule, ParseError> =
+    let normalized = normalizeSource input
+    match DescentTopLevel.tryReadUnbracketedRecord filePath normalized with
+    | Ok(Some(record, state)) ->
+        Ok
+            { Items = [ TopLevelItem.at record.Span (Expr record) ]
+              Trivia = collectTrivia filePath normalized state.Comments state.StringTexts
+              Source = normalized }
+    | Ok None -> parseModuleWithTrivia filePath input
+    | Error error -> Error error
+
 /// Parses the source of the file at `filePath`, which is what the spans of the module's nodes refer to. Line
 /// endings are normalised to `\n` first, so span offsets are into the normalised source (lines and columns are
 /// unaffected).

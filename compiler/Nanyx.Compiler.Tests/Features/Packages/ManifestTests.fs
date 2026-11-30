@@ -86,12 +86,64 @@ let ``A manifest that is not Nanyx is a syntax error`` () =
 
 [<Theory>]
 [<InlineData("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n", "[package]")>]
-[<InlineData("# The demo package.\n\nname = \"demo\"\n", "name = \"demo\"")>]
+[<InlineData("# The demo package.\n\n[package]\nname = \"demo\"\n", "[package]")>]
 let ``A manifest in the old TOML form is reported as TOML at its first line`` (text: string, first: string) =
     let error = errorOf text
     Assert.Equal(DiagnosticCodes.TomlManifest.Code, error.Code)
-    Assert.Equal("The manifest is a Nanyx record, `( package = (...) ... )`, not TOML", error.Message)
+    Assert.Equal("The manifest is a Nanyx record, its fields one to a line, `package = (...)`, not TOML", error.Message)
     Assert.Equal(first, text.Substring(error.Span.Value.Start, error.Span.Value.End - error.Span.Value.Start))
+
+[<Fact>]
+let ``A manifest's record is written without its brackets, its fields one to a line, and reads as it does in them`` () =
+    let unbracketed =
+        okOf
+            $"""
+-- The demo package.
+package = (name = "acme.demo", version = "1.2.0", sources = ["src/**/*.nyx"])
+
+-- Its linter.
+linters = [
+  (package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))
+]
+host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+"""
+    let bracketed =
+        okOf
+            $"""
+(
+  package = (name = "acme.demo", version = "1.2.0", sources = ["src/**/*.nyx"])
+  linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]
+  host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+)
+"""
+    Assert.Equal("acme.demo", unbracketed.Name)
+    Assert.Equal<string list>(bracketed.Sources, unbracketed.Sources)
+    Assert.Equal(bracketed.Host |> Option.map _.Package, unbracketed.Host |> Option.map _.Package)
+    Assert.Equal(bracketed.Linters.Severities, unbracketed.Linters.Severities)
+
+[<Fact>]
+let ``A manifest without its brackets may write its fields on one line, separated by commas`` () =
+    let manifest = okOf """package = (name = "demo", version = "0.1.0"), formatter = (lineWidth = 80)"""
+    Assert.Equal("demo", manifest.Name)
+
+[<Fact>]
+let ``A problem with a manifest without its brackets is reported at its field`` () =
+    let error = errorOf "-- Demo.\npackage = (name = \"demo\")\n"
+    Assert.Equal(DiagnosticCodes.MissingManifestField.Code, error.Code)
+    Assert.Equal((1, 10), (error.Span.Value.StartLine, error.Span.Value.StartColumn))
+
+[<Fact>]
+let ``Code in a manifest without its brackets is an error where it is written`` () =
+    let error = errorOf "package = (name = \"demo\", version = \"0.1.0\")\nlinters = [lint]\n"
+    Assert.Equal(DiagnosticCodes.CodeInManifest.Code, error.Code)
+    Assert.Equal("The name 'lint' is code, but this file holds only data", error.Message)
+    Assert.Equal((1, 11), (error.Span.Value.StartLine, error.Span.Value.StartColumn))
+
+[<Fact>]
+let ``A syntax error in a manifest without its brackets is reported where it is`` () =
+    let error = errorOf "package = (name = \"demo\", version = \"0.1.0\"\nhost = (package = \"nanyx.cli.host\")\n"
+    Assert.Equal(DiagnosticCodes.SyntaxError.Code, error.Code)
+    Assert.Equal(1, error.Span.Value.StartLine)
 
 [<Fact>]
 let ``A TOML manifest with Windows line endings is reported at its first line's own place`` () =

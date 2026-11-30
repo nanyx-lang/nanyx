@@ -742,11 +742,11 @@ module Manifest =
             | NotParsed error -> Diagnostics.ofParseError error
             | NotData (span, message) -> Diagnostics.at DiagnosticCodes.CodeInManifest span message)
 
-    /// A TOML table header, `[package]`, or a TOML key at the top level, `name = "shop"`.
-    let private tomlLine = Regex(@"^(\[[^\]]*\]|[A-Za-z_][\w.\-""]*\s*=)")
+    /// A TOML table header, `[package]`.
+    let private tomlLine = Regex(@"^\[[A-Za-z_][\w.\-""]*\]")
 
     /// An error at the first line of `text` if it is written as a TOML manifest was, before manifests were Nanyx records:
-    /// its first line that is not blank or a comment is a table header or a key, where a record starts with `(`.
+    /// its first line that is not blank or a comment is a table header, where a record's first field is `name =`.
     let private tomlError (path: string) (text: string) : Diagnostic option =
         // Each line keeps a `\r` before its `\n`, so the offsets are the text's own.
         let lines = text.Split '\n'
@@ -758,7 +758,7 @@ module Manifest =
         |> Option.map (fun (index, line) ->
             let column = line.Length - line.TrimStart().Length
             let span = { File = path; Start = starts.[index] + column; End = starts.[index] + line.TrimEnd().Length; StartLine = index; StartColumn = column }
-            Diagnostics.at DiagnosticCodes.TomlManifest span "The manifest is a Nanyx record, `( package = (...) ... )`, not TOML")
+            Diagnostics.at DiagnosticCodes.TomlManifest span "The manifest is a Nanyx record, its fields one to a line, `package = (...)`, not TOML")
 
     /// The compilers `field`, a package's `nanyx`, says the package builds with, if it says ones this compiler can read:
     /// an error at the field where it isn't a compiler requirement, or doesn't accept this compiler.

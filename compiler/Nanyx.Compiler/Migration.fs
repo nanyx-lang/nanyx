@@ -144,15 +144,13 @@ module Migration =
             |> Option.orElse (if hasEntry then Some $"(package = {Manifest.quotedString Hosts.consolePackage}, version = {Manifest.quotedString toolVersion})" else None)
         let dependencies = settings |> List.choose (function DependencyEntry(name, source) -> Some(Manifest.entryText root name source) | _ -> None)
         let formatter = settings |> List.choose (function FormatterSetting(key, value) -> Some $"{key} = {value}" | _ -> None)
-        [ yield "("
-          yield $"  package = (name = {Manifest.quotedString name}, version = \"0.1.0\", sources = [{quotedSources}])"
-          if not linters.IsEmpty then yield $"""  linters = [{String.concat ", " linters}]"""
+        [ yield $"package = (name = {Manifest.quotedString name}, version = \"0.1.0\", sources = [{quotedSources}])"
+          if not linters.IsEmpty then yield $"""linters = [{String.concat ", " linters}]"""
           match host with
-          | Some host -> yield $"  host = {host}"
+          | Some host -> yield $"host = {host}"
           | None -> ()
-          if not dependencies.IsEmpty then yield $"""  dependencies = [{String.concat ", " dependencies}]"""
-          if not formatter.IsEmpty then yield $"""  formatter = ({String.concat ", " formatter})"""
-          yield ")" ]
+          if not dependencies.IsEmpty then yield $"""dependencies = [{String.concat ", " dependencies}]"""
+          if not formatter.IsEmpty then yield $"""formatter = ({String.concat ", " formatter})""" ]
         |> String.concat "\n"
         |> fun text -> text + "\n"
 

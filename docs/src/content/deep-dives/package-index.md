@@ -73,16 +73,14 @@ the index warns that it is unlisted (`NYX0051`).
 
 # The lockfile
 
-`nanyx.lock` is a Nanyx record, as the manifest is, written and read by `Lockfile.fs`:
+`nanyx.lock` is a Nanyx record without its brackets, as the manifest is, written and read by `Lockfile.fs`:
 
 ```text
 -- Written by nanyx, which keeps it up to date: don't edit it by hand.
-(
-  version = 1
-  packages = [
-    (package = "acme.core", version = "2.1.3", sha256 = "9f2c41…", dependencies = [])
-  ]
-)
+version = 1
+packages = [
+  (package = "acme.core", version = "2.1.3", sha256 = "9f2c41…", dependencies = [])
+]
 ```
 
 `version` is the format's version. Each entry is a package from the index: its exact version, the SHA-256 of its

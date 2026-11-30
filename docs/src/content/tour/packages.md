@@ -56,31 +56,27 @@ A module is found by the name its file declares, not by where the file is: `json
 
 # Package manifests
 
-Every package has a `.nyxp` manifest: one Nanyx record, written as data.
+Every package has a `.nyxp` manifest: one Nanyx record, written as data. Its brackets are left out, so each of its fields starts a line of its own.
 
 The manifest describes the package and the source files and dependencies that make it up.
 
 ```nanyx fragment
-(
-  package = (name = "acme.web", version = "1.2.0", sources = ["**/*.nyx"])
-  dependencies = [(package = "acme.core", path = "../core")]
-)
+package = (name = "acme.web", version = "1.2.0", sources = ["**/*.nyx"])
+dependencies = [(package = "acme.core", path = "../core")]
 ```
 
 A manifest holds only data: records, lists, tuples, strings, numbers, `true` and `false`, tags such as `#error`, and `--` comments. A list of records can be written as a [table](../getting-started/basics#table-literals), as a long `dependencies` or `linters` list often is. A name, a call, an operator or any other code in it is an error, so a manifest can always be read without running anything. Its fields are `package`, `dependencies`, `linters`, `host` and `formatter`; any other is an error. `package` must have a `name`, lower case with words separated by dots, and a `version`, a semantic version. A package to publish also gives its `repository`, the GitHub repository whose releases are its versions, as `repository = "acme/web"`, and its `nanyx`, the oldest compiler it builds with, as `nanyx = "0.63"`, which `nanyx new` writes for the compiler that makes the package. The package index records it, so a compiler older than that never chooses the version, and one that is given the package anyway refuses it, at the field (`NYX0052`). A package that builds with one compiler only, as a host does, since it uses the compiler's internals, writes `=` and that compiler's version, `nanyx = "=0.63.0"`, and no other compiler chooses it or builds it. A host declares itself one in its `package`'s `host`, and a package that hosts are written on says `hostLibrary = true` ([Writing a host](../advanced/hosts#writing-a-host), [Host libraries](../advanced/hosts#host-libraries)).
 
-A manifest written in TOML, starting `[package]` or `name = "..."`, is an error that says so (`NYX0034`). While a package's manifest has errors, checking or running any of its files reports them, at the manifest, rather than checking the file on its own.
+A manifest written in TOML, starting `[package]`, is an error that says so (`NYX0034`). While a package's manifest has errors, checking or running any of its files reports them, at the manifest, rather than checking the file on its own.
 
-The editor checks a manifest as you type it, and the formatter formats it as it does any Nanyx. For scripts and other tools that read a manifest, [`nanyx manifest --json`](../standard-tools/command-line#nanyx-manifest) checks it and prints it as JSON: a record is an object, a list or a tuple is an array, and a tag is a string, `"#error"`.
+The editor checks a manifest as you type it, and the formatter formats it as it does any Nanyx, writing a record in brackets without them, as `nanyx new` does. `nanyx format` on a directory formats the manifests in it too. For scripts and other tools that read a manifest, [`nanyx manifest --json`](../standard-tools/command-line#nanyx-manifest) checks it and prints it as JSON: a record is an object, a list or a tuple is an array, and a tag is a string, `"#error"`.
 
 ## Source files
 
 The package manifest determines which Nanyx source files belong to the package:
 
 ```nanyx fragment
-(
-  package = (name = "acme.web", version = "1.2.0", sources = ["src/**/*.nyx", "generated/**/*.nyx"])
-)
+package = (name = "acme.web", version = "1.2.0", sources = ["src/**/*.nyx", "generated/**/*.nyx"])
 ```
 
 If `sources` is omitted, it defaults to:
@@ -98,9 +94,7 @@ An anonymous module is therefore a compilation error when encountered during a p
 A package can keep [tests](./attributes#test) in files of their own. The `tests` field of `package` selects them, as `sources` selects the rest:
 
 ```nanyx fragment
-(
-  package = (name = "acme.web", version = "1.2.0", sources = ["src/**/*.nyx"], tests = ["tests/**/*.nyx"])
-)
+package = (name = "acme.web", version = "1.2.0", sources = ["src/**/*.nyx"], tests = ["tests/**/*.nyx"])
 ```
 
 A test file is part of the package in a test build alone, and every other build leaves it out. Like a source file, it declares a named module, and it can import the package's modules. A file that both `sources` and `tests` select is an error at the manifest (`NYX0023`). With no `tests`, a package has no test files.
@@ -110,10 +104,8 @@ A test file is part of the package in a test build alone, and every other build 
 The tests of a package can also live in a package of their own, beside it, as a .NET test project sits beside the project it tests. A manifest that gives `tests` and no `sources` is a **test package**'s:
 
 ```nanyx fragment
-(
-  package = (name = "cart.tests", version = "0.1.0", tests = ["tests/**/*.nyx"])
-  dependencies = [(package = "cart", path = "../cart")]
-)
+package = (name = "cart.tests", version = "0.1.0", tests = ["tests/**/*.nyx"])
+dependencies = [(package = "cart", path = "../cart")]
 ```
 
 A test package has no source files, rather than every file, as a manifest with no `sources` otherwise has; `sources = []` says the same. It needs no host and exports nothing. Its tests run under the test host, and import what the packages it depends on export, as any dependent does: here `import cart/pricing`, for a `cart` whose `pricing.nyx` starts `export module pricing`. So they see only what a package exports, and a private helper is tested beside its code.
@@ -125,10 +117,8 @@ It can depend on any package, an application included. In the test build, the ap
 Dependencies on other packages are declared in the package manifest's `dependencies` list. Each entry names a package and the directory it is in, relative to the manifest:
 
 ```nanyx fragment
-(
-  package = (name = "acme.app", version = "0.1.0")
-  dependencies = [(package = "acme.core", path = "../core"), (package = "acme.web", path = "../web")]
-)
+package = (name = "acme.app", version = "0.1.0")
+dependencies = [(package = "acme.core", path = "../core"), (package = "acme.web", path = "../web")]
 ```
 
 The directory holds the package's own `.nyxp`, whose `name` must be the one the entry gives. A package the compiler ships, such as `nanyx.cli`, is a package from the index like any other, named at a version: `(package = "nanyx.cli", version = "0.63.0")`. The compiler seeds the version it ships into the package cache, so the compiler's own version needs no download, and a build with no network finds it.
@@ -230,10 +220,8 @@ The entrypoint is declared entirely in source code and does not need to be repea
 The entrypoint runs under the package's host, which loads the contexts it may use, such as `Console`. The manifest's `host` names the host's package:
 
 ```nanyx fragment
-(
-  package = (name = "acme.web", version = "1.2.0")
-  host = (package = "nanyx.cli.host")
-)
+package = (name = "acme.web", version = "1.2.0")
+host = (package = "nanyx.cli.host")
 ```
 
 `nanyx.cli.host` is the host for a command-line program. The compiler ships it beside itself, so it needs nothing installed, and it brings `println`, `Console`, `Env` and `FileSystem` into scope in every module of the program. A host the compiler ships needs no `version`: without one, it is the copy the compiler ships, so the package goes on building as the compiler is updated. A version it does give must be the compiler's own. The same goes for a linter the compiler ships, as `nanyx.lint`. A host the compiler doesn't ship is found by its path instead of a version, as a dependency is: `host = (package = "acme.host", path = "../acme.host")`. A package with no `host` is a library: it can't have an `@entry`, and running it is an error. `nanyx run`, `nanyx build` and `nanyx check` take `--host` with a host's name or directory to choose one for a single command instead. A single `.nyx` file runs under `nanyx.cli.host` unless it names another host with a `::host` directive (see [Script mode](#script-mode)). [Hosts](../advanced/hosts) describes what a host provides, and how to write one.

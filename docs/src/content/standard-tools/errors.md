@@ -208,7 +208,7 @@ module main
 
 export def total = 1
 -- file: app.nyxp
-(package = (name = "app", version = "0.1.0", sources = ["*.nyx"]))
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, move the setting to the package's manifest, and remove the directive.
@@ -297,7 +297,7 @@ every file is a module, and the program starts at the package's `@entry` definit
 -- file: main.nyx
 def total = 1  -- error NYX0017: 'main.nyx' is in the package 'app', so it must declare a module name: start it with `module main`
 -- file: app.nyxp
-(package = (name = "app", version = "0.1.0", sources = ["*.nyx"]))
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, start the file with the `module` line the message suggests, and move top-level statements into a
@@ -323,7 +323,7 @@ module shapes
 
 export def two = 2
 -- file: app.nyxp
-(package = (name = "app", version = "0.1.0", sources = ["*.nyx"]))
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, rename one of the modules, or start each file with `@partial module shapes` to make them parts of one
@@ -364,10 +364,8 @@ definition, an import or a `::` directive is code. A manifest that is not Nanyx 
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  formatter = (lineWidth = 80 + 20)  -- error NYX0020: The operator `+` is code, but this file holds only data
-)
+package = (name = "demo", version = "0.1.0")
+formatter = (lineWidth = 80 + 20)  -- error NYX0020: The operator `+` is code, but this file holds only data
 ```
 
 To fix it, write the value itself: `lineWidth = 100`.
@@ -379,9 +377,7 @@ linter's `settings`, or its `rules`. The message lists the fields it takes.
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0", src = ["*.nyx"])  -- error NYX0021: Package has no field 'src': its fields are 'name', 'version', 'sources', 'tests', 'repository', 'nanyx', 'host', 'hostLibrary'
-)
+package = (name = "demo", version = "0.1.0", src = ["*.nyx"])  -- error NYX0021: Package has no field 'src': its fields are 'name', 'version', 'sources', 'tests', 'repository', 'nanyx', 'host', 'hostLibrary'
 ```
 
 To fix it, correct the field's name, or remove it.
@@ -393,9 +389,7 @@ or `version`.
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo")  -- error NYX0022: Package has no version, which it needs
-)
+package = (name = "demo")  -- error NYX0022: Package has no version, which it needs
 ```
 
 To fix it, add the field: `version = "0.1.0"`.
@@ -409,9 +403,7 @@ compiler doesn't have. A package listed twice in `dependencies` is one too, at t
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0", sources = "*.nyx")  -- error NYX0023: Package's sources must be a list of strings, not the string "*.nyx"
-)
+package = (name = "demo", version = "0.1.0", sources = "*.nyx")  -- error NYX0023: Package's sources must be a list of strings, not the string "*.nyx"
 ```
 
 To fix it, write the value the message asks for: `sources = ["*.nyx"]`.
@@ -436,12 +428,10 @@ import acme.util/secrets  -- error NYX0025: The module 'secrets' of the package 
 
 def run = { () -> ignore(mark) }
 -- file: app.nyxp
-(
-  package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
-  dependencies = [(package = "acme.util", path = "util")]
-)
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
+dependencies = [(package = "acme.util", path = "util")]
 -- file: util/util.nyxp
-(package = (name = "acme.util", version = "0.1.0"))
+package = (name = "acme.util", version = "0.1.0")
 -- file: util/strings.nyx
 export module strings
 
@@ -475,15 +465,11 @@ import acme.util/strings  -- error NYX0026: The package 'acme.util' is not a dep
 
 def run = { () -> ignore(shout("hi")) }
 -- file: app.nyxp
-(
-  package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
-  dependencies = [(package = "acme.loud", path = "loud")]
-)
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
+dependencies = [(package = "acme.loud", path = "loud")]
 -- file: loud/loud.nyxp
-(
-  package = (name = "acme.loud", version = "0.1.0")
-  dependencies = [(package = "acme.util", path = "../util")]
-)
+package = (name = "acme.loud", version = "0.1.0")
+dependencies = [(package = "acme.util", path = "../util")]
 -- file: loud/louder.nyx
 export module louder
 
@@ -491,7 +477,7 @@ import acme.util/strings
 
 export def louder = { s: string -> shout(shout(s)) }
 -- file: util/util.nyxp
-(package = (name = "acme.util", version = "0.1.0"))
+package = (name = "acme.util", version = "0.1.0")
 -- file: util/strings.nyx
 export module strings
 
@@ -507,17 +493,13 @@ so there can't be a cycle.
 
 ```nanyx
 -- file: a/a.nyxp
-(
-  package = (name = "acme.a", version = "0.1.0")
-  dependencies = [(package = "acme.b", path = "../b")]  -- error NYX0027: Packages can't depend on each other in a cycle: 'acme.a' -> 'acme.b' -> 'acme.a'
-)
+package = (name = "acme.a", version = "0.1.0")
+dependencies = [(package = "acme.b", path = "../b")]  -- error NYX0027: Packages can't depend on each other in a cycle: 'acme.a' -> 'acme.b' -> 'acme.a'
 -- file: a/main.nyx
 export module main
 -- file: b/b.nyxp
-(
-  package = (name = "acme.b", version = "0.1.0")
-  dependencies = [(package = "acme.a", path = "../a")]
-)
+package = (name = "acme.b", version = "0.1.0")
+dependencies = [(package = "acme.a", path = "../a")]
 -- file: b/other.nyx
 export module other
 ```
@@ -531,28 +513,24 @@ and another in another. A build has one version of each package.
 
 ```nanyx
 -- file: app/app.nyxp
-(
-  package = (name = "app", version = "0.1.0")
-  dependencies = [
-    (package = "acme.util", path = "../util")
-    (package = "acme.loud", path = "../loud")
-  ]
-)
+package = (name = "app", version = "0.1.0")
+dependencies = [
+  (package = "acme.util", path = "../util")
+  (package = "acme.loud", path = "../loud")
+]
 -- file: app/main.nyx
 export module main
 -- file: loud/loud.nyxp
-(
-  package = (name = "acme.loud", version = "0.1.0")
-  dependencies = [(package = "acme.util", path = "../copy")]  -- error NYX0028: The build reaches the package 'acme.util' by two paths, ...
-)
+package = (name = "acme.loud", version = "0.1.0")
+dependencies = [(package = "acme.util", path = "../copy")]  -- error NYX0028: The build reaches the package 'acme.util' by two paths, ...
 -- file: loud/louder.nyx
 export module louder
 -- file: util/util.nyxp
-(package = (name = "acme.util", version = "0.1.0"))
+package = (name = "acme.util", version = "0.1.0")
 -- file: util/strings.nyx
 export module strings
 -- file: copy/util.nyxp
-(package = (name = "acme.util", version = "0.1.0"))
+package = (name = "acme.util", version = "0.1.0")
 -- file: copy/strings.nyx
 export module strings
 ```
@@ -567,10 +545,8 @@ ships, such as `nanyx.cli.host`, is a package from the package index like any ot
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  linters = [(package = "nanyx.lint", version = "0.1.0")]  -- error NYX0029: The compiler ships 'nanyx.lint' ..., not 0.1.0: ...
-)
+package = (name = "demo", version = "0.1.0")
+linters = [(package = "nanyx.lint", version = "0.1.0")]  -- error NYX0029: The compiler ships 'nanyx.lint' ..., not 0.1.0: ...
 ```
 
 To fix it, write the version the message names, which `nanyx --version` prints too. `nanyx new` writes it for you.
@@ -599,7 +575,7 @@ module main
 @entry  -- error NYX0031: 'main' is an entry point, but its package names no host, so it is a library, which has none: ...
 def main = { () }
 -- file: app.nyxp
-(package = (name = "app", version = "0.1.0", sources = ["*.nyx"]))
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, name the host the program runs under in the manifest, `host = (package = "nanyx.cli.host", version = "...")`
@@ -623,9 +599,7 @@ its public modules. One that declares none with `export module` can't be used at
 
 ```nanyx
 -- file: util.nyxp
-(
-  package = (name = "acme.util", version = "0.1.0", sources = ["*.nyx"])  -- error NYX0033: 'acme.util' is a library, since its manifest names no host, but it exports no module: ...
-)
+package = (name = "acme.util", version = "0.1.0", sources = ["*.nyx"])  -- error NYX0033: 'acme.util' is a library, since its manifest names no host, but it exports no module: ...
 -- file: strings.nyx
 module strings
 
@@ -637,8 +611,8 @@ application, which names its host, needn't export anything.
 
 # NYX0034: Manifest written as TOML
 
-A package's `.nyxp` manifest is a Nanyx record, not TOML. A manifest whose first line is a TOML
-table header, `[package]`, or a key, `name = "shop"`, is reported as TOML, at that line. A source file of the package
+A package's `.nyxp` manifest is a Nanyx record, its fields one to a line, not TOML. A manifest whose first line is a TOML
+table header, `[package]`, is reported as TOML, at that line. A source file of the package
 reports it too, from `nanyx check`, `nanyx run` and the editor, since the package can't be read without its manifest.
 
 ```nanyx
@@ -648,18 +622,16 @@ module main
 @entry
 def main = { println("hi") }
 -- file: shop.nyxp
-[package]  -- error NYX0034: The manifest is a Nanyx record, `( package = (...) ... )`, not TOML
+[package]  -- error NYX0034: The manifest is a Nanyx record, its fields one to a line, `package = (...)`, not TOML
 name = "shop"
 version = "0.1.0"
 ```
 
-To fix it, write the manifest as a record:
+To fix it, write each table as a field whose value is a record:
 
 ```nanyx fragment
-(
-  package = (name = "shop", version = "0.1.0")
-  host = (package = "nanyx.cli.host", version = "...")
-)
+package = (name = "shop", version = "0.1.0")
+host = (package = "nanyx.cli.host", version = "...")
 ```
 
 # NYX0035: Directive written in the old form
@@ -713,10 +685,8 @@ is pinned by a full commit SHA: its `rev`, or a `commit` beside a tag or a branc
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.web", github = "acme/web", rev = "v1.2.0")]  -- error NYX0038: 'acme/web' names "v1.2.0", which is not a full commit SHA, ...
-)
+package = (name = "demo", version = "0.1.0")
+dependencies = [(package = "acme.web", github = "acme/web", rev = "v1.2.0")]  -- error NYX0038: 'acme/web' names "v1.2.0", which is not a full commit SHA, ...
 ```
 
 To fix it, add the commit the tag or branch points at, `commit = "1f8ae8b3…"`, or write the commit as the `rev`. In an
@@ -748,17 +718,13 @@ it from the cache, and never downloads.
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.util", version = "1.2")]  -- error NYX0041: 'nanyx.lock' locks 'acme.util' 1.2.0, but it isn't in the package cache, ...
-)
+package = (name = "demo", version = "0.1.0")
+dependencies = [(package = "acme.util", version = "1.2")]  -- error NYX0041: 'nanyx.lock' locks 'acme.util' 1.2.0, but it isn't in the package cache, ...
 -- file: nanyx.lock
-(
-  version = 1
-  packages = [
-    (package = "acme.util", version = "1.2.0", sha256 = "9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa", dependencies = [])
-  ]
-)
+version = 1
+packages = [
+  (package = "acme.util", version = "1.2.0", sha256 = "9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa", dependencies = [])
+]
 -- file: demo.nyx
 export module demo
 
@@ -779,7 +745,7 @@ names no `sources`, they are `**/*.nyx`, every Nanyx file under it.
 
 def total = 1
 -- file: util/util.nyxp
-(package = (name = "acme.util", version = "0.1.0", sources = ["src/*.nyx"]))
+package = (name = "acme.util", version = "0.1.0", sources = ["src/*.nyx"])
 ```
 
 This reports `'.../util.nyxp' selects its sources with 'src/*.nyx', which match no file`. To fix it, write `sources` that
@@ -795,7 +761,7 @@ More than one source file of a package declares an `@entry`, and a package runs 
 
 def total = 1
 -- file: tool/tool.nyxp
-(package = (name = "acme.tool", version = "0.1.0"))
+package = (name = "acme.tool", version = "0.1.0")
 -- file: tool/build.nyx
 module build
 
@@ -821,12 +787,10 @@ another version of `nanyx`.
 
 ```nanyx
 -- file: demo.nyxp
-(package = (name = "demo", version = "0.1.0"))  -- error NYX0044: The lockfile's format is the int 2, but this nanyx reads format 1
+package = (name = "demo", version = "0.1.0")  -- error NYX0044: The lockfile's format is the int 2, but this nanyx reads format 1
 -- file: nanyx.lock
-(
-  version = 2
-  packages = []
-)
+version = 2
+packages = []
 -- file: demo.nyx
 export module demo
 
@@ -887,10 +851,8 @@ nothing has chosen its version yet. `nanyx build` and `nanyx run` lock it themse
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.util", version = "1.2")]  -- error NYX0048: The dependency 'acme.util' 1.2 is not locked in 'nanyx.lock': run `nanyx pull` to choose its version and lock it
-)
+package = (name = "demo", version = "0.1.0")
+dependencies = [(package = "acme.util", version = "1.2")]  -- error NYX0048: The dependency 'acme.util' 1.2 is not locked in 'nanyx.lock': run `nanyx pull` to choose its version and lock it
 -- file: demo.nyx
 export module demo
 
@@ -990,9 +952,7 @@ or with one compiler only, as `nanyx = "=0.63.0"`, which isn't the one running. 
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0", nanyx = "99.0")  -- error NYX0052: The package builds with nanyx 99.0 or later
-)
+package = (name = "demo", version = "0.1.0", nanyx = "99.0")  -- error NYX0052: The package builds with nanyx 99.0 or later
 ```
 
 To fix it, install a newer compiler, or the one the package names. If the package does build with this one, lower its
@@ -1006,9 +966,7 @@ under another name is an error at its name, as is a package named `.host` that d
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "acme.server", version = "0.1.0", host = (root = "server.host"))  -- error NYX0053: The package 'acme.server' declares a `host`, so its name must end in `.host`
-)
+package = (name = "acme.server", version = "0.1.0", host = (root = "server.host"))  -- error NYX0053: The package 'acme.server' declares a `host`, so its name must end in `.host`
 ```
 
 To fix it, rename the package: a host to `acme.server.host`, or a library to a name without `.host`. If a package
@@ -1024,10 +982,8 @@ the new one. `nanyx.http` is the library's name now, so it is an error only wher
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "nanyx.console.core", version = "0.63.0")]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
-)
+package = (name = "demo", version = "0.1.0")
+dependencies = [(package = "nanyx.console.core", version = "0.63.0")]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
 ```
 
 To fix it, write the new name, and change the imports of its modules to match: `nanyx.console.core/console` is

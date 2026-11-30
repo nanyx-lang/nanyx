@@ -12,10 +12,8 @@ compiler's internals. It also builds a program as a WebAssembly component, for t
 A new package names it in its manifest, which `nanyx new` writes:
 
 ```nanyx
-(
-  package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.cli.host", version = "<the compiler's version>")
-)
+package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
+host = (package = "nanyx.cli.host", version = "<the compiler's version>")
 ```
 
 A script runs under it unless a `::host` line names another.

@@ -55,27 +55,25 @@ root and prelude (built, [#3172](https://github.com/nanyx-lang/nanyx/issues/3172
 [Linters](../advanced/linters#writing-a-linter)):
 
 ```nanyx fragment
-(
-  package = (
-    name = "acme.lint"
-    version = "1.0.0"
-    nanyx = "0.63"
-    sources = ["src/**/*.nyx"]
-    linter = (
-      root = "acme.lint"
-      name = "acme"
-      rules = [
-        (
-          id = "noTodo"
-          title = "TODO comment"
-          severity = #info
-          description = "A TODO comment left in the code."
-        )
-      ]
-    )
+package = (
+  name = "acme.lint"
+  version = "1.0.0"
+  nanyx = "0.63"
+  sources = ["src/**/*.nyx"]
+  linter = (
+    root = "acme.lint"
+    name = "acme"
+    rules = [
+      (
+        id = "noTodo"
+        title = "TODO comment"
+        severity = #info
+        description = "A TODO comment left in the code."
+      )
+    ]
   )
-  dependencies = [(package = "nanyx.analysis", version = "0.63.0")]
 )
+dependencies = [(package = "nanyx.analysis", version = "0.63.0")]
 ```
 
 The rules are in the manifest so the compiler knows them without running anything: it checks a project's `settings`

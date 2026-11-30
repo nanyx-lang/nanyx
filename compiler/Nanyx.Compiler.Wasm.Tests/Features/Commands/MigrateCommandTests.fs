@@ -28,12 +28,10 @@ let ``The directives example migrates to a package that runs, its directives in 
     Assert.Equal("", outcome.StandardError)
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal(
-        $"""(
-  package = (name = "greetings", version = "0.1.0", sources = ["**/*.nyx"])
-  linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]
-  host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
-  formatter = (lineWidth = 80)
-)
+        $"""package = (name = "greetings", version = "0.1.0", sources = ["**/*.nyx"])
+linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]
+host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+formatter = (lineWidth = 80)
 """,
         read root "greetings.nyxp")
     let migrated = read root "directives.nyx"
@@ -86,7 +84,7 @@ let ``Scripts without statements make a library, which exports their modules and
     use directory = new TempDirectory()
     let root = scripts directory "strings" [ "shout.nyx", "export def shout = { s: string -> s ++ \"!\" }\n" ]
     Assert.Equal(0, (nanyxIn directory.Path [ "migrate"; "strings" ]).ExitCode)
-    Assert.Equal("(\n  package = (name = \"strings\", version = \"0.1.0\", sources = [\"**/*.nyx\"])\n)\n", read root "strings.nyxp")
+    Assert.Equal("package = (name = \"strings\", version = \"0.1.0\", sources = [\"**/*.nyx\"])\n", read root "strings.nyxp")
     Assert.Equal("export module shout\n\nexport def shout = { (s: string) -> s ++ \"!\" }\n", read root "shout.nyx")
     Assert.Equal(0, (nanyxIn root [ "check" ]).ExitCode)
 
