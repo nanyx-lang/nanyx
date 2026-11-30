@@ -152,7 +152,9 @@ for this, once, when `nanyx run` finds it is served; `nanyx build` never exports
 `nanyx traces replay` replays a request's trace (`WasmServer.replay`) by answering it with one instance of the program
 as it is now, built with its start exported and showing its own files' values, through the same code that answers a
 request when serving (`answerRequest`), its calls replayed from the trace with its writes unchecked. `respond` is made,
-so the replay has the response the edited handler gives. The CLI reports it as `nanyx test` reports a test, named by the
+so the replay has the response the edited handler gives. What the handler reads from the key-value store is answered
+from the trace, and its `set` and `delete` aren't made, so the replay is given a store in memory alone, which the
+trampoline links to and nothing calls. The CLI reports it as `nanyx test` reports a test, named by the
 request, so the editor's Traces view reads a request's replay as it reads a test's.
 
 A replay that diverges, a run's or a trace's, stops with the program's stack. A host function that throws makes a trap

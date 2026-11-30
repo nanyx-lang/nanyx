@@ -285,9 +285,8 @@ The exit code is as with text.
 
 A project keeps traces of its functions' calls, each the call's values and what it read, to be shown and replayed in
 the editor. [`nanyx test`](#nanyx-test) keeps each test's run, and `nanyx run` each request a served program answers,
-under the program's entry. They
-are in `.nanyx/traces` under the project's root, its manifest's directory, or the current directory for a script,
-which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
+under the program's entry. They are in `.nanyx/traces` under the project's root, its manifest's directory, or the
+current directory for a script, which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
 pinned.
 
 - **`nanyx traces list`** lists them by function, newest first, each with when it was made, what made it, a test or a
@@ -308,9 +307,11 @@ pinned.
   reports as [`nanyx test --format json`](#json) does, the values among the test's `dbg` with the `kind` `value`, and a
   replay that stopped at a call the trace doesn't have with the failure `kind` `diverged`. A replay keeps no trace of
   its own. A request's trace is replayed as the program `nanyx run` would serve: the request is answered by one instance
-  of the program as it is now, the request and what the handler read answered from the trace, and it is reported as a
-  test named by the request, `` main.`GET /a` ``, its output its values and then the response, its status, headers and
-  body. It passes when the handler gives a response.
+  of the program as it is now, the request and what the handler read answered from the trace, what it read from its
+  `KeyValue` store among them, and nothing it keeps there is kept. It is reported as a test named by the request,
+  `` main.`GET /a` ``, its output its values and then the response, its status, headers and body. It passes when the
+  handler gives a response, whatever its status; a call the trace doesn't have fails it with `NYX0321` and the
+  handler's stack, as it does a test's.
 - **`nanyx traces pin <trace>`** keeps the trace whatever newer ones come, and **`unpin`** lets it go again: one older
   than the function's newest 20 is deleted then. A file that isn't one of the project's traces exits with 1.
 

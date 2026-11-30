@@ -66,7 +66,9 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
     a plain recording. Traces are kept under the program's `@entry`, the handler the host routes every request to, so
     its newest 20 requests are kept in all, beside those pinned; keying by route waits for the host to say which
     matched. `nanyx run` says once, when it starts serving, that it keeps requests in full; `--no-traces`, `CI=true`,
-    `--debug`, `--record` and `--replay` keep none, and `nanyx build` never traces.
+    `--debug`, `--record` and `--replay` keep none, and `nanyx build` never traces. A request's trace is replayed by
+    answering its request with one instance of the program as it is now, what the handler read, its `KeyValue` store's
+    values among it, answered from the trace (built: [`nanyx traces`](../standard-tools/command-line#nanyx-traces)).
   - **Storage:** in the project, in a git-ignored `.nanyx/traces`, keeping the last 20 per function, with a command to
     pin a trace so it's kept. A function is its module's path and def name: a renamed function's traces stay under its
     old name.

@@ -464,3 +464,27 @@ let ``A request's trace replays through the handler as it is now, with the reque
     Assert.Equal("diverged", test.GetProperty("failure").GetProperty("kind").GetString())
     let frames = test.GetProperty("failure").GetProperty("stack").EnumerateArray() |> Seq.map (fun frame -> frame.GetProperty("function").GetString()) |> List.ofSeq
     Assert.Contains("main", frames)
+
+[<Fact>]
+let ``A request's replay reads the store from its trace, and keeps nothing in it`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port keeping
+    servingWith [] [] directory.Path port (fun client ->
+        Assert.Equal((200, "kept"), send client "PUT" "/name" "Ada")
+        Assert.Equal((200, "Ada"), get client "/name"))
+    |> ignore
+    let traces = Nanyx.Runtime.Recording.TraceStore.list directory.Path None
+    let traceOf (start: Nanyx.Runtime.Recording.TraceStart) = (traces |> List.find (fun trace -> trace.Header.Start = start)).Path
+    // With the store gone, what the handler reads comes from the trace alone.
+    let store = Nanyx.Runtime.KeyValueImport.directoryIn directory.Path
+    Directory.Delete(store, true)
+    File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), keeping.Replace("""| #some(value) -> Response.text(200, value)""", """| #some(value) -> Response.text(200, "hello {value}")"""))
+    let got = nanyxIn directory.Path [ "traces"; "replay"; traceOf (Nanyx.Runtime.Recording.Request("GET", "/name")) ]
+    Assert.True(got.ExitCode = 0, got.StandardError + got.StandardOutput)
+    Assert.Contains("hello Ada", got.StandardOutput)
+    // What a replayed request keeps isn't kept.
+    let put = nanyxIn directory.Path [ "traces"; "replay"; traceOf (Nanyx.Runtime.Recording.Request("PUT", "/name")) ]
+    Assert.True(put.ExitCode = 0, put.StandardError + put.StandardOutput)
+    Assert.Contains("Response 200", put.StandardOutput)
+    Assert.False(Directory.Exists store)
