@@ -280,7 +280,16 @@ let private command (arguments: string list) : Shell -> int =
         fun shell ->
             CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput, noTraces)
     | "pull" :: path -> fun shell -> CliCommands.PullIn(shell, Array.ofList path)
-    | "traces" :: rest -> fun shell -> CliCommands.TracesIn(shell, Array.ofList rest)
+    | "traces" :: rest ->
+        // `--format <format>` and `--dbg-to <file>`, wherever they are, as the command line's parser takes them.
+        let rec valued (found: Map<string, string>) (kept: string list) (rest: string list) =
+            match rest with
+            | ("--format" | "--dbg-to" as name) :: value :: rest -> valued (Map.add name value found) kept rest
+            | argument :: rest -> valued found (argument :: kept) rest
+            | [] -> found, List.rev kept
+        let given, rest = valued Map.empty [] rest
+        let value name = given |> Map.tryFind name |> Option.toObj
+        fun shell -> CliCommands.TracesIn(shell, Array.ofList rest, value "--format", value "--dbg-to")
     | "bump" :: path -> fun shell -> CliCommands.BumpIn(shell, Array.ofList path)
     | [ "api-check"; older; newer ] -> fun shell -> CliCommands.ApiCheckIn(shell, older, newer)
     | "publish" :: path -> fun shell -> CliCommands.PublishIn(shell, Array.ofList path)
@@ -333,6 +342,11 @@ let private dotnetNanyx (cliDirectory: string) =
 /// (#2491).
 let nanyxProcess (arguments: string list) : RunOutcome =
     runNanyx (dotnetNanyx AppContext.BaseDirectory) (Directory.GetCurrentDirectory()) arguments
+
+/// `nanyxProcess`, run in `directory`: for a test of how the command line itself is read, which the in-process
+/// `nanyxIn` passes by, calling `CliCommands` directly.
+let nanyxProcessIn (directory: string) (arguments: string list) : RunOutcome =
+    runNanyx (dotnetNanyx AppContext.BaseDirectory) directory arguments
 
 /// Runs `nanyx` with `arguments` in `workingDirectory`, started as a user starts it: `nanyx.exe` in `cliDirectory`, a
 /// spelling of the directory the CLI is built in, where there is one, and `nanyx.dll` there otherwise.
