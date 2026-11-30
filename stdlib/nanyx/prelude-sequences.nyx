@@ -69,9 +69,17 @@ export def int.succ: int -> int = { n ->
 }
 
 --| The values from `first` up to `last`, both included, each the `succ` of the one before: `1..10`.
-  Empty when `last` is less than `first`.
+  Empty when `last` is less than `first`. It takes no `succ` of `last`, so a range can end at a
+  value that has none, such as the last char.
 export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
-  Sequence(next = { if first > last then #done else #next(first, seq.range(succ(first), last)) })
+  Sequence(
+    next = {
+      match compare(first, last)
+        | #greater -> #done
+        | #equal -> #next(first, seq.empty())
+        | #less -> #next(first, seq.range(succ(first), last))
+    }
+  )
 }
 
 --| The values from `first` up, each the `succ` of the one before, without end: `0..`.

@@ -51,6 +51,36 @@ println(list.length((Point(x = 2, y = 2)..Point(x = 1, y = 1)) \seq.toList))
     |> assertRan "1, 1\n2, 2\n3, 3\n[1, 2, 3]\n10: 0\n20: 1\n0\n"
 
 [<Fact>]
+let ``Run - a range of chars counts through the Unicode scalar values, skipping the surrogates`` () =
+    let source = """
+def a: char = "a"
+def e: char = "e"
+
+for a..e | c -> println(c)
+
+def beforeSurrogates: char = "\u{D7FE}"
+def afterSurrogates: char = "\u{E001}"
+println((beforeSurrogates..afterSurrogates) \seq.map { c -> char.toInt(c) } \seq.toList)
+
+def nextToLast: char = "\u{10FFFE}"
+def last: char = "\u{10FFFF}"
+println((nextToLast..last) \seq.map { c -> char.toInt(c) } \seq.toList)
+println(char.succ(e))
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRan "a\nb\nc\nd\ne\n[55294, 55295, 57344, 57345]\n[1114110, 1114111]\nf\n"
+
+[<Fact>]
+let ``Run - the last char has no succ`` () =
+    let source = """
+def last: char = "\u{10FFFF}"
+println(char.succ(last))
+"""
+    let outcome = runSource (source.ReplaceLineEndings "\n")
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains("the last char, U+10FFFF, has no succ", outcome.StandardError)
+
+[<Fact>]
 let ``Run - a function that requires Enumerable and Ord makes a range of its type variable`` () =
     let source = """
 def between: [Enumerable(a), Ord(a)] a, a -> list(a) = { first, last -> (first..last) \seq.toList }
