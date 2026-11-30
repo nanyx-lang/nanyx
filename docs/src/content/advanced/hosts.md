@@ -70,7 +70,7 @@ match args()
 ```nanyx fragment
 (
   package = (name = "acme.report", version = "0.1.0")
-  dependencies = [(package = "nanyx.cli", version = "0.61.0")]
+  dependencies = [(package = "nanyx.cli", version = "0.62.0")]
 )
 ```
 

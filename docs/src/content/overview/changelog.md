@@ -8,6 +8,18 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.62.0
+
+*30 November 2026*
+
+A package keeps building as the compiler is updated.
+
+**Tools**
+
+- A host or linter the compiler ships needs no `version` in a manifest: `host = (package = "nanyx.cli.host")` and
+  `linters = [(package = "nanyx.lint")]` mean the copies the compiler building the package ships, so a new compiler
+  release no longer breaks the package with NYX0052. `nanyx new` writes them that way
+  ([Packages](../tour/packages#entrypoints)).
 # 0.61.0
 
 *30 November 2026*
