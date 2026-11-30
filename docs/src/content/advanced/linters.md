@@ -79,7 +79,7 @@ settings = (rules = (shadowedPreludeNames = #off))
 
 A linter's diagnostics have codes made of the linter's name and the rule's, `default/unusedBindings` for the default linter's rules. To let one definition break a rule rather than turning it off everywhere, write [`@allow`](../tour/attributes#allow) before the definition, naming the rule by that code: `@allow(default/unusedBindings)` (see [Suppressing a rule in one place](../standard-tools/official-linter#suppressing-a-rule-in-one-place)).
 
-The linter host, the part of the compiler that runs linters and applies `@allow`, has a check of its own: an `@allow` that suppresses nothing, or names a linter or rule there is none of, is reported under `lint/unusedAllows` whenever any linter runs. It belongs to no linter, so its severity is set apart from their `settings`, in the manifest's `lint`, `lint = (unusedAllows = #off)`, and in a script by a `::lint` line that names it by its code, `::lint lint/unusedAllows #off`, which needs no `::linter` above it. A linter can't be named `lint`.
+The linter host, the part of the compiler that runs linters and applies `@allow`, has a check of its own: an `@allow` that suppresses nothing, or names a linter that doesn't run or a rule it doesn't have, is reported under `lint/unusedAllows` whenever any linter runs. It belongs to no linter, so its severity is set apart from their `settings`, in the manifest's `lint`, `lint = (unusedAllows = #off)`, and in a script by a `::lint` line that names it by its code, `::lint lint/unusedAllows #off`, which needs no `::linter` above it. A linter can't be named `lint`.
 
 Because severity is configured per project, a team that wants strictness can promote a linter rule to `#error`, which then blocks a release build exactly as a compiler error would. This is how "warnings as errors" works in Nanyx: it is a project choice, not a compiler setting.
 
@@ -144,7 +144,7 @@ linters = [
 ]
 ```
 
-`nanyx check`, `build`, `run`, `test` and the editor all run it. The compiler builds the linter once, and keeps the build in the package cache until the linter's files or the compiler change, so typing in the editor doesn't build it again. A linter written against another version of `nanyx.analysis` than the compiler's can't run, and is an error at its entry. A script's `::linter` can name only the default linter for now. How a linter package is built and run is on [Lint builds](../deep-dives/lint-builds), and what is still to come on [Linters: compiler design](../work-in-progress/linters).
+`nanyx check`, `build`, `run`, `test` and the editor all run it. The compiler builds the linter once, and keeps the build in the package cache until the linter's files or the compiler change, so typing in the editor doesn't build it again. A linter written against another version of `nanyx.analysis` than the compiler's can't run, and is an error at its entry. A script's `::linter` names a linter the compiler ships, `::linter nanyx.lint`, or one at a version, `::linter acme.lint 1.0.0`, but not one by its directory. How linters run is on [Linters](../deep-dives/linters) in Deep dives, how a linter package is built on [Lint builds](../deep-dives/lint-builds), and what is still to come on [Linters: compiler design](../work-in-progress/linters).
 
 # Why separate linters from the compiler?
 

@@ -1,9 +1,11 @@
---| The rules about code that can never run: `unreachableArms` and `unreachableCode`.
+--| The rules about code that can never run: `unreachableArms`, `undefinedPayloadArm` and
+  `unreachableCode`.
 module lint.unreachable
 
 import (
   lint.edits as (backOverSpaces, removal, spanBetween)
   lint.tree as (between, blocksWithin, isMadeUp, isUndefined, itemExprs, moduleExprs, sameSpan, spanning, statementExprs)
+  lint.types as (closedTags)
   nanyx.analysis/analysis as (Analysis, Report, TextEdit)
   nanyx.analysis/syntax as (Expr, MatchArm, Module, Pattern, Span, Statement)
 )
@@ -132,6 +134,76 @@ export def unreachableArms: [Analysis] Module -> list(Report) = { m ->
       { e ->
         match e.kind
           | #match(x) -> unreachableIn(text, e, x.values, x.arms)
+          | _ -> []
+      }
+    )
+
+  list.sortBy(reports, { r -> r.span.start })
+}
+
+--| The tag an arm of a match on `values` matches that a value's type leaves out, though it has a
+  payload: the type is a tag or a closed union of them without it. No value has such a tag.
+def missingTag: [Analysis] list(Expr), MatchArm -> #some(string) | #none = { values, arm ->
+  def missing: Pattern, Expr -> #some(string) | #skip = { pattern, value ->
+    match pattern.kind
+      | #tag(t) ->
+        match (t.payload, typeOf(value.id))
+          | (#some(_), #some(ty)) ->
+            match closedTags(ty)
+              | #some(tags) -> (if list.contains(tags, t.name) then #skip else #some(t.name))
+              | #none -> #skip
+          | _ -> #skip
+      | _ -> #skip
+  }
+
+  if list.length(arm.patterns) != list.length(values) then
+    #none
+  else
+    match list.head(list.filterMap(list.zip(arm.patterns, values), missing))
+      | #some(tag) -> #some(tag)
+      | #emptyList -> #none
+}
+
+--| `undefinedPayloadArm`: an arm for a tag whose payload is `undefined`, which no value has, so
+  the matched value's type leaves the tag out: `| #some(x) -> ...` on the head of a
+  `list(undefined)`, which is only ever `#emptyList`. The arm type-checks, as code after a `crash`
+  does, since it is no mistake in the types, only code that can't run; it is reported at the whole
+  arm, and its fix removes it. An arm for a tag the type has nowhere is an error the type checker
+  reports.
+export def undefinedPayloadArm: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+
+  def reports: list(Report) =
+    list.flatMap(
+      moduleExprs(m)
+      { e ->
+        match e.kind
+          | #match(x) ->
+            list.filterMap(
+              x.arms
+              { arm ->
+                match missingTag(x.values, arm)
+                  | #some(tag) ->
+                    def first = (list.head(arm.patterns) \orCrash("An arm has no patterns")).span
+
+                    def last = if isMadeUp(arm.body.span)
+                      then patternsSpan(arm.patterns)
+                      else arm.body.span
+
+                    #some(
+                      rule = "undefinedPayloadArm"
+                      span = between(first, last)
+                      message = "This arm can never match: `#{tag}` would hold a value of type `undefined`, of which there is none"
+                      subject = #some(tag)
+                      related = []
+                      fixes = list.map(
+                        armRemoval(text, arm.patterns, arm.body)
+                        { edit -> (title = "Remove the unreachable arm", edits = [edit]) }
+                      )
+                    )
+                  | #none -> #skip
+              }
+            )
           | _ -> []
       }
     )

@@ -14,14 +14,8 @@ open Nanyx.Compiler.Tests.TestSupport
 [<Fact; Trait("Category", "Timing")>]
 let ``The official linter's lint build, built from scratch, is checked, compiled and loaded in under twenty-five seconds in a Release build`` () =
     let store = SeededPackages.user ()
-    let entry : LinterEntry =
-        { Package = Linters.official.Package
-          Path = None
-          Version = VersionRequirement.tryParse Toolchain.version
-          Span = Parser.Program.SourceSpan.none
-          Settings = None }
     let linter =
-        match Package.scriptLinters store Parser.Program.SourceSpan.none [ entry ] with
+        match Package.scriptLinters store Parser.Program.SourceSpan.none [ LintBuilds.officialEntry ] with
         | [ linter ], [] -> linter
         | _, errors -> failwith $"nanyx.lint can't be read: %A{errors}"
     // The checker and the backend are compiled to machine code once a process, which a first lint after an upgrade

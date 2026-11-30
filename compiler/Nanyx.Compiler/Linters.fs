@@ -3,289 +3,6 @@ namespace NyxCompiler
 open System
 open Parser.Program
 
-/// The official linter's `unusedBindings` rule, which its package, `nanyx.lint`, implements (`lint.unused`).
-module UnusedBindings =
-    let rule =
-        { Id = "unusedBindings"
-          Title = "Unused binding"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = true
-          Description =
-            "A local def, a lambda's argument or a variable a pattern binds that is never used. Names starting with `_` are not reported." }
-
-/// The official linter's `nonTailRecursion` rule, which its package, `nanyx.lint`, implements (`lint.recursion`).
-module NonTailRecursion =
-    let rule =
-        { Id = "nonTailRecursion"
-          Title = "Recursive call not in tail position"
-          DefaultSeverity = Severity.Info
-          Unnecessary = false
-          Description =
-            "A function calls itself, but not as the last thing it does, so every call keeps a stack frame and a deep enough input runs out of stack. A call in tail position uses no stack." }
-
-/// The official linter's `repeatedPulls` rule, which its package, `nanyx.lint`, implements (`lint.pulls`).
-module RepeatedPulls =
-    let rule =
-        { Id = "repeatedPulls"
-          Title = "Sequence with effects pulled more than once"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description =
-            "A sequence whose steps require contexts is pulled more than once on some path, so its steps, and their effects, run again. Pull it once into a list with `seq.toList` and use that." }
-
-/// The official linter's `unreachableArms` rule, which its package, `nanyx.lint`, implements (`lint.unreachable`).
-module UnreachableArms =
-    let rule =
-        { Id = "unreachableArms"
-          Title = "Unreachable match arm"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = true
-          Description =
-            "A match arm that can never be chosen, because the arms before it match every value it matches: it comes after a catch-all, after an arm that matches everything it does, or after arms that between them match every tag, boolean, int, length of list or combination of them it does." }
-
-/// The official linter's `undefinedPayloadArm` rule: an arm for a tag whose payload is `undefined`, which no value has,
-/// so the matched value's type leaves the tag out (see `Unifier.apply`): `| #some(x) -> ...` on the head of a
-/// `list(undefined)`, which is only ever `#emptyList` (#3129). The arm checks, as code after a `crash` does, since it
-/// is no mistake in the types, only code that can't run; this is a hint, drawn faint, whose fix removes the arm. An arm
-/// for a tag the type has nowhere is an error the type checker reports.
-module UndefinedPayloadArms =
-    let rule =
-        { Id = "undefinedPayloadArm"
-          Title = "Arm for a tag whose payload is undefined"
-          DefaultSeverity = Severity.Hint
-          Unnecessary = true
-          Description =
-            "A match arm for a tag whose payload is `undefined`, such as `#some(x)` on the head of a `list(undefined)`: no value has that tag, so the arm can never match." }
-
-    /// An edit that removes the arm whose patterns are `patterns` and whose value is `body`: from its `|` to the end of
-    /// its value, and its lines with them when nothing else is written on them (a comment after it goes too). `None`
-    /// when no `|` comes before the arm, as for the `else` of an `if ... is`, which is no arm to remove.
-    let private removal (source: string) (patterns: Pattern list) (body: Expression) : TextEdit option =
-        let first = (List.head patterns).Span
-        let mutable bar = first.Start - 1
-        while bar >= 0 && (source.[bar] = ' ' || source.[bar] = '\t') do
-            bar <- bar - 1
-        if bar < 0 || source.[bar] <> '|' || SourceSpan.isNone body.Span then
-            None
-        else
-            let arm = TextEdit.spanBetween source first bar body.Span.End
-            let edit = SourceEdits.removal source arm
-            if edit.Span <> arm then
-                Some edit
-            else
-                // On a line with other arms: the arm and the space before its `|`.
-                let start = if bar > 0 && source.[bar - 1] = ' ' then bar - 1 else bar
-                Some { Span = TextEdit.spanBetween source first start body.Span.End; NewText = "" }
-
-    /// The tags `ty` can be, if it is a tag or a closed union of them.
-    let private closedTags (ty: Ty) : Set<string> option =
-        let tagOf (item: Ty) = match Unifier.unalias item with TyTag(name, _) -> Some name | _ -> None
-        match Unifier.unalias ty with
-        | TyTag(name, _) -> Some (Set.singleton name)
-        | TyUnion items when not items.IsEmpty && items |> List.forall (tagOf >> Option.isSome) -> Some (items |> List.choose tagOf |> Set.ofList)
-        | _ -> None
-
-    let lint (model: SemanticModel) : Report list =
-        model.Syntax
-        |> List.collect SyntaxTree.ofItem
-        |> List.collect SyntaxTree.expressionsWithin
-        |> List.collect (fun expr ->
-            match expr.Kind with
-            | Match(values, arms) ->
-                let tags = values |> List.map (fun value -> model.Types |> Map.tryFind value.Id |> Option.bind closedTags)
-                arms
-                |> List.choose (fun (patterns, body) ->
-                    if patterns.Length <> values.Length then None
-                    else
-                        List.zip patterns tags
-                        |> List.tryPick (fun (pattern, tags) ->
-                            match pattern.Kind, tags with
-                            | TagPattern(name, Some _), Some tags when not (tags.Contains name) -> Some name
-                            | _ -> None)
-                        |> Option.map (fun tag ->
-                            { Rule = rule.Id
-                              Subject = Some tag
-                              Span = SourceSpan.between (List.head patterns).Span (if SourceSpan.isNone body.Span then (List.last patterns).Span else body.Span)
-                              Message = $"This arm can never match: `#{tag}` would hold a value of type `undefined`, of which there is none"
-                              Related = []
-                              Fixes =
-                                removal model.Source patterns body
-                                |> Option.map (fun edit -> { Title = "Remove the unreachable arm"; Edits = [ edit ] })
-                                |> Option.toList }))
-            | _ -> [])
-        |> List.sortBy (fun report -> report.Span.Start)
-
-/// The official linter's `unusedImports` rule, which its package, `nanyx.lint`, implements (`lint.unused`).
-module UnusedImports =
-    let rule =
-        { Id = "unusedImports"
-          Title = "Unused import"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = true
-          Description =
-            "An import that nothing in the module uses: no value, type or context it brings in is referred to, under its alias or unqualified. An alias starting with `_` is not reported." }
-
-/// The official linter's `unusedPrivateDefinitions` rule, which its package, `nanyx.lint`, implements (`lint.unused`).
-module UnusedPrivateDefinitions =
-    let rule =
-        { Id = "unusedPrivateDefinitions"
-          Title = "Unused private definition"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = true
-          Description =
-            "A top-level def, type or context that the module does not export, or a member of such a context, that nothing in the module uses. `@entry`'s def, a `@test`, defs an instance picks up from a type's attached definitions, and names starting with `_` are not reported." }
-
-/// The official linter's `noTagInCommon` rule, which its package, `nanyx.lint`, implements (`lint.types`).
-module NoTagInCommon =
-    let rule =
-        { Id = "noTagInCommon"
-          Title = "Comparison of types with no tag in common"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description =
-            "`==` or `!=` on two values whose types are closed tag unions with no tag in common, so that the comparison is always false (or always true)." }
-
-/// The official linter's `unreachableCode` rule, which its package, `nanyx.lint`, implements (`lint.unreachable`).
-module UnreachableCode =
-    let rule =
-        { Id = "unreachableCode"
-          Title = "Unreachable code"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = true
-          Description =
-            "Statements of a block after one that never gives a value, such as a call to `crash`, whose type is `undefined`, or after a `return`, and the arguments of a call after one that never gives a value. They can never run." }
-
-/// The official linter's `useInBraces` rule, which its package, `nanyx.lint`, implements (`lint.style`).
-module UseInBraces =
-    let rule =
-        { Id = "useInBraces"
-          Title = "`use ... in` with a body in braces"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description =
-            "`use X in { ... }`, whose body is a function of no arguments, not a block run with `X` loaded. Put the statements on the lines after `in`, indented." }
-
-/// The official linter's `strayDocComments` rule, which its package, `nanyx.lint`, implements (`lint.style`).
-module StrayDocComments =
-    let rule =
-        { Id = "strayDocComments"
-          Title = "Doc comment documents nothing"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description =
-            "A doc comment (`--|`) documents the definition, type, context member, field or tag on the line after it, or the module at the top of the file. One followed by anything else documents nothing." }
-
-/// The official linter's `unannotatedExports` rule, which its package, `nanyx.lint`, implements (`lint.types`).
-module UnannotatedExports =
-    let rule =
-        { Id = "unannotatedExports"
-          Title = "Exported definition without a type annotation"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description = "An exported top-level def that does not write its type. Other modules use it by its type, so write it down." }
-
-/// The official linter's `resultOnlyTypeVariable` rule, which its package, `nanyx.lint`, implements (`lint.types`).
-module ResultOnlyTypeVariables =
-    let rule =
-        { Id = "resultOnlyTypeVariable"
-          Title = "Type variable only in the result"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description =
-            "A function whose result has a type variable that a context it requires names but no parameter fixes: nothing at a call says which type it is but a type written on the result. Take it as a type argument." }
-
-/// The official linter's `unusedResults` rule, which its package, `nanyx.lint`, implements (`lint.results`).
-module UnusedResults =
-    let rule =
-        { Id = "unusedResults"
-          Title = "Unused result"
-          DefaultSeverity = Severity.Error
-          Unnecessary = false
-          Description =
-            "A statement of a block, other than its last, whose value is not `()` and is thrown away. Bind it to a name, or pass it to `ignore` to say it is not needed." }
-
-/// The official linter's `uselessExpressions` rule, which its package, `nanyx.lint`, implements (`lint.results`).
-module UselessExpressions =
-    let rule =
-        { Id = "uselessExpressions"
-          Title = "Useless expression"
-          DefaultSeverity = Severity.Error
-          Unnecessary = false
-          Description =
-            "A statement of a block, other than its last, whose value is thrown away and which can do nothing else, because neither its type nor any call in it requires a context. Remove it, or use its value." }
-
-/// The official linter's `unawaitedTask` rule, which its package, `nanyx.lint`, implements (`lint.results`).
-module UnawaitedTasks =
-    let rule =
-        { Id = "unawaitedTask"
-          Title = "Unawaited task"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description =
-            "A task that is thrown away though what it gives back isn't `()`: its value is never read. Await it, or start it for what it does, giving back `()`." }
-
-/// The official linter's `shadowedPreludeNames` rule, which its package, `nanyx.lint`, implements (`lint.style`).
-module ShadowedPreludeNames =
-    let rule =
-        { Id = "shadowedPreludeNames"
-          Title = "Definition hides a prelude member"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description =
-            "A def, a lambda's argument or a variable a pattern binds whose name is one the prelude brings into scope, such as `ignore` or `pow`, so the prelude's can't be named where it is in scope." }
-
-/// The official linter's `semicolons` rule, which its package, `nanyx.lint`, implements (`lint.style`).
-module Semicolons =
-    let rule =
-        { Id = "semicolons"
-          Title = "Statements separated by `;`"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = false
-          Description =
-            "Statements separated by `;` on one line. Put each statement on a line of its own; turn the rule off to write short sequences on one line." }
-
-/// The official linter's `unconstructibleType` rule, which its package, `nanyx.lint`, implements (`lint.types`), and the
-/// `of` its fix adds, which making a type nominal adds too (`MakeNominal`).
-module UnconstructibleTypes =
-    let rule =
-        { Id = "unconstructibleType"
-          Title = "Exported type no one outside its module can get"
-          DefaultSeverity = Severity.Error
-          Unnecessary = false
-          Description =
-            "An exported `protected` or `private` type that nothing its module exports gives out, so no code outside the module can get a value of it. Export a function that returns one." }
-
-    /// The definition of `name.of`, which takes the type's `representation`, as written, and wraps it in the type, whose
-    /// parameters are `parameters`: exported when `exported`.
-    let internal ofDefinition (exported: bool) (name: string) (parameters: Identifier list) (representation: string) =
-        let applied =
-            match parameters with
-            | [] -> name
-            | _ -> $"""{name}({parameters |> String.concat ", "})"""
-        let export = if exported then "export " else ""
-        $"{export}def {name}.of: {representation} -> {applied} = {{ value -> {name}(value) }}"
-
-/// The official linter's `redundantTypeName` rule, which its package, `nanyx.lint`, implements (`lint.types`) from the
-/// type checker's answer (`InferState.RedundantTypeNames`, #3159).
-module RedundantTypeNames =
-    let rule =
-        { Id = "redundantTypeName"
-          Title = "Redundant type name"
-          DefaultSeverity = Severity.Hint
-          Unnecessary = true
-          Description =
-            "A pipe names the type a definition is attached to, as in `people \\list.map`, where the piped value's type already finds it: `people \\map` calls the same definition." }
-
-/// The official linter's `unusedContexts` rule, which its package, `nanyx.lint`, implements (`lint.unused`).
-module UnusedContexts =
-    let rule =
-        { Id = "unusedContexts"
-          Title = "Unused context"
-          DefaultSeverity = Severity.Warning
-          Unnecessary = true
-          Description =
-            "A context a def's signature requires that nothing in its body uses: no member of it is read, and nothing the body calls requires it. Every caller must supply it for nothing. Exported defs are not reported." }
-
 /// Where `@allow` suppresses linter rules: before a def, a local one too, or a top-level type, it suppresses the
 /// diagnostics of the rules it names within the def (see `Attributes.allowAttribute`). The host applies it to every linter's
 /// diagnostics, and its own check, `lint/unusedAllows`, reports a rule an `@allow` names that suppressed nothing.
@@ -344,10 +61,10 @@ module Allows =
         diagnostic.Code = $"{linter}/{rule}"
         && diagnostic.Span |> Option.exists (fun span -> SourceSpan.contains allow.Def span)
 
-    /// What `unusedAllows` says of a rule an `@allow` names that suppressed nothing, from the linters there are.
+    /// What `unusedAllows` says of a rule an `@allow` names that suppressed nothing, from the linters that run.
     let message (linters: Linter list) (linter: Identifier, rule: Identifier, _: SourceSpan) =
         match linters |> List.tryFind (fun known -> known.Name = linter) with
-        | None -> $"There is no linter '{linter}', so `@allow({linter}/{rule})` suppresses nothing: remove it"
+        | None -> $"No linter '{linter}' runs here, so `@allow({linter}/{rule})` suppresses nothing: remove it"
         | Some known when not (known.Rules |> List.exists (fun r -> r.Id = rule)) ->
             $"The linter '{linter}' has no rule '{rule}', so `@allow({linter}/{rule})` suppresses nothing: remove it"
         | Some _ -> $"`{linter}/{rule}` reports nothing in this definition, so `@allow({linter}/{rule})` suppresses nothing: remove it"
@@ -359,57 +76,17 @@ module Allows =
         | [ _ ] -> [ { Title = "Remove the `@allow`"; Edits = [ SourceEdits.removal model.Source allow.Attribute ] } ]
         | _ -> []
 
+/// The linter host: it runs the linters a build turns on, each a linter package's lint build (see `LintBuilds`), over each
+/// module the compiler checks, gives their reports the severities a manifest or a script sets, applies `@allow`, and
+/// reports a linter that fails, and its own checks, `lint/unusedAllows`.
 module Linters =
-    /// The official linter, which the docs call `default`: every rule it has, and the compiler's own implementation of
-    /// those its package, `nanyx.lint`, doesn't implement yet (see `packageRules`), which run where the package can't.
-    let official =
-        { Name = "default"
-          Package = "nanyx.lint"
-          Rules =
-            [ UnusedBindings.rule; NonTailRecursion.rule; UnreachableArms.rule; UnusedImports.rule; NoTagInCommon.rule
-              UnusedPrivateDefinitions.rule; UnreachableCode.rule; UseInBraces.rule; StrayDocComments.rule
-              UnannotatedExports.rule; ResultOnlyTypeVariables.rule; UnusedResults.rule; UselessExpressions.rule; UnawaitedTasks.rule; ShadowedPreludeNames.rule; Semicolons.rule
-              UnconstructibleTypes.rule; UnusedContexts.rule; RepeatedPulls.rule; RedundantTypeNames.rule; UndefinedPayloadArms.rule ]
-          Lint =
-            fun model ->
-                UndefinedPayloadArms.lint model }
-
-    /// The linters the compiler has, which a manifest's `linters` or a script's `::linter` directives can turn on.
-    let all = [ official ]
-
     /// The linter host's own checks, which it reports whenever any linter runs, under codes of their own: `lint/unusedAllows`.
     /// No linter has them, so a manifest sets their severities in its `lint`, `lint = (unusedAllows = #off)`, apart from
     /// any linter's rules, and a script with `::lint lint/unusedAllows #off`.
     let host = { Name = "lint"; Package = ""; Rules = [ Allows.rule ]; Lint = fun _ -> [] }
 
-    /// The ids of the official linter's rules that its package, `nanyx.lint`, implements, which the compiler's own rules
-    /// leave to it. The rules move to the package a group at a time; the compiler runs the rest beside it.
-    let packageRules : Set<string> =
-        set
-            [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id
-              UnusedResults.rule.Id; UselessExpressions.rule.Id; UnawaitedTasks.rule.Id
-              UseInBraces.rule.Id; StrayDocComments.rule.Id; ShadowedPreludeNames.rule.Id; Semicolons.rule.Id
-              UnreachableArms.rule.Id; UnreachableCode.rule.Id
-              UnannotatedExports.rule.Id; ResultOnlyTypeVariables.rule.Id; UnconstructibleTypes.rule.Id; NoTagInCommon.rule.Id
-              RedundantTypeNames.rule.Id; NonTailRecursion.rule.Id; RepeatedPulls.rule.Id ]
-
-    /// The linter `builtIn`, one of `all`, run as its package's linter `made` runs it: the package's reports, and the
-    /// compiler's own for each rule the package doesn't implement yet (see `packageRules`), rule by rule in the order
-    /// it declares its rules, and each rule's in the order it reported them.
-    let withPackage (made: Linter) (builtIn: Linter) : Linter =
-        let order = builtIn.Rules |> List.mapi (fun index rule -> rule.Id, index) |> Map.ofList
-        let position (report: Report) = order |> Map.tryFind report.Rule |> Option.defaultValue order.Count
-        { builtIn with
-            Lint =
-                fun model ->
-                    (builtIn.Lint model |> List.filter (fun report -> not (packageRules.Contains report.Rule))) @ made.Lint model
-                    |> List.sortBy position }
-
     /// No linters: what runs where nothing turns any on. Linters are opt-in, like a package's dependencies.
     let none = { Linters = []; Severities = Map.empty }
-
-    /// Every linter the compiler has, each rule at its default severity.
-    let everyLinter = { Linters = all; Severities = Map.empty }
 
     /// The code of a rule of a linter.
     let code (linter: Linter) (ruleId: string) = $"{linter.Name}/{ruleId}"
@@ -478,7 +155,7 @@ module Linters =
                     allow.Rules
                     |> List.filter (fun rule -> not (diagnostics |> List.exists (Allows.suppresses allow rule)))
                     |> List.choose (fun ((_, _, span) as rule) ->
-                        diagnostic options host Allows.rule (Some span) (Allows.message (options.Linters @ all |> List.distinctBy _.Name) rule) [] (Allows.fixes model allow)))
+                        diagnostic options host Allows.rule (Some span) (Allows.message options.Linters rule) [] (Allows.fixes model allow)))
         (diagnostics |> List.filter (suppressed >> not)) @ unused
 
     /// The diagnostics of every linter `options` names over `model`, at their configured severities, in the order

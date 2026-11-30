@@ -39,7 +39,7 @@ namespace Nanyx.LanguageServer;
 /// </param>
 /// <param name="LintRunner">
 /// What runs the lint builds of the linter packages a document's manifest names, which the server doesn't reference:
-/// <c>nanyx lsp</c> gives the CLI's. When <c>null</c>, only the linters built into the compiler run.
+/// <c>nanyx lsp</c> gives the CLI's. When <c>null</c>, no linter runs.
 /// </param>
 public sealed record ServerSettings(
     TypeNotation TypeNotation,
@@ -78,13 +78,13 @@ public sealed record ServerSettings(
     /// <summary>
     /// The linter options the document at <paramref name="path"/> (<c>null</c> if not on disk) is compiled with, given
     /// its <paramref name="directives"/> (which give none in a package). A linter package's lint build is built once, and
-    /// kept, so a keystroke doesn't build it again (see <c>LintBuilds</c>). Without <see cref="LintRunner"/>, only the
-    /// linters built into the compiler run, and a manifest's linter packages aren't read.
+    /// kept, so a keystroke doesn't build it again (see <c>LintBuilds</c>). Without <see cref="LintRunner"/>, no linter
+    /// runs, and a manifest's linter packages aren't read.
     /// </summary>
     public LinterOptions LinterOptionsFor(string? path, ScriptDirectives directives) =>
         Linters
-        ?? (directives.Linters is null ? null : LintRunner is null ? directives.Linters.Value : Script.linterOptions(MakeLinter(LintRunner), directives))
-        ?? (path is null ? null : LintRunner is null ? PackageModule.builtInLintersFor(path)?.Value : PackageModule.lintersFor(PackageStore(), MakeLinter(LintRunner), path)?.Value)
+        ?? (directives.Linters is null || LintRunner is null ? null : Script.linterOptions(MakeLinter(LintRunner), directives))
+        ?? (path is null || LintRunner is null ? null : PackageModule.lintersFor(PackageStore(), MakeLinter(LintRunner), path)?.Value)
         ?? NyxCompiler.Linters.none;
 
     /// <summary>Makes the linter a linter package's lint build runs with <paramref name="runner"/>, or why it can't be.</summary>

@@ -32,8 +32,8 @@ type Package =
       /// The linter packages its manifest's `linters` names, read, for the package a build builds; none for a package
       /// it depends on, whose linters don't run on it.
       LinterPackages: LinterPackage list
-      /// The linters a build runs over each of its modules: those built into the compiler its manifest turns on, and
-      /// those `withLinters` makes from `LinterPackages`.
+      /// The linters a build runs over each of its modules, those `withLinters` makes from `LinterPackages`, with the
+      /// severities its manifest sets: none until they are made.
       Linters: LinterOptions }
 
 /// A linter package a manifest's `linters` names, read: what it declares, its package, and the severities the entry's
@@ -528,12 +528,10 @@ module Package =
         else
             Result.Error [ $"'{path}' is neither a directory nor a {Manifest.extension} manifest" ]
 
-    /// The linter options of `builtIn`, those built into the compiler that a manifest turns on, with the linters `make`
-    /// makes from `linters`, each at the severities its entry's `settings` give. A linter that can't be made fails each
-    /// module it would lint, with why, as a linter that fails does (`Linters.failedRule`), and the compile goes on. The
-    /// package of a linter the compiler has built in runs as that linter, beside its rules (`Linters.withPackage`); where
-    /// it can't be made (the compiler's core, or the browser's, can't run one), its rules run alone.
-    let linterOptions (make: LinterPackage -> Result<Linter, string>) (builtIn: LinterOptions) (linters: LinterPackage list) : LinterOptions =
+    /// `options`, the severities a manifest sets the linter host's own checks, with the linters `make` makes from
+    /// `linters`, in order, each at the severities its entry's `settings` give. A linter that can't be made fails each
+    /// module it would lint, with why, as a linter that fails does (`Linters.failedRule`), and the compile goes on.
+    let linterOptions (make: LinterPackage -> Result<Linter, string>) (options: LinterOptions) (linters: LinterPackage list) : LinterOptions =
         let made (linter: LinterPackage) =
             match make linter with
             | Result.Ok made -> made
@@ -542,19 +540,8 @@ module Package =
                   Package = linter.Entry.Package
                   Rules = linter.Declaration.Rules
                   Lint = fun _ -> failwith reason }
-        let withPackages, others =
-            linters
-            |> List.fold
-                (fun (running: Linter list, others: Linter list) linter ->
-                    match running |> List.tryFindIndex (fun known -> known.Package = linter.Entry.Package) with
-                    | Some index ->
-                        match make linter with
-                        | Result.Ok made -> running |> List.updateAt index (Linters.withPackage made running.[index]), others
-                        | Result.Error _ -> running, others
-                    | None -> running, others @ [ made linter ])
-                (builtIn.Linters, [])
-        { Linters = withPackages @ others
-          Severities = linters |> List.fold (fun severities linter -> Map.foldBack Map.add linter.Severities severities) builtIn.Severities }
+        { Linters = options.Linters @ (linters |> List.map made)
+          Severities = linters |> List.fold (fun severities linter -> Map.foldBack Map.add linter.Severities severities) options.Severities }
 
     /// The linter packages `entries` name, a script's `::linter` directives' (see `Script`), each read as a manifest's
     /// are, with no lockfile, so that a shipped linter is its seeded copy, from `store`; and what is wrong with them, at
@@ -582,13 +569,6 @@ module Package =
                 let linters = manifest.LinterPackages |> List.choose (linterIn lookup >> Result.toOption)
                 Some(linterOptions make manifest.Linters linters)
             | Result.Error _ -> None
-        | _ -> None
-
-    /// The linters built into the compiler that the package manifest a file is under turns on, if it has one that reads,
-    /// with its linter packages left unread: for a compile that can't run them.
-    let builtInLintersFor (filePath: string) : LinterOptions option =
-        match Manifest.tryFind (Path.GetDirectoryName(Path.GetFullPath filePath)) with
-        | Result.Ok (Some manifest) -> Manifest.read manifest |> Result.toOption |> Option.map _.Linters
         | _ -> None
 
     /// An error for each `::` directive at the top of the file at `filePath`, whose text is `source`, which is in the

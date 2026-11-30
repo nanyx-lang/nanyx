@@ -100,8 +100,8 @@ type Report =
       /// report is about. None for a headline that is the title alone.
       Subject: string option }
 
-/// A set of rules, run over each module the compiler checks: one compiled into the compiler (see `Linters.all`), or a
-/// linter package's lint build, which `LintBuilds.make` makes one of.
+/// A set of rules, run over each module the compiler checks: a linter package's lint build, which `LintBuilds.make`
+/// makes one of, or, in the compiler's tests, a function.
 type Linter =
     { /// The first part of its rules' codes: `default`.
       Name: string
@@ -117,7 +117,7 @@ type LinterOptions =
     { Linters: Linter list
       Severities: Map<string, Severity option> }
 
-/// The edits the official linter's fixes make.
+/// The edits the linter host's fixes make.
 module private SourceEdits =
     /// An edit that removes what `span` covers with its lines: from the start of its first line to the end of its
     /// last, with a comment after it, when nothing else is written on them. Otherwise it removes the span alone.

@@ -104,7 +104,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         var unusedImports = published
             .Where(pair => Overlaps(pair.Span, start, end))
             .Select(pair => pair.Published)
-            .Where(diagnostic => diagnostic.Code?.String?.EndsWith("/" + NyxCompiler.UnusedImports.rule.Id) == true)
+            .Where(diagnostic => diagnostic.Code?.String?.EndsWith("/unusedImports") == true)
             .ToList();
         if (unusedImports.Count > 0 && quickFixes && document.Typed)
         {
