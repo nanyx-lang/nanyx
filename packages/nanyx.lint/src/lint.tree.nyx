@@ -1,7 +1,10 @@
 --| Walking a module's syntax tree, as the rules read it.
 module lint.tree
 
-import nanyx.analysis/syntax as (Expr, MatchArm, Module, NodeId, Pattern, Span, Statement, TopLevelItem, TypeExpr, TypeField)
+import (
+  nanyx.analysis/analysis as (Ty)
+  nanyx.analysis/syntax as (Expr, MatchArm, Module, NodeId, Pattern, Span, Statement, TopLevelItem, TypeExpr, TypeField)
+)
 
 --| The value of an optional node, as a list of none or one.
 def optional: (#some(a) | #none) -> list(a) = {
@@ -17,6 +20,12 @@ export def contains: Span, Span -> bool = { outer, inner ->
 --| Whether two spans are the same place.
 export def sameSpan: Span, Span -> bool = { a, b ->
   a.start == b.start and a.end == b.end
+}
+
+--| Whether a type is `undefined`, the union of no tags.
+export def isUndefined: Ty -> bool = {
+  | #union(u) -> not u.isOpen and list.isEmpty(u.tags)
+  | _ -> false
 }
 
 --| Whether a span is one the compiler made up, written nowhere.

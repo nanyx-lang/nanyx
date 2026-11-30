@@ -3,7 +3,7 @@ module lint.unreachable
 
 import (
   lint.edits as (backOverSpaces, removal, spanBetween)
-  lint.tree as (between, blocksWithin, isMadeUp, itemExprs, moduleExprs, sameSpan, spanning, statementExprs)
+  lint.tree as (between, blocksWithin, isMadeUp, isUndefined, itemExprs, moduleExprs, sameSpan, spanning, statementExprs)
   nanyx.analysis/analysis as (Analysis, Report, TextEdit)
   nanyx.analysis/syntax as (Expr, MatchArm, Module, Pattern, Span, Statement)
 )
@@ -139,11 +139,11 @@ export def unreachableArms: [Analysis] Module -> list(Report) = { m ->
   list.sortBy(reports, { r -> r.span.start })
 }
 
---| Whether an expression never gives a value: its type is `undefined`, the union of no tags.
+--| Whether an expression never gives a value: its type is `undefined`, or an alias of it.
 def never: [Analysis] Expr -> bool = { e ->
-  match typeOf(e.id)
-    | #some(#union(u)) -> list.isEmpty(u.tags) and not u.isOpen
-    | _ -> false
+  match expandedTypeOf(e.id)
+    | #some(ty) -> isUndefined(ty)
+    | #unknown -> false
 }
 
 --| Whether an expression ends its block: it never gives a value, or it is a `return`, whatever its

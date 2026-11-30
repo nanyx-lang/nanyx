@@ -7,6 +7,7 @@
 export module lint
 
 import (
+  lint.results as (unawaitedTask, unusedResults, uselessExpressions)
   lint.unreachable as (unreachableArms, unreachableCode)
   lint.unused as (unusedBindings, unusedContexts, unusedImports, unusedPrivateDefinitions)
   nanyx.analysis/analysis as (Analysis, Report)
@@ -18,11 +19,14 @@ export def lint: [Analysis] Module -> list(Report) = { m ->
   list.flatten(
     [
       unusedBindings(m)
-      unreachableArms(m)
       unusedImports(m)
       unusedPrivateDefinitions(m)
-      unreachableCode(m)
       unusedContexts(m)
+      unusedResults(m)
+      uselessExpressions(m)
+      unawaitedTask(m)
+      unreachableArms(m)
+      unreachableCode(m)
     ]
   )
 }

@@ -84,6 +84,9 @@ export context Analysis = (
   source: () -> string
   --| The type of an expression, or `#unknown` where the compiler doesn't know it.
   typeOf: NodeId -> #some(Ty) | #unknown
+  --| The type of an expression as `typeOf` gives it, but with the alias it is, if it is one,
+    unfolded to what it stands for, as many times as it takes.
+  expandedTypeOf: NodeId -> #some(Ty) | #unknown
   --| The type of the function a call or pipe calls there, with the contexts it requires.
   calleeTypeOf: NodeId -> #some(Ty) | #unknown
   --| The symbol a name, call, pipe target or qualified name refers to, as written.
@@ -126,4 +129,12 @@ export context Analysis = (
   --| The names of the module's defs that an instance built from a type's attached definitions
     picks up somewhere in it, which nothing names but are used.
   instanceDefinitions: () -> list(string)
+  --| Whether an expression is pure: it can do nothing but give its value, because neither its type
+    nor any call in it requires a context. A call requires one when something provides a context
+    to it, when it finds an instance of one, or when the function it calls requires one. A context
+    variable counts, since it may stand for any context.
+  isPure: NodeId -> bool
+  --| What an expression gives back if it is a task of `nanyx/async`, with the alias it is, if it is
+    one, unfolded as `expandedTypeOf` unfolds it.
+  taskResultOf: NodeId -> #some(Ty) | #none
 )

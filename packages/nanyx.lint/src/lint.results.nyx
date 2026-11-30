@@ -1,0 +1,339 @@
+--| The rules about a value a block throws away: `unusedResults`, `uselessExpressions` and
+  `unawaitedTask`.
+module lint.results
+
+import (
+  lint.edits as (removal)
+  lint.tree as (blocksWithin, isUndefined, itemExprs, moduleExprs)
+  nanyx.analysis/analysis as (Analysis, Fix, Report, Ty)
+  nanyx.analysis/syntax as (Expr, Module, NodeId, Statement)
+)
+
+--| A value a block throws away: the statement it is when a fix can remove it, the value, its type
+  and what a message calls it.
+type Discarded = (
+  statement: #some(Statement) | #none
+  value: Expr
+  ty: Ty
+  what: string
+)
+
+--| Whether an expression calls the built-in `dbg` (`dbg(x)` or `x \dbg`), which gives back the
+  value it prints: a call of a def of that name refers to the def, and the built-in to nothing.
+def callsBuiltInDbg: [Analysis] Expr -> bool = { e ->
+  def named = { name ->
+    match symbolOf(e.id)
+      | #some(_) -> false
+      | #none -> name == "dbg"
+  }
+
+  match e.kind
+    | #call(c) -> named(c.name)
+    | #pipe(p) -> named(p.name)
+    | _ -> false
+}
+
+--| Whether a type, its alias unfolded, is that of a value: neither `()`, nor a type variable (it
+  may be `()`), nor `undefined`, which never gives one.
+def givesValue: Ty -> bool = {
+  | #variable(_) -> false
+  | #primitive(name) -> name != "unit"
+  | #union(u) -> u.isOpen or not list.isEmpty(u.tags)
+  | _ -> true
+}
+
+--| The type of an expression if it is a value a statement throws away: known, and neither `()`
+  nor `undefined`. A workflow keyword's value is the workflow's, and `dbg`'s is printed.
+def discardedType: [Analysis] Expr -> #some(Ty) | #none = { e ->
+  def typed = { () ->
+    match (typeOf(e.id), expandedTypeOf(e.id))
+      | (#some(ty), #some(expanded)) -> (if givesValue(expanded) then #some(ty) else #none)
+      | _ -> #none
+  }
+
+  match e.kind
+    | #bind(_) -> #none
+    | #return(_) -> #none
+    | _ -> if callsBuiltInDbg(e) then #none else typed()
+}
+
+--| Whether the arguments of `__spread` are those of a record with a spread.
+def isSpread: list(Expr) -> bool = {
+  | [record] ->
+    match record.kind
+      | #record(_) -> true
+      | _ -> false
+  | _ -> false
+}
+
+--| Whether an expression is a pair, as each entry of a map literal is.
+def isPair: Expr -> bool = { e ->
+  match e.kind
+    | #tuple(items) -> list.length(items) == 2
+    | _ -> false
+}
+
+--| Whether the arguments of `__map` are those of a map literal: a list of its entries.
+def isMapLiteral: list(Expr) -> bool = {
+  | [entries] ->
+    match entries.kind
+      | #list(items) -> list.all(items, isPair)
+      | _ -> false
+  | _ -> false
+}
+
+--| What a message calls a value that is a call of `name` with `arguments`: by the name written, but
+  syntax the parser makes a call of a built-in by what was written, never by the built-in's name.
+def calledAs: string, list(Expr) -> string = { name, arguments ->
+  def count = list.length(arguments)
+
+  if name == "__with" and count == 2 then
+    "This `with` update"
+  else if name == "__spread" and isSpread(arguments) then
+    "This record"
+  else if name == "__range" and (count == 1 or count == 2) then
+    "This range"
+  else if name == "__map" and isMapLiteral(arguments) then
+    "This map"
+  else if string.startsWith(name, "__") then
+    "This value"
+  else
+    "The result of `{name}`"
+}
+
+--| What a message calls a value that is thrown away.
+def whatIsUnused: Expr -> string = { e ->
+  match e.kind
+    | #call(c) -> calledAs(c.name, c.arguments)
+    | #pipe(p) -> "The result of `{p.name}`"
+    | #contextCall(c) -> "The result of `{c.member}`"
+    | _ -> "This value"
+}
+
+--| The values a body ends with, each with the statement it is when it is one a fix can remove: the
+  value of the last statement of a block, of each arm of an `if` or a `match`, or the body itself.
+  A block's last statement is removable when the block has others.
+def endsWith: Expr -> list(((#some(Statement) | #none), Expr)) = { body ->
+  match body.kind
+    | #block(statements) -> lastEndsWith(statements)
+    | #if(i) -> list.flatten([endsWith(i.whenTrue), endsWith(i.whenFalse)])
+    | #match(m) -> list.flatMap(m.arms, { arm -> endsWith(arm.body) })
+    | _ -> [(#none, body)]
+}
+
+--| The values a block of `statements` ends with, as `endsWith` finds them.
+def lastEndsWith: list(Statement) -> list(((#some(Statement) | #none), Expr)) = { statements ->
+  def removable = { last ->
+    if list.length(statements) > 1 then #some(last) else #none
+  }
+
+  match list.last(statements)
+    | #some(last) ->
+      match last.kind
+        | #expr(value) ->
+          match value.kind
+            | #block(_) -> endsWith(value)
+            | #if(_) -> endsWith(value)
+            | #match(_) -> endsWith(value)
+            | _ -> [(removable(last), value)]
+        | _ -> []
+    | #emptyList -> []
+}
+
+--| The body of a `for` loop, if an expression is one: a call of `__for` with its iterables and
+  then its loop lambda.
+def loopBody: Expr -> list(Expr) = { e ->
+  match e.kind
+    | #call(c) ->
+      if c.name == "__for" and list.length(c.arguments) >= 2 then
+        match list.last(c.arguments)
+          | #some(loop) ->
+            match loop.kind
+              | #lambda(l) -> [l.body]
+              | _ -> []
+          | #emptyList -> []
+      else
+        []
+    | _ -> []
+}
+
+--| The statements of the module's blocks other than their last that are expressions, each with
+  its value.
+def throwaways: Module -> list(((#some(Statement) | #none), Expr)) = { m ->
+  list.flatMap(
+    list.flatMap(list.flatMap(m, itemExprs), blocksWithin)
+    { statements ->
+      list.filterMap(
+        list.dropLast(statements)
+        { statement ->
+          match statement.kind
+            | #expr(value) -> #some(#some(statement), value)
+            | _ -> #skip
+        }
+      )
+    }
+  )
+}
+
+--| Each value the module throws away: a statement of a block other than its last, and a value a
+  `for` loop's body ends with, in the order they are written.
+def discarded: [Analysis] Module -> list(Discarded) = { m ->
+  def loopEnds = list.flatMap(list.flatMap(moduleExprs(m), loopBody), endsWith)
+
+  def found = list.filterMap(
+    list.flatten([throwaways(m), loopEnds])
+    { entry ->
+      match discardedType(entry.1)
+        | #some(ty) ->
+          #some(statement = entry.0, value = entry.1, ty = ty, what = whatIsUnused(entry.1))
+        | #none -> #skip
+    }
+  )
+
+  list.sortBy(found, { d -> d.value.span.start })
+}
+
+--| A report of the rule `rule` about a value, with no subject.
+def report: string, Expr, string, list(Fix) -> Report = { rule, value, message, fixes ->
+  (rule = rule, span = value.span, message = message, subject = #none, related = [], fixes = fixes)
+}
+
+--| `unusedResults`: a value a statement throws away though it is not `()`: `readLine()` on a line
+  of its own. A pure statement is `uselessExpressions`', and a task `unawaitedTask`'s: one thrown
+  away is waited for all the same, by the def that started it, so it may have been started for what
+  it does. Its fix passes the value to `ignore`.
+export def unusedResults: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+
+  list.filterMap(
+    discarded(m)
+    { d ->
+      match taskResultOf(d.value.id)
+        | #some(_) -> #skip
+        | #none ->
+          if isPure(d.value.id) then
+            #skip
+          else
+            def span = d.value.span
+            def written = string.substring(text, start = span.start, length = span.end - span.start)
+
+            #some(
+              report(
+                "unusedResults"
+                d.value
+                "{d.what}, of type '{describe(
+                  d.ty
+                )}', is never used: bind it to a name, or pass it to `ignore`"
+                [
+                  (
+                    title = "Pass it to `ignore`"
+                    edits = [(span = span, newText = "ignore({written})")]
+                  )
+                ]
+              )
+            )
+    }
+  )
+}
+
+--| `uselessExpressions`: a value a statement throws away that is pure: `n + 2` or `x == y` on a
+  line of its own, which can never do anything. It is usually a mistake: a missing `def`, an `==`
+  meant as a binding, or an operand split from the line above. Its fix removes the statement.
+export def uselessExpressions: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+
+  def fixesFor = {
+    | #some(statement) -> [
+      (title = "Remove the statement", edits = [removal(text, statement.span)])
+    ]
+    | #none -> []
+  }
+
+  list.filterMap(
+    discarded(m)
+    { d ->
+      if isPure(d.value.id) then
+        #some(
+          report(
+            "uselessExpressions"
+            d.value
+            "{d.what}, of type '{describe(
+              d.ty
+            )}', does nothing and is never used: remove it, or use its value"
+            fixesFor(d.statement)
+          )
+        )
+      else
+        #skip
+    }
+  )
+}
+
+--| The statements of the module's blocks other than their last that are a workflow keyword,
+  `start! compute()`, each with the call desugaring made of it, whose type is the statement's.
+def keywordStatements: [Analysis] Module -> list((Expr, NodeId)) = { m ->
+  def typedCall = { value ->
+    list.find(lowered(value.id), { made -> typed(typeOf(made)) })
+  }
+
+  list.flatMap(
+    list.flatMap(list.flatMap(m, itemExprs), blocksWithin)
+    { statements ->
+      list.filterMap(
+        list.dropLast(statements)
+        { statement ->
+          match statement.kind
+            | #expr(value) ->
+              match value.kind
+                | #bind(_) ->
+                  match typedCall(value)
+                    | #some(made) -> #some(value, made)
+                    | #notFound -> #skip
+                | _ -> #skip
+            | _ -> #skip
+        }
+      )
+    }
+  )
+}
+
+--| Whether a type is known.
+def typed: (#some(Ty) | #unknown) -> bool = {
+  | #some(_) -> true
+  | #unknown -> false
+}
+
+--| `unawaitedTask`: a task that is thrown away, though what it gives back isn't `()`, as
+  `start! compute()` on a line of its own. A task nobody awaits still runs to the end, since its
+  def waits for it, so one started for what it does, `start! log(line)`, is fine; one whose value
+  is never read was more likely meant to be awaited. The statements are those `unusedResults`
+  finds, which leaves every task to this rule, and those that are a workflow keyword, as `start!`
+  is, which it leaves alone.
+export def unawaitedTask: [Analysis] Module -> list(Report) = { m ->
+  def values = list.sortBy(
+    list.flatten([list.map(discarded(m), { d -> (d.value, d.value.id) }), keywordStatements(m)])
+    { entry -> entry.0.span.start }
+  )
+
+  list.filterMap(
+    values
+    { entry ->
+      match taskResultOf(entry.1)
+        | #some(result) ->
+          if givesValue(result) or isUndefined(result) then
+            #some(
+              report(
+                "unawaitedTask"
+                entry.0
+                "This task gives back a '{describe(
+                  result
+                )}', which is never read: await it, or start it for what it does, giving back `()`"
+                []
+              )
+            )
+          else
+            #skip
+        | #none -> #skip
+    }
+  )
+}

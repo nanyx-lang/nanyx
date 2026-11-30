@@ -471,8 +471,11 @@ the [Debugger](./debugger) page.
 
 The **Testing** view lists the [tests](../tour/attributes#test) of each package in the workspace, and of each `.nyx`
 file open outside one, as [`nanyx test --list`](./command-line#nanyx-test) lists them: the package, or the file, then
-its modules, then each module's tests in the order they are written. The list is made again when a `.nyx` or `.nyxp`
-file is saved, made or deleted, and when the compiler changes. A test marked `@test(#io)` has the tag `io`, and one
+its modules, then each module's tests in the order they are written. A package in a hidden directory, such as a
+worktree under `.claude` or `.git`, or in `node_modules`, isn't listed, nor is one that `files.exclude` hides. When a
+`.nyx` or `.nyxp` file is saved, made or deleted, only the package it is in, or the file, is listed again; the whole
+list is made again when the compiler changes and from the view's refresh button. Two listings run at once, since each
+builds its package, and a newer one stops those still running. A test marked `@test(#io)` has the tag `io`, and one
 marked `@test(#crashes)` the tag `crashes`, so `@io` or `@crashes` in the view's filter shows only those.
 
 A test, a module or a package runs from its play button in the view, and a test from the **Run test** link above it
