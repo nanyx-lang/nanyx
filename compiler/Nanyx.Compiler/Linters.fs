@@ -13,12 +13,7 @@ module UnusedBindings =
           Description =
             "A local def, a lambda's argument or a variable a pattern binds that is never used. Names starting with `_` are not reported." }
 
-/// The official linter's `nonTailRecursion` rule: a function that calls itself other than in tail position, where
-/// each call keeps a stack frame until it returns. A tail call uses no stack (`TailPosition`), so a function that
-/// only calls itself in tail position can recurse to any depth. Calls within a lambda written in the function (a
-/// workflow block, a `for` loop's body) are left alone: they are calls from that lambda, not the function. A `memory`
-/// block's are not: the block runs in the function, and frees its memory after its body, so no call in it is in tail
-/// position (#2725).
+/// The official linter's `nonTailRecursion` rule, which its package, `nanyx.lint`, implements (`lint.recursion`).
 module NonTailRecursion =
     let rule =
         { Id = "nonTailRecursion"
@@ -28,118 +23,15 @@ module NonTailRecursion =
           Description =
             "A function calls itself, but not as the last thing it does, so every call keeps a stack frame and a deep enough input runs out of stack. A call in tail position uses no stack." }
 
-    /// What a function does with the result of a call within `expr` that `expr` is not itself, which is why the
-    /// call is not in tail position.
-    let private whyNotTail (expr: Expression) : string =
-        match expr.Kind with
-        | FunctionCall(name, _, _)
-        | Pipe(_, name, _, _) -> $"its result is passed to `{name}`"
-        | ContextMemberCall(_, name, _) -> $"its result is passed to `{name}`"
-        // `[x, ...rest]` is parsed as `[x] ++ rest`.
-        | BinaryOp("++", _, Kind (ListExpr _), _) -> "its result goes into a list"
-        | BinaryOp(op, _, _, _) -> $"its result is an operand of `{op}`"
-        | IfExpr _ -> "the `if` decides on its result"
-        | Match _ -> "the `match` matches on its result"
-        | Except _ -> "the `except` matches on its result"
-        | Block _ -> "the block goes on after it"
-        | ListExpr _ -> "its result goes into a list"
-        | TupleExpr _ -> "its result goes into a tuple"
-        | RecordExpr _ -> "its result goes into a record"
-        | TagExpr(name, _) -> $"its result is the payload of `#{name}`"
-        | MemberAccess(_, field, _) -> $"`.{field}` is read from its result"
-        | InterpolatedString _ -> "its result is interpolated into a string"
-        | UseIn _ -> "its result is loaded as a context"
-        | WorkflowBindExpr _
-        | WorkflowReturnExpr _ -> "a workflow keyword is applied to its result"
-        | LiteralExpr _
-        | UnitExpr
-        | IdentifierExpr _
-        | ContextMemberAccess _
-        | TypeValue _
-        | Lambda _
-        | ContextNames _ -> "it is not the last thing the function does"
-
-    /// The calls within `expr`, a function's body or part of it, other than those within lambdas, each with why it
-    /// is not in tail position if it may not be: `why` says that for `expr` itself.
-    let rec private callsWithin (why: string option) (expr: Expression) : (Expression * string option) list =
-        let call =
-            match expr.Kind with
-            | FunctionCall _
-            | Pipe _
-            | ContextMemberCall _ -> [ expr, why ]
-            | _ -> []
-        let children, statements = SyntaxTree.childrenOf expr
-        // The children in tail position when `expr` is (as `TailPosition.callsIn` has it). Any other child loses tail
-        // position here, unless it already lost it further out, which is the reason that counts.
-        let keepTail =
-            match expr.Kind with
-            | IfExpr(_, ifTrue, ifFalse) -> set [ ifTrue.Id; ifFalse.Id ]
-            | Match(_, arms)
-            | Except(_, arms) -> arms |> List.map (fun (_, arm) -> arm.Id) |> Set.ofList
-            | UseIn(_, body) -> set [ body.Id ]
-            | _ -> Set.empty
-        let childWhy = why |> Option.orElse (Some (whyNotTail expr))
-        let ofChild (child: Expression) = callsWithin (if keepTail.Contains child.Id then why else childWhy) child
-        let ofChildren =
-            match expr.Kind with
-            | Lambda _ -> []
-            | FunctionCall(name, _, [ Kind (Lambda(_, body, _)) ]) when name = MemoryCells.memoryFunction ->
-                callsWithin (why |> Option.orElse (Some "the `memory` block frees its memory after it")) body
-            | _ -> children |> List.collect ofChild
-        let ofStatements =
-            statements
-            |> List.mapi (fun index statement ->
-                match statement.Kind with
-                | ExprStatement last when index = statements.Length - 1 -> callsWithin why last
-                | DefStatement(_, name, _, value) -> callsWithin (why |> Option.orElse (Some $"its result is bound to `{name}`")) value
-                | _ -> SyntaxTree.ofStatement statement |> List.collect (callsWithin childWhy))
-            |> List.concat
-        call @ ofChildren @ ofStatements
-
-    /// The functions a module declares that can call themselves: a top-level def whose value is a lambda, and a
-    /// local `rec` whose value is one. Each is the span of the def (which holds its name) and the lambda.
-    /// `expressions` are every expression of the module, which local defs are found in.
-    let private functionsIn (items: TopLevelItem list) (expressions: Expression list) : (SourceSpan * Expression) list =
-        let rec topLevel (item: TopLevelItem) =
-            match item.Kind with
-            | Def (ValueDef(_, _, _, (Kind (Lambda _) as lambda))) -> [ item.Span, lambda ]
-            | ModuleBlock(_, items) -> items |> List.collect topLevel
-            | _ -> []
-        let local (expr: Expression) =
-            snd (SyntaxTree.childrenOf expr)
-            |> List.choose (fun statement ->
-                match statement.Kind with
-                | DefStatement(_, _, _, Kind (RecSyntax.Call (Kind (Lambda _) as lambda))) -> Some (statement.Span, lambda)
-                | _ -> None)
-        (items |> List.collect topLevel) @ (expressions |> List.collect local)
-
-    let lint (model: SemanticModel) : Report list =
-        let expressions = model.Syntax |> List.collect SyntaxTree.ofItem |> List.collect SyntaxTree.expressionsWithin
-        functionsIn model.Syntax expressions
-        |> List.collect (fun (declaration, lambda) ->
-            match lambda.Kind with
-            | Lambda(_, body, _) ->
-                let tailCalls = TailPosition.callsIn body
-                // A call to the function itself: one to the symbol declared by the def, and not by anything within
-                // the lambda (a local def that hides its name).
-                let isSelf (symbol: Symbol) =
-                    SourceSpan.contains declaration symbol.Declaration && not (SourceSpan.contains lambda.Span symbol.Declaration)
-                callsWithin None body
-                |> List.choose (fun (call, why) ->
-                    match model.References |> Map.tryFind call.Id |> Option.bind (fun id -> model.Symbols |> Map.tryFind id) with
-                    | Some symbol when isSelf symbol && not (tailCalls.Contains call.Id) ->
-                        let why = why |> Option.defaultValue "it is not the last thing the function does"
-                        Some
-                            { Rule = rule.Id
-                              Subject = None
-                              Span = call.Span
-                              Message =
-                                $"`{symbol.Name}` calls itself here, but not in tail position: {why}. Each call keeps a stack frame until it returns, so a deep enough input runs out of stack."
-                              Related = []
-                              Fixes = [] }
-                    | _ -> None)
-            | _ -> [])
-        |> List.sortBy (fun report -> report.Span.Start)
+/// The official linter's `repeatedPulls` rule, which its package, `nanyx.lint`, implements (`lint.pulls`).
+module RepeatedPulls =
+    let rule =
+        { Id = "repeatedPulls"
+          Title = "Sequence with effects pulled more than once"
+          DefaultSeverity = Severity.Warning
+          Unnecessary = false
+          Description =
+            "A sequence whose steps require contexts is pulled more than once on some path, so its steps, and their effects, run again. Pull it once into a list with `seq.toList` and use that." }
 
 /// The official linter's `unreachableArms` rule, which its package, `nanyx.lint`, implements (`lint.unreachable`).
 module UnreachableArms =
@@ -395,15 +287,16 @@ module UnusedContexts =
             "A context a def's signature requires that nothing in its body uses: no member of it is read, and nothing the body calls requires it. Every caller must supply it for nothing. Exported defs are not reported." }
 
 /// Where `@allow` suppresses linter rules: before a def, a local one too, or a top-level type, it suppresses the
-/// diagnostics of the rules it names within the def (see `Attributes.allowAttribute`). The host applies it to every linter's diagnostics, and the
-/// official linter's `unusedAllows` rule reports a rule an `@allow` names that suppressed nothing.
+/// diagnostics of the rules it names within the def (see `Attributes.allowAttribute`). The host applies it to every linter's
+/// diagnostics, and its own check, `lint/unusedAllows`, reports a rule an `@allow` names that suppressed nothing.
 module Allows =
     let rule =
         { Id = "unusedAllows"
           Title = "`@allow` that suppresses nothing"
           DefaultSeverity = Severity.Warning
           Unnecessary = false
-          Description = "An `@allow` names a linter rule that reports nothing in the definition after it. Remove it." }
+          Description =
+            "An `@allow` names a linter rule that reports nothing in the definition after it, or a linter or rule there is none of. Remove it." }
 
     /// An `@allow`: the attribute, the rules it names (each as its code and where it is written), and the def it is
     /// before.
@@ -476,13 +369,18 @@ module Linters =
             [ UnusedBindings.rule; NonTailRecursion.rule; UnreachableArms.rule; UnusedImports.rule; NoTagInCommon.rule
               UnusedPrivateDefinitions.rule; UnreachableCode.rule; UseInBraces.rule; StrayDocComments.rule
               UnannotatedExports.rule; ResultOnlyTypeVariables.rule; UnusedResults.rule; UselessExpressions.rule; UnawaitedTasks.rule; ShadowedPreludeNames.rule; Semicolons.rule
-              UnconstructibleTypes.rule; UnusedContexts.rule; RepeatedPulls.rule; RedundantTypeNames.rule; UndefinedPayloadArms.rule; Allows.rule ]
+              UnconstructibleTypes.rule; UnusedContexts.rule; RepeatedPulls.rule; RedundantTypeNames.rule; UndefinedPayloadArms.rule ]
           Lint =
             fun model ->
-                NonTailRecursion.lint model @ RepeatedPulls.lint model @ UndefinedPayloadArms.lint model }
+                UndefinedPayloadArms.lint model }
 
     /// The linters the compiler has, which a manifest's `linters` or a script's `::linter` directives can turn on.
     let all = [ official ]
+
+    /// The linter host's own checks, which it reports whenever any linter runs, under codes of their own: `lint/unusedAllows`.
+    /// No linter has them, so a manifest sets their severities in its `lint`, `lint = (unusedAllows = #off)`, apart from
+    /// any linter's rules, and a script with `::lint lint/unusedAllows #off`.
+    let host = { Name = "lint"; Package = ""; Rules = [ Allows.rule ]; Lint = fun _ -> [] }
 
     /// The ids of the official linter's rules that its package, `nanyx.lint`, implements, which the compiler's own rules
     /// leave to it. The rules move to the package a group at a time; the compiler runs the rest beside it.
@@ -493,7 +391,7 @@ module Linters =
               UseInBraces.rule.Id; StrayDocComments.rule.Id; ShadowedPreludeNames.rule.Id; Semicolons.rule.Id
               UnreachableArms.rule.Id; UnreachableCode.rule.Id
               UnannotatedExports.rule.Id; ResultOnlyTypeVariables.rule.Id; UnconstructibleTypes.rule.Id; NoTagInCommon.rule.Id
-              RedundantTypeNames.rule.Id ]
+              RedundantTypeNames.rule.Id; NonTailRecursion.rule.Id; RepeatedPulls.rule.Id ]
 
     /// The linter `builtIn`, one of `all`, run as its package's linter `made` runs it: the package's reports, and the
     /// compiler's own for each rule the package doesn't implement yet (see `packageRules`), rule by rule in the order
@@ -565,14 +463,14 @@ module Linters =
                     diagnostic options linter rules.[report.Rule] (Some report.Span) report.Message report.Related report.Fixes
                     |> Option.map (fun diagnostic -> { diagnostic with Subject = report.Subject }))
 
-    /// `diagnostics` without those an `@allow` suppresses, and, when the official linter runs, its `unusedAllows`
+    /// `diagnostics` without those an `@allow` suppresses, and, when any linter runs, the host's `lint/unusedAllows`
     /// diagnostics for each rule an `@allow` names that suppressed nothing (see `Allows`).
     let private applyAllows (options: LinterOptions) (model: SemanticModel) (diagnostics: Diagnostic list) =
         let allows = Allows.collect model
         let suppressed (diagnostic: Diagnostic) =
             allows |> List.exists (fun allow -> allow.Rules |> List.exists (fun rule -> Allows.suppresses allow rule diagnostic))
         let unused =
-            if not (options.Linters |> List.exists (fun linter -> linter.Name = official.Name)) then
+            if options.Linters.IsEmpty then
                 []
             else
                 allows
@@ -580,7 +478,7 @@ module Linters =
                     allow.Rules
                     |> List.filter (fun rule -> not (diagnostics |> List.exists (Allows.suppresses allow rule)))
                     |> List.choose (fun ((_, _, span) as rule) ->
-                        diagnostic options official Allows.rule (Some span) (Allows.message (options.Linters @ all |> List.distinctBy _.Name) rule) [] (Allows.fixes model allow)))
+                        diagnostic options host Allows.rule (Some span) (Allows.message (options.Linters @ all |> List.distinctBy _.Name) rule) [] (Allows.fixes model allow)))
         (diagnostics |> List.filter (suppressed >> not)) @ unused
 
     /// The diagnostics of every linter `options` names over `model`, at their configured severities, in the order

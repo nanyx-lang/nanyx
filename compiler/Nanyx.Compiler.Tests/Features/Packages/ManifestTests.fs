@@ -200,14 +200,14 @@ let ``An unknown field is an error at its name`` () =
         | Result.Ok _ -> failwith "Expected errors"
     Assert.Equal<string list>([ DiagnosticCodes.UnknownManifestField.Code; DiagnosticCodes.UnknownManifestField.Code ], errors |> List.map _.Code)
     Assert.Equal<string list>(
-        [ "The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'host', 'formatter'"
+        [ "The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'lint', 'host', 'formatter'"
           "Package has no field 'colour': its fields are 'name', 'version', 'sources', 'tests', 'repository', 'nanyx', 'host', 'hostLibrary', 'linter'" ],
         errors |> List.map _.Message
     )
     let extras = errors.[0].Span.Value
     Assert.Equal((2, 2), (extras.StartLine, extras.StartColumn))
     Assert.Equal("extras", text.Substring(extras.Start, extras.End - extras.Start))
-    Assert.EndsWith("demo.nyxp:3:3: error NYX0021: The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'host', 'formatter'", Manifest.describe errors.[0])
+    Assert.EndsWith("demo.nyxp:3:3: error NYX0021: The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'lint', 'host', 'formatter'", Manifest.describe errors.[0])
 
 [<Fact>]
 let ``A missing package, name or version is an error`` () =
@@ -263,7 +263,7 @@ let ``A value of the wrong kind is an error saying what it must be`` () =
 let ``An unknown rule or severity of the official linter is an error`` () =
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.UnknownManifestField.Code,
-          "The rules of 'nanyx.lint' has no field 'noSuchRule': its fields are 'unusedBindings', 'nonTailRecursion', 'unreachableArms', 'unusedImports', 'noTagInCommon', 'unusedPrivateDefinitions', 'unreachableCode', 'useInBraces', 'strayDocComments', 'unannotatedExports', 'resultOnlyTypeVariable', 'unusedResults', 'uselessExpressions', 'unawaitedTask', 'shadowedPreludeNames', 'semicolons', 'unconstructibleType', 'unusedContexts', 'repeatedPulls', 'redundantTypeName', 'undefinedPayloadArm', 'unusedAllows', 'linterFailed'"
+          "The rules of 'nanyx.lint' has no field 'noSuchRule': its fields are 'unusedBindings', 'nonTailRecursion', 'unreachableArms', 'unusedImports', 'noTagInCommon', 'unusedPrivateDefinitions', 'unreachableCode', 'useInBraces', 'strayDocComments', 'unannotatedExports', 'resultOnlyTypeVariable', 'unusedResults', 'uselessExpressions', 'unawaitedTask', 'shadowedPreludeNames', 'semicolons', 'unconstructibleType', 'unusedContexts', 'repeatedPulls', 'redundantTypeName', 'undefinedPayloadArm', 'linterFailed'"
           DiagnosticCodes.InvalidManifestValue.Code, "The rule unusedBindings must be #error, #warning, #info, #hint, #off, not the string \"error\"" ],
         errorsOf
             $"""

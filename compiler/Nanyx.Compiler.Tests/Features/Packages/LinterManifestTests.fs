@@ -75,6 +75,13 @@ let ``A linter's declaration with a rule missing what it needs, of the wrong kin
     )
 
 [<Fact>]
+let ``A linter can't be named lint, whose codes are the linter host's own checks'`` () =
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.InvalidManifestValue.Code, "The linter host's own checks have the codes that start `lint/`, as `lint/unusedAllows`: give the linter another name" ],
+        errorsOf """(package = (name = "acme.lint", version = "1.0.0", linter = (root = "acme.lint", name = "lint", rules = [])))"""
+    )
+
+[<Fact>]
 let ``A linters entry that isn't a linter the compiler has built in names a linter package by its path or version`` () =
     let manifest =
         okOf

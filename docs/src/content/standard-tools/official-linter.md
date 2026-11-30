@@ -37,7 +37,6 @@ The rules that report code which is unused or can never run also tell the editor
 | [`semicolons`](#statements-separated-by-) | warning | statements separated by `;` |
 | [`unconstructibleType`](#exported-type-no-one-can-get) | error | an exported nominal type nothing its module exports gives out |
 | [`repeatedPulls`](#sequence-with-effects-pulled-more-than-once) | warning | a sequence whose steps require contexts pulled more than once |
-| [`unusedAllows`](#allow-that-suppresses-nothing) | warning | an `@allow` that suppresses nothing |
 | [`linterFailed`](#when-the-linter-fails) | warning | the linter could not check a module |
 
 # Why it matters
@@ -364,15 +363,6 @@ reported either, though the variable may stand for contexts where the function i
 The fix, for a local whose type isn't written, pulls the sequence once into a list, `def xs = numbers() \seq.toList`,
 and passes the list on as a sequence, `\list.toSeq`, where a use of it needs a `seq`.
 
-## `@allow` that suppresses nothing
-
-```nanyx
--- Linter warning: `default/unusedBindings` reports nothing in this definition
-@allow(default/unusedBindings)
-def total: () -> int = { 100 }
-```
-
-The rule (`unusedAllows`) reports each rule an [`@allow`](../tour/attributes#allow) names that suppresses nothing in the def after it, so that an `@allow` doesn't outlive the code it was written for. It also reports a rule or linter there is none of. It is a warning by default. When the `@allow` names only that rule, its fix removes the `@allow`.
 
 ## When the linter fails
 
@@ -391,6 +381,25 @@ def total: () -> int = { ->
   }
   draft()
 }
+```
+## `@allow` that suppresses nothing
+
+```nanyx
+-- Linter warning: `default/unusedBindings` reports nothing in this definition
+@allow(default/unusedBindings)
+def total: () -> int = { 100 }
+```
+
+An `@allow` that suppresses nothing is reported under `lint/unusedAllows`, for each rule it names that reports nothing in the def after it, so that an `@allow` doesn't outlive the code it was written for. It also reports a rule or linter there is none of. The check isn't one of this linter's rules but the linter host's own, since only the host sees every linter's diagnostics, so it runs whenever any linter does. It is a warning by default. When the `@allow` names only that rule, its fix removes the `@allow`.
+
+Its severity is set apart from any linter's rules, in the manifest's `lint`, and in a script by a `::lint` line that names it by its code, which needs no `::linter` above it:
+
+```nanyx fragment
+lint = (unusedAllows = #off)
+```
+
+```nanyx fragment
+::lint lint/unusedAllows #error
 ```
 
 # Learn more

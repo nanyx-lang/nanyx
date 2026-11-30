@@ -23,12 +23,13 @@ it; the compiler gives it the rule's code and the severity the project sets for 
 ## `Ty`
 
 ```nanyx fragment
-type Ty = #variable(string) | #primitive(string) | #named(name: string, arguments: list(self), isNominal: bool) | #function(input: self, output: self, contexts: list(self)) | #record(list((string, self))) | #openRecord(list((string, self))) | #tag(name: string, payload: #some(self) | #none) | #union(tags: list(self), isOpen: bool) | #applied(name: string, arguments: list(self)) | #other(string)
+type Ty = #variable(string) | #primitive(string) | #named(name: string, arguments: list(self), isNominal: bool) | #function(input: self, output: self, contexts: list(self)) | #record(list((string, self))) | #openRecord(list((string, self))) | #tag(name: string, payload: #some(self) | #none) | #union(tags: list(self), isOpen: bool) | #applied(name: string, arguments: list(self)) | #contexts(list(self)) | #other(string)
 ```
 
 A type as type checking found it. A `#named` type is an alias or a nominal type, written by its
 name and its arguments rather than what it stands for. A `#function` requires its `contexts`
-where it is called. `undefined`, the type of what never gives a value, is the `#union` of no
+where it is called. `#contexts` are the contexts a type is given as an argument, as the last of
+`[Log] seq(int)`'s. `undefined`, the type of what never gives a value, is the `#union` of no
 tags. A type the compiler can't describe here is `#other`, as it writes it.
 
 ## `SymbolId`
@@ -138,7 +139,7 @@ What type checking found out about the module a linter checks, asked by node or 
 - `symbol`: A symbol by its id.
 - `symbols`: The symbols the module declares: its definitions, types, parameters, pattern variables and
   imports, each with where it is declared.
-- `typeOfSymbol`: The type of a declaration.
+- `typeOfSymbol`: The type of a declaration, this module's or one it imports.
 - `contextsOf`: The contexts a top-level def requires, written or inferred.
 - `referencesTo`: The nodes in the module that refer to a symbol: for an import, the names that came in
   through it. A call the compiler made for a node, rather than one written, refers to what the

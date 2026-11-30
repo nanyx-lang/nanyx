@@ -140,5 +140,13 @@ they can't be rebuilt to the same bytes, and keep the SHA-256 the index recorded
   `nanyx publish` and the index's sync compare the exported API, as Elm does, rather than trusting the author's
   version number. `api.json` is packed with each version so that neither the comparison nor the index's site has to
   compile the package.
-- **Packages ship source.** The compiler inlines imported modules into one WebAssembly module, so there is no compiled
-  form to ship, and source works with every compiler that supports the package's language level.
+- **Packages ship source, and will keep doing so.** The compiler checks and lowers a program and everything it imports
+  as one, specialising generics, threading contexts and inlining across modules into one WebAssembly module, so a
+  dependency's code is needed, not only its types, and there is no separate compilation of packages, nor any planned.
+  Source works with every compiler that supports the package's language level, and a debugger, a crash's stack and go
+  to definition show a dependency's own code. A compiled or checked format would tie each package to a format version,
+  and through it to compilers, which is the coupling packages should be free of. What source costs is paid once per
+  compiler: a package in the cache keeps its checked modules beside it ([The cache](#the-cache)), and the standard
+  library ships checked. A package that needs more of the compiler than the language, as a host does today, is tied to
+  one compiler by what it uses, not by being source; the way out is a versioned interface it declares
+  ([#2632](https://github.com/nanyx-lang/nanyx/issues/2632)), as a linter has its contract.

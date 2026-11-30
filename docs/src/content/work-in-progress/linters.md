@@ -174,7 +174,11 @@ for `shadowedPreludeNames`. The rules about types added three
 ([#3179](https://github.com/nanyx-lang/nanyx/issues/3179)): `describeAll`, types written together as hover writes them,
 so that a variable they share has one name; `unfold`, what an alias, or a nominal type that isn't private, stands for;
 and `signatureOf`, a def's type and contexts as an annotation of it writes them. `describe`, `describeAll` and `unfold`
-work on the type the linter was given, so its variables are told apart as the compiler tells them.
+work on the type the linter was given, so its variables are told apart as the compiler tells them. `repeatedPulls`
+([#3180](https://github.com/nanyx-lang/nanyx/issues/3180)) added a case to `Ty`, `#contexts`, the contexts a type is
+given as an argument, as `[Log] seq(int)` is, and made `typeOfSymbol` answer for a def the module imports, such as
+`seq.length`, whose declared type says which of its parameters are sequences. Which calls are in tail position,
+for `nonTailRecursion`, is the linter's own walk over the syntax.
 
 ## What a linter reports
 
@@ -223,8 +227,9 @@ package; what is left is moving its rules into the package, and the playground.
   one `<name>/linterFailed` warning, as today, and the module still compiles.
 - **`@allow` is the host's.** Only the host sees every linter's diagnostics, so it is the host, not the official linter,
   that reports an `@allow` that suppresses nothing, or names a linter or rule there is none of. It does so whenever any
-  linter runs, under a code of its own, `lint/unusedAllows` in place of today's `default/unusedAllows`, set in the
-  manifest apart from any linter's rules (decided by the maintainer).
+  linter runs, under a code of its own, `lint/unusedAllows`, set in the manifest's `lint` apart from any linter's
+  rules, and in a script by `::lint lint/unusedAllows` (built,
+  [#3181](https://github.com/nanyx-lang/nanyx/issues/3181): `Linters.host`).
 - **Who runs it.** `nanyx check`, `build`, `run` and `test` lint as they do now, and so does the language server. There
   is no `nanyx lint` command: `nanyx check` is it. The compiler's core (`NanyxCompiler`) doesn't reference the Wasm
   backend or the runtime, so it takes the linters to run as functions, as `LinterOptions` holds them now; the CLI,
@@ -278,9 +283,11 @@ and its tests show it reports what it did:
    `shadowedPreludeNames`; built, [#3178](https://github.com/nanyx-lang/nanyx/issues/3178): `lint.style` in the
    package); the rules about types (built, [#3179](https://github.com/nanyx-lang/nanyx/issues/3179): `lint.types` in
    the package, `unannotatedExports`, `resultOnlyTypeVariable`, `unconstructibleType`, `noTagInCommon` and
-   `redundantTypeName`); `repeatedPulls`; `nonTailRecursion`. The tests in
+   `redundantTypeName`); `repeatedPulls` and `nonTailRecursion` (built,
+   [#3180](https://github.com/nanyx-lang/nanyx/issues/3180): `lint.pulls` and `lint.recursion` in the package). The
+   tests in
    `Features/Linters` stay, and run the package: same codes, messages, spans and fixes.
-   `unusedAllows` moves to the host as `lint/unusedAllows` in this stage too.
+   `unusedAllows` has moved to the host as `lint/unusedAllows` (built, [#3181](https://github.com/nanyx-lang/nanyx/issues/3181)).
 4. **The F# rules go.** `Linters.fs` keeps only the host, the `Linter*.fs` rule files are deleted, and a Deep dives
    page describes how linters run.
 5. **The playground** runs linter packages with the browser's WebAssembly engine.

@@ -27,6 +27,7 @@ let rec private tyDataGiving (given: Ty -> LintData -> unit) (ty: Ty) : LintData
             let rests, tags = items |> List.partition (function TyVar _ -> true | _ -> false)
             DTag("union", DRecord [ "tags", DList(List.map tyData tags); "isOpen", DBool(not rests.IsEmpty) ])
         | TyApply(name, args) -> DTag("applied", DRecord [ "name", DText name; "arguments", DList(List.map tyData args) ])
+        | TyContexts contexts -> DTag("contexts", DList(List.map tyData contexts))
         | _ -> DTag("other", DText(Unifier.tyToString ty))
     given ty data
     data
@@ -105,6 +106,7 @@ and private ofTyDataWritten (given: LintData -> Ty option) (data: LintData) : Ty
         match field "name" value, field "arguments" value |> Option.bind all with
         | Some(DText name), Some args -> Some (TyApply(name, args))
         | _ -> None
+    | DTag("contexts", items) -> all items |> Option.map TyContexts
     | _ -> None
 
 /// The answers to a linter's questions about `model`, the module it checks (see the module), or why a question can't
@@ -258,7 +260,13 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
         | DTag("symbols", _) ->
             let own = model.Symbols |> Map.toList |> List.map snd |> List.filter (fun symbol -> symbol.Declaration.File = model.File && not (SourceSpan.isNone symbol.Declaration))
             Ok (DList(own |> List.sortBy (fun symbol -> symbol.Declaration.Start) |> List.map symbolData))
-        | DTag("typeOfSymbol", DInt id) -> Ok (tyAt model.SymbolTypes id)
+        | DTag("typeOfSymbol", DInt id) ->
+            model.SymbolTypes
+            |> Map.tryFind id
+            |> Option.orElse (model.ImportedContextTypes |> Map.tryFind id |> Option.map fst)
+            |> Option.map tyData
+            |> option "unknown"
+            |> Ok
         | DTag("contextsOf", DInt id) ->
             let contexts =
                 match model.ContextTypes |> Map.tryFind id with

@@ -103,7 +103,7 @@ type Manifest =
       /// The files from GitHub it depends on, each a module of the package, in the order `dependencies` lists them.
       Files: FileReference list
       /// The linters built into the compiler that the manifest's `linters` turns on, and the severities their
-      /// `settings` set.
+      /// `settings` set, with those its `lint` sets the linter host's own checks (see `Linters.host`).
       Linters: LinterOptions
       /// The linter packages the manifest's `linters` names, in the order it lists them, which a build reads (see
       /// `Package.LinterPackages`).
@@ -126,7 +126,7 @@ module Manifest =
     let extension = ".nyxp"
 
     /// The fields a manifest may have. `formatter` is the formatter's, which checks what is in it.
-    let private fields = [ "package"; "dependencies"; "linters"; "host"; "formatter" ]
+    let private fields = [ "package"; "dependencies"; "linters"; "lint"; "host"; "formatter" ]
 
     let private packageFields = [ "name"; "version"; "sources"; "tests"; "repository"; "nanyx"; HostPackages.field; HostLibraries.field; LinterPackages.field ]
 
@@ -282,14 +282,11 @@ module Manifest =
     /// The severities as a manifest writes them: `#error`, `#warning`, ...
     let private severityTags = severities |> List.map (fst >> sprintf "#%s") |> String.concat ", "
 
-    /// The severities `settings`, an entry of `linters`, gives the rules of the linter package `package`, whose codes
-    /// start with `name` and whose rules are `rules`: `settings = (rules = (unusedBindings = #error))`, by code. A rule
-    /// the linter doesn't have is an error that names those it has.
-    let private settingsOf (problems: Problems) (package: string) (name: string) (rules: Rule list) (settings: DataValue) : (string * Severity option) list =
-        let known = rules @ [ Linters.failedRule ] |> List.map _.Id
-        problems.Record $"the settings of '{package}'" [ "rules" ] settings
-        |> Option.bind (DataValue.field "rules")
-        |> Option.bind (fun field -> problems.Record $"the rules of '{package}'" known field.Value)
+    /// The severities `value`, `what` in messages, gives the rules `rules`, whose codes start with `name`: `(unusedBindings
+    /// = #error)`, by code. A rule not among them is an error that names those there are.
+    let private severitiesOf (problems: Problems) (what: string) (name: string) (rules: Rule list) (value: DataValue) : (string * Severity option) list =
+        let known = rules |> List.map _.Id
+        problems.Record what known value
         |> Option.defaultValue []
         |> List.choose (fun rule ->
             match rule.Value.Data with
@@ -302,6 +299,20 @@ module Manifest =
                     rule.Value.Location
                     $"the rule {rule.Name} must be {severityTags}, not {DataValue.describe rule.Value}"
                 None)
+
+    /// The severities `settings`, an entry of `linters`, gives the rules of the linter package `package`, whose codes
+    /// start with `name` and whose rules are `rules`: `settings = (rules = (unusedBindings = #error))`, by code. A rule
+    /// the linter doesn't have is an error that names those it has.
+    let private settingsOf (problems: Problems) (package: string) (name: string) (rules: Rule list) (settings: DataValue) : (string * Severity option) list =
+        problems.Record $"the settings of '{package}'" [ "rules" ] settings
+        |> Option.bind (DataValue.field "rules")
+        |> Option.map (fun field -> severitiesOf problems $"the rules of '{package}'" name (rules @ [ Linters.failedRule ]) field.Value)
+        |> Option.defaultValue []
+
+    /// The severities `value`, the manifest's `lint`, gives the linter host's own checks (see `Linters.host`):
+    /// `lint = (unusedAllows = #off)`, by code.
+    let private hostChecksOf (problems: Problems) (what: string) (value: DataValue) : (string * Severity option) list =
+        severitiesOf problems what Linters.host.Name Linters.host.Rules value
 
     /// The linter package `name` the entry `value` of `linters`, whose fields are `fields`, names, if the entry is right:
     /// one from the index, at a version, or one found by its `path`, relative to `root`, which has no version. Whether it
@@ -465,7 +476,13 @@ module Manifest =
         problems.Record what [ LinterPackages.rootField; LinterPackages.nameField; LinterPackages.rulesField ] value
         |> Option.iter (fun fields ->
             problems.RequiredText what value.Location fields LinterPackages.rootField anyText "" |> ignore
-            problems.RequiredText what value.Location fields LinterPackages.nameField linterNamePattern "a word in camelCase, the first part of its rules' codes, as `acme`" |> ignore
+            match problems.RequiredText what value.Location fields LinterPackages.nameField linterNamePattern "a word in camelCase, the first part of its rules' codes, as `acme`" with
+            | Some name when name = Linters.host.Name ->
+                problems.Add
+                    DiagnosticCodes.InvalidManifestValue
+                    (DataValue.field LinterPackages.nameField fields).Value.Value.Location
+                    $"The linter host's own checks have the codes that start `{name}/`, as `{name}/unusedAllows`: give the linter another name"
+            | _ -> ()
             let severityTags = LinterPackages.defaultSeverities |> List.map (fst >> sprintf "#%s") |> String.concat ", "
             match DataValue.field LinterPackages.rulesField fields with
             | Some { DataField.Value = { DataValue.Data = DataList rules } } ->
@@ -728,6 +745,13 @@ module Manifest =
         let options, packages = readLinters problems None value
         options, packages, problems.All
 
+    /// The severities `value` gives the linter host's own checks, written as a manifest's `lint` is, `what` in messages,
+    /// with what is wrong with it: how a script's `::lint lint/unusedAllows #off` lines are read (see `Script`).
+    let internal hostChecks (what: string) (value: DataValue) : (string * Severity option) list * Diagnostic list =
+        let problems = Problems()
+        let severities = hostChecksOf problems what value
+        severities, problems.All
+
     /// The severities the `settings` of `entry` give the rules of the linter `linter` declares, by code, with what is
     /// wrong with them: a rule it doesn't declare is an error that names those it does.
     let internal linterSettings (entry: LinterEntry) (linter: LinterDeclaration) : (string * Severity option) list * Diagnostic list =
@@ -831,6 +855,8 @@ module Manifest =
                     name, version, problems.Strings "package" fields "sources" |> Option.map (List.map fst), tests, repository, nanyx
                 | None -> None, None, None, None, None, None
             let linters = field "linters" |> Option.map (fun field -> readLinters problems (Some(Path.GetDirectoryName path)) field.Value)
+            let linterOptions = linters |> Option.map fst |> Option.defaultValue Linters.none
+            let hostChecks = field "lint" |> Option.map (fun field -> hostChecksOf problems "`lint`" field.Value) |> Option.defaultValue []
             let host = field "host" |> Option.bind (fun field -> readHost problems (Path.GetDirectoryName path) field.Value)
             match problems.All with
             | [] ->
@@ -848,7 +874,7 @@ module Manifest =
                       Dependencies = dependencies |> Option.map fst |> Option.defaultValue []
                       Files = dependencies |> Option.map snd |> Option.defaultValue []
                       // No `linters` means no linters: a package turns on the official one by naming nanyx.lint.
-                      Linters = linters |> Option.map fst |> Option.defaultValue Linters.none
+                      Linters = { linterOptions with Severities = (linterOptions.Severities, hostChecks) ||> List.fold (fun severities (code, severity) -> Map.add code severity severities) }
                       LinterPackages = linters |> Option.map snd |> Option.defaultValue []
                       // No `host` means a library: an application names the host it runs under.
                       Host = host

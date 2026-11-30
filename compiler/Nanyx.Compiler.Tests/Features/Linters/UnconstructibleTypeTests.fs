@@ -127,4 +127,4 @@ let ``An allow before the type suppresses it`` () =
     let codes = result.Diagnostics |> List.map _.Code
     Assert.DoesNotContain("default/unconstructibleType", codes)
     // The `@allow` suppressed something, so it is not reported as suppressing nothing.
-    Assert.DoesNotContain("default/unusedAllows", codes)
+    Assert.DoesNotContain("lint/unusedAllows", codes)
