@@ -107,10 +107,29 @@ let ``A def whose operands turn out to be numbers requires nothing`` () =
         Assert.Equal(expected, Unifier.tyToString typed.Types.["r"])
 
 [<Fact>]
-let ``A local function requires no contexts, so its arithmetic is on numbers`` () =
+let ``A local function that does not write its type requires the contexts of its arithmetic, and so does its caller`` () =
+    // #2739: `twice` is `[Add(a)] a -> a`, so `r`, which calls it with its parameter, is too.
     let typed = compileClean "def r = { n ->\n  def twice = { v -> v + v }\n  twice(n)\n}\n"
-    Assert.True(typed.InferredContextTypes.IsEmpty)
-    Assert.Equal("int -> int", Unifier.tyToString typed.Types.["r"])
+    let contextsOf name =
+        typed.Symbols
+        |> Map.values
+        |> Seq.find (fun symbol -> symbol.Name = name)
+        |> fun symbol -> typed.InferredContextTypes.[symbol.Id]
+        |> List.map (function TyApply(context, _) -> context | other -> failwith $"Unexpected inferred context: %A{other}")
+    Assert.Equal<string list>([ "Add" ], contextsOf "twice")
+    Assert.Equal<string list>([ "Add" ], contextsOf "r")
+    Assert.Equal("a -> a", Unifier.tyToDisplayString Ascii typed.Types.["r"])
+
+[<Fact>]
+let ``A local function that writes its type, or needs Num, requires no more contexts, so its arithmetic is on numbers`` () =
+    let cases =
+        [ "def r = { n ->\n  def twice: int -> int = { v -> v + v }\n  twice(n)\n}\n"
+          // `Num`'s associated `fraction` is not inferred for a local function yet.
+          "def r = { n ->\n  def square = { v -> v * v }\n  square(n)\n}\n" ]
+    for source in cases do
+        let typed = compileClean source
+        Assert.True(typed.InferredContextTypes.IsEmpty, $"Unexpected inferred contexts in: {source}")
+        Assert.Equal("int -> int", Unifier.tyToString typed.Types.["r"])
 
 [<Fact>]
 let ``A def the module names as a value requires the context of its arithmetic all the same`` () =
