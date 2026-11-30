@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.52",
+  "version": "0.9.53",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -154,6 +154,12 @@
         "command": "nanyx.runFile",
         "title": "Nanyx: Run the current file",
         "icon": "$(play)",
+        "enablement": "editorLangId == nanyx || resourceLangId == nanyx"
+      },
+      {
+        "command": "nanyx.runPackage",
+        "title": "Nanyx: Run the current package",
+        "icon": "$(run-all)",
         "enablement": "editorLangId == nanyx || resourceLangId == nanyx"
       },
       {
@@ -313,6 +319,13 @@
         {
           "command": "nanyx.debugFile",
           "when": "resourceExtname == .nyx && !isInDiffEditor",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "nanyx.runPackage",
+          "when": "resourceExtname == .nyx && resourcePath in nanyx.packageFiles && !isInDiffEditor",
           "group": "navigation"
         }
       ]
