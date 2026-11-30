@@ -8,6 +8,22 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.65.0
+
+*30 November 2026*
+
+Completion in the editor knows the contexts the code is given and the type expected where you are writing.
+
+**Tools**
+
+- Completion offers the members of the contexts in scope: those a def's signature gives it, those a lambda's type
+  requires, and those a `use` loads. Each is shown with its context's name, and a def that doesn't write its type, which
+  can't call them, isn't offered them ([VS Code extension](../standard-tools/vs-code-extension)).
+- What fits the type expected at the cursor is offered first: values of that type, then functions that give one. It
+  ranks a call's arguments, including one not written yet in `apply(|)`, the value of a def that writes its type, the
+  branches of an `if`, an operator's operands and the fields after a dot, and works while the text doesn't parse.
+- After `with`, where the name of a field to update goes, completion offers the fields of the record being updated.
+
 # 0.64.0
 
 *30 November 2026*
