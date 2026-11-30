@@ -316,6 +316,16 @@ module internal ContextInference =
         let found = instances |> Map.tryFind pending.Call |> Option.defaultValue (List.replicate pending.Count None)
         instances |> Map.add pending.Call (found |> List.updateAt pending.Index (Some instance))
 
+    /// `state` without the instances the calls in the top-level def `name` left to be found of its own variables,
+    /// `scheme`'s quantified ones, for a def with a type error, which may be what left them variables. The def requires
+    /// no context of them, so its callers, who did nothing wrong, aren't told they lack one; its error is reported once
+    /// (#3361).
+    let internal withoutOwnRequirements (state: InferState) (name: Identifier) (scheme: TypeScheme) : InferState =
+        let onOwnVariables (pending: PendingContextInstance) =
+            pending.Def = name
+            && pending.ArgTys |> List.exists (fun ty -> not (Set.intersect scheme.Quantified (TypeEnv.freeTyVars (resolveSoFar state ty))).IsEmpty)
+        { state with PendingContextInstances = state.PendingContextInstances |> List.filter (onOwnVariables >> not) }
+
     /// Finds the instances the calls in the unannotated top-level def `name` (declared as `symbol`) left to be found
     /// once it was inferred, now that it is generalised as `scheme`. A call whose arguments turned out to be variables
     /// of the def's own type finds the instance the def then requires itself; one whose arguments turned out to be

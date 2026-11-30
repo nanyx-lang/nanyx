@@ -18,9 +18,9 @@ module internal ArithmeticInference =
     type Generalising =
         /// A local def, which settles those on a type it would be generic in: they are on numbers.
         | LocalDef
-        /// The top-level def of this name, which settles all of its own: one on a variable of its type stays pending,
-        /// for the def to require a context of it (see `require`), and any other is on numbers.
-        | TopLevelDef of Identifier
+        /// The top-level def of this name, written at `span`, which settles all of its own: one on a variable of its type
+        /// stays pending, for the def to require a context of it (see `require`), and any other is on numbers.
+        | TopLevelDef of name: Identifier * span: SourceSpan
 
     /// `state` with the operands of `pending`, now of the type `ty`, numbers: `int`, unless they are already `float` or
     /// a sized number. The operands of `++` are left as they are: what they are joined as is up to whatever else
@@ -70,17 +70,20 @@ module internal ArithmeticInference =
                 let own =
                     match generalising with
                     | LocalDef -> state.PendingArithmetic
-                    | TopLevelDef name -> state.PendingArithmetic |> List.filter (fun pending -> pending.InDef = name)
+                    | TopLevelDef(name, _) -> state.PendingArithmetic |> List.filter (fun pending -> pending.InDef = name)
                 let resolved = own |> List.map (fun pending -> pending, Unifier.apply subst pending.OperandTy)
                 let stays =
                     match generalising with
                     | LocalDef -> fun (_: PendingArithmetic) (ty: Ty) -> not (isOwn ty)
-                    | TopLevelDef name ->
+                    | TopLevelDef(_, span) ->
                         let onVariables =
                             resolved |> List.filter (fun (pending, ty) -> isOwn ty && (OperatorContexts.smallest state pending.MemberName).IsSome)
                         // A def whose type an annotation cannot write requires nothing (see `ContextInference.annotation`).
                         let writable () = (ContextInference.typeExprOf (ContextInference.varNames tentative.Type) tentative.Type).IsSome
-                        let requires = not onVariables.IsEmpty && writable ()
+                        // Nor does one with a type error, which may be what left the variable unsolved: its callers did
+                        // nothing wrong, and its error is reported once (#3361).
+                        let failed () = Solving.failsWithin span state.Constraints
+                        let requires = not onVariables.IsEmpty && writable () && not (failed ())
                         let operators = onVariables |> List.map (fun (pending, _) -> pending.Operator) |> Set.ofList
                         fun pending _ -> requires && operators.Contains pending.Operator
                 let staying, numbers = resolved |> List.partition (fun (pending, ty) -> stays pending ty)
