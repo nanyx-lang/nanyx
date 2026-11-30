@@ -1,4 +1,5 @@
-import { ChildProcess, spawn } from "child_process";
+import { spawn } from "child_process";
+import { LanguageClient } from "vscode-languageclient/node";
 import * as path from "path";
 import * as vscode from "vscode";
 import { testHits } from "./dbgValues";
@@ -8,9 +9,8 @@ import {
   DiagnosticEvent,
   isListed,
   LineSplitter,
-  listArguments,
+  ListedTest,
   Listing,
-  listingOf,
   mapLimited,
   ModuleTests,
   moduleId,
@@ -26,8 +26,15 @@ import {
   TestRunEvent
 } from "./tests";
 
-/** How many `nanyx test --list`s run at once: each builds a package, so more than a few starve the language server. */
+/** How many packages the language server is asked to list at once: each is a check, so more would hold up its other answers. */
 const listingsAtOnce = 2;
+
+/** What the language server's `nanyx/tests` gives: a package's or a script's tests, and why it couldn't read one. */
+interface ServerListing {
+  built: boolean;
+  tests: ListedTest[];
+  error?: string;
+}
 
 /** The command a "Run test" link runs, with the test item's ID. */
 export const COMMAND_RUN_TEST = "nanyx.runTest";
@@ -67,12 +74,13 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   private everything = false;
   /** The last listing of each package and script, by what `nanyx test` is given. */
   private readonly listings = new Map<string, { target: string; directory: string; listing: Listing }>();
-  /** The refresh running last, and the listings it is running, which a newer one stops. */
+  /** The refresh running last, and what cancels its listings, which a newer one does. */
   private generation = 0;
-  private readonly listing = new Set<ChildProcess>();
+  private listingsCancelled: vscode.CancellationTokenSource | undefined;
 
   constructor(
     private readonly compiler: () => string | undefined,
+    private readonly client: () => LanguageClient | undefined,
     private readonly log: (message: string) => void,
     private readonly dbg: DbgView
   ) {
@@ -140,13 +148,15 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     const changed = [...this.changed];
     this.everything = false;
     this.changed.clear();
-    const executable = this.compiler();
-    if (!executable) {
+    const client = this.client();
+    if (!client) {
       return;
     }
     const generation = ++this.generation;
-    this.listing.forEach((process) => process.kill());
-    this.listing.clear();
+    this.listingsCancelled?.cancel();
+    this.listingsCancelled?.dispose();
+    const cancelled = new vscode.CancellationTokenSource();
+    this.listingsCancelled = cancelled;
     // Without an exclude of its own, `findFiles` leaves out what `files.exclude` does.
     const manifests = await vscode.workspace.findFiles("**/*.nyxp");
     const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
@@ -163,7 +173,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     const owners = new Set(changed.map((file) => ownerOf(file, names)));
     const stale = targets.filter(({ target }) => everything || owners.has(target) || !this.listings.has(target));
     const found = await mapLimited(stale, listingsAtOnce, async (target) =>
-      generation === this.generation ? { ...target, listing: await this.list(executable, target.target, target.directory) } : undefined
+      generation === this.generation ? { ...target, listing: await this.list(client, target.target, cancelled.token) } : undefined
     );
     // A newer refresh has stopped this one's listings, and shows its own.
     if (generation !== this.generation) {
@@ -185,17 +195,23 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     this.lensesChanged.fire();
   }
 
-  /** The listing of `target`'s tests, run in `directory`: none when `nanyx test` can't list them, which it logs. */
-  private async list(executable: string, target: string, directory: string): Promise<Listing> {
-    const process = spawn(executable, listArguments(target), { cwd: directory });
-    this.listing.add(process);
-    const { lines, errors } = await collect(process);
-    this.listing.delete(process);
-    const listing = listingOf(lines);
-    if (!listing.built && errors.trim() !== "" && process.signalCode === null) {
-      this.log(`nanyx test --list ${target}: ${errors.trim()}`);
+  /**
+   * The listing of `target`'s tests, as the language server's `nanyx/tests` gives it from a check in its own process,
+   * which reuses the modules it has checked already: none when it can't list them, which it logs.
+   */
+  private async list(client: LanguageClient, target: string, token: vscode.CancellationToken): Promise<Listing> {
+    try {
+      const listed = await client.sendRequest<ServerListing>("nanyx/tests", { target }, token);
+      if (listed.error) {
+        this.log(`Listing the tests of ${target}: ${listed.error}`);
+      }
+      return { built: listed.built, tests: listed.tests };
+    } catch (error) {
+      if (!token.isCancellationRequested) {
+        this.log(`Listing the tests of ${target}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return { built: false, tests: [] };
     }
-    return listing;
   }
 
   /** The tree of `root`: the package or script, each module, and each test, where it is written. */
@@ -429,19 +445,4 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     });
     run.failed(item, message);
   }
-}
-
-/** What `process` writes to standard output, as lines, and to standard error, once it ends. */
-function collect(process: ChildProcess): Promise<{ lines: string[]; errors: string }> {
-  return new Promise((resolve) => {
-    const splitter = new LineSplitter();
-    const lines: string[] = [];
-    let errors = "";
-    process.stdout?.setEncoding("utf8");
-    process.stdout?.on("data", (chunk: string) => lines.push(...splitter.push(chunk)));
-    process.stderr?.setEncoding("utf8");
-    process.stderr?.on("data", (chunk: string) => (errors += chunk));
-    process.on("error", (error) => (errors += error.message));
-    process.on("close", () => resolve({ lines: [...lines, ...splitter.end()], errors }));
-  });
 }

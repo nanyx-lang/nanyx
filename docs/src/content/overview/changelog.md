@@ -8,6 +8,17 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.63.0
+
+*30 November 2026*
+
+The editor lists tests without building them.
+
+**Tools**
+
+- The language server lists a package's or a script's tests, from a check in its own process that reuses what it has
+  checked already, and VS Code's Testing view asks it rather than starting `nanyx test --list` for each package. It
+  needs extension 0.9.52 ([VS Code extension](../standard-tools/vs-code-extension#testing)).
 # 0.62.0
 
 *30 November 2026*
