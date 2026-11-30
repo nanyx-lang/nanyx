@@ -653,12 +653,17 @@ module Package =
         | Result.Ok(Some manifestPath) -> Manifest.read manifestPath |> Result.toOption |> Option.map (fun manifest -> manifest, filePath)
         | _ -> None
 
+    /// The manifest of the package the file at `filePath` is a source file or a test file of, if it is in one whose
+    /// manifest reads. `nanyx test` runs such a file's tests as part of its package's test build, where its module is
+    /// imported by its name.
+    let fileOf (filePath: string) : Manifest option =
+        match manifestOver filePath with
+        | Some (manifest, filePath) when selects manifest filePath -> Some manifest
+        | _ -> None
+
     /// The name of the package the file at `filePath` is a source file or a test file of, if it is in one whose manifest
     /// reads.
-    let nameFor (filePath: string) : string option =
-        match manifestOver filePath with
-        | Some (manifest, filePath) when selects manifest filePath -> Some manifest.Name
-        | _ -> None
+    let nameFor (filePath: string) : string option = fileOf filePath |> Option.map _.Name
 
     /// The manifest of the package the file at `filePath` is a test file of, if it is one: its `tests` select the file,
     /// and its `sources` don't. Only a test build has such a file, so `nanyx test` runs its tests as part of the package.

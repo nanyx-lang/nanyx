@@ -56,7 +56,7 @@ def main = {
   print("hi")
 }
 """
-    directory.Write "src/checks.nyx" checks
+    directory.Write "src/checks.nyx" ("module checks\n\n" + checks)
     let outcome = nanyxInWithVariables directory.Path [ "GREETING", "hello" ] [ "test"; Path.Combine("src", "checks.nyx") ]
     Assert.True((outcome.ExitCode = 0), outcome.StandardError + outcome.StandardOutput)
     Assert.Equal<string list>([ "adds up"; "reads the greeting" ], TraceStore.list directory.Path None |> List.map _.Header.Function.Name |> List.sort)
