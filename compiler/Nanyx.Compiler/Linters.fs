@@ -550,6 +550,36 @@ module ResultOnlyTypeVariables =
         |> List.ofSeq
         |> List.sortBy (fun report -> report.Span.Start)
 
+/// The official linter's `unusedResults` rule, which its package, `nanyx.lint`, implements (`lint.results`).
+module UnusedResults =
+    let rule =
+        { Id = "unusedResults"
+          Title = "Unused result"
+          DefaultSeverity = Severity.Error
+          Unnecessary = false
+          Description =
+            "A statement of a block, other than its last, whose value is not `()` and is thrown away. Bind it to a name, or pass it to `ignore` to say it is not needed." }
+
+/// The official linter's `uselessExpressions` rule, which its package, `nanyx.lint`, implements (`lint.results`).
+module UselessExpressions =
+    let rule =
+        { Id = "uselessExpressions"
+          Title = "Useless expression"
+          DefaultSeverity = Severity.Error
+          Unnecessary = false
+          Description =
+            "A statement of a block, other than its last, whose value is thrown away and which can do nothing else, because neither its type nor any call in it requires a context. Remove it, or use its value." }
+
+/// The official linter's `unawaitedTask` rule, which its package, `nanyx.lint`, implements (`lint.results`).
+module UnawaitedTasks =
+    let rule =
+        { Id = "unawaitedTask"
+          Title = "Unawaited task"
+          DefaultSeverity = Severity.Warning
+          Unnecessary = false
+          Description =
+            "A task that is thrown away though what it gives back isn't `()`: its value is never read. Await it, or start it for what it does, giving back `()`." }
+
 /// The official linter's `shadowedPreludeNames` rule, which its package, `nanyx.lint`, implements (`lint.style`).
 module ShadowedPreludeNames =
     let rule =
@@ -763,8 +793,7 @@ module Linters =
             fun model ->
                 NonTailRecursion.lint model @ UnreachableArms.lint model
                 @ NoTagInCommon.lint model @ UnreachableCode.lint model @ UnannotatedExports.lint model
-                @ ResultOnlyTypeVariables.lint model @ UnusedResults.lint model @ UselessExpressions.lint model
-                @ UnawaitedTasks.lint model
+                @ ResultOnlyTypeVariables.lint model
                 @ UnconstructibleTypes.lint model @ RepeatedPulls.lint model @ RedundantTypeNames.lint model
                 @ UndefinedPayloadArms.lint model }
 
@@ -774,7 +803,9 @@ module Linters =
     /// The ids of the official linter's rules that its package, `nanyx.lint`, implements, which the compiler's own rules
     /// leave to it. The rules move to the package a group at a time; the compiler runs the rest beside it.
     let packageRules : Set<string> =
-        set [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id
+        set
+            [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id
+              UnusedResults.rule.Id; UselessExpressions.rule.Id; UnawaitedTasks.rule.Id
               UseInBraces.rule.Id; StrayDocComments.rule.Id; ShadowedPreludeNames.rule.Id; Semicolons.rule.Id ]
 
     /// The linter `builtIn`, one of `all`, run as its package's linter `made` runs it: the package's reports, and the

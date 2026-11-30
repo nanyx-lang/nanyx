@@ -3,6 +3,9 @@ import * as assert from "node:assert/strict";
 import * as path from "path";
 import {
   buildFailureMessage,
+  isListed,
+  mapLimited,
+  ownerOf,
   LineSplitter,
   listArguments,
   listingOf,
@@ -141,4 +144,39 @@ test("a build that fails says so with its errors, each with where it is", () => 
 test("a place from the package's root is in its directory, counted from 0, and a full path stays as it is", () => {
   assert.deepEqual(positionOf("/work/app", "src/geometry.nyx", 13, 3), { path: path.join("/work/app", "src/geometry.nyx"), line: 12, character: 2 });
   assert.deepEqual(positionOf("/work/app", "/elsewhere/x.nyx", 1), { path: "/elsewhere/x.nyx", line: 0, character: 0 });
+});
+
+test("a package in a hidden directory or node_modules isn't listed, wherever its workspace folder is", () => {
+  const folder = path.join(path.sep, "repo");
+  assert.equal(isListed(path.join(folder, "packages", "acme", "acme.nyxp"), [folder]), true);
+  assert.equal(isListed(path.join(folder, ".claude", "worktrees", "a", "packages", "acme", "acme.nyxp"), [folder]), false);
+  assert.equal(isListed(path.join(folder, "web", "node_modules", "x", "x.nyxp"), [folder]), false);
+  // The folder itself may be in a hidden directory: only what is below it counts.
+  const hidden = path.join(path.sep, "home", ".work", "repo");
+  assert.equal(isListed(path.join(hidden, "acme.nyxp"), [hidden]), true);
+});
+
+test("a changed file lists again the package deepest in the tree that holds it, or the script it is", () => {
+  const outer = path.join(path.sep, "repo");
+  const inner = path.join(outer, "examples", "greeter");
+  const script = path.join(path.sep, "scratch", "a.nyx");
+  const targets = [outer, inner, script];
+  assert.equal(ownerOf(path.join(inner, "src", "main.nyx"), targets), inner);
+  assert.equal(ownerOf(path.join(outer, "src", "main.nyx"), targets), outer);
+  assert.equal(ownerOf(script, targets), script);
+  assert.equal(ownerOf(path.join(path.sep, "elsewhere", "b.nyx"), targets), undefined);
+});
+
+test("mapLimited runs at most its limit at once, and keeps the items' order", async () => {
+  let running = 0;
+  let most = 0;
+  const results = await mapLimited([5, 1, 3, 2, 4], 2, async (n) => {
+    running++;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, n));
+    running--;
+    return n * 10;
+  });
+  assert.deepEqual(results, [50, 10, 30, 20, 40]);
+  assert.equal(most, 2);
 });

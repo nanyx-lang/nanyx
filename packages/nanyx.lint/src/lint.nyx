@@ -7,6 +7,7 @@
 export module lint
 
 import (
+  lint.results as (unawaitedTask, unusedResults, uselessExpressions)
   lint.style as (semicolons, shadowedPreludeNames, strayDocComments, useInBraces)
   lint.unused as (unusedBindings, unusedContexts, unusedImports, unusedPrivateDefinitions)
   nanyx.analysis/analysis as (Analysis, Report)
@@ -21,6 +22,9 @@ export def lint: [Analysis] Module -> list(Report) = { m ->
       unusedImports(m)
       unusedPrivateDefinitions(m)
       unusedContexts(m)
+      unusedResults(m)
+      uselessExpressions(m)
+      unawaitedTask(m)
       useInBraces(m)
       strayDocComments(m)
       shadowedPreludeNames(m)

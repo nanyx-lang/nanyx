@@ -47,7 +47,11 @@ let rec private ofTyData (data: LintData) : Ty option =
             if read |> List.forall Option.isSome then Some (read |> List.choose id |> Map.ofList) else None
         | _ -> None
     match data with
-    | DTag("variable", DText name) -> Some (TyVar(TyVar.ordinary -1 (Some name)))
+    // `tyData` names a variable the compiler made up by its number, which makes it one again.
+    | DTag("variable", DText name) ->
+        match name.StartsWith "t" && fst (System.Int32.TryParse(name.Substring 1)) with
+        | true -> Some (TyVar(TyVar.ordinary (int (name.Substring 1)) None))
+        | false -> Some (TyVar(TyVar.ordinary -1 (Some name)))
     | DTag("primitive", DText name) -> Some (TyPrimitive name)
     | DTag("named", named) ->
         match field "name" named, field "arguments" named |> Option.bind all, field "isNominal" named with
@@ -161,6 +165,13 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
                  |> Seq.map _.Name
                  |> Seq.distinct
                  |> List.ofSeq)
+    let expressions =
+        lazy
+            (model.Syntax
+             |> List.collect SyntaxTree.ofItem
+             |> List.collect SyntaxTree.expressionsWithin
+             |> List.map (fun expr -> expr.Id, expr)
+             |> Map.ofList)
     let matches =
         lazy
             (model.Syntax
@@ -185,6 +196,7 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
         | DTag("module", _) -> Ok (LintSyntax.ofModule model.Syntax)
         | DTag("source", _) -> Ok (DText model.Source)
         | DTag("typeOf", DInt node) -> Ok (tyAt model.Types node)
+        | DTag("expandedTypeOf", DInt node) -> Ok (model.Types |> Map.tryFind node |> Option.map (Unifier.unalias >> tyData) |> option "unknown")
         | DTag("calleeTypeOf", DInt node) -> Ok (tyAt model.CalleeTypes node)
         | DTag("symbolOf", DInt node) -> Ok (symbolAt model.References node)
         | DTag("importOf", DInt node) -> Ok (symbolAt model.ImportReferences node)
@@ -203,7 +215,7 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
         | DTag("lowered", DInt node) -> Ok (ints (model.Lowered |> Map.tryFind node |> Option.defaultValue []))
         | DTag("describe", ty) ->
             match ofTyData ty with
-            | Some ty -> Ok (DText(Unifier.tyToString ty))
+            | Some ty -> Ok (DText(Unifier.tyToDisplayString Ascii ty))
             | None -> Error "It asked to describe something that isn't a type"
         | DTag("coveringArms", arm) ->
             match field "0" arm, field "1" arm with
@@ -220,6 +232,10 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
             Ok (model.References |> Map.tryFind node |> Option.bind contextOfMember.Value.TryFind |> Option.map DText |> option "none")
         | DTag("instanceDefinitions", _) -> Ok (DList(instanceDefinitions.Value |> List.map DText))
         | DTag("preludeNames", _) -> Ok (DList(preludeNames.Value |> List.map DText))
+        | DTag("isPure", DInt node) ->
+            Ok (DBool(expressions.Value |> Map.tryFind node |> Option.exists (ExpressionPurity.isPure model)))
+        | DTag("taskResultOf", DInt node) ->
+            Ok (model.Types |> Map.tryFind node |> Option.bind TaskScopes.resultOf |> Option.map (Unifier.unalias >> tyData) |> option "none")
         | DTag(name, _) -> Error $"It asked '{name}', which isn't a question a linter can ask"
         | _ -> Error "It asked something that isn't a question"
 

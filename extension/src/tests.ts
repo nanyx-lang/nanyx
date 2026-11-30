@@ -329,3 +329,49 @@ export function positionOf(root: string, file: string, line: number, column?: nu
   const full = path.isAbsolute(file) ? file : path.join(root, file);
   return { path: full, line: Math.max(0, line - 1), character: Math.max(0, (column ?? 1) - 1) };
 }
+
+/**
+ * Whether the tests of the package whose manifest is at `manifest` are listed, given the workspace's folders
+ * (`folders`): not when a directory between its folder and it is hidden, as `.claude` or `.git` is, or is
+ * `node_modules`. A repository's worktrees and tools' copies of packages are in such directories, and each would be
+ * built to be listed.
+ */
+export function isListed(manifest: string, folders: string[]): boolean {
+  const folder = folders.find((candidate) => isWithin(manifest, candidate));
+  const relative = folder === undefined ? path.basename(manifest) : path.relative(folder, manifest);
+  const directories = relative.split(/[\\/]/).slice(0, -1);
+  return !directories.some((directory) => directory.startsWith(".") || directory === "node_modules");
+}
+
+/** Whether `file` is in the directory `directory`, at any depth. */
+function isWithin(file: string, directory: string): boolean {
+  const relative = path.relative(directory, file);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+/**
+ * Which of `targets`, packages' directories and scripts, a change to `file` lists again: the script itself, or else the
+ * package deepest in the tree whose directory holds it. None for a file in none of them.
+ */
+export function ownerOf(file: string, targets: string[]): string | undefined {
+  if (targets.includes(file)) {
+    return file;
+  }
+  return targets
+    .filter((target) => isWithin(file, target))
+    .sort((a, b) => b.length - a.length)[0];
+}
+
+/** `work` done for each of `items`, at most `limit` at once, in the order of `items`. */
+export async function mapLimited<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}

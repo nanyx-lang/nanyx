@@ -285,7 +285,7 @@ Nothing starts it: like `Console`, the host provides it.
 - **A task nobody awaits is waited for,** as in Kotlin, not cancelled, as in Swift: a `start!` whose result is never
   used is probably started for what it does, and its effect was wanted.
   One whose result isn't `()` is more likely a forgotten `await`, so the default linter warns about it
-  (`UnawaitedTasks`, in `LinterTaskRules.fs`, as `unawaitedTask`), and `unusedResults` leaves every task to it.
+  (`unawaitedTask`, in `nanyx.lint`'s `lint.results`), and `unusedResults` leaves every task to it.
 - **`concurrent` is a function,** `Async.concurrent`, the same one that makes each def a scope, so a scope smaller than
   a def needs nothing of its own in the compiler.
 - **`await` is a function, not a keyword.** A keyword exists to capture the rest of a block; waiting on a task is an

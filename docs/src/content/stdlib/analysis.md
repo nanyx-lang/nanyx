@@ -100,6 +100,7 @@ places it relates to, each with what it is, and its fixes.
 context Analysis = (
   source: () -> string
   typeOf: NodeId -> #some(Ty) | #unknown
+  expandedTypeOf: NodeId -> #some(Ty) | #unknown
   calleeTypeOf: NodeId -> #some(Ty) | #unknown
   symbolOf: NodeId -> #some(Symbol) | #none
   importOf: NodeId -> #some(Symbol) | #none
@@ -117,6 +118,8 @@ context Analysis = (
   contextOfMember: NodeId -> #some(string) | #none
   instanceDefinitions: () -> list(string)
   preludeNames: () -> list(string)
+  isPure: NodeId -> bool
+  taskResultOf: NodeId -> #some(Ty) | #none
 )
 ```
 
@@ -124,6 +127,8 @@ What type checking found out about the module a linter checks, asked by node or 
 
 - `source`: The module's text, its line endings made `\n`: what spans are offsets into.
 - `typeOf`: The type of an expression, or `#unknown` where the compiler doesn't know it.
+- `expandedTypeOf`: The type of an expression as `typeOf` gives it, but with the alias it is, if it is one,
+  unfolded to what it stands for, as many times as it takes.
 - `calleeTypeOf`: The type of the function a call or pipe calls there, with the contexts it requires.
 - `symbolOf`: The symbol a name, call, pipe target or qualified name refers to, as written.
 - `importOf`: The import a name came in through.
@@ -153,5 +158,11 @@ What type checking found out about the module a linter checks, asked by node or 
 - `preludeNames`: The names the prelude brings into scope, which the module can name without importing them:
   its unqualified definitions. None in a module of the standard library, which the prelude
   is made from.
+- `isPure`: Whether an expression is pure: it can do nothing but give its value, because neither its type
+  nor any call in it requires a context. A call requires one when something provides a context
+  to it, when it finds an instance of one, or when the function it calls requires one. A context
+  variable counts, since it may stand for any context.
+- `taskResultOf`: What an expression gives back if it is a task of `nanyx/async`, with the alias it is, if it is
+  one, unfolded as `expandedTypeOf` unfolds it.
 
 <!-- End of the generated reference. -->
