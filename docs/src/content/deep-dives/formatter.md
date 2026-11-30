@@ -167,7 +167,8 @@ disagree. `nanyx lsp --no-format-hints` turns them off.
 formatted"), which names each one that isn't formatted and shows what it should be. A test rather than a CLI step,
 because the command can't read a Markdown file. Every example in `examples/` parses, and a test fails naming each one
 that doesn't, with its parse error ("Every example parses"); `RunExampleTests` runs each example and checks what it
-prints, or lists it as not run, with why.
+prints, or lists it as not run, with why, and `RunExamplePackageTests` runs the tests of the example packages under the
+HTTP host, which CI's run of the example packages under Wasmtime leaves out, with the tests' package store, so offline.
 A block fenced ` ```nanyx fragment `, ` ```nanyx skip=#<issue> ` or ` ```nanyx unformatted ` (code shown before
 formatting, as on the Formatter page) is not checked, and nor is one with an `-- error` comment, whose code is wrong on
 purpose (the formatter would write NYX0032's `&` as `,`) and laid out to put the comment on the line it is about. The

@@ -63,11 +63,11 @@ requires it gets it: here `POST /notes` keeps the request's body as a note, and 
 ```nanyx fragment
 @entry
 def main: [KeyValue] Request -> Response = { request ->
-  match (request.method, string.split(Request.path(request), on = "/"))
-    | (#post, ["", "notes"]) ->
+  match request.method, string.split(Request.path(request), on = "/")
+    | #post, ["", "notes"] ->
       set("notes", notes() ++ request.body ++ "\n")
       Response.text(201, "Noted")
-    | (#get, ["", "notes"]) -> Response.text(200, notes())
+    | #get, ["", "notes"] -> Response.text(200, notes())
     | _ -> Response.text(404, "Not Found")
 }
 
@@ -82,8 +82,14 @@ def notes: [KeyValue] () -> string = { _ ->
 `get(key)` gives `#some(value)` or `#notFound`, `set(key, value)` keeps a value, `delete(key)` removes one, and
 `keys()` lists the keys in order. `nanyx run` keeps them in the project's `.nanyx` folder, so they are still there when
 the server restarts. A test gives the handler a store of its own, kept in memory, with `keyvalue.inMemory`
-([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)). The todo API in
-[`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) is a larger example.
+([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)).
+
+The todo API in [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) is a larger
+example. It keeps its todos in `KeyValue` and speaks JSON with `nanyx.json` ([Parse JSON Data](json-parsing)): it
+decodes a request's body into a record type with `json.decode`, answers a body that doesn't fit with a 400 and an error
+object saying why, and writes its answers with `json.encode`, with an `application/json` content type and the status
+code each route calls for, 201 and a `location` for a todo it adds, 204 for one it removes, 405 for a method a path
+doesn't take.
 
 # Key concepts
 
