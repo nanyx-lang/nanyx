@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.56",
+  "version": "0.9.57",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -463,11 +463,49 @@
           "highContrast": "#4FC1FF",
           "highContrastLight": "#0070C1"
         }
+      },
+      {
+        "id": "nanyx.valueForeground",
+        "description": "The values a run, a test or a replayed trace shows at the end of a line: what `dbg` printed, or every value with live mode's \"every value\". An inlay hint's colour unless set.",
+        "defaults": {
+          "dark": "editorInlayHint.foreground",
+          "light": "editorInlayHint.foreground",
+          "highContrast": "editorInlayHint.foreground",
+          "highContrastLight": "editorInlayHint.foreground"
+        }
+      },
+      {
+        "id": "nanyx.valueBackground",
+        "description": "The background of the values a run, a test or a replayed trace shows at the end of a line. An inlay hint's background unless set.",
+        "defaults": {
+          "dark": "editorInlayHint.background",
+          "light": "editorInlayHint.background",
+          "highContrast": "editorInlayHint.background",
+          "highContrastLight": "editorInlayHint.background"
+        }
       }
     ],
     "breakpoints": [
       {
         "language": "nanyx"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "nanyx",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The nanyx command the task runs: `run`."
+          },
+          "file": {
+            "type": "string",
+            "description": "The file, or the package's directory, it runs."
+          }
+        }
       }
     ],
     "debuggers": [
