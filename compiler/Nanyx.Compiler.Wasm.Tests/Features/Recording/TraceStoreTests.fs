@@ -106,3 +106,17 @@ let ``nanyx traces list --format json writes a trace a line, for an editor`` () 
     Assert.Equal("adds points", test.GetProperty("name").GetString())
     Assert.Equal("geometry.`adds points`", test.GetProperty("start").GetProperty("name").GetString())
     Assert.True(test.GetProperty("pinned").GetBoolean())
+
+[<Fact>]
+let ``The nanyx command line takes traces' options as the editor gives them, after the action (#3402)`` () =
+    use directory = new TempDirectory()
+    let saved = TraceStore.save directory.Path (headerAt measure (Request("GET", "/area")) 1) [ call ]
+    let listed = nanyxProcessIn directory.Path [ "traces"; "list"; "--format"; "json" ]
+    Assert.True((listed.ExitCode = 0), listed.StandardError)
+    Assert.Equal(saved, Text.Json.JsonDocument.Parse(listed.StandardOutput.Trim()).RootElement.GetProperty("path").GetString())
+    // A request's trace can't be replayed yet: that it says so shows its options were read.
+    for options in [ [ "--format"; "json" ]; [ "--dbg-to"; Path.Combine(directory.Path, "values.jsonl") ] ] do
+        let replayed = nanyxProcessIn directory.Path ([ "traces"; "replay"; saved ] @ options)
+        Assert.Equal(1, replayed.ExitCode)
+        Assert.Contains("Replaying a request's trace isn't supported yet", replayed.StandardError)
+    Assert.Equal(2, (nanyxProcessIn directory.Path [ "traces"; "list"; "--format"; "yaml" ]).ExitCode)
