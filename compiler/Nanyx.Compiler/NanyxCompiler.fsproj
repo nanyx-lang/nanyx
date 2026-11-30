@@ -265,9 +265,9 @@
     <!--
       The packages the compiler ships (the console host) are source directories in packages/ at the repository root.
       They are copied beside the compiler, in every project that uses it and in the published `nanyx`, which finds them
-      there (see ShippedPackages.fs).
+      there (see ShippedPackages.fs). A lockfile is left behind: a shipped package reads none (see Package.lookupFor).
     -->
-    <None Include="..\..\packages\**\*" Link="packages\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\packages\**\*" Exclude="..\..\packages\**\nanyx.lock" Link="packages\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

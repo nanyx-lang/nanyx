@@ -131,6 +131,8 @@ module PackageDependencies =
         let replaced = PackageIndex.shippedReplaced store
         let unchanged = { Lines = []; Warnings = replaced }
         match Manifest.read manifestPath, Lockfile.read (Lockfile.pathIn (Path.GetDirectoryName(Path.GetFullPath manifestPath))) with
+        // A package the compiler ships has no lockfile: its dependencies are the compiler's own (see `Package.lookupFor`).
+        | Result.Ok manifest, _ when ShippedPackages.isThisCompilers manifest.Name manifest.Version -> Result.Ok unchanged
         | Result.Ok manifest, Result.Ok lockfile ->
             relock store manifest (defaultArg lockfile Lockfile.empty) frozen
             |> Result.bind (function
