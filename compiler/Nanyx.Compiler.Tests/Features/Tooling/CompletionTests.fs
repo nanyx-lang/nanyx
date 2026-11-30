@@ -378,7 +378,7 @@ let ``In a call's brackets with no argument written yet, what fits the argument 
     let source =
         normalized """def count: string -> int = { s -> 1 }
 def name = "a"
-def apply = { (f: string -> int, s: string) -> f(s) }
+def apply: (string -> int), string -> int = { f, s -> f(s) }
 def r = apply()
 """
     // Too few arguments is an error, but the call is typed.

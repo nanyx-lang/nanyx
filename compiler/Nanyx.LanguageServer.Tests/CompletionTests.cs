@@ -36,6 +36,8 @@ public sealed class CompletionTests : LanguageServerTestBase
         Open(uri, "def scale = { factor ->\r\n  def offset = 1\r\n  factor * 2 + offset\r\n}\r\ndef later = 3\r\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
+        // An operand of `*`: what fits an int comes first, then a function giving one, then the rest. Within each, the
+        // nearest names come first.
         var items = await CompletionsAt(uri, 2, 2);
         var names = items.Where(item => item.Kind != CompletionItemKind.Keyword).OrderBy(item => item.SortText).ToList();
         Assert.Equal(
@@ -45,13 +47,62 @@ public sealed class CompletionTests : LanguageServerTestBase
                 ("later", CompletionItemKind.Variable, "int"),
                 ("scale", CompletionItemKind.Function, "int -> int")
             ],
-            names.Where(item => item.SortText![0] != '2').Select(item => (item.Label, item.Kind, item.Detail)));
+            names.Where(item => item.SortText![1] != '2').Select(item => (item.Label, item.Kind, item.Detail)));
         // The prelude's names come after the file's own, and keywords last.
-        Assert.Contains(names, item => item.Label == "proc" && item.SortText![0] == '2');
+        Assert.Contains(names, item => item.Label == "proc" && item.SortText![1] == '2');
         Assert.Contains(items, item => item.Label == "match" && item.Kind == CompletionItemKind.Keyword);
 
         // Outside the lambda, its parameter and locals are not in scope.
         Assert.DoesNotContain(await CompletionsAt(uri, 4, 12), item => item.Label is "factor" or "offset");
+    }
+
+    [Fact]
+    public async Task Completion_of_an_argument_offers_what_fits_its_type_first_while_the_text_does_not_parse()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-fit.nyx"));
+
+        Open(uri, """
+            def count: string -> int = { s -> 1 }
+            def name = "a"
+            def apply: (string -> int), string -> int = { f, s -> f(s) }
+            def r = apply(count, name)
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        // Retyping the first argument: the text doesn't parse, so the last typed one says what goes there.
+        Change(uri, version: 2, """
+            def count: string -> int = { s -> 1 }
+            def name = "a"
+            def apply: (string -> int), string -> int = { f, s -> f(s) }
+            def r = apply(c
+
+            """.ReplaceLineEndings("\n"));
+        Assert.NotEmpty((await NextPublished(uri)).Diagnostics!);
+        var names = (await CompletionsAt(uri, 3, 15)).Where(item => item.Kind != CompletionItemKind.Keyword).OrderBy(item => item.SortText).ToList();
+        var count = names.FindIndex(item => item.Label == "count");
+        var name = names.FindIndex(item => item.Label == "name");
+        Assert.Equal('0', names[count].SortText![0]);
+        Assert.NotEqual('0', names[name].SortText![0]);
+        Assert.True(count < name, string.Join(", ", names.Select(item => item.Label)));
+    }
+
+    [Fact]
+    public async Task Completion_offers_the_members_of_a_context_the_def_is_given_with_the_contexts_name()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-context.nyx"));
+
+        Open(uri, """
+            context Log = (log: string -> ())
+            def report: [Log] () -> () = {
+              log("x")
+            }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var log = Assert.Single(await CompletionsAt(uri, 2, 2), item => item.Label == "log");
+        Assert.Equal((CompletionItemKind.Function, "string -> ()", "Log"), (log.Kind, log.Detail, log.LabelDetails?.Description));
     }
 
     [Fact]

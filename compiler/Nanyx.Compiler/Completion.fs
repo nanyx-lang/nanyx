@@ -132,7 +132,7 @@ let private expectedAt (result: CompileResult) (offset: int) : Ty option =
     | _ -> None
 
 /// The contexts whose members code at `offset` can call by name, nearest first: those the `use`s around it load, then
-/// those each lambda around it is given, innermost first, which for a def's value are those its annotation writes. A
+/// those each lambda around it is given, innermost first, then those the annotation of each def around it writes. A
 /// context variable stands for contexts nobody has named, and is left out.
 let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : Ty list =
     let ofUses = usesAround syntax offset |> List.choose (fun (value, _) -> typed.ExprTypes.TryFind value.Id)
@@ -144,9 +144,14 @@ let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : Ty 
             | _ -> None)
         |> List.collect (fun ty ->
             match Unifier.unalias ty with
-            | TyFunc(_, _, contexts) -> Unifier.writtenContexts contexts
+            | TyFunc(_, _, contexts) -> contexts
             | _ -> [])
-    ofUses @ ofLambdas
+    let ofDefs =
+        defsAround syntax offset
+        |> List.filter (fun (_, annotation, _, _) -> annotation.IsSome)
+        |> List.choose (defSymbol typed)
+        |> List.collect (fun symbol -> typed.ContextTypes |> Map.tryFind symbol.Id |> Option.defaultValue [])
+    ofUses @ Unifier.writtenContexts (ofLambdas @ ofDefs)
 
 /// The members of `context`, a context applied to its arguments, each with its symbol and its type at those arguments.
 /// A private context's are left out of any file but the one that declares it, `ownFile`: only its home calls them.
