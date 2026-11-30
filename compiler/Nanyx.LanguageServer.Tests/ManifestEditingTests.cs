@@ -25,7 +25,7 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
     {
         var uri = await OpenManifest("""
             package = (name = "demo", version = "0.1.0")
-            dependencies = [(package = "acme.core", path = "../core")]
+            dependencies = [(package = "acme.core", from = #path("../core"))]
             """);
 
         var name = await HoverAt(uri, 0, 13);
@@ -34,8 +34,8 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
             name?.Contents.MarkupContent?.Value);
         Assert.Equal(new Range(0, 11, 0, 15), name?.Range);
 
-        var path = await HoverAt(uri, 1, 44);
-        Assert.StartsWith("```nanyx\ndependencies.path\n```", path?.Contents.MarkupContent?.Value);
+        var path = await HoverAt(uri, 1, 41);
+        Assert.StartsWith("```nanyx\ndependencies.from\n```", path?.Contents.MarkupContent?.Value);
         Assert.Contains("relative to the manifest", path?.Contents.MarkupContent?.Value);
     }
 
@@ -70,7 +70,7 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
             """);
 
         var items = await CompletionsAt(uri, 1, 3);
-        Assert.Equal(["dependencies", "linters", "lint", "host", "formatter"], items.Select(item => item.Label));
+        Assert.Equal(["dependencies", "modules", "linters", "lint", "host", "formatter"], items.Select(item => item.Label));
         Assert.Equal(new Range(1, 0, 1, 3), items[0].TextEdit?.TextEdit?.Range);
     }
 

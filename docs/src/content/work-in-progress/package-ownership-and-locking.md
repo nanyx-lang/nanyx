@@ -23,7 +23,7 @@ owner = { kind = "organisation", id = 9919, claimed-as = "acme" }
 publishers = [583231, 1024025]
 ```
 
-Nobody types an ID. The publish workflow reads the author's ID from the pull request that `nanyx publish` opens, and writes this file itself. Installing a package never involves an ID either: a dependant writes `(package = "acme.web", version = "1.2")` and the client reads the index, never GitHub.
+Nobody types an ID. The publish workflow reads the author's ID from the pull request that `nanyx publish` opens, and writes this file itself. Installing a package never involves an ID either: a dependant writes `(package = "acme.web", from = #version("1.2"))` and the client reads the index, never GitHub.
 
 | What happens on GitHub | What happens to the namespace |
 | --- | --- |

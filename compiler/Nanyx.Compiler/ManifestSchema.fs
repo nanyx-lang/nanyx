@@ -81,19 +81,27 @@ module ManifestSchema =
                                   field "description" "What the rule checks, and why." Plain ]
                         )) ]) ]
 
+    /// Where a package an entry names is found, as its `from` says, by `what`, the package it names.
+    let private from (what: string) (tags: string list) (description: string) =
+        field "from" $"Where {what} is found: {description}" (TagOf tags)
+
     let private dependency =
         [ field "package" "The package's name, which its own manifest gives it too. Code imports its modules by it." Plain
-          field "module" "For a file on GitHub, the name of the module it is in this package: `import retry`." Plain
-          field "path" "The directory the package is in, relative to the manifest." Plain
-          field "version" "The versions of the package from the package index to accept: `1.2` accepts `1.2.0` and every later `1.x`. A package the compiler ships needs none." Plain
-          field "github" "The GitHub repository that is the package, as `acme/web`, or the file in one that is a module, as `acme/snippets/retry.nyx`." Plain
-          field "rev" "The commit the GitHub reference is pinned to, or a tag or branch, which needs the `commit` it names beside it." Plain
-          field "commit" "The full SHA of the commit the GitHub reference is pinned to." Plain ]
+          from
+              "the package"
+              [ "path"; "version"; "github" ]
+              "in a directory, relative to the manifest, `#path(\"../core\")`; from the package index, at the versions to accept, `#version(\"1.2\")`, which accepts `1.2.0` and every later `1.x`; or in a GitHub repository, pinned to a commit, `#github(repo = \"acme/web\", commit = \"<SHA>\")`. A package the compiler ships needs none." ]
+
+    let private gitHubModule =
+        [ field "name" "The name of the module the file is in this package: `import retry`." Plain
+          from "the file" [ "github" ] "a file in a GitHub repository, pinned to a commit, `#github(repo = \"acme/snippets/retry.nyx\", commit = \"<SHA>\")`." ]
 
     let private linter =
         [ field "package" "The linter's package, as `nanyx.lint`, the official linter." Plain
-          field "version" "The versions of the linter from the package index to accept. A linter the compiler ships needs none." Plain
-          field "path" "The directory the linter's package is in, relative to the manifest." Plain
+          from
+              "the linter"
+              [ "path"; "version" ]
+              "in a directory, relative to the manifest, `#path(\"../lint\")`, or from the package index, `#version(\"1.0\")`. A linter the compiler ships needs none."
           field
               "settings"
               "The linter's settings: `rules` sets its rules' severities, as `(rules = (unusedBindings = #error))`."
@@ -101,8 +109,10 @@ module ManifestSchema =
 
     let private host =
         [ field "package" "The host's package, as `nanyx.cli.host` or `nanyx.http.host`." Plain
-          field "version" "The host's version, from the package index. A host the compiler ships may leave it out, to mean the one it ships." Plain
-          field "path" "The directory the host's package is in, relative to the manifest." Plain
+          from
+              "the host"
+              [ "path"; "version" ]
+              "in a directory, relative to the manifest, `#path(\"../server\")`, or from the package index, at its version, `#version(\"1.0.0\")`. A host the compiler ships needs none, which means the one it ships."
           field "settings" "The settings the host takes, which its manifest declares with their defaults, as the HTTP host's `(port = 8080)`." SettingsOfHost ]
 
     /// The fields of a manifest.
@@ -110,11 +120,15 @@ module ManifestSchema =
         [ field "package" "The package: its `name` and `version`, which files are its `sources` and `tests`, and for a package to publish, its `repository` and the `nanyx` it builds with." (FieldsOf package)
           field
               "dependencies"
-              "The packages this one depends on: each in a directory, `(package = \"acme.core\", path = \"../core\")`, from the package index, at a version, `(package = \"acme.web\", version = \"1.2\")`, or on GitHub, pinned to a commit."
+              "The packages this one depends on, each with where it is found: in a directory, `(package = \"acme.core\", from = #path(\"../core\"))`, from the package index, at a version, `(package = \"acme.web\", from = #version(\"1.2\"))`, or on GitHub, pinned to a commit."
               (ListOf(FieldsOf dependency))
+          field
+              "modules"
+              "The files on GitHub this package depends on, each a module of it by its `name`: `(name = \"retry\", from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"<SHA>\"))`."
+              (ListOf(FieldsOf gitHubModule))
           field "linters" "The linter packages that check this package's code, as `[(package = \"nanyx.lint\")]`, each with the severities its `settings` give its rules." (ListOf(FieldsOf linter))
           field "lint" "The severities of the linter host's own checks, as `(unusedAllows = #off)`." (Severities Linters.host.Rules)
-          field "host" "The host the package's `@entry` runs under: one the compiler ships, as `(package = \"nanyx.cli.host\")`, or one found by its `path`. A package with no host is a library." (FieldsOf host)
+          field "host" "The host the package's `@entry` runs under: one the compiler ships, as `(package = \"nanyx.cli.host\")`, or one found where its `from` says. A package with no host is a library." (FieldsOf host)
           field
               "formatter"
               "How `nanyx format` and the editor lay out the package's code."

@@ -47,7 +47,7 @@ package = (name = "acme.web", version = "1.2.0")
 linters = [
   (
     package = "nanyx.lint"
-    version = "0.65.0"
+    from = #version("0.65.0")
     settings = (rules = (unusedBindings = #warning, shadowedPreludeNames = #info, unusedResults = #warning))
   )
 ]
@@ -140,7 +140,7 @@ A project runs the linter by naming it in its `linters`, by its directory while 
 ```nanyx fragment
 linters = [
   (package = "nanyx.lint")
-  (package = "acme.lint", path = "../acme.lint", settings = (rules = (shortNames = #error)))
+  (package = "acme.lint", from = #path("../acme.lint"), settings = (rules = (shortNames = #error)))
 ]
 ```
 

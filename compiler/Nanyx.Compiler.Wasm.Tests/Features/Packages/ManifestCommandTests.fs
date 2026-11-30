@@ -21,7 +21,7 @@ let ``The manifest is printed as JSON, a tag as a string`` () =
         withManifest
             $"""(
   package = (name = "demo", version = "0.1.0", sources = ["src/**/*.nyx"])
-  linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]
+  linters = [(package = "nanyx.lint", from = #version("{Toolchain.version}"), settings = (rules = (unusedBindings = #error)))]
   formatter = (lineWidth = 100)
 )
 """
@@ -40,7 +40,9 @@ let ``The manifest is printed as JSON, a tag as a string`` () =
   "linters": [
     {
       "package": "nanyx.lint",
-      "version": "<toolchain>",
+      "from": {
+        "#version": "<toolchain>"
+      },
       "settings": {
         "rules": {
           "unusedBindings": "#error"

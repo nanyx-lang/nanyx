@@ -70,7 +70,7 @@ The HTTP host, `nanyx.http.host`, serves a program whose entry point is a `Reque
 
 `nanyx.json`, for reading and writing JSON, is not shipped: it is published to the package index from
 [nanyx-lang/json](https://github.com/nanyx-lang/json), and a program names it in its dependencies,
-`(package = "nanyx.json", version = "0.2")`:
+`(package = "nanyx.json", from = #version("0.2"))`:
 
 - [json](./json) — the `Json` value, parsing and printing (`nanyx.json/json`)
 - [json, reflection](./json-reflection) — encoding and decoding any type by walking it (`nanyx.json/json`)
@@ -79,7 +79,7 @@ The HTTP host, `nanyx.http.host`, serves a program whose entry point is a `Reque
 
 `nanyx.regex`, for regular expressions that take linear time, is published to the package index too, from
 [nanyx-lang/regex](https://github.com/nanyx-lang/regex), and a program names it in its dependencies,
-`(package = "nanyx.regex", version = "0.1")`:
+`(package = "nanyx.regex", from = #version("0.1"))`:
 
 - [regex](./regex) — finding, replacing and splitting with patterns (`nanyx.regex/regex`)
 

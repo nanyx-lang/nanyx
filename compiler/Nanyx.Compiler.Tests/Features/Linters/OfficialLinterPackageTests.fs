@@ -11,7 +11,7 @@ let ``A manifest's nanyx.lint entry is the shipped package, read offline`` () =
     use package =
         new TempPackage(
             [ "demo.nyxp",
-              $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))])"""
+              $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", from = #version("{Toolchain.version}"), settings = (rules = (unusedBindings = #error)))])"""
               "main.nyx", "export module main\n\nexport def answer = 42\n" ]
         )
     match Package.findIn (SeededPackages.user ()) package.Root with

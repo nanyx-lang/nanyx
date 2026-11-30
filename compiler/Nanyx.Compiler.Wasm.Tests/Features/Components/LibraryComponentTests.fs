@@ -58,7 +58,7 @@ let ``A library component under a host with no world for libraries is an error t
     use app = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(app.Path, "src")) |> ignore
     let hostPath = hostDirectory.Path.Replace("\\", "/")
-    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.bare.host", path = "{hostPath}"))"""
+    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.bare.host", from = #path("{hostPath}")))"""
     File.WriteAllText(Path.Combine(app.Path, "app.nyxp"), manifest + "\n")
     File.WriteAllText(Path.Combine(app.Path, "src", "names.nyx"), "module names\n\n@component\nexport def twice: int -> int = { n -> n * 2 }\n")
     let built = nanyxIn app.Path [ "build"; "--release" ]

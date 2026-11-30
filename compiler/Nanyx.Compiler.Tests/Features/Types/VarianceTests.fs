@@ -99,7 +99,7 @@ export def empty: Stack(undefined) = Stack([])
 export def size: Stack(int) -> int = { Stack(xs) -> list.length(xs) }
 export def ints: Sink(int) = Sink(put = { x: int -> () })
 export def anything: Sink(undefined) = Sink(put = { x -> () })"""
-      "app/app.nyxp", (manifest "app" "(package = \"acme.util\", path = \"../util\")").Replace("\n)\n", $"\n  {consoleHostEntry}\n)\n")
+      "app/app.nyxp", (manifest "app" "(package = \"acme.util\", from = #path(\"../util\"))").Replace("\n)\n", $"\n  {consoleHostEntry}\n)\n")
       "app/main.nyx", withFinalNewline $"module main\n\nimport acme.util/stacks\n\n{main}" ]
 
 [<Fact>]

@@ -37,7 +37,7 @@ let ``Run - the packages a pinned package depends on are chosen as a package's a
     publishCore directory store "1.0.0" 1 ""
     publishCore directory store "1.2.0" 3 ""
     publishCore directory store "2.0.0" 4 ""
-    directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"0.1.0\"), dependencies = [(package = \"acme.core\", version = \"1.0\")])\n"
+    directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"0.1.0\"), dependencies = [(package = \"acme.core\", from = #version(\"1.0\"))])\n"
     directory.Write "web/web.nyx" "export module web\n\nimport acme.core/core as core\n\nexport def page = core.answer * 10\n"
     publishToIndex store (Path.Combine(directory.Path, "web")) [ "acme.core", "1.0" ] "" |> ignore
     directory.Write "scripts/script.nyx" "::install acme.web 0.1.0\n\nimport acme.web/web as web\n\nprintln(web.page)\n"
@@ -206,7 +206,7 @@ let ``Run - a script whose pinned packages are all in the cache runs without the
 /// acme.web 0.1.0, which depends on acme.core 1.0, published to the index of `store` beside acme.core 1.0.0.
 let private publishWeb (directory: TempDirectory) (store: PackageStore) =
     publishCore directory store "1.0.0" 1 ""
-    directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"0.1.0\"), dependencies = [(package = \"acme.core\", version = \"1.0\")])\n"
+    directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"0.1.0\"), dependencies = [(package = \"acme.core\", from = #version(\"1.0\"))])\n"
     directory.Write "web/web.nyx" "export module web\n\nimport acme.core/core as core\n\nexport def page = core.answer * 10\n"
     publishToIndex store (Path.Combine(directory.Path, "web")) [ "acme.core", "1.0" ] "" |> ignore
 
@@ -237,7 +237,7 @@ let ``Pull - a first pull of a package reads the index's config.json once and ea
     use directory = new TempDirectory()
     let store = storeIn directory
     publishWeb directory store
-    directory.Write "app/app.nyxp" "(package = (name = \"acme.app\", version = \"0.1.0\"), dependencies = [(package = \"acme.web\", version = \"0.1\")])\n"
+    directory.Write "app/app.nyxp" "(package = (name = \"acme.app\", version = \"0.1.0\"), dependencies = [(package = \"acme.web\", from = #version(\"0.1\"))])\n"
     directory.Write "app/app.nyx" "export module app\n\nimport acme.web/web as web\n\nexport def page = web.page\n"
     let reads = PackageIndex.startCounting ()
     let pulled = nanyxInStore store (Path.Combine(directory.Path, "app")) [ "pull" ]

@@ -45,7 +45,7 @@ public sealed class LibraryPackagesTests : LanguageServerTestBase
         File.WriteAllText(TempPath("app", "app.nyxp"), """
             (
               package = (name = "app", version = "0.1.0")
-              dependencies = [(package = "acme.util", path = "../util")]
+              dependencies = [(package = "acme.util", from = #path("../util"))]
             )
             """.ReplaceLineEndings("\n"));
         var uri = DocumentUri.FromFileSystemPath(TempPath("app", "main.nyx"));

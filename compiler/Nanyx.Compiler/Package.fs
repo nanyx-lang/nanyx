@@ -232,11 +232,11 @@ module Package =
                 | AHost ->
                     error
                         DiagnosticCodes.DependencyNotLocked
-                        $"The host '{name}' {requirement} is neither one the compiler ships nor locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `host = (package = \"{name}\", path = \"../{name}\")`"
+                        $"The host '{name}' {requirement} is neither one the compiler ships nor locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `host = (package = \"{name}\", from = #path(\"../{name}\"))`"
                 | ALinter ->
                     error
                         DiagnosticCodes.DependencyNotLocked
-                        $"The linter '{name}' {requirement} is not locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `(package = \"{name}\", path = \"../{name}\")`"
+                        $"The linter '{name}' {requirement} is not locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `(package = \"{name}\", from = #path(\"../{name}\"))`"
         | Result.Ok _, Some locked when not (VersionRequirement.accepts requirement locked.Version) ->
             match seeded with
             // A package the compiler ships, which the manifest now asks for at the compiler's version, as an entry that

@@ -85,7 +85,7 @@ let ``Without linters no linter runs`` () =
 let ``The manifest's linters check every source file at the severities it sets`` () =
     use package =
         new TempPackage(
-            [ "demo.nyxp", (manifest $"""linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]""")
+            [ "demo.nyxp", (manifest $"""linters = [(package = "nanyx.lint", from = #version("{Toolchain.version}"), settings = (rules = (unusedBindings = #error)))]""")
               "main.nyx", entrySource ])
     let store = SeededPackages.user ()
     let build = Package.build (Package.withLinters (makeLinter store) (okOf (Package.findIn store package.Root)))

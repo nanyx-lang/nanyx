@@ -89,8 +89,8 @@ let ``A linters entry names a linter package by its path or version`` () =
 (
   package = (name = "demo", version = "0.1.0")
   linters = [
-    (package = "acme.lint", path = "../lint", settings = (rules = (noTodo = #error)))
-    (package = "other.lint", version = "1.2")
+    (package = "acme.lint", from = #path("../lint"), settings = (rules = (noTodo = #error)))
+    (package = "other.lint", from = #version("1.2"))
   ]
 )
 """
@@ -101,16 +101,15 @@ let ``A linters entry names a linter package by its path or version`` () =
     )
 
 [<Fact>]
-let ``A linter package's entry with no path or version, or both, is an error`` () =
+let ``A linter package's entry with no from is an error, unless the compiler ships it`` () =
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.MissingManifestField.Code,
-          "The linter 'acme.lint' has no `path` or `version`: give the directory its package is in, `path = \"../lint\"`, or the version to download, `version = \"1.0\"`"
-          DiagnosticCodes.InvalidManifestValue.Code, "The linter 'other.lint' is found by its path, so it has no version: give one or the other" ],
+          "The linter 'acme.lint' has no `from`: give the directory its package is in, `from = #path(\"../lint\")`, or the version to download, `from = #version(\"1.0\")`" ],
         errorsOf
             """
 (
   package = (name = "demo", version = "0.1.0")
-  linters = [(package = "acme.lint"), (package = "other.lint", path = "../other", version = "1.0.0")]
+  linters = [(package = "acme.lint"), (package = "other.lint", from = #path("../other"))]
 )
 """
     )
@@ -119,9 +118,9 @@ let ``A linter package's entry with no path or version, or both, is an error`` (
 let ``The official linter is at the compiler's version, which its entry may leave out, or found by its path`` () =
     let manifest = okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")])"""
     Assert.Equal<string option list>([ Some Toolchain.version ], manifest.LinterPackages |> List.map (fun entry -> entry.Version |> Option.map string))
-    let byPath = okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", path = "../lint")])"""
+    let byPath = okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", from = #path("../lint"))])"""
     Assert.Equal<string option list>([ Some(Path.GetFullPath "../lint") ], byPath.LinterPackages |> List.map _.Path)
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.VersionNotShipped.Code, $"The compiler ships 'nanyx.lint' {Toolchain.version}, not 0.1.0: name a package the compiler ships at its version exactly" ],
-        errorsOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", version = "0.1.0")])"""
+        errorsOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", from = #version("0.1.0"))])"""
     )

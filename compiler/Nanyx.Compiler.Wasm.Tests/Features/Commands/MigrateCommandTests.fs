@@ -29,8 +29,8 @@ let ``The directives example migrates to a package that runs, its directives in 
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal(
         $"""package = (name = "greetings", version = "0.1.0", sources = ["**/*.nyx"])
-linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]
-host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+linters = [(package = "nanyx.lint", settings = (rules = (unusedBindings = #error)))]
+host = (package = "nanyx.cli.host")
 formatter = (lineWidth = 80)
 """,
         read root "greetings.nyxp")
@@ -59,7 +59,7 @@ let ``A script's ::lint of the linter host's own check migrates to the manifest'
     let outcome = nanyxIn directory.Path [ "migrate"; "checks" ]
     Assert.Equal("", outcome.StandardError)
     Assert.Equal(0, outcome.ExitCode)
-    Assert.Contains($"""linters = [(package = "nanyx.lint", version = "{Toolchain.version}")]
+    Assert.Contains($"""linters = [(package = "nanyx.lint")]
 lint = (unusedAllows = #error)
 """, read root "checks.nyxp")
 
@@ -142,7 +142,7 @@ let ``Dependencies move into the manifest, a path made relative to it, and one n
             "tools/fetch.nyx", "::install acme.util ../../util\n::install acme.json 1.2.0\n\nexport def fetch = 1\n" ]
     let outcome = nanyxIn directory.Path [ "migrate"; "app" ]
     Assert.Equal(0, outcome.ExitCode)
-    Assert.Contains("\n" + """dependencies = [(package = "acme.util", path = "../util"), (package = "acme.json", version = "1.2.0")]""", read root "app.nyxp")
+    Assert.Contains("\n" + """dependencies = [(package = "acme.util", from = #path("../util")), (package = "acme.json", from = #version("1.2.0"))]""", read root "app.nyxp")
     Assert.Contains(
         "note: 'acme.json' is named by its version, but packages can't be downloaded yet, so the package won't build until they can",
         outcome.StandardOutput)

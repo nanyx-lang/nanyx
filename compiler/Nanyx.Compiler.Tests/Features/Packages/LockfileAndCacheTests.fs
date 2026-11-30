@@ -191,8 +191,8 @@ let ``A package whose file isn't UTF-8 can't be packed`` () =
 
 [<Fact>]
 let ``A package with a path dependency or one on GitHub can't be packed`` () =
-    let github = """(module = "retry", github = "acme/snippets/retry.nyx", rev = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")"""
-    let manifest = okOf (Manifest.check "app.nyxp" $"""(package = (name = "app", version = "0.1.0"), dependencies = [(package = "acme.util", path = "../util"), {github}])""")
+    let github = """(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"))"""
+    let manifest = okOf (Manifest.check "app.nyxp" $"""(package = (name = "app", version = "0.1.0"), dependencies = [(package = "acme.util", from = #path("../util"))], modules = [{github}])""")
     Assert.Equal<string list>(
         [ DiagnosticCodes.InvalidManifestValue.Code; DiagnosticCodes.GitHubReferenceNotPublishable.Code ],
         PackageArchive.packErrors manifest |> List.map _.Code
@@ -215,7 +215,7 @@ let ``Unpacking refuses an entry that would land outside the package`` () =
 
 [<Fact>]
 let ``Pull downloads a locked package into the cache, and the build uses it`` () =
-    use package = new TempPackage(util @ app [ """(package = "acme.util", version = "1.0")""" ])
+    use package = new TempPackage(util @ app [ """(package = "acme.util", from = #version("1.0"))""" ])
     lock package [ publish package "util/acme.util.nyxp" ]
     let store = storeOf package
     Assert.Equal<string list>([ "acme.util 1.0.0 (downloaded)" ], ofTheTest (okOf (pullFrom store (package.Path "app/app.nyxp"))))
@@ -242,7 +242,7 @@ let private buildChecking (file: string) (package: TempPackage) =
 let private buildCheckingUtil = buildChecking "acme.util/1.0.0/strings.nyx"
 
 let private pulledUtil () =
-    let package = new TempPackage(util @ app [ """(package = "acme.util", version = "1.0")""" ])
+    let package = new TempPackage(util @ app [ """(package = "acme.util", from = #version("1.0"))""" ])
     lock package [ publish package "util/acme.util.nyxp" ]
     okOf (pullFrom (storeOf package) (package.Path "app/app.nyxp")) |> ignore
     package
@@ -257,12 +257,12 @@ let ``A package in the cache is checked by the first build that uses it, and rea
 [<Fact>]
 let ``A package in the cache that depends on another is read from its checked file, with the other's`` () =
     let web =
-        library "web" "acme.web" "2.1.0" [ """(package = "acme.util", version = "1.0")""" ] """export module loud
+        library "web" "acme.web" "2.1.0" [ """(package = "acme.util", from = #version("1.0"))""" ] """export module loud
 
 import acme.util/strings
 
 export def loud = { s: string -> shout(s) }"""
-    use package = new TempPackage(util @ web @ app [ """(package = "acme.web", version = "2.0"), (package = "acme.util", version = "1")""" ])
+    use package = new TempPackage(util @ web @ app [ """(package = "acme.web", from = #version("2.0")), (package = "acme.util", from = #version("1"))""" ])
     let store = storeOf package
     let utilLocked = publish package "util/acme.util.nyxp"
     File.WriteAllText(package.Path "web/nanyx.lock", Lockfile.write { Packages = [ utilLocked ] })
@@ -299,7 +299,7 @@ let ``A checked file that is corrupt, or another compiler's, is checked again an
 
 [<Fact>]
 let ``A package found by its path has no checked file`` () =
-    use package = new TempPackage(util @ app [ """(package = "acme.util", path = "../util")""" ])
+    use package = new TempPackage(util @ app [ """(package = "acme.util", from = #path("../util"))""" ])
     let found = okOf (Package.ofManifestFrom (storeOf package) (package.Path "app/app.nyxp"))
     Assert.Equal(None, (Package.modules found).Dependencies.Head.CheckedFile)
     Assert.Empty((Package.build found).Diagnostics)
@@ -308,12 +308,12 @@ let ``A package found by its path has no checked file`` () =
 [<Fact>]
 let ``A package and the package it depends on are both locked and downloaded`` () =
     let web =
-        library "web" "acme.web" "2.1.0" [ """(package = "acme.util", version = "1.0")""" ] """export module loud
+        library "web" "acme.web" "2.1.0" [ """(package = "acme.util", from = #version("1.0"))""" ] """export module loud
 
 import acme.util/strings
 
 export def loud = { s: string -> shout(s) }"""
-    use package = new TempPackage(util @ web @ app [ """(package = "acme.web", version = "2.0"), (package = "acme.util", version = "1")""" ])
+    use package = new TempPackage(util @ web @ app [ """(package = "acme.web", from = #version("2.0")), (package = "acme.util", from = #version("1"))""" ])
     let store = storeOf package
     let utilLocked = publish package "util/acme.util.nyxp"
     // acme.web is built against the acme.util its own lockfile locks before it is packed.
@@ -328,7 +328,7 @@ export def loud = { s: string -> shout(s) }"""
 
 [<Fact>]
 let ``A download whose SHA-256 isn't the locked one is refused`` () =
-    use package = new TempPackage(util @ app [ """(package = "acme.util", version = "1.0")""" ])
+    use package = new TempPackage(util @ app [ """(package = "acme.util", from = #version("1.0"))""" ])
     let locked = publish package "util/acme.util.nyxp"
     lock package [ { locked with Sha256 = hashOf 'c' } ]
     let error = errorsOf (pullFrom (storeOf package) (package.Path "app/app.nyxp")) |> List.exactlyOne
@@ -337,7 +337,7 @@ let ``A download whose SHA-256 isn't the locked one is refused`` () =
 
 [<Fact>]
 let ``A version the index doesn't list can't be downloaded`` () =
-    use package = new TempPackage(util @ app [ """(package = "acme.util", version = "1.0")""" ])
+    use package = new TempPackage(util @ app [ """(package = "acme.util", from = #version("1.0"))""" ])
     let locked = publish package "util/acme.util.nyxp"
     lock package [ { locked with Version = version "1.0.1" } ]
     let error = errorsOf (pullFrom (storeOf package) (package.Path "app/app.nyxp")) |> List.exactlyOne
@@ -345,7 +345,7 @@ let ``A version the index doesn't list can't be downloaded`` () =
 
 [<Fact>]
 let ``A dependency the lockfile doesn't lock is an error for a build, and pull locks it`` () =
-    use package = new TempPackage(util @ app [ """(package = "acme.util", version = "1.0")""" ])
+    use package = new TempPackage(util @ app [ """(package = "acme.util", from = #version("1.0"))""" ])
     let locked = publish package "util/acme.util.nyxp"
     let store = storeOf package
     let manifest () = Package.compileManifestFrom store (package.Path "app/app.nyxp") (File.ReadAllText(package.Path "app/app.nyxp"))
@@ -359,7 +359,7 @@ let ``A dependency the lockfile doesn't lock is an error for a build, and pull l
 
 [<Fact>]
 let ``A changed requirement is locked again, and the build no longer needs what it drops`` () =
-    use package = new TempPackage(util @ app [ """(package = "acme.util", version = "1.0")""" ])
+    use package = new TempPackage(util @ app [ """(package = "acme.util", from = #version("1.0"))""" ])
     let locked = publish package "util/acme.util.nyxp"
     lock package [ locked; { locked with Name = "acme.gone" } ]
     let store = storeOf package
@@ -375,7 +375,7 @@ let ``A changed requirement is locked again, and the build no longer needs what 
 
 [<Fact>]
 let ``A locked version the dependency doesn't accept is an error at its version`` () =
-    use package = new TempPackage(util @ app [ """(package = "acme.util", version = "2.0")""" ])
+    use package = new TempPackage(util @ app [ """(package = "acme.util", from = #version("2.0"))""" ])
     lock package [ publish package "util/acme.util.nyxp" ]
     let text = File.ReadAllText(package.Path "app/app.nyxp")
     let diagnostic = (Package.compileManifestFrom (storeOf package) (package.Path "app/app.nyxp") text).Diagnostics |> List.exactlyOne
@@ -385,7 +385,7 @@ let ``A locked version the dependency doesn't accept is an error at its version`
 
 [<Fact>]
 let ``A locked package that isn't in the cache is an error that says to pull`` () =
-    use package = new TempPackage(util @ app [ """(package = "acme.util", version = "1.0")""" ])
+    use package = new TempPackage(util @ app [ """(package = "acme.util", from = #version("1.0"))""" ])
     lock package [ publish package "util/acme.util.nyxp" ]
     let text = File.ReadAllText(package.Path "app/app.nyxp")
     let diagnostic = (Package.compileManifestFrom (storeOf package) (package.Path "app/app.nyxp") text).Diagnostics |> List.exactlyOne
@@ -394,7 +394,7 @@ let ``A locked package that isn't in the cache is an error that says to pull`` (
 
 [<Fact>]
 let ``A version requirement must be one`` () =
-    match Manifest.check "app.nyxp" """(package = (name = "app", version = "0.1.0"), dependencies = [(package = "acme.util", version = "^1.2")])""" with
+    match Manifest.check "app.nyxp" """(package = (name = "app", version = "0.1.0"), dependencies = [(package = "acme.util", from = #version("^1.2"))])""" with
     | Result.Error [ error ] ->
         Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
         Assert.Contains("must be a version, `1.2.0`, or its first numbers, `1.2`", error.Message)
@@ -420,7 +420,7 @@ let ``A file of a package whose host can't be read reports the host's error, not
     let source = "module main\n\n@entry\ndef main = {\n  println(\"hi\")\n}\n"
     use package =
         new TempPackage(
-            [ "app.nyxp", "(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"acme.host\", version = \"1.0.0\")\n)\n"
+            [ "app.nyxp", "(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"acme.host\", from = #version(\"1.0.0\"))\n)\n"
               "src/main.nyx", source ]
         )
     let result = Package.compileSourceWith (SeededPackages.user ()) Linters.none (package.Path "src/main.nyx") source

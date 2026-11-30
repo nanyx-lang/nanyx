@@ -13,7 +13,7 @@ Name it in the manifest in place of the console host, with the port to serve on:
 
 ```nanyx
 package = (name = "my_server", version = "0.1.0", sources = ["src/**/*.nyx"])
-host = (package = "nanyx.http.host", version = "<the compiler's version>", settings = (port = 3000))
+host = (package = "nanyx.http.host", from = #version("<the compiler's version>"), settings = (port = 3000))
 ```
 
 ```nanyx

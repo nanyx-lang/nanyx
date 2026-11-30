@@ -71,7 +71,7 @@ let ``The compiler started through the short path of its directory builds a pack
     use directory = new TempDirectory()
     File.WriteAllText(
         Path.Combine(directory.Path, "demo.nyxp"),
-        $"""(package = (name = "demo", version = "0.1.0"), host = (package = "{Hosts.consolePackage}", version = "{Toolchain.version}"))"""
+        $"""(package = (name = "demo", version = "0.1.0"), host = (package = "{Hosts.consolePackage}", from = #version("{Toolchain.version}")))"""
     )
     Directory.CreateDirectory(Path.Combine(directory.Path, "src")) |> ignore
     File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), "module main\n\n@entry\ndef main = {\n  println(\"Hello, World!\")\n}\n")

@@ -28,17 +28,17 @@ let ``A package in a directory is added by its path, on a line of its own, and t
     Assert.Equal("Added acme.util to app.nyxp\n", outcome.StandardOutput.ReplaceLineEndings "\n")
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal(
-        $"package = (name = \"app\", version = \"0.1.0\")\ndependencies = [(package = \"acme.util\", path = \"../util\")]\n{consoleHostEntry}\n",
+        $"package = (name = \"app\", version = \"0.1.0\")\ndependencies = [(package = \"acme.util\", from = #path(\"../util\"))]\n{consoleHostEntry}\n",
         manifestOf app)
     Assert.Equal("hi!\n", (nanyxIn app [ "run" ]).StandardOutput.ReplaceLineEndings "\n")
 
 [<Fact>]
 let ``A dependency is added after the last one, laid out as the list is`` () =
     use directory = new TempDirectory()
-    let core = $"(package = \"nanyx.cli\", version = \"{Toolchain.version}\")"
+    let core = $"(package = \"nanyx.cli\", from = #version(\"{Toolchain.version}\"))"
     let app = appWith directory $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  {consoleHostEntry}\n  dependencies = [\n    {core}\n  ]\n)\n"
     Assert.Equal(0, (nanyxIn app [ "install"; "acme.util"; "--path"; "../util" ]).ExitCode)
-    Assert.Contains($"  dependencies = [\n    {core}\n    (package = \"acme.util\", path = \"../util\")\n  ]\n", manifestOf app)
+    Assert.Contains($"  dependencies = [\n    {core}\n    (package = \"acme.util\", from = #path(\"../util\"))\n  ]\n", manifestOf app)
 
 [<Fact>]
 let ``A package the compiler ships is added with no version, which makes it the compiler's`` () =
@@ -67,7 +67,7 @@ let ``A package from the index is added at its newest version, locked and downlo
     Assert.Equal("", outcome.StandardError)
     Assert.Equal("Added acme.json to app.nyxp\nLocked acme.json 1.1.0\n", outcome.StandardOutput.ReplaceLineEndings "\n")
     Assert.Equal(0, outcome.ExitCode)
-    Assert.Contains("dependencies = [(package = \"acme.json\", version = \"1.1.0\")]", manifestOf app)
+    Assert.Contains("dependencies = [(package = \"acme.json\", from = #version(\"1.1.0\"))]", manifestOf app)
     Assert.True(File.Exists(Path.Combine(app, "nanyx.lock")))
     Assert.True(Directory.Exists(Path.Combine(directory.Path, "cache", "acme.json", "1.1.0")))
     Assert.Equal("1.1.0\n", (nanyxInStore store app [ "run" ]).StandardOutput.ReplaceLineEndings "\n")
@@ -79,7 +79,7 @@ let ``A package from the index is added at the versions --version accepts`` () =
     let app = appWith directory plain
     let outcome = nanyxInStore store app [ "install"; "acme.json"; "--version"; "1.0.0" ]
     Assert.Equal("Added acme.json to app.nyxp\nLocked acme.json 1.1.0\n", outcome.StandardOutput.ReplaceLineEndings "\n")
-    Assert.Contains("dependencies = [(package = \"acme.json\", version = \"1.0.0\")]", manifestOf app)
+    Assert.Contains("dependencies = [(package = \"acme.json\", from = #version(\"1.0.0\"))]", manifestOf app)
 
 [<Fact>]
 let ``A package no version of which can be locked is explained, and the manifest is left as it was`` () =
@@ -98,11 +98,11 @@ let ``A package no version of which can be locked is explained, and the manifest
 [<Fact>]
 let ``A package already listed is an error naming its entry`` () =
     use directory = new TempDirectory()
-    let app = appWith directory $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  dependencies = [(package = \"acme.util\", path = \"../util\")]\n  {consoleHostEntry}\n)\n"
+    let app = appWith directory $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  dependencies = [(package = \"acme.util\", from = #path(\"../util\"))]\n  {consoleHostEntry}\n)\n"
     let before = manifestOf app
     let outcome = nanyxIn app [ "install"; "acme.util"; "--path"; "../util" ]
     Assert.Equal(
-        "error: 'acme.util' is already a dependency, at line 3 of 'app.nyxp': `(package = \"acme.util\", path = \"../util\")`\n",
+        "error: 'acme.util' is already a dependency, at line 3 of 'app.nyxp': `(package = \"acme.util\", from = #path(\"../util\"))`\n",
         outcome.StandardError.ReplaceLineEndings "\n")
     Assert.Equal(1, outcome.ExitCode)
     Assert.Equal(before, manifestOf app)

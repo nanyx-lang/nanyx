@@ -146,4 +146,4 @@ package = (
   )
 )
 
-dependencies = [(package = "nanyx.analysis", version = "0.65.0")]
+dependencies = [(package = "nanyx.analysis", from = #version("0.65.0"))]

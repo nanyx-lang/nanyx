@@ -245,7 +245,7 @@ let ``A package under a shipped host is read from the compiler's own copy, so no
 [<Fact>]
 let ``A seeded host is resolved with the shipped packages it was built with, though the index has newer ones`` () =
     let newer = string (SemanticVersion.nextPatch (SemanticVersion.tryParse Toolchain.version).Value)
-    let cli = $"""dependencies = [(package = "nanyx.cli", version = "{Toolchain.version}")]"""
+    let cli = $"""dependencies = [(package = "nanyx.cli", from = #version("{Toolchain.version}"))]"""
     use package =
         new TempPackage(
             [ "app/app.nyxp", $"""(package = (name = "app", version = "0.1.0"), {consoleHostEntry}, {cli})"""

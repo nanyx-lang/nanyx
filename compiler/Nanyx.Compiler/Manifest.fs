@@ -6,18 +6,19 @@ open System.Text.RegularExpressions
 open Parser.Program
 open Parser.Program.DataValues
 
-/// Where a package a manifest depends on is found.
+/// Where a package a manifest depends on is found, as the tag in an entry's `from` says.
 type DependencySource =
-    /// In a directory on disk, by its full path: `path = "../util"`.
+    /// In a directory on disk, by its full path: `from = #path("../util")`.
     | AtPath of directory: string
-    /// From the package index, which lists the packages the compiler ships too, at the versions the requirement accepts: `version = "1.2"`.
+    /// From the package index, which lists the packages the compiler ships too, at the versions the requirement
+    /// accepts: `from = #version("1.2")`.
     | FromIndex of VersionRequirement
-    /// In a GitHub repository, at a commit: `github = "acme/web", rev = "..."`.
+    /// In a GitHub repository, at a commit: `from = #github(repo = "acme/web", commit = "...")`.
     | OnGitHub of GitHubReference
 
-/// A package another depends on: in a directory on disk, `(package = "acme.util", path = "../util")` in
-/// `dependencies`; from the package index, at a version, `(package = "acme.web", version = "1.2")`; or in a GitHub
-/// repository, `(package = "acme.web", github = "acme/web", rev = "...")`.
+/// A package another depends on: in a directory on disk, `(package = "acme.util", from = #path("../util"))` in
+/// `dependencies`; from the package index, at a version, `(package = "acme.web", from = #version("1.2"))`; or in a
+/// GitHub repository, `(package = "acme.web", from = #github(repo = "acme/web", commit = "..."))`.
 type Dependency =
     { /// The package's name, which its own manifest must give it too.
       Name: string
@@ -25,11 +26,11 @@ type Dependency =
       Source: DependencySource
       /// Where its `package` is written.
       NameSpan: SourceSpan
-      /// Where its `path`, its `version` or its `github` is written.
+      /// Where its `from` is written: its `package`'s, for a package the compiler ships, which needs none.
       SourceSpan: SourceSpan }
 
-/// A file in a GitHub repository that a package depends on, which is a module of the package, named by its manifest:
-/// `(module = "retry", github = "acme/snippets/retry.nyx", rev = "...")` in `dependencies`.
+/// A file in a GitHub repository that a package depends on, which is a module of the package, named by its manifest's
+/// `modules`: `(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", commit = "..."))`.
 type FileReference =
     { /// The module name the file has in the package.
       Module: string
@@ -37,19 +38,20 @@ type FileReference =
       Reference: GitHubReference
       /// Where the entry is written.
       Span: SourceSpan
-      /// Where its `github` is written.
+      /// Where its `from` is written.
       GitHubSpan: SourceSpan }
 
-/// The host an application's manifest names in its `host` field: a package the compiler ships, at its version, or one
-/// found by its path, `host = (package = "acme.server", path = "../server")`.
+/// The host an application's manifest names in its `host` field: a package the compiler ships, at its version, one
+/// from the package index, `from = #version("1.0.0")`, or one found by its path, `host = (package = "acme.server",
+/// from = #path("../server"))`.
 type HostEntry =
     { /// The host's package.
       Package: string
-      /// The full path of the host package's directory, for a host found by its `path`; none for one from the package
-      /// index, at `Version`.
+      /// The full path of the host package's directory, for a host found by its path, `#path`; none for one from the
+      /// package index, at `Version`.
       Path: string option
-      /// The versions of the host that the entry accepts, for one from the package index, `version = "0.43.0"`: those
-      /// compatible with it, as a dependency's are; none for one found by its `path`.
+      /// The versions of the host that the entry accepts, for one from the package index, `from = #version("0.43.0")`:
+      /// those compatible with it, as a dependency's are; none for one found by its path.
       Version: VersionRequirement option
       /// Where the entry is written, which an error about the host it names is reported at.
       Span: SourceSpan
@@ -57,15 +59,16 @@ type HostEntry =
       Settings: DataField list }
 
 /// A linter package an entry of a manifest's `linters` names: one from the package index, at a version,
-/// `(package = "acme.lint", version = "1.0.0")`, or one found by its path, `(package = "acme.lint", path = "../lint")`.
-/// One the compiler ships, as the official linter, `(package = "nanyx.lint")`, is at the compiler's version.
+/// `(package = "acme.lint", from = #version("1.0.0"))`, or one found by its path, `(package = "acme.lint", from =
+/// #path("../lint"))`. One the compiler ships, as the official linter, `(package = "nanyx.lint")`, is at the compiler's
+/// version.
 type LinterEntry =
     { /// The linter's package.
       Package: string
-      /// The full path of the linter package's directory, for one found by its `path`; none for one from the index.
+      /// The full path of the linter package's directory, for one found by its path; none for one from the index.
       Path: string option
       /// The versions of the linter the entry accepts, for one from the index: those compatible with it, as a
-      /// dependency's are; none for one found by its `path`.
+      /// dependency's are; none for one found by its path.
       Version: VersionRequirement option
       /// Where the entry is written, which an error about the linter it names is reported at.
       Span: SourceSpan
@@ -99,7 +102,7 @@ type Manifest =
       PackageSpan: SourceSpan
       /// The packages it depends on, in the order `dependencies` lists them.
       Dependencies: Dependency list
-      /// The files from GitHub it depends on, each a module of the package, in the order `dependencies` lists them.
+      /// The files from GitHub it depends on, each a module of the package, in the order `modules` lists them.
       Files: FileReference list
       /// The severities the manifest's `lint` sets the linter host's own checks (see `Linters.host`), with no linters:
       /// a build adds those it makes from `LinterPackages` (see `Package.linterOptions`).
@@ -183,6 +186,9 @@ module Manifest =
 
     let private quoted (names: string seq) = names |> Seq.map (fun name -> $"'{name}'") |> String.concat ", "
 
+    /// `text` as a manifest writes a string: in quotes, with `\` and `"` escaped.
+    let internal quotedString (text: string) = "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+
     /// Collects the problems with a manifest as its fields are read. A message may start with the `what` of the field it
     /// is about, "a dependency", and starts with a capital letter however it is written.
     type private Problems() =
@@ -198,11 +204,18 @@ module Manifest =
 
         /// The fields of `value`, `what` in messages, if it is a record; each one not in `known` is an error.
         member this.Record (what: string) (known: string list) (value: DataValue) : DataField list option =
+            this.RecordReplacing what known (fun _ _ -> None) value
+
+        /// `Record`, where a field not in `known` that `replaced` gives a sentence for, given all the fields, is one a
+        /// manifest no longer has, whose error says what to write in its place.
+        member this.RecordReplacing (what: string) (known: string list) (replaced: DataField list -> DataField -> string option) (value: DataValue) : DataField list option =
             match value.Data with
             | DataRecord fields ->
                 for field in fields do
                     if not (List.contains field.Name known) then
-                        this.AddAbout DiagnosticCodes.UnknownManifestField field.NameSpan field.Name $"{what} has no field '{field.Name}': its fields are {quoted known}"
+                        match replaced fields field with
+                        | Some instead -> this.AddAbout DiagnosticCodes.UnknownManifestField field.NameSpan field.Name $"{what} has no field '{field.Name}': {instead}"
+                        | None -> this.AddAbout DiagnosticCodes.UnknownManifestField field.NameSpan field.Name $"{what} has no field '{field.Name}': its fields are {quoted known}"
                 Some fields
             | _ ->
                 this.Add DiagnosticCodes.InvalidManifestValue value.Location $"{what} must be a record, `(name = value, ...)`, not {DataValue.describe value}"
@@ -246,8 +259,82 @@ module Manifest =
 
     let private anyText = Regex ".*"
 
-    /// The versions of a package the compiler ships that an entry without a `version` accepts: the compiler's own.
+    /// The versions of a package the compiler ships that an entry without a `from` accepts: the compiler's own.
     let private shippedVersion () = VersionRequirement.tryParse Toolchain.version
+
+    /// Where an entry's `from` says its package is found, as written, each with where it is written.
+    type private From =
+        /// `#path("../core")`: a directory, relative to the manifest.
+        | FromPath of directory: string * SourceSpan
+        /// `#version("1.2")`: the versions from the package index to accept.
+        | FromVersion of written: string * SourceSpan
+        /// `#github(repo = "acme/web", commit = "...")`: a repository, or a file in one, and the commit it is pinned to,
+        /// if it gives one, with where the repository and the commit are written.
+        | FromGitHub of repo: string * repoSpan: SourceSpan * commit: (string * SourceSpan) option
+
+    /// The ways a `from` is written, to finish "must be ...".
+    let private fromRule = "`#path(\"../core\")`, `#version(\"1.2\")` or `#github(repo = \"acme/web\", commit = \"<SHA>\")`"
+
+    /// The string a tag's payload is, `"../core"` in `#path("../core")`, if it is one.
+    let private payloadText (payload: DataValue) : string option =
+        match payload.Data with
+        | DataString text
+        | DataTuple [ { Data = DataString text } ] -> Some text
+        | _ -> None
+
+    /// What the `from` field `field` of an entry, `what` in messages, says, if it is one of the tags it may be.
+    let private readFrom (problems: Problems) (what: string) (field: DataField) : From option =
+        let invalid () =
+            problems.AddAbout DiagnosticCodes.InvalidManifestValue field.Value.Location "from" $"{what}'s `from` must be {fromRule}, not {DataValue.describe field.Value}"
+            None
+        match field.Value.Data with
+        | DataTag("path", Some payload) ->
+            match payloadText payload with
+            | Some directory -> Some(FromPath(directory, payload.Location))
+            | None -> invalid ()
+        | DataTag("version", Some payload) ->
+            match payloadText payload with
+            | Some written -> Some(FromVersion(written, payload.Location))
+            | None -> invalid ()
+        | DataTag("github", Some payload) ->
+            problems.Record "`#github`" [ "repo"; "commit" ] payload
+            |> Option.bind (fun fields ->
+                let text name =
+                    match DataValue.field name fields with
+                    | Some { DataField.Value = { DataValue.Data = DataString text } as value } -> Some(text, value.Location)
+                    | Some written ->
+                        problems.AddAbout DiagnosticCodes.InvalidManifestValue written.Value.Location name $"`#github`'s {name} must be a string, not {DataValue.describe written.Value}"
+                        None
+                    | None -> None
+                match text "repo" with
+                | Some (repo, span) -> Some(FromGitHub(repo, span, text "commit"))
+                | None when (DataValue.field "repo" fields).IsNone ->
+                    problems.AddAbout DiagnosticCodes.MissingManifestField payload.Location "repo" "`#github` has no repo: give the repository, `repo = \"acme/web\"`, or a file in one, `repo = \"acme/snippets/retry.nyx\"`"
+                    None
+                | None -> None)
+        | _ -> invalid ()
+
+    /// What a manifest writes in place of `field`, one of `fields`, an entry's field it no longer has: where a package
+    /// is found is its `from`, and a file from GitHub is listed in `modules`.
+    let private replacedField (fields: DataField list) (field: DataField) : string option =
+        let written name =
+            match DataValue.field name fields with
+            | Some { DataField.Value = { DataValue.Data = DataString text } } -> Some text
+            | _ -> None
+        let writtenOr name example = quotedString (defaultArg (written name) example)
+        let gitHubFrom () =
+            let commit = written "commit" |> Option.orElse (written "rev") |> Option.defaultValue "<SHA>"
+            $"""from = #github(repo = {writtenOr "github" "acme/web"}, commit = {quotedString commit})"""
+        match field.Name with
+        | "path" -> Some $"""where a package is found is its `from`: `from = #path({writtenOr "path" "../core"})`"""
+        | "version" -> Some $"""where a package is found is its `from`: `from = #version({writtenOr "version" "1.2"})`"""
+        | "github"
+        | "rev"
+        | "commit" -> Some $"where a package is found is its `from`: `{gitHubFrom ()}`, where `commit` is a full commit SHA"
+        | "module" ->
+            Some
+                $"""a file from GitHub is a module of the package, listed in the manifest's `modules`: `modules = [(name = {writtenOr "module" "retry"}, {gitHubFrom ()})]`"""
+        | _ -> None
 
     /// The severities as a manifest writes them: `#error`, `#warning`, ...
     let private severityTags = severities |> List.map (fst >> sprintf "#%s") |> String.concat ", "
@@ -285,48 +372,47 @@ module Manifest =
         severitiesOf problems what Linters.host.Name Linters.host.Rules value
 
     /// The linter package `name` the entry `value` of `linters`, whose fields are `fields`, names, if the entry is right:
-    /// one from the index, at a version, or one found by its `path`, relative to `root`, which has no version. A linter
-    /// the compiler ships, as the official one, `nanyx.lint`, is at the compiler's version, which it may leave out.
-    /// Whether it is a linter, and whether its `settings` name its rules, is known once it is read (see `Package`).
+    /// one from the index, `from = #version("1.0")`, or one found by its path, `from = #path("../lint")`, relative to
+    /// `root`. A linter the compiler ships, as the official one, `nanyx.lint`, is at the compiler's version, and needs no
+    /// `from`. Whether it is a linter, and whether its `settings` name its rules, is known once it is read (see
+    /// `Package`).
     let private readLinterPackage (problems: Problems) (root: string) (name: string) (fields: DataField list) (value: DataValue) : LinterEntry option =
         let entry path version = { Package = name; Path = path; Version = version; Span = value.Location; Settings = DataValue.field "settings" fields |> Option.map _.Value }
         let shipped = List.contains name (ShippedPackages.names ())
-        match DataValue.field "path" fields, DataValue.field "version" fields with
-        | None, None when shipped -> shippedVersion () |> Option.map (fun version -> entry None (Some version))
-        | None, Some { DataField.Value = { DataValue.Data = DataString written } as version } when shipped && written <> Toolchain.version ->
-            problems.Add
-                DiagnosticCodes.VersionNotShipped
-                version.Location
-                $"The compiler ships '{name}' {Toolchain.version}, not {written}: name a package the compiler ships at its version exactly"
-            None
-        | Some _, Some version ->
-            problems.Add DiagnosticCodes.InvalidManifestValue version.NameSpan $"The linter '{name}' is found by its path, so it has no version: give one or the other"
-            None
-        | Some { DataField.Value = { DataValue.Data = DataString directory } }, None -> Some(entry (Some(Path.GetFullPath(Path.Combine(root, directory)))) None)
-        | Some path, None ->
-            problems.Add DiagnosticCodes.InvalidManifestValue path.Value.Location $"A linter's `path` must be a string, the directory the linter's package is in, not {DataValue.describe path.Value}"
-            None
-        | None, Some _ ->
-            problems.Text "a linter" fields "version" anyText ""
-            |> Option.bind (fun written ->
-                match VersionRequirement.tryParse written with
-                | Some requirement -> Some(entry None (Some requirement))
-                | None ->
-                    problems.Add DiagnosticCodes.InvalidManifestValue (DataValue.field "version" fields).Value.Value.Location $"""a linter's version "{written}" must be {VersionRequirement.rule}"""
-                    None)
-        | None, None ->
+        match DataValue.field "from" fields with
+        | None when shipped -> shippedVersion () |> Option.map (fun version -> entry None (Some version))
+        | None ->
             problems.Add
                 DiagnosticCodes.MissingManifestField
                 value.Location
-                $"The linter '{name}' has no `path` or `version`: give the directory its package is in, `path = \"../lint\"`, or the version to download, `version = \"1.0\"`"
+                $"The linter '{name}' has no `from`: give the directory its package is in, `from = #path(\"../lint\")`, or the version to download, `from = #version(\"1.0\")`"
             None
+        | Some from ->
+            match readFrom problems "a linter" from with
+            | Some (FromVersion(written, span)) when shipped && written <> Toolchain.version ->
+                problems.Add
+                    DiagnosticCodes.VersionNotShipped
+                    span
+                    $"The compiler ships '{name}' {Toolchain.version}, not {written}: name a package the compiler ships at its version exactly"
+                None
+            | Some (FromVersion(written, span)) ->
+                match VersionRequirement.tryParse written with
+                | Some requirement -> Some(entry None (Some requirement))
+                | None ->
+                    problems.Add DiagnosticCodes.InvalidManifestValue span $"""a linter's version "{written}" must be {VersionRequirement.rule}"""
+                    None
+            | Some (FromPath(directory, _)) -> Some(entry (Some(Path.GetFullPath(Path.Combine(root, directory)))) None)
+            | Some (FromGitHub _) ->
+                problems.Add DiagnosticCodes.InvalidManifestValue from.Value.Location $"The linter '{name}' must be found by its path, `#path`, or from the package index, `#version`, not on GitHub"
+                None
+            | None -> None
 
     /// The linter packages the manifest's `linters` names, each found relative to `root`, in the order it lists them: one
     /// entry per linter to run, whose `settings` give its rules' severities once it is read, `settings = (rules =
     /// (unusedBindings = #error))`.
     let private readLinters (problems: Problems) (root: string) (value: DataValue) : LinterEntry list =
         let read (value: DataValue) : LinterEntry option =
-            problems.Record "a linter" entryFields value
+            problems.RecordReplacing "a linter" entryFields replacedField value
             |> Option.bind (fun fields ->
                 match problems.RequiredText "a linter" value.Location fields "package" namePattern nameRule with
                 | Some name -> readLinterPackage problems root name fields value
@@ -342,13 +428,13 @@ module Manifest =
             (fun name -> $"The linter '{name}' is listed twice, but a package lists each linter it runs once: remove one")
         packages
 
-    /// The host the manifest's `host` names, if the entry is right: a package from the index, at a version, which a host
-    /// the compiler ships may leave out to mean the compiler's own, or one found by its `path`, relative to `root`, which
-    /// has no version. Whether it is a host is known once it is read (see
-    /// `Package`). Its `settings`, a record,
-    /// are checked against those the host takes once the host is read (see `Package`).
+    /// The host the manifest's `host` names, if the entry is right: a package from the index, at a version, `from =
+    /// #version("1.0.0")`, or one found by its path, `from = #path("../server")`, relative to `root`. A host the compiler
+    /// ships needs no `from`, which means the one it ships. Whether it is a host is known once it is read (see
+    /// `Package`). Its `settings`, a record, are checked against those the host takes once the host is read (see
+    /// `Package`).
     let private readHost (problems: Problems) (root: string) (value: DataValue) : HostEntry option =
-        problems.Record "the host" hostFields value
+        problems.RecordReplacing "the host" hostFields replacedField value
         |> Option.bind (fun fields ->
             let settings =
                 match DataValue.field "settings" fields with
@@ -357,25 +443,31 @@ module Manifest =
                     problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The host's `settings` must be a record, `(port = 3000)`, not {DataValue.describe field.Value}"
                     []
                 | None -> []
-            let name = problems.RequiredText "the host" value.Location fields "package" namePattern nameRule
-            match name, problems.Text "the host" fields "path" anyText "" with
-            | Some name, Some path ->
-                match DataValue.field "version" fields with
-                | Some field ->
-                    problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The host '{name}' is found by its path, so it has no version: give one or the other"
-                    None
-                | None -> Some { Package = name; Path = Some(Path.GetFullPath(Path.Combine(root, path))); Version = None; Span = value.Location; Settings = settings }
-            | Some name, None when (RenamedPackages.asHost name).IsSome ->
+            let entry name path version : HostEntry = { Package = name; Path = path; Version = version; Span = value.Location; Settings = settings }
+            let from = DataValue.field "from" fields |> Option.map (fun field -> field, readFrom problems "the host" field)
+            match problems.RequiredText "the host" value.Location fields "package" namePattern nameRule, from with
+            | Some name, Some (_, Some (FromPath(directory, _))) -> Some(entry name (Some(Path.GetFullPath(Path.Combine(root, directory)))) None)
+            | Some name, (None | Some (_, Some (FromVersion _))) when (RenamedPackages.asHost name).IsSome ->
                 problems.AddAbout DiagnosticCodes.RenamedPackage (DataValue.field "package" fields).Value.Value.Location name (RenamedPackages.asHost name).Value
                 None
-            // A host the compiler ships may leave out its version, which is then the compiler's: the one it ships.
-            | Some name, None when (DataValue.field "version" fields).IsNone && List.contains name (ShippedPackages.names ()) ->
-                shippedVersion () |> Option.map (fun version -> { Package = name; Path = None; Version = Some version; Span = value.Location; Settings = settings })
+            // A host the compiler ships needs no `from`, which means the compiler's version: the one it ships.
+            | Some name, None when List.contains name (ShippedPackages.names ()) -> shippedVersion () |> Option.map (Some >> entry name None)
             | Some name, None ->
-                problems.RequiredText "the host" value.Location fields "version" versionPattern "a semantic version, `1.2.0`"
-                |> Option.bind VersionRequirement.tryParse
-                |> Option.map (fun version -> { Package = name; Path = None; Version = Some version; Span = value.Location; Settings = settings })
-            | None, _ -> None)
+                problems.AddAbout
+                    DiagnosticCodes.MissingManifestField
+                    value.Location
+                    "from"
+                    $"The host '{name}' has no `from`: give the directory its package is in, `from = #path(\"../server\")`, or the version to download, `from = #version(\"1.0.0\")`"
+                None
+            | Some name, Some (_, Some (FromVersion(written, _))) when versionPattern.IsMatch written ->
+                VersionRequirement.tryParse written |> Option.map (Some >> entry name None)
+            | Some _, Some (_, Some (FromVersion(written, span))) ->
+                problems.Add DiagnosticCodes.InvalidManifestValue span $"""The host's version "{written}" must be a semantic version, `1.2.0`"""
+                None
+            | Some name, Some (field, Some (FromGitHub _)) ->
+                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The host '{name}' must be found by its path, `#path`, or from the package index, `#version`, not on GitHub"
+                None
+            | _ -> None)
 
     /// Checks the `host` field of the manifest's `package`, which declares the package a host: its root module, its
     /// prelude and its component root, if it has them (see `HostPackages`).
@@ -471,6 +563,9 @@ module Manifest =
     /// The fields of an entry of `dependencies`.
     let private dependencyFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "dependencies" ])
 
+    /// The fields of an entry of `modules`.
+    let private moduleFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "modules" ])
+
     /// What a module name must be, as the name a manifest gives a file from GitHub.
     let private modulePattern = Regex(@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$")
 
@@ -478,193 +573,142 @@ module Manifest =
     /// when it can't be found.
     type Pin = GitHubRepository -> string -> string option
 
-    /// The commit the GitHub reference `reference`, an entry `value` with `fields` whose `github` is `github`, is pinned to:
-    /// its `rev`, if that is a full commit SHA, or else its `commit`. One pinned to neither is an error, since what a tag or
-    /// a branch names can move, and two machines with the same manifest must build the same program. Its fix, where `pin`
-    /// finds the commit, writes that commit in.
-    let private pinned (problems: Problems) (pin: Pin) (repository: GitHubRepository) (reference: string) (github: DataField) (fields: DataField list) (value: DataValue) =
-        let written name =
-            match DataValue.field name fields with
-            | Some { DataField.Value = { DataValue.Data = DataString text } as value } -> Some(text, value.Location)
-            | Some field ->
-                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"a GitHub reference's {name} must be a string, not {DataValue.describe field.Value}"
-                None
-            | None -> None
-        let notPinned (span: SourceSpan) (message: string) (rev: string) (after: SourceSpan) (field: string) =
-            let at = { after with Start = after.End; StartColumn = after.StartColumn + (after.End - after.Start) }
-            let fixes =
-                pin repository rev
-                |> Option.map (fun commit -> { Title = $"Pin to {commit}"; Edits = [ { Span = at; NewText = $", {field} = \"{commit}\"" } ] })
-                |> Option.toList
+    /// The commit a `#github` reference, `reference` to `repository`, is pinned to: its `commit`, `commit`, if that is a
+    /// full commit SHA. One that names a tag or a branch, or gives no commit, is an error, since what a tag or a branch
+    /// names can move, and two machines with the same manifest must build the same program. Its fix, where `pin` finds
+    /// the commit, writes that commit in: in place of the tag or branch, or after the `repo`, at `repoSpan`.
+    let private pinned (problems: Problems) (pin: Pin) (repository: GitHubRepository) (reference: string) (repoSpan: SourceSpan) (from: SourceSpan) (commit: (string * SourceSpan) option) =
+        let notPinned (span: SourceSpan) (message: string) (named: string) (edit: string -> TextEdit) =
+            let fixes = pin repository named |> Option.map (fun found -> { Title = $"Pin to {found}"; Edits = [ edit found ] }) |> Option.toList
             problems.AddWithFixes DiagnosticCodes.GitHubReferenceNotPinned span message fixes
             None
-        match written "rev", written "commit" with
-        | _, Some (commit, span) when not (GitHub.isCommit commit) ->
-            problems.Add DiagnosticCodes.InvalidManifestValue span $"""The commit "{commit}" of '{reference}' must be a full commit SHA, 40 hexadecimal digits in lower case"""
-            None
-        | Some (rev, _), Some (commit, span) when GitHub.isCommit rev && rev <> commit ->
-            problems.Add DiagnosticCodes.InvalidManifestValue span $"The `rev` and the `commit` of '{reference}' are different commits: give one of them"
-            None
-        | _, Some (commit, _) -> Some commit
-        | Some (rev, _), None when GitHub.isCommit rev -> Some rev
-        | Some (rev, span), None ->
-            notPinned span ($"""'{reference}' names "{rev}", which is not a full commit SHA, so what it names can move: pin it to the commit it names, with `commit = "<SHA>"`""") rev span "commit"
-        | None, None -> notPinned value.Location $"'{reference}' has no `rev`, so nothing pins it to a commit: give the commit, with `rev = \"<SHA>\"`" "HEAD" github.Value.Location "rev"
+        match commit with
+        | Some (commit, _) when GitHub.isCommit commit -> Some commit
+        | Some (named, span) ->
+            notPinned
+                span
+                $"""'{reference}' names "{named}", which is not a full commit SHA, so what it names can move: pin it to the commit it names, `commit = "<SHA>"`"""
+                named
+                (fun found -> { Span = span; NewText = quotedString found })
+        | None ->
+            let after = { repoSpan with Start = repoSpan.End; StartColumn = repoSpan.StartColumn + (repoSpan.End - repoSpan.Start) }
+            notPinned
+                from
+                $"'{reference}' has no `commit`, so nothing pins it to one: give the commit, `commit = \"<SHA>\"`"
+                "HEAD"
+                (fun found -> { Span = after; NewText = $", commit = {quotedString found}" })
 
-    /// The entry `value`, with `fields`, of a dependency on GitHub, whose `github` is `github`: a package, which is a
-    /// repository, or a module, which is a file of one, as the module `module` names; and in either case a commit.
-    let private readGitHub (problems: Problems) (pin: Pin) (fields: DataField list) (github: DataField) (value: DataValue) : Choice<Dependency, FileReference> option =
-        let named name = DataValue.field name fields
-        for name in [ "path"; "version" ] do
-            named name
-            |> Option.iter (fun field ->
-                problems.Add DiagnosticCodes.InvalidManifestValue field.NameSpan $"A dependency on GitHub is found by its `github` and pinned by its `rev`, so it has no `{name}`")
-        match github.Value.Data with
-        | DataString text ->
-            match GitHub.parse text with
-            | Result.Error rule ->
-                problems.Add DiagnosticCodes.InvalidManifestValue github.Value.Location $"""a dependency's github "{text}" must be {rule}"""
-                None
-            | Result.Ok (repository, file) ->
-                let commit = pinned problems pin repository text github fields value
-                let reference = { Repository = repository; File = file; Commit = defaultArg commit "" }
-                match named "package", named "module", file with
-                | Some _, Some moduleField, _ ->
-                    problems.Add
-                        DiagnosticCodes.InvalidManifestValue
-                        moduleField.NameSpan
-                        $"A dependency is a package or a module, not both: give a package's repository, `github = \"{repository}\"`, or a module's file, `github = \"{repository}/retry.nyx\"`"
-                    None
-                | None, None, _ ->
-                    problems.Add
-                        DiagnosticCodes.MissingManifestField
-                        value.Location
-                        ($"""A dependency on GitHub has no `package` or `module`: name the package the repository holds, `package = "acme.web"`, or the module a file is in this package, `module = "retry"`""")
-                    None
-                | Some _, None, Some _ ->
-                    problems.Add
-                        DiagnosticCodes.InvalidManifestValue
-                        github.Value.Location
-                        ($"""A package on GitHub is a whole repository, `github = "{repository}"`: depend on one file of a repository as a module, `module = "retry"`""")
-                    None
-                | None, Some _, None ->
-                    problems.Add
-                        DiagnosticCodes.InvalidManifestValue
-                        github.Value.Location
-                        ($"""A module on GitHub is one file of a repository: give the file's path, `github = "{repository}/retry.nyx"`""")
-                    None
-                | None, Some _, Some path when not (path.EndsWith ".nyx") ->
-                    problems.Add DiagnosticCodes.InvalidManifestValue github.Value.Location $"A module on GitHub is a Nanyx file, whose name ends `.nyx`, not '{path}'"
-                    None
-                | Some packageField, None, None ->
-                    match problems.Text "a dependency" fields "package" namePattern nameRule, commit with
-                    | Some name, Some _ ->
-                        Some(Choice1Of2 { Name = name; Source = OnGitHub reference; NameSpan = packageField.Value.Location; SourceSpan = github.Value.Location })
-                    | _ -> None
-                | None, Some _, Some _ ->
-                    match problems.Text "a dependency" fields "module" modulePattern "a module name, `retry` or `acme.retry`", commit with
-                    | Some name, Some _ -> Some(Choice2Of2 { Module = name; Reference = reference; Span = value.Location; GitHubSpan = github.Value.Location })
-                    | _ -> None
-        | _ ->
+    /// The GitHub reference `#github(repo = repo, commit = commit)` is, the `from` at `from`, pinned to a commit, if it
+    /// is right: a repository, `acme/web`, or a file in one, `acme/snippets/retry.nyx`, as `file` says it must be.
+    let private gitHubReference (problems: Problems) (pin: Pin) (file: bool) (repo: string) (repoSpan: SourceSpan) (from: SourceSpan) commit : GitHubReference option =
+        match GitHub.parse repo with
+        | Result.Error rule ->
+            problems.Add DiagnosticCodes.InvalidManifestValue repoSpan $"""`#github`'s repo "{repo}" must be {rule}"""
+            None
+        | Result.Ok (repository, Some path) when not file ->
             problems.Add
                 DiagnosticCodes.InvalidManifestValue
-                github.Value.Location
-                $"A dependency's `github` must be a string, the repository, `acme/web`, or a file in it, `acme/snippets/retry.nyx`, not {DataValue.describe github.Value}"
+                repoSpan
+                $"""A package on GitHub is a whole repository, `repo = "{repository}"`: depend on '{path}' as a module of this package, in `modules`"""
             None
+        | Result.Ok (repository, None) when file ->
+            problems.Add DiagnosticCodes.InvalidManifestValue repoSpan $"""A module on GitHub is one file of a repository: give the file's path, `repo = "{repository}/retry.nyx"`"""
+            None
+        | Result.Ok (_, Some path) when not (path.EndsWith ".nyx") ->
+            problems.Add DiagnosticCodes.InvalidManifestValue repoSpan $"A module on GitHub is a Nanyx file, whose name ends `.nyx`, not '{path}'"
+            None
+        | Result.Ok (repository, path) ->
+            pinned problems pin repository repo repoSpan from commit
+            |> Option.map (fun commit -> { Repository = repository; File = path; Commit = commit })
 
-    /// The packages the manifest's `dependencies` lists, each in a directory relative to `root`, one the compiler ships,
-    /// at the compiler's version if it names none, one from the index, at a version, or one on GitHub; and the files on
-    /// GitHub it lists, each a module of the package. `pin` finds the commit for the
-    /// fix of a GitHub reference that is not pinned to one.
-    let private readDependencies (problems: Problems) (pin: Pin) (root: string) (value: DataValue) : Dependency list * FileReference list =
+    /// The packages the manifest's `dependencies` lists: each in a directory relative to `root`, `from = #path(...)`;
+    /// from the index, at a version, `from = #version(...)`; on GitHub, at a commit, `from = #github(...)`; or one the
+    /// compiler ships, which needs no `from`, at the compiler's version. `pin` finds the commit for the fix of a GitHub
+    /// reference that is not pinned to one.
+    let private readDependencies (problems: Problems) (pin: Pin) (root: string) (value: DataValue) : Dependency list =
         let readPackage (fields: DataField list) (value: DataValue) : Dependency option =
             let name = problems.RequiredText "a dependency" value.Location fields "package" namePattern nameRule
-            let example = $"""path = "../{name |> Option.map (fun name -> name.Substring(name.LastIndexOf '.' + 1)) |> Option.defaultValue "util"}" """.TrimEnd()
+            let nameSpan = DataValue.field "package" fields |> Option.map _.Value.Location |> Option.defaultValue value.Location
+            let from = DataValue.field "from" fields |> Option.map (fun field -> field, readFrom problems "a dependency" field)
             let renamed = name |> Option.bind RenamedPackages.asDependency
-            match DataValue.field "path" fields, DataValue.field "version" fields with
-            | None, _ when renamed.IsSome ->
-                problems.AddAbout DiagnosticCodes.RenamedPackage (DataValue.field "package" fields).Value.Value.Location name.Value renamed.Value
+            let dependency source (span: SourceSpan) = name |> Option.map (fun name -> { Name = name; Source = source; NameSpan = nameSpan; SourceSpan = span })
+            match from with
+            | None
+            | Some (_, Some (FromVersion _)) when renamed.IsSome ->
+                problems.AddAbout DiagnosticCodes.RenamedPackage nameSpan name.Value renamed.Value
                 None
-            | Some _, Some version ->
-                let named = defaultArg name "here"
-                problems.Add
-                    DiagnosticCodes.InvalidManifestValue
-                    version.NameSpan
-                    $"The dependency '{named}' is found by its path, so it has no version: give one or the other"
+            // A package the compiler ships needs no `from`, which means the compiler's version: the copy it ships.
+            | None when name |> Option.exists (fun name -> List.contains name (ShippedPackages.names ())) ->
+                shippedVersion () |> Option.bind (fun requirement -> dependency (FromIndex requirement) nameSpan)
+            | None ->
+                let example = name |> Option.map (fun name -> name.Substring(name.LastIndexOf '.' + 1)) |> Option.defaultValue "util"
+                problems.AddAbout
+                    DiagnosticCodes.MissingManifestField
+                    value.Location
+                    "from"
+                    $"A dependency has no `from`: give the directory the package is in, `from = #path(\"../{example}\")`, the version to download, `from = #version(\"1.2\")`, or the repository on GitHub, `from = #github(repo = \"acme/{example}\", commit = \"<SHA>\")`"
                 None
-            | None, Some version ->
-                match version.Value.Data, name with
-                | DataString written, Some name ->
-                    match VersionRequirement.tryParse written with
-                    | Some requirement ->
-                        Some
-                            { Name = name
-                              Source = FromIndex requirement
-                              NameSpan = (DataValue.field "package" fields).Value.Value.Location
-                              SourceSpan = version.Value.Location }
-                    | None ->
-                        problems.Add DiagnosticCodes.InvalidManifestValue version.Value.Location $"""a dependency's version "{written}" must be {VersionRequirement.rule}"""
-                        None
-                | DataString _, None -> None
-                | _ ->
-                    problems.Add DiagnosticCodes.InvalidManifestValue version.Value.Location $"a dependency's version must be a string, {VersionRequirement.rule}, not {DataValue.describe version.Value}"
+            | Some (_, Some (FromPath(directory, span))) -> dependency (AtPath(Path.GetFullPath(Path.Combine(root, directory)))) span
+            | Some (_, Some (FromVersion(written, span))) ->
+                match VersionRequirement.tryParse written with
+                | Some requirement -> dependency (FromIndex requirement) span
+                | None ->
+                    problems.Add DiagnosticCodes.InvalidManifestValue span $"""a dependency's version "{written}" must be {VersionRequirement.rule}"""
                     None
-            // A package the compiler ships may leave out its version, which is then the compiler's: the copy it ships.
-            | None, None when name |> Option.exists (fun name -> List.contains name (ShippedPackages.names ())) ->
-                shippedVersion ()
-                |> Option.map (fun requirement ->
-                    let span = (DataValue.field "package" fields).Value.Value.Location
-                    { Name = name.Value; Source = FromIndex requirement; NameSpan = span; SourceSpan = span })
-            | None, None ->
-                problems.Add DiagnosticCodes.MissingManifestField value.Location ($"""A dependency has no `path` or `version`: give the directory the package is in, `{example}`, or the version to download, `version = "1.2"`""")
-                None
-            | Some path, None ->
-                match name, path.Value.Data with
-                | Some name, DataString directory ->
-                    Some
-                        { Name = name
-                          Source = AtPath(Path.GetFullPath(Path.Combine(root, directory)))
-                          NameSpan = (DataValue.field "package" fields).Value.Value.Location
-                          SourceSpan = path.Value.Location }
-                | _, DataString _ -> None
-                | _ ->
-                    problems.Add
-                        DiagnosticCodes.InvalidManifestValue
-                        path.Value.Location
-                        $"A dependency's `path` must be a string, the directory the package is in, not {DataValue.describe path.Value}"
-                    None
+            | Some (field, Some (FromGitHub(repo, repoSpan, commit))) ->
+                gitHubReference problems pin false repo repoSpan field.Value.Location commit
+                |> Option.bind (fun reference -> dependency (OnGitHub reference) field.Value.Location)
+            | Some (_, None) -> None
+        let dependencies =
+            match value.Data with
+            | DataList entries -> entries |> List.choose (fun entry -> problems.RecordReplacing "a dependency" dependencyFields replacedField entry |> Option.bind (fun fields -> readPackage fields entry))
+            | _ ->
+                problems.Add DiagnosticCodes.InvalidManifestValue value.Location $"`dependencies` must be a list, `[(package = ..., from = ...)]`, not {DataValue.describe value}"
+                []
+        problems.Repeats
+            (dependencies |> List.map (fun dependency -> dependency.Name, dependency.NameSpan))
+            (fun name -> $"The dependency '{name}' is listed twice, but a package lists each package it depends on once: remove one")
+        dependencies
+
+    /// The files on GitHub the manifest's `modules` lists, each a module of the package by its `name`, `(name =
+    /// "retry", from = #github(repo = "acme/snippets/retry.nyx", commit = "..."))`. `pin` finds the commit for the fix of
+    /// one that is not pinned to one.
+    let private readModules (problems: Problems) (pin: Pin) (value: DataValue) : FileReference list =
         let read (value: DataValue) =
-            problems.Record "a dependency" dependencyFields value
+            problems.Record "a module" moduleFields value
             |> Option.bind (fun fields ->
-                match DataValue.field "github" fields with
-                | Some github -> readGitHub problems pin fields github value
-                | None when (DataValue.field "module" fields).IsSome ->
-                    problems.Add
+                let name = problems.RequiredText "a module" value.Location fields "name" modulePattern "a module name, `retry` or `acme.retry`"
+                match name, DataValue.field "from" fields with
+                | _, None ->
+                    problems.AddAbout
                         DiagnosticCodes.MissingManifestField
                         value.Location
-                        "A module dependency is a file on GitHub, but this one has no `github`: give the file, `github = \"acme/snippets/retry.nyx\"`"
+                        "from"
+                        "A module has no `from`: give the file on GitHub, `from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"<SHA>\")`"
                     None
-                | None ->
-                    for name in [ "rev"; "commit" ] do
-                        DataValue.field name fields
-                        |> Option.iter (fun field ->
-                            problems.Add DiagnosticCodes.InvalidManifestValue field.NameSpan $"A dependency's `{name}` pins a reference to GitHub, but this one has no `github`")
-                    readPackage fields value |> Option.map Choice1Of2)
+                | name, Some field ->
+                    match readFrom problems "a module" field with
+                    | Some (FromGitHub(repo, repoSpan, commit)) ->
+                        match gitHubReference problems pin true repo repoSpan field.Value.Location commit, name with
+                        | Some reference, Some name -> Some { Module = name; Reference = reference; Span = value.Location; GitHubSpan = field.Value.Location }
+                        | _ -> None
+                    | Some _ ->
+                        problems.Add
+                            DiagnosticCodes.InvalidManifestValue
+                            field.Value.Location
+                            "A module is a file on GitHub, `from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"<SHA>\")`: a package in a directory or from the package index is a dependency"
+                        None
+                    | None -> None)
         match value.Data with
         | DataList entries ->
-            let read = entries |> List.choose read
-            let dependencies = read |> List.choose (function Choice1Of2 dependency -> Some dependency | Choice2Of2 _ -> None)
-            let files = read |> List.choose (function Choice2Of2 file -> Some file | Choice1Of2 _ -> None)
-            problems.Repeats
-                (dependencies |> List.map (fun dependency -> dependency.Name, dependency.NameSpan))
-                (fun name -> $"The dependency '{name}' is listed twice, but a package lists each package it depends on once: remove one")
+            let files = entries |> List.choose read
             problems.Repeats
                 (files |> List.map (fun file -> file.Module, file.Span))
                 (fun name -> $"The module '{name}' is listed twice, but a package gives each module name to one file: remove one")
-            dependencies, files
+            files
         | _ ->
-            problems.Add DiagnosticCodes.InvalidManifestValue value.Location $"`dependencies` must be a list, `[(package = ..., path = ...)]`, not {DataValue.describe value}"
-            [], []
+            problems.Add DiagnosticCodes.InvalidManifestValue value.Location $"`modules` must be a list, `[(name = ..., from = #github(...))]`, not {DataValue.describe value}"
+            []
 
     /// The host `value` names, written as a manifest's `host` is, with its `path` relative to `root`, or what is wrong
     /// with it, as `check` reports it: how a script's `::host` directive is read (see `Script`).
@@ -674,13 +718,15 @@ module Manifest =
         | Some entry, [] -> Result.Ok entry
         | _, problems -> Result.Error problems
 
-    /// The packages and the files from GitHub `value` lists, written as a manifest's `dependencies` is, each `path`
-    /// relative to `root`, with what is wrong with them, as `check` reports it: how a script's `::install` directives
-    /// are read (see `Script`).
-    let internal dependencyEntries (root: string) (value: DataValue) : Dependency list * FileReference list * Diagnostic list =
+    /// The packages `dependencies` lists and the files from GitHub `modules` lists, written as a manifest's are, each
+    /// `#path` relative to `root`, with what is wrong with them, as `check` reports it: how a script's `::install`
+    /// directives are read (see `Script`).
+    let internal dependencyEntries (root: string) (dependencies: DataValue) (modules: DataValue) : Dependency list * FileReference list * Diagnostic list =
         let problems = Problems()
-        let dependencies, files = readDependencies problems (fun _ _ -> None) root value
-        dependencies, files, problems.All
+        let pin _ _ = None
+        let read = readDependencies problems pin root dependencies
+        let files = readModules problems pin modules
+        read, files, problems.All
 
     /// The linter packages `value` names, written as a manifest's `linters` is, with what is wrong with it, as `check`
     /// reports it: how a script's `::linter` and `::lint` directives are read (see `Script`), which find none by its path.
@@ -767,6 +813,7 @@ module Manifest =
             let top = problems.Record "the manifest" fields manifest |> Option.defaultValue []
             let field name = DataValue.field name top
             let dependencies = field "dependencies" |> Option.map (fun field -> readDependencies problems pin (Path.GetDirectoryName path) field.Value)
+            let modules = field "modules" |> Option.map (fun field -> readModules problems pin field.Value)
             match field "formatter" with
             | Some { DataField.Value = { DataValue.Data = DataRecord _ } }
             | None -> ()
@@ -814,8 +861,8 @@ module Manifest =
                       Repository = repository
                       Nanyx = nanyx
                       PackageSpan = package |> Option.map snd |> Option.defaultValue manifest.Location
-                      Dependencies = dependencies |> Option.map fst |> Option.defaultValue []
-                      Files = dependencies |> Option.map snd |> Option.defaultValue []
+                      Dependencies = defaultArg dependencies []
+                      Files = defaultArg modules []
                       // No `linters` means no linters: a package turns on the official one by naming nanyx.lint.
                       Linters = { Linters.none with Severities = Map.ofList hostChecks }
                       LinterPackages = linters |> Option.defaultValue []
@@ -847,24 +894,23 @@ module Manifest =
              | FromIndex _ -> None))
         @ (manifest.Files |> List.map (fun file -> error file.GitHubSpan $"The module '{file.Module}', '{file.Reference}',"))
 
-    /// `text` as a manifest writes a string: in quotes, with `\` and `"` escaped.
-    let internal quotedString (text: string) = "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
-
     /// The entry of `dependencies`, or the `host`, that names the package `name` found at `source`, as `nanyx migrate`,
-    /// `nanyx install` and `nanyx new` write it: `(package = "acme.util", path = "../util")`, its path relative to
-    /// `root`, the manifest's directory; one from the index at a version, `(package = "acme.json", version = "0.5.1")`,
-    /// but one the compiler ships, at its version, with none, `(package = "nanyx.fs")`; and a file on GitHub, which is a
-    /// module of the package, `(module = "retry", github = "acme/snippets/retry.nyx", rev = "...")`. A reference with no
-    /// commit yet is written with no `rev`, which the build's fix pins.
+    /// `nanyx install` and `nanyx new` write it: `(package = "acme.util", from = #path("../util"))`, its path relative
+    /// to `root`, the manifest's directory; one from the index at a version, `(package = "acme.json", from =
+    /// #version("0.5.1"))`, but one the compiler ships, at its version, with no `from`, `(package = "nanyx.fs")`; and
+    /// one on GitHub, `(package = "acme.web", from = #github(repo = "acme/web", commit = "..."))`. A file on GitHub is a
+    /// module of the package, whose entry goes in `modules`, `(name = "retry", from = #github(repo =
+    /// "acme/snippets/retry.nyx", commit = "..."))`, `name` being the module's. A reference with no commit yet is
+    /// written with none, which the build's fix pins.
     let entryText (root: string) (name: string) (source: DependencySource) : string =
         match source with
-        | AtPath directory -> $"(package = {quotedString name}, path = {quotedString (PackageModules.relativePath root directory)})"
+        | AtPath directory -> $"(package = {quotedString name}, from = #path({quotedString (PackageModules.relativePath root directory)}))"
         | FromIndex requirement when ShippedPackages.isThisCompilers name (string requirement) -> $"(package = {quotedString name})"
-        | FromIndex requirement -> $"(package = {quotedString name}, version = {quotedString (string requirement)})"
+        | FromIndex requirement -> $"(package = {quotedString name}, from = #version({quotedString (string requirement)}))"
         | OnGitHub reference ->
-            let key = if reference.File.IsSome then "module" else "package"
-            let rev = if reference.Commit = "" then "" else $", rev = {quotedString reference.Commit}"
-            $"({key} = {quotedString name}, github = {quotedString (string reference)}{rev})"
+            let key = if reference.File.IsSome then "name" else "package"
+            let commit = if reference.Commit = "" then "" else $", commit = {quotedString reference.Commit}"
+            $"({key} = {quotedString name}, from = #github(repo = {quotedString (string reference)}{commit}))"
 
     /// `diagnostic`, one of a manifest's, as one line: `path:line:column: error NYX0021: message`.
     let describe (diagnostic: Diagnostic) =

@@ -63,7 +63,7 @@ let ``A dbg in a module the script imports names that module's file, in a packag
 [<Fact>]
 let ``A package's dbg names its source file by its full path`` () =
     use directory = new TempDirectory()
-    directory.Write "app.nyxp" $"(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"nanyx.cli.host\", version = \"{Toolchain.version}\")\n)\n"
+    directory.Write "app.nyxp" $"(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"nanyx.cli.host\", from = #version(\"{Toolchain.version}\"))\n)\n"
     directory.Write "src/main.nyx" "module main\n\n@entry\ndef main = {\n  dbg(\"hello\")\n}\n"
     let outcome = nanyxIn directory.Path [ "run"; "--dbg-to"; "hits.jsonl" ]
     Assert.Equal("", outcome.StandardError)

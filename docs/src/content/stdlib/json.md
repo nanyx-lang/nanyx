@@ -7,7 +7,7 @@ package: nanyx.json 0.5.1
 
 `nanyx.json` isn't part of the standard library: it is a package published to the
 [package index](https://github.com/nanyx-lang/packages) from [nanyx-lang/json](https://github.com/nanyx-lang/json). An
-application lists it in its manifest's `dependencies`, `(package = "nanyx.json", version = "0.5")`, which
+application lists it in its manifest's `dependencies`, `(package = "nanyx.json", from = #version("0.5"))`, which
 `nanyx install nanyx.json` adds, and a script names the version it uses in a `::install nanyx.json 0.5.1` line. Import
 `nanyx.json/json` under a name, `as json`, as these examples do: its `print` would otherwise clash with the console's.
 It is pure, so it needs no context.

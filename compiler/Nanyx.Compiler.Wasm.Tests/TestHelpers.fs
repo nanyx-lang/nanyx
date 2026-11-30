@@ -480,7 +480,7 @@ let publishCore (directory: TempDirectory) (store: NyxCompiler.PackageStore) (ve
 /// what it printed and whether it wrote the program to out/app.wasm.
 /// A manifest's `host` entry naming the console host the compiler ships, at its version: what an application with an
 /// `@entry` writes.
-let consoleHostEntry = $"host = (package = \"{Hosts.consolePackage}\", version = \"{Toolchain.version}\")"
+let consoleHostEntry = $"host = (package = \"{Hosts.consolePackage}\", from = #version(\"{Toolchain.version}\"))"
 
 /// What `nanyx` printed for `arguments` (`{package}` standing for the package's directory) on an application under the
 /// console host whose source files, in `src`, are `files`, with `dependencies` as its manifest's `dependencies`; and
@@ -504,7 +504,7 @@ let nanyxOnPackage (files: (string * string) list) (arguments: string list) : Ru
 /// `nanyxOnPackageWith` an application that depends on the console host's interface package, `nanyx.cli`, so
 /// that its files can import `nanyx.cli/console`.
 let nanyxOnPackageWithConsoleCore (files: (string * string) list) (arguments: string list) : RunOutcome * bool =
-    nanyxOnPackageWith $"[(package = \"nanyx.cli\", version = \"{Toolchain.version}\")]" files arguments
+    nanyxOnPackageWith $"[(package = \"nanyx.cli\", from = #version(\"{Toolchain.version}\"))]" files arguments
 
 /// What `nanyx check` printed for a script holding `source`, saved as `main.nyx` in a directory of its own.
 let checkScript (source: string) =
@@ -960,7 +960,7 @@ let instantiateCore (wat: string) = instantiateCoreWith (fun _ -> None) wat
 let private componentCore (hostEntry: string) (main: string) =
     use directory = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(directory.Path, "src")) |> ignore
-    let dependencies = $"""[(package = "nanyx.http", version = "{Toolchain.version}")]"""
+    let dependencies = $"""[(package = "nanyx.http", from = #version("{Toolchain.version}"))]"""
     let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), dependencies = {dependencies}, {hostEntry})"""
     File.WriteAllText(Path.Combine(directory.Path, "app.nyxp"), manifest + "\n")
     File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), main)
@@ -974,7 +974,7 @@ let consoleComponentCore (main: string) = componentCore consoleHostEntry main
 
 /// The core module of the component `nanyx build` writes for a handler under the HTTP host whose `main.nyx` is `main`.
 let httpComponentCore (main: string) =
-    componentCore $"host = (package = \"nanyx.http.host\", version = \"{Toolchain.version}\")" main
+    componentCore $"host = (package = \"nanyx.http.host\", from = #version(\"{Toolchain.version}\"))" main
 
 /// What a fake host's waitable gives when its time comes: the event's code and its value.
 type private FakeWaitable = { Deadline: int64; Event: int; Value: int }

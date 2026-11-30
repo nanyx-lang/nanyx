@@ -31,7 +31,7 @@ let private publishBoth (directory: TempDirectory) (store: PackageStore) (unlist
 let private appLocking (directory: TempDirectory) (more: string) =
     directory.Write
         "app/app.nyxp"
-        $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  {consoleHostEntry}\n  dependencies = [(package = \"acme.core\", version = \"1.0\"){more}]\n)\n"
+        $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  {consoleHostEntry}\n  dependencies = [(package = \"acme.core\", from = #version(\"1.0\")){more}]\n)\n"
     directory.Write "app/main.nyx" "module main\n\nimport acme.core/core as core\n\n@entry\ndef main = { println(core.answer) }\n"
     let hash = File.ReadAllBytes(Path.Combine(directory.Path, "index", "artifacts", "acme.core-1.1.0.nyxpkg")) |> PackageArchive.sha256
     let locked = { Name = "acme.core"; Version = (SemanticVersion.tryParse "1.1.0").Value; Sha256 = hash; Dependencies = [] }
@@ -73,7 +73,7 @@ let ``Build - locking a new dependency keeps the unlisted version, with a warnin
     directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"1.0.0\"))\n"
     directory.Write "web/web.nyx" "export module web\n\nexport def page = 1\n"
     publishToIndex store (Path.Combine(directory.Path, "web")) [] "" |> ignore
-    let app = appLocking directory """, (package = "acme.web", version = "1.0")"""
+    let app = appLocking directory """, (package = "acme.web", from = #version("1.0"))"""
     let built = nanyxInStore store app [ "run" ]
     Assert.StartsWith("Locked acme.web 1.0.0\n" + lockedWarning, normalised built.StandardError)
     Assert.Equal("2\n", normalised built.StandardOutput)

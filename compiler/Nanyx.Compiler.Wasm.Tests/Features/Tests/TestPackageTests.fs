@@ -41,7 +41,7 @@ let private cartTests (package: string) =
     [ "cart-tests/cart-tests.nyxp",
       $"""(
   package = {package}
-  dependencies = [(package = "cart", path = "../cart")]
+  dependencies = [(package = "cart", from = #path("../cart"))]
 )
 """
       "cart-tests/tests/pricing.tests.nyx",

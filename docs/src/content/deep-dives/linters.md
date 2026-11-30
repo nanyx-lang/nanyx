@@ -180,8 +180,8 @@ and the compiler's tests make some from F# functions, to test the host.
 
 A manifest's `linters` lists the packages to run, `[(package = "nanyx.lint")]`, and a script's `::linter nanyx.lint`
 directives the same; with none, no linter runs. `Manifest.check` reads each entry into a `LinterEntry`: a package found
-by its `path`, one from the index at a `version`, or one the compiler ships, as the official linter is, at the
-compiler's version, which the entry may leave out. Nothing about the official linter is special past that: it is read
+by its path, `from = #path(...)`, one from the index at a version, `from = #version(...)`, or one the compiler ships,
+as the official linter is, at the compiler's version, whose entry needs no `from`. Nothing about the official linter is special past that: it is read
 from its seeded copy, offline, as any shipped package is.
 
 `Package.linterOptions` makes the `LinterOptions` a build runs: a `Linter` for each linter package, in the order the

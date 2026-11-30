@@ -147,7 +147,7 @@ let ``Resolution locks each package the build reaches, with its hash and depende
             indexAndApp
                 [ "acme.web", [ listed "1.0.0" [ "acme.core", "^2.1"; "nanyx.cli", Toolchain.version ] "" ]
                   "acme.core", [ listed "2.0.0" [] ""; listed "2.3.0" [] ""; listed "3.0.0" [] "" ] ]
-                [ """(package = "acme.web", version = "1.0")""" ]
+                [ """(package = "acme.web", from = #version("1.0"))""" ]
         )
     match resolveIn package Lockfile.empty with
     | Result.Ok lockfile ->
@@ -166,7 +166,7 @@ let ``An unlisted version is skipped for a new resolution, but kept when it is a
     for field in [ "unlisted"; "yanked" ] do
         use package =
             new TempPackage(
-                indexAndApp [ "acme.core", [ listed "1.0.0" [] ""; listed "1.1.0" [] $", \"{field}\": true" ] ] [ """(package = "acme.core", version = "1.0")""" ]
+                indexAndApp [ "acme.core", [ listed "1.0.0" [] ""; listed "1.1.0" [] $", \"{field}\": true" ] ] [ """(package = "acme.core", from = #version("1.0"))""" ]
             )
         Assert.Equal<string list>([ "acme.core 1.0.0" ], lockedVersions (resolveIn package Lockfile.empty))
         let locked = { Name = "acme.core"; Version = version "1.1.0"; Sha256 = hashOf 'a'; Dependencies = [] }
@@ -178,7 +178,7 @@ let ``A version missing from GitHub is never chosen, and an unlisted one only wh
         new TempPackage(
             indexAndApp
                 [ "acme.core", [ listed "1.0.0" [] """, "unlisted": true"""; listed "1.1.0" [] """, "available": false""" ] ]
-                [ """(package = "acme.core", version = "1.0")""" ]
+                [ """(package = "acme.core", from = #version("1.0"))""" ]
         )
     let diagnostic = conflictOf (resolveIn package Lockfile.empty)
     Assert.Equal(DiagnosticCodes.VersionConflict.Code, diagnostic.Code)
@@ -193,9 +193,9 @@ let ``A version missing from GitHub is never chosen, and an unlisted one only wh
 let ``A version that needs a newer compiler is passed over, and explained when there is no other`` () =
     let tooNew = """, "nanyx": "99.0" """
     use older =
-        new TempPackage(indexAndApp [ "acme.core", [ listed "1.0.0" [] ""; listed "1.1.0" [] tooNew ] ] [ """(package = "acme.core", version = "1.0")""" ])
+        new TempPackage(indexAndApp [ "acme.core", [ listed "1.0.0" [] ""; listed "1.1.0" [] tooNew ] ] [ """(package = "acme.core", from = #version("1.0"))""" ])
     Assert.Equal<string list>([ "acme.core 1.0.0" ], lockedVersions (resolveIn older Lockfile.empty))
-    use none = new TempPackage(indexAndApp [ "acme.core", [ listed "1.1.0" [] tooNew ] ] [ """(package = "acme.core", version = "1.0")""" ])
+    use none = new TempPackage(indexAndApp [ "acme.core", [ listed "1.1.0" [] tooNew ] ] [ """(package = "acme.core", from = #version("1.0"))""" ])
     Assert.Equal(
         $"Because acme.core 1.1.0 needs nanyx 99.0 or later (this is {Toolchain.version}) and app depends on acme.core 1.0, the dependencies can't all be satisfied.",
         (conflictOf (resolveIn none Lockfile.empty)).Message
@@ -206,9 +206,9 @@ let ``A version that builds with another compiler only is passed over, and expla
     let other = """, "nanyx": "=0.1.0" """
     let this = $""", "nanyx": "={Toolchain.version}" """
     use fits =
-        new TempPackage(indexAndApp [ "acme.host", [ listed "1.0.0" [] this; listed "1.1.0" [] other ] ] [ """(package = "acme.host", version = "1.0")""" ])
+        new TempPackage(indexAndApp [ "acme.host", [ listed "1.0.0" [] this; listed "1.1.0" [] other ] ] [ """(package = "acme.host", from = #version("1.0"))""" ])
     Assert.Equal<string list>([ "acme.host 1.0.0" ], lockedVersions (resolveIn fits Lockfile.empty))
-    use none = new TempPackage(indexAndApp [ "acme.host", [ listed "1.1.0" [] other ] ] [ """(package = "acme.host", version = "1.0")""" ])
+    use none = new TempPackage(indexAndApp [ "acme.host", [ listed "1.1.0" [] other ] ] [ """(package = "acme.host", from = #version("1.0"))""" ])
     Assert.Equal(
         $"Because acme.host 1.1.0 needs nanyx 0.1.0 only (this is {Toolchain.version}) and app depends on acme.host 1.0, the dependencies can't all be satisfied.",
         (conflictOf (resolveIn none Lockfile.empty)).Message
@@ -217,12 +217,12 @@ let ``A version that builds with another compiler only is passed over, and expla
 [<Fact>]
 let ``The dependencies of a package found by its path are resolved with the build's`` () =
     let files =
-        indexAndApp [ "acme.core", [ listed "1.0.0" [] ""; listed "2.0.0" [] "" ] ] [ """(package = "acme.util", path = "../util")""" ]
-        @ [ "util/acme.util.nyxp", """(package = (name = "acme.util", version = "0.1.0"), dependencies = [(package = "acme.core", version = "2.0")])"""
+        indexAndApp [ "acme.core", [ listed "1.0.0" [] ""; listed "2.0.0" [] "" ] ] [ """(package = "acme.util", from = #path("../util"))""" ]
+        @ [ "util/acme.util.nyxp", """(package = (name = "acme.util", version = "0.1.0"), dependencies = [(package = "acme.core", from = #version("2.0"))])"""
             "util/strings.nyx", "export module strings\n\nexport def one = 1\n" ]
     use package = new TempPackage(files)
     Assert.Equal<string list>([ "acme.core 2.0.0" ], lockedVersions (resolveIn package Lockfile.empty))
-    File.WriteAllText(package.Path "util/acme.util.nyxp", """(package = (name = "acme.util", version = "0.1.0"), dependencies = [(package = "acme.core", version = "3.0")])""")
+    File.WriteAllText(package.Path "util/acme.util.nyxp", """(package = (name = "acme.util", version = "0.1.0"), dependencies = [(package = "acme.core", from = #version("3.0"))])""")
     Assert.Equal(
         "Because acme.util depends on acme.core 3.0, which no version of acme.core in the index satisfies, the dependencies can't all be satisfied.",
         (conflictOf (resolveIn package Lockfile.empty)).Message

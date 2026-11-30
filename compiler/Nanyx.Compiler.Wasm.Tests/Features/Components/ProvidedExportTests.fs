@@ -52,7 +52,7 @@ let ``An export that requires a context the host's root doesn't provide is NYX02
 
 [<Fact>]
 let ``An export that requires contexts under a host whose root has no provide is NYX0237 at the export`` () =
-    let host = $"host = (package = \"nanyx.http.host\", version = \"{Toolchain.version}\")"
+    let host = $"host = (package = \"nanyx.http.host\", from = #version(\"{Toolchain.version}\"))"
     use time = package host "module stamp\n\n@component\nexport def later: [Clock] int -> int = { delay -> delay + ticks() // 1ms }\n"
     let checkedPackage = nanyxIn time.Path [ "check" ]
     let output = checkedPackage.StandardOutput + checkedPackage.StandardError
