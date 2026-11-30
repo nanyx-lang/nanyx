@@ -386,10 +386,15 @@ module Package =
         reached
 
     /// What the build of the package whose manifest is `manifest` reads packages from: `store`, and the lockfile beside
-    /// the manifest, if it has one; or what is wrong with the lockfile.
+    /// the manifest, if it has one; or what is wrong with the lockfile. A package this compiler ships reads none (see
+    /// `ShippedPackages.isThisCompilers`): a lockfile beside one, as another compiler's `nanyx test` left, would lock that
+    /// compiler's shipped packages.
     let private lookupFor (store: PackageStore) (manifest: Manifest) : Result<Lookup, string list> =
-        Lockfile.read (Lockfile.pathIn manifest.Root)
-        |> Result.map (fun locked -> { Store = store; Locked = defaultArg locked Lockfile.empty })
+        if ShippedPackages.isThisCompilers manifest.Name manifest.Version then
+            Result.Ok { Store = store; Locked = Lockfile.empty }
+        else
+            Lockfile.read (Lockfile.pathIn manifest.Root)
+            |> Result.map (fun locked -> { Store = store; Locked = defaultArg locked Lockfile.empty })
 
     /// The linter package `entry` names, read from its manifest, which must declare it a linter (see `LinterPackages`),
     /// with the packages it depends on, found through `lookup` as a dependency is but apart from the build's own: one from
