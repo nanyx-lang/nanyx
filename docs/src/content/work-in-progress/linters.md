@@ -170,7 +170,9 @@ the defs an instance built from attached definitions picks up, which nothing nam
 and `unawaitedTask` added three more ([#3177](https://github.com/nanyx-lang/nanyx/issues/3177)): `expandedTypeOf`, a
 node's type with its alias unfolded; `isPure`, whether an expression can do nothing but give its value
 (`ExpressionPurity`); and `taskResultOf`, what a task of `nanyx/async` gives back. `describe` writes a type as the
-compiler's messages do, as they need. The rules about types added three more
+compiler's messages do, as they need. The style rules added one
+([#3178](https://github.com/nanyx-lang/nanyx/issues/3178)): `preludeNames`, the names the prelude brings into scope,
+for `shadowedPreludeNames`. The rules about types added three
 ([#3179](https://github.com/nanyx-lang/nanyx/issues/3179)): `describeAll`, types written together as hover writes them,
 so that a variable they share has one name; `unfold`, what an alias, or a nominal type that isn't private, stands for;
 and `signatureOf`, a def's type and contexts as an annotation of it writes them. `describe`, `describeAll` and `unfold`
@@ -274,9 +276,10 @@ and its tests show it reports what it did:
    [#3175](https://github.com/nanyx-lang/nanyx/issues/3175): `lint.unused` in the package); `unreachableArms` and
    `unreachableCode`; `unusedResults`,
    `uselessExpressions` and `unawaitedTask`; the style rules (`semicolons`, `strayDocComments`, `useInBraces`,
-   `shadowedPreludeNames`); the rules about types (built, [#3179](https://github.com/nanyx-lang/nanyx/issues/3179):
-   `lint.types` in the package, `unannotatedExports`, `resultOnlyTypeVariable`, `unconstructibleType`,
-   `noTagInCommon` and `redundantTypeName`); `repeatedPulls`; `nonTailRecursion`. The tests in
+   `shadowedPreludeNames`; built, [#3178](https://github.com/nanyx-lang/nanyx/issues/3178): `lint.style` in the
+   package); the rules about types (built, [#3179](https://github.com/nanyx-lang/nanyx/issues/3179): `lint.types` in
+   the package, `unannotatedExports`, `resultOnlyTypeVariable`, `unconstructibleType`, `noTagInCommon` and
+   `redundantTypeName`); `repeatedPulls`; `nonTailRecursion`. The tests in
    `Features/Linters` stay, and run the package: same codes, messages, spans and fixes.
    `unusedAllows` moves to the host as `lint/unusedAllows` in this stage too.
 4. **The F# rules go.** `Linters.fs` keeps only the host, the `Linter*.fs` rule files are deleted, and a Deep dives

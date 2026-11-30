@@ -204,6 +204,21 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
                  | None -> [])
              |> Seq.distinct
              |> List.ofSeq)
+    // The names the prelude brings into scope: its exported top-level defs that aren't attached to a type. None in the
+    // standard library's own modules, which define them.
+    let preludeNames =
+        lazy
+            (if StandardLibrary.isModuleFile model.File then
+                 []
+             else
+                 let preludeFiles = StandardLibrary.moduleFiles StandardLibrary.preludeModuleName |> Set.ofList
+                 model.Symbols
+                 |> Map.values
+                 |> Seq.filter (fun symbol ->
+                     symbol.Kind = TopLevelValue && symbol.IsExported && preludeFiles.Contains symbol.Declaration.File && not (symbol.Name.Contains '.'))
+                 |> Seq.map _.Name
+                 |> Seq.distinct
+                 |> List.ofSeq)
     let expressions =
         lazy
             (model.Syntax
@@ -276,6 +291,7 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
         | DTag("contextOfMember", DInt node) ->
             Ok (model.References |> Map.tryFind node |> Option.bind contextOfMember.Value.TryFind |> Option.map DText |> option "none")
         | DTag("instanceDefinitions", _) -> Ok (DList(instanceDefinitions.Value |> List.map DText))
+        | DTag("preludeNames", _) -> Ok (DList(preludeNames.Value |> List.map DText))
         | DTag("isPure", DInt node) ->
             Ok (DBool(expressions.Value |> Map.tryFind node |> Option.exists (ExpressionPurity.isPure model)))
         | DTag("taskResultOf", DInt node) ->
