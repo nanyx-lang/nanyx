@@ -298,9 +298,10 @@ const tests = [
     const underline = page.locator(".cm-lintRange-warning").first();
     await underline.waitFor({ timeout: 60_000 });
     assert.equal(await underline.innerText(), "unused");
-    await run();
-    const output = await page.locator(".pg-run").last().innerText();
-    assert.match(output, /default\/unusedPrivateDefinitions[\s\S]*linted/);
+    await startRunOn(page);
+    await page.waitForFunction(() => [...document.querySelectorAll(".pg-run")].at(-1)?.textContent?.includes("linted"), null, { timeout: 60_000, polling: 100 });
+    await idle();
+    assert.match(await page.locator(".pg-run").last().innerText(), /default\/unusedPrivateDefinitions[\s\S]*linted/);
   }],
   ["WebAssembly shows the WebAssembly text of the code in the output's place, and follows the code as it changes", async () => {
     await setEditor('println("first")\n');
