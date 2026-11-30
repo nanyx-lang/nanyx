@@ -111,6 +111,90 @@ export def MArray.reduce: [Memory, c] MArray(a), ([c] a, a -> a) -> #some(a) | #
   list.reduce(MArray.toList(xs), f)
 }
 
+--| `step` applied to `initial` and the first element of `xs`, then to that and the second, and so
+  on to the last: `MArray.fold(xs, 0, { total, x -> total + x })` adds them up. It reads the
+  elements where they are, copying none.
+export def MArray.fold
+  : [Memory, c] MArray(a), b, ([c] b, a -> b) -> b
+  = { MArray(xs), initial, step ->
+    foldFrom(xs, 0, initial, step)
+  }
+
+def foldFrom: [c] marray(a), int, b, ([c] b, a -> b) -> b = { xs, index, acc, step ->
+  if index >= __nanyx_marray_length(xs)
+    then acc
+    else foldFrom(xs, index + 1, step(acc, __nanyx_marray_get(xs, index)), step)
+}
+
+-- The position of the first element of `xs` from `index` on that `matches` holds for.
+def findIndexFrom
+  : [c] marray(a), int, ([c] a -> bool) -> #some(int) | #notFound
+  = { xs, index, matches ->
+    if index >= __nanyx_marray_length(xs)
+      then #notFound
+      else if matches(__nanyx_marray_get(xs, index))
+        then #some(index)
+        else findIndexFrom(xs, index + 1, matches)
+  }
+
+--| The first element of `xs` that `matches` holds for, or `#notFound`.
+export def MArray.find
+  : [Memory, c] MArray(a), ([c] a -> bool) -> #some(a) | #notFound
+  = { MArray(xs), matches ->
+    match findIndexFrom(xs, 0, matches)
+      | #some(index) -> #some(__nanyx_marray_get(xs, index))
+      | #notFound -> #notFound
+  }
+
+--| The position of the first element of `xs` that `matches` holds for, counting from 0, as
+  [`MArray.at`] does, or `#notFound`.
+export def MArray.findIndex
+  : [Memory, c] MArray(a), ([c] a -> bool) -> #some(int) | #notFound
+  = { MArray(xs), matches ->
+    findIndexFrom(xs, 0, matches)
+  }
+
+--| The first value `f` yields, running it on the elements of `xs` in turn, or `#notFound` when it
+  yields none. A lambda with `yield` in it is a lazy sequence (see [`Yield`]), so this stops at the
+  first yield: `f` runs on no element after the one it yields for.
+export def MArray.selectOne
+  : [Memory, c, d] MArray(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+  = { MArray(xs), f ->
+    selectOneFrom(xs, 0, f)
+  }
+
+-- The first value `f` yields for the elements of `xs` from `index` on.
+def selectOneFrom
+  : [c, d] marray(a), int, ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+  = { xs, index, f ->
+    if index >= __nanyx_marray_length(xs) then #notFound else
+      def selected = f(__nanyx_marray_get(xs, index))
+
+      match selected.next()
+        | #next(y, _) -> #some(y)
+        | #done -> selectOneFrom(xs, index + 1, f)
+  }
+
+--| Whether `test` holds for any element of `xs` (so `false` for an empty array).
+export def MArray.any: [Memory, c] MArray(a), ([c] a -> bool) -> bool = { MArray(xs), test ->
+  findIndexFrom(xs, 0, test) is #some(_)
+}
+
+--| Whether `test` holds for every element of `xs` (so `true` for an empty array).
+export def MArray.all: [Memory, c] MArray(a), ([c] a -> bool) -> bool = { MArray(xs), test ->
+  findIndexFrom(xs, 0, { x -> not test(x) }) is #notFound
+}
+
+--| Whether an element of `xs` is equal to `x`. Elements are compared with `==`, by their structure.
+export def MArray.contains: [Memory, Eq(a)] MArray(a), a -> bool = { xs, x ->
+  MArray.any(xs, { y -> y == x })
+}
+
+--| Whether `xs` holds no elements.
+export def MArray.isEmpty: [Memory] MArray(a) -> bool = { MArray(xs) ->
+  __nanyx_marray_length(xs) == 0
+}
+
 --| How many elements `xs` holds.
 export def MArray.length: [Memory] MArray(a) -> int = { MArray(xs) ->
   __nanyx_marray_length(xs)

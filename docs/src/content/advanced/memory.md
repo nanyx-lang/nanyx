@@ -272,7 +272,11 @@ def sorted = memory {
 }
 ```
 
-An index out of range never traps: `set` gives `#outOfRange` and leaves the array as it was, and `at` gives `#notFound`. A mutable array or slice has no `==`, order, hash or `toString`, as a reference has none: compare or write the `Array` that `MArray.toArray` gives back.
+An index out of range never traps: `set` gives `#outOfRange` and leaves the array as it was, and `at` gives `#notFound`.
+
+Each of the four has the functions every collection has that only read, `fold`, `find`, `findIndex`, `selectOne`, `any`, `all`, `contains` and `isEmpty`, which read the elements where they are, copying none, and changes in place with `sort`, `sortBy`, `sortWith`, `reverse` and `fill`. A stack reads from its top down, so its `findIndex` counts from the top, and `sort` leaves the least value on top. For `map`, `filter` and the rest, which make a new collection, take a snapshot with `toList` or `toArray` first.
+
+A mutable array or slice has no `==`, order, hash or `toString`, as a reference has none: compare or write the `Array` that `MArray.toArray` gives back.
 
 # Which one to use
 

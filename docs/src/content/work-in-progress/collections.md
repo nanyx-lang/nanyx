@@ -62,29 +62,29 @@ updated as [the work](#the-work) lands:
 | `map` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
 | `filter` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
 | `filterMap` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
-| `fold` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | **+** | **+** | **+** | ? | ? | ? |
+| `fold` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `select` | ✓ | ✓ | ✓ | ✓ | ✓ | ? | – | – | – | – | ? | ? | ? |
-| `selectOne` | ✓ | ✓ | ✓ | ✓ | ? | ? | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `find` | ✓ | ✓ | ✓ | ✓ | ? | ? | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `findIndex` | ✓ | ✓ | ✓ | ✓ | – | – | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `any` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `all` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `contains` | ✓ | ✓ | ✓ | ✓ | ✓ | ? | **+** | **+** | **+** | **+** | ? | ? | ? |
+| `selectOne` | ✓ | ✓ | ✓ | ✓ | ? | ? | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `find` | ✓ | ✓ | ✓ | ✓ | ? | ? | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `findIndex` | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `any` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `all` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `contains` | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `length` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `isEmpty` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | **+** | **+** | ✓ | ✓ | ✓ | ✓ |
+| `isEmpty` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `toList` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `fromList` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | ✓ | ✓ | ✓ | ✓ |
-| `fromArray` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | ✓ | ✓ | ✓ | ✓ |
+| `fromList` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `fromArray` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `at` | ✓ | ✓ | ✓ | ✓ | – | ? | ✓ | ✓ | ✓ | ? | ? | ? | ? |
-| `reverse` | ✓ | ✓ | ✓ | – | – | – | **+** | **+** | ✓ | **+** | ? | ? | ? |
-| `sort` | ✓ | ✓ | ✓ | – | – | – | **+** | ✓ | ✓ | **+** | ? | ? | ? |
-| `sortBy` | ✓ | ✓ | ✓ | – | – | – | **+** | ✓ | ✓ | **+** | ? | ? | ? |
-| `sortWith` | ✓ | ✓ | ✓ | – | – | – | **+** | ✓ | ✓ | **+** | ? | ? | ? |
+| `reverse` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `sort` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `sortBy` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `sortWith` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `take` | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | ? | ? | ? |
 | `skip` | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | ? | ? | ? |
 | `zip` | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | ? | ? | ? |
 | `scan` | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | ? | ? | ? |
-| `fill` | – | – | – | – | – | – | **+** | **+** | ✓ | **+** | – | – | – |
+| `fill` | – | – | – | – | – | – | ✓ | ✓ | ✓ | ✓ | – | – | – |
 
 The `Trie` column stands for `StringTrie` too, which has the same functions. The table leaves out what isn't in the core set, such as `list`'s
 `groupBy`, `windows` and `sum`, `set`'s `union`, `MArray`'s `swap`, or `reduce`.
@@ -92,13 +92,12 @@ The `Trie` column stands for `StringTrie` too, which has the same functions. The
 # The work
 
 One issue per type, or per group of functions. `Array` and `Slice` have their core and ordered functions now
-([#2187](https://github.com/nanyx-lang/nanyx/issues/2187), [#2189](https://github.com/nanyx-lang/nanyx/issues/2189));
-what is left:
+([#2187](https://github.com/nanyx-lang/nanyx/issues/2187), [#2189](https://github.com/nanyx-lang/nanyx/issues/2189)),
+and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues/2192)); what is left:
 
 | Issue | What | Stage |
 |---|---|---|
 | [#2188](https://github.com/nanyx-lang/nanyx/issues/2188) | `Array` functional but in place: `map`, `filter`, `reverse` and the sorts reuse an exclusive array's block | Ready |
-| [#2192](https://github.com/nanyx-lang/nanyx/issues/2192) | `MList`, `MArray`, `MStack` and `MSlice`: the read-only core functions, and in-place `sort`, `reverse` and `fill` | Ready |
 | [#2193](https://github.com/nanyx-lang/nanyx/issues/2193) | Which core functions `Stack`, `Queue` and the tries get | Planning |
 | [#2194](https://github.com/nanyx-lang/nanyx/issues/2194) | `map`'s `contains`, `at` and `select`, `find` on a set or map, and `list.count` | Planning |
 

@@ -55,6 +55,23 @@ def MArray.slice: [Memory] MArray(a), int, int -> MSlice(a)
 The elements of `xs` from `from` up to but not including `to`, sharing `xs`'s storage, so that a
 change to one shows in the other: each bound is moved into `0` to the length of `xs`.
 
+## `MSlice.fromList`
+
+```nanyx fragment
+def MSlice.fromList: [Memory] list(a) -> MSlice(a)
+```
+
+A slice of all of a new [`MArray`](marray) of the elements of `xs`, in order.
+
+## `MSlice.fromArray`
+
+```nanyx fragment
+def MSlice.fromArray: [Memory] array(a) -> MSlice(a)
+```
+
+A slice of all of a new [`MArray`](marray) of a copy of the elements of `xs`, in order: changing
+it leaves `xs` as it is.
+
 ## `MSlice.length`
 
 ```nanyx fragment
@@ -62,6 +79,74 @@ def MSlice.length: [Memory] MSlice(a) -> int
 ```
 
 How many elements `s` views.
+
+## `MSlice.isEmpty`
+
+```nanyx fragment
+def MSlice.isEmpty: [Memory] MSlice(a) -> bool
+```
+
+Whether `s` views no elements.
+
+## `MSlice.fold`
+
+```nanyx fragment
+def MSlice.fold: [Memory, c] MSlice(a), b, ([c] (b, a) -> b) -> b
+```
+
+`step` applied to `initial` and the first element of `s`, then to that and the second, and so
+on to the last. It reads the elements where they are, in the array `s` views, copying none.
+
+## `MSlice.find`
+
+```nanyx fragment
+def MSlice.find: [Memory, c] MSlice(a), ([c] a -> bool) -> #some(a) | #notFound
+```
+
+The first element of `s` that `matches` holds for, or `#notFound`.
+
+## `MSlice.findIndex`
+
+```nanyx fragment
+def MSlice.findIndex: [Memory, c] MSlice(a), ([c] a -> bool) -> #some(int) | #notFound
+```
+
+The position of the first element of `s` that `matches` holds for, counting from 0 at the start
+of `s`, as [`MSlice.at`](#msliceat) does, or `#notFound`.
+
+## `MSlice.selectOne`
+
+```nanyx fragment
+def MSlice.selectOne: [Memory, c, d] MSlice(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+```
+
+The first value `f` yields, running it on the elements of `s` in turn, or `#notFound` when it
+yields none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the
+first yield: `f` runs on no element after the one it yields for.
+
+## `MSlice.any`
+
+```nanyx fragment
+def MSlice.any: [Memory, c] MSlice(a), ([c] a -> bool) -> bool
+```
+
+Whether `test` holds for any element of `s` (so `false` for an empty slice).
+
+## `MSlice.all`
+
+```nanyx fragment
+def MSlice.all: [Memory, c] MSlice(a), ([c] a -> bool) -> bool
+```
+
+Whether `test` holds for every element of `s` (so `true` for an empty slice).
+
+## `MSlice.contains`
+
+```nanyx fragment
+def MSlice.contains: [Memory, Eq(a)] MSlice(a), a -> bool
+```
+
+Whether an element of `s` is equal to `x`. Elements are compared with `==`, by their structure.
 
 ## `MSlice.at`
 
@@ -164,6 +249,22 @@ def MSlice.sortByDescending: [Memory, Ord(b), c] MSlice(a), ([c] a -> b) -> ()
 
 Sorts the elements of `s` in descending order of `key`, in place. The sort is stable: elements
 with the same key keep their order.
+
+## `MArray.fill`
+
+```nanyx fragment
+def MArray.fill: [Memory] MArray(a), a -> ()
+```
+
+Sets every element of `xs` to `value`.
+
+## `MArray.reverse`
+
+```nanyx fragment
+def MArray.reverse: [Memory] MArray(a) -> ()
+```
+
+Reverses the order of the elements of `xs`, in place.
 
 ## `MArray.sortWith`
 

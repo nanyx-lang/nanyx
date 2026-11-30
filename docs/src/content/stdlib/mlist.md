@@ -125,6 +125,119 @@ def MList.length: [Memory] MList(a) -> int
 
 How many elements `items` holds.
 
+## `MList.isEmpty`
+
+```nanyx fragment
+def MList.isEmpty: [Memory] MList(a) -> bool
+```
+
+Whether `items` holds no elements.
+
+## `MList.fold`
+
+```nanyx fragment
+def MList.fold: [Memory, c] MList(a), b, ([c] (b, a) -> b) -> b
+```
+
+`step` applied to `initial` and the first element of `items`, then to that and the second, and
+so on to the last. It walks the list's own cells, copying none.
+
+## `MList.find`
+
+```nanyx fragment
+def MList.find: [Memory, c] MList(a), ([c] a -> bool) -> #some(a) | #notFound
+```
+
+The first element of `items` that `matches` holds for, or `#notFound`.
+
+## `MList.findIndex`
+
+```nanyx fragment
+def MList.findIndex: [Memory, c] MList(a), ([c] a -> bool) -> #some(int) | #notFound
+```
+
+The position of the first element of `items` that `matches` holds for, counting from 0, as
+[`MList.at`](#mlistat) does, or `#notFound`.
+
+## `MList.selectOne`
+
+```nanyx fragment
+def MList.selectOne: [Memory, c, d] MList(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+```
+
+The first value `f` yields, running it on the elements of `items` in turn, or `#notFound` when it
+yields none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the
+first yield: `f` runs on no element after the one it yields for.
+
+## `MList.any`
+
+```nanyx fragment
+def MList.any: [Memory, c] MList(a), ([c] a -> bool) -> bool
+```
+
+Whether `test` holds for any element of `items` (so `false` for an empty list).
+
+## `MList.all`
+
+```nanyx fragment
+def MList.all: [Memory, c] MList(a), ([c] a -> bool) -> bool
+```
+
+Whether `test` holds for every element of `items` (so `true` for an empty list).
+
+## `MList.contains`
+
+```nanyx fragment
+def MList.contains: [Memory, Eq(a)] MList(a), a -> bool
+```
+
+Whether an element of `items` is equal to `x`. Elements are compared with `==`, by their
+structure.
+
+## `MList.fill`
+
+```nanyx fragment
+def MList.fill: [Memory] MList(a), a -> ()
+```
+
+Sets every element of `items` to `value`, in place.
+
+## `MList.reverse`
+
+```nanyx fragment
+def MList.reverse: [Memory] MList(a) -> ()
+```
+
+Reverses the order of the elements of `items`, in place.
+
+## `MList.sortWith`
+
+```nanyx fragment
+def MList.sortWith: [Memory, c] MList(a), ([c] (a, a) -> #less | #equal | #greater) -> ()
+```
+
+Sorts the elements of `items` in the order `order` gives, in place: `order(x, y)` is `#less` when
+`x` goes before `y`. The sort is stable, [`MArray.sortWith`](mslice#marraysortwith)'s merge sort on an array of the
+elements, which are then written back into the list's cells.
+
+## `MList.sort`
+
+```nanyx fragment
+def MList.sort: [Memory, Ord(a)] MList(a) -> ()
+```
+
+Sorts the elements of `items` from least to greatest by their `Ord`, in place. The sort is
+stable, as [`MList.sortWith`](#mlistsortwith) is.
+
+## `MList.sortBy`
+
+```nanyx fragment
+def MList.sortBy: [Memory, Ord(b), c] MList(a), ([c] a -> b) -> ()
+```
+
+Sorts the elements of `items` in ascending order of `key`, in place. The sort is stable: elements
+with the same key keep their order.
+
 ## `MList.toSeq`
 
 ```nanyx fragment

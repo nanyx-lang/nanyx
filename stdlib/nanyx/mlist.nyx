@@ -12,7 +12,11 @@
   `MList.add(items, 5)`, or as `items \add(5)`, and `items += 5` adds too.
 module mlist
 
-import nanyx/mref
+import (
+  nanyx/marray
+  nanyx/mref
+  nanyx/mslice
+)
 
 -- The first of the list's cells, the last of them, and how many there are, each in a reference of its
 -- own, so that `add` changes them in place and makes nothing but the new cell. `add` changes the last
@@ -105,6 +109,121 @@ def setHeadAt: list(a), int, a -> () = { cells, index, value ->
 --| How many elements `items` holds.
 export def MList.length: [Memory] MList(a) -> int = { MList(state) ->
   MRef.get(state.count)
+}
+
+--| Whether `items` holds no elements.
+export def MList.isEmpty: [Memory] MList(a) -> bool = { MList(state) ->
+  MRef.get(state.count) == 0
+}
+
+--| `step` applied to `initial` and the first element of `items`, then to that and the second, and
+  so on to the last. It walks the list's own cells, copying none.
+export def MList.fold
+  : [Memory, c] MList(a), b, ([c] b, a -> b) -> b
+  = { MList(state), initial, step ->
+    list.fold(MRef.get(state.first), initial, step)
+  }
+
+--| The first element of `items` that `matches` holds for, or `#notFound`.
+export def MList.find
+  : [Memory, c] MList(a), ([c] a -> bool) -> #some(a) | #notFound
+  = { MList(state), matches ->
+    list.find(MRef.get(state.first), matches)
+  }
+
+--| The position of the first element of `items` that `matches` holds for, counting from 0, as
+  [`MList.at`] does, or `#notFound`.
+export def MList.findIndex
+  : [Memory, c] MList(a), ([c] a -> bool) -> #some(int) | #notFound
+  = { MList(state), matches ->
+    list.findIndex(MRef.get(state.first), matches)
+  }
+
+--| The first value `f` yields, running it on the elements of `items` in turn, or `#notFound` when it
+  yields none. A lambda with `yield` in it is a lazy sequence (see [`Yield`]), so this stops at the
+  first yield: `f` runs on no element after the one it yields for.
+export def MList.selectOne
+  : [Memory, c, d] MList(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+  = { MList(state), f ->
+    list.selectOne(MRef.get(state.first), f)
+  }
+
+--| Whether `test` holds for any element of `items` (so `false` for an empty list).
+export def MList.any: [Memory, c] MList(a), ([c] a -> bool) -> bool = { MList(state), test ->
+  list.any(MRef.get(state.first), test)
+}
+
+--| Whether `test` holds for every element of `items` (so `true` for an empty list).
+export def MList.all: [Memory, c] MList(a), ([c] a -> bool) -> bool = { MList(state), test ->
+  list.all(MRef.get(state.first), test)
+}
+
+--| Whether an element of `items` is equal to `x`. Elements are compared with `==`, by their
+  structure.
+export def MList.contains: [Memory, Eq(a)] MList(a), a -> bool = { MList(state), x ->
+  list.contains(MRef.get(state.first), x)
+}
+
+--| Sets every element of `items` to `value`, in place.
+export def MList.fill: [Memory] MList(a), a -> () = { MList(state), value ->
+  fillCells(MRef.get(state.first), value)
+}
+
+-- Changes the element of each of `cells` to `value`, in place.
+def fillCells: list(a), a -> () = { cells, value ->
+  match cells
+    | [_, ...rest] ->
+      __nanyx_list_set_head(cells, value)
+      fillCells(rest, value)
+    | [] -> ()
+}
+
+--| Reverses the order of the elements of `items`, in place.
+export def MList.reverse: [Memory] MList(a) -> () = { items ->
+  rearranged(items, MArray.reverse)
+}
+
+--| Sorts the elements of `items` in the order `order` gives, in place: `order(x, y)` is `#less` when
+  `x` goes before `y`. The sort is stable, [`MArray.sortWith`]'s merge sort on an array of the
+  elements, which are then written back into the list's cells.
+export def MList.sortWith
+  : [Memory, c] MList(a), ([c] a, a -> #less | #equal | #greater) -> ()
+  = { items, order ->
+    rearranged(items, { elements -> MArray.sortWith(elements, order) })
+  }
+
+--| Sorts the elements of `items` from least to greatest by their `Ord`, in place. The sort is
+  stable, as [`MList.sortWith`] is.
+export def MList.sort: [Memory, Ord(a)] MList(a) -> () = { items ->
+  MList.sortWith(items, { x, y -> compare(x, y) })
+}
+
+--| Sorts the elements of `items` in ascending order of `key`, in place. The sort is stable: elements
+  with the same key keep their order.
+export def MList.sortBy: [Memory, Ord(b), c] MList(a), ([c] a -> b) -> () = { items, key ->
+  MList.sortWith(items, { x, y -> compare(key(x), key(y)) })
+}
+
+-- The elements of `items` copied into an array, rearranged there by `f`, and written back into the
+-- list's cells in their new order.
+def rearranged: [Memory, c] MList(a), ([c] MArray(a) -> ()) -> () = { MList(state), f ->
+  def cells = MRef.get(state.first)
+  def elements = MArray.fromList(cells)
+  f(elements)
+  writeBack(cells, elements, 0)
+}
+
+-- Changes the element of each of `cells` to the element of `elements` at its position, from `index`
+-- on.
+def writeBack: [Memory] list(a), MArray(a), int -> () = { cells, elements, index ->
+  match cells
+    | [_, ...rest] ->
+      match MArray.at(elements, index)
+        | #some(x) -> __nanyx_list_set_head(cells, x)
+        | #notFound -> ()
+
+      writeBack(rest, elements, index + 1)
+    | [] -> ()
 }
 
 --| The elements of `items` now, in order, as a sequence: adding to `items` later doesn't change
