@@ -36,7 +36,9 @@ The compiler's core (`NanyxCompiler`) doesn't reference the WebAssembly backend 
 a lint build itself. It takes linters as functions, `LinterOptions`, as it always has, and `LintBuilds.make` makes one
 from a `LinterPackage` given a `LintRunner`: `Assemble`, which turns a lint build's typed root into WebAssembly, and
 `Load`, which compiles that once and gives a function that lints a module. The CLI's runner, `LintRunners.Wasm`, gives
-`Transpiler.Wasm.LintBuild.assemble` and `Nanyx.Runtime.WasmLinter.load`.
+`Transpiler.Wasm.LintBuild.assemble` and `Nanyx.Runtime.WasmLinter.load`, which runs it with Wasmtime; the compiler
+built for the browser gives the same `assemble` and `BrowserLinter`'s load, which runs it with the browser's
+WebAssembly engine ([below](#in-the-browser)).
 
 The CLI makes a package's linters as it finds the package (`CliCommands.TryFindPackage`, with `Package.withLinters`), so
 `nanyx check`, `build`, `run` and `test` all lint with them; `Package.buildReporting` runs `Package.Linters`. A script's
@@ -48,7 +50,7 @@ document's linters with it (`Package.lintersFor`). A server started without one 
 
 The official linter is its package, `nanyx.lint`, made and run as any linter package is: its rules, with their ids,
 titles, severities and descriptions, are its manifest's, and the compiler has none of its own. Where no linter package
-can be made, in the compiler's core or the browser's, which can't run a lint build, it doesn't run. The linter tests
+can be made, as in the compiler's core, which can't run a lint build, it doesn't run. The linter tests
 (`Features/Linters`) and the language server's run it as a project does, through the package
 (`TestSupport.officialLinter`, `LanguageServerTestBase.TestSettings`).
 
@@ -98,12 +100,37 @@ the build of the compiler that wrote it (`CheckedLibrary.build`), and `CheckedLi
 each program that uses the compiler, and in what it publishes, so the release's archives carry it. `LintBuilds.make`
 reads a lint build from there first (`LintBuilds.shippedIn`), but only one of the files it was built from, by its
 SHA-256, and from this build of the compiler; then the package cache's; and builds one only when neither has it, as for
-a linter from the index or a path, or a compiler built from changed sources. The compiler built for the browser runs no
-linter packages, and goes without it (`ShipLintBuilds`). A timing test,
+a linter from the index or a path, or a compiler built from changed sources. The compiler built for the browser
+publishes it with its page instead, in `wwwroot/lint-builds` (`ShipLintBuilds` is false there, [below](#in-the-browser)).
+A timing test,
 `FirstLintTimeTests`, keeps the three steps of a build from scratch under twenty-five seconds in a Release build, as the
 nightly Timing workflow runs it: half as much again as the 16.7 seconds it took on the workflow's runner, where checking
 is slower than here.
 
 Running it is stage 1a's: `LintAnswers.lintWith` answers the questions the build asks through `nanyx:lint`
 (`Nanyx.Runtime.WasmLinter`), from the module's `SemanticModel`, and reads its reports, and `Linters.run` makes them
-diagnostics at the rules' configured severities, applies `@allow` and reports a linter that fails.
+diagnostics at the rules' configured severities, applies `@allow` and reports a linter that fails. A lint build exports
+its start, as `__nanyx_start` (`LintBuild.assemble` sets `ExportStart`), rather than running it as it is instantiated:
+the runner instantiates it and then calls it, since a browser gives an import the instance's memory only once it is
+instantiated.
+
+## In the browser
+
+The [playground](playground) runs the compiler in the browser, which has no Wasmtime, and runs linter packages all the
+same ([#3183](https://github.com/nanyx-lang/nanyx/issues/3183)). `BrowserCompiler` compiles a page's program with
+`Script.compileUnder`, which makes the linters its `::linter` directives turn on with `LintBuilds.make`, as the CLI does,
+and `BrowserLinter.Runner`. Its `Load` hands the build to `compiler.js` (`lint-runner`'s `load`, a `JSImport`), which
+compiles it with `new WebAssembly.Module`, and its lint of a module calls `run`, which instantiates it with imports of
+its own and calls its start: `nanyx:lint`'s `ask` calls `BrowserLinter.Answer`, a `JSExport`, which answers with the
+function `LintAnswers.lintWith` gave it, the CLI's answerer; `answer` writes that answer into the instance's memory;
+`report` gives the reports to `BrowserLinter.Report`; and a crash's message, from `nanyx:crash`, or a trap, to
+`BrowserLinter.Fail`, said as `WasmLinter.describe` says it. The browser runs .NET on one thread, so all of this runs
+inside the compile that asked for it, the build calling back into .NET while .NET waits on it; and synchronously, which
+the compiler's worker allows, and a page's main thread for a module of up to 8 MB. Nothing stops a linter that never
+ends, as Wasmtime's epoch does on the CLI: the playground can only run the linters the compiler ships.
+
+The page has `nanyx.lint`'s lint build from the compiler's build: `Nanyx.Browser.csproj` publishes the writer's
+`lint-builds` in `wwwroot/lint-builds` and lists its files in `lint-build-files.txt`, which `compiler.js` reads, as it
+reads `package-files.txt`, and hands each to `BrowserCompiler.AddFile`, so it is in `LintBuilds.shippedDirectory` in
+the runtime's in-memory file system. A linter the compiler ships without a lint build would be built in the page, under
+the runtime's interpreter, which takes far longer than on the CLI, and kept in the page's in-memory package cache.

@@ -67,6 +67,11 @@ emitting anything and gives each diagnostic's code, headline, message, severity 
 red and a warning in yellow, and hovering it shows its code and message; a diagnostic with no place in the code, such
 as one in the prelude, isn't shown there, only in a run's output.
 
+**Linters.** A program that turns on a linter the compiler ships, `::linter nanyx.lint`, is linted in the compiler's
+worker, on `Check` and `Compile` both: the worker runs the linter's lint build, which the compiler ships with its page,
+with the browser's WebAssembly engine, and answers its questions about the program from the checked module, as the CLI
+does with Wasmtime ([Lint builds](./lint-builds#in-the-browser)). Its diagnostics are the compiler's, to the page.
+
 **The WebAssembly text.** **WebAssembly**, in the toolbar, shows the WebAssembly text the code compiles to, which
 `BrowserCompiler.Compile` gives beside the module, in the output's place, until it is pressed again. While it is shown
 it follows the code, half a second after each change; code that doesn't compile shows its diagnostics there instead.
@@ -122,7 +127,8 @@ runs as (`playgroundCode`) are in `docs/site/playground-code.mjs`, which the tou
 
 **The test.** `docs/site/playground-test.mjs` serves the built site with the playground's headers and drives the page
 in headless Chromium with Playwright: it waits for the compiler, runs hello world, types two lines of input and
-Ctrl+D, checks that runs keep the output before them, that a compile error links its code, that Share's link opens the
+Ctrl+D, checks that runs keep the output before them, that a compile error links its code, that a program that turns
+on `nanyx.lint` gets its warning in the editor and before its output, that Share's link opens the
 code without running it, that a bad link opens hello world, that a reload keeps the code, that a tour link opens its
 example in an isolated page, and runs every example in the menu that isn't read-only, ending its input if it reads any,
 checking that none fails, and that each read-only one opens read-only, its reason in Run's place; and the docs' examples

@@ -45,7 +45,7 @@ let ``The official linter's lint build, built from scratch, is checked, compiled
                             root.Typed.Value
                         |> fst))
             let wasm = step "assemble" (fun () -> Transpiler.Wasm.WasmBinary.assemble wat)
-            step "load" (fun () -> okOf (Nanyx.Runtime.WasmLinter.load wasm |> Result.mapError List.singleton) |> ignore))
+            step "load" (fun () -> okOf (Nanyx.Runtime.WasmLinter.load Transpiler.Wasm.CodeGen.CheckedExports.start wasm |> Result.mapError List.singleton) |> ignore))
     let breakdown = steps |> Seq.map (fun (name, ms) -> $"{name} {ms:N0} ms") |> String.concat ", "
     // The limit is the Timing workflow's runner's figure, half as much again: a Release build there took 16.7 seconds
     // (check 7.5, transpile 8.8, assemble 0.2, load 0.3), where it takes 8.7 here. A Debug build, whose backend is

@@ -7,10 +7,10 @@ order: 23.4
 How linters are configured and what they report is described in [Linters](../advanced/linters), and the official
 linter's rules in [Official style linter](../standard-tools/official-linter). Every linter is a Nanyx package, the
 official one, `nanyx.lint`, among them: it is compiled to WebAssembly and run at compile time on the Wasmtime engine
-the compiler already ships, with no privileged access to the compiler, so that the contract every other linter uses is
-the one that is tested. This page is that contract, and the host that runs a linter for the compiler. How a linter
-package is read, built once and kept is on [Lint builds](lint-builds); what is still open, the playground among it, is on
-[Linters: compiler design](../work-in-progress/linters).
+the compiler already ships, or in the playground on the browser's, with no privileged access to the compiler, so that
+the contract every other linter uses is the one that is tested. This page is that contract, and the host that runs a
+linter for the compiler. How a linter package is read, built once and kept is on [Lint builds](lint-builds); what is
+still open is on [Linters: compiler design](../work-in-progress/linters).
 
 The compiler reports errors only. Everything that isn't an error is a linter's: a check that needs something only the
 compiler knows is a new query on `Analysis`, public and versioned with the rest, never a warning of the compiler's, and
@@ -188,8 +188,10 @@ from its seeded copy, offline, as any shipped package is.
 manifest lists them, made by a function the caller gives, and the severities each entry's `settings` and the manifest's
 `lint` set, by code. The compiler's core (`NanyxCompiler`) doesn't reference the WebAssembly backend or the runtime, so
 it can't run a lint build: the CLI makes linters with its runner (`LintRunners.MakerFor`) and gives the same runner to
-the language server it starts (`ServerSettings.LintRunner`). A compile that has no runner, as `Script.compileSourceIn`,
-a language server started without one, and the compiler built for the browser, runs no linter.
+the language server it starts (`ServerSettings.LintRunner`), and the compiler built for the browser makes them with a
+runner of its own, which runs a lint build on the browser's WebAssembly engine
+([Lint builds](lint-builds#in-the-browser)). A compile that has no runner, as `Script.compileSourceIn` and a language
+server started without one, runs no linter.
 
 ## Running them
 
