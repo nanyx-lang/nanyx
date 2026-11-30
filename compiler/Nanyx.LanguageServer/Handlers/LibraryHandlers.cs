@@ -16,11 +16,37 @@ public sealed record LibraryModuleItem
     public string? Documentation { get; init; }
 }
 
-/// <summary>The parameters of <c>nanyx/libraryModule</c>: the module's import path, as <c>nanyx/text</c>.</summary>
+/// <summary>
+/// The parameters of <c>nanyx/libraryModule</c>: the module's import path, as <c>nanyx/text</c> or <c>nanyx.fs/path</c>,
+/// and, for a package's module, the document whose build lists the package (see <see cref="LibraryPackagesParams"/>).
+/// </summary>
 [Parallel, Method(LibraryModuleHandler.Method, Direction.ClientToServer)]
 public sealed record LibraryModuleParams : IRequest<IReadOnlyList<LibraryExportItem>?>
 {
     public required string Name { get; init; }
+    public TextDocumentIdentifier? TextDocument { get; init; }
+}
+
+/// <summary>
+/// The parameters of <c>nanyx/libraryPackages</c>: the document being edited, whose build's dependencies are listed;
+/// none lists only the packages the compiler ships.
+/// </summary>
+[Parallel, Method(LibraryPackagesHandler.Method, Direction.ClientToServer)]
+public sealed record LibraryPackagesParams : IRequest<IReadOnlyList<LibraryPackageItem>>
+{
+    public TextDocumentIdentifier? TextDocument { get; init; }
+}
+
+/// <summary>
+/// A package the library browser lists: its name, its version, why it is listed, <c>dependency</c> or <c>shipped</c>
+/// (see <see cref="NyxCompiler.PackageCatalog.PackageSource"/>), and its public modules, each by its import path.
+/// </summary>
+public sealed record LibraryPackageItem
+{
+    public required string Name { get; init; }
+    public string? Version { get; init; }
+    public required string Source { get; init; }
+    public required IReadOnlyList<LibraryModuleItem> Modules { get; init; }
 }
 
 /// <summary>
@@ -65,23 +91,70 @@ public sealed class LibraryModulesHandler : IJsonRpcRequestHandler<LibraryModule
 }
 
 /// <summary>
-/// <c>nanyx/libraryModule</c>: what one module of the standard library exports, in the order its files declare them,
-/// without the names it reserves (see <see cref="LibraryExportItem"/>); <c>null</c> when no module has the name.
+/// <c>nanyx/libraryPackages</c>: the packages the library browser lists beside the standard library, the document's
+/// build's dependencies first, then the libraries the compiler ships, each with its public modules (see
+/// <see cref="NyxCompiler.PackageCatalog"/>).
+/// </summary>
+public sealed class LibraryPackagesHandler : IJsonRpcRequestHandler<LibraryPackagesParams, IReadOnlyList<LibraryPackageItem>>
+{
+    public const string Method = "nanyx/libraryPackages";
+
+    private readonly StandardLibrarySource _standardLibrary;
+    private readonly DocumentStore _documents;
+    private readonly ServerSettings _settings;
+
+    public LibraryPackagesHandler(StandardLibrarySource standardLibrary, DocumentStore documents, ServerSettings settings)
+    {
+        _standardLibrary = standardLibrary;
+        _documents = documents;
+        _settings = settings;
+    }
+
+    public Task<IReadOnlyList<LibraryPackageItem>> Handle(LibraryPackagesParams request, CancellationToken cancellationToken)
+    {
+        var linkTo = LibraryHandlers.LinkTo(_standardLibrary);
+        return Task.FromResult<IReadOnlyList<LibraryPackageItem>>(
+            LibraryHandlers.PackagesFor(_documents, _settings, request.TextDocument)
+                .Select(package => new LibraryPackageItem
+                {
+                    Name = package.Name,
+                    Version = package.Version?.Value,
+                    Source = package.Source.IsDependency ? "dependency" : "shipped",
+                    Modules = NyxCompiler.PackageCatalog.modules(linkTo, package)
+                        .Select(module => new LibraryModuleItem { Name = module.Name, Documentation = module.Doc?.Value })
+                        .ToList()
+                })
+                .ToList());
+    }
+}
+
+/// <summary>
+/// <c>nanyx/libraryModule</c>: what one module of the standard library, or of a package the browser lists for the
+/// document (see <see cref="LibraryPackagesHandler"/>), exports, without the names it reserves (see
+/// <see cref="LibraryExportItem"/>); <c>null</c> when no module has the name.
 /// </summary>
 public sealed class LibraryModuleHandler : IJsonRpcRequestHandler<LibraryModuleParams, IReadOnlyList<LibraryExportItem>?>
 {
     public const string Method = "nanyx/libraryModule";
 
     private readonly StandardLibrarySource _standardLibrary;
+    private readonly DocumentStore _documents;
+    private readonly ServerSettings _settings;
 
-    public LibraryModuleHandler(StandardLibrarySource standardLibrary)
+    public LibraryModuleHandler(StandardLibrarySource standardLibrary, DocumentStore documents, ServerSettings settings)
     {
         _standardLibrary = standardLibrary;
+        _documents = documents;
+        _settings = settings;
     }
 
-    public Task<IReadOnlyList<LibraryExportItem>?> Handle(LibraryModuleParams request, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<LibraryExportItem>?>(
-            LibraryCatalog.exports(LibraryHandlers.LinkTo(_standardLibrary), request.Name)?.Value
+    public Task<IReadOnlyList<LibraryExportItem>?> Handle(LibraryModuleParams request, CancellationToken cancellationToken)
+    {
+        var linkTo = LibraryHandlers.LinkTo(_standardLibrary);
+        var exports = LibraryCatalog.exports(linkTo, request.Name)
+            ?? NyxCompiler.PackageCatalog.exports(linkTo, LibraryHandlers.PackagesFor(_documents, _settings, request.TextDocument), request.Name);
+        return Task.FromResult<IReadOnlyList<LibraryExportItem>?>(
+            exports?.Value
                 .Select(export => new LibraryExportItem
                 {
                     Name = export.Name,
@@ -93,6 +166,7 @@ public sealed class LibraryModuleHandler : IJsonRpcRequestHandler<LibraryModuleP
                     Location = SourceLocations.InFile(export.Declaration, _standardLibrary)
                 })
                 .ToList());
+    }
 
     private static string KindOf(LibraryCatalog.ExportKind kind) =>
         kind.Tag switch
@@ -222,4 +296,20 @@ internal static class LibraryHandlers
     /// <summary>The target of a link in a doc comment of the library: its place in the copy of the library's source.</summary>
     public static Func<Parser.Program.SourceSpan, string> LinkTo(StandardLibrarySource standardLibrary) =>
         span => SourceLocations.LinkTo(span, standardLibrary)!;
+
+    /// <summary>
+    /// The packages the library browser lists for <paramref name="document"/>: its build's dependencies, as its text in
+    /// the editor makes the build, then the libraries the compiler ships. Only those for a document that is not open.
+    /// </summary>
+    public static Microsoft.FSharp.Collections.FSharpList<NyxCompiler.PackageCatalog.LibraryPackage> PackagesFor(
+        DocumentStore documents,
+        ServerSettings settings,
+        TextDocumentIdentifier? document)
+    {
+        var open = document is null ? null : documents.TryGet(document.Uri);
+        var build = open is null || string.IsNullOrEmpty(open.FileName)
+            ? null
+            : NyxCompiler.PackageCatalog.buildOf(settings.PackageStore(), open.FileName, open.Text);
+        return NyxCompiler.PackageCatalog.packages(build);
+    }
 }

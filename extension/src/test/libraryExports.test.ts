@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
-import { groupsOf, LibraryExportItem, moduleToImport } from "../libraryExports";
+import { groupsOf, LibraryExportItem, moduleToImport, packageDescription } from "../libraryExports";
 
 const exported = (name: string, kind: LibraryExportItem["kind"], more: Partial<LibraryExportItem> = {}): LibraryExportItem => ({
   name,
@@ -35,4 +35,9 @@ test("exports are grouped by kind, then by the type they attach to, without empt
       ["Stack", ["Stack.push"]]
     ]
   );
+});
+
+test("a package says its version, and that it is shipped when the build doesn't depend on it", () => {
+  assert.equal(packageDescription({ name: "acme.util", version: "0.2.0", source: "dependency", modules: [] }), "0.2.0");
+  assert.equal(packageDescription({ name: "nanyx.fs", version: "0.65.0", source: "shipped", modules: [] }), "0.65.0 · shipped");
 });

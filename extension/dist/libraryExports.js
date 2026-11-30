@@ -1,8 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.packageDescription = packageDescription;
 exports.groupsOf = groupsOf;
 exports.moduleToImport = moduleToImport;
 exports.summaryOf = summaryOf;
+/** What a package's line in the tree says beside its name: its version, and that it is shipped if the build doesn't depend on it. */
+function packageDescription(item) {
+    return [item.version, item.source === "shipped" ? "shipped" : undefined].filter((part) => part).join(" · ");
+}
 /** The groups a module's exports are shown in, in this order, with attached definitions after them by their type. */
 const GROUPS = [
     ["function", "Functions"],

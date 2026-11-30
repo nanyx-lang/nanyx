@@ -61,9 +61,15 @@ by type (`NyxCompiler.LibraryCatalog`, `NyxCompiler.LibrarySearch`, and the `nan
 library. The browser lists the prelude and the public modules (`LibraryCatalog.listedModuleNames`); a public module's
 exports are its own, then those of each module it re-exports, read from its `export nanyx/stack` lines
 (`StandardLibrary.reExportsOf`), each with the import of the public module (`StandardLibrary.publicModuleOf`) and
-declared in the file of the module that declares it. A search reads every module, the ones the public modules re-export
-included, and gives each match the same import. Each search query is unified against every export; keying the index by a type's shape, for bigger libraries,
-is part of [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
+declared in the file of the module that declares it. The packages after it come from `NyxCompiler.PackageCatalog` and
+the `nanyx/libraryPackages` request: the document's build (`PackageCatalog.buildOf`, a script's from its directives or
+a package's from `Package.modulesFor`), whose direct dependencies are listed, then the libraries the compiler ships
+(`StandardLibraryDocs.shippedLibraries`, the shipped packages that are neither hosts nor host libraries). A package's
+module is browsed with `nanyx/libraryModule` given the document too, which finds the package again from its build; its
+exports are read from a compile of the module's file in its package, kept until the file changes. A search reads every
+module of the standard library, the ones the public modules re-export included, and gives each match the same import;
+it doesn't read the packages yet. Each search query is unified against every export; searching the packages too, and
+keying the index by a type's shape for bigger libraries, is [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
 
 Doc comments are read by `Documentation.Reader`, which parses the file a symbol is declared in for them. Recording them
 by symbol in `TypedModule` instead is [#2776](https://github.com/nanyx-lang/nanyx/issues/2776).

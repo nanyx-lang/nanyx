@@ -11,6 +11,26 @@ export interface LibraryExportItem {
   location?: LspLocation;
 }
 
+/** A module, as `nanyx/libraryModules` and `nanyx/libraryPackages` give it: its import path and its doc comment. */
+export interface LibraryModuleItem {
+  name: string;
+  documentation?: string;
+}
+
+/** A package the *Library* view lists beside the standard library, as `nanyx/libraryPackages` gives it. */
+export interface LibraryPackageItem {
+  name: string;
+  version?: string;
+  /** `dependency`: the active document's build depends on it; `shipped`: the compiler ships it, and it could. */
+  source: "dependency" | "shipped";
+  modules: LibraryModuleItem[];
+}
+
+/** What a package's line in the tree says beside its name: its version, and that it is shipped if the build doesn't depend on it. */
+export function packageDescription(item: LibraryPackageItem): string {
+  return [item.version, item.source === "shipped" ? "shipped" : undefined].filter((part) => part).join(" · ");
+}
+
 /** A group of a module's exports in the *Library* view. */
 export interface ExportGroup {
   label: string;

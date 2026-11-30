@@ -249,6 +249,7 @@
     <Compile Include="SeededPackages.fs" />
     <Compile Include="Publishing.fs" />
     <Compile Include="LibraryCatalog.fs" />
+    <Compile Include="PackageCatalog.fs" />
     <Compile Include="LibrarySearch.fs" />
   </ItemGroup>
 

@@ -40,25 +40,42 @@ const libraryExports_1 = require("./libraryExports");
 /** The language server's requests for the standard library's modules and exports (see `LibraryHandlers` in the compiler). */
 const MODULES_REQUEST = "nanyx/libraryModules";
 const MODULE_REQUEST = "nanyx/libraryModule";
+const PACKAGES_REQUEST = "nanyx/libraryPackages";
 const ADD_IMPORT_REQUEST = "nanyx/addImport";
 const SEARCH_REQUEST = "nanyx/librarySearch";
 exports.COMMAND_OPEN_EXPORT = "nanyx.library.open";
 exports.COMMAND_ADD_IMPORT = "nanyx.library.addImport";
 exports.COMMAND_SEARCH = "nanyx.library.search";
 /**
- * The *Library* view: the standard library's public modules, the prelude first, each with what it exports, what it
- * re-exports included, grouped by kind, attached definitions under the type they attach to. An export opens its
- * declaration in the library's source, and its button adds the import it needs to the active document.
+ * The *Library* view: the standard library's public modules, the prelude first, then the packages the active Nanyx
+ * document can use (see `nanyx/libraryPackages`), each with its public modules. Each module lists what it exports, what
+ * it re-exports included, grouped by kind, attached definitions under the type they attach to. An export opens its
+ * declaration in its source, and its button adds the import it needs to the active document.
  */
 class LibraryView {
     constructor(client) {
         this.client = client;
         this.changed = new vscode.EventEmitter();
         this.onDidChangeTreeData = this.changed.event;
-        /** Each module's exports, asked for once per server. */
+        /** Each module's exports, asked for once per server, and a package's once per document too. */
         this.exports = new Map();
+        /** The Nanyx document last active, whose build's packages are listed. */
+        this.document = activeNanyxDocument();
         this.registrations = [
             vscode.window.registerTreeDataProvider(LibraryView.viewId, this),
+            vscode.window.onDidChangeActiveTextEditor(() => {
+                const document = activeNanyxDocument();
+                if (document && document.toString() !== this.document?.toString()) {
+                    this.document = document;
+                    this.changed.fire();
+                }
+            }),
+            // A change to a manifest can change what a document depends on.
+            vscode.workspace.onDidSaveTextDocument((saved) => {
+                if (saved.fileName.endsWith(".nyxp")) {
+                    this.refresh();
+                }
+            }),
             vscode.commands.registerCommand(exports.COMMAND_OPEN_EXPORT, (location) => (0, infoView_1.openLocation)(location)),
             vscode.commands.registerCommand(exports.COMMAND_ADD_IMPORT, (node) => {
                 const module = node.kind === "export" ? (0, libraryExports_1.moduleToImport)(node.export) : undefined;
@@ -84,11 +101,24 @@ class LibraryView {
             return [];
         }
         if (!node) {
-            const modules = await client.sendRequest(MODULES_REQUEST, {});
-            return modules.map((module) => ({ kind: "module", module }));
+            const document = this.document && client.code2ProtocolConverter.asUri(this.document);
+            const [modules, packages] = await Promise.all([
+                client.sendRequest(MODULES_REQUEST, {}),
+                // A compiler older than the request lists no packages.
+                client
+                    .sendRequest(PACKAGES_REQUEST, { textDocument: document ? { uri: document } : undefined })
+                    .catch(() => [])
+            ]);
+            return [
+                ...modules.map((module) => ({ kind: "module", module })),
+                ...packages.map((item) => ({ kind: "package", package: item, document }))
+            ];
+        }
+        if (node.kind === "package") {
+            return node.package.modules.map((module) => ({ kind: "module", module, document: node.document }));
         }
         if (node.kind === "module") {
-            return (0, libraryExports_1.groupsOf)(await this.exportsOf(client, node.module.name)).map((group) => ({ kind: "group", ...group }));
+            return (0, libraryExports_1.groupsOf)(await this.exportsOf(client, node.module.name, node.document)).map((group) => ({ kind: "group", ...group }));
         }
         if (node.kind === "group") {
             return node.exports.map((item) => ({ kind: "export", export: item }));
@@ -97,6 +127,12 @@ class LibraryView {
     }
     getTreeItem(node) {
         switch (node.kind) {
+            case "package": {
+                const item = new vscode.TreeItem(node.package.name, vscode.TreeItemCollapsibleState.Collapsed);
+                item.description = (0, libraryExports_1.packageDescription)(node.package);
+                item.iconPath = new vscode.ThemeIcon("library");
+                return item;
+            }
             case "module": {
                 const item = new vscode.TreeItem(node.module.name, vscode.TreeItemCollapsibleState.Collapsed);
                 item.description = (0, libraryExports_1.summaryOf)(node.module.documentation);
@@ -124,11 +160,13 @@ class LibraryView {
             }
         }
     }
-    exportsOf(client, module) {
-        let exports = this.exports.get(module);
+    exportsOf(client, module, document) {
+        const key = document ? `${module} ${document}` : module;
+        let exports = this.exports.get(key);
         if (!exports) {
-            exports = client.sendRequest(MODULE_REQUEST, { name: module }).then((found) => found ?? []);
-            this.exports.set(module, exports);
+            const textDocument = document ? { uri: document } : undefined;
+            exports = client.sendRequest(MODULE_REQUEST, { name: module, textDocument }).then((found) => found ?? []);
+            this.exports.set(key, exports);
         }
         return exports;
     }
@@ -254,6 +292,11 @@ function detailOf(found) {
 function insertedName(name) {
     const member = name.lastIndexOf(").");
     return member >= 0 ? name.substring(member + 2) : name;
+}
+/** The active editor's document, if it is a Nanyx file on disk, whose build's packages the view lists. */
+function activeNanyxDocument() {
+    const document = vscode.window.activeTextEditor?.document;
+    return document?.languageId === "nanyx" && document.uri.scheme === "file" ? document.uri : undefined;
 }
 function iconOf(kind) {
     switch (kind) {
