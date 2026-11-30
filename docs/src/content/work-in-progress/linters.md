@@ -59,7 +59,7 @@ root and prelude (built, [#3172](https://github.com/nanyx-lang/nanyx/issues/3172
   package = (
     name = "acme.lint"
     version = "1.0.0"
-    nanyx = "0.62"
+    nanyx = "0.63"
     sources = ["src/**/*.nyx"]
     linter = (
       root = "acme.lint"
@@ -74,7 +74,7 @@ root and prelude (built, [#3172](https://github.com/nanyx-lang/nanyx/issues/3172
       ]
     )
   )
-  dependencies = [(package = "nanyx.analysis", version = "0.62.0")]
+  dependencies = [(package = "nanyx.analysis", version = "0.63.0")]
 )
 ```
 
