@@ -130,9 +130,10 @@ def main = {
   dbg(1m / 1s)
 }
 """
+    // A metre a second over a second, worked out with floats that round, is a little under a metre a second a second.
     runSource (normalized source)
     |> assertRanWithDbg
-        "1.0m/s\n10.438413361169102m/s\n25.0m/s\n1500mm*mm\n2m*m\n1.0m/(s*s)\n"
+        "1.0m/s\n10.438413361169102m/s\n25.0m/s\n1500mm*mm\n2m*m\n0.9999999999999999m/(s*s)\n"
         "[main.nyx:20] 1.0m/s\n"
 
 // A module that sees a dimension's default storage unit and not its display unit writes a value in the storage unit, and

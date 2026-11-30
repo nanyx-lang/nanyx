@@ -349,29 +349,108 @@ def decimalText: int, int -> string = { digits, places ->
   is at least 1 of, each as many default storage units as the scale beside it in `scales`, the
   largest first, so `1.5s` is written `1.5s`, `120.0s` is `2.0min` and `-1.5s` is `-1.5s`. A
   number under 1 of every unit is written in the last, the smallest: `0.25ns`. It is written as a
-  `float` is, so a whole number keeps its decimal point. A number within a millionth of a millionth
-  of a whole one is that whole one, as arithmetic on a `float` rounds. Zero is written in
-  `display`, the dimension's default display unit, if it is not empty, and with no units, as a
-  number of default storage units between `before` and `after`.
+  `float` is, so a whole number keeps its decimal point, with the fewest digits that read back,
+  through the unit, as `x`: `0.30000000000000004s` is `300.00000000000006ms`. One that no
+  `float` of the unit reads back as is written in the next unit, and past the last, as a number of
+  default storage units, between `before` and `after`; but in a unit smaller than a default
+  storage unit, as a derived dimension's `m/s` is, which no literal is written in, as the
+  nearest number of it. Zero is written in `display`, the dimension's default display unit, if it
+  is not empty, and with no units, as a number of default storage units between `before` and
+  `after`.
 export def __measuredFloatToString
   : float, list(string), list(float), string, string, string -> string
   = {
     | x, [name, ...names], [scale, ...scales], display, before, after ->
-      def count = x / scale
-      def whole = wholeOf(count, #round)
-      def near = (if whole < 0.0 then -whole else whole) * 1.0e-12
-      def shown = if count - whole <= near and whole - count <= near then whole else count
+      def count = countOf(x, scale)
 
       def smallest = match names
         | [] -> true
         | _ -> false
 
-      if x != 0.0 and (shown >= 1.0 or shown <= -1.0 or smallest)
-        then "{shown}{name}"
-        else __measuredFloatToString(x, names, scales, display, before, after)
+      -- `count - count` is NaN for NaN and the infinities, and 0 for every other float.
+      if not (count - count == 0.0)
+        then "{count}{name}"
+        else if x != 0.0 and (count >= 1.0 or count <= -1.0 or smallest)
+          then (match readBack(x, count, scale)
+            | #some(shown) -> "{shown}{name}"
+            | #none ->
+              if scale < 1.0
+                then "{count}{name}"
+                else __measuredFloatToString(x, names, scales, display, before, after))
+          else __measuredFloatToString(x, names, scales, display, before, after)
     | x, _, _, display, before, after ->
       if x == 0.0 and display != "" then "{x}{display}" else "{before}{x}{after}"
   }
+
+--| The number of a unit `scale` default storage units in size, with the fewest significant
+  digits, from 1 to 17, that is `x` of them read back: `count`, `x` of the unit, rounded to
+  each in turn, or `count` itself, if it is.
+def readBack: float, float, float -> #some(float) | #none = { x, count, scale ->
+  def magnitude = if count < 0.0 then -count else count
+
+  readBackFrom(x, count, scale, 0 - decimalExponent(magnitude, 0), 17)
+}
+
+--| `count` rounded to `places` decimal places, then to one more, `tries` times in all, until it
+  is `x` read back through `scale`; else `count`, if it is, or none.
+def readBackFrom: float, float, float, int, int -> #some(float) | #none = {
+  | x, count, scale, places, tries ->
+    def shown = roundedTo(count, places)
+
+    if readsAs(shown, scale) == x
+      then #some(shown)
+      else if tries > 1
+        then readBackFrom(x, count, scale, places + 1, tries - 1)
+        else if readsAs(count, scale) == x then #some(count) else #none
+}
+
+--| `count` of a unit `scale` default storage units in size, as a number written in the unit is
+  read: multiplied by the scale, or, for a unit a whole number of which is a default storage
+  unit, whose scale a `float` holds rounded, as `m/s` is a billionth of a metre a nanosecond,
+  divided by that number.
+def readsAs: float, float -> float = { count, scale ->
+  match wholeInverse(scale)
+    | #some(inverse) -> count / inverse
+    | #none -> count * scale
+}
+
+--| How many of a unit `scale` default storage units in size `x` default storage units are: `x`
+  divided by the scale, or multiplied by its inverse where that is whole (see [`readsAs`]).
+def countOf: float, float -> float = { x, scale ->
+  match wholeInverse(scale)
+    | #some(inverse) -> x * inverse
+    | #none -> x / scale
+}
+
+--| How many of a unit `scale` default storage units in size, under 1, make a default storage
+  unit, if that is a whole number.
+def wholeInverse: float -> #some(float) | #none = { scale ->
+  def inverse = wholeOf(1.0 / scale, #round)
+
+  if scale < 1.0 and inverse * scale == 1.0 then #some(inverse) else #none
+}
+
+--| `x` rounded to `places` decimal places, or to a multiple of 10 to the power `-places`.
+def roundedTo: float, int -> float = { x, places ->
+  if places >= 0
+    then wholeOf(x * floatTenToThe(places, 1.0), #round) / floatTenToThe(places, 1.0)
+    else wholeOf(x / floatTenToThe(0 - places, 1.0), #round) * floatTenToThe(0 - places, 1.0)
+}
+
+--| 10 to the power `n`, times `acc`, as a `float`: exact up to the 22nd power.
+def floatTenToThe: int, float -> float = { n, acc ->
+  if n <= 0 then acc else floatTenToThe(n - 1, acc * 10.0)
+}
+
+--| The power of 10 that `magnitude`, a number above zero, is at least 1 and under 10 of, plus
+  `exponent`.
+def decimalExponent: float, int -> int = { magnitude, exponent ->
+  if magnitude >= 10.0
+    then decimalExponent(magnitude / 10.0, exponent + 1)
+    else if magnitude < 1.0 and magnitude > 0.0
+      then decimalExponent(magnitude * 10.0, exponent - 1)
+      else exponent
+}
 
 --| What the derived `toString` of a value of a derived dimension stored as an `int` calls: `n` of
   its parts' default storage units, written in `name`, its parts' default display units, each of

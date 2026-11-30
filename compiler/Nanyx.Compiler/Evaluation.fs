@@ -87,25 +87,15 @@ let rec private isMutableArray (ty: Ty) =
     | TyApply(name, _) -> name = "MArray"
     | _ -> false
 
-/// Whether `ty` is a quantity stored as a float, which `dbg` writes in its display unit, rounded.
-let private isFloatQuantity (ty: Ty) =
-    match Unifier.unalias ty with
-    | TyMeasure(_, storage) ->
-        match Unifier.unalias storage with
-        | TyPrimitive("float" | "F64" | "F32") -> true
-        | _ -> false
-    | _ -> false
-
 /// The local `name`, of type `ty` if it is known, written by `dbg` as `text`, rebuilt as a literal its type writes, by
-/// `typeText`, or refused, saying why. A value cut short, a function, a value `dbg` can't write, a mutable array and a
-/// float quantity are refused.
+/// `typeText`, or refused, saying why. A value cut short, a function, a value `dbg` can't write and a mutable array are
+/// refused.
 let rebuild (typeText: Ty -> string option) (name: Identifier) (ty: Ty option) (text: string) : Rebuilt =
     let refuse reason = Refused(name, reason)
     if text.Contains "…" then refuse "its value was written cut short in this frame: stop in it to use it whole"
     elif text.StartsWith "<function" then refuse "it is a function, which an expression at a breakpoint can't use yet"
     elif ty |> Option.exists isMutableArray then refuse "it is a mutable array, which an expression would only get a copy of"
     elif text.Contains "<value of" then refuse "it holds a value no printer writes"
-    elif ty |> Option.exists isFloatQuantity then refuse "it is a quantity stored as a float, which is written rounded to its display unit"
     else Literal(name, ty |> Option.bind typeText, namedFloats (escapedBraces text))
 
 /// The names among `names` that `expression` writes, outside its strings, in the order of `names`.
