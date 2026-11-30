@@ -1,10 +1,10 @@
 package = (
   name = "nanyx.playground.host"
-  version = "0.64.0"
+  version = "0.65.0"
   repository = "nanyx-lang/nanyx"
-  nanyx = "=0.64.0"
+  nanyx = "=0.65.0"
   sources = ["src/**/*.nyx"]
   host = (root = "playground.host", prelude = "playground.prelude")
 )
 
-dependencies = [(package = "nanyx.cli", version = "0.64.0")]
+dependencies = [(package = "nanyx.cli", version = "0.65.0")]
