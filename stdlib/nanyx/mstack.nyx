@@ -9,7 +9,11 @@
   block, see [`Stack`](stack).
 module mstack
 
-import nanyx/mref
+import (
+  nanyx/marray
+  nanyx/mref
+  nanyx/mslice
+)
 
 export type MStack(a) = [Memory] private MRef(list(a))
 
@@ -58,6 +62,85 @@ export def MStack.isEmpty: [Memory] MStack(a) -> bool = { MStack(items) ->
 --| How many values are on `stack`.
 export def MStack.length: [Memory] MStack(a) -> int = { MStack(items) ->
   list.length(MRef.get(items))
+}
+
+--| `step` applied to `initial` and the value on top of `stack`, then to that and the one under it,
+  and so on to the bottom. It walks the stack where it is, copying nothing.
+export def MStack.fold
+  : [Memory, c] MStack(a), b, ([c] b, a -> b) -> b
+  = { MStack(items), initial, step ->
+    list.fold(MRef.get(items), initial, step)
+  }
+
+--| The first value on `stack`, from the top, that `matches` holds for, or `#notFound`.
+export def MStack.find
+  : [Memory, c] MStack(a), ([c] a -> bool) -> #some(a) | #notFound
+  = { MStack(items), matches ->
+    list.find(MRef.get(items), matches)
+  }
+
+--| How far down `stack` the first value that `matches` holds for is, the top one being 0, or
+  `#notFound`.
+export def MStack.findIndex
+  : [Memory, c] MStack(a), ([c] a -> bool) -> #some(int) | #notFound
+  = { MStack(items), matches ->
+    list.findIndex(MRef.get(items), matches)
+  }
+
+--| The first value `f` yields, running it on the values on `stack` from the top down, or
+  `#notFound` when it yields none. A lambda with `yield` in it is a lazy sequence (see [`Yield`]),
+  so this stops at the first yield: `f` runs on no value after the one it yields for.
+export def MStack.selectOne
+  : [Memory, c, d] MStack(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+  = { MStack(items), f ->
+    list.selectOne(MRef.get(items), f)
+  }
+
+--| Whether `test` holds for any value on `stack` (so `false` for an empty stack).
+export def MStack.any: [Memory, c] MStack(a), ([c] a -> bool) -> bool = { MStack(items), test ->
+  list.any(MRef.get(items), test)
+}
+
+--| Whether `test` holds for every value on `stack` (so `true` for an empty stack).
+export def MStack.all: [Memory, c] MStack(a), ([c] a -> bool) -> bool = { MStack(items), test ->
+  list.all(MRef.get(items), test)
+}
+
+--| Whether a value on `stack` is equal to `x`. Values are compared with `==`, by their structure.
+export def MStack.contains: [Memory, Eq(a)] MStack(a), a -> bool = { MStack(items), x ->
+  list.contains(MRef.get(items), x)
+}
+
+--| Sets every value on `stack` to `value`, leaving as many on it.
+export def MStack.fill: [Memory] MStack(a), a -> () = { MStack(items), value ->
+  MRef.set(items, list.map(MRef.get(items), { _ -> value }))
+}
+
+--| Reverses the order of the values on `stack`, so that the bottom one is on top.
+export def MStack.reverse: [Memory] MStack(a) -> () = { MStack(items) ->
+  MRef.set(items, list.reverse(MRef.get(items)))
+}
+
+--| Sorts the values on `stack` in the order `order` gives, the first of them on top: `order(x, y)`
+  is `#less` when `x` goes above `y`. The sort is stable, [`MArray.sortWith`]'s merge sort.
+export def MStack.sortWith
+  : [Memory, c] MStack(a), ([c] a, a -> #less | #equal | #greater) -> ()
+  = { MStack(items), order ->
+    def values = MArray.fromList(MRef.get(items))
+    MArray.sortWith(values, order)
+    MRef.set(items, MArray.toList(values))
+  }
+
+--| Sorts the values on `stack` by their `Ord`, the least on top. The sort is stable, as
+  [`MStack.sortWith`] is.
+export def MStack.sort: [Memory, Ord(a)] MStack(a) -> () = { stack ->
+  MStack.sortWith(stack, { x, y -> compare(x, y) })
+}
+
+--| Sorts the values on `stack` in ascending order of `key`, the least on top. The sort is stable:
+  values with the same key keep their order.
+export def MStack.sortBy: [Memory, Ord(b), c] MStack(a), ([c] a -> b) -> () = { stack, key ->
+  MStack.sortWith(stack, { x, y -> compare(key(x), key(y)) })
 }
 
 --| The values on `stack` now, the top one first, as a sequence: pushing or popping later doesn't
