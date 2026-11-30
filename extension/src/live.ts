@@ -3,9 +3,10 @@ import * as path from "path";
 
 /**
  * The model of live mode, apart from VS Code (`liveMode.ts` runs it): which entry point a file belongs to, whether live
- * mode is on for it, what the sidebar says about it, and the arguments of a live run. Live mode re-runs an entry point
- * on every save of its file, or of any file of its package, with its files in memory and no input, and shows what it
- * printed and its `dbg` values, or, with `nanyx.live.show` set to `every`, every value its code binds or gives.
+ * mode is on for it, what the sidebar says about it, and the arguments of a live run. Live mode is on only where the
+ * user started it. It re-runs an entry point on every save of its file, or of any file of its package, with its files in
+ * memory and no input, and shows what it printed and its `dbg` values, or, with `nanyx.live.show` set to `every`, every
+ * value its code binds or gives.
  */
 
 /** What a live run shows in the editor (`nanyx.live.show`): its `dbg`s' values, or every value its code binds or gives. */
@@ -17,8 +18,6 @@ export interface LiveInfo {
   entry: "statements" | "entryDefinition" | null;
   /** The contexts the entry point requires. */
   contexts: string[];
-  /** Whether live mode is offered on its own: it requires none but `Console`, `Async` and `FileSystem`. */
-  offered: boolean;
 }
 
 /**
@@ -64,12 +63,9 @@ export function targetOf(file: string, packageDirectory: string | undefined): Li
     : { key: file, target: file, directory: path.dirname(file), name: path.basename(file), kind: "script" };
 }
 
-/** Whether live mode is on: as the user set it for the target, or else on where it is offered on its own. */
+/** Whether live mode runs the target's entry point: only where it has one and the user started live mode for it. */
 export function isOn(info: LiveInfo | undefined, setting: boolean | undefined): boolean {
-  if (!info || info.entry === null) {
-    return false;
-  }
-  return setting ?? info.offered;
+  return info !== undefined && info.entry !== null && setting === true;
 }
 
 /** The tests written in a file, as the Testing view lists them, and how its last live run of them went. */
@@ -81,15 +77,11 @@ export interface LiveTests {
 }
 
 /**
- * Whether a file's tests re-run on a save: as the user set it for its script or package, or else on. Every test is safe
- * to re-run: one that isn't `#io` has its own `Console`, and a live run keeps an `#io` test's files in memory (`nanyx test
- * --files-in-memory`), its `Env` only read and its `Console` its own output.
+ * Whether a file's tests re-run on a save: only where it has some and the user started live mode for its script or
+ * package. A live run keeps an `#io` test's files in memory (`nanyx test --files-in-memory`).
  */
 export function testsOn(tests: LiveTests | undefined, setting: boolean | undefined): boolean {
-  if (!tests || tests.count === 0) {
-    return false;
-  }
-  return setting ?? true;
+  return tests !== undefined && tests.count > 0 && setting === true;
 }
 
 /** The arguments of `nanyx run` for a live run of `target`, its `dbg`s written to `dbgTo`, and every value with `every`. */
@@ -97,7 +89,7 @@ export function liveArguments(target: string, dbgTo: string, show: LiveShow = "d
   return ["run", "--dbg-to", dbgTo, ...(show === "every" ? ["--show-values"] : []), "--files-in-memory", target];
 }
 
-/** The contexts that hold live mode back until it is turned on: those `info`'s entry point requires beyond the offered ones. */
+/** The contexts `info`'s entry point requires beyond `Console`, `Async` and `FileSystem`, which a live run uses for real. */
 export function heldBackBy(info: LiveInfo): string[] {
   const offered = new Set(["Async", "Console", "FileSystem"]);
   return info.contexts.filter((context) => !offered.has(context));
@@ -138,7 +130,7 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
     {
       label: live ? "Live mode is on" : "Live mode is off",
       description: target.name,
-      tooltip: live ? "It re-runs on every save." : "Turn it on to re-run on every save."
+      tooltip: live ? "It re-runs on every save. Stop it with Nanyx: Stop live mode." : "Start it with Nanyx: Start live mode to re-run on every save."
     }
   ];
   if (hasEntry) {
@@ -163,11 +155,11 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
     const held = heldBackBy(info);
     if (held.length > 0) {
       rows.push({
-        label: on ? "Runs for real" : "Held back",
+        label: "Runs for real",
         description: held.join(", "),
         tooltip: on
-          ? `It was turned on for this ${target.kind}, so these run as they do in a terminal.`
-          : `It needs ${held.join(", ")}, which a re-run on every save would use for real: turn live mode on for this ${target.kind} to run it anyway.`
+          ? `Live mode is on for this ${target.kind}, so these run as they do in a terminal, on every save.`
+          : `Started, a live run uses ${held.join(", ")} for real, as in a terminal, on every save.`
       });
     }
   }
@@ -176,7 +168,7 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
     rows.push({
       label: "Tests",
       description: `${tests.count} in this file${last}`,
-      tooltip: testsAreOn ? "They re-run on every save, in the Testing view." : "They re-run on every save once live mode is on."
+      tooltip: testsAreOn ? "They re-run on every save, in the Testing view." : "They re-run on every save once live mode is started."
     });
     if (tests.io > 0) {
       rows.push({

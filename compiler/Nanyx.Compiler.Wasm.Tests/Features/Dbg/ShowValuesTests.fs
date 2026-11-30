@@ -57,7 +57,7 @@ let ``A shown sequence is written by its type, and isn't pulled`` () =
 [<Fact>]
 let ``A shown value no printer writes is written by its type, where a dbg of it doesn't compile`` () =
     use directory = new TempDirectory()
-    directory.Write "main.nyx" "import nanyx/marray\n\ndef size = memory {\n  def cells = MArray.fromList([1, 2])\n  MArray.length(cells)\n}\nprintln(size)\n"
+    directory.Write "main.nyx" "import nanyx/collections.mutable\n\ndef size = memory {\n  def cells = MArray.fromList([1, 2])\n  MArray.length(cells)\n}\nprintln(size)\n"
     let outcome = nanyxIn directory.Path [ "run"; "--show-values"; "--dbg-to"; "hits.jsonl"; "main.nyx" ]
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal<(int * string) list>(

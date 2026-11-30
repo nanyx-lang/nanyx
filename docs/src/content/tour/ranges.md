@@ -55,8 +55,15 @@ for points | p -> println("({p.x}, {p.y})")
 
 A range of a type with no `succ` is an error that says so: `Enumerable` is missing, as any context a call needs is.
 
-A range of characters waits on `char` having a `succ`
-([#2731](https://github.com/nanyx-lang/nanyx/issues/2731)): today it is an error that `Enumerable` is missing.
+A `char` has both too, so a range of characters counts through the Unicode scalar values, skipping the surrogates. A
+string literal is a `char` only where one is expected, so give the bounds their type:
+
+```nanyx
+def first: char = "a"
+def last: char = "e"
+
+for first..last | c -> println(c)
+```
 
 # Implementing ranges
 

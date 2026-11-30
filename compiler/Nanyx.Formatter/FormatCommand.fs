@@ -56,12 +56,23 @@ let commentsOf (parsed: SourceModule) =
         |> List.partition (snd >> onImportLine)
     List.map fst kept, List.sort (List.map fst moved)
 
+/// Whether the file at `path` is a package's manifest, which holds one value written as data, not a module.
+let private isManifest (path: string) = path.EndsWith(".nyxp", StringComparison.OrdinalIgnoreCase)
+
+/// Parses the text of the file at `path` as the formatter reads it: a manifest's record may be written without its
+/// brackets (`parseDataWithTrivia`), and anything else is a module.
+let parseFor (path: string) : string -> Result<SourceModule, ParseError> =
+    if isManifest path then parseDataWithTrivia path else parseModuleWithTrivia path
+
 let private formatTextOnThisThread (options: Formatter.Options) (path: string) (text: string) : Formatting =
-    match parseModuleWithTrivia path text with
+    // A manifest's record is written without its brackets, and is printed that way.
+    let parse = parseFor path
+    let format = if isManifest path then Formatter.formatData else Formatter.format
+    match parse text with
     | Result.Error error -> NotParsed error
     | Result.Ok parsed ->
-        let formatted = Formatter.format options parsed
-        match parseModuleWithTrivia path formatted with
+        let formatted = format options parsed
+        match parse formatted with
         | Result.Error error -> NotSafe $"the formatted code does not parse: {error.Message}"
         | Result.Ok again when not (Syntax.same parsed.Items again.Items) -> NotSafe "formatting would change what the code says"
         | Result.Ok again when commentsOf again <> commentsOf parsed -> NotSafe "formatting would lose or reorder a comment"
@@ -76,9 +87,9 @@ let private formatTextOnThisThread (options: Formatter.Options) (path: string) (
 let formatText (options: Formatter.Options) (path: string) (text: string) : Formatting =
     Nanyx.LargeStack.run (fun () -> formatTextOnThisThread options path text)
 
-/// The files `paths` stand for, relative to `currentDirectory`: a file is itself, a directory every `.nyx` file under
-/// it (see `SourceFiles.under`), and no paths at all the current directory. A path that does not exist is an error
-/// naming it.
+/// The files `paths` stand for, relative to `currentDirectory`: a file is itself, a directory every `.nyx` file and
+/// `.nyxp` manifest under it (see `SourceFiles.formattedUnder`), and no paths at all the current directory. A path that
+/// does not exist is an error naming it.
 let findFiles (currentDirectory: string) (paths: string list) : Result<string list, string> =
     let paths = if List.isEmpty paths then [ "." ] else paths
     let resolve (path: string) = Path.GetFullPath(Path.Combine(currentDirectory, path))
@@ -88,7 +99,7 @@ let findFiles (currentDirectory: string) (paths: string list) : Result<string li
         paths
         |> List.collect (fun path ->
             let full = resolve path
-            if Directory.Exists full then List.ofSeq (SourceFiles.under full) else [ full ])
+            if Directory.Exists full then List.ofSeq (SourceFiles.formattedUnder full) else [ full ])
         |> List.distinct
         |> Result.Ok
 

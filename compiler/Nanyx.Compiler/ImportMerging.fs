@@ -205,14 +205,18 @@ module internal ImportMerging =
                     if item.Alias.IsSome then { state with Scopes = state.Scopes |> Map.add import.Id (Scope.wholeModule item.Span.File) }
                     else state
                 Map.ofList [ import.Id, import ], importedThroughSymbol import.Id, importedFiles, state
-        // A type an explicit import exports replaces the prelude's type of the same name.
+        // A type an explicit import exports replaces the prelude's type of the same name, and the host's prelude's
+        // (#3290), unless it is that type, as `nanyx/clock`'s `Clock` is the prelude's.
         let preludeTypeNames =
-            if importedKey = preludeKey then Set.ofSeq exportedTypeDefs.Keys else merged.PreludeTypeNames
+            if importedKey = preludeKey then Set.union merged.PreludeTypeNames (Set.ofSeq exportedTypeDefs.Keys) else merged.PreludeTypeNames
+        let replacesPrelude name (existing: TypeDefInfo) =
+            preludeTypeNames.Contains name
+            && exportedTypeDefs |> Map.tryFind name |> Option.exists (fun info -> info.Home <> existing.Home)
         let typeDefs =
             if importedKey = preludeKey then
                 state.TypeDefs
             else
-                state.TypeDefs |> Map.filter (fun name _ -> not (preludeTypeNames.Contains name && exportedTypeDefs.ContainsKey name))
+                state.TypeDefs |> Map.filter (fun name existing -> not (replacesPrelude name existing))
         // An aliased import's types are written with the alias (`m.Email`). Their own names stay known for
         // the signatures that name them, but cannot be written unless something else brings them in. An
         // unaliased import's types can, and replace a type only an aliased import brought in. One that selects
@@ -249,6 +253,7 @@ module internal ImportMerging =
                 (fun acc name signature -> acc |> Map.add (ModuleLinking.importedName qualifier name) signature)
                 (state.ContextSignatures |> Map.filter (fun name _ -> not (replaced.Contains name)))
         let typeDefs = ModuleLinking.mergeTypeDefs typeDefs exportedTypeDefs
+        let inlinedName = ModuleLinking.inlinedNames qualifies item imported
         // A unit is written unqualified, as in `500ms`, under an alias too: an import brings in the units its module
         // exports, or those it selects. Two units of one name are ambiguous where the name is written (see `Units`), but
         // for the prelude's, which another import's replaces.
@@ -339,7 +344,7 @@ module internal ImportMerging =
                     |> List.fold (fun acc (name, target) ->
                         let written = ModuleLinking.importedName qualifier name
                         match imported.Exports |> Map.tryFind target, imported.Typed.TypeDefs |> Map.tryFind target |> Option.bind _.Symbol with
-                        | Some symbol, _ -> acc |> Map.add written (symbol.Id, ModuleLinking.inlinedName qualifies item imported target)
+                        | Some symbol, _ -> acc |> Map.add written (symbol.Id, inlinedName target)
                         // A type is inlined under its own name.
                         | None, Some symbol -> acc |> Map.add written (symbol, target)
                         | None, None -> acc) state.ImportedBlockNames
@@ -352,7 +357,7 @@ module internal ImportMerging =
                             |> Set.fold (fun acc name ->
                                 match exports |> Map.tryFind name with
                                 | Some symbol when not (acc.ContainsKey name) ->
-                                    let inlined = ModuleLinking.inlinedName true item imported name
+                                    let inlined = inlinedName name
                                     if inlined = name then acc else acc |> Map.add name (symbol.Id, inlined)
                                 | _ -> acc) names
                         else
@@ -373,7 +378,10 @@ module internal ImportMerging =
             Env = env
             State = state
             Inlined = if importedKey = preludeKey then merged.Inlined else merged.Inlined @ inlinedItems
-            PreludeInlined = if importedKey = preludeKey then inlinedItems else merged.PreludeInlined
+            // The prelude's definitions are those of its own import, which every module has first: a public module that
+            // re-exports some of the prelude's, as `nanyx/collections` does `list`, merges it again, selected, and that
+            // must not take their place.
+            PreludeInlined = if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then inlinedItems else merged.PreludeInlined
             PreludeTypeNames = preludeTypeNames
             InlinedTypes = ModuleLinking.inlinedTypesForImport qualifies item imported |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.InlinedTypes
             InlinedInstances = ModuleLinking.inlinedInstancesForImport qualifies item imported |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances

@@ -16,7 +16,7 @@ The Nanyx extension for Visual Studio Code highlights `.nyx` files and package m
 - the inferred type of whatever is under the pointer, on hover, after the name on a name (`def name: [Console] string -> ()`, `n: int`), with the doc comment of the name there. On a type's name it shows the type's definition, and for a nominal type whether it is protected or private and which module declares it. On a module's name, in its `module` line, an import (its path or its alias) or an alias that qualifies a name (`m` in `m.foo`), hover shows the module's doc comment, the `--|` comment before its `module` line. On a [dimension](../advanced/units-of-measure), plain or derived, in a type or its own declaration, it shows the dimension's declaration and the units that make values of it, from the smallest to the largest, the default storage and display units marked, with how each is declared, as `ms = 1_000us` or `kmh = 1km / 1hr`; so does a measured value's type, as `def timeout: Time(int)`. On the unit of a number with a unit, `ms` in `500ms`, or a unit's declaration, it shows the unit's declaration, how many of its dimension's default storage units it is, and the dimension's units. Either ends with its doc comment, as a hover on any name does. On a built-in type's name in a type, such as `int`, `I64`, `char` or `List`, it says what the type is, with a link to its docs page, and its other name where it has one: `int` is another name for `I64`, `float` for `F64`, and `List` is `list`. On a lambda's opening `{` or its parameters, it says what the lambda captures, in the order it uses them: "Captures `x`, `total` (allocates a closure)", with a captured `mut` cell marked as one, or "Captures nothing: no allocation" for a lambda that is a static closure. A definition's own lambda, a `for` loop's and a guard's are not closures, and say nothing. On a `_` in a type, as in `def xs: list(_) = [1, 2]`, it shows what the `_` was inferred to be; on a `???`, the type that goes in its place and the names in scope that would fill it, when the code around it says ([Unimplemented code](../getting-started/basics#unimplemented-code)); and on an operator that calls a definition, such as a `+` a type defines, it shows that definition. While a file has type errors, hover and the type hints still show what did check, with `???` where an error left a type unknown; while it does not parse, they show what the compiler knew the last time it did, or, in a file that hasn't parsed since it was opened, what it knows of the definitions around the mistake, as the compiler reads past it
 - inferred types in a lens above each top-level definition that does not write its type, and as inlay hints after locals, lambda parameters and pattern variables
 - go to definition (from a name, or from a `` [`name`] `` link in a doc comment), find references (in every file of the package, for a file in one), both on a [dimension](../advanced/units-of-measure) where a type, a `unit` line or a derived dimension names it, and on a unit where a number is written with it, `km` in `2km`, or another unit's definition names it, the outline view, and **Go to Symbol in Workspace** (Ctrl+T), which finds a def, type, context or `module name =` block in any `.nyx` file under the workspace folders, open or not (outside `bin`, `obj`, `node_modules` and hidden folders), from the files as they are written, so a file with type errors still has its symbols
-- completion of names, record fields, module members and import paths, each name with its doc comment and each module with the module's. The names the standard library keeps for itself, those that start with `__`, are never offered outside it. VS Code's own suggestions of words already in a file come only from the file being edited (`editor.wordBasedSuggestions` is `currentDocument` for Nanyx), so a standard-library file you opened from go to definition does not fill completion with its words. A word, for those suggestions and for double-clicking, is a name, a number, or a name with a `#` (a tag) or `@` before it
+- completion of names, record fields, module members and import paths, each name with its doc comment and each module with the module's, and of a script's package versions. The names include the members of the contexts the code is given, by a def's signature, a lambda's type or a `use`, each with its context's name beside it. What fits the type expected where you are writing comes first: in `apply(|)`, the names of the type of `apply`'s parameter, then the functions that give one, then the rest. After a dot, the fields of the type expected come first. After `with`, where the name of a field to update goes (`p with |`, or `p with (x = 1, |`), the fields of the record it updates are offered. For the versions of a script's package: after the package a `::install` or `::host` line names, the versions the package index lists, newest first. The names the standard library keeps for itself, those that start with `__`, are never offered outside it. VS Code's own suggestions of words already in a file come only from the file being edited (`editor.wordBasedSuggestions` is `currentDocument` for Nanyx), so a standard-library file you opened from go to definition does not fill completion with its words. A word, for those suggestions and for double-clicking, is a name, a number, or a name with a `#` (a tag) or `@` before it
 - quick fixes, such as filling a `???` with a name in scope whose type fits, **Fill in `name`**, or importing an unknown name from the module that exports it. A name another module of the package exports offers **Import `Money` from `billing`**: the package's modules nearest the file first, then the public modules of the packages it depends on, then the standard library's. The fix adds the name to an import that selects names from that module, `import billing as (Invoice, Money)`; or adds the module to an `import ( ... )` block, in sorted order; or adds an import line. An import that would make a name the file uses ambiguous isn't offered, and the error says which name it would be
 - [refactorings](#refactorings), in the light bulb menu and under **Refactor...**: on the name of a def or a lambda parameter that does not write its type, **Write the inferred type** writes it in, and on a `_` in an annotation it writes what the `_` was inferred to be; on a selected expression, **Introduce local** makes it a def of its own before the statement, and offers to replace the same expression later in the block too; on a selected expression or run of statements, **Introduce function** makes it a function of the locals it uses, a top-level def after the one it is in or a local one before the statement, and calls it; on a selected type, **Introduce type alias** makes it a `type` definition. Each starts renaming the name it makes up; on the name of a def or a use of it, **Inline** puts its value, or a function's body, in place of every use and removes the def, and **Inline this use** does it at one use; on the name of a call, **Convert to pipe** writes `f(x, y)` as `x \f(y)`, and on a pipe's name **Convert to call** writes it back, a chain of them as a whole; in a list of records, **Convert to table** writes it as a [table literal](../getting-started/basics#table-literals), and in a table **Convert to list of records** writes it back
 - **Organize Imports** (Shift+Alt+O, or **Source Action...**) removes the imports nothing uses and the names of a selection nothing uses, and writes the rest as one sorted import; it is also a quick fix of an unused import. To run it on save, add `"editor.codeActionsOnSave": { "source.organizeImports": "explicit" }` to the `[nanyx]` settings
@@ -25,11 +25,11 @@ The Nanyx extension for Visual Studio Code highlights `.nyx` files and package m
 - **Expand Selection** and **Shrink Selection** (Shift+Alt+Right and Shift+Alt+Left), which grow the selection to the syntax around it, a name, then the call it is an argument of, the statement, the lambda, the def, and back
 - an [info view](#info-view), a view in the secondary side bar that shows what the compiler knows at the cursor
 - a [library browser](#library), which lists what the standard library exports, and a [search](#searching-the-library) of it by name and by type
-- a run button, which runs the file as `nanyx run` does; a manifest has none
+- a run button, which runs the file as `nanyx run` does, and, for a file in a package, one that runs the package; a manifest has neither
 - the values a run's [`dbg`](../stdlib/console#dbg)s gave, at the end of their lines ([dbg values](#dbg-values))
 - [live mode](#live-mode), which re-runs a program on every save
 - the package's [tests](#testing) in VS Code's **Testing** view, with a **Run test** link above each one
-- in a `.nyxp` manifest, the problems with it as you type, each at the field it is about, and formatting
+- in a `.nyxp` manifest, the problems with it as you type, each at the field it is about, and formatting; hover on a field's name, which says what the field is, as [Package manifests](../tour/packages#package-manifests) does; and completion, which offers the fields the record at the cursor may have and doesn't yet, the settings a host takes, with their defaults, in its `host`'s `settings`, and the severity tags, `#error` to `#off`, where a rule's severity goes
 
 All of the settings below are under **Nanyx** in VS Code's settings, or can be written in `settings.json`. Changing any of them restarts the language server.
 
@@ -169,7 +169,7 @@ straight away, so you can type the one you want.
 | **Convert to table** / **Convert to list of records** | a list literal whose items are all records with named fields, or a [table literal](../getting-started/basics#table-literals) | Writes `[(name = "Alex", age = 22), (name = "Sam", age = 28)]` as a table, with its columns lined up, and back. Every record must name the same fields in the same order, and each value must be written on one line without a `\|`, as a cell is. A comment among the items is refused, as a table has no line for it. |
 | **Convert to shorthand lambda** / **Convert to lambda with parameters** | a lambda | Writes `{ x -> x * 2 }` as `{ * 2 }` and `{ a, b -> a + b }` as `{ + }`, and back, as it does `{ .name }` and `{ \f }`, naming the parameters `x` and `y` and starting a rename. Offered where the body is one operator applied to the parameters in order, each used once. Refused where a parameter writes its type, which a shorthand can't. |
 | **Convert to if** / **Convert to match** | the `match` or `if` keyword | Writes `match ok \| true -> a \| false -> b` as `if ok then a else b`, and a match whose arms are each a literal or a tag, then `_`, as an `if ... else if ...` chain comparing with `==`: `match n \| 1 -> "one" \| _ -> "many"` becomes `if n == 1 then "one" else "many"`. Back, an `if` chain comparing one value with literals or tags becomes a match on it, and any other `if` a match on `true` and `false`. Refused where an arm binds a variable or has a guard, which an `if` has no place for, where an `if` condition's `is` tests bind names for its `then` branch, which a match on `true` and `false` has no place for, where the conditions compare different values, and where a chain would evaluate a value other than a name more or fewer times. |
-| **Convert to interpolated string** / **Convert to concatenation** | a `++` of strings, or an interpolated string | Writes `"Hello, " ++ name ++ "! You are " ++ age \toString ++ "."` as `"Hello, {name}! You are {age}."`, and back. A `toString` call becomes a hole on its argument, as interpolation converts with `ToString`; back, a hole that isn't a string gets `\toString`. A string's escapes are kept. Refused for a raw (single-quoted) string, which can't interpolate, and a string of several lines. |
+| **Convert to interpolated string** / **Convert to concatenation** | anywhere in a `++` chain of strings, or in an interpolated string (the smaller, where one is in the other) | Writes `"Hello, " ++ name ++ "! You are " ++ age \toString ++ "."` as `"Hello, {name}! You are {age}."`, and back. A `toString` call becomes a hole on its argument, as interpolation converts with `ToString`; back, a hole that isn't a string gets `\toString`. A string's escapes are kept. Refused for a raw (single-quoted) string, which can't interpolate, and a string of several lines. |
 | **Implement** a context | the name of a `type` definition | Offers each context in scope that the type does not attach every member of, its member definitions being how a type gets a context. Picking one writes a stub for each missing member after the type's last attached definition: `def Point.compare: Point, Point -> #less \| #equal \| #greater = { a, b -> ??? }`. Fill in each `???`. A context the type attaches some of is offered first; one it attaches all of is shown disabled. A type with parameters is not offered. |
 | **Make protected** / **Make private** | the name of a `type` definition whose type is structural | Writes `protected` or `private` before its shape, `type Email = protected string`, and adds `def Email.of: string -> Email`, which makes one from its shape and is exported if the type is, unless the module has an `Email.of` already. For an exported type, each place another file of the package gives a value of the shape where an `Email` is expected becomes a call to `Email.of`. Refused for a type whose shape is a type variable, for an exported type in a file in no package, whose users can't be found, and where another file reads the shape of a type made private. |
 | **Import** a name | a name that is not in scope, from the **Refactor...** menu | Offers each import its error's quick fixes offer, as **Import `Money` from `billing`** or **Add `import nanyx/math`**. |
@@ -322,15 +322,27 @@ newer than 0.23.0.
 
 # Library
 
-The **Library** view, under the info view in the **Nanyx** tab, lists the standard library's modules, `nanyx/prelude`
-first, each with the first line of its doc comment. Open a module to see what it exports, grouped into functions,
-values, types and contexts, and then the definitions attached to each type under the type's name (`string.trim`
-under `string`). Each export shows its signature; hover over it for its doc comment and the import it needs.
+The **Library** view, under the info view in the **Nanyx** tab, lists the standard library's public modules, the ones a
+program imports, `nanyx/prelude` first, each with the first line of its doc comment. Open a module to see what it
+exports, what it re-exports included (`nanyx/collections` lists `Stack`, `Queue`, `Trie` and the rest), grouped into
+functions, values, types and contexts, and then the definitions attached to each type under the type's name
+(`string.trim` under `string`). Each export shows its signature; hover over it for its doc comment and the import it
+needs.
 
-Click an export to open its declaration in the library's source, as go to definition does. The **+** button beside an
-export of any module but the prelude, whose names need no import, adds that module's import to the active `.nyx`
-file, where the quick fix for a missing import would put it. It adds nothing if the file imports the module already,
-and nothing while the file does not parse. It needs a compiler newer than 0.28.0.
+After the standard library come the packages the active `.nyx` file can use, each with its version and its public
+modules, which open as the library's do. First are the packages its build depends on: a package's dependencies, at the
+versions its lockfile locks, or the packages a script's `::install` lines name. Then come the libraries the compiler
+ships that the build doesn't depend on, marked **shipped**, such as `nanyx.fs`, which any package can add to its
+dependencies and any script can install. Only a build's direct dependencies are listed, since those are the ones its
+files can import. With no `.nyx` file open, or one in no package, only the shipped libraries are listed. The list
+follows the active file, and is read again when a manifest is saved. Listing packages needs a compiler newer than
+0.65.0.
+
+Click an export to open its declaration in its source, as go to definition does: a re-exported name's is in the file of
+the module that declares it, such as `nanyx/stack.nyx`, and a package's is in the package's own file. The **+** button
+beside an export that needs an import adds it to the active `.nyx` file, where the quick fix for a missing import would put it. It adds nothing if the
+file imports the module already, and nothing while the file does not parse. It needs a compiler newer than 0.28.0, and
+one newer than 0.65.0 to list the public modules and what they re-export.
 
 ## Searching the library
 
@@ -350,7 +362,11 @@ The run button at the top right of a `.nyx` editor, or **Nanyx: Run the current 
 
 The program's working directory is the workspace folder the file is in, or the file's own folder when it is in none. The file runs as a script, even when it is part of a package. In [development mode](#working-on-the-compiler), it runs with `--timings`, so the terminal also shows how long each module took to check.
 
-The command has no keyboard shortcut. To give it one, look for it in **Keyboard Shortcuts**.
+## Running a package
+
+A `.nyx` file in a package, one with a `.nyxp` manifest in its folder or a folder above it, also has a **Run the current package** button, beside the run button. It, or **Nanyx: Run the current package** from the command palette, saves the package's open files and runs the package of the nearest manifest above the file, as `nanyx run` does given the package's folder, so its `@entry` runs whichever of its files is open. The program runs in the package's folder, in a terminal of its own, with its [`dbg` values](#dbg-values) in the editor, as a file's run does.
+
+Neither command has a keyboard shortcut. To give one a shortcut, look for it in **Keyboard Shortcuts**.
 
 ## dbg values
 
@@ -377,23 +393,25 @@ writes each `dbg` to standard error, as always.
 ## Live mode
 
 Live mode re-runs a program, and a file's tests, every time you save, like a notebook: its [`dbg` values](#dbg-values) update in the editor,
-and what it prints is in the **Nanyx Live** output channel, with how the run ended and how long it took. It runs a
+and what it prints is in the **Nanyx Live** output channel, with how the run ended and how long it took. The channel
+is brought to the front when you start live mode, not on every save; the Live mode view's **Show live mode's output**
+button (and the command of that name) shows it any time. It runs a
 script, or a package's `@entry`; saving any `.nyx` file of a package re-runs the package. A live run is
 [`nanyx run --files-in-memory`](./command-line#nanyx-run): it reads the real files, and keeps what it writes, appends,
 makes and deletes in memory, so a save never changes a file on disk. It is given no input, so `readLine` sees the end
 of input at once.
 
-It is on by itself for a program whose entry point requires none but `Console`, `Async` and `FileSystem`, which the
-compiler knows from its type: re-running it can do nothing outside the editor. A program that needs anything else,
-such as `Http` or `Env`, is re-run only once you turn live mode on for it, and then with those for real, as in a
-terminal; its files are still in memory.
+Live mode never starts by itself. **Nanyx: Start live mode** starts it for the active file's script or package, and
+runs it, and the file's tests, once. **Nanyx: Stop live mode** stops it for every script and package it is on for, and
+any run still going, and says what it stopped, so after it nothing is re-run on a save. The extension remembers which
+are on for the workspace. A live run of a program that needs more than `Console`, `Async` and `FileSystem`, such as
+`Http` or `Env`, uses those for real, as in a terminal; its files are still in memory.
 
 The **Live mode** view in the Nanyx sidebar, beside the Info view and the Library, shows the active file's script or
 package: whether live mode is on, the contexts its entry point needs, that its files are in memory and its input
-empty, what it shows, and what holds it back, or runs for real once it is on. Its switch, beside the first line or at the top of the
-view, turns live mode on or off for that script or package, and so does **Nanyx: Toggle live mode**; the extension
-remembers the choice for the workspace. A file of a package that isn't its `@entry` file shows the package once its
-`@entry` file has been opened.
+empty, what it shows, and what it runs for real. Its Start or Stop button, beside the first line and at the top of the
+view, runs the same commands. A file of a package that isn't its `@entry` file shows the package once its `@entry`
+file has been opened.
 
 A live run shows what each `dbg` writes, or, once switched, every value the program's own code binds or gives: each
 `def` that isn't a function, at the `def`, and each statement whose value isn't `()`, a block's last among them, as
@@ -460,7 +478,7 @@ A `launch.json` configuration of type `nanyx` names what to debug. Its snippets,
 | `console` | Where the program reads and writes: `integratedTerminal`, a terminal of its own, which is the default, or `debugConsole`, the Debug Console, with no input. |
 | `cwd` | The directory the program runs in. Without it, the script's directory, or the package's. |
 | `record` | Records the run to this file, as [`nanyx run --record`](./recording) does: everything the program reads, in full. Needs compiler 0.56.0 or later. |
-| `replay` | Replays the recording in this file, made by `nanyx run --record` of the same program: the session reads what the recorded run read, and the toolbar's **Step Back** and **Reverse** buttons step and continue backwards ([Stepping backwards](./debugger#stepping-backwards)). Needs compiler 0.56.0 or later, and 0.57.0 or later to step backwards. |
+| `replay` | Replays the recording in this file, made by `nanyx run --record` of the same program: the session reads what the recorded run read, and the toolbar's **Step Back** and **Reverse** buttons step and continue backwards ([Stepping backwards](./debugger#stepping-backwards)). Needs compiler 0.56.0 or later, and 0.58.0 or later to step backwards. |
 
 How breakpoints move to a line with a statement, how stepping goes, and which locals a frame further out shows are on
 the [Debugger](./debugger) page.
@@ -469,8 +487,14 @@ the [Debugger](./debugger) page.
 
 The **Testing** view lists the [tests](../tour/attributes#test) of each package in the workspace, and of each `.nyx`
 file open outside one, as [`nanyx test --list`](./command-line#nanyx-test) lists them: the package, or the file, then
-its modules, then each module's tests in the order they are written. The list is made again when a `.nyx` or `.nyxp`
-file is saved, made or deleted, and when the compiler changes. A test marked `@test(#io)` has the tag `io`, and one
+its modules, then each module's tests in the order they are written. The language server lists them, from a check of
+the package's test build in its own process, which reuses the modules it has checked already, so no process is started
+and listing again after a save checks only what changed; a file open outside a package is listed from its last
+compile. A package in a hidden directory, such as a worktree under `.claude` or `.git`, or in `node_modules`, isn't
+listed, nor is one that `files.exclude` hides. When a `.nyx` or `.nyxp` file is saved, made or deleted, only the
+package it is in, or the file, is listed again; the whole list is made again when the compiler changes and from the
+view's refresh button. Two packages are listed at once, and a newer listing cancels those still running. A test marked
+`@test(#io)` has the tag `io`, and one
 marked `@test(#crashes)` the tag `crashes`, so `@io` or `@crashes` in the view's filter shows only those.
 
 A test, a module or a package runs from its play button in the view, and a test from the **Run test** link above it
@@ -502,9 +526,12 @@ and its unpin button lets it go. Needs compiler 0.58.0 or later.
 | Command | What it does |
 |---------|--------------|
 | **Nanyx: Run the current file** | Saves the file and runs it in a terminal. See [Running a file](#running-a-file). |
+| **Nanyx: Run the current package** | Saves the package's open files and runs the package of the active file in a terminal. See [Running a package](#running-a-package). |
 | **Nanyx: Debug the current file** | Debugs the active file with the debugger. See [Debugging](#debugging). |
 | **Nanyx: Show dbg values** | Lists every value the `dbg` on the cursor's line gave in the last run, in order, or else the value shown there, and copies the one you choose. See [dbg values](#dbg-values). |
-| **Nanyx: Toggle live mode** | Turns live mode on or off for the active file's script or package. See [Live mode](#live-mode). |
+| **Nanyx: Start live mode** | Starts live mode for the active file's script or package, and runs it once. See [Live mode](#live-mode). |
+| **Nanyx: Stop live mode** | Stops live mode for every script and package, and every live run still going. See [Live mode](#live-mode). |
+| **Nanyx: Show live mode's output** | Shows the **Nanyx Live** output channel. See [Live mode](#live-mode). |
 | **Nanyx: Toggle showing every value** | Switches a live run between showing its `dbg`s' values and every value, `nanyx.live.show`. See [Live mode](#live-mode). |
 | **Nanyx: Show info view** | Shows and focuses the view that shows what the compiler knows at the cursor. See [Info view](#info-view). |
 | **Nanyx: Refresh traces** | Lists the workspace's traces again. See [Traces](#traces). |

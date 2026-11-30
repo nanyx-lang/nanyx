@@ -12,8 +12,7 @@ let private host (definitions: string) =
     $"""module test.host
 
 import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
 )
 
 {hostWriteStdout}
@@ -109,7 +108,7 @@ def main: [HostRuntime] () -> () = { ->
 [<Fact>]
 let ``The memory functions require HostRuntime, so a module that isn't a host can't use them`` () =
     let source =
-        """import nanyx/host.memory
+        """import nanyx/host
 
 def peek = { address -> readByte(address) }
 """

@@ -87,6 +87,8 @@
     <Compile Include="Features\Contexts\DirectMemberCallTests.fs" />
     <Compile Include="Features\Contexts\BorrowedMemberTests.fs" />
     <Compile Include="Features\Contexts\LambdaKnownMemberTests.fs" />
+    <Compile Include="Features\Contexts\UnreadMemberTests.fs" />
+    <Compile Include="Features\Contexts\BoundedTypeTests.fs" />
     <Compile Include="Features\Asserts\RunAssertTests.fs" />
     <Compile Include="Features\Async\WaitingSpecialisationTests.fs" />
     <Compile Include="Features\Async\RunStateMachineTests.fs" />
@@ -130,6 +132,7 @@
     <Compile Include="Features\Errors\WrittenFrameNameTests.fs" />
     <Compile Include="Features\Errors\ImportedDeferredErrorTests.fs" />
     <Compile Include="Features\Examples\RunExampleTests.fs" />
+    <Compile Include="Features\Examples\RunExamplePackageTests.fs" />
     <Compile Include="Features\Except\RunExceptTests.fs" />
     <Compile Include="Features\Floats\RunFloatTextTests.fs" />
     <Compile Include="Features\Floats\FloatTextCostTests.fs" />
@@ -205,6 +208,7 @@
     <Compile Include="Features\Memory\MListSetTests.fs" />
     <Compile Include="Features\Memory\MListAddTests.fs" />
     <Compile Include="Features\Memory\RunMArrayTests.fs" />
+    <Compile Include="Features\Memory\MutableCollectionCoreTests.fs" />
     <Compile Include="Features\Memory\StaticClosureTests.fs" />
     <Compile Include="Features\Memory\ClosureEntryTests.fs" />
     <Compile Include="Features\Memory\MatchBorrowingTests.fs" />
@@ -247,6 +251,7 @@
     <Compile Include="Features\Packages\PartialModuleTests.fs" />
     <Compile Include="Features\Packages\SelectiveImportTests.fs" />
     <Compile Include="Features\Packages\ReExportTests.fs" />
+    <Compile Include="Features\Packages\ImportChainRunTests.fs" />
     <Compile Include="Features\Records\RunRecordTests.fs" />
     <Compile Include="Features\Records\RunRecordSpreadTests.fs" />
     <Compile Include="Features\Records\RunFunctionFieldTests.fs" />
@@ -296,6 +301,7 @@
     <Compile Include="Features\StdLib\RunStackTests.fs" />
     <Compile Include="Features\StdLib\RunQueueTests.fs" />
     <Compile Include="Features\StdLib\RunClockTests.fs" />
+    <Compile Include="Features\StdLib\RunKeyValueTests.fs" />
     <Compile Include="Features\StdLib\RunInstantTests.fs" />
     <Compile Include="Features\StdLib\RunFormatTests.fs" />
     <Compile Include="Features\StdLib\RunRandomTests.fs" />

@@ -1,0 +1,108 @@
+using Nanyx.LanguageServer.Handlers;
+using OmniSharp.Extensions.LanguageServer.Protocol;
+using Xunit;
+
+namespace Nanyx.LanguageServer.Tests;
+
+/// <summary>
+/// <c>nanyx/tests</c>: a package's or a script's tests, as <c>nanyx test --list</c> lists them, listed in the server's
+/// own process for the extension's Testing view.
+/// </summary>
+public sealed class TestsRequestTests : LanguageServerTestBase
+{
+    private async Task<TestsResult> Tests(string target) =>
+        await _client
+            .SendRequest(TestsHandler.Method, new TestsParams { Target = target })
+            .Returning<TestsResult>(_cancellation.Token);
+
+    private void WritePackage(params (string Path, string Text)[] files)
+    {
+        File.WriteAllText(TempPath("tested.nyxp"), """
+            (package = (name = "tested", version = "0.1.0", sources = ["src/**/*.nyx"]))
+            """.ReplaceLineEndings("\n"));
+        foreach (var (path, text) in files)
+        {
+            File.WriteAllText(TempPath(path.Split('/')), text.ReplaceLineEndings("\n"));
+        }
+    }
+
+    [Fact]
+    public async Task A_packages_tests_are_listed_with_their_names_places_and_marks()
+    {
+        WritePackage(
+            ("src/geometry.nyx", """
+                export module geometry
+
+                export def double: int -> int = { n -> n * 2 }
+
+                @test
+                def `adds` = {
+                  assert(double(2) == 4)
+                }
+
+                @test(#crashes("too big"))
+                def `adds twice` = {
+                  assert(double(double(1)) == 4)
+                }
+                """),
+            ("src/shapes.nyx", """
+                export module shapes
+
+                @test(#io)
+                def squares = {
+                  assert(3 * 3 == 9)
+                }
+                """));
+
+        var result = await Tests(TempPath());
+
+        Assert.True(result.Built);
+        Assert.Equal(
+            [
+                ("geometry.adds", "geometry", "adds", TempPath("src", "geometry.nyx"), 6, 1, false, (string?)null),
+                ("geometry.`adds twice`", "geometry", "adds twice", TempPath("src", "geometry.nyx"), 11, 1, false, "too big"),
+                ("shapes.squares", "shapes", "squares", TempPath("src", "shapes.nyx"), 4, 1, true, null)
+            ],
+            result.Tests.Select(test => (test.Name, test.Module, test.Test, Path.GetFullPath(test.File), test.Line, test.Column, test.Io, test.Crashes?.Text)));
+    }
+
+    [Fact]
+    public async Task A_package_that_doesnt_parse_lists_no_tests_and_says_it_wasnt_built()
+    {
+        WritePackage(("src/broken.nyx", """
+            module broken
+
+            @test
+            def works = {
+              assert(true)
+            }
+
+            def = 2
+            """));
+
+        var result = await Tests(TempPath());
+
+        Assert.False(result.Built);
+        Assert.Empty(result.Tests);
+    }
+
+    [Fact]
+    public async Task An_open_scripts_tests_are_listed_from_its_compile()
+    {
+        var script = TempPath("checks.nyx");
+        var uri = DocumentUri.FromFileSystemPath(script);
+        Open(uri, """
+            @test
+            def `one is one` = {
+              assert(1 == 1)
+            }
+            """.ReplaceLineEndings("\n"));
+        await NextPublished(uri);
+
+        var result = await Tests(script);
+
+        Assert.True(result.Built);
+        var test = Assert.Single(result.Tests);
+        Assert.Equal(("one is one", 2, 1), (test.Test, test.Line, test.Column));
+    }
+}

@@ -247,7 +247,13 @@ local the program declares, a scrutinee, a name a pattern binds, or a temporary 
 them, with each node's type from `ExprTypes` and the type of the function at each call from `CalleeTypes`. Its
 `FunctionLowering` hands parts of the work to files of their own through records of what they need from it, such as
 `CoreIrLowerMatch.fs` for a `match` and its patterns, `CoreIrLowerLocals.fs` for local functions generic in variables of their own, `CoreIrLowerLifted.fs` for lifted lambdas, wrappers and adapters, `CoreIrLowerMembers.fs` for the context members a call passes and adapting a value to a type, and `CoreIrLowerBoxes.fs` for boxed values. A
-definition whose type is concrete is lowered as it is. A call to a generic definition binds the definition's type
+definition whose type is concrete is lowered as it is. In a module with a start function or a component's exports, it
+is lowered only once a function already lowered names it, as `CoreIrReach.reachedFrom` keeps only what they reach; a
+module with neither has each lowered (`CoreIrLowerModule.lowerModule`). A lambda that is the value of a plain context's
+member in a `use`, `use Console(write = { ... })`, whose member nothing in the module refers to by name is lowered as a
+trap, which calls nothing, so nothing it would call is lowered: the console host's `provide` gives each of its contexts'
+members one, and most programs call few of them (`UnreadMembers`,
+[#3328](https://github.com/nanyx-lang/nanyx/issues/3328)). A call to a generic definition binds the definition's type
 variables to the types at the call, and asks for the specialisation at those type arguments (`id__int`,
 `id__string`), which is lowered in turn with the variables replaced. Each specialisation is lowered once, however
 many calls ask for it. A definition has at most 64 at the types it is called at (`maxSpecialisations`), since

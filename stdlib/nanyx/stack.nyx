@@ -8,7 +8,7 @@
   Two stacks are `==` when they hold equal values in the same order, and a stack can be a map's key
   when its values can. [`Stack.toString`] writes one as `Stack[3, 2, 1]`, the top first.
 
-  Each function is attached to `Stack`, so with `import nanyx/stack` it is called as
+  Each function is attached to `Stack`, so with `import nanyx/collections` it is called as
   `Stack.push(s, 5)`, or as `s \push(5)`. A literal makes one, the first value on top:
   `Stack[3, 2, 1]`, or `[3, 2, 1]` where a stack is expected.
 module stack

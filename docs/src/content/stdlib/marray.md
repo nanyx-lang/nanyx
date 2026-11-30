@@ -4,10 +4,10 @@ description: Mutable arrays, fixed-length and changed in place
 order: 10.55
 ---
 
-Import it as `nanyx/marray`. Reach for an `MArray` inside a `memory` block when you change elements by index: `set` changes one in place, and `at` reads any of them in the same time. It has the length it was made with for good. Like an [`MRef`](mref), it belongs to the block it was made in and can't leave it, so give back an [`Array`](array) copy of it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MArray` inside a `memory` block when you change elements by index: `set` changes one in place, and `at` reads any of them in the same time. It has the length it was made with for good. Like an [`MRef`](mref), it belongs to the block it was made in and can't leave it, so give back an [`Array`](array) copy of it.
 
 ```nanyx
-import nanyx/marray
+import nanyx/collections.mutable
 
 def xs = memory {
   def ys = MArray.init(3, { i -> i * 10 })
@@ -34,7 +34,7 @@ to the `MArray` it was copied into or from. An index out of range is `#notFound`
 never a trap. A mutable array has no `==`, order, hash or `toString`: compare or write what
 [`MArray.toArray`](#marraytoarray) gives instead.
 
-Each function is attached to `MArray`, so with `import nanyx/marray` it is called as
+Each function is attached to `MArray`, so with `import nanyx/collections.mutable` it is called as
 `MArray.set(xs, 1, 99)`, or as `xs \set(1, 99)`.
 
 ## `MArray`
@@ -129,6 +129,75 @@ def MArray.reduce: [Memory, c] MArray(a), ([c] (a, a) -> a) -> #some(a) | #none
 The elements of `xs` combined with `f`, in order, starting from the first: an `MArray` of `1` to
 `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first element, gives
 `#none`. To start from another value, use [`list.fold`](prelude-lists#listfold).
+
+## `MArray.fold`
+
+```nanyx fragment
+def MArray.fold: [Memory, c] MArray(a), b, ([c] (b, a) -> b) -> b
+```
+
+`step` applied to `initial` and the first element of `xs`, then to that and the second, and so
+on to the last: `MArray.fold(xs, 0, { total, x -> total + x })` adds them up. It reads the
+elements where they are, copying none.
+
+## `MArray.find`
+
+```nanyx fragment
+def MArray.find: [Memory, c] MArray(a), ([c] a -> bool) -> #some(a) | #notFound
+```
+
+The first element of `xs` that `matches` holds for, or `#notFound`.
+
+## `MArray.findIndex`
+
+```nanyx fragment
+def MArray.findIndex: [Memory, c] MArray(a), ([c] a -> bool) -> #some(int) | #notFound
+```
+
+The position of the first element of `xs` that `matches` holds for, counting from 0, as
+[`MArray.at`](#marrayat) does, or `#notFound`.
+
+## `MArray.selectOne`
+
+```nanyx fragment
+def MArray.selectOne: [Memory, c, d] MArray(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+```
+
+The first value `f` yields, running it on the elements of `xs` in turn, or `#notFound` when it
+yields none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the
+first yield: `f` runs on no element after the one it yields for.
+
+## `MArray.any`
+
+```nanyx fragment
+def MArray.any: [Memory, c] MArray(a), ([c] a -> bool) -> bool
+```
+
+Whether `test` holds for any element of `xs` (so `false` for an empty array).
+
+## `MArray.all`
+
+```nanyx fragment
+def MArray.all: [Memory, c] MArray(a), ([c] a -> bool) -> bool
+```
+
+Whether `test` holds for every element of `xs` (so `true` for an empty array).
+
+## `MArray.contains`
+
+```nanyx fragment
+def MArray.contains: [Memory, Eq(a)] MArray(a), a -> bool
+```
+
+Whether an element of `xs` is equal to `x`. Elements are compared with `==`, by their structure.
+
+## `MArray.isEmpty`
+
+```nanyx fragment
+def MArray.isEmpty: [Memory] MArray(a) -> bool
+```
+
+Whether `xs` holds no elements.
 
 ## `MArray.length`
 

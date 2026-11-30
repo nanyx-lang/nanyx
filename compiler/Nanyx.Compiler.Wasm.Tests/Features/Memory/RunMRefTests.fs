@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - an MRef is read, set and updated, and every holder sees the change`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 def bump = { r -> MRef.update(r, { n -> n + 1 }) }
 
@@ -32,7 +32,7 @@ def main = {
 [<Fact>]
 let ``Run - an MRef of heap values gives up the one it held when it is set, and its value when it is dropped`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 @entry
 def main = {
@@ -54,7 +54,7 @@ def main = {
 [<Fact>]
 let ``Run - an MRef made in a function, captured by a lambda and returned, is shared`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 def incremented: [Memory] MRef(int) -> int = { count ->
   MRef.update(count, { n -> n + 1 })

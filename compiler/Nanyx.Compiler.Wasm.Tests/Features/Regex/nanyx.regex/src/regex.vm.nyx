@@ -11,7 +11,7 @@
 -- first that the alternatives and the greedy or lazy quantifiers prefer.
 @partial export module regex
 
-import nanyx/marray
+import nanyx/collections.mutable
 
 -- The program ------------------------------------------------------------------------------------
 

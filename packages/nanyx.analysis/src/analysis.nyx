@@ -11,7 +11,8 @@ import nanyx.analysis/syntax as (NodeId, Span)
 
 --| A type as type checking found it. A `#named` type is an alias or a nominal type, written by its
   name and its arguments rather than what it stands for. A `#function` requires its `contexts`
-  where it is called. `undefined`, the type of what never gives a value, is the `#union` of no
+  where it is called. `#contexts` are the contexts a type is given as an argument, as the last of
+  `[Log] seq(int)`'s. `undefined`, the type of what never gives a value, is the `#union` of no
   tags. A type the compiler can't describe here is `#other`, as it writes it.
 export type Ty =
   | #variable(string)
@@ -23,6 +24,7 @@ export type Ty =
   | #tag(name: string, payload: #some(Ty) | #none)
   | #union(tags: list(Ty), isOpen: bool)
   | #applied(name: string, arguments: list(Ty))
+  | #contexts(list(Ty))
   | #other(string)
 
 --| Identifies a symbol, for the questions [`Analysis`] answers about it.
@@ -84,6 +86,9 @@ export context Analysis = (
   source: () -> string
   --| The type of an expression, or `#unknown` where the compiler doesn't know it.
   typeOf: NodeId -> #some(Ty) | #unknown
+  --| The type of an expression as `typeOf` gives it, but with the alias it is, if it is one,
+    unfolded to what it stands for, as many times as it takes.
+  expandedTypeOf: NodeId -> #some(Ty) | #unknown
   --| The type of the function a call or pipe calls there, with the contexts it requires.
   calleeTypeOf: NodeId -> #some(Ty) | #unknown
   --| The symbol a name, call, pipe target or qualified name refers to, as written.
@@ -95,7 +100,7 @@ export context Analysis = (
   --| The symbols the module declares: its definitions, types, parameters, pattern variables and
     imports, each with where it is declared.
   symbols: () -> list(Symbol)
-  --| The type of a declaration.
+  --| The type of a declaration, this module's or one it imports.
   typeOfSymbol: SymbolId -> #some(Ty) | #unknown
   --| The contexts a top-level def requires, written or inferred.
   contextsOf: SymbolId -> list(Ty)
@@ -108,6 +113,15 @@ export context Analysis = (
   lowered: NodeId -> list(NodeId)
   --| A type written as the compiler's messages and hover write it.
   describe: Ty -> string
+  --| Types written together, as hover and an annotation write them: a type variable they share
+    has one name in each.
+  describeAll: list(Ty) -> list(string)
+  --| What an alias, or a nominal type that isn't private, stands for, its arguments put in for
+    its parameters: `#none` for any other type.
+  unfold: Ty -> #some(Ty) | #none
+  --| A top-level def's type with the contexts it requires, written as an annotation of it would
+    be, as hover writes it: `[Add(a)] a, a -> a`.
+  signatureOf: SymbolId -> #some(string) | #none
   --| Of the `match` at the node, the positions of the arms before the arm at the position given
     that between them match every value it does, from the pattern space exhaustiveness checking
     uses: none for an arm that can match.
@@ -126,4 +140,16 @@ export context Analysis = (
   --| The names of the module's defs that an instance built from a type's attached definitions
     picks up somewhere in it, which nothing names but are used.
   instanceDefinitions: () -> list(string)
+  --| The names the prelude brings into scope, which the module can name without importing them:
+    its unqualified definitions. None in a module of the standard library, which the prelude
+    is made from.
+  preludeNames: () -> list(string)
+  --| Whether an expression is pure: it can do nothing but give its value, because neither its type
+    nor any call in it requires a context. A call requires one when something provides a context
+    to it, when it finds an instance of one, or when the function it calls requires one. A context
+    variable counts, since it may stand for any context.
+  isPure: NodeId -> bool
+  --| What an expression gives back if it is a task of `nanyx/async`, with the alias it is, if it is
+    one, unfolded as `expandedTypeOf` unfolds it.
+  taskResultOf: NodeId -> #some(Ty) | #none
 )

@@ -1,7 +1,9 @@
 module Nanyx.Compiler.Tests.Features.Packages.Manifests
 
+open System.IO
 open Xunit
 open NyxCompiler
+open Nanyx.Compiler.Tests.TestSupport
 
 /// The manifest `text`, read.
 let private check (text: string) = Manifest.check "demo.nyxp" (text.ReplaceLineEndings "\n")
@@ -56,19 +58,19 @@ let ``A manifest is read with comments, its sources, public modules, formatter, 
 
 [<Fact>]
 let ``Linters turn on the linters they name, with the severities their settings set`` () =
-    let manifest =
-        okOf
-            $"""
-(
-  package = (name = "demo", version = "0.1.0")
-  linters = [
-    (package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error, linterFailed = #off)))
-  ]
-)
-"""
-    Assert.Equal<string list>([ "default" ], manifest.Linters.Linters |> List.map _.Name)
-    Assert.Equal(Some(Some Severity.Error), manifest.Linters.Severities |> Map.tryFind "default/unusedBindings")
-    Assert.Equal(Some None, manifest.Linters.Severities |> Map.tryFind "default/linterFailed")
+    use package =
+        new TempPackage(
+            [ "demo.nyxp",
+              $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error, linterFailed = #off)))])"""
+              "main.nyx", "export module main\n\nexport def answer = 42\n" ]
+        )
+    match Package.findIn (SeededPackages.user ()) package.Root with
+    | Result.Ok found ->
+        let linter = Assert.Single(found.LinterPackages)
+        Assert.Equal("default", linter.Declaration.Name)
+        Assert.Equal(Some(Some Severity.Error), linter.Severities |> Map.tryFind "default/unusedBindings")
+        Assert.Equal(Some None, linter.Severities |> Map.tryFind "default/linterFailed")
+    | Result.Error errors -> failwith (String.concat "\n" errors)
 
 [<Fact>]
 let ``A package's repository is the GitHub repository its versions are released on`` () =
@@ -86,12 +88,64 @@ let ``A manifest that is not Nanyx is a syntax error`` () =
 
 [<Theory>]
 [<InlineData("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n", "[package]")>]
-[<InlineData("# The demo package.\n\nname = \"demo\"\n", "name = \"demo\"")>]
+[<InlineData("# The demo package.\n\n[package]\nname = \"demo\"\n", "[package]")>]
 let ``A manifest in the old TOML form is reported as TOML at its first line`` (text: string, first: string) =
     let error = errorOf text
     Assert.Equal(DiagnosticCodes.TomlManifest.Code, error.Code)
-    Assert.Equal("The manifest is a Nanyx record, `( package = (...) ... )`, not TOML", error.Message)
+    Assert.Equal("The manifest is a Nanyx record, its fields one to a line, `package = (...)`, not TOML", error.Message)
     Assert.Equal(first, text.Substring(error.Span.Value.Start, error.Span.Value.End - error.Span.Value.Start))
+
+[<Fact>]
+let ``A manifest's record is written without its brackets, its fields one to a line, and reads as it does in them`` () =
+    let unbracketed =
+        okOf
+            $"""
+-- The demo package.
+package = (name = "acme.demo", version = "1.2.0", sources = ["src/**/*.nyx"])
+
+-- Its linter.
+linters = [
+  (package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))
+]
+host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+"""
+    let bracketed =
+        okOf
+            $"""
+(
+  package = (name = "acme.demo", version = "1.2.0", sources = ["src/**/*.nyx"])
+  linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]
+  host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
+)
+"""
+    Assert.Equal("acme.demo", unbracketed.Name)
+    Assert.Equal<string list>(bracketed.Sources, unbracketed.Sources)
+    Assert.Equal(bracketed.Host |> Option.map _.Package, unbracketed.Host |> Option.map _.Package)
+    Assert.Equal<Map<string, Severity option>>(bracketed.Linters.Severities, unbracketed.Linters.Severities)
+
+[<Fact>]
+let ``A manifest without its brackets may write its fields on one line, separated by commas`` () =
+    let manifest = okOf """package = (name = "demo", version = "0.1.0"), formatter = (lineWidth = 80)"""
+    Assert.Equal("demo", manifest.Name)
+
+[<Fact>]
+let ``A problem with a manifest without its brackets is reported at its field`` () =
+    let error = errorOf "-- Demo.\npackage = (name = \"demo\")\n"
+    Assert.Equal(DiagnosticCodes.MissingManifestField.Code, error.Code)
+    Assert.Equal((1, 10), (error.Span.Value.StartLine, error.Span.Value.StartColumn))
+
+[<Fact>]
+let ``Code in a manifest without its brackets is an error where it is written`` () =
+    let error = errorOf "package = (name = \"demo\", version = \"0.1.0\")\nlinters = [lint]\n"
+    Assert.Equal(DiagnosticCodes.CodeInManifest.Code, error.Code)
+    Assert.Equal("The name 'lint' is code, but this file holds only data", error.Message)
+    Assert.Equal((1, 11), (error.Span.Value.StartLine, error.Span.Value.StartColumn))
+
+[<Fact>]
+let ``A syntax error in a manifest without its brackets is reported where it is`` () =
+    let error = errorOf "package = (name = \"demo\", version = \"0.1.0\"\nhost = (package = \"nanyx.cli.host\")\n"
+    Assert.Equal(DiagnosticCodes.SyntaxError.Code, error.Code)
+    Assert.Equal(1, error.Span.Value.StartLine)
 
 [<Fact>]
 let ``A TOML manifest with Windows line endings is reported at its first line's own place`` () =
@@ -148,14 +202,14 @@ let ``An unknown field is an error at its name`` () =
         | Result.Ok _ -> failwith "Expected errors"
     Assert.Equal<string list>([ DiagnosticCodes.UnknownManifestField.Code; DiagnosticCodes.UnknownManifestField.Code ], errors |> List.map _.Code)
     Assert.Equal<string list>(
-        [ "The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'host', 'formatter'"
+        [ "The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'lint', 'host', 'formatter'"
           "Package has no field 'colour': its fields are 'name', 'version', 'sources', 'tests', 'repository', 'nanyx', 'host', 'hostLibrary', 'linter'" ],
         errors |> List.map _.Message
     )
     let extras = errors.[0].Span.Value
     Assert.Equal((2, 2), (extras.StartLine, extras.StartColumn))
     Assert.Equal("extras", text.Substring(extras.Start, extras.End - extras.Start))
-    Assert.EndsWith("demo.nyxp:3:3: error NYX0021: The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'host', 'formatter'", Manifest.describe errors.[0])
+    Assert.EndsWith("demo.nyxp:3:3: error NYX0021: The manifest has no field 'extras': its fields are 'package', 'dependencies', 'linters', 'lint', 'host', 'formatter'", Manifest.describe errors.[0])
 
 [<Fact>]
 let ``A missing package, name or version is an error`` () =
@@ -170,13 +224,39 @@ let ``A missing package, name or version is an error`` () =
     )
 
 [<Fact>]
-let ``A linter or host without a package or version is an error`` () =
+let ``A host without a package is an error`` () =
     Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code, "A linter has no version, which it needs"
-          DiagnosticCodes.MissingManifestField.Code, "The host has no package, which it needs" ],
-        errorsOf
-            $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], host = (version = "{Toolchain.version}"))"""
+        [ DiagnosticCodes.MissingManifestField.Code, "The host has no package, which it needs" ],
+        errorsOf $"""(package = (name = "demo", version = "0.1.0"), host = (version = "{Toolchain.version}"))"""
     )
+
+[<Fact>]
+let ``A host or linter the compiler ships, without a version, is the compiler's own`` () =
+    let manifest = okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], host = (package = "nanyx.cli.host"))"""
+    let compilers = VersionRequirement.tryParse Toolchain.version
+    Assert.Equal(Some compilers, manifest.Host |> Option.map _.Version)
+    Assert.Equal<VersionRequirement option list>([ compilers ], manifest.LinterPackages |> List.map _.Version)
+
+[<Fact>]
+let ``A host the compiler doesn't ship needs a version`` () =
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.MissingManifestField.Code, "The host has no version, which it needs" ],
+        errorsOf """(package = (name = "demo", version = "0.1.0"), host = (package = "acme.host"))"""
+    )
+
+[<Fact>]
+let ``A dependency on a package the compiler ships, without a version, is the compiler's own`` () =
+    let manifest = okOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "nanyx.fs")])"""
+    let dependency = Assert.Single manifest.Dependencies
+    Assert.Equal(("nanyx.fs", FromIndex (VersionRequirement.tryParse Toolchain.version).Value), (dependency.Name, dependency.Source))
+    // As `nanyx install` writes it back.
+    Assert.Equal("""(package = "nanyx.fs")""", Manifest.entryText "" dependency.Name dependency.Source)
+
+[<Fact>]
+let ``A dependency the compiler doesn't ship needs a path or a version`` () =
+    let code, message = Assert.Single(errorsOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "acme.util")])""")
+    Assert.Equal(DiagnosticCodes.MissingManifestField.Code, code)
+    Assert.StartsWith("A dependency has no `path` or `version`", message)
 
 [<Fact>]
 let ``A value of the wrong kind is an error saying what it must be`` () =
@@ -197,19 +277,15 @@ let ``A value of the wrong kind is an error saying what it must be`` () =
 
 [<Fact>]
 let ``An unknown rule or severity of the official linter is an error`` () =
+    // The linter's rules are those its package declares, so its settings are checked once the package is read.
+    let text = """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", settings = (rules = (noSuchRule = #error, unusedBindings = "error")))])"""
+    use package = new TempPackage([ "demo.nyxp", text ])
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.UnknownManifestField.Code,
-          "The rules of 'nanyx.lint' has no field 'noSuchRule': its fields are 'unusedBindings', 'nonTailRecursion', 'unreachableArms', 'unusedImports', 'noTagInCommon', 'unusedPrivateDefinitions', 'unreachableCode', 'useInBraces', 'strayDocComments', 'unannotatedExports', 'resultOnlyTypeVariable', 'unusedResults', 'uselessExpressions', 'unawaitedTask', 'shadowedPreludeNames', 'semicolons', 'unconstructibleType', 'unusedContexts', 'repeatedPulls', 'redundantTypeName', 'undefinedPayloadArm', 'unusedAllows', 'linterFailed'"
+          "The rules of 'nanyx.lint' has no field 'noSuchRule': its fields are 'unusedBindings', 'nonTailRecursion', 'unreachableArms', 'unusedImports', 'noTagInCommon', 'unusedPrivateDefinitions', 'unreachableCode', 'useInBraces', 'strayDocComments', 'unannotatedExports', 'resultOnlyTypeVariable', 'unusedResults', 'uselessExpressions', 'unawaitedTask', 'shadowedPreludeNames', 'semicolons', 'unconstructibleType', 'unusedContexts', 'repeatedPulls', 'redundantTypeName', 'undefinedPayloadArm', 'linterFailed'"
           DiagnosticCodes.InvalidManifestValue.Code, "The rule unusedBindings must be #error, #warning, #info, #hint, #off, not the string \"error\"" ],
-        errorsOf
-            $"""
-(
-  package = (name = "demo", version = "0.1.0")
-  linters = [
-    (package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (noSuchRule = #error, unusedBindings = "error")))
-  ]
-)
-"""
+        (Package.compileManifestFrom (SeededPackages.user ()) (Path.Combine(package.Root, "demo.nyxp")) text).Diagnostics
+        |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message)
     )
 
 // Which settings a host takes is checked once the host is read (see `HostSettings`, and the HTTP host's tests).

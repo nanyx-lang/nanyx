@@ -42,8 +42,8 @@ module RecordingWatch =
     let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore; Echoes = (fun () -> true); WritesUnchecked = false }
 
 /// The program's calls of what is outside it recorded and replayed at the WebAssembly import boundary: each import the
-/// program has of WASI preview 1, and of the runtime's own HTTP client and wait (`HttpImport`, `AsyncImport`), is
-/// defined as a wrapper. Recording, the wrapper makes the call, through a trampoline module that imports the program's
+/// program has of WASI preview 1, and of the runtime's own HTTP client, wait and key-value store (`HttpImport`,
+/// `AsyncImport`, `KeyValueImport`), is defined as a wrapper. Recording, the wrapper makes the call, through a trampoline module that imports the program's
 /// memory and exports it as its own, since WASI writes into the memory of the instance that calls it, and writes down the
 /// call's arguments, the bytes it read from memory, its results and the bytes it wrote. Replaying, it checks the arguments
 /// and the bytes read against the recording's, and writes the recorded bytes and results without making the call: so a
@@ -167,6 +167,19 @@ module RecordedImports =
           "send", keep [ 0; 2 ] (sized 0 1) 2
           "receive", { call [ 0 ] none [] with Writes = [ { Ranges = (fun _ args _ -> [ int args.[0], kept ]); MovedWith = None } ] } ]
 
+    /// The calls of the runtime's key-value store (see `KeyValueImport`), for one run: `get` and `keys` give the length
+    /// of what they keep, which `receive` then writes, so a request's trace holds what it read from the store, and a replay
+    /// is given it. `set` and `delete` are recorded with what they wrote, and not made on a replay.
+    let private keyValueCalls () : (string * RecordedCall) list =
+        let mutable kept = 0
+        let keep (call: RecordedCall) =
+            { call with Writes = []; After = fun _ _ results -> match results with [ length ] when length >= 0L -> kept <- int length | _ -> () }
+        [ "get", keep (call [ 0 ] (sized 0 1) [])
+          "keys", keep (call [] none [])
+          "receive", { call [ 0 ] none [] with Writes = [ { Ranges = (fun _ args _ -> [ int args.[0], kept ]); MovedWith = None } ] }
+          "set", { call [ 0; 2 ] (fun memory args results -> sized 0 1 memory args results @ sized 2 3 memory args results) [] with Writes = [] }
+          "delete", { call [ 0 ] (sized 0 1) [] with Writes = [] } ]
+
     /// The calls of a served program's request (see `WasmServer`), for one request: `request` writes as many bytes as
     /// `requestLength` said, so a request's trace holds its request, and a replay is given it; `respond` is made on a
     /// replay too, as a write to standard output is, so that a replay gives its response.
@@ -181,12 +194,13 @@ module RecordedImports =
         [ wasiModule, wasiCalls ()
           HttpImport.moduleName, httpCalls ()
           AsyncImport.moduleName, [ "wait", { call [] none [] with Writes = [] } ]
+          KeyValueImport.moduleName, keyValueCalls ()
           serveModule, serveCalls () ]
         |> List.collect (fun (moduleName, calls) -> calls |> List.map (fun (name, call) -> (moduleName, name), call))
         |> Map.ofList
 
     /// The modules whose imports a recording holds: their calls are in `calls`.
-    let private recordedModules = set [ wasiModule; HttpImport.moduleName; AsyncImport.moduleName; serveModule ]
+    let private recordedModules = set [ wasiModule; HttpImport.moduleName; AsyncImport.moduleName; KeyValueImport.moduleName; serveModule ]
 
     /// Whether `linker` gets wrappers for the imports of `moduleName` in a recorded or replayed run, rather than the
     /// runtime's own definitions.
@@ -431,7 +445,8 @@ module RecordedImports =
 
     /// Connects `session` to the real calls, WASI and the runtime's own, defined in `store`, through a trampoline that
     /// writes into the memory of `instance`, the program's, which imports each call `module'` does; those of a module
-    /// only the caller defines, a served program's `nanyx:serve`, `defineOwn` defines in the trampoline's linker.
+    /// only the caller defines, a served program's `nanyx:serve` and `nanyx:keyvalue`, `defineOwn` defines in the
+    /// trampoline's linker.
     let connect (engine: Engine) (store: Store) (module': Module) (instance: Instance) (defineOwn: Linker -> unit) (session: Session) =
         let imported =
             module'.Imports

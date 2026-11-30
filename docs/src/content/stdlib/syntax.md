@@ -67,12 +67,13 @@ selects, each where it is written, and where the import is written.
 ## `TypeModifier`
 
 ```nanyx fragment
-type TypeModifier = #export | #context | #private | #protected | #scoped(Span) | #inScopeOf(list((string, Span))) | #kindAt(Span) | #associatedTypes(list(string))
+type TypeModifier = #export | #context | #private | #protected | #scoped(Span) | #inScopeOf(list((string, Span))) | #kindAt(Span) | #associatedTypes(list(string)) | #bound(list((string, list(string), Span)))
 ```
 
 What a type definition's declaration says beside its body: that it is exported, a context,
 private, protected or scoped, the scope of the scoped context its values belong to, where its
-`private` or `protected` is written, and a context's associated types.
+`private` or `protected` is written, a context's associated types, and the type's bound: each
+context its parameters must have, with the parameters it is applied to.
 
 ## `TopLevelItem`
 

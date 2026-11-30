@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - a stack is pushed, popped and peeked, last in first out`` () =
     let source = """
-import nanyx/mstack
+import nanyx/collections.mutable
 
 @entry
 def main = {
@@ -32,7 +32,7 @@ def main = {
 [<Fact>]
 let ``Run - a reverse Polish calculator keeps its numbers on a stack`` () =
     let source = """
-import nanyx/mstack
+import nanyx/collections.mutable
 import nanyx/text
 
 def apply: string, float, float -> #some(float) | #none = { op, a, b ->
@@ -77,7 +77,7 @@ def main = {
 [<Fact>]
 let ``Run - a mutable list grows at the end, and its elements are read and set by index`` () =
     let source = """
-import nanyx/mlist
+import nanyx/collections.mutable
 
 @entry
 def main = {
@@ -101,7 +101,7 @@ def main = {
 [<Fact>]
 let ``Run - += adds to a mutable list, and gives ()`` () =
     let source = """
-import nanyx/mlist
+import nanyx/collections.mutable
 
 def addAll: [Memory] MList(int), list(int) -> () = { items, xs ->
   list.fold(xs, (), { _, x -> items += x })

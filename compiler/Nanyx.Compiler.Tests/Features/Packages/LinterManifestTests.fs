@@ -75,7 +75,14 @@ let ``A linter's declaration with a rule missing what it needs, of the wrong kin
     )
 
 [<Fact>]
-let ``A linters entry that isn't a linter the compiler has built in names a linter package by its path or version`` () =
+let ``A linter can't be named lint, whose codes are the linter host's own checks'`` () =
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.InvalidManifestValue.Code, "The linter host's own checks have the codes that start `lint/`, as `lint/unusedAllows`: give the linter another name" ],
+        errorsOf """(package = (name = "acme.lint", version = "1.0.0", linter = (root = "acme.lint", name = "lint", rules = [])))"""
+    )
+
+[<Fact>]
+let ``A linters entry names a linter package by its path or version`` () =
     let manifest =
         okOf
             """
@@ -109,14 +116,12 @@ let ``A linter package's entry with no path or version, or both, is an error`` (
     )
 
 [<Fact>]
-let ``The official linter is built in, so it has no path`` () =
+let ``The official linter is at the compiler's version, which its entry may leave out, or found by its path`` () =
+    let manifest = okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")])"""
+    Assert.Equal<string option list>([ Some Toolchain.version ], manifest.LinterPackages |> List.map (fun entry -> entry.Version |> Option.map string))
+    let byPath = okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", path = "../lint")])"""
+    Assert.Equal<string option list>([ Some(Path.GetFullPath "../lint") ], byPath.LinterPackages |> List.map _.Path)
     Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.InvalidManifestValue.Code, "The compiler has 'nanyx.lint' built in, so it has no `path`: name it at the compiler's version" ],
-        errorsOf
-            $"""
-(
-  package = (name = "demo", version = "0.1.0")
-  linters = [(package = "nanyx.lint", version = "{Toolchain.version}", path = "../lint")]
-)
-"""
+        [ DiagnosticCodes.VersionNotShipped.Code, $"The compiler ships 'nanyx.lint' {Toolchain.version}, not 0.1.0: name a package the compiler ships at its version exactly" ],
+        errorsOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", version = "0.1.0")])"""
     )

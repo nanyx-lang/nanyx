@@ -455,7 +455,10 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                             if expectedDeclaredOpt.IsSome then withAssociatedQuantified generalized contextOpt scheme, generalized
                             else scheme, generalized
                         let scheme, generalizedState =
-                            ArithmeticInference.generalize generalize (ArithmeticInference.TopLevelDef name) state
+                            ArithmeticInference.generalize generalize (ArithmeticInference.TopLevelDef(name, expr.Span)) state
+                        let generalizedState =
+                            if Solving.failsWithin expr.Span generalizedState.Constraints then ContextInference.withoutOwnRequirements generalizedState name scheme
+                            else generalizedState
                         // The parameterised contexts an unannotated def requires are part of its type, as if written.
                         match resolvePendingInstances env generalizedState name symbol scheme with
                         | Error err ->
@@ -573,6 +576,8 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
             check item
         settling <- not derived.IsEmpty
     state <- { StructuralInstances.callInstances state with HoleScopes = Map.empty }
+    // Bounded types written, or made, with arguments outside their bounds, now that every instance is known.
+    errors <- errors @ TypeBounds.writtenErrors env state module' @ TypeBounds.constructorErrors env state
 
     do
         // The ambient contexts each unannotated function needs: those its body uses, and those the unannotated

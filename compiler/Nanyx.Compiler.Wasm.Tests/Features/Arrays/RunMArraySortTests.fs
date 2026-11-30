@@ -7,8 +7,8 @@ open TranspilerWasmTestHelpers
 
 /// `body` run in a `memory` block of `main`, with `nanyx/marray` and `nanyx/mslice` imported.
 let private sorting (body: string) =
-    $"""import nanyx/marray
-import nanyx/mslice
+    $"""import nanyx/collections.mutable
+import nanyx/collections.mutable
 
 @entry
 def main = {{
@@ -93,8 +93,8 @@ let ``Run - sorting an array of 100,000 elements`` () =
     runSource source |> assertRan "true\n#some(0)\n100000\n"
 
 let private sortingN =
-    normalized """import nanyx/marray
-import nanyx/mslice
+    normalized """import nanyx/collections.mutable
+import nanyx/collections.mutable
 
 def made: int -> int = { n ->
   memory {

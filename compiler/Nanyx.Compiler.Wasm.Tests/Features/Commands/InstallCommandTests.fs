@@ -17,7 +17,7 @@ let private appWith (directory: TempDirectory) (manifest: string) =
 
 let private manifestOf (app: string) = File.ReadAllText(Path.Combine(app, "app.nyxp")).ReplaceLineEndings "\n"
 
-let private plain = $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  {consoleHostEntry}\n)\n"
+let private plain = $"package = (name = \"app\", version = \"0.1.0\")\n{consoleHostEntry}\n"
 
 [<Fact>]
 let ``A package in a directory is added by its path, on a line of its own, and then builds`` () =
@@ -28,7 +28,7 @@ let ``A package in a directory is added by its path, on a line of its own, and t
     Assert.Equal("Added acme.util to app.nyxp\n", outcome.StandardOutput.ReplaceLineEndings "\n")
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal(
-        $"(\n  package = (name = \"app\", version = \"0.1.0\")\n  dependencies = [(package = \"acme.util\", path = \"../util\")]\n  {consoleHostEntry}\n)\n",
+        $"package = (name = \"app\", version = \"0.1.0\")\ndependencies = [(package = \"acme.util\", path = \"../util\")]\n{consoleHostEntry}\n",
         manifestOf app)
     Assert.Equal("hi!\n", (nanyxIn app [ "run" ]).StandardOutput.ReplaceLineEndings "\n")
 
@@ -41,11 +41,11 @@ let ``A dependency is added after the last one, laid out as the list is`` () =
     Assert.Contains($"  dependencies = [\n    {core}\n    (package = \"acme.util\", path = \"../util\")\n  ]\n", manifestOf app)
 
 [<Fact>]
-let ``A package the compiler ships is added at the compiler's version`` () =
+let ``A package the compiler ships is added with no version, which makes it the compiler's`` () =
     use directory = new TempDirectory()
     let app = appWith directory plain
     Assert.Equal(0, (nanyxIn app [ "install"; "nanyx.cli" ]).ExitCode)
-    Assert.Contains($"dependencies = [(package = \"nanyx.cli\", version = \"{Toolchain.version}\")]", manifestOf app)
+    Assert.Contains("dependencies = [(package = \"nanyx.cli\")]", manifestOf app)
 
 /// A store whose cache and index are directories in `directory`, whose index lists acme.json 1.0.0 and 1.1.0, each with
 /// a public module `json` whose `version` says which it is.

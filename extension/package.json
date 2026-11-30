@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.49",
+  "version": "0.9.56",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -123,14 +123,24 @@
     },
     "commands": [
       {
-        "command": "nanyx.toggleLiveMode",
-        "title": "Nanyx: Toggle live mode",
-        "icon": "$(debug-restart)"
+        "command": "nanyx.startLiveMode",
+        "title": "Nanyx: Start live mode",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveMode",
+        "title": "Nanyx: Stop live mode",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "nanyx.toggleShowValues",
         "title": "Nanyx: Toggle showing every value",
         "icon": "$(eye)"
+      },
+      {
+        "command": "nanyx.showLiveOutput",
+        "title": "Nanyx: Show live mode's output",
+        "icon": "$(output)"
       },
       {
         "command": "nanyx.downloadCompiler",
@@ -144,6 +154,12 @@
         "command": "nanyx.runFile",
         "title": "Nanyx: Run the current file",
         "icon": "$(play)",
+        "enablement": "editorLangId == nanyx || resourceLangId == nanyx"
+      },
+      {
+        "command": "nanyx.runPackage",
+        "title": "Nanyx: Run the current package",
+        "icon": "$(run-all)",
         "enablement": "editorLangId == nanyx || resourceLangId == nanyx"
       },
       {
@@ -237,7 +253,17 @@
           "group": "navigation"
         },
         {
-          "command": "nanyx.toggleLiveMode",
+          "command": "nanyx.startLiveMode",
+          "when": "view == nanyx.live && !nanyx.liveModeOn",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.stopLiveMode",
+          "when": "view == nanyx.live && nanyx.liveModeOn",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.showLiveOutput",
           "when": "view == nanyx.live",
           "group": "navigation"
         },
@@ -259,8 +285,13 @@
           "group": "inline"
         },
         {
-          "command": "nanyx.toggleLiveMode",
-          "when": "view == nanyx.live && viewItem == liveSwitch",
+          "command": "nanyx.startLiveMode",
+          "when": "view == nanyx.live && viewItem == liveOff",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.stopLiveMode",
+          "when": "view == nanyx.live && viewItem == liveOn",
           "group": "inline"
         },
         {
@@ -288,6 +319,13 @@
         {
           "command": "nanyx.debugFile",
           "when": "resourceExtname == .nyx && !isInDiffEditor",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "nanyx.runPackage",
+          "when": "resourceExtname == .nyx && resourcePath in nanyx.packageFiles && !isInDiffEditor",
           "group": "navigation"
         }
       ]

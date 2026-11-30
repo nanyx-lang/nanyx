@@ -15,7 +15,7 @@ open TranspilerWasmTestHelpers
 let private header =
     """::install nanyx.http
 
-import nanyx.http/http as http
+import nanyx.http/client as client
 
 """
 
@@ -52,24 +52,24 @@ let private echo method path (headers: (string * string) list) body =
 [<Fact>]
 let ``A GET and a POST read the status, the headers and the body`` () =
     use server = new TestServer(echo)
-    run $"""match http.get("{server.Url}/hello")
+    run $"""match client.get("{server.Url}/hello")
   | #some(response) ->
     println(response.status)
     println(Response.header(response, "X-Greeting"))
     println(response.body)
   | _ -> println("error")
 
-match http.post("{server.Url}/echo", "the body")
+match client.post("{server.Url}/echo", "the body")
   | #some(response) -> println("{{response.status}} {{response.body}}")
   | _ -> println("error")
 
 def request = Request.of(#put, "{server.Url}/echo") with headers = [("X-Sent", "yes")]
 
-match http.send(request with body = "é")
+match client.send(request with body = "é")
   | #some(response) -> println(response.body)
   | _ -> println("error")
 
-match http.get("{server.Url}/missing")
+match client.get("{server.Url}/missing")
   | #some(response) -> println("{{response.status}} {{response.body}}")
   | _ -> println("error")
 """
@@ -93,7 +93,7 @@ let ``A request with no answer in its timeout is #timeout`` () =
             200, [], "late")
     let outcome =
         try
-            run $"""match http.send(Request.of(#get, "{server.Url}/slow") with timeout = 200ms)
+            run $"""match client.send(Request.of(#get, "{server.Url}/slow") with timeout = 200ms)
   | #some(_) -> println("answered")
   | #timeout -> println("timed out")
   | _ -> println("another error")
@@ -105,7 +105,7 @@ let ``A request with no answer in its timeout is #timeout`` () =
 [<Fact>]
 let ``A request's timeout is a time, and a plain number is not one`` () =
     use server = new TestServer(echo)
-    run $"""match http.send(Request.of(#get, "{server.Url}/hello") with timeout = 1min)
+    run $"""match client.send(Request.of(#get, "{server.Url}/hello") with timeout = 1min)
   | #some(response) -> println(response.body)
   | _ -> println("no answer")
 """
@@ -116,15 +116,15 @@ let ``A request's timeout is a time, and a plain number is not one`` () =
 
 [<Fact>]
 let ``A server that isn't there, or a URL that isn't one, is an error saying so`` () =
-    run $"""match http.get("http://localhost:{freePort ()}/")
+    run $"""match client.get("http://localhost:{freePort ()}/")
   | #connectionFailed(_) -> println("connection failed")
   | _ -> println("?")
 
-match http.get("not a url")
+match client.get("not a url")
   | #invalidUrl -> println("invalid url")
   | _ -> println("?")
 
-match http.get("ftp://example.com/file")
+match client.get("ftp://example.com/file")
   | #invalidUrl -> println("invalid url")
   | _ -> println("?")
 """
@@ -134,7 +134,7 @@ match http.get("ftp://example.com/file")
 let ``A function that waits on a request is called from the top level, which has Async from the host`` () =
     use server = new TestServer(fun _ _ _ _ -> 200, [], "Ada")
     run $"""def fetchName: [Async, Http] string -> string = {{ url ->
-  def response = http.get(url) \orCrash("no name")
+  def response = client.get(url) \orCrash("no name")
   response.body
 }}
 
@@ -161,7 +161,7 @@ let ``Requests started as tasks are in flight at once`` () =
             | _ ->
                 second.Set()
                 200, [], "second")
-    run $"""def body: [Async, Http] string -> string = {{ url -> (http.get(url) \orCrash("failed")).body }}
+    run $"""def body: [Async, Http] string -> string = {{ url -> (client.get(url) \orCrash("failed")).body }}
 
 def both = {{ _ ->
   def first = start! body("{server.Url}/first")

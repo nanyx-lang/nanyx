@@ -458,6 +458,9 @@ let rec internal inferCall
             | Some info ->
                 let madeTy, underlying, instantiated = ScopedTypes.made env state name info
                 let mutable current = recordConstructorReference expr info instantiated
+                // What a bounded type's constructor makes must be within its bound, once its arguments are known.
+                if not info.Bound.IsEmpty then
+                    current <- { current with PendingBounds = (expr.Span, info, madeTy) :: current.PendingBounds }
                 let argResults =
                     args
                     |> List.map (fun arg ->
@@ -540,4 +543,4 @@ let rec internal inferCall
                     | Some (Ok qualified) ->
                         inferCall inferExpr inferLambdaWithExpected env (AttachedContextDefs.record expr.Id qualified state) expr qualified spanOpt args
                     | Some (Error errors) -> Error errors
-                    | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryExports.Value DiagnosticCodes.UnknownFunction calleeSpan $"'{name}' is not in scope" env.Names.Keys name ]
+                    | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownFunction calleeSpan $"'{name}' is not in scope" env.Names.Keys name ]

@@ -6,7 +6,7 @@ order: 23
 
 A test is a def marked `@test` ([Attributes](../tour/attributes#test)). Only a test build has tests: it compiles a
 package's sources and its test files to a core module whose entry point, under the test host, `nanyx.test.host`, runs the
-test at the index the host gives it. The design of the runner, `nanyx test`, is on
+test at the index the host gives it. What is still open about tests is on
 [Testing](../work-in-progress/testing).
 
 # Finding the tests

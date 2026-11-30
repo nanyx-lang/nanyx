@@ -108,6 +108,10 @@ internal static partial class CliCommands
             return NoHostForScript(shell, host) ?? Execute(shell, single, Target.Check, outputPath: null, timings: timings);
         }
 
+        // As a build does, the lockfile is brought up to date first, so that a check needs no `nanyx pull` before it. A
+        // resolution that fails is reported, and the check goes on, since what it finds wrong with the package (a host
+        // with no path, a linter for another compiler) says more than the resolver can.
+        var resolved = TryUpdateLockfile(shell, single, frozen: false, out _);
         if (!TryFindPackage(shell, single, host, out var package, out var failed))
         {
             return failed;
@@ -129,7 +133,7 @@ internal static partial class CliCommands
         var build = BuildPackage(shell, package, timings);
         PrintDiagnostics(shell, build.Diagnostics, shell.Out);
         shell.Out.WriteLine($"{Checked(package)}.");
-        return HasErrors(build.Diagnostics) ? 1 : 0;
+        return HasErrors(build.Diagnostics) || !resolved ? 1 : 0;
     }
 
     /// <summary>
@@ -350,7 +354,7 @@ internal static partial class CliCommands
         if (entry is null)
         {
             var nothing = package.Host is null
-                ? $"It names no host, so it is a library, which can't be run: name the host its `@entry` runs under in its manifest, as `host = (package = \"{Hosts.consolePackage}\", version = \"{Toolchain.version}\")`"
+                ? $"It names no host, so it is a library, which can't be run: name the host its `@entry` runs under in its manifest, as `host = (package = \"{Hosts.consolePackage}\")`"
                 : "It has no `@entry`, so there is nothing to run";
             PrintDiagnostics(compiling, General(DiagnosticCodes.NothingToRun, package.Manifest.Name, nothing), compiling.Error);
             return 1;
@@ -668,6 +672,21 @@ internal static partial class CliCommands
         return result;
     }
 
+    /// <summary>The manifest of the package whose source file is at <paramref name="path"/>, a full path; null for a script.</summary>
+    private static string? ManifestOf(Shell shell, string path) =>
+        PackageModule.sourceFilesOf(shell.Packages, path) is not null
+        && ManifestModule.tryFind(Path.GetDirectoryName(path)!) is { IsOk: true } found && found.ResultValue is { } manifest
+            ? manifest.Value
+            : null;
+
+    /// <summary>
+    /// The root of the package whose source file is at <paramref name="path"/>, a full path, the directory of its
+    /// manifest; null for a script. A file of a package builds as part of it, so it names its files from there, as the
+    /// package's program does, and keeps its traces there.
+    /// </summary>
+    private static string? PackageRootOf(Shell shell, string path) =>
+        ManifestOf(shell, path) is { } manifest ? Path.GetDirectoryName(manifest) : null;
+
     /// <summary>
     /// Downloads into the package cache the packages from the index that the script <paramref name="inputFile"/> pins
     /// with its <c>::install</c> lines, and the packages they depend on, unless the cache holds them all already (see
@@ -684,6 +703,13 @@ internal static partial class CliCommands
         }
 
         var store = PackageStoreModule.downloading(shell.Packages);
+        // A file of a package builds as part of it, so the package's lockfile is what's brought up to date, as a build of
+        // the package would bring it, rather than a script's pins.
+        if (!listPulled && ManifestOf(shell, path) is { } manifest)
+        {
+            return TryUpdateLockfile(shell, manifest, frozen: false, out _);
+        }
+
         var source = File.ReadAllText(path);
         var pulled = listPulled ? Script.pull(store, path, source) : Script.pullForRun(store, path, source);
         if (pulled.IsError)
@@ -1177,7 +1203,13 @@ internal static partial class CliCommands
             return RunScript(shell, inputFile, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, debug, record, noTraces);
         }
 
-        // Script mode: the file's :: directives say what a package's manifest would.
+        // Script mode: the file's :: directives say what a package's manifest would. What it needs is pulled first, as
+        // for a run, so that a check or a build needs no `nanyx pull` before it.
+        if (!TryPullScript(shell, inputFile))
+        {
+            return 1;
+        }
+
         var result = CompileScript(shell, inputFile, timings);
 
         shell.Out.WriteLine($"Phase: {result.Phase}");
@@ -1223,7 +1255,20 @@ internal static partial class CliCommands
         }
 
         var result = CompileScript(compiling, inputFile, timings, filesInMemory);
-        return HasOnlyTests(result) ? null : RunCompiledScript(compiling, inputFile, result, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, showValues, debug, record, noTraces);
+        if (HasOnlyTests(result))
+        {
+            return null;
+        }
+
+        // A script with nothing to run is still compiled and instantiated, as a program is, and then said to have
+        // nothing to run; its exit code stays that of `nanyx test` of a file with no tests.
+        var exitCode = RunCompiledScript(compiling, inputFile, result, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, showValues, debug, record, noTraces);
+        if (exitCode == 0 && NothingToRun(shell.DisplayPath(shell.FullPath(inputFile)), result) is { } nothing)
+        {
+            compiling.Error.WriteLine(nothing);
+        }
+
+        return exitCode;
     }
 
     /// <summary>Runs the script <paramref name="inputFile"/>, compiled to <paramref name="result"/>, as <c>run</c> does
@@ -1236,7 +1281,14 @@ internal static partial class CliCommands
         // program reaches it.
         var deferred = ErrorsDeferred(result);
         ReportDeferredRun(shell, deferred, result.Diagnostics);
-        return RunProgram(shell, result, deferred, memoryCheck, timings, [inputFile, .. programArguments ?? []], inlineCalls, allowedDirectories, HostSettings.port(Script.hostOf(shell.Packages, shell.FullPath(inputFile)), FSharpOption<HostEntry>.None), null, profile, yieldAtEveryWait, dbgTo, showValues ? shell.FullPath(inputFile) : null, debug is null ? null : Path.GetDirectoryName(shell.FullPath(inputFile)), debug, record, noTraces: noTraces);
+        // A file of a package runs as its package's program does: served on the port its manifest's host settings give,
+        // naming its files from the package's root, and keeping its traces there.
+        var package = ManifestOf(shell, shell.FullPath(inputFile)) is { } manifest && PackageModule.findIn(shell.Packages, manifest) is { IsOk: true } found ? found.ResultValue : null;
+        var port = package is null
+            ? HostSettings.port(Script.hostOf(shell.Packages, shell.FullPath(inputFile)), FSharpOption<HostEntry>.None)
+            : HostSettings.port(package.Host, package.Manifest.Host);
+        var packageRoot = package?.Manifest.Root;
+        return RunProgram(shell, result, deferred, memoryCheck, timings, [inputFile, .. programArguments ?? []], inlineCalls, allowedDirectories, port, packageRoot, profile, yieldAtEveryWait, dbgTo, showValues ? shell.FullPath(inputFile) : null, debug is null ? null : packageRoot ?? Path.GetDirectoryName(shell.FullPath(inputFile)), debug, record, noTraces: noTraces);
     }
 
     /// <summary>

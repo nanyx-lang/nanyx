@@ -1,19 +1,18 @@
-(
-  package = (
-    name = "nanyx.http.host"
-    version = "0.57.0"
-    repository = "nanyx-lang/nanyx"
-    nanyx = "=0.57.0"
-    sources = ["src/**/*.nyx"]
-    host = (
-      root = "http.host"
-      prelude = "http.prelude"
-      settings = (port = 3000)
-      component = (root = "http.host.wasi", world = "wasi:http/service@0.3.0")
-    )
+package = (
+  name = "nanyx.http.host"
+  version = "0.65.0"
+  repository = "nanyx-lang/nanyx"
+  nanyx = "=0.65.0"
+  sources = ["src/**/*.nyx"]
+  host = (
+    root = "http.host"
+    prelude = "http.prelude"
+    settings = (port = 3000)
+    component = (root = "http.host.wasi", world = "wasi:http/service@0.3.0")
   )
-  dependencies = [
-    (package = "nanyx.http", version = "0.57.0")
-    (package = "nanyx.wasi", version = "0.57.0")
-  ]
 )
+
+dependencies = [
+  (package = "nanyx.http", version = "0.65.0")
+  (package = "nanyx.wasi", version = "0.65.0")
+]

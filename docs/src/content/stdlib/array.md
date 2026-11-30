@@ -7,7 +7,7 @@ order: 10.5
 Its functions are attached to `array`, so they need no import. Reach for an array over a [list](prelude-lists) when you read elements by index: `array.at` takes the same time wherever the element is, where `list.at` walks to it. An array can't grow or change; make a new one instead.
 
 ```nanyx
-import nanyx/array
+import nanyx/collections
 
 def xs = array.fromList([10, 20, 30])
 
@@ -23,7 +23,7 @@ println(xs \map({ x -> x // 10 }))
 -- [1, 2, 3]
 ```
 
-An array is callable: `xs(i)` is `array.at(xs, i)`, so it gives `#some(a) | #notFound` and never traps. Use it as `xs(0) ?? fallback`. `array.at` is in the prelude, so a call of an array works in a module that doesn't import `nanyx/array`.
+An array is callable: `xs(i)` is `array.at(xs, i)`, so it gives `#some(a) | #notFound` and never traps. Use it as `xs(0) ?? fallback`. `array.at` is in the prelude, so a call of an array works in a module that doesn't import `nanyx/collections`.
 
 `array.create(n)` fills each slot with the [`Default`](prelude-contexts#default) of the element type, so it needs to know that type: `def zeros: Array(int) = array.create(3)`. `==` compares two arrays element by element. An array has no order and no hash, so it can't be sorted against another, or put in a set or used as a map's key.
 

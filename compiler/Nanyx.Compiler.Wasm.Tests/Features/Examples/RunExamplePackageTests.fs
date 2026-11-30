@@ -1,0 +1,29 @@
+/// Runs the tests of the example packages in examples/ that nothing else builds: a package under the HTTP host serves
+/// rather than prints, so CI's run of the example packages under Wasmtime leaves it out. Each is copied out of the
+/// repository first, so that what a run writes beside it stays out of examples/, and built with the tests' package
+/// store, which holds the packages from the index they depend on, so no test needs the network.
+module TranspilerWasmTests.Features.Examples.RunPackages
+
+open System.IO
+open Xunit
+open TranspilerWasmTestHelpers
+
+let private examplesDirectory = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "..", "examples"))
+
+/// Copies the example package `name`, its manifest, its lockfile and its sources, into `directory`.
+let private copyExample (name: string) (directory: string) =
+    let source = Path.Combine(examplesDirectory, name)
+    for file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories) do
+        let relative = Path.GetRelativePath(source, file)
+        if not (relative.StartsWith ".nanyx") then
+            let target = Path.Combine(directory, relative)
+            Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
+            File.Copy(file, target)
+
+[<Fact>]
+let ``examples/todo.api, which depends on nanyx.json from the index, passes its tests`` () =
+    use directory = new TempDirectory()
+    copyExample "todo.api" directory.Path
+    let outcome = nanyxIn directory.Path [ "test" ]
+    Assert.True((outcome.ExitCode = 0), $"nanyx test failed:\n{outcome.StandardOutput}\n{outcome.StandardError}")
+    Assert.Contains("8 passed", outcome.StandardOutput)

@@ -39,7 +39,7 @@ println("{l}")
 let ``Run - a literal passed where a function takes an array builds one`` () =
     runSource
         """
-import nanyx/array
+import nanyx/collections
 
 def total: Array(int) -> int = { xs -> array.fold(xs, 0) { acc, x -> acc + x } }
 def both: Array(int), set(int) -> int = { xs, s -> total(xs) + set.length(s) }
@@ -53,7 +53,7 @@ println(both([1], [5, 5, 6]))
 let ``Run - an empty literal is the expected type's empty value, and a list without one`` () =
     runSource
         """
-import nanyx/array
+import nanyx/collections
 
 def a: Array(int) = []
 def s: set(string) = []
@@ -89,7 +89,7 @@ println("{l}")
 let ``Run - a user's type with a fromArray has literals, and one that requires a context makes the literal require it`` () =
     runSource
         """
-import nanyx/mstack
+import nanyx/collections.mutable
 
 type Bag = protected (items: list(int))
 

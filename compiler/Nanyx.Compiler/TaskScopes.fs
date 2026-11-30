@@ -24,6 +24,14 @@ let startName = "start"
 /// The def that starts a task, as it is declared.
 let startDef = "Async." + startName
 
+/// What a task of type `ty` gives back, if `ty` is `nanyx/async`'s `Task(a)`.
+let resultOf (ty: Ty) : Ty option =
+    match Unifier.unalias ty with
+    // A type in a scope has the scope among its arguments (see `ScopedTypes`).
+    | TyNominal({ Home = StandardLibraryModule home; Name = name }, args, _, _) when home = ModuleOrigin.asyncName && name = "Task" ->
+        args |> List.tryFind (function FunctionContexts.ScopedContext _ -> false | _ -> true)
+    | _ -> None
+
 /// Whether `expr` starts a task: whether it names `Async.start`, or `start` unless the module defines its own
 /// (`ownStart`), called or as a value, anywhere in it, a lambda included, where nothing in it binds that name (a local
 /// `def start` is not the one that starts a task).

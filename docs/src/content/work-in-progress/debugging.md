@@ -82,8 +82,8 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
   frame could have its locals from a probe of its own before each call that never returns
   ([#3257](https://github.com/nanyx-lang/nanyx/issues/3257)).
 - **How tasks interleave in a recording,** once async has tasks and processes that run at once
-  ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890), [#1891](https://github.com/nanyx-lang/nanyx/issues/1891)),
-  and recording a served program ([#2042](https://github.com/nanyx-lang/nanyx/issues/2042)).
+  ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890), [#1891](https://github.com/nanyx-lang/nanyx/issues/1891)).
+  Recording a served program's requests is built ([Recording and replay](../standard-tools/recording)).
 - **Snapshots for stepping backwards.** A step back runs the replay again from its start, which costs as long as the run
   took to get there. Snapshots of the program's memory at intervals would let it start from the nearest one instead
   ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)).

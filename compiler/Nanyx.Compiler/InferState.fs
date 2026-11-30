@@ -223,6 +223,9 @@ type InferState =
             PendingCallContexts: (Identifier * Ty * SourceSpan) list;
             /// The calls whose instances are found once the def around them is inferred (see `PendingContextInstance`).
             PendingContextInstances: PendingContextInstance list;
+            /// The calls of a bounded type's constructor, each with where it is written, the type's definition and the
+            /// type the call made: checked against the type's bound once the module is inferred (see `TypeBounds`).
+            PendingBounds: (SourceSpan * TypeDefInfo * Ty) list;
             /// The nodes of the functions named as values among `PendingContextInstances`: one whose type is still open
             /// once it is resolved is never called at that type, and needs no instance (see
             /// `ContextInstances.resolvePendingInstances`).
@@ -337,9 +340,11 @@ type InferState =
             /// the official linter's `redundantTypeName` draws faint (#3159).
             RedundantTypeNames: Set<NodeId>;
             /// The standard-library modules that export each value, type and context, as their import paths
-            /// (`nanyx/text`), by the name they export it under: where the error for a name that is not in scope, or
-            /// for a pipe that could not reach a definition, says to find it.
+            /// (`nanyx/text`), by the name they export it under: where a built-in type's owned definitions are found.
             StandardLibraryExports: Lazy<Map<string, string list>>;
+            /// `StandardLibraryExports` with each module named by the public module a program imports it through
+            /// (`nanyx/collections` for `nanyx/stack`): the imports the error for a name that is not in scope suggests.
+            StandardLibraryImports: Lazy<Map<string, string list>>;
             /// The operators that call a definition, by the operator's node, with the name they call it by: `x + y`
             /// in a function that requires `[Sum(a)]` calls the context's `` `+` ``, and on a `Vector` it calls
             /// `` Vector.`+` `` when that is attached.
@@ -555,6 +560,7 @@ let emptyState =
             DeferredContextUses = [];
             PendingCallContexts = [];
             PendingContextInstances = [];
+            PendingBounds = [];
             PendingReferences = Set.empty;
             PendingArithmetic = [];
             PendingFractions = [];
@@ -592,6 +598,7 @@ let emptyState =
             PipeTargets = Map.empty;
             RedundantTypeNames = Set.empty;
             StandardLibraryExports = lazy Map.empty;
+            StandardLibraryImports = lazy Map.empty;
             OperatorCalls = Map.empty;
             OperatorInstances = Map.empty;
             ReadAs = Map.empty;

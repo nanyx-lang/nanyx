@@ -76,11 +76,12 @@ construct are written once, as documents, and the printer decides where to break
   has no span of its own: `SourceText.WrittenStringText` finds it in the source after the opening quote or the hole before it,
   and keeps it if `StringEscapes.decode` gives back the parsed text.
 - Identifiers, operators and keywords are printed as written; the formatter never renames.
-- A table literal is parsed as the list of records it stands for, so the formatter tells it from one by its source
-  starting `[|` (`CallPrinter.tableDoc`). It prints each cell flat, pads each column to its widest cell, and indents the
-  rows one column in from the line the table starts on. With a comment among the rows, it prints the list instead, one
-  record per line, as the rows give a comment no line of its own to go on. A table stays where it was written: moving
-  one from a def's line to the next would make the def's value a block.
+- A table literal is parsed as the list of records it stands for, so the formatter tells it from one by its source, a
+  `[` whose next character but whitespace is a `|` (`TableSyntax.startsAt`, which the parser reads too), and prints
+  it with `CallPrinter.tableDoc`. It prints the `[` and the `]` on lines of their own and each row indented between
+  them, each cell flat, and pads each column to its widest cell, so a table written `[| a | b |` comes out in that form.
+  With a comment among the rows, it prints the list instead, one record per line, as the rows give a comment no line of
+  its own to go on.
 - Whether a construct spans more than one line, which decides the blank lines around it, depends on its layout, which
   depends on where it starts, so the renderer decides it (`Doc.Stack`): a construct is multi-line if it always breaks,
   or if it does not fit flat in the width left at its indent.
@@ -129,6 +130,14 @@ error whatever their order (#155). If imports ever gain effects, this rule chang
 looks only at its `formatter` field (`Settings.read`); the compiler checks the rest of the manifest. The language
 server uses the same settings for the document it formats.
 
+# Manifests
+
+A `.nyxp` manifest is one record written without its brackets. `FormatCommand` parses one with `parseDataWithTrivia`,
+which reads such a file as a single item, the record, and prints it with `Formatter.formatData`: a record with named
+fields, written with its brackets or without, is printed as its fields at the top level, one to a line, with the blank
+lines and comments among them kept as they are among a module's items. A directory's manifests are formatted with its
+`.nyx` files (`SourceFiles.formattedUnder`).
+
 # The command
 
 `--stdin` formats the input as a file named `<stdin>` in the current directory, with that directory's settings, and
@@ -158,7 +167,8 @@ disagree. `nanyx lsp --no-format-hints` turns them off.
 formatted"), which names each one that isn't formatted and shows what it should be. A test rather than a CLI step,
 because the command can't read a Markdown file. Every example in `examples/` parses, and a test fails naming each one
 that doesn't, with its parse error ("Every example parses"); `RunExampleTests` runs each example and checks what it
-prints, or lists it as not run, with why.
+prints, or lists it as not run, with why, and `RunExamplePackageTests` runs the tests of the example packages under the
+HTTP host, which CI's run of the example packages under Wasmtime leaves out, with the tests' package store, so offline.
 A block fenced ` ```nanyx fragment `, ` ```nanyx skip=#<issue> ` or ` ```nanyx unformatted ` (code shown before
 formatting, as on the Formatter page) is not checked, and nor is one with an `-- error` comment, whose code is wrong on
 purpose (the formatter would write NYX0032's `&` as `,`) and laid out to put the comment on the line it is about. The

@@ -13,14 +13,12 @@ module NewPackage =
 
     /// The manifest of a new package called `name`: its sources are under `src`, it builds with the release
     /// `toolVersion` of the compiler making it or a later one, the official linter is on with every rule at its default,
-    /// and the console host runs it. Both are that release too.
+    /// and the console host runs it. Both name no version, so they are those of whichever compiler builds it.
     let manifest (name: string) (toolVersion: string) =
-        let shipped package = $"(package = {Manifest.quotedString package}, version = {Manifest.quotedString toolVersion})"
-        $"""(
-  package = (name = {Manifest.quotedString name}, version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{nanyxOf toolVersion}")
-  linters = [{shipped "nanyx.lint"}]
-  host = {shipped Hosts.consolePackage}
-)
+        let shipped package = $"(package = {Manifest.quotedString package})"
+        $"""package = (name = {Manifest.quotedString name}, version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{nanyxOf toolVersion}")
+linters = [{shipped "nanyx.lint"}]
+host = {shipped Hosts.consolePackage}
 """
             .ReplaceLineEndings "\n"
 

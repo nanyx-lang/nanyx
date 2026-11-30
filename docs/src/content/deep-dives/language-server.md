@@ -16,6 +16,35 @@ the rest read that compile. The VS Code extension in `extension/` finds or downl
 feature is a handler class in `Nanyx.LanguageServer/Handlers/`, and the tests in `Nanyx.LanguageServer.Tests` talk to
 the server over the real wire protocol. How refactorings are built is in [Refactorings](./refactorings).
 
+# Completion
+
+Completion (`NyxCompiler.Completion` and `CompletionHandler`) is asked for while the user types, when the text often
+doesn't parse, so it reads the document's last compile that was typed, at the place there nearest the cursor
+(`OpenDocument.NearestInLastGood`). A text with type or name errors is typed, so a name being written that doesn't
+exist yet still has the scope and the types around it.
+
+The names it offers are those in scope at the cursor (`Completion.namesInScope`, from the typed module's `Scopes`),
+and the members of the contexts the code there is given. A member has no scope of its own: it is a name wherever its
+context is given, which is where a def's annotation writes it (the def's `ContextTypes`), where a lambda's type
+requires it (a lambda passed where a `[Log] () -> a` goes), and after a `use` that loads it. A def that doesn't write
+its type can't call a member of a context it isn't given, so none is offered there. The runtime's contexts, such as
+`Console`, have their members as definitions in scope already.
+
+What fits the type expected at the cursor sorts first: a value of that type, then a function whose result is of it,
+then the rest. The expected type comes from `TypedHoles.expectedAt`, which reads it as NYX0111 reads it for a `???`,
+from what the name being written is in: the parameter of the call it is an argument of (or, in a call's brackets with
+no argument written yet, the next one), the type a def writes, the other branch of an `if`, and so on. Whether a type
+fits is `TypedHoles.fits`, the test **Fill in** uses, in which a variable of a top-level def's type stands for any
+type and any other variable only for itself. After a dot, the fields that fit the type expected of the whole path
+sort first in the same way.
+
+A `.nyxp` manifest is data, not a module, so it has no compile to read. Its hover and completion
+(`NyxCompiler.ManifestEditing`) read its tokens instead: the brackets open before the cursor, and the field names before
+them, say which record or list the cursor is in, so they work in a manifest that doesn't read yet. What a manifest's
+fields are, and what each one is, is `ManifestSchema`, which `Manifest` reads its field lists from too, so a new field is
+added in one place. A host's settings are read from the host the `host` record names, found as a build finds it
+(`Package.hostNamed`).
+
 # The info view and the library browser
 
 The info view (`NyxCompiler.InfoView`, `NyxCompiler.ContextFlow`, the server's `nanyx/infoView` request and
@@ -36,8 +65,18 @@ writes one; a `for` loop's lambda is found through `ForSyntax` and headed as the
 The library browser and search
 by type (`NyxCompiler.LibraryCatalog`, `NyxCompiler.LibrarySearch`, and the `nanyx/libraryModules`,
 `nanyx/libraryModule`, `nanyx/librarySearch` and `nanyx/addImport` requests) read the exports of the checked standard
-library. Each search query is unified against every export; keying the index by a type's shape, for bigger libraries,
-is part of [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
+library. The browser lists the prelude and the public modules (`LibraryCatalog.listedModuleNames`); a public module's
+exports are its own, then those of each module it re-exports, read from its `export nanyx/stack` lines
+(`StandardLibrary.reExportsOf`), each with the import of the public module (`StandardLibrary.publicModuleOf`) and
+declared in the file of the module that declares it. The packages after it come from `NyxCompiler.PackageCatalog` and
+the `nanyx/libraryPackages` request: the document's build (`PackageCatalog.buildOf`, a script's from its directives or
+a package's from `Package.modulesFor`), whose direct dependencies are listed, then the libraries the compiler ships
+(`StandardLibraryDocs.shippedLibraries`, the shipped packages that are neither hosts nor host libraries). A package's
+module is browsed with `nanyx/libraryModule` given the document too, which finds the package again from its build; its
+exports are read from a compile of the module's file in its package, kept until the file changes. A search reads every
+module of the standard library, the ones the public modules re-export included, and gives each match the same import;
+it doesn't read the packages yet. Each search query is unified against every export; searching the packages too, and
+keying the index by a type's shape for bigger libraries, is [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
 
 Doc comments are read by `Documentation.Reader`, which parses the file a symbol is declared in for them. Recording them
 by symbol in `TypedModule` instead is [#2776](https://github.com/nanyx-lang/nanyx/issues/2776).

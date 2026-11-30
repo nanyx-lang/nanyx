@@ -204,6 +204,11 @@ module internal CheckedLibrary =
              | Some file -> ImportFixes.exportPaths file.Exports
              | None -> ImportFixes.standardLibraryExportPaths.Value)
 
+    /// `standardLibraryExportPaths` with each module named by the public module a program imports it through (see
+    /// `StandardLibrary.publicImportPaths`): the imports an error or a fix for a name that is not in scope suggests.
+    let standardLibraryImportPaths : Lazy<Map<string, string list>> =
+        lazy (StandardLibrary.publicImportPaths standardLibraryExportPaths.Value)
+
     /// Tells `PackageModules` the module each source file of the shipped packages declares, as the file has it, so that
     /// a compile does not parse the files to learn their modules' names (see `PackageModules.knowDeclaration`).
     let knowShippedDeclarations : Lazy<unit> =

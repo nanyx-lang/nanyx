@@ -35,17 +35,18 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LineSplitter = void 0;
 exports.parseLine = parseLine;
-exports.listingOf = listingOf;
 exports.modulesOf = modulesOf;
 exports.rootId = rootId;
 exports.moduleId = moduleId;
 exports.testId = testId;
-exports.listArguments = listArguments;
 exports.runArguments = runArguments;
 exports.selectionOf = selectionOf;
 exports.resultOf = resultOf;
 exports.buildFailureMessage = buildFailureMessage;
 exports.positionOf = positionOf;
+exports.isListed = isListed;
+exports.ownerOf = ownerOf;
+exports.mapLimited = mapLimited;
 const path = __importStar(require("path"));
 /** One line of `nanyx test --format json` as an event; none for a line that isn't one, such as a blank one. */
 function parseLine(line) {
@@ -92,23 +93,6 @@ class LineSplitter {
     }
 }
 exports.LineSplitter = LineSplitter;
-/** The listing the lines `lines` of `nanyx test --list --format json` give. */
-function listingOf(lines) {
-    const listing = { built: false, tests: [], diagnostics: [] };
-    for (const line of lines) {
-        const event = parseLine(line);
-        if (event?.type === "test") {
-            listing.tests.push(event);
-        }
-        else if (event?.type === "diagnostic") {
-            listing.diagnostics.push(event);
-        }
-        else if (event?.type === "summary") {
-            listing.built = event.built;
-        }
-    }
-    return listing;
-}
 /** `tests` by module, the modules in the order their first tests are listed, and each module's tests by where they are written. */
 function modulesOf(tests) {
     const byModule = new Map();
@@ -136,10 +120,6 @@ function moduleId(root, module) {
 /** The ID of the test item of the test whose full name is `name`, of the package at `root`, joined as `moduleId`'s. */
 function testId(root, name) {
     return `${root}|test|${name}`;
-}
-/** The arguments of `nanyx test` that list the tests of `target`, a package's directory or a script. */
-function listArguments(target) {
-    return ["test", target, "--list", "--format", "json"];
 }
 /**
  * The arguments of `nanyx test` that run `selection` of `target`, a package's directory or a script, reporting as JSON,
@@ -240,5 +220,47 @@ function buildFailureMessage(diagnostics) {
 function positionOf(root, file, line, column) {
     const full = path.isAbsolute(file) ? file : path.join(root, file);
     return { path: full, line: Math.max(0, line - 1), character: Math.max(0, (column ?? 1) - 1) };
+}
+/**
+ * Whether the tests of the package whose manifest is at `manifest` are listed, given the workspace's folders
+ * (`folders`): not when a directory between its folder and it is hidden, as `.claude` or `.git` is, or is
+ * `node_modules`. A repository's worktrees and tools' copies of packages are in such directories, and each would be
+ * built to be listed.
+ */
+function isListed(manifest, folders) {
+    const folder = folders.find((candidate) => isWithin(manifest, candidate));
+    const relative = folder === undefined ? path.basename(manifest) : path.relative(folder, manifest);
+    const directories = relative.split(/[\\/]/).slice(0, -1);
+    return !directories.some((directory) => directory.startsWith(".") || directory === "node_modules");
+}
+/** Whether `file` is in the directory `directory`, at any depth. */
+function isWithin(file, directory) {
+    const relative = path.relative(directory, file);
+    return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+/**
+ * Which of `targets`, packages' directories and scripts, a change to `file` lists again: the script itself, or else the
+ * package deepest in the tree whose directory holds it. None for a file in none of them.
+ */
+function ownerOf(file, targets) {
+    if (targets.includes(file)) {
+        return file;
+    }
+    return targets
+        .filter((target) => isWithin(file, target))
+        .sort((a, b) => b.length - a.length)[0];
+}
+/** `work` done for each of `items`, at most `limit` at once, in the order of `items`. */
+async function mapLimited(items, limit, work) {
+    const results = new Array(items.length);
+    let next = 0;
+    const worker = async () => {
+        while (next < items.length) {
+            const index = next++;
+            results[index] = await work(items[index]);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
 }
 //# sourceMappingURL=tests.js.map

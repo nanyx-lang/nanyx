@@ -3,9 +3,11 @@ import * as assert from "node:assert/strict";
 import * as path from "path";
 import {
   buildFailureMessage,
+  isListed,
+  mapLimited,
+  ownerOf,
   LineSplitter,
-  listArguments,
-  listingOf,
+  ListedTest,
   moduleId,
   modulesOf,
   parseLine,
@@ -21,6 +23,9 @@ import {
 // Lines as `nanyx test --format json` writes them.
 const listed = (name: string, module: string, own: string, line: number, extra: object = {}) =>
   JSON.stringify({ type: "test", name, module, test: own, file: "src/geometry.nyx", line, column: 1, io: false, crashes: null, ...extra });
+
+/** The test a line of `nanyx test --format json` names. */
+const testOf = (line: string): ListedTest => parseLine(line) as ListedTest;
 
 test("a line that is an object of a known type is an event, and any other line is none", () => {
   assert.equal(parseLine('{"type":"summary","built":true,"passed":1,"failed":0}')?.type, "summary");
@@ -43,17 +48,6 @@ test("output that arrives in pieces is split into whole lines", () => {
   assert.deepEqual(splitter.end(), []);
 });
 
-test("a listing has its tests, its diagnostics, and whether it was built", () => {
-  const listing = listingOf([
-    listed("geometry.adds", "geometry", "adds", 6),
-    '{"type":"diagnostic","code":"NYX0201","severity":"warning","headline":"h","message":"m","deferred":true}',
-    '{"type":"summary","built":true,"passed":0,"failed":0}'
-  ]);
-  assert.equal(listing.built, true);
-  assert.deepEqual(listing.tests.map((t) => t.name), ["geometry.adds"]);
-  assert.equal(listing.diagnostics.length, 1);
-  assert.equal(listingOf(['{"type":"summary","built":false,"passed":0,"failed":0}']).built, false);
-});
 
 test("the IDs of a package, its module and its test differ, and none has a NUL, which VS Code refuses", () => {
   const root = "d:\\playground\\cart-tests";
@@ -63,11 +57,11 @@ test("the IDs of a package, its module and its test differ, and none has a NUL, 
 });
 
 test("tests are grouped by module, in the order modules are first listed, each by where its tests are written", () => {
-  const tests = listingOf([
+  const tests = [
     listed("shapes.squares", "shapes", "squares", 4),
     listed("geometry.`adds twice`", "geometry", "adds twice", 11),
     listed("geometry.adds", "geometry", "adds", 6)
-  ]).tests;
+  ].map(testOf);
   assert.deepEqual(
     modulesOf(tests).map((m) => [m.module, m.tests.map((t) => t.test)]),
     [["shapes", ["squares"]], ["geometry", ["adds", "adds twice"]]]
@@ -75,7 +69,6 @@ test("tests are grouped by module, in the order modules are first listed, each b
 });
 
 test("a run of all of a package's tests, of a module's, or of tests by name has the arguments for it", () => {
-  assert.deepEqual(listArguments("/p"), ["test", "/p", "--list", "--format", "json"]);
   assert.deepEqual(runArguments("/p", { kind: "all" }), ["test", "/p", "--format", "json"]);
   assert.deepEqual(runArguments("/p", { kind: "module", module: "geometry" }), ["test", "/p", "--format", "json", "--module", "geometry"]);
   assert.deepEqual(runArguments("/p", { kind: "tests", names: ["geometry.adds", "shapes.squares"] }), [
@@ -85,7 +78,7 @@ test("a run of all of a package's tests, of a module's, or of tests by name has 
 });
 
 test("what is chosen becomes a run of all tests, one module's, or tests by name", () => {
-  const modules = modulesOf(listingOf([listed("geometry.adds", "geometry", "adds", 6), listed("shapes.squares", "shapes", "squares", 4)]).tests);
+  const modules = modulesOf([listed("geometry.adds", "geometry", "adds", 6), listed("shapes.squares", "shapes", "squares", 4)].map(testOf));
   assert.deepEqual(selectionOf(true, modules, [], []), { kind: "all" });
   assert.deepEqual(selectionOf(false, modules, ["geometry"], []), { kind: "module", module: "geometry" });
   assert.deepEqual(selectionOf(false, modules, [], ["shapes.squares"]), { kind: "tests", names: ["shapes.squares"] });
@@ -141,4 +134,39 @@ test("a build that fails says so with its errors, each with where it is", () => 
 test("a place from the package's root is in its directory, counted from 0, and a full path stays as it is", () => {
   assert.deepEqual(positionOf("/work/app", "src/geometry.nyx", 13, 3), { path: path.join("/work/app", "src/geometry.nyx"), line: 12, character: 2 });
   assert.deepEqual(positionOf("/work/app", "/elsewhere/x.nyx", 1), { path: "/elsewhere/x.nyx", line: 0, character: 0 });
+});
+
+test("a package in a hidden directory or node_modules isn't listed, wherever its workspace folder is", () => {
+  const folder = path.join(path.sep, "repo");
+  assert.equal(isListed(path.join(folder, "packages", "acme", "acme.nyxp"), [folder]), true);
+  assert.equal(isListed(path.join(folder, ".claude", "worktrees", "a", "packages", "acme", "acme.nyxp"), [folder]), false);
+  assert.equal(isListed(path.join(folder, "web", "node_modules", "x", "x.nyxp"), [folder]), false);
+  // The folder itself may be in a hidden directory: only what is below it counts.
+  const hidden = path.join(path.sep, "home", ".work", "repo");
+  assert.equal(isListed(path.join(hidden, "acme.nyxp"), [hidden]), true);
+});
+
+test("a changed file lists again the package deepest in the tree that holds it, or the script it is", () => {
+  const outer = path.join(path.sep, "repo");
+  const inner = path.join(outer, "examples", "greeter");
+  const script = path.join(path.sep, "scratch", "a.nyx");
+  const targets = [outer, inner, script];
+  assert.equal(ownerOf(path.join(inner, "src", "main.nyx"), targets), inner);
+  assert.equal(ownerOf(path.join(outer, "src", "main.nyx"), targets), outer);
+  assert.equal(ownerOf(script, targets), script);
+  assert.equal(ownerOf(path.join(path.sep, "elsewhere", "b.nyx"), targets), undefined);
+});
+
+test("mapLimited runs at most its limit at once, and keeps the items' order", async () => {
+  let running = 0;
+  let most = 0;
+  const results = await mapLimited([5, 1, 3, 2, 4], 2, async (n) => {
+    running++;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, n));
+    running--;
+    return n * 10;
+  });
+  assert.deepEqual(results, [50, 10, 30, 20, 40]);
+  assert.equal(most, 2);
 });

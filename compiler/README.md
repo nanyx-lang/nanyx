@@ -68,7 +68,9 @@ dotnet test Nyx.Compiler.slnx
 A few tests compare how long things take, which a busy machine can make fail on noise. They are in the `Timing`
 category, which the Compiler workflow leaves out: the **Timing** workflow (`.github/workflows/timing.yml`) runs them
 every night on main, keeps their times in its summary and as an artifact, and opens an issue labelled `ci` when a night
-fails. To run them on a branch, use `gh workflow run Timing --ref <branch>`. A local run can leave them out too:
+fails. It also publishes the compiler as a release does and times its compiles of hello world and `examples/shop.nyx`,
+cold (a whole `nanyx wasm` process) and warm (`nanyx compile-times`), with `.github/scripts/compile-times.sh`; those
+times are in the same summary and artifact, as `compile-times.csv`. To run them on a branch, use `gh workflow run Timing --ref <branch>`. A local run can leave them out too:
 
 ```powershell
 dotnet test Nyx.Compiler.slnx --filter "Category!=Timing"

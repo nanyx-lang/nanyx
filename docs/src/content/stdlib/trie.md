@@ -4,10 +4,10 @@ description: Maps whose keys are sequences, with prefix queries
 order: 10.83
 ---
 
-Import it as `nanyx/trie`. A `Trie` maps keys that are lists to values, and also finds the keys that start with a prefix, and the longest key that is a prefix of another: what autocompletion and routing tables need. A `StringTrie` does the same with string keys.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. A `Trie` maps keys that are lists to values, and also finds the keys that start with a prefix, and the longest key that is a prefix of another: what autocompletion and routing tables need. A `StringTrie` does the same with string keys.
 
 ```nanyx
-import nanyx/trie
+import nanyx/collections
 
 def routes = StringTrie["/" => "home", "/users" => "users", "/users/admin" => "admin"]
 
@@ -40,7 +40,7 @@ A `Trie`'s keys come out in the order they were added in, those below one elemen
 below the next, and each key before the keys it is a prefix of: its elements need no order. A
 `StringTrie`'s come out sorted.
 
-Each function is attached to `Trie` or `StringTrie`, so with `import nanyx/trie` it is called as
+Each function is attached to `Trie` or `StringTrie`, so with `import nanyx/collections` it is called as
 `Trie.insert(t, [1, 2], "a")`, or as `t \insert([1, 2], "a")`. A literal of `key => value`
 entries makes one: `Trie[[1] => "a", [1, 2] => "b"]`, or `StringTrie["a" => 1, "ab" => 2]`.
 

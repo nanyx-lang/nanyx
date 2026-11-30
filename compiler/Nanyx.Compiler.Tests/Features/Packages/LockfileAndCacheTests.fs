@@ -43,22 +43,25 @@ let private lockfile =
           { Name = "acme.core"; Version = version "2.3.1"; Sha256 = hashOf 'a'; Dependencies = [] } ] }
 
 [<Fact>]
-let ``A lockfile is written sorted by name, and read back`` () =
+let ``A lockfile is written sorted by name, without its record's brackets, and read back`` () =
     let written = Lockfile.write lockfile
     let expected =
         $"""-- Written by nanyx, which keeps it up to date: don't edit it by hand.
-(
-  version = 1
-  packages = [
-    (package = "acme.core", version = "2.3.1", sha256 = "{hashOf 'a'}", dependencies = [])
-    (package = "acme.web", version = "1.2.0", sha256 = "{hashOf 'b'}", dependencies = ["acme.core"])
-  ]
-)
+version = 1
+packages = [
+  (package = "acme.core", version = "2.3.1", sha256 = "{hashOf 'a'}", dependencies = [])
+  (package = "acme.web", version = "1.2.0", sha256 = "{hashOf 'b'}", dependencies = ["acme.core"])
+]
 """
     Assert.Equal(expected.ReplaceLineEndings "\n", written)
     let read = okOf (Lockfile.check "nanyx.lock" written)
     Assert.Equal<string list>([ "acme.core"; "acme.web" ], read.Packages |> List.map _.Name)
     Assert.Equal(version "1.2.0", (Lockfile.tryFind "acme.web" read).Value.Version)
+
+[<Fact>]
+let ``A lockfile written in its record's brackets still reads`` () =
+    let bracketed = $"(\n  version = 1\n  packages = [(package = \"acme.core\", version = \"2.3.1\", sha256 = \"{hashOf 'a'}\", dependencies = [])]\n)\n"
+    Assert.Equal<string list>([ "acme.core" ], (okOf (Lockfile.check "nanyx.lock" bracketed)).Packages |> List.map _.Name)
 
 [<Fact>]
 let ``A lockfile with a package locked twice, or a hash that isn't one, is refused`` () =
@@ -396,3 +399,29 @@ let ``A version requirement must be one`` () =
         Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
         Assert.Contains("must be a version, `1.2.0`, or its first numbers, `1.2`", error.Message)
     | other -> failwith $"%A{other}"
+
+[<Fact>]
+let ``A lockfile an earlier compiler wrote doesn't stop a shipped host that names no version`` () =
+    let source = "module main\n\n@entry\ndef main = {\n  println(\"hi\")\n}\n"
+    use package =
+        new TempPackage(
+            [ "app.nyxp", "(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"nanyx.cli.host\")\n)\n"
+              // As 0.55's `nanyx run` locked the console host and its interface package, before an entry without a
+              // version meant this compiler's.
+              "nanyx.lock",
+              "(version = 1, packages = [(package = \"nanyx.cli\", version = \"0.55.0\", sha256 = \"00\", dependencies = []), (package = \"nanyx.cli.host\", version = \"0.55.0\", sha256 = \"00\", dependencies = [\"nanyx.cli\"])])\n"
+              "src/main.nyx", source ]
+        )
+    let result = Package.compileSourceWith (SeededPackages.user ()) Linters.none (package.Path "src/main.nyx") source
+    Assert.Empty(result.Diagnostics |> List.filter Diagnostics.isError)
+
+[<Fact>]
+let ``A file of a package whose host can't be read reports the host's error, not an entry point in a library`` () =
+    let source = "module main\n\n@entry\ndef main = {\n  println(\"hi\")\n}\n"
+    use package =
+        new TempPackage(
+            [ "app.nyxp", "(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"acme.host\", version = \"1.0.0\")\n)\n"
+              "src/main.nyx", source ]
+        )
+    let result = Package.compileSourceWith (SeededPackages.user ()) Linters.none (package.Path "src/main.nyx") source
+    Assert.Equal<string list>([ DiagnosticCodes.DependencyNotLocked.Code ], result.Diagnostics |> List.map _.Code)

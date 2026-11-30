@@ -19,9 +19,8 @@
 import (
   nanyx/async as (Async)
   nanyx/clock as (Clock, wholeMilliseconds)
-  nanyx/host.async as (cancelled)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host as (cancelled)
+  nanyx/host
   nanyx/random as (Random)
   nanyx/text
   nanyx.cli/console as (Console, IoError)

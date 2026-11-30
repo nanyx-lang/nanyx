@@ -76,6 +76,9 @@ internal static partial class CliCommands
                 return UsageError;
             }
 
+            // A package's traces and store are kept under its root, and a script's beside it.
+            var root = packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!;
+
             // Each request is kept as a trace, unless that is turned off or the run is CI's: the program is built again,
             // with its start exported, which the trace's wrappers are connected before (see `WasmServer.answer`).
             RequestTracing? tracing = null;
@@ -86,11 +89,11 @@ internal static partial class CliCommands
                     return 1;
                 }
 
-                tracing = RequestTracingOf(result, packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!, programArguments.Head);
-                errors.WriteLine($"Keeping a trace of each request in {shell.DisplayPath(TraceStore.directoryIn(packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!))}, the newest {TraceStore.keep}: the requests are kept in full, which may be secret. --no-traces keeps none.");
+                tracing = RequestTracingOf(result, root, programArguments.Head);
+                errors.WriteLine($"Keeping a trace of each request in {shell.DisplayPath(TraceStore.directoryIn(root))}, the newest {TraceStore.keep}: the requests are kept in full, which may be secret. --no-traces keeps none.");
             }
 
-            return Serve(shell, programArguments, wasm, port, errors, tracing);
+            return Serve(shell, programArguments, wasm, KeyValueImport.Store.In(root), port, errors, tracing);
         }
 
         if (profile is not null)
@@ -116,7 +119,6 @@ internal static partial class CliCommands
         return exitCode;
     }
 
-    /// <summary>The root a program names its files from (see <c>WasmOptions.SourceRoot</c>): none for a script.</summary>
     /// <summary>
     /// The files the code of <paramref name="result"/> is in, as its spans name them, that are <paramref name="program"/>'s
     /// own: the script at that full path, or those in the package directory it names. None without one.
@@ -135,6 +137,7 @@ internal static partial class CliCommands
             .Where(file => Path.IsPathRooted(file) && (file == full || file.StartsWith(directory, StringComparison.Ordinal)));
     }
 
+    /// <summary>The root a program names its files from (see <c>WasmOptions.SourceRoot</c>): none for a script.</summary>
     private static FSharpOption<string> SourceRoot(string? packageRoot) =>
         packageRoot is null ? FSharpOption<string>.None : FSharpOption<string>.Some(packageRoot);
 
@@ -178,9 +181,9 @@ internal static partial class CliCommands
     /// Serves the program <paramref name="wasm"/>, whose host answers HTTP requests, on <paramref name="port"/> until the
     /// shell's <see cref="Shell.Stop"/> is cancelled or, for the process's own, Ctrl+C is pressed. Each request is
     /// answered by a fresh instance of it; one that stops without answering is a 500, which is said on
-    /// <paramref name="errors"/>, and the server carries on.
+    /// <paramref name="errors"/>, and the server carries on. What the requests keep is kept in <paramref name="keyValue"/>.
     /// </summary>
-    private static int Serve(Shell shell, FSharpList<string> arguments, byte[] wasm, int port, TextWriter errors, RequestTracing? tracing)
+    private static int Serve(Shell shell, FSharpList<string> arguments, byte[] wasm, KeyValueImport.Store keyValue, int port, TextWriter errors, RequestTracing? tracing)
     {
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(shell.Stop);
         ConsoleCancelEventHandler interrupted = (_, pressed) =>
@@ -209,6 +212,7 @@ internal static partial class CliCommands
                 shell.Io,
                 arguments,
                 Program.NewBinary(wasm),
+                keyValue,
                 port,
                 stopping.Token,
                 FuncConvert.FromAction<string>(address => Report($"Serving {address} (Ctrl+C to stop)")),

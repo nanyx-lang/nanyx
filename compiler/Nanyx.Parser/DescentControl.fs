@@ -235,6 +235,7 @@ let fill () =
     Forward.exceptArms.Value <- exceptArms
     Forward.keywordExpression.Value <- keywordExpression
     Forward.attributeArgument.Value <- attributeArgument
+    Forward.indentedBlock.Value <- indentedBlock
 
 /// A statement's expression, which ends at the end of its line (`Inline`).
 let statementValue (c: Cursor) : Expression =

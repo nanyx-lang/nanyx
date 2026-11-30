@@ -61,7 +61,7 @@ let private notAttached (env: TypeEnv) (state: InferState) (isTypeName: string -
     let inStandardLibrary () =
         attachedNames
         |> List.tryPick (fun attachedName ->
-            match StandardLibraryImports.hint state.StandardLibraryExports.Value attachedName with
+            match StandardLibraryImports.hint state.StandardLibraryImports.Value attachedName with
             | "" -> None
             | hint -> Some hint)
     let elsewhere () =

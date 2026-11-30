@@ -8,7 +8,7 @@ open Nanyx.Compiler.Tests.TestSupport
 let ``Array is the array type, and its functions are attached to it`` () =
     let source =
         """
-import nanyx/array
+import nanyx/collections
 def xs: Array(string) = array.fromList(["a"])
 def n = xs \length
 def ys = array.fromList([1, 2]) \map({ x -> x * 2 })
@@ -22,7 +22,7 @@ def ys = array.fromList([1, 2]) \map({ x -> x * 2 })
 let ``Arrays have no order`` () =
     let source =
         """
-import nanyx/array
+import nanyx/collections
 def xs = array.fromList([1, 2])
 def b = xs < xs
 """
@@ -34,7 +34,7 @@ def b = xs < xs
 let ``Arrays have no hash`` () =
     let source =
         """
-import nanyx/array
+import nanyx/collections
 def s = set.fromList([array.fromList([1])])
 """
     let message, at = missingContext (normalized source)
@@ -45,7 +45,7 @@ def s = set.fromList([array.fromList([1])])
 let ``create requires a Default of the element type`` () =
     let source =
         """
-import nanyx/array
+import nanyx/collections
 def fs: Array(int -> int) = array.create(2)
 """
     let message, at = missingContext (normalized source)

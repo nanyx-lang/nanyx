@@ -200,7 +200,7 @@ def draft: [Console] () -> int = { ->
 }
 ```
 
-An `@allow` that suppresses nothing is itself reported, by the official linter's `unusedAllows` rule.
+An `@allow` that suppresses nothing is itself reported, whenever a linter runs, under `lint/unusedAllows` (see [`@allow` that suppresses nothing](../standard-tools/official-linter#allow-that-suppresses-nothing)).
 
 ## `@baseUnit`
 

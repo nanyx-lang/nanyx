@@ -14,6 +14,16 @@ open NyxCompiler.Refactorings.RefactoringText
 /// a protected type's shape outside its home module.
 let private shapeGivenCodes = set [ "NYX0201"; "NYX0260" ]
 
+/// The definition of `name.of`, which takes the type's `representation`, as written, and wraps it in the type, whose
+/// parameters are `parameters`: exported when `exported`. The official linter's `unconstructibleType` fix adds the same.
+let private ofDefinition (exported: bool) (name: string) (parameters: Identifier list) (representation: string) =
+    let applied =
+        match parameters with
+        | [] -> name
+        | _ -> $"""{name}({parameters |> String.concat ", "})"""
+    let export = if exported then "export " else ""
+    $"{export}def {name}.of: {representation} -> {applied} = {{ value -> {name}(value) }}"
+
 /// Whether `diagnostic`, reported in the file `path`, says a value of the shape of `name` is given where `name` is
 /// expected.
 let private givesShapeOf (name: string) (path: string) (diagnostic: Diagnostic) =
@@ -74,7 +84,7 @@ let at
                             else
                                 let representation = SourceSpan.textIn source alias.Body.Span
                                 let indent = String.replicate alias.Item.Span.StartColumn " "
-                                let definition = UnconstructibleTypes.ofDefinition exported alias.Name alias.Parameters representation
+                                let definition = ofDefinition exported alias.Name alias.Parameters representation
                                 [ alias.Item.Span.End, alias.Item.Span.End, $"\n\n{indent}{definition}" ]
                         let edits = (alias.Body.Span.Start, alias.Body.Span.Start, $"{keyword} ") :: constructor
                         let after = appliedAndFormatted options file source edits

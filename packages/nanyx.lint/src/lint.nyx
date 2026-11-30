@@ -1,20 +1,45 @@
 --| The official linter, `default`: the rules its manifest declares, written against
   `nanyx.analysis` as any linter is.
-
-  Its rules are moving here from the compiler a group at a time. Until a rule is here, the
-  compiler runs its own copy of it beside this package, so a project that turns the linter on
-  gets every rule either way.
 export module lint
 
 import (
+  lint.pulls as (repeatedPulls)
+  lint.recursion as (nonTailRecursion)
+  lint.results as (unawaitedTask, unusedResults, uselessExpressions)
+  lint.style as (semicolons, shadowedPreludeNames, strayDocComments, useInBraces)
+  lint.types as (noTagInCommon, redundantTypeNames, resultOnlyTypeVariable, unannotatedExports, unconstructibleType)
+  lint.unreachable as (undefinedPayloadArm, unreachableArms, unreachableCode)
   lint.unused as (unusedBindings, unusedContexts, unusedImports, unusedPrivateDefinitions)
   nanyx.analysis/analysis as (Analysis, Report)
   nanyx.analysis/syntax as (Module)
 )
 
---| The reports of every rule implemented here about a module.
+--| The reports of every rule about a module, rule by rule in the order the manifest declares
+  them.
 export def lint: [Analysis] Module -> list(Report) = { m ->
   list.flatten(
-    [unusedBindings(m), unusedImports(m), unusedPrivateDefinitions(m), unusedContexts(m)]
+    [
+      unusedBindings(m)
+      nonTailRecursion(m)
+      unreachableArms(m)
+      unusedImports(m)
+      noTagInCommon(m)
+      unusedPrivateDefinitions(m)
+      unreachableCode(m)
+      useInBraces(m)
+      strayDocComments(m)
+      unannotatedExports(m)
+      resultOnlyTypeVariable(m)
+      unusedResults(m)
+      uselessExpressions(m)
+      unawaitedTask(m)
+      shadowedPreludeNames(m)
+      semicolons(m)
+      unconstructibleType(m)
+      unusedContexts(m)
+      repeatedPulls(m)
+      redundantTypeNames(m)
+      undefinedPayloadArm(m)
+    ]
   )
 }

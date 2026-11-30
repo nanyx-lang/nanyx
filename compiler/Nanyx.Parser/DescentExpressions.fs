@@ -164,7 +164,16 @@ and private recordField (c: Cursor) : RecordField =
     let named () =
         let fieldName, nameSpan = name c
         c.Expect Equals |> ignore
-        let value = expression Crossing c
+        // A value on the lines after the `=`, indented further, is a block the layout pass opens, as a def's is (rule 2):
+        // its single expression, or its statements.
+        let value =
+            match c.At 0 with
+            | Indent _ ->
+                c.Index <- c.Index + 1
+                match Forward.indentedBlock.Value c with
+                | { Kind = Block [ { Kind = ExprStatement single } ] } -> single
+                | block -> block
+            | _ -> expression Crossing c
         c.Declare NamedFieldValue value.Id [ fieldName, nameSpan ]
         NamedField(fieldName, value)
     // `named` takes a name and then expects `=`: where a name has no `=` after it, it would fail there, and is not tried.
@@ -187,6 +196,13 @@ and internal parenFields (c: Cursor) : RecordField list * SourceSpan =
     let span = c.SpanFrom start
     c.Expect RightParen |> ignore
     fields, span
+
+/// A record's fields written without its brackets, one to a line at the top of a file, as a manifest's are, and the
+/// span from the first to the last.
+and internal unbracketedFields (c: Cursor) : RecordField list * SourceSpan =
+    let start = c.Start
+    let fields = byCommaOrLine c (fun () -> recordField c)
+    fields, c.SpanFrom start
 
 /// `(args)`, as a call's arguments: none, one, a tuple of them, or a record, and the lambda after them on the line,
 /// a trailing one, if there is one.
@@ -231,22 +247,46 @@ and private call (c: Cursor) : Expression =
 and private contextMemberNext (c: Cursor) =
     match c.Token with
     | Some token when token.Kind = Name || token.Kind = Keyword ->
-        if Char.IsUpper((c.Text token)[0]) && c.AdjacentAt 1 && c.IsAt(1, LeftParen) then true
+        if Char.IsUpper((c.Text token)[0]) && c.AdjacentAt 1 && c.IsAt(1, LeftParen) then
+            // A call of a capitalised name has no `.` straight after its `)`, which `contextMember` looks for before it
+            // takes the `(` (#3329).
+            match closingParen c 1 with
+            | Some close ->
+                match c.At(close + 1), c.At close with
+                | Code dot, Code paren when dot.Kind = Dot && dot.Start = paren.End -> true
+                | _ ->
+                    c.NoteAt 1
+                    false
+            | None -> true
         else
             c.NoteAt 1
             false
     | _ -> false
 
-/// Whether `call` can read past the name at the cursor: a name with `[`, `(` or a lambda after it. Where a name that no
-/// `.` follows is there without one, `call` would fail having taken it, and this notes that. A qualified name, a name in
-/// backticks and a `$` are left to `call`.
+/// Whether `call` can read past the name at the cursor, qualified with dots as `qualifiedName` reads it: a name with `[`,
+/// `(` or a lambda after it. Where the name is there without one, or its dots don't read as a qualified name's, `call`
+/// would fail having taken what it read, and this notes that (#3329). A name with a part in backticks, and a `$`, are
+/// left to `call`.
 and private callNext (c: Cursor) =
-    if not (c.Is Name || c.Is Keyword) || (c.AdjacentAt 1 && c.IsAt(1, Dot)) then true
-    elif c.AdjacentAt 1 && (c.IsAt(1, LeftBracket) || c.IsAt(1, LeftParen)) then true
-    elif c.IsAt(1, LeftBrace) && c.OnSameLineAt 1 then true
+    let isWord (offset: int) = c.IsAt(offset, Name) || c.IsAt(offset, Keyword)
+    // Where `call` would be once it had read the qualified name whose last part is at `last`, or where it would fail.
+    let rec past (last: int) =
+        if c.AdjacentAt(last + 1) && c.IsAt(last + 1, Dot) then
+            if not (c.AdjacentAt(last + 2)) then Error(last + 2)
+            elif isWord (last + 2) then past (last + 2)
+            elif c.IsAt(last + 2, BacktickedName) then Ok None
+            else Error(last + 2)
+        else Ok(Some(last + 1))
+    if not (isWord 0) then true
     else
-        c.NoteAt 1
-        false
+        match past 0 with
+        | Ok None -> true
+        | Ok(Some after) when c.AdjacentAt after && (c.IsAt(after, LeftBracket) || c.IsAt(after, LeftParen)) -> true
+        | Ok(Some after) when c.IsAt(after, LeftBrace) && c.OnSameLineAt after -> true
+        | Ok(Some failsAt)
+        | Error failsAt ->
+            c.NoteAt failsAt
+            false
 
 /// `C(T).member` or `C(T).member(args)`: a member of a context's instance for a type, named by a capitalised context.
 and private contextMember (c: Cursor) : Expression =
@@ -332,8 +372,10 @@ and private bracketItems (c: Cursor) : Choice<Choice<Expression list, Expression
         Choice2Of2(entries |> List.map (fun (key, value) -> Expression.from key (TupleExpr [ key; value ]))), span
     else c.Report start "A map literal has an item that is not an entry: write each item as `key => value`"
 
-/// `[| a | b |` and then rows of cells, a table: the list of a record for each row, with the header's fields
-///. Each row is on a line of its own, and spans its `|`s.
+/// A table (see `TableSyntax`): a header row of field names, `| a | b |`, and then rows of cells, each on a line of its
+/// own and spanning its `|`s, in `[` and `]`: the list of a record for each row, with the header's fields. The header
+/// row starts on the line after the `[` and the `]` goes on a line of its own, or the header follows the `[` straight
+/// away, `[| a | b |`, and the `]` the last row's `|`.
 and private table (c: Cursor) : Expression =
     let start = c.Start
     c.Expect LeftBracket |> ignore
@@ -368,7 +410,7 @@ and private table (c: Cursor) : Expression =
 /// `[a, b]`, `[a, ...xs]` or `[k => v]`: a list, a concatenation of its runs and spreads, or a map. A literal that is
 /// one spread, `[...xs]`, is `[] ++ xs`, so that it is still a literal, whose spread is checked as any other is.
 and private list (c: Cursor) : Expression =
-    if (match c.At 1 with Code next -> next.Kind = Bar && next.Start = c.Start + 1 | _ -> false) then table c else
+    if TableSyntax.startsAt c.Source c.Start then table c else
     match bracketItems c with
     | Choice1Of2 segments, span ->
         let segments =

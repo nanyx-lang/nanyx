@@ -2,8 +2,7 @@
 export module preview1
 
 import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
   abi as (aligned8)
 )
 

@@ -17,11 +17,11 @@ namespace Nanyx.LanguageServer;
 /// shrinks selections along the syntax tree, renames names across a package's files, and says what each name is as
 /// semantic tokens. It also answers
 /// <c>nanyx/infoView</c>, a request of its own for the extension's info view (see <see cref="InfoViewHandler"/>), and
-/// <c>nanyx/libraryModules</c> and <c>nanyx/libraryModule</c>, which list the standard library's modules and what each
-/// exports (see <see cref="LibraryModulesHandler"/>), <c>nanyx/librarySearch</c>, which searches it by name and type,
+/// <c>nanyx/libraryModules</c>, <c>nanyx/libraryPackages</c> and <c>nanyx/libraryModule</c>, which list the standard
+/// library's modules, the packages a document can use, and what each module exports (see <see cref="LibraryModulesHandler"/>), <c>nanyx/librarySearch</c>, which searches it by name and type,
 /// <c>nanyx/addImport</c>, which imports one, and <c>nanyx/dbgSites</c>, which says where the <c>dbg</c>s a run reached are
 /// now (see <see cref="DbgSitesHandler"/>), and <c>nanyx/liveMode</c>, which says what live mode needs to know of a file
-/// (see <see cref="LiveModeHandler"/>). Each editor
+/// (see <see cref="LiveModeHandler"/>), and <c>nanyx/tests</c>, which lists a package's or a script's tests for the Testing view (see <see cref="TestsHandler"/>). Each editor
 /// feature is one handler class in <c>Handlers/</c>, registered in <see cref="Configure"/>, reading the document's
 /// last compile from <see cref="DocumentStore"/>. To add a feature, add a handler that derives from the matching
 /// OmniSharp base class and register it, as <see cref="RenameHandler"/> derives from <c>RenameHandlerBase</c>.
@@ -90,8 +90,10 @@ public static class NanyxLanguageServer
             .WithHandler<InfoViewHandler>()
             .WithHandler<LibraryModulesHandler>()
             .WithHandler<LibraryModuleHandler>()
+            .WithHandler<LibraryPackagesHandler>()
             .WithHandler<LibrarySearchHandler>()
             .WithHandler<AddImportHandler>()
             .WithHandler<DbgSitesHandler>()
-            .WithHandler<LiveModeHandler>();
+            .WithHandler<LiveModeHandler>()
+            .WithHandler<TestsHandler>();
 }

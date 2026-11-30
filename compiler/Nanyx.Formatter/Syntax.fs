@@ -139,6 +139,7 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | KindAt _ -> KindAt SourceSpan.none
             | Scoped _ -> Scoped SourceSpan.none
             | InScopeOf contexts -> InScopeOf (contexts |> List.map (fun (context, _) -> context, SourceSpan.none))
+            | Bound contexts -> Bound (contexts |> List.map (fun context -> { context with Span = SourceSpan.none }))
             | Export | Context | Private | Protected | AssociatedTypes _ -> m
         n, List.map modifier modifiers, parameters |> List.map (fun (p, t) -> p, Option.map typeExpr t), typeExpr body
 

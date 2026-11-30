@@ -2,7 +2,7 @@
 export module cli
 
 import (
-  nanyx/host.runtime
+  nanyx/host
   abi as (Output)
 )
 

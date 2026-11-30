@@ -5,10 +5,7 @@
   host library, can call them.
 export module abi
 
-import (
-  nanyx/host.memory
-  nanyx/host.runtime
-)
+import nanyx/host
 
 @extern("$root", "[waitable-set-new]")
 export def waitableSetNew: [HostRuntime] () -> I32

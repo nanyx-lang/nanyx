@@ -364,7 +364,7 @@ let internal ensureContextsExist (state: InferState) (name: Identifier) (span: S
     | unknown ->
         unknown
         |> List.map (fun (ctxName, at) ->
-            let message = $"The signature of '{name}' names it, but it is not in scope" + StandardLibraryImports.hint state.StandardLibraryExports.Value ctxName
+            let message = $"The signature of '{name}' names it, but it is not in scope" + StandardLibraryImports.hint state.StandardLibraryImports.Value ctxName
             Diagnostics.at DiagnosticCodes.UnknownContext (at |> Option.defaultValue span) message |> Diagnostics.about ctxName)
         |> Error
 

@@ -34,6 +34,38 @@ public sealed class LibraryRequestTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Only_the_modules_a_program_imports_are_listed()
+    {
+        var names = (await Modules()).Select(module => module.Name).ToList();
+
+        Assert.Contains("nanyx/collections", names);
+        Assert.Contains("nanyx/collections.mutable", names);
+        Assert.Contains("nanyx/host", names);
+        Assert.DoesNotContain("nanyx/marray", names);
+        Assert.DoesNotContain("nanyx/stack", names);
+        Assert.DoesNotContain("nanyx/host.memory", names);
+    }
+
+    [Fact]
+    public async Task A_module_lists_what_it_re_exports_with_its_own_import_and_its_place()
+    {
+        var exports = await Exports("nanyx/collections");
+
+        var fromList = Assert.Single(exports!, export => export.Name == "Stack.fromList");
+        Assert.Equal("import nanyx/collections", fromList.Import);
+        Assert.False(string.IsNullOrWhiteSpace(fromList.Documentation));
+        Assert.NotNull(fromList.Location);
+        Assert.EndsWith("stack.nyx", fromList.Location.Uri.Path);
+        Assert.Contains(exports!, export => export.Name == "Trie");
+        Assert.Contains(await Exports("nanyx/collections.mutable") ?? [], export => export.Name == "MArray.init");
+    }
+
+    [Fact]
+    public async Task A_module_a_public_one_re_exports_is_not_listed_on_its_own()
+    {
+        Assert.Null(await Exports("nanyx/marray"));    }
+
+    [Fact]
     public async Task An_attached_definition_has_its_type_its_signature_its_doc_its_import_and_its_place()
     {
         var exports = await Exports("nanyx/text");

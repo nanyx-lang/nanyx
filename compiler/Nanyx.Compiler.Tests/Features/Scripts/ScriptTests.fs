@@ -35,14 +35,14 @@ let ``A ::linter directive turns the linter on, as its entry in a manifest's lin
 
 println("hi")""")
     Assert.Empty(directives.Diagnostics)
-    Assert.Equal<string list>([ "default" ], directives.Linters.Value.Linters |> List.map _.Name)
+    Assert.Equal<string list>([ "default" ], directives.LinterPackages |> List.map _.Declaration.Name)
     Assert.Empty(directives.Linters.Value.Severities)
 
 [<Fact>]
 let ``A ::linter at the compiler's version is the linter the compiler ships`` () =
     let directives = Script.readFrom (SeededPackages.user ()) "" $"::linter nanyx.lint {Toolchain.version}\n"
     Assert.Empty(directives.Diagnostics)
-    Assert.Equal<string list>([ "default" ], directives.Linters.Value.Linters |> List.map _.Name)
+    Assert.Equal<string list>([ "default" ], directives.LinterPackages |> List.map _.Declaration.Name)
 
 [<Fact>]
 let ``A ::lint line sets the severity of a rule of the linter above it`` () =
@@ -63,19 +63,18 @@ let ``Each ::lint line is for the nearest ::linter above it`` () =
         Script.settings (Parser.Program.Header.Directives.read "" source)
         |> List.choose (function _, Result.Ok (LintSetting(linter, rule, _)) -> Some (rule.Text, linter.Text) | _ -> None)
     Assert.Equal<(string * string) list>([ "unusedBindings", "nanyx.lint"; "noTodo", "acme.lint" ], linters)
-    // The second linter is not one the compiler has, so it is the manifest's error, at its name.
+    // The second linter is not one the compiler ships, so it is an error, at its name.
     let directives = Script.readFrom (SeededPackages.user ()) "" source
     let diagnostic = Assert.Single(directives.Diagnostics)
-    Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, diagnostic.Code)
+    Assert.Equal(DiagnosticCodes.InvalidDirective.Code, diagnostic.Code)
     Assert.Equal("acme.lint", source.Substring(diagnostic.Span.Value.Start, diagnostic.Span.Value.End - diagnostic.Span.Value.Start))
-    Assert.Equal(Some(Some Severity.Error), directives.Linters.Value.Severities |> Map.tryFind "default/unusedBindings")
 
 [<Fact>]
 let ``A #! line, comments and blank lines can come among the directives`` () =
     let source = "#!/usr/bin/env nanyx run\n-- Says hello.\n::linter nanyx.lint\n::lint unusedBindings #error\n\n::format lineWidth 80\n" + unusedBinding
     let directives = Script.readFrom (SeededPackages.user ()) "" source
     Assert.Empty(directives.Diagnostics)
-    Assert.Equal(Some(Some Severity.Error), directives.Linters.Value.Severities |> Map.tryFind "default/unusedBindings")
+    Assert.Equal(Some(Some Severity.Error), directives.LinterPackages.Head.Severities |> Map.tryFind "default/unusedBindings")
     Assert.Equal<string list>([ "default/unusedBindings" ], codesOf (compile source))
 
 [<Theory>]
@@ -103,7 +102,7 @@ let private directiveError (source: string) =
     diagnostic, source.Substring(span.Start, span.End - span.Start)
 
 [<Theory>]
-[<InlineData("::linter nope", "NYX0023", "nope", "There is no linter 'nope': the linters are 'nanyx.lint'")>]
+[<InlineData("::linter nope", "NYX0009", "nope", "The compiler ships no linter 'nope'")>]
 [<InlineData("::linter nanyx.lint ../lint", "NYX0009", "../lint", "A linter cannot be found by its directory yet")>]
 [<InlineData("::linter nanyx.lint 0.0.1", "NYX0029", "0.0.1", "The compiler ships 'nanyx.lint'")>]
 [<InlineData("::linter", "NYX0009", "::linter", "`::linter` takes a linter: write `::linter nanyx.lint`")>]

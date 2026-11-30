@@ -32,8 +32,8 @@ type Package =
       /// The linter packages its manifest's `linters` names, read, for the package a build builds; none for a package
       /// it depends on, whose linters don't run on it.
       LinterPackages: LinterPackage list
-      /// The linters a build runs over each of its modules: those built into the compiler its manifest turns on, and
-      /// those `withLinters` makes from `LinterPackages`.
+      /// The linters a build runs over each of its modules, those `withLinters` makes from `LinterPackages`, with the
+      /// severities its manifest sets: none until they are made.
       Linters: LinterOptions }
 
 /// A linter package a manifest's `linters` names, read: what it declares, its package, and the severities the entry's
@@ -238,9 +238,15 @@ module Package =
                         DiagnosticCodes.DependencyNotLocked
                         $"The linter '{name}' {requirement} is not locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `(package = \"{name}\", path = \"../{name}\")`"
         | Result.Ok _, Some locked when not (VersionRequirement.accepts requirement locked.Version) ->
-            error
-                DiagnosticCodes.InvalidManifestValue
-                $"'{Lockfile.fileName}' locks '{name}' {locked.Version}, but this dependency accepts only {requirement} and the versions compatible with it"
+            match seeded with
+            // A package the compiler ships, which the manifest now asks for at the compiler's version, as an entry that
+            // names none does, though a lockfile written by an earlier compiler locks that compiler's: the copy this one
+            // seeded, as if it weren't locked yet, and the next lockfile it writes locks it.
+            | Some copy when VersionRequirement.accepts requirement copy.Version -> Result.Ok(Seeded copy)
+            | _ ->
+                error
+                    DiagnosticCodes.InvalidManifestValue
+                    $"'{Lockfile.fileName}' locks '{name}' {locked.Version}, but this dependency accepts only {requirement} and the versions compatible with it"
         | Result.Ok _, Some locked ->
             let directory = PackageStore.directoryOf lookup.Store name locked.Version
             match seeded with
@@ -386,10 +392,15 @@ module Package =
         reached
 
     /// What the build of the package whose manifest is `manifest` reads packages from: `store`, and the lockfile beside
-    /// the manifest, if it has one; or what is wrong with the lockfile.
+    /// the manifest, if it has one; or what is wrong with the lockfile. A package this compiler ships reads none (see
+    /// `ShippedPackages.isThisCompilers`): a lockfile beside one, as another compiler's `nanyx test` left, would lock that
+    /// compiler's shipped packages.
     let private lookupFor (store: PackageStore) (manifest: Manifest) : Result<Lookup, string list> =
-        Lockfile.read (Lockfile.pathIn manifest.Root)
-        |> Result.map (fun locked -> { Store = store; Locked = defaultArg locked Lockfile.empty })
+        if ShippedPackages.isThisCompilers manifest.Name manifest.Version then
+            Result.Ok { Store = store; Locked = Lockfile.empty }
+        else
+            Lockfile.read (Lockfile.pathIn manifest.Root)
+            |> Result.map (fun locked -> { Store = store; Locked = defaultArg locked Lockfile.empty })
 
     /// The linter package `entry` names, read from its manifest, which must declare it a linter (see `LinterPackages`),
     /// with the packages it depends on, found through `lookup` as a dependency is but apart from the build's own: one from
@@ -509,6 +520,27 @@ module Package =
             | Result.Ok host -> Result.Ok { package with Host = host |> Option.map fst; HostPackage = host |> Option.map snd }
             | Result.Error problems -> Result.Error(problems |> List.map describe |> String.concat "; ")
 
+    /// The host `package` that a manifest in `root` names, found by its `path`, relative to `root`, or else from the index at
+    /// its `version`, or at the compiler's if it ships the host, as a build of the package finds it, with the lockfile
+    /// beside the manifest; none if it can't be found or read. For the editor, which reads the host's settings (see
+    /// `ManifestEditing`).
+    let hostNamed (store: PackageStore) (root: string) (package: string) (path: string option) (version: string option) : Host option =
+        let requirement =
+            match version with
+            | Some written -> VersionRequirement.tryParse written
+            | None when List.contains package (ShippedPackages.names ()) -> Some atCompilerVersion
+            | None -> None
+        let entry : HostEntry =
+            { Package = package
+              Path = path |> Option.map (fun path -> Path.GetFullPath(Path.Combine(root, path)))
+              Version = requirement
+              Span = SourceSpan.none
+              Settings = [] }
+        let locked = Lockfile.read (Lockfile.pathIn root) |> Result.toOption |> Option.flatten |> Option.defaultValue Lockfile.empty
+        match hostIn { Store = store; Locked = locked } (Reached()) (Some entry) with
+        | Result.Ok(Some(host, _)) -> Some host
+        | _ -> None
+
     /// The package `path` names: a manifest, or a directory in or under the package, with the packages it depends on,
     /// found in `store`. An error says why there is none.
     let findIn (store: PackageStore) (path: string) : Result<Package, string list> =
@@ -523,12 +555,10 @@ module Package =
         else
             Result.Error [ $"'{path}' is neither a directory nor a {Manifest.extension} manifest" ]
 
-    /// The linter options of `builtIn`, those built into the compiler that a manifest turns on, with the linters `make`
-    /// makes from `linters`, each at the severities its entry's `settings` give. A linter that can't be made fails each
-    /// module it would lint, with why, as a linter that fails does (`Linters.failedRule`), and the compile goes on. The
-    /// package of a linter the compiler has built in runs as that linter, beside its rules (`Linters.withPackage`); where
-    /// it can't be made (the compiler's core, or the browser's, can't run one), its rules run alone.
-    let linterOptions (make: LinterPackage -> Result<Linter, string>) (builtIn: LinterOptions) (linters: LinterPackage list) : LinterOptions =
+    /// `options`, the severities a manifest sets the linter host's own checks, with the linters `make` makes from
+    /// `linters`, in order, each at the severities its entry's `settings` give. A linter that can't be made fails each
+    /// module it would lint, with why, as a linter that fails does (`Linters.failedRule`), and the compile goes on.
+    let linterOptions (make: LinterPackage -> Result<Linter, string>) (options: LinterOptions) (linters: LinterPackage list) : LinterOptions =
         let made (linter: LinterPackage) =
             match make linter with
             | Result.Ok made -> made
@@ -537,19 +567,8 @@ module Package =
                   Package = linter.Entry.Package
                   Rules = linter.Declaration.Rules
                   Lint = fun _ -> failwith reason }
-        let withPackages, others =
-            linters
-            |> List.fold
-                (fun (running: Linter list, others: Linter list) linter ->
-                    match running |> List.tryFindIndex (fun known -> known.Package = linter.Entry.Package) with
-                    | Some index ->
-                        match make linter with
-                        | Result.Ok made -> running |> List.updateAt index (Linters.withPackage made running.[index]), others
-                        | Result.Error _ -> running, others
-                    | None -> running, others @ [ made linter ])
-                (builtIn.Linters, [])
-        { Linters = withPackages @ others
-          Severities = linters |> List.fold (fun severities linter -> Map.foldBack Map.add linter.Severities severities) builtIn.Severities }
+        { Linters = options.Linters @ (linters |> List.map made)
+          Severities = linters |> List.fold (fun severities linter -> Map.foldBack Map.add linter.Severities severities) options.Severities }
 
     /// The linter packages `entries` name, a script's `::linter` directives' (see `Script`), each read as a manifest's
     /// are, with no lockfile, so that a shipped linter is its seeded copy, from `store`; and what is wrong with them, at
@@ -577,13 +596,6 @@ module Package =
                 let linters = manifest.LinterPackages |> List.choose (linterIn lookup >> Result.toOption)
                 Some(linterOptions make manifest.Linters linters)
             | Result.Error _ -> None
-        | _ -> None
-
-    /// The linters built into the compiler that the package manifest a file is under turns on, if it has one that reads,
-    /// with its linter packages left unread: for a compile that can't run them.
-    let builtInLintersFor (filePath: string) : LinterOptions option =
-        match Manifest.tryFind (Path.GetDirectoryName(Path.GetFullPath filePath)) with
-        | Result.Ok (Some manifest) -> Manifest.read manifest |> Result.toOption |> Option.map _.Linters
         | _ -> None
 
     /// An error for each `::` directive at the top of the file at `filePath`, whose text is `source`, which is in the
@@ -661,7 +673,8 @@ module Package =
     /// its host and its `@entry` is an ordinary def; a source file's include the test files, so that an editor finds a
     /// name's uses in them too. A file the manifest selects that is not on disk yet (an editor's new buffer) is one of
     /// them. The manifest's problems are the error if it does not read: which files it selects can't be known, and the
-    /// file can't be checked as a script without blaming its package imports.
+    /// file can't be checked as a script without blaming its package imports. So are the host's, if it names one that
+    /// can't be read.
     let modulesFor (store: PackageStore) (filePath: string) : Result<PackageModules option, Diagnostic list> =
         let filePath = Path.GetFullPath filePath
         let directory = Path.GetDirectoryName filePath
@@ -676,7 +689,11 @@ module Package =
                     match dependenciesIn lookup reached [ manifest.Path, manifest.Name ] manifest.Dependencies with
                     | Result.Ok dependencies -> dependencies
                     | Result.Error _ -> []
-                let host = match hostIn lookup reached manifest.Host with Result.Ok host -> host | Result.Error _ -> None
+                match hostIn lookup reached manifest.Host with
+                // A host the manifest names but that can't be read is its problems, not no host: without one, an
+                // `@entry` would be blamed for being in a library.
+                | Result.Error problems -> Result.Error(problems |> List.map (diagnosticOf manifest.PackageSpan))
+                | Result.Ok host ->
                 let sources = sources manifest
                 let tests = testFiles manifest
                 let package =
@@ -775,7 +792,7 @@ module Package =
                 | true, checkedModule ->
                     listener.ModuleReused key
                     Result.Ok checkedModule
-                | false, _ -> Compiler.typecheckModule checkedModules origin source Set.empty
+                | false, _ -> Compiler.typecheckPackageFile checkedModules origin source
             for KeyValue(checkedKey, result) in Seq.append checkedModules [ Collections.Generic.KeyValuePair(key, checkedModule) ] do
                 match result with
                 | Result.Ok checked -> checkedOnce.TryAdd(checkedKey, checked) |> ignore

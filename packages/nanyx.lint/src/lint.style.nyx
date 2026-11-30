@@ -1,0 +1,223 @@
+--| The rules about how code is written: `semicolons`, `strayDocComments`, `useInBraces` and
+  `shadowedPreludeNames`.
+module lint.style
+
+import (
+  lint.edits as (spanBetween)
+  lint.tree as (blocksWithin, itemExprs, moduleExprs)
+  nanyx.analysis/analysis as (Analysis, Fix, Report)
+  nanyx.analysis/syntax as (Module, Span, Statement)
+)
+
+--| A report of the rule `rule` at `span`.
+def report: string, Span, string, list(Fix) -> Report = { rule, span, message, fixes ->
+  (rule = rule, span = span, message = message, subject = #none, related = [], fixes = fixes)
+}
+
+--| How many spaces and tabs `line` starts with.
+def indentOf: string -> int = { line ->
+  if string.startsWith(line, " ") or string.startsWith(line, "\t") then
+    1 + indentOf(string.skip(line, 1))
+  else
+    0
+}
+
+--| The report of the `;` between `before` and `after`, two statements of `block`, if they are
+  separated by one. Where `after` starts a line of the block, its fix puts it on a line of its
+  own, at the block's indent.
+def separator
+  : string, list(Statement), Statement, Statement -> #some(Report) | #skip
+  = { source, block, before, after ->
+    if before.span.end < 0 or before.span.end >= after.span.start or
+      after.span.start > string.length(source) then
+      #skip
+    else
+      def between = string.substring(
+        source
+        start = before.span.end
+        length = after.span.start - before.span.end
+      )
+
+      if string.replace(
+          string.replace(between, pattern = " ", replacement = "")
+          pattern = "\t"
+          replacement = ""
+        ) != ";" then
+        #skip
+      else
+        def offset =
+          match string.indexOf(between, ";")
+            | #some(at) -> before.span.end + at
+            | #notFound -> before.span.end
+
+        def span = spanBetween(source, offset, offset + 1)
+        def lineStart = offset - span.column
+        def indent = indentOf(string.substring(source, start = lineStart, length = span.column))
+
+        def startsTheLine = list.any(
+          block
+          { s -> s.span.line == after.span.line and s.span.column == indent }
+        )
+
+        def fixes =
+          if startsTheLine then
+            [
+              (
+                title = "Put the statement on a line of its own"
+                edits = [
+                  (
+                    span = spanBetween(source, before.span.end, after.span.start)
+                    newText = "\n" ++ string.substring(source, start = lineStart, length = indent)
+                  )
+                ]
+              )
+            ]
+          else
+            []
+
+        #some(
+          report(
+            "semicolons"
+            span
+            "Put each statement on a line of its own, rather than separating them with `;`"
+            fixes
+          )
+        )
+  }
+
+--| `semicolons`: statements separated by `;` on one line, rather than written one per line.
+  Where the statements are a block's lines, its fix puts the statement after the `;` on a line of
+  its own, at the block's indent; a match arm's or a lambda's one-line body is left to the author
+  to lay out.
+export def semicolons: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+
+  def ofBlock = { block ->
+    list.filterMap(
+      list.zip(block, list.skip(block, 1))
+      { pair ->
+        def (before, after) = pair
+        separator(text, block, before, after)
+      }
+    )
+  }
+
+  list.sortBy(
+    list.flatMap(list.flatMap(list.flatMap(m, itemExprs), blocksWithin), ofBlock)
+    { r -> r.span.start }
+  )
+}
+
+--| A doc comment as ordinary comments: its `--|` made `--`, and each of its continuation lines a
+  `--` comment at the indent it has.
+def asOrdinaryComment: string -> string = { written ->
+  def line = { index, text ->
+    if index == 0 then
+      "--" ++ string.skip(text, 3)
+    else if string.isBlank(text) then
+      text
+    else
+      def indent = indentOf(text)
+      string.take(text, indent) ++ "-- " ++ string.skip(text, indent)
+  }
+
+  string.join(list.mapIndexed(string.split(written, on = "\n"), line), "\n")
+}
+
+--| `strayDocComments`: a doc comment (`--|`) that documents nothing, because what follows it is
+  not something a doc comment can document. Its fix makes it an ordinary comment.
+export def strayDocComments: [Analysis] Module -> list(Report) = { _ ->
+  def text = source()
+
+  list.filterMap(
+    docComments()
+    { comment ->
+      match comment.documents
+        | #nothing ->
+          def written = string.substring(
+            text
+            start = comment.span.start
+            length = comment.span.end - comment.span.start
+          )
+
+          #some(
+            report(
+              "strayDocComments"
+              comment.span
+              "This doc comment documents nothing: put it on the line before a definition, a type, a field or a tag, or make it an ordinary comment with `--`"
+              [
+                (
+                  title = "Make it an ordinary comment"
+                  edits = [(span = comment.span, newText = asOrdinaryComment(written))]
+                )
+              ]
+            )
+          )
+        | _ -> #skip
+    }
+  )
+}
+
+--| `useInBraces`: `use X in { ... }`, where the body is a lambda of no arguments written with
+  braces, as if they made a block. The context is loaded only to make the function, not when it
+  is called, and the statements are not run. A lambda written with its `()` argument,
+  `{ () -> ... }`, says it means a function.
+export def useInBraces: [Analysis] Module -> list(Report) = { m ->
+  list.filterMap(
+    moduleExprs(m)
+    { e ->
+      match e.kind
+        | #useIn(u) ->
+          match u.body.kind
+            | #lambda(l) ->
+              if list.isEmpty(l.parameters) and not l.takesUnit then
+                #some(
+                  report(
+                    "useInBraces"
+                    u.body.span
+                    "The braces make this a function of no arguments, not a block run with the context loaded: put the statements on the lines after `in`, indented"
+                    []
+                  )
+                )
+              else
+                #skip
+            | _ -> #skip
+        | _ -> #skip
+    }
+  )
+}
+
+--| `shadowedPreludeNames`: a top-level def, a local def, a lambda's argument or a variable a pattern
+  binds whose name is one the prelude brings into scope, which it hides wherever it is in scope
+  itself. There is no fix, since a fix's edits cannot ask for the new name.
+export def shadowedPreludeNames: [Analysis] Module -> list(Report) = { _ ->
+  def names = set.fromList(preludeNames())
+
+  def isBinding = {
+    | #topLevel -> true
+    | #local -> true
+    | #parameter -> true
+    | #patternVariable -> true
+    | _ -> false
+  }
+
+  list.filterMap(
+    symbols()
+    { symbol ->
+      match symbol.declaration
+        | #some(at) ->
+          if isBinding(symbol.kind) and set.contains(names, symbol.name) then
+            #some(
+              rule = "shadowedPreludeNames"
+              span = at
+              message = "The prelude's '{symbol.name}' can't be named where it is in scope"
+              subject = #some(symbol.name)
+              related = []
+              fixes = []
+            )
+          else
+            #skip
+        | #none -> #skip
+    }
+  )
+}

@@ -45,6 +45,11 @@ let ``A protected or private type keeps its word after the =`` () =
 let ``A type in a scoped context's scope keeps its context before its kind`` () =
     unchanged "export type Cursor = [Tx] protected (row: int)\n"
     Assert.Equal("type MRef(a) = [Memory] protected (value: a)\n", format "type MRef(a) =   [ Memory ]   protected (value: a)")
+
+[<Fact>]
+let ``A bounded type keeps its bound between type and its name`` () =
+    unchanged "export type [Num(a), ToString(a)] Length(a) = protected (base: a)\n"
+    Assert.Equal("type [Convert(a, b)] Bridge(a, b) = (from: a, to: b)\n", format "type [ Convert( a,b ) ] Bridge(a, b) = (from: a, to: b)")
 [<Fact>]
 let ``A union written over several lines keeps one case per line, each starting with a bar`` () =
     let written = lines [ "type Shape ="; "  | #circle(radius: float)"; "  | #rectangle(width: float, height: float)" ]

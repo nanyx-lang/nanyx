@@ -58,8 +58,7 @@ type HostEntry =
 
 /// A linter package an entry of a manifest's `linters` names: one from the package index, at a version,
 /// `(package = "acme.lint", version = "1.0.0")`, or one found by its path, `(package = "acme.lint", path = "../lint")`.
-/// A linter the compiler has built in (see `Linters.all`) is both: its own rules, in `LinterOptions`, and the shipped
-/// package its rules are moving to, at the compiler's version, which runs beside them (see `Package.linterOptions`).
+/// One the compiler ships, as the official linter, `(package = "nanyx.lint")`, is at the compiler's version.
 type LinterEntry =
     { /// The linter's package.
       Package: string
@@ -102,8 +101,8 @@ type Manifest =
       Dependencies: Dependency list
       /// The files from GitHub it depends on, each a module of the package, in the order `dependencies` lists them.
       Files: FileReference list
-      /// The linters built into the compiler that the manifest's `linters` turns on, and the severities their
-      /// `settings` set.
+      /// The severities the manifest's `lint` sets the linter host's own checks (see `Linters.host`), with no linters:
+      /// a build adds those it makes from `LinterPackages` (see `Package.linterOptions`).
       Linters: LinterOptions
       /// The linter packages the manifest's `linters` names, in the order it lists them, which a build reads (see
       /// `Package.LinterPackages`).
@@ -125,10 +124,10 @@ module Manifest =
     /// The manifest's file extension.
     let extension = ".nyxp"
 
-    /// The fields a manifest may have. `formatter` is the formatter's, which checks what is in it.
-    let private fields = [ "package"; "dependencies"; "linters"; "host"; "formatter" ]
+    /// The fields a manifest may have (see `ManifestSchema`). `formatter` is the formatter's, which checks what is in it.
+    let private fields = ManifestSchema.names ManifestSchema.manifest
 
-    let private packageFields = [ "name"; "version"; "sources"; "tests"; "repository"; "nanyx"; HostPackages.field; HostLibraries.field; LinterPackages.field ]
+    let private packageFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "package" ])
 
     /// Whether `manifest` is a test package's: one that selects test files and no sources, `sources = []` or none at
     /// all, to hold the tests of the packages it depends on. It has no `@entry` and exports nothing, so only a test
@@ -136,10 +135,10 @@ module Manifest =
     let isTestPackage (manifest: Manifest) = manifest.Sources.IsEmpty && not manifest.Tests.IsEmpty
 
     /// The fields of an entry of `linters`.
-    let private entryFields = [ "package"; "version"; "path"; "settings" ]
+    let private entryFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "linters" ])
 
     /// The fields of the `host` entry.
-    let private hostFields = [ "package"; "version"; "path"; "settings" ]
+    let private hostFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "host" ])
 
     /// Lower-case dotted names, as packaging.md proposes: `acme.web`, `word_counter`.
     let internal namePattern = Regex(@"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
@@ -153,12 +152,7 @@ module Manifest =
     let private versionPattern = Regex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
 
     /// The severities a rule can be given, by name, `off` turning it off. A manifest writes them as tags, `#error`.
-    let severities =
-        [ "error", Some Severity.Error
-          "warning", Some Severity.Warning
-          "info", Some Severity.Info
-          "hint", Some Severity.Hint
-          "off", None ]
+    let severities = ManifestSchema.severities
 
     /// `text` with its line breaks `\n`, as a manifest or a script is read.
     let internal normalized (text: string) = text.Replace("\r\n", "\n").Replace("\r", "\n")
@@ -252,40 +246,17 @@ module Manifest =
 
     let private anyText = Regex ".*"
 
-    /// The entry `value` of `linters`, or `host`, as `what`: the package it names, which `known` finds, if the entry
-    /// is right. The linters and hosts are the ones the compiler ships, so the version must be the compiler's own. Its `settings`, if any, are left to `settings`.
-    let private entry (problems: Problems) (what: string) (known: string -> Result<'a, string>) (value: DataValue) : (DataField list * 'a) option =
-        problems.Record what entryFields value
-        |> Option.bind (fun fields ->
-            let version = problems.RequiredText what value.Location fields "version" versionPattern "a semantic version, `1.2.0`"
-            match problems.RequiredText what value.Location fields "package" anyText "" with
-            | Some name ->
-                match known name with
-                | Result.Ok found ->
-                    match version with
-                    | Some version when version <> Toolchain.version ->
-                        problems.Add
-                            DiagnosticCodes.VersionNotShipped
-                            (DataValue.field "version" fields).Value.Value.Location
-                            $"The compiler ships '{name}' {Toolchain.version}, not {version}: name a package the compiler ships at its version exactly"
-                    | _ -> ()
-                    Some(fields, found)
-                | Result.Error message ->
-                    problems.Add DiagnosticCodes.InvalidManifestValue (DataValue.field "package" fields).Value.Value.Location message
-                    None
-            | None -> None)
+    /// The versions of a package the compiler ships that an entry without a `version` accepts: the compiler's own.
+    let private shippedVersion () = VersionRequirement.tryParse Toolchain.version
 
     /// The severities as a manifest writes them: `#error`, `#warning`, ...
     let private severityTags = severities |> List.map (fst >> sprintf "#%s") |> String.concat ", "
 
-    /// The severities `settings`, an entry of `linters`, gives the rules of the linter package `package`, whose codes
-    /// start with `name` and whose rules are `rules`: `settings = (rules = (unusedBindings = #error))`, by code. A rule
-    /// the linter doesn't have is an error that names those it has.
-    let private settingsOf (problems: Problems) (package: string) (name: string) (rules: Rule list) (settings: DataValue) : (string * Severity option) list =
-        let known = rules @ [ Linters.failedRule ] |> List.map _.Id
-        problems.Record $"the settings of '{package}'" [ "rules" ] settings
-        |> Option.bind (DataValue.field "rules")
-        |> Option.bind (fun field -> problems.Record $"the rules of '{package}'" known field.Value)
+    /// The severities `value`, `what` in messages, gives the rules `rules`, whose codes start with `name`: `(unusedBindings
+    /// = #error)`, by code. A rule not among them is an error that names those there are.
+    let private severitiesOf (problems: Problems) (what: string) (name: string) (rules: Rule list) (value: DataValue) : (string * Severity option) list =
+        let known = rules |> List.map _.Id
+        problems.Record what known value
         |> Option.defaultValue []
         |> List.choose (fun rule ->
             match rule.Value.Data with
@@ -299,12 +270,35 @@ module Manifest =
                     $"the rule {rule.Name} must be {severityTags}, not {DataValue.describe rule.Value}"
                 None)
 
+    /// The severities `settings`, an entry of `linters`, gives the rules of the linter package `package`, whose codes
+    /// start with `name` and whose rules are `rules`: `settings = (rules = (unusedBindings = #error))`, by code. A rule
+    /// the linter doesn't have is an error that names those it has.
+    let private settingsOf (problems: Problems) (package: string) (name: string) (rules: Rule list) (settings: DataValue) : (string * Severity option) list =
+        problems.Record $"the settings of '{package}'" [ "rules" ] settings
+        |> Option.bind (DataValue.field "rules")
+        |> Option.map (fun field -> severitiesOf problems $"the rules of '{package}'" name (rules @ [ Linters.failedRule ]) field.Value)
+        |> Option.defaultValue []
+
+    /// The severities `value`, the manifest's `lint`, gives the linter host's own checks (see `Linters.host`):
+    /// `lint = (unusedAllows = #off)`, by code.
+    let private hostChecksOf (problems: Problems) (what: string) (value: DataValue) : (string * Severity option) list =
+        severitiesOf problems what Linters.host.Name Linters.host.Rules value
+
     /// The linter package `name` the entry `value` of `linters`, whose fields are `fields`, names, if the entry is right:
-    /// one from the index, at a version, or one found by its `path`, relative to `root`, which has no version. Whether it
-    /// is a linter, and whether its `settings` name its rules, is known once it is read (see `Package`).
+    /// one from the index, at a version, or one found by its `path`, relative to `root`, which has no version. A linter
+    /// the compiler ships, as the official one, `nanyx.lint`, is at the compiler's version, which it may leave out.
+    /// Whether it is a linter, and whether its `settings` name its rules, is known once it is read (see `Package`).
     let private readLinterPackage (problems: Problems) (root: string) (name: string) (fields: DataField list) (value: DataValue) : LinterEntry option =
         let entry path version = { Package = name; Path = path; Version = version; Span = value.Location; Settings = DataValue.field "settings" fields |> Option.map _.Value }
+        let shipped = List.contains name (ShippedPackages.names ())
         match DataValue.field "path" fields, DataValue.field "version" fields with
+        | None, None when shipped -> shippedVersion () |> Option.map (fun version -> entry None (Some version))
+        | None, Some { DataField.Value = { DataValue.Data = DataString written } as version } when shipped && written <> Toolchain.version ->
+            problems.Add
+                DiagnosticCodes.VersionNotShipped
+                version.Location
+                $"The compiler ships '{name}' {Toolchain.version}, not {written}: name a package the compiler ships at its version exactly"
+            None
         | Some _, Some version ->
             problems.Add DiagnosticCodes.InvalidManifestValue version.NameSpan $"The linter '{name}' is found by its path, so it has no version: give one or the other"
             None
@@ -327,69 +321,30 @@ module Manifest =
                 $"The linter '{name}' has no `path` or `version`: give the directory its package is in, `path = \"../lint\"`, or the version to download, `version = \"1.0\"`"
             None
 
-    /// The linter options of the manifest's `linters`, for the linters the compiler has built in, and the linter packages
-    /// it names, each found relative to `root`: one entry per linter to run, whose `settings` give its rules' severities,
-    /// `settings = (rules = (unusedBindings = #error))`. Without `root` (a script's directives), only the linters the
-    /// compiler has built in can be named.
-    let private readLinters (problems: Problems) (root: string option) (value: DataValue) : LinterOptions * LinterEntry list =
-        let builtIn (name: string) = Linters.all |> List.tryFind (fun linter -> linter.Package = name)
-        let linter (name: string) =
-            match builtIn name with
-            | Some linter -> Result.Ok linter
-            | None -> Result.Error $"There is no linter '{name}': the linters are {quoted (Linters.all |> List.map _.Package)}"
-        let read (value: DataValue) : Choice<Linter * (string * Severity option) list * LinterEntry option, LinterEntry> option =
-            let packageEntry =
-                match root, value.Data with
-                | Some root, DataRecord fields ->
-                    match DataValue.field "package" fields with
-                    | Some { DataField.Value = { DataValue.Data = DataString name } } when (builtIn name).IsNone -> Some(root, name, fields)
-                    | _ -> None
-                | _ -> None
-            match packageEntry with
-            | Some (root, name, fields) ->
-                problems.Record "a linter" entryFields value |> ignore
-                match problems.Text "a linter" fields "package" namePattern nameRule with
-                | Some _ -> readLinterPackage problems root name fields value |> Option.map Choice2Of2
-                | None -> None
-            | None ->
-                entry problems "a linter" linter value
-                |> Option.map (fun (fields, linter) ->
-                    DataValue.field "path" fields
-                    |> Option.iter (fun path ->
-                        problems.Add DiagnosticCodes.InvalidManifestValue path.NameSpan $"The compiler has '{linter.Package}' built in, so it has no `path`: name it at the compiler's version")
-                    let severities = DataValue.field "settings" fields |> Option.map (fun field -> settingsOf problems linter.Package linter.Name linter.Rules field.Value) |> Option.defaultValue []
-                    // It is a shipped linter package too, which runs beside the rules the compiler has built in (see
-                    // `Package.linterOptions`), at the version the entry names, which is the compiler's.
-                    let package =
-                        match DataValue.field "version" fields with
-                        | Some { DataField.Value = { DataValue.Data = DataString written } } ->
-                            VersionRequirement.tryParse written
-                            |> Option.map (fun requirement ->
-                                { Package = linter.Package
-                                  Path = None
-                                  Version = Some requirement
-                                  Span = value.Location
-                                  Settings = DataValue.field "settings" fields |> Option.map _.Value })
-                        | _ -> None
-                    Choice1Of2(linter, severities, package))
-        let chosen =
+    /// The linter packages the manifest's `linters` names, each found relative to `root`, in the order it lists them: one
+    /// entry per linter to run, whose `settings` give its rules' severities once it is read, `settings = (rules =
+    /// (unusedBindings = #error))`.
+    let private readLinters (problems: Problems) (root: string) (value: DataValue) : LinterEntry list =
+        let read (value: DataValue) : LinterEntry option =
+            problems.Record "a linter" entryFields value
+            |> Option.bind (fun fields ->
+                match problems.RequiredText "a linter" value.Location fields "package" namePattern nameRule with
+                | Some name -> readLinterPackage problems root name fields value
+                | None -> None)
+        let packages =
             match value.Data with
             | DataList entries -> entries |> List.choose read
             | _ ->
                 problems.Add DiagnosticCodes.InvalidManifestValue value.Location $"`linters` must be a list of linters, `[(package = ...)]`, not {DataValue.describe value}"
                 []
-        let builtInChosen = chosen |> List.choose (function Choice1Of2(linter, severities, _) -> Some(linter, severities) | Choice2Of2 _ -> None)
-        let packages = chosen |> List.choose (function Choice2Of2 entry -> Some entry | Choice1Of2(_, _, entry) -> entry)
         problems.Repeats
             (packages |> List.map (fun entry -> entry.Package, entry.Span))
             (fun name -> $"The linter '{name}' is listed twice, but a package lists each linter it runs once: remove one")
-        // In the order the compiler has them, so diagnostics come out in the same order whatever the manifest's.
-        { Linters = Linters.all |> List.filter (fun linter -> builtInChosen |> List.exists (fun (a, _) -> a.Name = linter.Name))
-          Severities = builtInChosen |> List.collect snd |> Map.ofList },
         packages
 
-    /// The host the manifest's `host` names, if the entry is right: a package from the index, at a version, or one found
-    /// by its `path`, relative to `root`, which has no version. Whether it is a host is known once it is read (see
+    /// The host the manifest's `host` names, if the entry is right: a package from the index, at a version, which a host
+    /// the compiler ships may leave out to mean the compiler's own, or one found by its `path`, relative to `root`, which
+    /// has no version. Whether it is a host is known once it is read (see
     /// `Package`). Its `settings`, a record,
     /// are checked against those the host takes once the host is read (see `Package`).
     let private readHost (problems: Problems) (root: string) (value: DataValue) : HostEntry option =
@@ -413,6 +368,9 @@ module Manifest =
             | Some name, None when (RenamedPackages.asHost name).IsSome ->
                 problems.AddAbout DiagnosticCodes.RenamedPackage (DataValue.field "package" fields).Value.Value.Location name (RenamedPackages.asHost name).Value
                 None
+            // A host the compiler ships may leave out its version, which is then the compiler's: the one it ships.
+            | Some name, None when (DataValue.field "version" fields).IsNone && List.contains name (ShippedPackages.names ()) ->
+                shippedVersion () |> Option.map (fun version -> { Package = name; Path = None; Version = Some version; Span = value.Location; Settings = settings })
             | Some name, None ->
                 problems.RequiredText "the host" value.Location fields "version" versionPattern "a semantic version, `1.2.0`"
                 |> Option.bind VersionRequirement.tryParse
@@ -456,7 +414,13 @@ module Manifest =
         problems.Record what [ LinterPackages.rootField; LinterPackages.nameField; LinterPackages.rulesField ] value
         |> Option.iter (fun fields ->
             problems.RequiredText what value.Location fields LinterPackages.rootField anyText "" |> ignore
-            problems.RequiredText what value.Location fields LinterPackages.nameField linterNamePattern "a word in camelCase, the first part of its rules' codes, as `acme`" |> ignore
+            match problems.RequiredText what value.Location fields LinterPackages.nameField linterNamePattern "a word in camelCase, the first part of its rules' codes, as `acme`" with
+            | Some name when name = Linters.host.Name ->
+                problems.Add
+                    DiagnosticCodes.InvalidManifestValue
+                    (DataValue.field LinterPackages.nameField fields).Value.Value.Location
+                    $"The linter host's own checks have the codes that start `{name}/`, as `{name}/unusedAllows`: give the linter another name"
+            | _ -> ()
             let severityTags = LinterPackages.defaultSeverities |> List.map (fst >> sprintf "#%s") |> String.concat ", "
             match DataValue.field LinterPackages.rulesField fields with
             | Some { DataField.Value = { DataValue.Data = DataList rules } } ->
@@ -505,7 +469,7 @@ module Manifest =
             problems.AddAbout DiagnosticCodes.HostNameConvention (DataValue.field "name" fields).Value.Value.Location name message
 
     /// The fields of an entry of `dependencies`.
-    let private dependencyFields = [ "package"; "module"; "path"; "version"; "github"; "rev"; "commit" ]
+    let private dependencyFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "dependencies" ])
 
     /// What a module name must be, as the name a manifest gives a file from GitHub.
     let private modulePattern = Regex(@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$")
@@ -609,7 +573,7 @@ module Manifest =
             None
 
     /// The packages the manifest's `dependencies` lists, each in a directory relative to `root`, one the compiler ships,
-    /// named at the compiler's version exactly, one from the index, at a version, or one on GitHub; and the files on
+    /// at the compiler's version if it names none, one from the index, at a version, or one on GitHub; and the files on
     /// GitHub it lists, each a module of the package. `pin` finds the commit for the
     /// fix of a GitHub reference that is not pinned to one.
     let private readDependencies (problems: Problems) (pin: Pin) (root: string) (value: DataValue) : Dependency list * FileReference list =
@@ -645,6 +609,12 @@ module Manifest =
                 | _ ->
                     problems.Add DiagnosticCodes.InvalidManifestValue version.Value.Location $"a dependency's version must be a string, {VersionRequirement.rule}, not {DataValue.describe version.Value}"
                     None
+            // A package the compiler ships may leave out its version, which is then the compiler's: the copy it ships.
+            | None, None when name |> Option.exists (fun name -> List.contains name (ShippedPackages.names ())) ->
+                shippedVersion ()
+                |> Option.map (fun requirement ->
+                    let span = (DataValue.field "package" fields).Value.Value.Location
+                    { Name = name.Value; Source = FromIndex requirement; NameSpan = span; SourceSpan = span })
             | None, None ->
                 problems.Add DiagnosticCodes.MissingManifestField value.Location ($"""A dependency has no `path` or `version`: give the directory the package is in, `{example}`, or the version to download, `version = "1.2"`""")
                 None
@@ -712,12 +682,19 @@ module Manifest =
         let dependencies, files = readDependencies problems (fun _ _ -> None) root value
         dependencies, files, problems.All
 
-    /// The linter options `value` sets, written as a manifest's `linters` is, with what is wrong with it, as `check`
-    /// reports it: how a script's `::linter` and `::lint` directives are read (see `Script`).
-    let internal linterEntries (value: DataValue) : LinterOptions * LinterEntry list * Diagnostic list =
+    /// The linter packages `value` names, written as a manifest's `linters` is, with what is wrong with it, as `check`
+    /// reports it: how a script's `::linter` and `::lint` directives are read (see `Script`), which find none by its path.
+    let internal linterEntries (value: DataValue) : LinterEntry list * Diagnostic list =
         let problems = Problems()
-        let options, packages = readLinters problems None value
-        options, packages, problems.All
+        let packages = readLinters problems "" value
+        packages, problems.All
+
+    /// The severities `value` gives the linter host's own checks, written as a manifest's `lint` is, `what` in messages,
+    /// with what is wrong with it: how a script's `::lint lint/unusedAllows #off` lines are read (see `Script`).
+    let internal hostChecks (what: string) (value: DataValue) : (string * Severity option) list * Diagnostic list =
+        let problems = Problems()
+        let severities = hostChecksOf problems what value
+        severities, problems.All
 
     /// The severities the `settings` of `entry` give the rules of the linter `linter` declares, by code, with what is
     /// wrong with them: a rule it doesn't declare is an error that names those it does.
@@ -733,11 +710,11 @@ module Manifest =
             | NotParsed error -> Diagnostics.ofParseError error
             | NotData (span, message) -> Diagnostics.at DiagnosticCodes.CodeInManifest span message)
 
-    /// A TOML table header, `[package]`, or a TOML key at the top level, `name = "shop"`.
-    let private tomlLine = Regex(@"^(\[[^\]]*\]|[A-Za-z_][\w.\-""]*\s*=)")
+    /// A TOML table header, `[package]`.
+    let private tomlLine = Regex(@"^\[[A-Za-z_][\w.\-""]*\]")
 
     /// An error at the first line of `text` if it is written as a TOML manifest was, before manifests were Nanyx records:
-    /// its first line that is not blank or a comment is a table header or a key, where a record starts with `(`.
+    /// its first line that is not blank or a comment is a table header, where a record's first field is `name =`.
     let private tomlError (path: string) (text: string) : Diagnostic option =
         // Each line keeps a `\r` before its `\n`, so the offsets are the text's own.
         let lines = text.Split '\n'
@@ -749,7 +726,7 @@ module Manifest =
         |> Option.map (fun (index, line) ->
             let column = line.Length - line.TrimStart().Length
             let span = { File = path; Start = starts.[index] + column; End = starts.[index] + line.TrimEnd().Length; StartLine = index; StartColumn = column }
-            Diagnostics.at DiagnosticCodes.TomlManifest span "The manifest is a Nanyx record, `( package = (...) ... )`, not TOML")
+            Diagnostics.at DiagnosticCodes.TomlManifest span "The manifest is a Nanyx record, its fields one to a line, `package = (...)`, not TOML")
 
     /// The compilers `field`, a package's `nanyx`, says the package builds with, if it says ones this compiler can read:
     /// an error at the field where it isn't a compiler requirement, or doesn't accept this compiler.
@@ -821,7 +798,8 @@ module Manifest =
                     let tests = problems.Strings "package" fields "tests" |> Option.map (List.map fst)
                     name, version, problems.Strings "package" fields "sources" |> Option.map (List.map fst), tests, repository, nanyx
                 | None -> None, None, None, None, None, None
-            let linters = field "linters" |> Option.map (fun field -> readLinters problems (Some(Path.GetDirectoryName path)) field.Value)
+            let linters = field "linters" |> Option.map (fun field -> readLinters problems (Path.GetDirectoryName path) field.Value)
+            let hostChecks = field "lint" |> Option.map (fun field -> hostChecksOf problems "`lint`" field.Value) |> Option.defaultValue []
             let host = field "host" |> Option.bind (fun field -> readHost problems (Path.GetDirectoryName path) field.Value)
             match problems.All with
             | [] ->
@@ -839,8 +817,8 @@ module Manifest =
                       Dependencies = dependencies |> Option.map fst |> Option.defaultValue []
                       Files = dependencies |> Option.map snd |> Option.defaultValue []
                       // No `linters` means no linters: a package turns on the official one by naming nanyx.lint.
-                      Linters = linters |> Option.map fst |> Option.defaultValue Linters.none
-                      LinterPackages = linters |> Option.map snd |> Option.defaultValue []
+                      Linters = { Linters.none with Severities = Map.ofList hostChecks }
+                      LinterPackages = linters |> Option.defaultValue []
                       // No `host` means a library: an application names the host it runs under.
                       Host = host
                       Declares = HostPackages.ofManifest (defaultArg name "") (Path.GetDirectoryName path) manifest
@@ -874,12 +852,14 @@ module Manifest =
 
     /// The entry of `dependencies`, or the `host`, that names the package `name` found at `source`, as `nanyx migrate`,
     /// `nanyx install` and `nanyx new` write it: `(package = "acme.util", path = "../util")`, its path relative to
-    /// `root`, the manifest's directory; one from the index at a version, `(package = "nanyx.cli", version = "0.43.0")`;
-    /// and a file on GitHub, which is a module of the package, `(module = "retry", github = "acme/snippets/retry.nyx",
-    /// rev = "...")`. A reference with no commit yet is written with no `rev`, which the build's fix pins.
+    /// `root`, the manifest's directory; one from the index at a version, `(package = "acme.json", version = "0.5.1")`,
+    /// but one the compiler ships, at its version, with none, `(package = "nanyx.fs")`; and a file on GitHub, which is a
+    /// module of the package, `(module = "retry", github = "acme/snippets/retry.nyx", rev = "...")`. A reference with no
+    /// commit yet is written with no `rev`, which the build's fix pins.
     let entryText (root: string) (name: string) (source: DependencySource) : string =
         match source with
         | AtPath directory -> $"(package = {quotedString name}, path = {quotedString (PackageModules.relativePath root directory)})"
+        | FromIndex requirement when ShippedPackages.isThisCompilers name (string requirement) -> $"(package = {quotedString name})"
         | FromIndex requirement -> $"(package = {quotedString name}, version = {quotedString (string requirement)})"
         | OnGitHub reference ->
             let key = if reference.File.IsSome then "module" else "package"

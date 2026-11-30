@@ -8,7 +8,7 @@ let private writeLintBuilds (directory: string) =
     let cache = Path.Combine(Path.GetTempPath(), $"nanyx-checked-library-{System.Guid.NewGuid():N}")
     let store = SeededPackages.inMemory cache "" GitHub.unsupported
     // It only assembles the lint build: loading it is the runtime's, when a program is linted.
-    let runner = Transpiler.Wasm.LintBuild.runner (fun _ -> Error "the checked library's writer loads no lint build")
+    let runner = Transpiler.Wasm.LintBuild.runner (fun _ _ -> Error "the checked library's writer loads no lint build")
     match Package.scriptLinters store Parser.Program.SourceSpan.none [ LintBuilds.officialEntry ] with
     | [ linter ], [] ->
         let runnerBuild = typeof<Transpiler.Wasm.CodeGen.WasmOptions>.Assembly.ManifestModule.ModuleVersionId.ToString()

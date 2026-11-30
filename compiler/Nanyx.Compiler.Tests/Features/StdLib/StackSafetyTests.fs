@@ -11,7 +11,7 @@ open Nanyx.Compiler.Tests.TestSupport
 /// What `default/nonTailRecursion` reports in the standard-library module `moduleName`, compiled as the library
 /// compiles it (with its intrinsics in scope): each message with the line it is reported on.
 let private nonTailRecursionIn (moduleName: string) (source: string) =
-    let result = Compiler.compileFrom Linters.everyLinter (StandardLibraryModule moduleName) source
+    let result = Compiler.compileFrom (everyLinter ()) (StandardLibraryModule moduleName) source
     Assert.True(result.TypeChecked, $"%A{result.Diagnostics}")
     result.Diagnostics
     |> List.filter (fun diagnostic -> diagnostic.Code = "default/nonTailRecursion")
@@ -20,13 +20,13 @@ let private nonTailRecursionIn (moduleName: string) (source: string) =
 [<Fact>]
 let ``The linter finds no recursion outside tail position in the standard library`` () =
     let modules = StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames
-    Assert.Equal<string list>([ "prelude"; "array"; "async"; "clock"; "host.async"; "host.memory"; "host.runtime"; "marray"; "math"; "mlist"; "mref"; "mslice"; "mstack"; "queue"; "random"; "slice"; "stack"; "text"; "trie" ], modules)
+    Assert.Equal<string list>([ "prelude"; "array"; "async"; "clock"; "collections"; "collections.mutable"; "host"; "host.async"; "host.memory"; "host.runtime"; "keyvalue"; "marray"; "math"; "memory"; "mlist"; "mref"; "mslice"; "mstack"; "queue"; "random"; "slice"; "stack"; "text"; "time"; "trie" ], modules)
     for moduleName in modules do
         Assert.Equal<(string * int) list>([], nonTailRecursionIn moduleName (StandardLibrary.tryLoadSource moduleName).Value)
 
 [<Fact>]
 let ``The linter finds no recursion outside tail position in the console host the compiler ships`` () =
-    let result = compileAsHost Linters.everyLinter (System.IO.File.ReadAllText consoleHostFile)
+    let result = compileAsHost (everyLinter ()) (System.IO.File.ReadAllText consoleHostFile)
     Assert.True(result.TypeChecked, $"%A{result.Diagnostics}")
     Assert.Empty(result.Diagnostics |> List.filter (fun diagnostic -> diagnostic.Code = "default/nonTailRecursion"))
 

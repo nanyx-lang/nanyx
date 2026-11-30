@@ -17,7 +17,8 @@ The `Compiler` workflow (`.github/workflows/compiler.yml`) publishes `nanyx` for
 `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64`. It builds them on a push to `main`, and on a run of
 a branch only when the branch's version is new, with no `compiler/<version>` tag yet, as a release PR's is. Its
 `Version` job reads the version and looks for the tag, and the publish jobs wait for it. Each build is self-contained and a single file, so
-no .NET runtime is needed, and is packed as `nanyx-<version>-<rid>.zip` on Windows and `nanyx-<version>-<rid>.tar.gz`
+no .NET runtime is needed. It is compiled ahead of time with ReadyToRun, so that a command doesn't spend its first
+second JIT-compiling the compiler. It is packed as `nanyx-<version>-<rid>.zip` on Windows and `nanyx-<version>-<rid>.tar.gz`
 elsewhere. An archive holds the executable, `nanyx.exe` or `nanyx` (with its executable bit set), and beside it the
 files the compiler reads from there: the checked standard library and `packages/`, the
 [packages the compiler ships](../advanced/hosts#packages-the-compiler-ships) as source directories
@@ -41,6 +42,21 @@ bump without its section fails before it is merged. What a release PR must chang
 
 The binaries aren't signed, so macOS quarantines a browser download until the user removes the flag.
 
+## Release timing
+
+The `Release timing` workflow (`.github/workflows/release-timing.yml`) times how long each of the last dozen compiler
+releases takes to run `nanyx hello`, as a user would get it: it downloads each release's `linux-x64` archive onto a
+fresh `ubuntu-latest` runner of its own, so nothing of the release is cached, and runs it twice: cold, seeding the
+shipped packages as a new install does, and then warm. It records both times, and the sizes of the binary and of the
+whole install beside it. Its summary has a table of the releases, newest first, and its artifact, `release-timing.csv`,
+the same as CSV. It runs after every Compiler run on
+`main` that released: a release made with the Actions token fires no `release` event, so it is started by the Compiler
+run, and goes on only if the newest release is of the commit that run built. `gh workflow run "Release timing"` runs it
+whenever.
+
+Each release runs on a different runner, so the times carry the runners' noise. A change of a few percent between two
+releases is within it; what the table shows is the trend, and steps such as ReadyToRun's.
+
 # The shipped packages
 
 Each release also publishes the [packages the compiler ships](./shipped-packages) to the
@@ -53,8 +69,8 @@ The index registers each shipped package with this repository, and its sync read
 after its `compiler/` prefix, records each package's asset, its SHA-256 and its manifest's `nanyx`, and runs the same
 checks as on any release. So a release reaches the index within the hour, and needs no token for the index's
 repository. Each shipped manifest gives `repository = "nanyx-lang/nanyx"`, which the sync checks against the
-registration, and a `nanyx`: the compiler's major and minor version for a library, `0.57`, and the compiler's version
-only for a host or a host library, `=0.57.0`, since they use the compiler's internals. The resolver never chooses one
+registration, and a `nanyx`: the compiler's major and minor version for a library, `0.65`, and the compiler's version
+only for a host or a host library, `=0.65.0`, since they use the compiler's internals. The resolver never chooses one
 of those for another compiler.
 
 # Scoop

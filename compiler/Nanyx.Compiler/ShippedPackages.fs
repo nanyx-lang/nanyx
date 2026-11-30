@@ -22,6 +22,10 @@ module ShippedPackages =
     let names () : string list =
         if Directory.Exists directory then Directory.GetDirectories directory |> Array.map Path.GetFileName |> Array.sort |> List.ofArray else []
 
+    /// Whether the package `name` at `version` is one this compiler ships: its dependencies are then the compiler's own
+    /// shipped packages, which it seeds, so it has no lockfile to read or write.
+    let isThisCompilers (name: string) (version: string) = version = Toolchain.version && List.contains name (names ())
+
     /// A fingerprint of the files of every package the compiler ships, each path and its text with LF line endings: what
     /// the packages it seeds into the package cache are packed from (see `PackageStore.shippedIndex`), so that a compiler
     /// built from other sources seeds its own. The first 16 hexadecimal digits of their SHA-256.

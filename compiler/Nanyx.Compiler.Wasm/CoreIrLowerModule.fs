@@ -58,10 +58,12 @@ let private specialisationName (key: SpecKey) =
     + (key.TypeArguments |> List.map (IrType.mangle >> sanitizeIdentifier >> sprintf "__%s") |> String.concat "")
     + (if key.Known.IsEmpty then "" else "__known")
 
-/// Lowers every definition that is not generic, the start function, and the specialisations and lifted functions they
+/// Lowers the start function, the definitions that are not generic, and the specialisations and lifted functions they
 /// need, and runs `finish` over each function (the emitter, which can still fail). A generic definition exists only as
-/// its specialisations. What cannot be lowered or finished is in `Failures`, where it is written as far as is known.
-let lowerModule (input: LowerInput) (finish: Function -> 'T) : Lowered<'T> =
+/// its specialisations. In a module with a start function or exports, a definition is lowered only where they reach it,
+/// through the functions `named` gives each function to name. What cannot be lowered or finished is in `Failures`,
+/// where it is written as far as is known.
+let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Function -> 'T) : Lowered<'T> =
     let definitions = input.Definitions |> Map.ofList
     let names = System.Collections.Generic.Dictionary<SpecKey, string>()
     let usedNames = System.Collections.Generic.HashSet<string>(input.Definitions |> Seq.map (fst >> sanitizeIdentifier))
@@ -129,17 +131,22 @@ let lowerModule (input: LowerInput) (finish: Function -> 'T) : Lowered<'T> =
             match definitions |> Map.tryFind key.Definition with
             | Some expr when how <> AsStart -> deferredMessages expr
             | _ -> []
+        let trapped (messages: string list) (deferred: bool) =
+            let trap = FunctionLowering(input, definitions, subst, key, request)
+            try
+                let func = trap.Trap how key.Definition functionName key.TypeArguments messages deferred
+                Ok (func, finish func)
+            with
+            | CannotLower reason -> Error (NotYet reason, None)
+            | InternalError reason
+            | Failure reason -> Error (Internal reason, None)
         results.[key] <-
+            // A context member nothing reads is never called: what it would call is not lowered (see `UnreadMembers`).
+            if input.UnreadMembers.Contains key.Definition then
+                trapped [ $"The compiler found that nothing calls the context member '{key.Definition}', but something did: report it at https://github.com/nanyx-lang/nanyx/issues" ] false
+            else
             match attempt () with
-            | Error _ when not messages.IsEmpty ->
-                let trap = FunctionLowering(input, definitions, subst, key, request)
-                try
-                    let func = trap.Trap how key.Definition functionName key.TypeArguments messages
-                    Ok (func, finish func)
-                with
-                | CannotLower reason -> Error (NotYet reason, None)
-                | InternalError reason
-                | Failure reason -> Error (Internal reason, None)
+            | Error _ when not messages.IsEmpty -> trapped messages true
             | result -> result
 
     // Lowers `key`, then the specialisations and lifted functions it asks for, and those they ask for.
@@ -161,9 +168,29 @@ let lowerModule (input: LowerInput) (finish: Function -> 'T) : Lowered<'T> =
     // over it is made: what it captures is known there. A definition that declares contexts is lowered in its own form
     // only where a call asks for it (a function value, or a caller that does not know the instance), since a caller that
     // knows the instance calls a specialisation on it instead.
-    for (name, _) in input.Definitions do
-        if not (input.Lifted.ContainsKey name) && not (isGeneric name) && not (input.ContextParameters.ContainsKey name) then
+    let lowersAsDefined (name: string) =
+        not (input.Lifted.ContainsKey name) && not (isGeneric name) && not (input.ContextParameters.ContainsKey name)
+    let lowerDefinition (name: string) =
+        if lowersAsDefined name && not (results.ContainsKey (SpecKey.plain name [])) then
             lowerWithRequests (SpecKey.plain name []) Map.empty AsDefined (sanitizeIdentifier name)
+    // A module with a start function or exports runs only what they reach (see `CoreIrReach.reachedFrom`), so any other
+    // definition is lowered once a function lowered names it; one without either keeps every definition.
+    if input.TopLevel.IsEmpty && input.Exported.IsEmpty then
+        for (name, _) in input.Definitions do
+            lowerDefinition name
+    else
+        let bySanitized = input.Definitions |> List.map (fun (name, _) -> sanitizeIdentifier name, name) |> dict
+        input.Exported |> List.iter lowerDefinition
+        let mutable next = 0
+        while next < order.Count do
+            match results.[order.[next]] with
+            | Ok (func, _) ->
+                for name in named func do
+                    match bySanitized.TryGetValue name with
+                    | true, definition -> lowerDefinition definition
+                    | _ -> ()
+            | Error _ -> ()
+            next <- next + 1
 
     // A definition may be generic only because an error left its type open. Unless it was specialised, it is lowered
     // with its type variables defaulted, so that it still exists, and reports its errors when it is called.

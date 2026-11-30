@@ -185,6 +185,7 @@ let internal typeDefErrors (state: InferState) (name: Identifier) (modifiers: Ty
     match typeOfInTypeDef name body parameters @ TypeHoles.inTypeDef name body parameters with
     | [] ->
         unnominalScopedContext name modifiers @ typeScopeErrors state name modifiers @ undeclaredHeldScopes state name modifiers body
+        @ TypeBounds.definitionErrors state name modifiers parameters
         @ unknownTypesInTypeDef state body parameters
         @ unguardedSelfReferences name modifiers body
     | errors -> errors

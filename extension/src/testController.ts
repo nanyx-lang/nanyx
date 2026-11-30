@@ -1,4 +1,5 @@
-import { ChildProcess, spawn } from "child_process";
+import { spawn } from "child_process";
+import { LanguageClient } from "vscode-languageclient/node";
 import * as path from "path";
 import * as vscode from "vscode";
 import { testHits } from "./dbgValues";
@@ -6,12 +7,15 @@ import { DbgView } from "./dbgView";
 import {
   buildFailureMessage,
   DiagnosticEvent,
+  isListed,
   LineSplitter,
-  listArguments,
-  listingOf,
+  ListedTest,
+  Listing,
+  mapLimited,
   ModuleTests,
   moduleId,
   modulesOf,
+  ownerOf,
   parseLine,
   positionOf,
   resultOf,
@@ -21,6 +25,16 @@ import {
   testId,
   TestRunEvent
 } from "./tests";
+
+/** How many packages the language server is asked to list at once: each is a check, so more would hold up its other answers. */
+const listingsAtOnce = 2;
+
+/** What the language server's `nanyx/tests` gives: a package's or a script's tests, and why it couldn't read one. */
+interface ServerListing {
+  built: boolean;
+  tests: ListedTest[];
+  error?: string;
+}
 
 /** The command a "Run test" link runs, with the test item's ID. */
 export const COMMAND_RUN_TEST = "nanyx.runTest";
@@ -55,9 +69,18 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   readonly onDidChangeCodeLenses = this.lensesChanged.event;
   private readonly disposables: vscode.Disposable[] = [];
   private refreshTimer: NodeJS.Timeout | undefined;
+  /** The files changed since the last listing, and whether everything is to be listed again. */
+  private readonly changed = new Set<string>();
+  private everything = false;
+  /** The last listing of each package and script, by what `nanyx test` is given. */
+  private readonly listings = new Map<string, { target: string; directory: string; listing: Listing }>();
+  /** The refresh running last, and what cancels its listings, which a newer one does. */
+  private generation = 0;
+  private listingsCancelled: vscode.CancellationTokenSource | undefined;
 
   constructor(
     private readonly compiler: () => string | undefined,
+    private readonly client: () => LanguageClient | undefined,
     private readonly log: (message: string) => void,
     private readonly dbg: DbgView
   ) {
@@ -71,7 +94,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       await this.run(request, token);
     }, true);
     const watcher = vscode.workspace.createFileSystemWatcher("**/*.{nyx,nyxp}");
-    const later = () => this.refreshLater();
+    const later = (uri: vscode.Uri) => this.refreshLater(uri.fsPath);
     this.disposables.push(
       this.controller,
       this.lensesChanged,
@@ -79,7 +102,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       watcher.onDidChange(later),
       watcher.onDidCreate(later),
       watcher.onDidDelete(later),
-      vscode.workspace.onDidOpenTextDocument((document) => document.languageId === "nanyx" && later()),
+      vscode.workspace.onDidOpenTextDocument((document) => document.languageId === "nanyx" && document.uri.scheme === "file" && later(document.uri)),
       vscode.languages.registerCodeLensProvider({ language: "nanyx" }, this),
       vscode.commands.registerCommand(COMMAND_RUN_TEST, (id: string) => this.runOne(id))
     );
@@ -90,22 +113,54 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     this.disposables.forEach((disposable) => disposable.dispose());
   }
 
-  /** Lists the tests again a moment after a file changes, once for several changes together. */
-  refreshLater(): void {
-    clearTimeout(this.refreshTimer);
-    this.refreshTimer = setTimeout(() => void this.refresh(), 1000);
-  }
-
-  /** Lists the tests of each package in the workspace, and of each script open outside one, again. */
-  async refresh(): Promise<void> {
-    // A listing asked for later is this one.
-    clearTimeout(this.refreshTimer);
-    const executable = this.compiler();
-    if (!executable) {
+  /**
+   * Lists again, a moment after a file changes, the tests of the package or script it is in, once for several changes
+   * together; with no file, every package's and script's.
+   */
+  refreshLater(file?: string): void {
+    if (file === undefined) {
+      this.everything = true;
+    } else if (isListed(file, (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath))) {
+      this.changed.add(file);
+    } else {
+      // A file in a directory whose packages aren't listed, as another worktree's, changes nothing listed.
       return;
     }
-    const manifests = await vscode.workspace.findFiles("**/*.nyxp", "**/{node_modules,.git}/**");
-    const directories = manifests.map((manifest) => path.dirname(manifest.fsPath));
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(() => void this.refresh(false), 1000);
+  }
+
+  /** Lists again now the tests of the package or script `file` is in, and of any not listed yet, as a save in live mode does. */
+  relist(file: string): Promise<void> {
+    this.changed.add(file);
+    return this.refresh(false);
+  }
+
+  /**
+   * Lists the tests of each package in the workspace, and of each script open outside one: every one's when `all` is
+   * set, as the view's refresh button asks, or else those of the packages and scripts files have changed in since, and
+   * of any not listed yet. At most `listingsAtOnce` run at once, and a refresh stops those of the one before.
+   */
+  async refresh(all = true): Promise<void> {
+    // A listing asked for later is this one.
+    clearTimeout(this.refreshTimer);
+    const everything = all || this.everything;
+    const changed = [...this.changed];
+    this.everything = false;
+    this.changed.clear();
+    const client = this.client();
+    if (!client) {
+      return;
+    }
+    const generation = ++this.generation;
+    this.listingsCancelled?.cancel();
+    this.listingsCancelled?.dispose();
+    const cancelled = new vscode.CancellationTokenSource();
+    this.listingsCancelled = cancelled;
+    // Without an exclude of its own, `findFiles` leaves out what `files.exclude` does.
+    const manifests = await vscode.workspace.findFiles("**/*.nyxp");
+    const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+    const directories = manifests.map((manifest) => manifest.fsPath).filter((manifest) => isListed(manifest, folders)).map((manifest) => path.dirname(manifest));
     const scripts = vscode.workspace.textDocuments
       .filter((document) => document.languageId === "nanyx" && document.uri.scheme === "file" && document.fileName.endsWith(".nyx"))
       .map((document) => document.fileName)
@@ -114,10 +169,21 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       ...directories.map((directory) => ({ target: directory, directory })),
       ...scripts.map((script) => ({ target: script, directory: path.dirname(script) }))
     ];
-    const found = await Promise.all(targets.map(async (target) => ({ ...target, listing: await this.list(executable, target.target, target.directory) })));
+    const names = targets.map(({ target }) => target);
+    const owners = new Set(changed.map((file) => ownerOf(file, names)));
+    const stale = targets.filter(({ target }) => everything || owners.has(target) || !this.listings.has(target));
+    const found = await mapLimited(stale, listingsAtOnce, async (target) =>
+      generation === this.generation ? { ...target, listing: await this.list(client, target.target, cancelled.token) } : undefined
+    );
+    // A newer refresh has stopped this one's listings, and shows its own.
+    if (generation !== this.generation) {
+      return;
+    }
+    found.forEach((each) => each && this.listings.set(each.target, each));
+    [...this.listings.keys()].filter((target) => !names.includes(target)).forEach((target) => this.listings.delete(target));
     this.roots.clear();
     const items: vscode.TestItem[] = [];
-    for (const { target, directory, listing } of found) {
+    for (const { target, directory, listing } of this.listings.values()) {
       if (listing.tests.length === 0) {
         continue;
       }
@@ -129,14 +195,23 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     this.lensesChanged.fire();
   }
 
-  /** The listing of `target`'s tests, run in `directory`: none when `nanyx test` can't list them, which it logs. */
-  private async list(executable: string, target: string, directory: string) {
-    const { lines, errors } = await collect(spawn(executable, listArguments(target), { cwd: directory }));
-    const listing = listingOf(lines);
-    if (!listing.built && errors.trim() !== "") {
-      this.log(`nanyx test --list ${target}: ${errors.trim()}`);
+  /**
+   * The listing of `target`'s tests, as the language server's `nanyx/tests` gives it from a check in its own process,
+   * which reuses the modules it has checked already: none when it can't list them, which it logs.
+   */
+  private async list(client: LanguageClient, target: string, token: vscode.CancellationToken): Promise<Listing> {
+    try {
+      const listed = await client.sendRequest<ServerListing>("nanyx/tests", { target }, token);
+      if (listed.error) {
+        this.log(`Listing the tests of ${target}: ${listed.error}`);
+      }
+      return { built: listed.built, tests: listed.tests };
+    } catch (error) {
+      if (!token.isCancellationRequested) {
+        this.log(`Listing the tests of ${target}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      return { built: false, tests: [] };
     }
-    return listing;
   }
 
   /** The tree of `root`: the package or script, each module, and each test, where it is written. */
@@ -370,19 +445,4 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     });
     run.failed(item, message);
   }
-}
-
-/** What `process` writes to standard output, as lines, and to standard error, once it ends. */
-function collect(process: ChildProcess): Promise<{ lines: string[]; errors: string }> {
-  return new Promise((resolve) => {
-    const splitter = new LineSplitter();
-    const lines: string[] = [];
-    let errors = "";
-    process.stdout?.setEncoding("utf8");
-    process.stdout?.on("data", (chunk: string) => lines.push(...splitter.push(chunk)));
-    process.stderr?.setEncoding("utf8");
-    process.stderr?.on("data", (chunk: string) => (errors += chunk));
-    process.on("error", (error) => (errors += error.message));
-    process.on("close", () => resolve({ lines: [...lines, ...splitter.end()], errors }));
-  });
 }

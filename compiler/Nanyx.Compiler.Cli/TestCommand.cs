@@ -206,6 +206,8 @@ internal static partial class CliCommands
         // that is turned off, or the run is CI's, which leaves the project's files alone. A test replayed from a trace
         // (see `nanyx traces replay`) keeps none, and shows each value its project's own code binds or gives.
         var traced = replaying is null && !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        // Under a package's root, a script's that is a file of a package too, or else beside the script.
+        var tracesIn = packageRoot ?? PackageRootOf(shell, shell.FullPath(single!)) ?? directory;
         var shownFiles = replaying is null ? [] : OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!));
         var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles));
         var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
@@ -293,7 +295,7 @@ internal static partial class CliCommands
                 if (FSharpOption<FSharpList<Entry>>.get_IsSome(run.Calls))
                 {
                     var header = new TraceHeader(new TracedFunction(run.Test.Module, run.Test.Name), TraceStart.NewTest(Shown(run.Test)), DateTimeOffset.Now, Toolchain.version);
-                    TraceStore.save(packageRoot ?? directory, header, run.Calls.Value);
+                    TraceStore.save(tracesIn, header, run.Calls.Value);
                 }
 
                 if (run.Outcome.IsPassed)
@@ -335,19 +337,9 @@ internal static partial class CliCommands
     /// <summary>"1 test", "3 tests".</summary>
     private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
 
-    /// <summary>
-    /// What a name is written as in a test's full name: a name that is a plain identifier, letters, digits and
-    /// underscores that don't start with a digit and aren't a reserved word, as it is, and any other, such as a sentence,
-    /// in backticks, as it is written in the source.
-    /// </summary>
-    private static string WrittenName(string name) =>
-        PlainIdentifier.IsMatch(name) && !Parser.Program.Keywords.reserved.Contains(name) ? name : $"`{name}`";
-
-    private static readonly Regex PlainIdentifier = new("^[A-Za-z_][A-Za-z0-9_]*$");
-
-    /// <summary>A test's full name as the runner shows it and filters it: its module's name, then its own, as written:
+    /// <summary>A test's full name as the runner shows it and filters it (see <see cref="TestListing.fullName"/>):
     /// geometry.`adds points`.</summary>
-    private static string Shown(ListedTest test) => $"{test.Module}.{WrittenName(test.Name)}";
+    private static string Shown(ListedTest test) => TestListing.fullName(test.Module, test.Name);
 
     /// <summary>The environment variables a test marked <c>@test(#io)</c> sees: the shell's.</summary>
     private static FSharpList<Tuple<string, string>> EnvironmentOf(Shell shell) =>
@@ -477,6 +469,24 @@ internal static partial class CliCommands
     /// <summary>Whether the script compiled to <paramref name="result"/> has tests and no program to run.</summary>
     internal static bool HasOnlyTests(CompileResult result) =>
         result.Typed is { } typed && LiveMode.entryOf(typed.Value) is null && !typed.Value.Tests.IsEmpty;
+
+    /// <summary>
+    /// What <c>nanyx run</c> says of the script <paramref name="path"/>, compiled to <paramref name="result"/> without
+    /// errors, when it has neither a program nor tests; null when it has one of them. A script with a def <c>main</c>
+    /// is told to mark it <c>@entry</c> first.
+    /// </summary>
+    internal static string? NothingToRun(string path, CompileResult result)
+    {
+        if (result.Typed is not { } typed || HasErrors(result.Diagnostics) || LiveMode.entryOf(typed.Value) is not null || !typed.Value.Tests.IsEmpty)
+        {
+            return null;
+        }
+
+        var ways = typed.Value.Types.ContainsKey("main")
+            ? "mark its def main @entry, write statements at its top level, or mark a def @test"
+            : "mark a def @entry, write statements at its top level, or mark a def @test";
+        return $"{path} has nothing to run: {ways}";
+    }
 
     /// <summary>Writes each line of <paramref name="text"/> to <paramref name="writer"/>, after <paramref name="indent"/>.</summary>
     private static void WriteIndented(TextWriter writer, string text, string indent)

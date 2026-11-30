@@ -221,7 +221,7 @@ module DiagnosticCodes =
     let TypeChosenAtRunTime = code 272 "Type value not known at compile time" Severity.Error
     let TypeDescriptionPattern = code 273 "Match on a type's description with a pattern it can't have" Severity.Error
     let PackagedTypeEscapes = code 274 "A packaged type leaves the function that opened it" Severity.Error
-    let ComponentRootContextsDiffer = code 275 "Component root provides other contexts than its core root" Severity.Error
+    let ComponentRootContextsDiffer = code 275 "Component root provides a context its core root doesn't" Severity.Error
     let ReservedExternModule = code 276 "Foreign function of the compiler's own module" Severity.Error
     let ComponentBoundaryType = code 277 "Type that can't cross a component's boundary" Severity.Error
     let ComponentImportOutsideComponent = code 278 "Component import called outside a component" Severity.Error
@@ -276,6 +276,12 @@ module DiagnosticCodes =
     let ValueNotEvaluable = code 324 "Value an expression at a breakpoint can't use" Severity.Error
     /// An expression that calls what requires a context: what it calls must be pure.
     let EvaluationWithEffects = code 325 "Expression at a breakpoint that has effects" Severity.Error
+    /// A type's bound that names something other than a context applied to the type's own parameters, as
+    /// `type [Console] Hide(a)` does (see `TypeBounds`).
+    let InvalidTypeBound = code 326 "Invalid bound" Severity.Error
+    /// A bounded type given an argument outside its bound, `Length(string)` for `type [Num(a)] Length(a)`, written or
+    /// made by its constructor (see `TypeBounds`).
+    let TypeArgumentOutsideBound = code 327 "Type argument outside its type's bound" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -314,6 +320,7 @@ module DiagnosticCodes =
           NotATest; ReferenceToTest; TestContextNotProvided
           RecordingOfAnotherProgram; ReplayDiverged; UnreadableRecording; RunNotRecordable
           ValueNotEvaluable; EvaluationWithEffects
+          InvalidTypeBound; TypeArgumentOutsideBound
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

@@ -98,7 +98,8 @@ def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a)
 ```
 
 The values from `first` up to `last`, both included, each the `succ` of the one before: `1..10`.
-Empty when `last` is less than `first`.
+Empty when `last` is less than `first`. It takes no `succ` of `last`, so a range can end at a
+value that has none, such as the last char.
 
 ## `seq.from`
 

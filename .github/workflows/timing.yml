@@ -2,8 +2,9 @@ name: Timing
 
 # The tests that compare how long things take, marked `[<Trait("Category", "Timing")>]`, which the Compiler workflow
 # leaves out: on a shared runner their noise is often bigger than what they look for. They run here every night on
-# main, and on demand on a branch with `gh workflow run Timing --ref <branch>`. Each run keeps the tests' times, in its
-# summary and as an artifact, so there's a history (see compiler/README.md, "Running tests").
+# main, and on demand on a branch with `gh workflow run Timing --ref <branch>`. It also times the released binary's
+# compiles of hello world and a larger example, cold and warm (.github/scripts/compile-times.sh). Each run keeps the
+# times, in its summary and as an artifact, so there's a history (see compiler/README.md, "Running tests").
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -58,6 +59,25 @@ jobs:
       - name: Write the times to the summary
         if: always()
         run: python3 ../.github/scripts/timing-summary.py "$RUNNER_TEMP/timing" "$RUNNER_TEMP/timing/times.csv" >> "$GITHUB_STEP_SUMMARY"
+
+      # How long the binary users get takes to compile hello world and a larger example, cold and warm: built as the
+      # Compiler workflow's publish job builds it, so that the cold time is ReadyToRun's start-up, as a user's is.
+      - name: Publish the compiler as it is released
+        if: ${{ !cancelled() }}
+        run: >
+          dotnet publish Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj
+          --configuration Release
+          --runtime linux-x64
+          --self-contained
+          -p:PublishSingleFile=true
+          -p:PublishReadyToRun=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=none
+          --output "$RUNNER_TEMP/nanyx"
+
+      - name: Time compiles
+        if: ${{ !cancelled() }}
+        run: bash ../.github/scripts/compile-times.sh "$RUNNER_TEMP/nanyx/nanyx" "$RUNNER_TEMP/timing/compile-times.csv" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()

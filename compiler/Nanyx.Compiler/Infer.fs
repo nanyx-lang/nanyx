@@ -305,7 +305,7 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             match AttachedContextDefs.qualifiedFor env state name expr.Span with
             | Some (Ok qualified) -> inferExpr env (AttachedContextDefs.record expr.Id qualified state) { expr with Kind = IdentifierExpr qualified }
             | Some (Error errors) -> Error errors
-            | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryExports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
+            | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
     | SpreadSyntax.Call parts -> RecordSpread.infer inferExpr env state expr parts
     // A loop over a map or a set run by a builder's `for`, which takes a list (see `WorkflowMembers.loopOverStore`).
     | FunctionCall(name, spanOpt, (iterable :: others as args)) when name = WorkflowSyntax.forMember && state.WorkflowMemberPlaces.ContainsKey expr.Id ->
@@ -1049,17 +1049,23 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                                 // A cell holds values of one type: its own, not one for each use.
                                 elif (match expr.Kind with MutSyntax.Call _ -> true | _ -> false) then TypeEnv.mono declaredTy, MemoryCells.declareCell env' symbol (NumericLiterals.settleWithin [ declaredTy ] (MemoryCells.typeMut expr declaredTy current))
                                 else
-                                    let scheme, generalized = ArithmeticInference.generalize (fun state -> generalizeDef env' state declaredTy) ArithmeticInference.LocalDef current
+                                    let infersContexts = expectedDeclaredOpt.IsNone && contextOpt.IsNone
+                                    let generalising = if infersContexts then ArithmeticInference.InferredLocalDef else ArithmeticInference.LocalDef
+                                    let scheme, generalized = ArithmeticInference.generalize (fun state -> generalizeDef env' state declaredTy) generalising current
                                     let scheme, generalized = if expectedDeclaredOpt.IsNone then EmptyLists.close generalized scheme else scheme, generalized
                                     // The parameterised contexts a local def that writes no type requires are part of
-                                    // its type, as if written.
-                                    if expectedDeclaredOpt.IsNone && contextOpt.IsNone then
+                                    // its type, as if written, and so are those of its arithmetic on its own variables.
+                                    if infersContexts then
                                         let earlier = pendingBefore |> List.map (fun p -> p.Call, p.Index) |> Set.ofList
                                         let calls = current.PendingContextInstances |> List.filter (fun p -> not (earlier.Contains (p.Call, p.Index)))
                                         match ContextInference.unfixedValueType current name (declarationSpan current DefValue expr) declaredTy calls with
                                         | [] -> ()
                                         | err -> errors <- err
-                                        scheme, ContextInference.resolveLocal name symbol scheme pendingBefore generalized
+                                        let arithmetic, generalized = ArithmeticInference.requireLocal generalized scheme
+                                        let inputOf ty = inputTypeFromArgs [ ty; ty ]
+                                        scheme,
+                                        ContextInference.resolveLocal name symbol scheme pendingBefore generalized
+                                        |> ArithmeticInference.callMembers inputOf arithmetic
                                     else scheme, generalized
                             current <-
                                 let used =

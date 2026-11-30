@@ -15,21 +15,28 @@ internal static partial class CliCommands
     /// <summary>
     /// List, pin or unpin the traces this project keeps, in .nanyx/traces: the calls of its tests and handlers, each kept to be shown and replayed in the editor.
     /// </summary>
-    /// <param name="arguments">`list`, with a function's name, as module.def, for its traces alone, and `--format json` for a tool; `pin` or `unpin` and a trace's file; or `replay` and a trace's file, to run its function through the code as it is now, with `--dbg-to` and a file to write the values it shows to, or `--format json` to report as `nanyx test --format json` does.</param>
+    /// <param name="format">How `list` writes the traces, or `replay` its report: text, for a person, as without it, or json, one JSON object a line, for a tool such as an editor, as nanyx test --format json reports.</param>
+    /// <param name="dbgTo">With `replay`, a file to write the values it shows to, as nanyx run --dbg-to writes them, and not under its report.</param>
+    /// <param name="arguments">`list`, with a function's name, as module.def, for its traces alone; `pin` or `unpin` and a trace's file; or `replay` and a trace's file, to run its function through the code as it is now.</param>
     [Consolo("traces")]
-    public static int Traces(params string[] arguments) => TracesIn(Shell.Process, arguments);
+    public static int Traces([Consolo("format")] string? format = null, [Consolo("dbg-to")] string? dbgTo = null, params string[] arguments) =>
+        TracesIn(Shell.Process, arguments, format, dbgTo);
 
     /// <summary>What <c>nanyx traces</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TracesIn(Shell shell, string[] arguments)
+    internal static int TracesIn(Shell shell, string[] arguments, string? format = null, string? dbgTo = null)
     {
         var root = TraceRoot(shell);
+        if (format is not (null or "text" or "json"))
+        {
+            shell.Error.WriteLine($"error: --format is text or json, not '{format}'");
+            return UsageError;
+        }
+
         switch (arguments)
         {
-            case ["list"]:
-                return ListTraces(shell, TraceStore.list(root, FSharpOption<TracedFunction>.None), false);
-            case ["list", "--format", "json"]:
-                return ListTraces(shell, TraceStore.list(root, FSharpOption<TracedFunction>.None), true);
-            case ["list", var function, .. var rest] when rest is [] or ["--format", "json"]:
+            case ["list"] when dbgTo is null:
+                return ListTraces(shell, TraceStore.list(root, FSharpOption<TracedFunction>.None), format == "json");
+            case ["list", var function] when dbgTo is null:
                 var traces = TraceStore.list(root, FSharpOption<TracedFunction>.None).Where(trace => Names(trace.Header.Function).Contains(function)).ToList();
                 if (traces.Count == 0)
                 {
@@ -37,8 +44,8 @@ internal static partial class CliCommands
                     return 1;
                 }
 
-                return ListTraces(shell, traces, rest is not []);
-            case [var action and ("pin" or "unpin"), var trace]:
+                return ListTraces(shell, traces, format == "json");
+            case [var action and ("pin" or "unpin"), var trace] when format is null && dbgTo is null:
                 var path = shell.FullPath(trace);
                 if (!File.Exists(path) || !path.EndsWith(TraceFile.extension, StringComparison.Ordinal) || !Path.GetFullPath(path).StartsWith(Path.GetFullPath(TraceStore.directoryIn(root)), StringComparison.Ordinal))
                 {
@@ -57,14 +64,10 @@ internal static partial class CliCommands
                 }
 
                 return 0;
-            case ["replay", var trace]:
-                return ReplayTrace(shell, root, trace, null, null);
-            case ["replay", var trace, "--dbg-to", var file]:
-                return ReplayTrace(shell, root, trace, file, null);
-            case ["replay", var trace, "--format", var format]:
-                return ReplayTrace(shell, root, trace, null, format);
+            case ["replay", var trace] when dbgTo is null || format is null:
+                return ReplayTrace(shell, root, trace, dbgTo, format);
             default:
-                shell.Error.WriteLine("error: `nanyx traces` takes `list`, with a function's name for its traces alone, `pin` or `unpin` and a trace's file, or `replay` and a trace's file, with `--dbg-to <file>` for its values");
+                shell.Error.WriteLine("error: `nanyx traces` takes `list`, with a function's name for its traces alone, and `--format json`; `pin` or `unpin` and a trace's file; or `replay` and a trace's file, with `--dbg-to <file>` for its values or `--format json`");
                 return UsageError;
         }
     }

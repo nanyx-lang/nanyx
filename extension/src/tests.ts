@@ -138,27 +138,10 @@ export class LineSplitter {
   }
 }
 
-/** The tests of a listing, the `test` events of `nanyx test --list --format json`, and whether it was built. */
+/** A package's or a script's tests, as the language server lists them, and whether its test build checked. */
 export interface Listing {
   built: boolean;
   tests: ListedTest[];
-  diagnostics: DiagnosticEvent[];
-}
-
-/** The listing the lines `lines` of `nanyx test --list --format json` give. */
-export function listingOf(lines: string[]): Listing {
-  const listing: Listing = { built: false, tests: [], diagnostics: [] };
-  for (const line of lines) {
-    const event = parseLine(line);
-    if (event?.type === "test") {
-      listing.tests.push(event);
-    } else if (event?.type === "diagnostic") {
-      listing.diagnostics.push(event);
-    } else if (event?.type === "summary") {
-      listing.built = event.built;
-    }
-  }
-  return listing;
 }
 
 /** A module of a package and its tests, in the order they are written. */
@@ -202,10 +185,6 @@ export function testId(root: string, name: string): string {
 /** What a run runs of a package: all its tests, a module's, or the tests named. */
 export type Selection = { kind: "all" } | { kind: "module"; module: string } | { kind: "tests"; names: string[] };
 
-/** The arguments of `nanyx test` that list the tests of `target`, a package's directory or a script. */
-export function listArguments(target: string): string[] {
-  return ["test", target, "--list", "--format", "json"];
-}
 
 /**
  * The arguments of `nanyx test` that run `selection` of `target`, a package's directory or a script, reporting as JSON,
@@ -328,4 +307,50 @@ export interface Position {
 export function positionOf(root: string, file: string, line: number, column?: number): Position {
   const full = path.isAbsolute(file) ? file : path.join(root, file);
   return { path: full, line: Math.max(0, line - 1), character: Math.max(0, (column ?? 1) - 1) };
+}
+
+/**
+ * Whether the tests of the package whose manifest is at `manifest` are listed, given the workspace's folders
+ * (`folders`): not when a directory between its folder and it is hidden, as `.claude` or `.git` is, or is
+ * `node_modules`. A repository's worktrees and tools' copies of packages are in such directories, and each would be
+ * built to be listed.
+ */
+export function isListed(manifest: string, folders: string[]): boolean {
+  const folder = folders.find((candidate) => isWithin(manifest, candidate));
+  const relative = folder === undefined ? path.basename(manifest) : path.relative(folder, manifest);
+  const directories = relative.split(/[\\/]/).slice(0, -1);
+  return !directories.some((directory) => directory.startsWith(".") || directory === "node_modules");
+}
+
+/** Whether `file` is in the directory `directory`, at any depth. */
+function isWithin(file: string, directory: string): boolean {
+  const relative = path.relative(directory, file);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+/**
+ * Which of `targets`, packages' directories and scripts, a change to `file` lists again: the script itself, or else the
+ * package deepest in the tree whose directory holds it. None for a file in none of them.
+ */
+export function ownerOf(file: string, targets: string[]): string | undefined {
+  if (targets.includes(file)) {
+    return file;
+  }
+  return targets
+    .filter((target) => isWithin(file, target))
+    .sort((a, b) => b.length - a.length)[0];
+}
+
+/** `work` done for each of `items`, at most `limit` at once, in the order of `items`. */
+export async function mapLimited<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
 }

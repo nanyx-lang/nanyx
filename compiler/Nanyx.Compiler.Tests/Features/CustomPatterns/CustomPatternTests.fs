@@ -185,7 +185,7 @@ let ``A local pattern that reads a cell of the block around it is an error at th
 let ``A local pattern that calls an MArray function is the pattern's error, which names no made-up def (#3112)`` () =
     let code, message, text =
         onlyDiagnostic (
-            """import nanyx/marray
+            """import nanyx/collections.mutable
 
 def count = { (n: int) ->
   memory {

@@ -39,7 +39,8 @@ run programs both ways and check they print the same. Debug and release builds i
 
 In a program with a start function it goes over only the functions the start reaches once calls are inlined into it,
 and leaves the rest for `CoreIrReach` to drop. A host's instance makes a closure over every member of its contexts,
-which inlining shows most programs never call: hello world is lowered to 148 functions and reaches 1. Before a call is
+which inlining shows most programs never call: hello world is lowered to 44 functions, those of the members it never
+names being traps (see [memory management](memory-management.md)), and reaches 1. Before a call is
 looked at, the function it calls has been gone over, so each function is inlined into as it would be if every function
 were. A module with no start has every function gone over, and keeps every function unless a component exports some:
 a library component keeps what its exports reach (`CoreIrReach.reachedFrom`).

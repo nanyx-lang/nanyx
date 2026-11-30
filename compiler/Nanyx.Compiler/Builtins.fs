@@ -393,8 +393,9 @@ module StandardLibrary =
                 use reader = new StreamReader(stream)
                 Some (reader.ReadToEnd()))
 
-    /// A file's module declaration, `module list` or `@partial module list`: the first line that is one.
-    let private declaration = Regex(@"^(@partial\s+)?module\s+([A-Za-z_][A-Za-z0-9_.]*)\s*$", RegexOptions.Multiline)
+    /// A file's module declaration, `module list`, `export module collections` or `@partial module list`: the first line
+    /// that is one, with the module's name and whether it is exported.
+    let private declaration = Regex(@"^(@partial\s+)?(?<export>export\s+)?module\s+(?<name>[A-Za-z_][A-Za-z0-9_.]*)\s*$", RegexOptions.Multiline)
 
     /// The library's files, each as its resource name with the module it declares. A module is in the file named
     /// for it (`nanyx/list.nyx`), and may have more files, each starting `@partial module list`.
@@ -407,12 +408,34 @@ module StandardLibrary =
              |> List.map (fun name ->
                  let fileName = name.Substring(importPrefix.Length, name.Length - importPrefix.Length - ".nyx".Length)
                  let declared = tryLoadFile name |> Option.map declaration.Match |> Option.filter _.Success
-                 name, declared |> Option.map (fun m -> m.Groups[2].Value) |> Option.defaultValue fileName))
+                 name, declared |> Option.map (fun m -> m.Groups["name"].Value) |> Option.defaultValue fileName))
+
+    /// The library's modules declared `export module`: its public modules, which a program imports. The others are its
+    /// source modules, which the public ones re-export.
+    let private exported : Lazy<Set<string>> =
+        lazy
+            (files.Value
+             |> List.choose (fun (name, moduleName) ->
+                 tryLoadFile name
+                 |> Option.map declaration.Match
+                 |> Option.filter (fun m -> m.Success && m.Groups["export"].Success)
+                 |> Option.map (fun _ -> moduleName))
+             |> Set.ofList)
 
     /// The modules the library ships that a program imports by name, in alphabetical order. The prelude is left
     /// out, since it is imported automatically.
     let moduleNames : string list =
         files.Value |> List.map snd |> List.distinct |> List.filter (fun name -> name <> preludeModuleName) |> List.sort
+
+    /// Whether `moduleName` is one of the library's public modules, declared `export module`.
+    let isPublic (moduleName: string) = exported.Value.Contains moduleName
+
+    /// The library's public modules, in alphabetical order: those a program imports (see `isPublic`).
+    let publicModuleNames : string list = moduleNames |> List.filter isPublic
+
+    /// Whether a module outside the library may import `moduleName`: a public module, or the prelude, which every
+    /// module imports anyway. The rest are the library's own, re-exported by a public module (see `publicModuleOf`).
+    let isImportable (moduleName: string) = isPublic moduleName || moduleName = preludeModuleName
 
     /// Whether `file` holds one of the library's own modules: the file an imported one is checked as
     /// (`nanyx/list.nyx`), or a file of its source on disk (`stdlib/nanyx/list.nyx`), as a checkout or the editor has it.
@@ -444,6 +467,50 @@ module StandardLibrary =
     let moduleSources (moduleName: string) : (string * string) list =
         (tryLoadSource moduleName |> Option.map (fun source -> resourceName moduleName, source) |> Option.toList)
         @ otherFragments moduleName
+
+    /// The library's modules that the module `moduleName` re-exports, in the order its files do, each with the names it
+    /// selects, or none when it re-exports the module whole: `stack, None` for a facade's `export nanyx/stack`, and
+    /// `prelude, Some ["list"; ...]` for `export nanyx/prelude (list, ...)`. Read from the module's sources.
+    let reExportsOf (moduleName: string) : (string * string list option) list =
+        moduleSources moduleName
+        |> List.collect (fun (file, source) ->
+            match Api.parseModuleFile file source with
+            | Ok items ->
+                items
+                |> List.choose (function
+                    | Kind (ReExport { Source = ModuleImport path; Selection = selection }) when path.StartsWith importPrefix ->
+                        Some (path.Substring importPrefix.Length, selection |> Option.map (List.map fst))
+                    | _ -> None)
+            | Error _ -> [])
+
+    /// The public module that re-exports each of the library's other modules whole, by that module's name: the
+    /// facades' `export nanyx/stack` (see `reExportsOf`).
+    let private reExporters : Lazy<Map<string, string>> =
+        lazy
+            (publicModuleNames
+             |> List.collect (fun publicModule ->
+                 reExportsOf publicModule
+                 |> List.choose (fun (reExported, selection) -> if selection.IsNone then Some (reExported, publicModule) else None))
+             |> Map.ofList)
+
+    /// The public module a program imports the library's module `moduleName` through: the module itself, if it is
+    /// public, or else the public module that re-exports it (`nanyx/collections` for `stack`). None for the prelude,
+    /// which every module imports, and for a module no public one re-exports.
+    let publicModuleOf (moduleName: string) : string option =
+        if isPublic moduleName then Some moduleName else reExporters.Value |> Map.tryFind moduleName
+
+    /// `exports`, the modules that export each name by their import paths, with each of the library's modules replaced
+    /// by the public module a program imports it through (see `publicModuleOf`): `nanyx/collections` for `nanyx/stack`.
+    /// A path that is not the library's, as a package's, stays; a module no public one re-exports is left out.
+    let publicImportPaths (exports: Map<string, string list>) : Map<string, string list> =
+        let publicPath (path: string) =
+            if path.StartsWith importPrefix then
+                publicModuleOf (path.Substring importPrefix.Length) |> Option.map ((+) importPrefix)
+            else
+                Some path
+        exports
+        |> Map.map (fun _ paths -> paths |> List.choose publicPath |> List.distinct)
+        |> Map.filter (fun _ paths -> not paths.IsEmpty)
 
 /// The names the standard library keeps for itself: those that start with `__`, as the helpers syntax is desugared to
 /// (`__equals` for `==`, `__pow` for `**`, `__interpolate` for a hole in a string). The intrinsics (see `Intrinsics`)

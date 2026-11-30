@@ -8,6 +8,170 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.65.0
+
+*30 November 2026*
+
+Completion in the editor knows the contexts the code is given and the type expected where you are writing.
+
+**Tools**
+
+- Completion offers the members of the contexts in scope: those a def's signature gives it, those a lambda's type
+  requires, and those a `use` loads. Each is shown with its context's name, and a def that doesn't write its type, which
+  can't call them, isn't offered them ([VS Code extension](../standard-tools/vs-code-extension)).
+- What fits the type expected at the cursor is offered first: values of that type, then functions that give one. It
+  ranks a call's arguments, including one not written yet in `apply(|)`, the value of a def that writes its type, the
+  branches of an `if`, an operator's operands and the fields after a dot, and works while the text doesn't parse.
+- After `with`, where the name of a field to update goes, completion offers the fields of the record being updated.
+
+# 0.64.0
+
+*30 November 2026*
+
+The official linter is an ordinary package, and a package keeps building as the compiler is updated, with no
+`nanyx pull` before it.
+
+**Tools**
+
+- The official linter runs only as its package, `nanyx.lint`, written in Nanyx against the public linter contract,
+  with the same rules, codes and fixes as before ([The official linter](../standard-tools/official-linter)). An
+  `@allow` that suppresses nothing is now the linter host's own check, `lint/unusedAllows`, reported whenever any
+  linter runs, with its severity in the manifest's `lint` field, `lint = (unusedAllows = #off)`
+  ([Configuring linters](../advanced/linters#configuring-linters)).
+- A manifest is written without its record's brackets, its fields at the start of the line; the bracketed form still
+  reads ([Package manifests](../tour/packages#package-manifests)).
+- A dependency on a package the compiler ships needs no version: `(package = "nanyx.fs")` is the compiler's own copy,
+  and `nanyx install` writes it so ([Package dependencies](../tour/packages#package-dependencies)).
+- `nanyx check`, and `run`, `check` and `test` of a single file of a package, bring the package's lockfile up to date
+  first, as `build` and `run` of the package did, so nothing needs a `nanyx pull` before it.
+- The playground runs linter packages, so a program with `::linter nanyx.lint` shows its diagnostics there.
+
+**Fixes**
+
+- A lockfile an earlier compiler wrote no longer stops a package whose shipped host or linter names no version, and a
+  host that can't be read is reported as itself, not as an `@entry` in a library (NYX0031).
+- A package the compiler ships reads and writes no lockfile of its own, so a stray one can't lock another compiler's
+  packages (NYX0023).
+# 0.63.0
+
+*30 November 2026*
+
+The editor lists tests without building them.
+
+**Tools**
+
+- The language server lists a package's or a script's tests, from a check in its own process that reuses what it has
+  checked already, and VS Code's Testing view asks it rather than starting `nanyx test --list` for each package. It
+  needs extension 0.9.52 ([VS Code extension](../standard-tools/vs-code-extension#testing)).
+# 0.62.0
+
+*30 November 2026*
+
+A package keeps building as the compiler is updated.
+
+**Tools**
+
+- A host or linter the compiler ships needs no `version` in a manifest: `host = (package = "nanyx.cli.host")` and
+  `linters = [(package = "nanyx.lint")]` mean the copies the compiler building the package ships, so a new compiler
+  release no longer breaks the package with NYX0052. `nanyx new` writes them that way
+  ([Packages](../tour/packages#entrypoints)).
+# 0.61.0
+
+*30 November 2026*
+
+The standard library is imported only through its public modules.
+
+**Standard library**
+
+- Importing one of the library's files that isn't public, as `import nanyx/stack`, is an error (NYX0025) that names the
+  public module to import it from, `nanyx/collections` ([Standard library](../stdlib/standard-library),
+  [NYX0025](../standard-tools/errors#nyx0025)). nanyx.regex 0.1.3 builds with it.
+# 0.60.0
+
+*30 November 2026*
+
+The standard library is imported through a few public modules, and bounded types reach the signatures that name them.
+
+**Language**
+
+- A signature that names a bounded type at a type variable requires its bound without writing it: `def total:
+  list(Length(a)) -> Length(a)` can add the `a`s, and a type that holds a bounded type, as `Span(a)` holds
+  `Length(a)`, has its bound too ([Bounded types](../advanced/contexts#bounded-types)).
+- Tables are written with the header row on the line after the `[`, every row starting with `|`, and the `]` on a line
+  of its own; the old `[|` … `|]` form still parses, and the formatter rewrites it
+  ([Table literals](../getting-started/basics#table-literals)).
+- A record field's or named argument's value can start on the line after its `=`, indented further, as a def's can.
+
+**Standard library**
+
+- The library's modules are imported through public modules: `nanyx/collections` (stacks, queues, tries, arrays and
+  slices, with the prelude's lists, maps, sets and sequences), `nanyx/collections.mutable`, `nanyx/memory`, `nanyx/time`
+  and `nanyx/host`, beside `nanyx/text`, `nanyx/math`, `nanyx/async`, `nanyx/random` and `nanyx/clock`. Errors, fixes
+  and completion name the public module ([Standard library](../stdlib/standard-library),
+  [collections](../stdlib/collections)).
+- The HTTP client's functions are in `nanyx.http/client`: `import nanyx.http/client as client`
+  ([client](../stdlib/client)).
+
+**Tools**
+
+- The editor completes a script's package versions after `::install` and `::host`, newest first, and fixes a version
+  range there (NYX0009) with the newest version it accepts
+  ([VS Code extension](../standard-tools/vs-code-extension)).
+- Convert to interpolated string is offered anywhere in a `++` chain of strings, not only at its start
+  ([VS Code extension](../standard-tools/vs-code-extension)).
+# 0.59.0
+
+*29 November 2026*
+
+A generic type can say which contexts its parameters must have.
+
+**Language**
+
+- Bounded types: a type writes the contexts its parameters must have between `type` and its name, as
+  `type [Num(a)] Length(a) = (base: a)`. Writing `Length(string)`, or making one with the constructor, is an error
+  (NYX0327), and so is a bound that doesn't apply its contexts to the type's own parameters (NYX0326). A bound is met
+  only by an instance the type gives itself, from its attached definitions or the compiler's own, never one a `use`
+  loads. A bound grants nothing to the type's body, and a type argument that is a type variable isn't checked yet
+  ([Bounded types](../advanced/contexts#bounded-types)).
+
+# 0.58.0
+
+*29 November 2026*
+
+Tests and requests leave traces you can replay through the code as it is now, and the debugger evaluates expressions
+where it stopped. The binaries are compiled ahead of time, so every command starts faster, and checking and compiling
+take less time.
+
+**Tools**
+
+- Traces: `nanyx test` keeps each test's run as a trace in `.nanyx/traces`, and `nanyx run` keeps one of each request
+  a served program answers. `nanyx traces list`, `pin` and `unpin` manage them, and `nanyx traces replay` runs a traced
+  test through the code as it is now, showing its values. The editor's Traces view lists and replays them. Replaying a
+  request's trace isn't supported yet ([`nanyx traces`](../standard-tools/command-line#nanyx-traces),
+  [Traces](../standard-tools/vs-code-extension#traces)).
+- The debugger evaluates an expression where it stopped, in the Debug Console and the Watch view, in a script's frames
+  and a package's own. Hovering a local while stopped shows its value, or a part of it
+  ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)).
+
+**Performance**
+
+- The binaries are compiled ahead of time with ReadyToRun, so a command no longer starts by compiling the compiler:
+  `nanyx check` of a small script takes about 0.7 s rather than 1.2 s, and `nanyx run` of `examples/shop.nyx` about
+  1.0 s rather than 1.9 s. The binary is bigger, about 154 MB on Windows rather than 116 MB
+  ([Releases](../deep-dives/releases)).
+- Checking a package takes less time: importing a module is no longer quadratic in its size, and a file of the package
+  that another of its files imports is checked once. `nanyx check packages/nanyx.wasi` takes about 2.4 s rather than
+  3.8 s.
+- Compiling to WebAssembly takes less time and memory. A program's code is lowered only where its start reaches it, so
+  hello world lowers 44 functions rather than about 150, and comparing the backend's types stops at the parts they
+  share, which allocates about 40% less on a large program
+  ([Memory management](../deep-dives/memory-management)).
+- The parser skips the readings the next few tokens rule out, rather than try each one to fail.
+
+**Fixes**
+
+- A program with code the WebAssembly backend can't compile yet builds when nothing the program runs reaches that code.
+
 # 0.57.0
 
 *28 November 2026*
@@ -149,7 +313,7 @@ so an assignment written in a hole needs brackets, `{(x := 1)}`.
   `"1.5s"`. `x \tryFormat(spec)` gives `#badFormat` with the reason instead of stopping the program
   ([prelude: format](../stdlib/prelude-format)).
 - `nanyx.analysis` and `nanyx.analysis.host` ship: the types a linter written in Nanyx is written against, and the host
-  that runs one. Running such a linter from a manifest is still to come ([Linters](../advanced/linters)).
+  that runs one. Running such a linter from a manifest is still to come ([Configuring linters](../advanced/linters#configuring-linters)).
 
 **Tools**
 
@@ -1422,7 +1586,7 @@ refactorings. Several changes break existing code; they are marked below.
   ([Math](../stdlib/math)).
 - Shipped packages: `nanyx.fs` for files and directories (`file.lines` reads lazily), `nanyx.json` with decoders and
   encoders, and `nanyx.http.core` with an HTTP client ([File system](../stdlib/filesystem), [JSON](../stdlib/json),
-  [HTTP](../stdlib/http)).
+  [HTTP](../stdlib/client)).
 - **This breaks code** that calls `panic`: it is `crash`, and `orCrash` joins it.
 - **This breaks code** that calls `count` for a size: maps, sets, `MList` and `MStack` have `length`, as every other
   collection does.
@@ -1784,7 +1948,7 @@ now compiled through a monomorphising core IR.
 - `run`, `build` and `wasm` make debug builds that defer errors to run time; `--release` refuses them
   ([Deferred errors](../tour/error-handling#deferred-errors)).
 - Every type error in a module is reported, not just the first.
-- Analyzers are now linters, off unless something turns them on ([Linters](../advanced/linters)).
+- Analyzers are now linters, off unless something turns them on ([Configuring linters](../advanced/linters#configuring-linters)).
 
 **Performance**
 

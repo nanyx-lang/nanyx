@@ -8,7 +8,7 @@ Nanyx keeps compiler errors focused on correctness, while style and convention c
 
 The **official Nanyx style linter** enforces recommended coding conventions, including guidance around exported definitions.
 
-Linters run during compilation and emit diagnostics. The official Nanyx style linter is the package `nanyx.lint`, turned on in a project by an entry in its manifest's `linters`, and in a script by a `::linter nanyx.lint` directive (see [Linters](../advanced/linters#configuring-linters)). `nanyx new` turns it on for you. Writing your own linter is planned, but not possible yet.
+Linters run during compilation and emit diagnostics. The official Nanyx style linter is the package `nanyx.lint`, which the compiler ships, so it runs offline with nothing downloaded. It is turned on in a project by an entry in its manifest's `linters`, `(package = "nanyx.lint")`, and in a script by a `::linter nanyx.lint` directive (see [Linters](../advanced/linters#configuring-linters)). `nanyx new` turns it on for you. It is written in Nanyx against the same contract as any linter, so you can read its rules in `packages/nanyx.lint`, and [write a linter of your own](../advanced/linters#writing-a-linter) the same way. The [playground](./playground) runs it too, for a program that turns it on with `::linter nanyx.lint`.
 
 Each rule's diagnostics have the code `default/<rule>`, such as `default/unusedBindings`. That is the name to use in [`@allow`](#suppressing-a-rule-in-one-place); in a manifest's `settings` and in a `::lint` directive, a rule is named on its own, `unusedBindings`. Many rules come with a fix, which the editor offers as a quick fix.
 
@@ -37,7 +37,6 @@ The rules that report code which is unused or can never run also tell the editor
 | [`semicolons`](#statements-separated-by-) | warning | statements separated by `;` |
 | [`unconstructibleType`](#exported-type-no-one-can-get) | error | an exported nominal type nothing its module exports gives out |
 | [`repeatedPulls`](#sequence-with-effects-pulled-more-than-once) | warning | a sequence whose steps require contexts pulled more than once |
-| [`unusedAllows`](#allow-that-suppresses-nothing) | warning | an `@allow` that suppresses nothing |
 | [`linterFailed`](#when-the-linter-fails) | warning | the linter could not check a module |
 
 # Why it matters
@@ -235,7 +234,7 @@ A [tail call](../tour/functions#tail-recursion) uses no stack, but any other cal
 It is `info` by default, since recursion that is not in tail position is often fine: a walk over a tree only recurses as deep as the tree. A project that wants every loop to be stack-safe can raise it:
 
 ```nanyx fragment
-linters = [(package = "nanyx.lint", version = "0.57.0", settings = (rules = (nonTailRecursion = #warning)))]
+linters = [(package = "nanyx.lint", settings = (rules = (nonTailRecursion = #warning)))]
 ```
 
 ## Unused return value
@@ -299,7 +298,7 @@ def total = { n ->
 The rule (`semicolons`) reports every `;` that separates two statements on one line (see [Variables](../tour/variables#several-statements-on-one-line)). One statement per line is the house style, so it is a warning by default. Where the statements are lines of a block, as here, its fix puts the statement after the `;` on a line of its own, at the block's indent. A one-line body, such as a match arm's or a lambda's, `{ x -> log(x); x + 1 }`, has no block lines to split it into, so it gets no fix. Turn the rule off to write short sequences on one line:
 
 ```nanyx fragment
-linters = [(package = "nanyx.lint", version = "0.57.0", settings = (rules = (semicolons = #off)))]
+linters = [(package = "nanyx.lint", settings = (rules = (semicolons = #off)))]
 ```
 
 ## Exported type no one can get
@@ -364,15 +363,6 @@ reported either, though the variable may stand for contexts where the function i
 The fix, for a local whose type isn't written, pulls the sequence once into a list, `def xs = numbers() \seq.toList`,
 and passes the list on as a sequence, `\list.toSeq`, where a use of it needs a `seq`.
 
-## `@allow` that suppresses nothing
-
-```nanyx
--- Linter warning: `default/unusedBindings` reports nothing in this definition
-@allow(default/unusedBindings)
-def total: () -> int = { 100 }
-```
-
-The rule (`unusedAllows`) reports each rule an [`@allow`](../tour/attributes#allow) names that suppresses nothing in the def after it, so that an `@allow` doesn't outlive the code it was written for. It also reports a rule or linter there is none of. It is a warning by default. When the `@allow` names only that rule, its fix removes the `@allow`.
 
 ## When the linter fails
 
@@ -391,6 +381,25 @@ def total: () -> int = { ->
   }
   draft()
 }
+```
+## `@allow` that suppresses nothing
+
+```nanyx
+-- Linter warning: `default/unusedBindings` reports nothing in this definition
+@allow(default/unusedBindings)
+def total: () -> int = { 100 }
+```
+
+An `@allow` that suppresses nothing is reported under `lint/unusedAllows`, for each rule it names that reports nothing in the def after it, so that an `@allow` doesn't outlive the code it was written for. It also reports a rule or linter there is none of. The check isn't one of this linter's rules but the linter host's own, since only the host sees every linter's diagnostics, so it runs whenever any linter does. It is a warning by default. When the `@allow` names only that rule, its fix removes the `@allow`.
+
+Its severity is set apart from any linter's rules, in the manifest's `lint`, and in a script by a `::lint` line that names it by its code, which needs no `::linter` above it:
+
+```nanyx fragment
+lint = (unusedAllows = #off)
+```
+
+```nanyx fragment
+::lint lint/unusedAllows #error
 ```
 
 # Learn more

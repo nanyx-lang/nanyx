@@ -49,13 +49,14 @@ println("Hello!")
 
 | Directive | What it does | In a manifest |
 | --- | --- | --- |
-| `::host nanyx.cli.host` | Runs the script under a host the compiler ships; without `::host`, a script runs under `nanyx.cli.host` | `host = (package = "nanyx.cli.host", version = "0.57.0")` |
+| `::host nanyx.cli.host` | Runs the script under a host the compiler ships; without `::host`, a script runs under `nanyx.cli.host` | `host = (package = "nanyx.cli.host")` |
 | `::host acme.server ../server` | Runs the script under the host package in a directory, relative to the script | `host = (package = "acme.server", path = "../server")` |
 | `::install acme.json ../json` | Depends on the package in a directory, so the script can import its public modules, `import acme.json/parse` | `dependencies = [(package = "acme.json", path = "../json")]` |
 | `::install acme.json 1.2.0` | Depends on a package from the [package index](../tour/packages#package-dependencies), at exactly that version | `dependencies = [(package = "acme.json", version = "1.2.0")]`, locked in `nanyx.lock` |
-| `::install nanyx.cli` | Depends on a package the compiler ships | `dependencies = [(package = "nanyx.cli", version = "0.57.0")]` |
-| `::linter nanyx.lint` | Turns the official linter on, with every rule at its default severity | `linters = [(package = "nanyx.lint", version = "0.57.0")]` |
+| `::install nanyx.cli` | Depends on a package the compiler ships | `dependencies = [(package = "nanyx.cli")]` |
+| `::linter nanyx.lint` | Turns the official linter on, with every rule at its default severity | `linters = [(package = "nanyx.lint")]` |
 | `::lint unusedBindings #error` | Sets a rule's severity (`#error`, `#warning`, `#info`, `#hint` or `#off`) for the linter of the nearest `::linter` above it | `settings = (rules = (unusedBindings = #error))` in that linter's entry |
+| `::lint lint/unusedAllows #off` | Sets the severity of the linter host's own [check](../standard-tools/official-linter#allow-that-suppresses-nothing), which needs no `::linter` above it | `lint = (unusedAllows = #off)` |
 | `::format lineWidth 80` | Sets one of the formatter's settings, `lineWidth` or `indentSize` | `formatter = (lineWidth = 80)` |
 
 `::host`, `::install` and `::linter` take a package's name and then, if it isn't one the compiler ships, where it is found: a version, which starts with a digit (`1.2.0`), or a directory, which starts with `.` or `/` (`../util`), relative to the script. A package the compiler ships, named on its own, is at the compiler's version, and a version given for one must be the compiler's.
@@ -104,11 +105,9 @@ For larger projects, turn the code into a _package_ by adding a package manifest
 A package is described by a `.nyxp` file at the package root: one Nanyx record, written as data, with no code in it. It names the package, selects its source files, and says which linters check them and which host runs them:
 
 ```nanyx fragment
-(
-  package = (name = "word_counter", version = "0.1.0", sources = ["src/**/*.nyx"])
-  linters = [(package = "nanyx.lint", version = "0.57.0")]
-  host = (package = "nanyx.cli.host", version = "0.57.0")
-)
+package = (name = "word_counter", version = "0.1.0", sources = ["src/**/*.nyx"])
+linters = [(package = "nanyx.lint")]
+host = (package = "nanyx.cli.host")
 ```
 
 `nanyx new` creates this file for you. The full manifest format, and how packages are grouped into projects, is covered in [Packages and projects](../tour/packages).

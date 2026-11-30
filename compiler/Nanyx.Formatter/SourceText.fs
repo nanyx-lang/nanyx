@@ -36,6 +36,9 @@ type SourceText(source: string) =
     /// Whether the text at `span` starts with `s`.
     member _.StartsWith (span: SourceSpan) (s: string) = startsWith span s
 
+    /// Whether the list at `span` is written as a table (see `TableSyntax`).
+    member _.IsTable (span: SourceSpan) = valid span && TableSyntax.startsAt source span.Start
+
     /// The character at `offset`, or `'\000'` outside the source.
     member _.CharAt offset = if offset >= 0 && offset < source.Length then source[offset] else '\000'
     /// The offsets between `start` and `finish` where `word` is written as a word of its own, in order.

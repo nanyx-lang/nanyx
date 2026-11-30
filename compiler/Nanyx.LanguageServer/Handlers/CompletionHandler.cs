@@ -1,4 +1,5 @@
 using Microsoft.FSharp.Collections;
+using Microsoft.FSharp.Core;
 using NyxCompiler;
 using OmniSharp.Extensions.LanguageServer.Protocol;
 using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
@@ -9,13 +10,17 @@ using TextEdit = OmniSharp.Extensions.LanguageServer.Protocol.Models.TextEdit;
 namespace Nanyx.LanguageServer.Handlers;
 
 /// <summary>
-/// Offers the names in scope at the cursor, with their types, and the language's keywords; after a dot, the fields
-/// of a record or the names under a prefix (an import's alias, a type's attached definitions); and in an import, the
-/// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>). Completion is asked
+/// Offers the names in scope at the cursor, with their types, the members of the contexts in scope there, and the
+/// language's keywords, what fits the type expected at the cursor first (see <see cref="FitRank"/>); after a dot, the fields
+/// of a record or the names under a prefix (an import's alias, a type's attached definitions); where a <c>with</c>
+/// names the fields it updates, the fields of the record (see <see cref="CompletionContext.UpdatedPath"/>); and in an import, the
+/// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>); and on a script's
+/// <c>::install</c> or <c>::host</c> line, the versions of its package the index lists (see <see cref="Versions"/>). Completion is asked
 /// for while the user types, when the text often does not parse, so these come from the document's last compile that
 /// was typed, at the place there nearest the cursor (see <see cref="OpenDocument.NearestInLastGood"/>): a name
 /// declared since is not offered until the text parses again. Nothing is offered in a comment or a string, or where a
-/// <c>def</c> names something new. A name declared with a doc comment has it as its documentation.
+/// <c>def</c> names something new. A name declared with a doc comment has it as its documentation. A <c>.nyxp</c>
+/// manifest is offered its fields, a host's settings and tags instead, read from its text (see <see cref="ManifestItems"/>).
 /// </summary>
 public sealed class CompletionHandler : CompletionHandlerBase
 {
@@ -47,9 +52,19 @@ public sealed class CompletionHandler : CompletionHandlerBase
 
         var text = document.Positions.NormalizedText;
         var cursor = document.Positions.ToOffset(request.Position);
+        if (document.IsManifest)
+        {
+            return ManifestItems(document, cursor);
+        }
+
         if (CompletionContext.ImportPathAt(text, cursor) is { } import)
         {
             return ImportPaths(request.TextDocument.Uri, document, import, cursor);
+        }
+
+        if (CompletionContext.DirectiveVersionAt(text, cursor) is { } version)
+        {
+            return Versions(document, version, cursor);
         }
 
         var wordStart = CompletionContext.WordStart(text, cursor);
@@ -66,6 +81,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
         if (CompletionContext.PipedPath(text, wordStart) is { } piped)
         {
             return PipeTargets(request.TextDocument.Uri, document, piped, wordStart);
+        }
+
+        if (CompletionContext.UpdatedPath(text, wordStart) is { } updated)
+        {
+            return Members(request.TextDocument.Uri, document, updated.Path, updated.Start, fieldsOnly: true);
         }
 
         if (!CompletionContext.OffersNames(text, wordStart))
@@ -88,7 +108,44 @@ public sealed class CompletionHandler : CompletionHandlerBase
     }
 
     /// <summary>
-    /// What can follow the import path written up to <paramref name="cursor"/>: the standard library's modules
+    /// What can be written at the cursor in a manifest (see <see cref="ManifestEditing.completionsAt"/>): the fields of
+    /// the record there, a host's settings with their defaults, or the tags where a tag goes, each replacing what is
+    /// written of it before the cursor.
+    /// </summary>
+    private CompletionList ManifestItems(OpenDocument document, int cursor) =>
+        new(ManifestEditing.completionsAt(_settings.PackageStore(), document.FileName, document.Positions.NormalizedText, cursor)
+            .Select(item => new CompletionItem
+            {
+                Label = item.Label,
+                Kind = item.IsTag ? CompletionItemKind.EnumMember : CompletionItemKind.Field,
+                Detail = item.Detail?.Value,
+                Documentation = item.Description?.Value is { } markdown
+                    ? new StringOrMarkupContent(new MarkupContent { Kind = MarkupKind.Markdown, Value = markdown })
+                    : null,
+                TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = document.Positions.ToRange(item.Start, cursor), NewText = item.Label })
+            }));
+
+    /// <summary>
+    /// The versions of the package a script's <c>::install</c> or <c>::host</c> line names that the package index lists
+    /// and a new resolution could choose (see <see cref="Script.choosableIn"/>), newest first, each replacing what is
+    /// written of the version so far. A script names the exact version it uses, so these are exact versions.
+    /// </summary>
+    private CompletionList Versions(OpenDocument document, DirectiveVersion version, int cursor)
+    {
+        var range = document.Positions.ToRange(cursor - version.Written.Length, cursor);
+        var versions = Script.choosableIn(_settings.PackageStore(), version.Package).Reverse().ToList();
+        return new CompletionList(versions.Select((found, index) => new CompletionItem
+        {
+            Label = found.ToString(),
+            Kind = CompletionItemKind.Value,
+            Detail = index == 0 ? $"{version.Package}, newest" : version.Package,
+            SortText = index.ToString("D4"),
+            TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = range, NewText = found.ToString() })
+        }));
+    }
+
+    /// <summary>
+    /// What can follow the import path written up to <paramref name="cursor"/>: the standard library's public modules
     /// after <c>nanyx/</c>, a level at a time (<c>nanyx/text.</c> offers the modules under <c>text</c>), and in quotes
     /// the <c>.nyx</c> files and folders beside the document, or in the folder the path has reached. An untitled
     /// document has no folder, so it is offered no files. Each item replaces only the part of the path after its last
@@ -150,7 +207,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
 
         var level = written[prefix.Length..(separator + 1)];
         return new CompletionList(
-            StandardLibrary.moduleNames
+            StandardLibrary.publicModuleNames
                 .Where(name => name.StartsWith(level, StringComparison.Ordinal))
                 .Select(name => name[level.Length..])
                 .GroupBy(rest => rest.Split('.')[0])
@@ -161,10 +218,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
 
     /// <summary>
     /// What can follow <paramref name="path"/> and a dot (see <see cref="Completion.membersAt"/>), where the path
-    /// starts at <paramref name="pathStart"/>. A record whose fields were added since the last good compile offers
-    /// the fields it had then.
+    /// starts at <paramref name="pathStart"/>, or, where the names of the fields a <c>with</c> updates go
+    /// (<paramref name="fieldsOnly"/>), only the fields of the record it names. A record whose fields were added since
+    /// the last good compile offers the fields it had then.
     /// </summary>
-    private CompletionList Members(DocumentUri uri, OpenDocument document, IReadOnlyList<string> path, int pathStart)
+    private CompletionList Members(DocumentUri uri, OpenDocument document, IReadOnlyList<string> path, int pathStart, bool fieldsOnly = false)
     {
         if (document.LastGood is not { Compiled: { } compiled } lastGood
             || document.NearestInLastGood(pathStart) is not { } offset)
@@ -175,6 +233,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
         var docs = lastGood.DocReader(uri, offset, _standardLibrary);
         return new CompletionList(
             Completion.membersAt(_settings.TypeNotation, compiled, offset, ListModule.OfSeq(path))
+                .Where(member => !fieldsOnly || member.Kind.IsField)
                 .Select(member => MemberItem(member, docs)));
     }
 
@@ -203,8 +262,16 @@ public sealed class CompletionHandler : CompletionHandlerBase
             : member.IsFunction ? CompletionItemKind.Function
             : CompletionItemKind.Variable,
         Detail = member.Type?.Value,
-        Documentation = member.Symbol is { } symbol ? DocumentationOf(docs, symbol.Value) : null
+        Documentation = member.Symbol is { } symbol ? DocumentationOf(docs, symbol.Value) : null,
+        SortText = $"{FitRank(member.Fit)}{member.Name}"
     };
+
+    /// <summary>
+    /// Where an item sorts by how its type fits the type expected where it is written (see <see cref="Completion.Fit"/>):
+    /// <c>0</c> for a value of that type, <c>1</c> for a function whose result is, and <c>2</c> for anything else.
+    /// </summary>
+    private static char FitRank(FSharpOption<Completion.Fit>? fit) =>
+        fit is null ? '2' : fit.Value.IsValue ? '0' : '1';
 
     /// <summary>
     /// What a pipe can call (see <see cref="Completion.pipeTargetsAt"/>): the definitions attached to the type of
@@ -236,14 +303,16 @@ public sealed class CompletionHandler : CompletionHandlerBase
         Completion.typedNamesInScope(_settings.TypeNotation, compiled, offset).Select(name => NameItem(name, lastGood.FileName, docs));
 
     /// <summary>
-    /// The item for a name. Names sort nearest first: locals, parameters and pattern variables, then the file's
-    /// top-level defs and import aliases, then what imports and the prelude bring in.
+    /// The item for a name. Names sort first by how their types fit the type expected where they are written (see
+    /// <see cref="FitRank"/>), then nearest first: locals, parameters, pattern variables and the members of the
+    /// contexts in scope, then the file's top-level defs and import aliases, then what imports and the prelude bring
+    /// in. A context's member says which context it is of.
     /// </summary>
     private static CompletionItem NameItem(Completion.NameInScope name, string fileName, Documentation.Reader docs)
     {
         var symbol = name.Symbol;
         var group =
-            symbol.Kind.IsLocalValue || symbol.Kind.IsParameter || symbol.Kind.IsPatternVariable ? 0
+            Completion.isLocal(symbol) || symbol.Kind.IsContextMember ? 0
             : symbol.Declaration.File == fileName ? 1
             : 2;
         return new CompletionItem
@@ -253,8 +322,9 @@ public sealed class CompletionHandler : CompletionHandlerBase
                 : name.IsFunction ? CompletionItemKind.Function
                 : CompletionItemKind.Variable,
             Detail = name.Type?.Value,
+            LabelDetails = name.Context is { } context ? new CompletionItemLabelDetails { Description = context.Value } : null,
             Documentation = DocumentationOf(docs, symbol),
-            SortText = $"{group}{symbol.Name}"
+            SortText = $"{FitRank(name.Fit)}{group}{symbol.Name}"
         };
     }
 

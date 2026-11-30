@@ -4,10 +4,10 @@ description: Mutable references, cells that are values
 order: 10.6
 ---
 
-Import it as `nanyx/mref`. Reach for an `MRef` over a `mut` cell when the cell has to be a value: held in a record or a list, shared by several holders, or made by one function and used by another. Like a cell, it belongs to the `memory` block it was made in, and can't leave it.
+Import it from [`nanyx/memory`](memory), with `import nanyx/memory`. Reach for an `MRef` over a `mut` cell when the cell has to be a value: held in a record or a list, shared by several holders, or made by one function and used by another. Like a cell, it belongs to the `memory` block it was made in, and can't leave it.
 
 ```nanyx
-import nanyx/mref
+import nanyx/memory
 
 def total = memory {
   def count = MRef.new(0)

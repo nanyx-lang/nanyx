@@ -14,7 +14,7 @@ type HostComponent =
       /// has one: `nanyx:console/library`, which imports what `World` does and exports nothing.
       Library: string option
       /// The host's core root, beside which the component root is built: its `run` provides every context the
-      /// component root's does (see `Hosts.componentRootErrors`).
+      /// component root's does, and may provide more (see `Hosts.componentRootErrors`).
       CoreRoot: string }
 
 /// A host: a package whose manifest declares that it is one (see `HostPackages`), with the module that runs the
@@ -174,6 +174,11 @@ module Hosts =
         let missing = contextNames (contextsOf found @ required) |> List.distinct |> List.filter (provided.Contains >> not)
         let missingLines =
             if missing.IsEmpty then ""
+            // A component root may provide fewer contexts than its core root (see `componentRootErrors`): the program
+            // may run under `nanyx run` all the same.
+            elif entry.Host.IsComponent then
+                let them = if missing.Length = 1 then "it" else "them"
+                $"\n  it doesn't provide {quoted missing}: a component build of '{entry.Host.Package}' can't provide {them} yet, though `nanyx run` may"
             else $"\n  it doesn't provide {quoted missing}"
         Diagnostics.at
             DiagnosticCodes.EntryDoesNotFitHost
@@ -206,9 +211,10 @@ module Hosts =
             $"'{export.Name}' requires contexts, and the host '{host.Import}' provides none to a component's exports: its root has no '{provideFunction}'"
         |> Diagnostics.about export.Name
 
-    /// The errors for a host's component root whose `run`, of type `componentRun`, declared at `span`, doesn't provide
-    /// the contexts its core root's `run`, of type `coreRun`, does: one more, or one fewer. A program that runs under the
-    /// one would not run under the other.
+    /// The error for a host's component root whose `run`, of type `componentRun`, declared at `span`, provides a context
+    /// its core root's `run`, of type `coreRun`, doesn't: a program written for the component would not run under
+    /// `nanyx run`. It may provide fewer, one whose WASI interface no runtime yet serves (#3406): a program that requires
+    /// one is then an error at its entry point in a component build alone (see `entryMismatch`).
     let componentRootErrors (host: Host) (span: SourceSpan) (componentRun: Ty) (coreRun: Ty) =
         let provided (run: Ty) =
             match Unifier.unalias run with
@@ -218,23 +224,14 @@ module Hosts =
                 | _ -> []
             | _ -> []
         let core = provided coreRun
-        let built = provided componentRun
         let root = host.Component |> Option.map _.CoreRoot |> Option.defaultValue host.Module
-        let differences =
-            [ match built |> List.filter (fun name -> not (List.contains name core)) with
-              | [] -> ()
-              | extra -> $"provides {quoted extra}, which the core root '{host.Package}/{root}' doesn't"
-              match core |> List.filter (fun name -> not (List.contains name built)) with
-              | [] -> ()
-              | missing -> $"doesn't provide {quoted missing}, which the core root '{host.Package}/{root}' does" ]
-        match differences with
+        match provided componentRun |> List.filter (fun name -> not (List.contains name core)) with
         | [] -> []
-        | _ ->
-            let said = differences |> String.concat ", and "
+        | extra ->
             [ Diagnostics.at
                   DiagnosticCodes.ComponentRootContextsDiffer
                   span
-                  $"The component root's '{runFunction}' {said}: a component root provides the contexts its core root does" ]
+                  $"The component root's '{runFunction}' provides {quoted extra}, which the core root '{host.Package}/{root}' doesn't: a component root provides no context its core root doesn't" ]
 
     /// The errors for each foreign function of `componentModule` that the module `origin` declares, unless it may require
     /// `HostRuntime` (see `mayRequireRuntime`, with `isHost`): the module is the compiler's own.

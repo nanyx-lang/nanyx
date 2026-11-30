@@ -7,10 +7,13 @@ order: 11
 The packages the compiler ships, the console host among them, are described for users in
 [Hosts](../advanced/hosts#packages-the-compiler-ships). This page says how they are built and found, and why the
 official ones are ordinary packages: packages from the package index that come seeded with the compiler
-([#2699](https://github.com/nanyx-lang/nanyx/issues/2699)). What is left is in issues: the official linter as a package
-([#1343](https://github.com/nanyx-lang/nanyx/issues/1343)), a host from the index that declares the runtime interfaces
+([#2699](https://github.com/nanyx-lang/nanyx/issues/2699)). What is left is in issues: a host from the index that declares the runtime interfaces
 it imports ([#2632](https://github.com/nanyx-lang/nanyx/issues/2632)), and whether parts of the standard library become
 packages too ([#2770](https://github.com/nanyx-lang/nanyx/issues/2770)).
+
+Each has a short `README.md` in its directory under `packages/`, saying what it is, how a program or a manifest names
+it, and which docs pages describe it. They name no version, so a release doesn't change them: a host's says it builds
+with the compiler of its own version, and a manifest it shows writes `<the compiler's version>`.
 
 # Why the official ones are ordinary packages
 
@@ -18,7 +21,7 @@ packages too ([#2770](https://github.com/nanyx-lang/nanyx/issues/2770)).
   should be able to write one that works exactly as the official one does. If the official ones use privileges no
   package has, the public contract for linters and hosts is never really tested.
 - **Nanyx should be enough to write Nanyx's tools.** A linter written in Nanyx exercises the language, the standard
-  library and the [semantic model](../work-in-progress/linters#what-a-linter-sees) that every other linter will use.
+  library and the [semantic model](./linters#what-a-linter-sees) that every other linter will use.
 - **The compiler gets smaller.** Its job becomes running linter packages and hosts, not containing them.
 
 # How shipped packages are built
@@ -36,9 +39,13 @@ packages too ([#2770](https://github.com/nanyx-lang/nanyx/issues/2770)).
 - **The official linter's lint build ships beside them.** The compiler's build writes `nanyx.lint`'s lint build, assembled,
   to `lint-builds` beside the compiler, with the checked library, so that the first lint after an upgrade loads it rather
   than building it ([Lint builds](./lint-builds#built-once)).
+- **They have no lockfile.** A shipped package's dependencies are the compiler's own shipped packages, at its version,
+  so neither a build nor `nanyx pull` reads or writes a `nanyx.lock` beside one (`ShippedPackages.isThisCompilers`,
+  `Package.lookupFor`, `PackageDependencies.update`), and the compiler's build doesn't copy one. A lockfile there,
+  left by another compiler's `nanyx test`, would lock that compiler's packages and fail every build with `NYX0023`.
 - **A release publishes them to the index.** Each shipped manifest names this repository, `repository =
   "nanyx-lang/nanyx"`, and the compilers it builds with: a library the one it ships with or a later one, and a host or
-  a host library that one only, `=0.57.0`, since they use the compiler's internals. Each release attaches its
+  a host library that one only, `=0.65.0`, since they use the compiler's internals. Each release attaches its
   `.nyxpkg` to the `compiler/<version>` release, which the [package index](./package-index) records as it does any
   package's release ([Releases](./releases#the-shipped-packages)).
 - **The compiler seeds them into the package cache.** `SeededPackages.seed` packs each shipped package as the release
@@ -53,7 +60,9 @@ packages too ([#2770](https://github.com/nanyx-lang/nanyx/issues/2770)).
   (`PackageIndex.shippedReplaced`): a package in the cache is otherwise never changed, but a shipped package's version is
   the compiler's, and a compiler of that version built from other sources, as one built from source whose `packages/`
   have changed, leaves a stale copy there ([#3215](https://github.com/nanyx-lang/nanyx/issues/3215)). Seeding writes the
-  index beside its place and moves it there, so a process never reads one another is still writing.
+  index, and unpacks each package, beside its place and moves it there, so a process never reads one another is still
+  writing; a package another process moved into place first is taken as seeded
+  ([#3263](https://github.com/nanyx-lang/nanyx/issues/3263)).
 - **Every store seeds.** A `PackageStore` is made with the function that seeds it, `Seed`: seeding packs, which needs
   modules compiled after the ones that read the store, so it is passed in where a store is made, and a store can't be
   made without one. `SeededPackages.user` is the user's store, which the CLI, the language server and the tests use, and
@@ -79,8 +88,8 @@ packages too ([#2770](https://github.com/nanyx-lang/nanyx/issues/2770)).
   and a host runs its program against the copies of the libraries it was built with, which define the types, such as
   `Console`, the two share. So the seeded version of a shipped package depends on each other shipped package it names
   at that package's seeded version only (`VersionRequirement.exactly`), whatever its manifest writes
-  (`Resolution.requirementIn`). Without it, a program under the seeded `nanyx.cli.host` 0.57.0 would lock a `nanyx.cli`
-  0.57.0 from the index, whose `nanyx` accepts the compiler, and meet two `Console`s. A package that no shipped host
+  (`Resolution.requirementIn`). Without it, a program under the seeded `nanyx.cli.host` 0.65.0 would lock a `nanyx.cli`
+  0.65.0 from the index, whose `nanyx` accepts the compiler, and meet two `Console`s. A package that no shipped host
   runs, such as a library checked alone, takes the newest version its requirements accept.
 - **The console host declares itself.** The compiler reads `nanyx.cli.host`'s manifest, as it reads any host's, rather
   than keeping a table of hosts; `HostPackages.console`, read from the compiler's own copy, is the host a loose file runs

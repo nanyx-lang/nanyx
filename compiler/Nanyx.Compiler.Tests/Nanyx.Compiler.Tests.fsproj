@@ -74,6 +74,7 @@
     <Compile Include="Features\Contexts\KeywordOrderTests.fs" />
     <Compile Include="Features\Contexts\ScopedTypeTests.fs" />
     <Compile Include="Features\Contexts\ContextGenericTypeTests.fs" />
+    <Compile Include="Features\Contexts\BoundedTypeTests.fs" />
     <Compile Include="Features\Contexts\RecursiveCarriedContextTests.fs" />
     <Compile Include="Features\Contexts\ScopedRepresentationTests.fs" />
     <Compile Include="Features\Contexts\MemberlessContextTests.fs" />
@@ -81,6 +82,8 @@
     <Compile Include="Features\Contexts\ProtectedContextMatchingTests.fs" />
     <Compile Include="Features\Contexts\ContextAccessTests.fs" />
     <Compile Include="Features\Contexts\ContextNameTests.fs" />
+    <Compile Include="Features\Contexts\FailedDefContextTests.fs" />
+    <Compile Include="Features\Contexts\ImportedContextNameTests.fs" />
     <Compile Include="Features\Contexts\ContextNotATypeTests.fs" />
     <Compile Include="Features\Contexts\UseLoadsTests.fs" />
     <Compile Include="Features\Contexts\AliasedContextTests.fs" />
@@ -226,6 +229,7 @@
     <Compile Include="Features\Matches\NestedCatchAllTests.fs" />
     <Compile Include="Features\Matches\UnitPatternTests.fs" />
     <Compile Include="Features\Matches\PatternErrorTests.fs" />
+    <Compile Include="Features\Matches\PositionalPayloadPatternTests.fs" />
     <Compile Include="Features\Matches\UnknownTagArmTests.fs" />
     <Compile Include="Features\Matches\IsExpressionTests.fs" />
     <Compile Include="Features\Ordering\OrderingTests.fs" />
@@ -252,6 +256,7 @@
     <Compile Include="Features\StdLib\StackSafetyTests.fs" />
     <Compile Include="Features\StdLib\StandardLibraryCacheTests.fs" />
     <Compile Include="Features\StdLib\ReduceTests.fs" />
+    <Compile Include="Features\StdLib\PublicModuleTests.fs" />
     <Compile Include="Features\Strings\InterpolationTests.fs" />
     <Compile Include="Features\Strings\FormatSpecTests.fs" />
     <Compile Include="Features\Refactorings\CallAndPipeTests.fs" />

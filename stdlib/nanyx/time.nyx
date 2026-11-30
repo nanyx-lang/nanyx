@@ -1,0 +1,6 @@
+--| Time: `Time`, a length of time measured in its units (`ns`, `us`, `ms`, `s`, `min`, `hr`, `d`),
+  and `Instant`, a point in time. The prelude puts them in scope everywhere; this is the module they
+  are imported from by name.
+export module time
+
+export nanyx/prelude (Time, Instant)

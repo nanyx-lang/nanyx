@@ -61,7 +61,7 @@ def main = {
 [<Fact>]
 let ``A nominal type of undefined is not given where one of int is expected`` () =
     let source =
-        normalized """import nanyx/marray
+        normalized """import nanyx/collections.mutable
 
 def size: [Memory] MArray(int) -> int = { m -> MArray.length(m) }
 

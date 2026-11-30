@@ -22,7 +22,7 @@ client noticing. `PackageIndex.fs` reads it.
   first and builds every other address from it, so the index can move to another address with a change there and a
   redirect, not a client release. The compiler refuses a format it doesn't read.
 - **One file per package**, `<index><namespace>/<name>.json`, lists every version ever recorded with its `url`,
-  `sha256`, `nanyx` (the compilers it builds with, as its manifest writes them: `0.57`, that one or later, or `=0.57.0`, that one
+  `sha256`, `nanyx` (the compilers it builds with, as its manifest writes them: `0.65`, that one or later, or `=0.65.0`, that one
   only), `dependencies`, `unlisted` and `available`
   (`PackageIndex.versions`). An older file writes `unlisted` as `yanked`, which the compiler reads as the same. A
   package the index doesn't list has no file: a 404, which is read as no versions.
@@ -59,7 +59,7 @@ unlisted and is available, and a version whose number is too small for its API's
 package's first version isn't checked.
 
 A release's tag is `v1.2.0` or `1.2.0`, perhaps after a prefix that ends in `/`. The compiler's releases,
-`compiler/0.57.0`, carry the [packages it ships](./shipped-packages), each registered with `nanyx-lang/nanyx`, so Sync
+`compiler/0.65.0`, carry the [packages it ships](./shipped-packages), each registered with `nanyx-lang/nanyx`, so Sync
 records them as it does any package ([Releases](./releases#the-shipped-packages)). The API check holds them to their
 version too: a compiler release whose shipped package breaks its API in a patch release, or in a minor one from 1.0.0
 up, records nothing for that package, and Sync reports it.
@@ -73,16 +73,14 @@ the index warns that it is unlisted (`NYX0051`).
 
 # The lockfile
 
-`nanyx.lock` is a Nanyx record, as the manifest is, written and read by `Lockfile.fs`:
+`nanyx.lock` is a Nanyx record without its brackets, as the manifest is, written and read by `Lockfile.fs`:
 
 ```text
 -- Written by nanyx, which keeps it up to date: don't edit it by hand.
-(
-  version = 1
-  packages = [
-    (package = "acme.core", version = "2.1.3", sha256 = "9f2c41…", dependencies = [])
-  ]
-)
+version = 1
+packages = [
+  (package = "acme.core", version = "2.1.3", sha256 = "9f2c41…", dependencies = [])
+]
 ```
 
 `version` is the format's version. Each entry is a package from the index: its exact version, the SHA-256 of its
@@ -91,7 +89,10 @@ two branches that lock different packages rarely conflict. Only packages from th
 compiler ships among them: a path dependency's source changes with the code around it, and a dependency on GitHub is
 pinned by its commit in the manifest. A package the lockfile doesn't lock yet, whose requirement the version the
 compiler seeded accepts, is read from that copy until the next resolution locks it, which reports it with no line of
-its own, so a package needs no `nanyx pull` to build under the host the compiler ships. A package's dependencies named by version are resolved and locked with the
+its own, so a package needs no `nanyx pull` to build under the host the compiler ships. So is one the lockfile locks at
+a version the requirement no longer accepts, when the seeded copy is one it does: a manifest whose shipped host or
+linter names no version asks for the compiler's own, and the lockfile an earlier compiler wrote locks that one's
+(`Package.locked`). A package's dependencies named by version are resolved and locked with the
 package that reads the lockfile; a dependency's own lockfile isn't read.
 
 # The cache
@@ -142,5 +143,13 @@ they can't be rebuilt to the same bytes, and keep the SHA-256 the index recorded
   `nanyx publish` and the index's sync compare the exported API, as Elm does, rather than trusting the author's
   version number. `api.json` is packed with each version so that neither the comparison nor the index's site has to
   compile the package.
-- **Packages ship source.** The compiler inlines imported modules into one WebAssembly module, so there is no compiled
-  form to ship, and source works with every compiler that supports the package's language level.
+- **Packages ship source, and will keep doing so.** The compiler checks and lowers a program and everything it imports
+  as one, specialising generics, threading contexts and inlining across modules into one WebAssembly module, so a
+  dependency's code is needed, not only its types, and there is no separate compilation of packages, nor any planned.
+  Source works with every compiler that supports the package's language level, and a debugger, a crash's stack and go
+  to definition show a dependency's own code. A compiled or checked format would tie each package to a format version,
+  and through it to compilers, which is the coupling packages should be free of. What source costs is paid once per
+  compiler: a package in the cache keeps its checked modules beside it ([The cache](#the-cache)), and the standard
+  library ships checked. A package that needs more of the compiler than the language, as a host does today, is tied to
+  one compiler by what it uses, not by being source; the way out is a versioned interface it declares
+  ([#2632](https://github.com/nanyx-lang/nanyx/issues/2632)), as a linter has its contract.

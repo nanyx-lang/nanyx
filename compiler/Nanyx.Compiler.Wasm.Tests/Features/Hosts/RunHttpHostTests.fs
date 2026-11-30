@@ -170,13 +170,13 @@ let ``A handler makes requests of its own, through Http`` () =
     let port = freePort ()
     writePackage directory.Path port $"""module main
 
-import nanyx.http/http as http
+import nanyx.http/client as client
 
 @entry
 def main: [Async, Http] Request -> Response = {{ request ->
   match Request.path(request)
     | "/proxy" ->
-      match http.get("http://localhost:{port}/inner")
+      match client.get("http://localhost:{port}/inner")
         | #some(inner) -> Response.text(200, "proxied: {{inner.body}}")
         | _ -> Response.text(502, "Bad Gateway")
     | _ -> Response.text(200, "inner")
@@ -242,13 +242,13 @@ let ``A request is answered while another's handler waits on a request of its ow
     let port = freePort ()
     writePackage directory.Path port $"""module main
 
-import nanyx.http/http as http
+import nanyx.http/client as client
 
 @entry
 def main = {{ request: Request ->
   match Request.path(request)
     | "/wait" ->
-      match http.get("http://localhost:{slowPort}/")
+      match client.get("http://localhost:{slowPort}/")
         | #some(answer) -> Response.text(200, answer.body)
         | _ -> Response.text(502, "Bad Gateway")
     | _ -> Response.text(200, "quick")
@@ -267,6 +267,96 @@ def main = {{ request: Request ->
     |> ignore
     slow.Stop()
     answeringSlowly.Wait()
+
+/// A handler that keeps a count, and what is put, in the host's `KeyValue`: POST `/count` counts, PUT `/<key>` keeps
+/// the body under the key, DELETE `/<key>` removes it, GET `/keys` lists the keys, and GET `/<key>` gives the value.
+let private keeping = """module main
+
+@entry
+def main: [KeyValue] Request -> Response = { request ->
+  def key = string.removePrefix(Request.path(request), "/")
+
+  match (request.method, key)
+    | (#post, "count") ->
+      def n =
+        match get("count")
+          | #some(text) ->
+            match int.fromString(text)
+              | #some(n) -> n
+              | #invalidInt -> 0
+          | #notFound -> 0
+
+      set("count", "{n + 1}")
+      Response.text(200, "{n + 1}")
+    | (#put, _) ->
+      set(key, request.body)
+      Response.text(200, "kept")
+    | (#delete, _) ->
+      delete(key)
+      Response.text(200, "deleted")
+    | (#get, "keys") -> Response.text(200, string.join(keys(), ","))
+    | _ ->
+      match get(key)
+        | #some(value) -> Response.text(200, value)
+        | #notFound -> Response.text(404, "Not Found")
+}
+"""
+
+/// The status and body of the answer to a request of `method` for `path`, with `body`.
+let private send (client: HttpClient) (method: string) (path: string) (body: string) =
+    use request = new HttpRequestMessage(HttpMethod method, path, Content = new StringContent(body))
+    let response = client.SendAsync(request).GetAwaiter().GetResult()
+    int response.StatusCode, response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+
+[<Fact>]
+let ``A handler keeps state from one request to the next, and across a restart, in the host's KeyValue (#3399)`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port keeping
+    let first =
+        servingWith [] [ "--no-traces" ] directory.Path port (fun client ->
+            Assert.Equal((200, "1"), send client "POST" "/count" "")
+            Assert.Equal((200, "2"), send client "POST" "/count" "")
+            Assert.Equal((200, "kept"), send client "PUT" "/greeting" "héllo, wörld ☕")
+            Assert.Equal((200, "kept"), send client "PUT" "/gone" "soon")
+            Assert.Equal((200, "deleted"), send client "DELETE" "/gone" "")
+            Assert.Equal((404, "Not Found"), get client "/gone"))
+    Assert.Equal(0, first.ExitCode)
+    let store = Nanyx.Runtime.KeyValueImport.directoryIn directory.Path
+    Assert.True(File.Exists(Path.Combine(store, "store.json")))
+    Assert.Equal("*", File.ReadAllLines(Path.Combine(store, ".gitignore")) |> Array.last)
+    let second =
+        servingWith [] [ "--no-traces" ] directory.Path port (fun client ->
+            Assert.Equal((200, "héllo, wörld ☕"), get client "/greeting")
+            Assert.Equal((200, "count,greeting"), get client "/keys")
+            Assert.Equal((200, "3"), send client "POST" "/count" ""))
+    Assert.Equal(0, second.ExitCode)
+
+[<Fact>]
+let ``A request's trace holds what its handler read from the store, and what it wrote`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port keeping
+    servingWith [] [] directory.Path port (fun client ->
+        Assert.Equal((200, "kept"), send client "PUT" "/name" "Ada")
+        Assert.Equal((200, "Ada"), get client "/name"))
+    |> ignore
+    let traces = Nanyx.Runtime.Recording.TraceStore.list directory.Path None
+    let callsOf (start: Nanyx.Runtime.Recording.TraceStart) =
+        let traced = traces |> List.find (fun trace -> trace.Header.Start = start)
+        match Nanyx.Runtime.Recording.TraceFile.read (File.ReadAllBytes traced.Path) with
+        | Ok trace ->
+            let names = trace.Entries |> List.choose (function Nanyx.Runtime.Recording.ImportName(id, moduleName, name) -> Some(id, $"{moduleName}.{name}") | _ -> None) |> Map.ofList
+            trace.Entries |> List.choose (function Nanyx.Runtime.Recording.CallMade call -> Some(names.[call.Import], call) | _ -> None)
+        | Error error -> failwith $"%A{error}"
+    let text (bytes: byte array) = Text.Encoding.UTF8.GetString bytes
+    let put = callsOf (Nanyx.Runtime.Recording.Request("PUT", "/name"))
+    let set = put |> List.find (fst >> (=) "nanyx:keyvalue.set") |> snd
+    Assert.Equal<string list>([ "name"; "Ada" ], set.Inputs |> List.map text)
+    let got = callsOf (Nanyx.Runtime.Recording.Request("GET", "/name"))
+    Assert.Equal<string list>([ "nanyx:keyvalue.get"; "nanyx:keyvalue.receive" ], got |> List.map fst |> List.filter _.StartsWith("nanyx:keyvalue"))
+    let received = got |> List.find (fst >> (=) "nanyx:keyvalue.receive") |> snd
+    Assert.Equal<string list>([ "Ada" ], received.Outputs |> List.map (snd >> text))
 
 /// A handler that reads the clock, and answers with the path and whether the clock goes forward.
 let private greeting = """module main
@@ -304,6 +394,17 @@ let ``nanyx run keeps a trace of each request, under the program's entry, saying
         Assert.Contains("nanyx:serve.respond", names)
         Assert.Contains("wasi_snapshot_preview1.clock_time_get", names)
     | Error error -> Assert.Fail $"%A{error}"
+
+[<Fact>]
+let ``nanyx run of one file of a package keeps its traces under the package's root, not beside the file (#3397)`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port greeting
+    let outcome = servingWith [] [ Path.Combine("src", "main.nyx") ] directory.Path port (fun client -> get client "/a" |> ignore)
+    Assert.Equal(0, outcome.ExitCode)
+    let traces = Nanyx.Runtime.Recording.TraceStore.list directory.Path None
+    Assert.Contains(Nanyx.Runtime.Recording.Request("GET", "/a"), traces |> List.map _.Header.Start)
+    Assert.False(Directory.Exists(Nanyx.Runtime.Recording.TraceStore.directoryIn (Path.Combine(directory.Path, "src"))))
 
 [<Fact>]
 let ``nanyx run keeps no traces of requests with --no-traces, or when the CI variable is true`` () =

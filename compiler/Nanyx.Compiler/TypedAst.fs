@@ -452,6 +452,9 @@ type TypeDefInfo =
       /// A context's associated types, by name: the last of its `Parameters`, which a signature does not write (see
       /// `AssociatedTypes`). Empty for any other type.
       AssociatedTypes: string list
+      /// The contexts its parameters must have, as `type [Num(a)] Length(a)` writes them, each applied to some of
+      /// `Parameters` by name (see `TypeBounds`). Empty for a type with no bound.
+      Bound: BoundContext list
       Symbol: SymbolId option
       Members: Map<string, SymbolId>
       /// The doc comment the definition has, as Markdown, or empty: what the type's description says of it.

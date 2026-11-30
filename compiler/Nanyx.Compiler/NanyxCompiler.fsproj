@@ -53,6 +53,7 @@
     <Compile Include="ArmUnion.fs" />
     <Compile Include="ScrutineeRests.fs" />
     <Compile Include="UnknownTagArms.fs" />
+    <Compile Include="PayloadFieldArms.fs" />
     <Compile Include="NestedCatchAlls.fs" />
     <Compile Include="InterpolationHoles.fs" />
     <Compile Include="WellKnownContexts.fs" />
@@ -88,6 +89,7 @@
     <Compile Include="SyntaxTree.fs" />
     <Compile Include="LambdaCaptures.fs" />
     <Compile Include="DimensionSignatures.fs" />
+    <Compile Include="BoundSignatures.fs" />
     <Compile Include="EmitLambdas.fs" />
     <Compile Include="ProtectedShapes.fs" />
     <Compile Include="DuplicateFields.fs" />
@@ -116,6 +118,7 @@
     <Compile Include="HiddenKeywords.fs" />
     <Compile Include="ScopedTypes.fs" />
     <Compile Include="ContextInstances.fs" />
+    <Compile Include="TypeBounds.fs" />
     <Compile Include="ContextNames.fs" />
     <Compile Include="WorkflowRests.fs" />
     <Compile Include="WorkflowMembers.fs" />
@@ -140,18 +143,14 @@
     <Compile Include="Scripts.fs" />
     <Compile Include="TaskScopes.fs" />
     <Compile Include="TaskCaptures.fs" />
-    <Compile Include="TailPosition.fs" />
     <Compile Include="Signatures.fs" />
     <Compile Include="WrittenReferences.fs" />
     <Compile Include="LinterModel.fs" />
     <Compile Include="MatchCoverage.fs" />
+    <Compile Include="ExpressionPurity.fs" />
     <Compile Include="LintData.fs" />
     <Compile Include="LintSyntax.fs" />
     <Compile Include="LintAnswers.fs" />
-    <Compile Include="LinterResultRules.fs" />
-    <Compile Include="LinterTaskRules.fs" />
-    <Compile Include="LinterRepeatedPulls.fs" />
-    <Compile Include="LinterRedundantTypeNames.fs" />
     <Compile Include="Linters.fs" />
     <Compile Include="ImportFixes.fs" />
     <Compile Include="ExpressionRewrites.fs" />
@@ -186,6 +185,7 @@
     <Compile Include="ModuleOrigins.fs" />
     <Compile Include="ImportMerging.fs" />
     <Compile Include="TestChecks.fs" />
+    <Compile Include="TypedItems.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="LiveMode.fs" />
     <Compile Include="Downloads.fs" />
@@ -194,9 +194,11 @@
     <Compile Include="VersionSolver.fs" />
     <Compile Include="Lockfile.fs" />
     <Compile Include="PackageStore.fs" />
+    <Compile Include="ManifestSchema.fs" />
     <Compile Include="Manifest.fs" />
     <Compile Include="HostSettings.fs" />
     <Compile Include="Package.fs" />
+    <Compile Include="ManifestEditing.fs" />
     <Compile Include="LintBuilds.fs" />
     <Compile Include="PackageArchive.fs" />
     <Compile Include="GitHubApi.fs" />
@@ -205,6 +207,7 @@
     <Compile Include="ScriptDependencies.fs" />
     <Compile Include="NewPackage.fs" />
     <Compile Include="Script.fs" />
+    <Compile Include="TestListing.fs" />
     <Compile Include="Migration.fs" />
     <Compile Include="PackageDependencies.fs" />
     <Compile Include="BuiltInTypeHover.fs" />
@@ -249,6 +252,7 @@
     <Compile Include="SeededPackages.fs" />
     <Compile Include="Publishing.fs" />
     <Compile Include="LibraryCatalog.fs" />
+    <Compile Include="PackageCatalog.fs" />
     <Compile Include="LibrarySearch.fs" />
   </ItemGroup>
 
@@ -263,9 +267,9 @@
     <!--
       The packages the compiler ships (the console host) are source directories in packages/ at the repository root.
       They are copied beside the compiler, in every project that uses it and in the published `nanyx`, which finds them
-      there (see ShippedPackages.fs).
+      there (see ShippedPackages.fs). A lockfile is left behind: a shipped package reads none (see Package.lookupFor).
     -->
-    <None Include="..\..\packages\**\*" Link="packages\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\packages\**\*" Exclude="..\..\packages\**\nanyx.lock" Link="packages\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

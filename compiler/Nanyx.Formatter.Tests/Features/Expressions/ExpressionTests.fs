@@ -9,6 +9,13 @@ let ``Spacing is made regular`` () =
     Assert.Equal("def add = { a, b -> a + b }\n", format "def add={a,b->a +  b}")
 
 [<Fact>]
+let ``A named argument's value written on the line after its = goes on the = line`` () =
+    Assert.Equal("def r = f(p = 5, q = 1)\n", format "def r = f(\n  p =\n    5\n  q = 1\n)")
+    let block = "def r = f(\n  p = do\n    def a = 2\n    a * 3\n  q = 1\n)\n"
+    Assert.Equal(block, format "def r = f(\n  p =\n    def a = 2\n    a * 3\n  q = 1\n)")
+    unchanged block
+
+[<Fact>]
 let ``Parentheses are kept where precedence needs them, and only there`` () =
     Assert.Equal("def a = (b + c) * d\n", format "def a = ((b + c) * d)")
     Assert.Equal("def a = b - (c - d)\n", format "def a = b - (c - d)")

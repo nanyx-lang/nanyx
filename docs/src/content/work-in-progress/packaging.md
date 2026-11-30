@@ -34,13 +34,9 @@ tracked under the [`packaging`](https://github.com/nanyx-lang/nanyx/labels/packa
    update the lockfile from reaching the index ([#2266](https://github.com/nanyx-lang/nanyx/issues/2266)); `nanyx pull`
    checking what it downloads, so that the first build after it is fast too; and `nanyx manifest` in forms other than
    `--json`.
-
-# Open problems
-
-- **A package's tests can't be scripts beside it.** A script in a package's directory is one of the package's files,
-  and a package has one `@entry`. [nanyx-lang/json](https://github.com/nanyx-lang/json)'s test runner copies the
-  package and its test scripts to a directory of their own and compares what each prints with an `.expected` file.
-  `nanyx test` ([Testing](./testing)) is to replace it, and `nanyx publish` is to run a package's tests with it.
+9. **Tests at publish.** `nanyx publish` runs the package's tests, as [`nanyx test`](../standard-tools/command-line#nanyx-test)
+   does, and a failing test stops it before anything is released
+   ([#3323](https://github.com/nanyx-lang/nanyx/issues/3323)).
 
 # Open questions
 

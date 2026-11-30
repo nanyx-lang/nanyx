@@ -4,7 +4,7 @@ open System
 open Parser.Program
 
 /// Which values patterns match, as far as the compiler reasons about it: what the exhaustiveness check
-/// (`Infer`) and the `unreachableArms` rule (`Linters`) both ask. Both are questions of usefulness, as in Maranget's
+/// (`Infer`) and the `unreachableArms` rule (`MatchCoverage`, which `nanyx.lint` asks through `coveringArms`) both ask. Both are questions of usefulness, as in Maranget's
 /// "Warnings for pattern matching": whether a row of patterns matches a value that no row before it does. A pattern
 /// it cannot reason about (a guard, a list with a splat in the middle) is taken to match no value for sure when it is
 /// in one of the rows before, and any value when it is the row asked about, so neither ever reports something on its

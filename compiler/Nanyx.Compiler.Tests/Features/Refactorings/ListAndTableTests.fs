@@ -29,9 +29,11 @@ let private refusal (marked: string) =
 
 let private table =
     """def people =
-  [| name     | age |
-   | "Alex"   | 22  |
-   | "Taylor" | 30  |]
+  [
+    | name     | age |
+    | "Alex"   | 22  |
+    | "Taylor" | 30  |
+  ]
 """
 
 // The formatter keeps a def's value on the line after `=` where it was written there, and on the same line otherwise.

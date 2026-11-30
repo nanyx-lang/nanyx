@@ -129,7 +129,7 @@ let private inProcessWith (store: NyxCompiler.PackageStore option) (github: NyxC
 
 /// The packages from the index that the tests' programs and the docs' examples use, so that no test needs the network:
 /// the packages the compiler ships, seeded into the store (see `SeededPackages`), and, though the compiler doesn't ship
-/// them, `nanyx.json` 0.1.0, 0.2.0, 0.4.2, 0.5.0 and 0.5.1, and `nanyx.regex` 0.1.1 and 0.1.2, the `.nyxpkg`s their releases on nanyx-lang/json
+/// them, `nanyx.json` 0.1.0, 0.2.0, 0.4.2, 0.5.0 and 0.5.1, and `nanyx.regex` 0.1.1, 0.1.2 and 0.1.3, the `.nyxpkg`s their releases on nanyx-lang/json
 /// and nanyx-lang/regex carry (`Packages/<package>-<version>.nyxpkg`, downloaded from the
 /// releases, whose SHA-256s the index records). They are listed in an index on disk, in a directory of its own, and
 /// downloaded into the store's cache once, before any test reads them, so that tests run in parallel never unpack one at
@@ -144,7 +144,7 @@ let private packagesForTests =
          Directory.CreateDirectory(Path.Combine(store.Index, "artifacts")) |> ignore
          Directory.CreateDirectory(Path.Combine(store.Index, "index", "nanyx")) |> ignore
          File.WriteAllText(Path.Combine(store.Index, "config.json"), """{ "format": 1, "index": "index/" }""")
-         for name, versions in [ "nanyx.json", [ "0.1.0"; "0.2.0"; "0.4.2"; "0.5.0"; "0.5.1" ]; "nanyx.regex", [ "0.1.1"; "0.1.2" ] ] do
+         for name, versions in [ "nanyx.json", [ "0.1.0"; "0.2.0"; "0.4.2"; "0.5.0"; "0.5.1" ]; "nanyx.regex", [ "0.1.1"; "0.1.2"; "0.1.3" ] ] do
              let versions =
                  versions
                  |> List.map (fun version ->
@@ -280,7 +280,16 @@ let private command (arguments: string list) : Shell -> int =
         fun shell ->
             CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput, noTraces)
     | "pull" :: path -> fun shell -> CliCommands.PullIn(shell, Array.ofList path)
-    | "traces" :: rest -> fun shell -> CliCommands.TracesIn(shell, Array.ofList rest)
+    | "traces" :: rest ->
+        // `--format <format>` and `--dbg-to <file>`, wherever they are, as the command line's parser takes them.
+        let rec valued (found: Map<string, string>) (kept: string list) (rest: string list) =
+            match rest with
+            | ("--format" | "--dbg-to" as name) :: value :: rest -> valued (Map.add name value found) kept rest
+            | argument :: rest -> valued found (argument :: kept) rest
+            | [] -> found, List.rev kept
+        let given, rest = valued Map.empty [] rest
+        let value name = given |> Map.tryFind name |> Option.toObj
+        fun shell -> CliCommands.TracesIn(shell, Array.ofList rest, value "--format", value "--dbg-to")
     | "bump" :: path -> fun shell -> CliCommands.BumpIn(shell, Array.ofList path)
     | [ "api-check"; older; newer ] -> fun shell -> CliCommands.ApiCheckIn(shell, older, newer)
     | "publish" :: path -> fun shell -> CliCommands.PublishIn(shell, Array.ofList path)
@@ -333,6 +342,11 @@ let private dotnetNanyx (cliDirectory: string) =
 /// (#2491).
 let nanyxProcess (arguments: string list) : RunOutcome =
     runNanyx (dotnetNanyx AppContext.BaseDirectory) (Directory.GetCurrentDirectory()) arguments
+
+/// `nanyxProcess`, run in `directory`: for a test of how the command line itself is read, which the in-process
+/// `nanyxIn` passes by, calling `CliCommands` directly.
+let nanyxProcessIn (directory: string) (arguments: string list) : RunOutcome =
+    runNanyx (dotnetNanyx AppContext.BaseDirectory) directory arguments
 
 /// Runs `nanyx` with `arguments` in `workingDirectory`, started as a user starts it: `nanyx.exe` in `cliDirectory`, a
 /// spelling of the directory the CLI is built in, where there is one, and `nanyx.dll` there otherwise.
@@ -639,6 +653,12 @@ let assertRan (expectedOutput: string) (outcome: RunOutcome) =
     Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
     Assert.Equal(expectedOutput, outcome.StandardOutput)
     Assert.Equal("", outcome.StandardError)
+
+/// `assertRan` for a script of definitions alone: it runs, prints nothing, and `nanyx run` says it has nothing to run.
+let assertRanNothing (outcome: RunOutcome) =
+    Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
+    Assert.Equal("", outcome.StandardOutput)
+    Assert.Contains("has nothing to run: mark a def @entry", outcome.StandardError)
 
 /// `assertRan` for `expected` written in a test's source, whose line breaks are a checkout's: they are made `\n`.
 let assertPrinted (expected: string) (outcome: RunOutcome) = assertRan (expected.ReplaceLineEndings "\n") outcome
@@ -1259,7 +1279,7 @@ let lintBuildOf (inputPath: string) : byte array =
 /// The linter `name`, with the rules `rules`, that runs the lint build `wasm` (see `lintBuildOf`) over each module, as
 /// the compiler runs a linter package.
 let lintBuildLinter (name: string) (rules: NyxCompiler.Rule list) (wasm: byte array) : NyxCompiler.Linter =
-    let run = Nanyx.Runtime.WasmLinter.compile wasm |> Result.defaultWith (fun error -> failwith $"%A{error}")
+    let run = Nanyx.Runtime.WasmLinter.compile CheckedExports.start wasm |> Result.defaultWith (fun error -> failwith $"%A{error}")
     { Name = name
       Package = $"{name}.lint"
       Rules = rules

@@ -81,8 +81,8 @@ Nanyx has no `defer`; these are the constructs, each with a test in `RunTailCall
 # Checking tail position
 
 The official linter's `nonTailRecursion` rule reports a function that calls itself other than in tail position. It
-uses the backend's rules: `TailPosition.callsIn` applies them to the syntax, so a call it does not report is one the
-backend lowers to `return_call`. It looks at one function at a time, so a call from a lambda written in the function,
+applies the backend's rules to the syntax (`tailCalls` in `nanyx.lint`'s `lint.recursion`), so a call it does not
+report is one the backend lowers to `return_call`. It looks at one function at a time, so a call from a lambda written in the function,
 and mutual recursion, are not reported. A `memory` block's lambda is the exception: the block runs in the function, so a
 call in it is reported, as no tail call.
 

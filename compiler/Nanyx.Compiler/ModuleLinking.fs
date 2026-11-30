@@ -303,14 +303,16 @@ module internal ModuleLinking =
         |> List.filter (fun blockImport -> blockImport.IsReExport && (NyxCompiler.InferState.blockAround state.ModuleBlocks blockImport.Import.Span).IsNone)
         |> List.map (fun blockImport -> blockImport, blockImport.Names |> Map.toList |> List.filter (snd >> defined.Contains))
 
+    /// The definitions `imported` exports attached to the type `typeName`, as `Email.parse` to `Email`, whether the module
+    /// defines the type or only attaches to it, as the prelude does to `list`.
+    let private attachedTo (imported: CheckedModule) (typeName: string) : Set<string> =
+        exportedValues imported |> Set.filter (fun name -> name.StartsWith(typeName + "."))
+
     /// The exports of `imported` that `selection` brings in unqualified: each name it selects, and the definitions
-    /// attached to each type it selects, as `Email.parse` with `Email`.
+    /// attached to each type it selects, as `Email.parse` with `Email`, or `list.map` with `list`.
     let internal selectedExports (imported: CheckedModule) (selection: (Identifier * SourceSpan) list) : Set<string> =
         let names = selection |> List.map fst |> Set.ofList
-        let types = exportedTypes imported |> Set.intersect names
-        exportedValues imported
-        |> Set.filter (fun name -> types |> Set.exists (fun typeName -> name.StartsWith(typeName + ".")))
-        |> Set.union names
+        names |> Seq.map (attachedTo imported) |> Set.unionMany |> Set.union names
 
     /// The names an importer inlines a module's own value definitions under, for the backend (see
     /// `inlinedItemsForImport`). An export takes the import's alias as a qualifier, and a private definition the
@@ -341,18 +343,22 @@ module internal ModuleLinking =
             | _ -> None)
         |> Map.ofList
 
-    /// The name the import `item` of `checkedModule` inlines its definition `name` under (see `inlinedItemsForImport`).
-    let internal inlinedName (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) (name: string) =
-        inlinedRenames qualified item checkedModule |> Map.tryFind name |> Option.defaultValue name
+    /// The name the import `item` of `checkedModule` inlines each of its definitions under (see `inlinedItemsForImport`).
+    /// The renames are worked out once, when it is given the import, so give it the import once and look names up in
+    /// what it gives back: working them out for each name is quadratic in the size of the module.
+    let internal inlinedNames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : string -> string =
+        let renames = inlinedRenames qualified item checkedModule
+        fun name -> renames |> Map.tryFind name |> Option.defaultValue name
 
     /// The names the definitions an import of `checkedModule` inlines are written by, by the names they are inlined
     /// under (see `TypedModule.WrittenNames`): those it inlined itself, and its own.
     let internal writtenNamesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
+        let inlinedName = inlinedNames qualified item checkedModule
         checkedModule.Own
         |> List.fold (fun acc own ->
             match own.Kind with
             | Def (ValueDef(_, name, _, _)) ->
-                let inlined = inlinedName qualified item checkedModule name
+                let inlined = inlinedName name
                 let written = nameAsWritten checkedModule.Name name
                 if inlined = written then acc else acc |> Map.add inlined written
             | _ -> acc) checkedModule.Typed.WrittenNames
@@ -453,9 +459,10 @@ module internal ModuleLinking =
             match item.Source with
             | ModuleImport name -> name
             | PathImport path -> path
+        // A type the module only attaches definitions to, as the prelude does to `list`, is selected for them.
         item.Selection
         |> Option.defaultValue []
-        |> List.filter (fun (name, _) -> not (exports.Contains name))
+        |> List.filter (fun (name, _) -> not (exports.Contains name) && (attachedTo imported name).IsEmpty)
         |> List.map (fun (name, span) ->
             NameSuggestions.unknown DiagnosticCodes.NotExported span $"'{shown}' does not export '{name}'" exports name)
 

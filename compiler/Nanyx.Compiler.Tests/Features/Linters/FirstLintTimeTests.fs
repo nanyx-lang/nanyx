@@ -14,14 +14,8 @@ open Nanyx.Compiler.Tests.TestSupport
 [<Fact; Trait("Category", "Timing")>]
 let ``The official linter's lint build, built from scratch, is checked, compiled and loaded in under twenty-five seconds in a Release build`` () =
     let store = SeededPackages.user ()
-    let entry : LinterEntry =
-        { Package = Linters.official.Package
-          Path = None
-          Version = VersionRequirement.tryParse Toolchain.version
-          Span = Parser.Program.SourceSpan.none
-          Settings = None }
     let linter =
-        match Package.scriptLinters store Parser.Program.SourceSpan.none [ entry ] with
+        match Package.scriptLinters store Parser.Program.SourceSpan.none [ LintBuilds.officialEntry ] with
         | [ linter ], [] -> linter
         | _, errors -> failwith $"nanyx.lint can't be read: %A{errors}"
     // The checker and the backend are compiled to machine code once a process, which a first lint after an upgrade
@@ -51,7 +45,7 @@ let ``The official linter's lint build, built from scratch, is checked, compiled
                             root.Typed.Value
                         |> fst))
             let wasm = step "assemble" (fun () -> Transpiler.Wasm.WasmBinary.assemble wat)
-            step "load" (fun () -> okOf (Nanyx.Runtime.WasmLinter.load wasm |> Result.mapError List.singleton) |> ignore))
+            step "load" (fun () -> okOf (Nanyx.Runtime.WasmLinter.load Transpiler.Wasm.CodeGen.CheckedExports.start wasm |> Result.mapError List.singleton) |> ignore))
     let breakdown = steps |> Seq.map (fun (name, ms) -> $"{name} {ms:N0} ms") |> String.concat ", "
     // The limit is the Timing workflow's runner's figure, half as much again: a Release build there took 16.7 seconds
     // (check 7.5, transpile 8.8, assemble 0.2, load 0.3), where it takes 8.7 here. A Debug build, whose backend is

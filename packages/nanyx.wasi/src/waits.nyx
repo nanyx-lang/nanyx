@@ -14,9 +14,8 @@ export module waits
 
 import (
   nanyx/async as (Async)
-  nanyx/host.async as (cancelled, waitOnHost)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host as (cancelled, waitOnHost)
+  nanyx/host
   abi as (Output, blocked, returned, subtaskDrop, waitableJoin, waitableSetNew)
 )
 

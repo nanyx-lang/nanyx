@@ -42,17 +42,22 @@ let private compiled = ConcurrentDictionary<string, Lazy<CompileResult>>()
 let private compileOf (moduleName: string) =
     compiled.GetOrAdd(moduleName, fun name -> lazy (StandardLibraryDocs.compile name)).Value
 
-/// Every module's name, the prelude first.
+/// Every module's name, the prelude first: the public ones and those they re-export, whose exports a search reads.
 let internal moduleNames () = StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames
+
+/// The modules a program imports, the prelude first, then the public ones (see `StandardLibrary.isPublic`): those the
+/// browser lists. The others are reached through the public modules that re-export them.
+let internal listedModuleNames () = StandardLibrary.preludeModuleName :: StandardLibrary.publicModuleNames
 
 /// The reader of the doc comments of the module `moduleName`, with each link's target as `linkTo` gives it.
 let internal readerOf (moduleName: string) (linkTo: Func<SourceSpan, string>) =
     let result = compileOf moduleName
     Documentation.Reader(StandardLibrary.resourceName moduleName, result.DocComments.Value, result, 0, linkTo)
 
-/// Every module of the library, the prelude first, with its doc comment, whose links lead where `linkTo` says.
+/// Every module of the library a program imports, the prelude first, with its doc comment, whose links lead where
+/// `linkTo` says (see `listedModuleNames`).
 let modules (linkTo: Func<SourceSpan, string>) : LibraryModule list =
-    moduleNames ()
+    listedModuleNames ()
     |> List.map (fun moduleName ->
         { Name = StandardLibrary.importPrefix + moduleName
           Doc = (readerOf moduleName linkTo).ForModule(StandardLibrary.resourceName moduleName) })
@@ -68,6 +73,16 @@ let private kindOf (typed: TypedModule) (symbol: Symbol) =
         | Some (ty, _) when (match Unifier.unalias ty with TyFunc _ -> true | _ -> false) -> Function
         | _ -> Value
 
+/// `export`, a name of the module compiled as `typed`, as the browser lists it, brought in by `import`, without its doc
+/// comment.
+let internal exportOf (typed: TypedModule) (import: string option) (export: StandardLibraryDocs.Export) : LibraryExport =
+    { Name = export.Symbol.Name
+      Kind = kindOf typed export.Symbol
+      Signature = export.Written
+      Doc = None
+      Import = import
+      Declaration = export.Symbol.Declaration }
+
 /// A module's exports as `exports` lists them, each with its symbol but without its doc comment, together with the
 /// module's name and compile, for searching them (see `LibrarySearch`). Made once per process (see `moduleExports`),
 /// since nothing in them can change while it runs; the doc comments, whose links depend on who reads them, are read
@@ -77,10 +92,10 @@ type internal ModuleExports =
       Typed: TypedModule
       Exports: (LibraryExport * Symbol) list }
 
-/// The module name of the import path `importPath` (`nanyx/text`), when the library has that module.
+/// The module name of the import path `importPath` (`nanyx/text`), when it is one the browser lists.
 let private moduleNameOf (importPath: string) =
     if importPath.StartsWith(StandardLibrary.importPrefix, StringComparison.Ordinal) then
-        Some (importPath.Substring StandardLibrary.importPrefix.Length) |> Option.filter (fun name -> List.contains name (moduleNames ()))
+        Some (importPath.Substring StandardLibrary.importPrefix.Length) |> Option.filter (fun name -> List.contains name (listedModuleNames ()))
     else
         None
 
@@ -93,24 +108,32 @@ let internal moduleExports (moduleName: string) : ModuleExports =
         lazy
             (let typed = (compileOf moduleName).Typed.Value
              let byFile = StandardLibraryDocs.exportsOf moduleName typed (fun _ -> None)
-             let import = if moduleName = StandardLibrary.preludeModuleName then None else Some $"import {StandardLibrary.importPrefix}{moduleName}"
+             // Imported through its public module, `nanyx/collections` for `stack`'s exports.
+             let import = StandardLibrary.publicModuleOf moduleName |> Option.map (fun publicModule -> $"import {StandardLibrary.importPrefix}{publicModule}")
              let exports =
                  StandardLibrary.moduleFiles moduleName
                  |> List.collect (fun file -> byFile |> Map.tryFind file |> Option.defaultValue [])
-                 |> List.map (fun export ->
-                     { Name = export.Symbol.Name
-                       Kind = kindOf typed export.Symbol
-                       Signature = export.Written
-                       Doc = None
-                       Import = import
-                       Declaration = export.Symbol.Declaration },
-                     export.Symbol)
+                 |> List.map (fun export -> exportOf typed import export, export.Symbol)
              { ModuleName = moduleName; Typed = typed; Exports = exports })).Value
 
-/// What the module at `importPath` (`nanyx/text`) exports, in the order its files declare them, without the names it
-/// reserves, with doc comments whose links lead where `linkTo` says. `None` when no module has that path.
+/// What the module at `importPath` (`nanyx/text`) exports, without the names it reserves, with doc comments whose links
+/// lead where `linkTo` says: its own, in the order its files declare them, then what it re-exports, in the order it
+/// re-exports them, each where the module it comes from declares it (`nanyx/collections` lists `Stack.push`, declared
+/// in `nanyx/stack.nyx`). `None` when the browser lists no module of that path (see `listedModuleNames`).
 let exports (linkTo: Func<SourceSpan, string>) (importPath: string) : LibraryExport list option =
-    moduleNameOf importPath
-    |> Option.map (fun moduleName ->
+    let rec exportsOf (seen: Set<string>) (moduleName: string) (selection: string list option) =
         let reader = readerOf moduleName linkTo
-        (moduleExports moduleName).Exports |> List.map (fun (export, symbol) -> { export with Doc = reader.ForSymbol symbol }))
+        let own =
+            (moduleExports moduleName).Exports
+            |> List.filter (fun (export, _) -> selection |> Option.forall (List.contains export.Name))
+            |> List.map (fun (export, symbol) -> { export with Doc = reader.ForSymbol symbol })
+        let seen = seen.Add moduleName
+        let reExported =
+            match selection with
+            | Some _ -> []
+            | None ->
+                StandardLibrary.reExportsOf moduleName
+                |> List.filter (fun (reExported, _) -> not (seen.Contains reExported))
+                |> List.collect (fun (reExported, selection) -> exportsOf seen reExported selection)
+        own @ reExported
+    moduleNameOf importPath |> Option.map (fun moduleName -> exportsOf Set.empty moduleName None)

@@ -1,7 +1,10 @@
 --| Walking a module's syntax tree, as the rules read it.
 module lint.tree
 
-import nanyx.analysis/syntax as (Expr, MatchArm, Module, NodeId, Pattern, Span, Statement, TopLevelItem, TypeExpr, TypeField)
+import (
+  nanyx.analysis/analysis as (Analysis, Ty)
+  nanyx.analysis/syntax as (Expr, MatchArm, Module, NodeId, Pattern, Span, Statement, TopLevelItem, TypeExpr, TypeField)
+)
 
 --| The value of an optional node, as a list of none or one.
 def optional: (#some(a) | #none) -> list(a) = {
@@ -17,6 +20,48 @@ export def contains: Span, Span -> bool = { outer, inner ->
 --| Whether two spans are the same place.
 export def sameSpan: Span, Span -> bool = { a, b ->
   a.start == b.start and a.end == b.end
+}
+
+--| Whether a type is `undefined`, the union of no tags.
+export def isUndefined: Ty -> bool = {
+  | #union(u) -> not u.isOpen and list.isEmpty(u.tags)
+  | _ -> false
+}
+
+--| What a type stands for once each alias it is is unfolded: the type itself if it isn't an alias.
+export def unaliased: [Analysis] Ty -> Ty = { ty ->
+  match ty
+    | #named(n) ->
+      if n.isNominal then
+        ty
+      else
+        match unfold(ty)
+          | #some(underlying) -> unaliased(underlying)
+          | #none -> ty
+    | _ -> ty
+}
+
+--| Whether a span is one the compiler made up, written nowhere.
+export def isMadeUp: Span -> bool = { span ->
+  span.start < 0
+}
+
+--| From the start of `first` to the end of `last`. A made-up span on either side gives the other.
+export def between: Span, Span -> Span = { first, last ->
+  if isMadeUp(first) then
+    last
+  else if isMadeUp(last) then
+    first
+  else
+    first with (end = last.end)
+}
+
+--| From the start of the first of `spans` to the end of the last.
+export def spanning: list(Span) -> Span = { spans ->
+  between(
+    list.head(spans) \orCrash("There are no spans to take in")
+    list.last(spans) \orCrash("There are no spans to take in")
+  )
 }
 
 --| The expressions written in a pattern and the patterns inside it: each guard's predicate, each
@@ -37,7 +82,7 @@ export def patternExprs: Pattern -> list(Expr) = { p ->
 }
 
 --| The expressions written in the patterns of match arms.
-def armExprs: list(MatchArm) -> list(Expr) = { arms ->
+export def armExprs: list(MatchArm) -> list(Expr) = { arms ->
   list.flatMap(arms, { arm -> list.flatMap(arm.patterns, patternExprs) })
 }
 
@@ -95,9 +140,29 @@ export def childrenOf: Expr -> (list(Expr), list(Statement)) = { e ->
 }
 
 --| The expressions directly within an expression, its statements' among them.
-def children: Expr -> list(Expr) = { e ->
+export def children: Expr -> list(Expr) = { e ->
   def (exprs, statements) = childrenOf(e)
   list.flatten([exprs, list.flatMap(statements, statementExprs)])
+}
+
+--| A `for` loop: its iterables and the body of its loop lambda.
+export type ForLoop = (iterables: list(Expr), body: Expr)
+
+--| The `for` loop an expression is, if it is one: a call of `__for` with its iterables and then
+  its loop lambda.
+export def forLoop: Expr -> #some(ForLoop) | #none = { e ->
+  match e.kind
+    | #call(c) ->
+      if c.name == "__for" and list.length(c.arguments) >= 2 then
+        match list.last(c.arguments)
+          | #some(loop) ->
+            match loop.kind
+              | #lambda(l) -> #some(iterables = list.dropLast(c.arguments), body = l.body)
+              | _ -> #none
+          | #emptyList -> #none
+      else
+        #none
+    | _ -> #none
 }
 
 --| An expression and every expression within it, each before those within it.

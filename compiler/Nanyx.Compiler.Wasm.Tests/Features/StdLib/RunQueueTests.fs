@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 let ``Run - a queue gives its values out in the order they went in`` () =
     runSource
         """
-import nanyx/queue
+import nanyx/collections
 
 def drain: Queue(int), list(int) -> list(int) = { q, taken ->
   match Queue.dequeue(q)
@@ -28,7 +28,7 @@ println(Queue.toString(q))
 let ``Run - the empty queue has nothing to dequeue or peek at`` () =
     runSource
         """
-import nanyx/queue
+import nanyx/collections
 
 def q: Queue(string) = Queue.empty
 def taken =
@@ -45,7 +45,7 @@ println(Queue.toString(q))
 let ``Run - dequeuing past the front list reverses the back list into it`` () =
     runSource
         """
-import nanyx/queue
+import nanyx/collections
 
 def rest: Queue(int) -> Queue(int) = { q ->
   match Queue.dequeue(q)
@@ -67,7 +67,7 @@ println("{Queue.peek(afterTwo)} {Queue.toList(afterTwo)} {Queue.length(afterTwo)
 let ``Run - an old queue reads the same after a new one is made from it`` () =
     runSource
         """
-import nanyx/queue
+import nanyx/collections
 
 def q = Queue[1, 2]
 def longer = q \enqueue(3)
@@ -84,7 +84,7 @@ println("{Queue.toList(q)} {Queue.toList(longer)} {Queue.toList(shorter)}")
 let ``Run - queues holding the same values are equal and hash alike, however they split them`` () =
     runSource
         """
-import nanyx/queue
+import nanyx/collections
 
 def split =
   match Queue.dequeue(Queue.empty \enqueue(0) \enqueue(1) \enqueue(2))

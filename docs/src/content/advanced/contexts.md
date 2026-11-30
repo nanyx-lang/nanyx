@@ -439,7 +439,18 @@ def inc = { x -> x + 1 } -- int -> int: `1` is an int
 def diff = { x, y -> x + y - x } -- [Add(a), Sub(a)] a, a -> a
 ```
 
-Adding, subtracting and multiplying values of one type needs `Num` alone, which has every member of `Add` and `Sub`. A function inside another function that doesn't write its type requires no contexts, so its arithmetic is on ints or floats. A top-level function passed as a value keeps its contexts: `add` in `xs \list.fold(0.0, add)` is passed with the `Add(float)` found where it is named.
+Adding, subtracting and multiplying values of one type needs `Num` alone, which has every member of `Add` and `Sub`. A top-level function passed as a value keeps its contexts: `add` in `xs \list.fold(0.0, add)` is passed with the `Add(float)` found where it is named.
+
+A function inside another function that doesn't write its type is inferred to require them too, and each call passes the instance for the type it is called with. A function that calls it with its own parameter requires the context in turn:
+
+```nanyx
+def doubled = { n -> -- [Add(a)] a -> a
+  def twice = { v -> v + v } -- [Add(a)] a -> a
+  twice(n)
+}
+```
+
+An inner function's operators that need `Num`, such as `*`, are on ints or floats for now: `Num`'s `fraction` is not inferred for one yet. Nor are those of an inner function that writes its type, which requires only the contexts it writes.
 
 Operators on two of a function's type variables need the contexts of each, and each operator calls the member of its own variable's instance, though both members have one name:
 
@@ -529,6 +540,55 @@ def describe: [Named(a)] Type(a) -> string = { t -> nameOf(t) }
 
 def describeElements: [Iterable(c), Named(elem)] c -> string = { xs -> describe(type Iterable(c).elem) }
 ```
+
+## Bounded types
+
+A generic type can say which contexts its parameters must have. It writes them between `type` and its name, its
+**bound**:
+
+```nanyx
+type [Num(a)] Length(a) = (base: a)
+
+def double: Length(int) -> Length(int) = { l ->
+  Length(base = l.base * 2)
+}
+
+println(double(Length(base = 21)).base)
+```
+
+There is a `Length(int)` and a `Length(float)`, but no `Length(string)`: writing one anywhere a type is written is an
+error, and so is making one with the constructor, `Length(base = "x")` ([NYX0327](../standard-tools/errors#nyx0327)).
+
+A bound is only a requirement on the type's arguments. It isn't in scope in the type's body, and a value of the type
+carries no instance, so a bound never makes a context available to anything: a field of type `a -> a` holds a
+function that requires nothing, whatever the bound. A bound must apply each of its contexts to the type's own
+parameters, so `type [Console] Hide(a)` is an error ([NYX0326](../standard-tools/errors#nyx0326)).
+
+The instance must be the type's own: made of the definitions attached to it, as `int.+` makes `Num(int)`, or the
+compiler's own for a well-known context such as `ToString`. One a `use` loads doesn't count, since a `use` can supply
+an instance with effects, which a bound would hide from every signature that names the type.
+
+The bound is implied. A function whose type names a bounded type at a type variable requires the bound without
+writing it, so its body can use the bound's members, and each call passes the instance for the type it is called at:
+
+```nanyx
+type [Num(a)] Length(a) = (base: a)
+
+def total: Length(a), list(Length(a)) -> Length(a) = { first, rest ->
+  Length(base = rest \fold(first.base, { acc, l -> acc + l.base }))
+}
+
+println(total(Length(base = 1), [Length(base = 2)]).base)
+println(total(Length(base = 1.5), [Length(base = 2.0)]).base)
+```
+
+`total` is `[Num(a)] Length(a), list(Length(a)) -> Length(a)`, as hover and `nanyx check` write it, and writing the
+`[Num(a)]` by hand changes nothing. A type that holds a bounded type at one of its own parameters has its bound too:
+`type Span(a) = (start: Length(a), end: Length(a))` is a `[Num(a)] Span(a)`, so `Span(string)` is an error and a
+function that takes a `Span(a)` can subtract its ends.
+
+A lambda's annotated parameter doesn't imply a bound yet ([Bounded type
+parameters](../work-in-progress/bounded-type-parameters)).
 
 # Common contexts
 

@@ -9,8 +9,7 @@ open TranspilerWasmTestHelpers
 let ``Run - foldBack folds a list, an array and a slice from the last element to the first`` () =
     runSource
         """
-import nanyx/array
-import nanyx/slice
+import nanyx/collections
 
 def join = { acc: string, x: string -> acc ++ x }
 def xs = Array["a", "b", "c", "d"]
@@ -39,8 +38,7 @@ let ``Run - foldWhile on a list, an array and a slice stops at the first stop an
     runSource (
         stepUntilPast6
         + """
-import nanyx/array
-import nanyx/slice
+import nanyx/collections
 
 def xs = Array[0, 1, 2, 3, 4, 99]
 

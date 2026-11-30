@@ -16,8 +16,8 @@
     <!-- The checked library is read through reflection over the compiler's F# types (BinaryData.fs), which trimming
          them would break, so only the framework is trimmed. -->
     <TrimMode>partial</TrimMode>
-    <!-- The checked library and the packages' sources are compressed with the rest. -->
-    <CompressionIncludePatterns>$(CompressionIncludePatterns);**/*.bin;**/*.nyx;**/*.nyxp</CompressionIncludePatterns>
+    <!-- The checked library, the packages' sources and the lint builds are compressed with the rest. -->
+    <CompressionIncludePatterns>$(CompressionIncludePatterns);**/*.bin;**/*.nyx;**/*.nyxp;**/lint-builds/*.wasm</CompressionIncludePatterns>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,7 +30,7 @@
     <Content Include="..\..\examples\fizzbuzzbaz.nyx;..\..\examples\Nim.nyx;..\..\examples\shop.nyx" Link="wwwroot\examples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The page runs no linter packages, so it goes without the official linter's lint build (see CheckedLibrary.targets). -->
+  <!-- The official linter's lint build goes with the page, in wwwroot (below), not beside the compiler's assemblies. -->
   <PropertyGroup>
     <ShipLintBuilds>false</ShipLintBuilds>
   </PropertyGroup>
@@ -71,6 +71,21 @@
     </PropertyGroup>
     <ItemGroup>
       <Content Include="$(_CheckedLibraryPath)" Link="wwwroot\checked-library.bin" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <!--
+      The lint builds the compiler ships, which the writer writes beside the checked library (see LintBuilds.fs), so that a
+      program that turns on `nanyx.lint` is linted without building its lint build in the page; and their list, as
+      package-files.txt lists the packages' files, which `wwwroot/compiler.js` hands the compiler. The `inputs` file is
+      the writer's own.
+    -->
+    <ItemGroup>
+      <_PageLintBuild Include="$(_CheckedLibraryDirectory)lint-builds\*" Exclude="$(_CheckedLibraryDirectory)lint-builds\inputs" />
+      <_PageLintBuildLine Include="@(_PageLintBuild->'lint-builds/%(Filename)%(Extension)')" />
+      <Content Include="@(_PageLintBuild)" Link="wwwroot\lint-builds\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)lint-build-files.txt" Lines="@(_PageLintBuildLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Content Include="$(IntermediateOutputPath)lint-build-files.txt" Link="wwwroot\lint-build-files.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
 

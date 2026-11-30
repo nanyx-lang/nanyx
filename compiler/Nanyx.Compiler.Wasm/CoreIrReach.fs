@@ -12,7 +12,7 @@ open Transpiler.Wasm.CoreIrRewrite
 
 /// The functions `func` names: those it calls, those it makes a closure over, and the printers its probes write locals
 /// with.
-let private namedBy (func: Function) : string list =
+let namedBy (func: Function) : string list =
     let names = ResizeArray<string>()
     let pending = Stack<Expr>()
     pending.Push func.Body

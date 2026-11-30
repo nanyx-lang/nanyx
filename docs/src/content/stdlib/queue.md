@@ -4,10 +4,10 @@ description: Immutable queues, first in, first out
 order: 10.82
 ---
 
-Import it as `nanyx/queue`. A `Queue` takes values in at the back with `enqueue` and gives them out at the front with `dequeue`, each in constant time averaged over all the calls, and each gives back a new queue, leaving the one it was given as it was.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. A `Queue` takes values in at the back with `enqueue` and gives them out at the front with `dequeue`, each in constant time averaged over all the calls, and each gives back a new queue, leaving the one it was given as it was.
 
 ```nanyx
-import nanyx/queue
+import nanyx/collections
 
 def waiting = Queue["ada", "bob"] \enqueue("cy")
 
@@ -32,7 +32,7 @@ Two queues are `==` when they hold equal values in the same order, however each 
 between its two lists, and [`Queue.hash`](#queuehash) agrees. [`Queue.toString`](#queuetostring) writes one as
 `Queue[1, 2, 3]`, the front first.
 
-Each function is attached to `Queue`, so with `import nanyx/queue` it is called as
+Each function is attached to `Queue`, so with `import nanyx/collections` it is called as
 `Queue.enqueue(q, 5)`, or as `q \enqueue(5)`. A literal makes one, the first value at the front:
 `Queue[1, 2, 3]`, or `[1, 2, 3]` where a queue is expected.
 

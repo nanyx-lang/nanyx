@@ -1,7 +1,7 @@
 // The headless test of the playground page (#2153) and the tour's runnable examples (#2248): it serves the built site as Vercel does, with the playground
 // cross-origin isolated (`vercel.json`), opens `/playground` in headless Chromium, and checks that the page loads the
-// compiler, runs hello world, gives a program its input, keeps each run's output, runs tasks that take turns where one
-// sleeps, and opens share links and the
+// compiler, runs hello world, gives a program its input, keeps each run's output, shows the official linter's warnings
+// for a program that turns it on, runs tasks that take turns where one sleeps, and opens share links and the
 // tour's links without running them; and that every example in its menu that it can run, the tour's runnable ones and
 // those in the repository's `examples` directory, and every example that an "Open in the playground" link on another
 // page opens, runs under the playground host, and that the menu's others open read-only, saying why; and that a tour page loads the compiler only on an example's first Run, runs an example where it is,
@@ -292,6 +292,16 @@ const tests = [
     assert.match(await tooltip.innerText(), /NYX\d{4}/);
     await setEditor('println(1 + 2)\n');
     await page.waitForFunction(() => !document.querySelector(".cm-lintRange-error"), null, { timeout: 60_000, polling: 100 });
+  }],
+  ["a program that turns on nanyx.lint shows its diagnostics, as the editor's warnings and before the run's output", async () => {
+    await setEditor('::linter nanyx.lint\n\ndef unused = 1\n\nprintln("linted")\n');
+    const underline = page.locator(".cm-lintRange-warning").first();
+    await underline.waitFor({ timeout: 60_000 });
+    assert.equal(await underline.innerText(), "unused");
+    await startRunOn(page);
+    await page.waitForFunction(() => [...document.querySelectorAll(".pg-run")].at(-1)?.textContent?.includes("linted"), null, { timeout: 60_000, polling: 100 });
+    await idle();
+    assert.match(await page.locator(".pg-run").last().innerText(), /default\/unusedPrivateDefinitions[\s\S]*linted/);
   }],
   ["WebAssembly shows the WebAssembly text of the code in the output's place, and follows the code as it changes", async () => {
     await setEditor('println("first")\n');

@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 let ``Run - a stack pushes and pops at the top`` () =
     runSource
         """
-import nanyx/stack
+import nanyx/collections
 
 def s = Stack.empty \push(1) \push(2) \push(3)
 
@@ -25,7 +25,7 @@ println(Stack.toString(s))
 let ``Run - the empty stack has nothing to pop or peek at`` () =
     runSource
         """
-import nanyx/stack
+import nanyx/collections
 
 def s: Stack(int) = Stack.empty
 def popped =
@@ -42,7 +42,7 @@ println(Stack.toString(s))
 let ``Run - a stack literal and fromList put the first value on top`` () =
     runSource
         """
-import nanyx/stack
+import nanyx/collections
 
 def a = Stack[3, 2, 1]
 def b: Stack(int) = [3, 2, 1]
@@ -56,7 +56,7 @@ println("{a == b} {a == Stack[1, 2, 3]} {a != Stack.fromList([3, 2, 1])}")
 let ``Run - pushing and popping leave the stack they were given as it was`` () =
     runSource
         """
-import nanyx/stack
+import nanyx/collections
 
 def base = Stack[2, 1]
 def pushed = base \push(3)
@@ -73,7 +73,7 @@ println("{Stack.toList(base)} {Stack.toList(pushed)} {Stack.toList(popped)}")
 let ``Run - a stack can be a map's key`` () =
     runSource
         """
-import nanyx/stack
+import nanyx/collections
 
 def seen = [Stack[1, 2] => "a", Stack[2, 1] => "b"]
 

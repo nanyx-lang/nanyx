@@ -122,8 +122,13 @@ type LowerInput =
       ShapeWrappers: Set<string>
       /// The functions lambda lifting made, by name.
       Lifted: Map<string, LiftedFunction>
+      /// The functions lambda lifting made of the lambdas of context members that nothing in the module reads (see
+      /// `UnreadMembers`), by name: each is lowered as a trap, so that nothing it would call is lowered.
+      UnreadMembers: Set<string>
       /// The module's top-level expressions, which its start function evaluates in order when the module is loaded.
       TopLevel: Expression list
+      /// The definitions a component exports, which the program needn't call (see `ComponentExports`).
+      Exported: string list
       /// The types the module defines (records and nominal types, not contexts), by name: what an annotation that
       /// names one means.
       NamedTypes: Map<string, Ty>

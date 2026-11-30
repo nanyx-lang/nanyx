@@ -31,8 +31,11 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
   than a token, so where the token at the cursor rules an alternative out, the parser skips it rather than try it
   (`Cursor.AttemptIf`, and `sepBy1If` and `manyIf` for a list's separators and items): it asks what the alternative
   would read first, and where that isn't there notes what the alternative would have noted, so that a syntax error's
-  message is the same as trying it gives (`Cursor.Expects`, `Cursor.NoteAt`). `ParseState.NoMatches` counts the
-  alternatives that were tried and failed, fewer than one a line in the standard library. The files read, in order: types, with a field's default and a `where` constraint read as
+  message is the same as trying it gives (`Cursor.Expects`, `Cursor.NoteAt`). Where an alternative would read a few
+  tokens before failing, the parser looks that far ahead: a qualified name with no call after it, `#some(int)` read as
+  named fields, a tag's payload `(x)` or `(a, b)` read as a record member pattern, an integer reading at a float
+  ([#3329](https://github.com/nanyx-lang/nanyx/issues/3329)). `ParseState.NoMatches` counts the alternatives that were
+  tried and failed, fewer than one in five lines of the standard library and the packages. The files read, in order: types, with a field's default and a `where` constraint read as
   expressions; literals, with a `+` or `-` written straight before a number as its sign and `1.` as a float, though the
   lexer reads both apart, and a number with a unit as a `UnitLit` that keeps the number exactly, as digits and a power
   of ten (`WrittenNumber`), and whether it was written whole or as a decimal; patterns, with a guard's lambda and a custom pattern's arguments read as expressions;
@@ -73,7 +76,8 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
   (`DescentTopLevel.readModuleRecovering`), which goes on after a mistake: the top-level item it is in is left out,
   the error is noted, and reading goes on at the first line after the item's start, from the error's line on, that
   starts at the first column. An item read before the error that runs on into its line, as `def d = c +` does into a
-  `def` under it, is left out with it. Every error is reported, the lexer's too, except a parse error after the first
+  `def` under it, is left out with it, and so are the attributes before an item left out, so an `@entry` whose def has
+  a mistake isn't then reported as misplaced. Every error is reported, the lexer's too, except a parse error after the first
   of the lexer's, which has taken the rest of its line or the file. The items that read are typed, so the editor has
   hover, completion and the outline around the mistake, but only the syntax errors are reported (`compileChecked`), as
   the errors that come of the items left out aren't the user's to fix, and the module can't be run or imported. The
@@ -99,8 +103,9 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
 # The layout rules
 
 Columns are counted from the start of the line, and a line is the first token on it and the tokens after it. An
-_opener_ is a token that can open a block, as the last token on its line: `{`, `=` (a def's, a type's or a module
-block's), `->` (a lambda's or an arm's), `then`, `else`, `do`, `in`, or `match` with its scrutinee on the lines after
+_opener_ is a token that can open a block, as the last token on its line: `{`, `=` (a def's, a type's, a module
+block's, or a field's or a named argument's in brackets, whose value may then start on the next line, indented
+further, as a single expression or a block of statements), `->` (a lambda's or an arm's), `then`, `else`, `do`, `in`, or `match` with its scrutinee on the lines after
 it. A keyword written straight after `#` or `.` is a name, as the tag `#match` is, and opens nothing. A block is a run of
 items at one column; the pass keeps a stack of them, with the brackets and braces open inside them.
 

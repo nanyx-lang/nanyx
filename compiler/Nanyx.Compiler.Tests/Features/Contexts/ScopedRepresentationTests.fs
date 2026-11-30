@@ -15,7 +15,7 @@ let ``A type holding an MRef without declaring Memory is an error, and the fix d
     let source =
         normalized
             """
-import nanyx/mref
+import nanyx/memory
 
 type Stack(a) = private MRef(list(a))
 """
@@ -33,7 +33,7 @@ type Stack(a) = private MRef(list(a))
 let ``A type holding an MArray or a user's scoped type without declaring its context is an error`` () =
     let marray =
         """
-import nanyx/marray
+import nanyx/collections.mutable
 
 type Grid = protected (cells: MArray(int), width: int)
 """
@@ -50,7 +50,7 @@ type Page = private (cursor: Cursor, size: int)
 let ``A record or tag union holding a scoped value deep inside needs the declaration too`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 type Deep = protected (items: list(#one(MRef(int)) | #none))
 """
@@ -60,8 +60,8 @@ type Deep = protected (items: list(#one(MRef(int)) | #none))
 let ``A type that declares the context it holds checks`` () =
     let source =
         """
-import nanyx/mref
-import nanyx/marray
+import nanyx/memory
+import nanyx/collections.mutable
 
 scoped context Tx = private ()
 type Cursor = [Tx] protected (row: int)
@@ -77,7 +77,7 @@ type Deep = [Memory] protected (items: list(#one(MRef(int)) | #none))
 let ``A scoped type as a type argument at a use needs no declaration`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 type Holder(a) = protected (item: a)
 
@@ -102,7 +102,7 @@ type Action = protected (run: [Memory] () -> int)
 let ``What a declared type holds is of the value's own scope, so it can't leave its memory block`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 type Counter = [Memory] private MRef(int)
 
@@ -127,8 +127,7 @@ def leaks = memory { Counter.new() }
 let ``A mutable slice belongs to the memory block of the array it views, so it can't leave it`` () =
     let source =
         """
-import nanyx/marray
-import nanyx/mslice
+import nanyx/collections.mutable
 
 def sorted = memory {
   def ys = MArray.fromArray(Array[3, 1, 2])

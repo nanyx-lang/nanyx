@@ -5,9 +5,8 @@ order: 17.3
 ---
 
 `lint` is in `nanyx.lint`, the official linter, `default`, which the compiler ships. Its manifest declares every rule the
-[Official style linter](../standard-tools/official-linter) page describes. The rules are moving into it from the
-compiler a group at a time; until a rule is here, the compiler runs its own copy beside the package. How linters run is
-on [Lint builds](../deep-dives/lint-builds).
+[Official style linter](../standard-tools/official-linter) page describes, and implements them all. How linters run is
+on [Linters](../deep-dives/linters) and [Lint builds](../deep-dives/lint-builds).
 
 # Reference
 
@@ -16,16 +15,13 @@ on [Lint builds](../deep-dives/lint-builds).
 The official linter, `default`: the rules its manifest declares, written against
 `nanyx.analysis` as any linter is.
 
-Its rules are moving here from the compiler a group at a time. Until a rule is here, the
-compiler runs its own copy of it beside this package, so a project that turns the linter on
-gets every rule either way.
-
 ## `lint`
 
 ```nanyx fragment
 def lint: [Analysis] Module -> list(Report)
 ```
 
-The reports of every rule implemented here about a module.
+The reports of every rule about a module, rule by rule in the order the manifest declares
+them.
 
 <!-- End of the generated reference. -->

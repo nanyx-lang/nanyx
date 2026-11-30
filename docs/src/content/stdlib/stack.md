@@ -4,10 +4,10 @@ description: Immutable stacks, last in, first out
 order: 10.81
 ---
 
-Import it as `nanyx/stack`. A `Stack` is a list read from one end: `push` puts a value on top and `pop` takes it off, each in constant time, and each gives back a new stack, leaving the one it was given as it was. For a stack that changes in place inside a `memory` block, see [`MStack`](mstack).
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. A `Stack` is a list read from one end: `push` puts a value on top and `pop` takes it off, each in constant time, and each gives back a new stack, leaving the one it was given as it was. For a stack that changes in place inside a `memory` block, see [`MStack`](mstack).
 
 ```nanyx
-import nanyx/stack
+import nanyx/collections
 
 def stack = Stack[2, 1] \push(3)
 
@@ -29,7 +29,7 @@ old one still holds what it held. For a stack that changes in place, see [`MStac
 Two stacks are `==` when they hold equal values in the same order, and a stack can be a map's key
 when its values can. [`Stack.toString`](#stacktostring) writes one as `Stack[3, 2, 1]`, the top first.
 
-Each function is attached to `Stack`, so with `import nanyx/stack` it is called as
+Each function is attached to `Stack`, so with `import nanyx/collections` it is called as
 `Stack.push(s, 5)`, or as `s \push(5)`. A literal makes one, the first value on top:
 `Stack[3, 2, 1]`, or `[3, 2, 1]` where a stack is expected.
 

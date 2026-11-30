@@ -38,7 +38,7 @@ module internal UseDischarge =
                 state.TypeDefs
                 |> Map.filter (fun contextName info -> info.IsContext && not (state.HiddenTypeNames.Contains contextName))
                 |> Map.keys
-            [ StandardLibraryImports.unknown state.StandardLibraryExports.Value DiagnosticCodes.UnknownContext
+            [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownContext
                   (nameSpan |> Option.defaultValue value.Span) $"'{name}' is not a context in scope" contexts name ]
         | _ ->
             [ Diagnostics.at DiagnosticCodes.UseOfNonInstance value.Span

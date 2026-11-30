@@ -132,6 +132,23 @@ let private kindModifier (c: Cursor) : TypeDefModifier list =
         [ (kindOf (c.Text token)).Value; KindAt(c.SpanOf token) ]
     | _ -> []
 
+/// A type's bound, `[Num(a), ToString(a)]` between `type` and its name: each context, and the names it is applied to.
+let private typeBound (c: Cursor) : TypeDefModifier =
+    c.Expect LeftBracket |> ignore
+    let context () =
+        let name, span = identifierWithSpan c
+        let arguments =
+            if c.Adjacent && c.Is LeftParen then
+                c.Take() |> ignore
+                let names = sepBy1If c (fun () -> fst (identifierWithSpan c)) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
+                c.Expect RightParen |> ignore
+                names
+            else []
+        { Context = name; Arguments = arguments; Span = c.SpanFrom span.Start }
+    let contexts = sepBy1If c context (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
+    c.Expect RightBracket |> ignore
+    Bound contexts
+
 /// A type's body, and `where` and a predicate after it if it has one (`TypeWhere`).
 let private bodyWithWhere (c: Cursor) : TypeExpr =
     let start = c.Start
@@ -187,6 +204,7 @@ let typeDefinition (c: Cursor) : Definition =
             elif c.IsKeyword "context" then (c.Take() |> ignore; modifiers.Add Context)
             else going <- false
         c.Expect(Keyword, "type") |> ignore
+        if c.Is LeftBracket then modifiers.Add(typeBound c)
         noDollar c
         let nameStart = c.Start
         let typeName, _ = identifierWithSpan c
@@ -211,7 +229,23 @@ let typeDefinition (c: Cursor) : Definition =
         c.Across(fun c -> c.Token.IsSome) |> ignore
         let body = bodyWithWhere c
         declaring name nameSpan (TypeDef(name, withKind (List.ofSeq modifiers) kind @ scope, parameters, body))
-    match c.Attempt contextDefinition with
+    // Whether `contextDefinition` can read past `context`, after the `export` and `scoped` it takes before it: where
+    // `context` isn't there, or `type` is the name after it, it would fail having taken what came before, and this notes
+    // what it would have noted (#3329).
+    let contextNext () =
+        let exportFirst = c.IsAt(0, Keyword, "export")
+        let afterExport = if exportFirst then 1 else 0
+        let scoped = c.IsAt(afterExport, Name, "scoped")
+        let afterScoped = if scoped then afterExport + 1 else afterExport
+        let at = if scoped && not exportFirst && c.IsAt(afterScoped, Keyword, "export") then afterScoped + 1 else afterScoped
+        if not (c.IsAt(at, Keyword, "context")) then
+            c.NoteAt(at, "`context`")
+            false
+        elif c.IsAt(at + 1, Keyword, "type") then
+            c.NoteAt(at + 2)
+            false
+        else true
+    match c.AttemptIf(contextNext (), contextDefinition) with
     | Some definition -> definition
     | None -> typeDefinition ()
 
@@ -499,6 +533,34 @@ let tryReadModuleWithState (file: string) (source: string) : Result<TopLevelItem
     | GiveUp _
     | NoMatch -> Error(directiveAfterCode blanked (cursor.Value.Unexpected()))
 
+/// `source`, the text of the file at `file`, read as a record written without its brackets, its fields one to a line, as
+/// a manifest is (`DataValues.read`), with what is kept beside it (`ParseState`); None when its first code is not
+/// `name =`, and the file is read as a module; or its first mistake.
+let tryReadUnbracketedRecord (file: string) (source: string) : Result<(Expression * ParseState) option, ParseError> =
+    fill ()
+    let blanked = Header.Directives.blank source
+    let mutable cursor = None
+    try
+        let c = cursorOf file blanked
+        cursor <- Some c
+        skipLayout c
+        if not ((c.Is Name || c.Is Keyword || c.Is BacktickedName) && c.IsAt(1, Equals)) then
+            Ok None
+        else
+            let fields, span = unbracketedFields c
+            skipLayout c
+            if not (c.Is EndOfFile) then raise NoMatch
+            let state =
+                { ParseState.empty () with
+                    StringTexts = c.StringTexts
+                    TokensRead = c.TokensRead
+                    Comments = c.Comments }
+            Ok(Some(Expression.at span (RecordExpr fields), state))
+    with
+    | Reported error -> Error error
+    | GiveUp _
+    | NoMatch -> Error(directiveAfterCode blanked (cursor.Value.Unexpected()))
+
 /// The offset in `source` of the start of the line `offset` is on.
 let private lineStartOf (source: string) (offset: int) =
     if offset = 0 then 0 else source.LastIndexOf('\n', offset - 1) + 1
@@ -512,7 +574,7 @@ let private startsTopLevelLine (source: string) (token: Token) =
 /// parser): an item that doesn't read is left out, its error is noted, and reading goes on at the first line after the
 /// item's start, from the error's line on, that starts at the first column, as the next top-level item. So an item left
 /// open, as `def b = (1 +` is, loses only itself when the error is found on the line of the item after it, and an item
-/// read before the error that runs on into its line is left out too. The lexer's mistakes are noted too, and an
+/// read before the error that runs on into its line is left out too, as are the attributes before an item left out. The lexer's mistakes are noted too, and an
 /// error at or after the first of them, which has taken the rest of the line or the file, isn't. The errors are in the
 /// order they are in the text.
 let readModuleRecovering (file: string) (source: string) : TopLevelItem list * ParseState * ParseError list =
@@ -546,7 +608,13 @@ let readModuleRecovering (file: string) (source: string) : TopLevelItem list * P
             let errorLine = lineStartOf blanked (min error.Span.Start blanked.Length)
             let runOn = all |> Seq.filter (fun item -> item.Span.Start >= resumedAt && item.Span.End > errorLine) |> List.ofSeq
             all.RemoveAll(fun item -> List.contains item runOn) |> ignore
+            // The attributes written for the item that is left out go with it, rather than be left with no item after
+            // them: the syntax error is the item's mistake, not theirs.
             let from = runOn |> List.fold (fun from item -> min from item.Span.Start) itemStart
+            while all.Count > 0
+                  && all[all.Count - 1].Span.Start < from
+                  && (match all[all.Count - 1].Kind with Attribute _ -> true | _ -> false) do
+                all.RemoveAt(all.Count - 1)
             c.Index <- 0
             let resumes () =
                 match c.Token with

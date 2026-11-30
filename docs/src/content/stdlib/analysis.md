@@ -23,12 +23,13 @@ it; the compiler gives it the rule's code and the severity the project sets for 
 ## `Ty`
 
 ```nanyx fragment
-type Ty = #variable(string) | #primitive(string) | #named(name: string, arguments: list(self), isNominal: bool) | #function(input: self, output: self, contexts: list(self)) | #record(list((string, self))) | #openRecord(list((string, self))) | #tag(name: string, payload: #some(self) | #none) | #union(tags: list(self), isOpen: bool) | #applied(name: string, arguments: list(self)) | #other(string)
+type Ty = #variable(string) | #primitive(string) | #named(name: string, arguments: list(self), isNominal: bool) | #function(input: self, output: self, contexts: list(self)) | #record(list((string, self))) | #openRecord(list((string, self))) | #tag(name: string, payload: #some(self) | #none) | #union(tags: list(self), isOpen: bool) | #applied(name: string, arguments: list(self)) | #contexts(list(self)) | #other(string)
 ```
 
 A type as type checking found it. A `#named` type is an alias or a nominal type, written by its
 name and its arguments rather than what it stands for. A `#function` requires its `contexts`
-where it is called. `undefined`, the type of what never gives a value, is the `#union` of no
+where it is called. `#contexts` are the contexts a type is given as an argument, as the last of
+`[Log] seq(int)`'s. `undefined`, the type of what never gives a value, is the `#union` of no
 tags. A type the compiler can't describe here is `#other`, as it writes it.
 
 ## `SymbolId`
@@ -100,6 +101,7 @@ places it relates to, each with what it is, and its fixes.
 context Analysis = (
   source: () -> string
   typeOf: NodeId -> #some(Ty) | #unknown
+  expandedTypeOf: NodeId -> #some(Ty) | #unknown
   calleeTypeOf: NodeId -> #some(Ty) | #unknown
   symbolOf: NodeId -> #some(Symbol) | #none
   importOf: NodeId -> #some(Symbol) | #none
@@ -110,12 +112,18 @@ context Analysis = (
   referencesTo: SymbolId -> list(NodeId)
   lowered: NodeId -> list(NodeId)
   describe: Ty -> string
+  describeAll: list(Ty) -> list(string)
+  unfold: Ty -> #some(Ty) | #none
+  signatureOf: SymbolId -> #some(string) | #none
   coveringArms: NodeId, int -> list(int)
   redundantTypeName: NodeId -> bool
   docComments: () -> list(DocComment)
   isContext: string -> bool
   contextOfMember: NodeId -> #some(string) | #none
   instanceDefinitions: () -> list(string)
+  preludeNames: () -> list(string)
+  isPure: NodeId -> bool
+  taskResultOf: NodeId -> #some(Ty) | #none
 )
 ```
 
@@ -123,13 +131,15 @@ What type checking found out about the module a linter checks, asked by node or 
 
 - `source`: The module's text, its line endings made `\n`: what spans are offsets into.
 - `typeOf`: The type of an expression, or `#unknown` where the compiler doesn't know it.
+- `expandedTypeOf`: The type of an expression as `typeOf` gives it, but with the alias it is, if it is one,
+  unfolded to what it stands for, as many times as it takes.
 - `calleeTypeOf`: The type of the function a call or pipe calls there, with the contexts it requires.
 - `symbolOf`: The symbol a name, call, pipe target or qualified name refers to, as written.
 - `importOf`: The import a name came in through.
 - `symbol`: A symbol by its id.
 - `symbols`: The symbols the module declares: its definitions, types, parameters, pattern variables and
   imports, each with where it is declared.
-- `typeOfSymbol`: The type of a declaration.
+- `typeOfSymbol`: The type of a declaration, this module's or one it imports.
 - `contextsOf`: The contexts a top-level def requires, written or inferred.
 - `referencesTo`: The nodes in the module that refer to a symbol: for an import, the names that came in
   through it. A call the compiler made for a node, rather than one written, refers to what the
@@ -137,6 +147,12 @@ What type checking found out about the module a linter checks, asked by node or 
 - `lowered`: The nodes desugaring made for a node as written, such as a workflow bind's call, whose types
   `typeOf` has too.
 - `describe`: A type written as the compiler's messages and hover write it.
+- `describeAll`: Types written together, as hover and an annotation write them: a type variable they share
+  has one name in each.
+- `unfold`: What an alias, or a nominal type that isn't private, stands for, its arguments put in for
+  its parameters: `#none` for any other type.
+- `signatureOf`: A top-level def's type with the contexts it requires, written as an annotation of it would
+  be, as hover writes it: `[Add(a)] a, a -> a`.
 - `coveringArms`: Of the `match` at the node, the positions of the arms before the arm at the position given
   that between them match every value it does, from the pattern space exhaustiveness checking
   uses: none for an arm that can match.
@@ -149,5 +165,14 @@ What type checking found out about the module a linter checks, asked by node or 
   member of one the module can name, as `x + y` does to `Add`'s.
 - `instanceDefinitions`: The names of the module's defs that an instance built from a type's attached definitions
   picks up somewhere in it, which nothing names but are used.
+- `preludeNames`: The names the prelude brings into scope, which the module can name without importing them:
+  its unqualified definitions. None in a module of the standard library, which the prelude
+  is made from.
+- `isPure`: Whether an expression is pure: it can do nothing but give its value, because neither its type
+  nor any call in it requires a context. A call requires one when something provides a context
+  to it, when it finds an instance of one, or when the function it calls requires one. A context
+  variable counts, since it may stand for any context.
+- `taskResultOf`: What an expression gives back if it is a task of `nanyx/async`, with the alias it is, if it is
+  one, unfolded as `expandedTypeOf` unfolds it.
 
 <!-- End of the generated reference. -->

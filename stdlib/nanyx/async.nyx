@@ -11,8 +11,7 @@
   that started it, which waits for its tasks before it returns. `start` and `await` are attached to
   `Async`, so they are in scope wherever it is. How to use them is on the
   [Async](../advanced/async) page.
-module async
-
+export module async
 --| The capability to wait. It has no members: the functions that wait, such as `http.get` and
   `file.read`, require it, so their type says that they can. Only a host provides it: its prelude
   exports `Async` and its `run` requires it, so the program's top level has it, and the host's `run`
@@ -45,7 +44,7 @@ export def Async.concurrent: [c] ([TaskScope, c] () -> a) -> a = { block ->
 
 --| Starts a task that runs `work`, and gives it back at once: the task runs at the same time as the code that
   started it, from the next time that code waits. It belongs to the innermost scope, the def that started it. It
-  is a `#delay` keyword: `start! e` is `start({ e })`, so `start! http.get(url) \orCrash("failed")` runs the
+  is a `#delay` keyword: `start! e` is `start({ e })`, so `start! client.get(url) \orCrash("failed")` runs the
   `orCrash` in the task.
 @customKeywordType(#delay)
 export def Async.start: [Async, TaskScope, c] ([Async, c] () -> a) -> Task(a) = { work ->
@@ -72,7 +71,7 @@ export def Async.await: [Async, TaskScope] Task(a) -> a = { task ->
   the others, which it cancels, have returned. A cancelled task carries on until it next waits:
   then each call that waits gives back `#cancelled`, as `http.get` does, and a `sleep` returns at
   once, so it returns soon, through its own error handling. A timeout is a race against a sleep:
-  `race([{ #some(http.get(url)) }, { sleep(5s); #timedOut }])`. It crashes when `contestants`
+  `race([{ #some(client.get(url)) }, { sleep(5s); #timedOut }])`. It crashes when `contestants`
   is empty, which has no first.
 export def Async.race: [Async, c] list(([Async, c] () -> a)) -> a = { contestants ->
   if list.isEmpty(contestants) then crash("race needs a contestant") else

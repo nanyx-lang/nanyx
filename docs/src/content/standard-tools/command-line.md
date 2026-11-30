@@ -46,6 +46,9 @@ nothing, it checks every source file the manifest's `sources` select and runs th
 and no program runs its tests, as [`nanyx test`](#nanyx-test) of it does: a test file, one the manifest's `tests`
 selects, and a script with no statements and no `@entry`. An option only a program takes, such as `--debug` or a
 program's argument, is then refused. A script with a program runs the program, and leaves its tests to `nanyx test`.
+A script with no statements, no `@entry` and no tests has nothing to run: `nanyx run` says so, naming the ways to give
+it a program or tests, starting with `@entry` for a def named `main`, and exits 0, as `nanyx test` of a file with no tests
+does.
 
 ```bash
 nanyx run hello.nyx     # a script
@@ -77,7 +80,9 @@ standard error with the stack under it: each function it was in, with the file a
 first (see [Crash stacks](../deep-dives/crash-stacks)). It exits with 1.
 
 A package runs under the host its manifest's `host` names. A package without a `host` is a library, which can't be
-run. A script runs under the console host, `nanyx.cli.host`, unless a `::host` directive names another.
+run. A script runs under the console host, `nanyx.cli.host`, unless a `::host` directive names another. A source file of
+a package, `nanyx run src/main.nyx`, as the editor's Run button runs it, runs as part of its package: under its host,
+with its settings, keeping its traces in the package's `.nanyx/traces`.
 
 A program whose host answers HTTP requests, as the HTTP host `nanyx.http.host` does, is served rather than run once: `run`
 listens on `http://localhost:<port>/`, the port the host's `port` setting gives (3000 by default), says so on standard
@@ -120,7 +125,8 @@ Memory
 ```
 
 A program that is served, as one under the [HTTP host](../advanced/hosts#the-http-host) is, keeps a trace of each
-request it answers in the project's `.nanyx/traces` ([`nanyx traces`](#nanyx-traces)): the request, in full, and what
+request it answers in the project's `.nanyx/traces` ([`nanyx traces`](#nanyx-traces)), under its package's root when
+it is a package's, however it was run: the request, in full, and what
 its handler read, to be shown and replayed in the editor. They are kept under the program's entry, the handler every
 request goes to, so only its newest 20 requests are kept in all: pin one to keep it. `nanyx run` says so once when it
 starts serving, since a request may hold secrets, such as a token in a header. `--no-traces` keeps none, and neither
@@ -129,7 +135,7 @@ does a run where the `CI` environment variable is `true`, nor one with `--debug`
 
 ## `nanyx check`
 
-`nanyx check` checks a script, or every source file of a package, and writes nothing. Unlike `run`, it fails on any
+`nanyx check` checks a script, or every source file of a package, and writes nothing but the package's lockfile, which it brings up to date first, as `build` and `run` do. Unlike `run`, it fails on any
 error, including one a debug build would defer, and it shows every diagnostic, info and hints included. A test file,
 which the manifest's `tests` selects, is checked as `nanyx test` compiles it, and so is every file of a
 [test package](../tour/packages#test-packages).
@@ -396,8 +402,8 @@ See [Formatter](./formatter) for the style, the settings and what happens to a f
 
 `nanyx new acme.demo` makes a package in a new directory, named for the last part of the package's name, `demo`,
 unless you give another: `nanyx new acme.demo tools/demo`. The directory must be new or empty. The package has a
-manifest, `acme.demo.nyxp`, with the official linter on and the console host, both at the compiler's version, the
-compiler's minor version as the oldest the package builds with, `nanyx = "0.57"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
+manifest, `acme.demo.nyxp`, with the official linter on and the console host, neither naming a version, so each is the copy whichever compiler builds it ships, the
+compiler's minor version as the oldest the package builds with, `nanyx = "0.65"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
 
 ## `nanyx migrate`
 
@@ -607,6 +613,11 @@ These are for people working on the compiler and the standard library, and are n
 - `--yield-at-every-wait`, on `run`, makes every call that can wait stop once and be resumed, which runs each way a
   function that waits has of stopping and carrying on (see [Async](../deep-dives/async#how-tasks-are-compiled)). A
   program that behaves differently with it points at a bug in the compiler.
+- `nanyx compile-times file.nyx [--runs <n>]` compiles a script to WebAssembly again and again in one process, 11 times
+  unless `--runs` says otherwise, and prints how long checking and emitting took each time, then the median of every
+  run after the first, the one in which .NET compiles the compiler. That is how long a compile takes once the compiler
+  is warm, as in an editor. The Timing workflow records it each night for hello world and `examples/shop.nyx`, beside
+  how long a whole `nanyx wasm` process takes on them.
 - `nanyx stdlib-docs <directory>` writes the reference on each page of the docs site's
   [Standard Library](../stdlib/standard-library) section from the library's doc comments, or, on a page that pins a
   published package in its front matter (`package: nanyx.json 0.1.0`), from that version's, and with `--check` lists

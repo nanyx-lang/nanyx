@@ -31,8 +31,10 @@ module Options =
 /// match arms, imports in brackets) and everything else on one line. The parser's sugar (`for`, `a..b`, `with`,
 /// `rec`, `if ... is`, or-patterns, list spreads, shorthand lambdas, destructuring defs) is printed as written, using
 /// the source to tell sugar from the code it stands for where their trees are the same. Comments are put back where
-/// they were, or, where the layout has no line for them, on a line of their own before the line they were in.
-let format (options: Options) (parsed: SourceModule) : string =
+/// they were, or, where the layout has no line for them, on a line of their own before the line they were in. With
+/// `unbracketed`, a file that is one record with named fields, as a manifest is, is printed without the record's
+/// brackets, its fields one to a line.
+let private render (unbracketed: bool) (options: Options) (parsed: SourceModule) : string =
     let source = parsed.Source
     let text = Doc.text
     let cat = Doc.concat
@@ -169,7 +171,7 @@ let format (options: Options) (parsed: SourceModule) : string =
         | IfExpr _ -> ifDoc e
         | TupleExpr items -> fieldsDoc e.Span.Start e.Span.End (List.map PositionalField items)
         | RecordExpr fields -> fieldsDoc e.Span.Start e.Span.End fields
-        | ListExpr items when sourceText.StartsWith e.Span "[|" -> tableDoc e.Span items
+        | ListExpr items when sourceText.IsTable e.Span -> tableDoc e.Span items
         | ListExpr items -> listDoc e.Span [ Choice1Of2 items ]
         | TagExpr(n, None) -> text ("#" + n)
         | TagExpr(n, Some (Kind UnitExpr)) -> text $"#{n}()"
@@ -514,9 +516,20 @@ let format (options: Options) (parsed: SourceModule) : string =
             | Scoped _
             | InScopeOf _
             | KindAt _
-            | AssociatedTypes _ -> false
+            | AssociatedTypes _
+            | Bound _ -> false
             | Export
             | Context -> true
+        // `type [Num(a)] Length(a)`: the bound comes between `type` and the name.
+        let bound =
+            match TypeDefModifier.bound modifiers with
+            | [] -> ""
+            | contexts ->
+                let context (bound: BoundContext) =
+                    match bound.Arguments with
+                    | [] -> bound.Context
+                    | arguments -> $"""{bound.Context}({String.concat ", " arguments})"""
+                $"""[{contexts |> List.map context |> String.concat ", "}] """
         let head =
             match modifiers |> List.filter isHeadModifier with
             | [ Context ] -> cat [ scoped; text $"context {name}" ]
@@ -531,8 +544,9 @@ let format (options: Options) (parsed: SourceModule) : string =
                     | Scoped _
                     | InScopeOf _
                     | KindAt _
-                    | AssociatedTypes _ -> Doc.empty
-                cat [ cat (List.map modifier others); text $"type {name}" ]
+                    | AssociatedTypes _
+                    | Bound _ -> Doc.empty
+                cat [ cat (List.map modifier others); text $"type {bound}{name}" ]
         let parameter (p, typeOpt) =
             match typeOpt with
             | Some t -> cat [ text p; text " :: "; typeExpr t ]
@@ -718,7 +732,21 @@ let format (options: Options) (parsed: SourceModule) : string =
                   typeExpr dimension
                   (match multiple with Some value -> cat [ text " = "; expr full value ] | None -> Doc.empty) ]
 
-    let code = Doc.render options.LineWidth (topLevel true headerEnd source.Length parsed.Items)
+    /// A record's named fields without its brackets, one to a line, with the comments and blank lines among them.
+    let unbracketedFields (fields: (string * Expression) list) =
+        fields
+        |> List.map (fun (n, value) -> value.Span.Start, value.Span.End, fun () -> cat [ text (Names.written n); text " = "; expr (itemPosition true value) value ])
+        |> sequence true headerEnd source.Length
+
+    let named (fields: RecordField list) =
+        fields |> List.map (function NamedField(n, value) -> Some(n, value) | PositionalField _ -> None)
+
+    let body =
+        match parsed.Items with
+        | [ { Kind = Expr { Kind = RecordExpr fields } } ] when unbracketed && named fields |> List.forall Option.isSome ->
+            unbracketedFields (named fields |> List.choose id)
+        | items -> topLevel true headerEnd source.Length items
+    let code = Doc.render options.LineWidth body
     if headerEnd = 0 then
         code
     else
@@ -726,6 +754,13 @@ let format (options: Options) (parsed: SourceModule) : string =
         let blankLineAfter = blankRuns |> List.exists (fun span -> span.Start = headerEnd + 1)
         let separator = if code.Trim() = "" then "" elif blankLineAfter then "\n\n" else "\n"
         source.Substring(0, headerEnd) + separator + code.TrimStart('\n') + (if code.Trim() = "" then "\n" else "")
+
+/// Prints a module as Nanyx source (see `render`).
+let format (options: Options) (parsed: SourceModule) : string = render false options parsed
+
+/// Prints a file of data, a `.nyxp` manifest, as `format` prints a module, but for a record with named fields, which is
+/// printed without its brackets, its fields one to a line.
+let formatData (options: Options) (parsed: SourceModule) : string = render true options parsed
 
 /// Formats the source of the file at `filePath`, or says why it does not parse.
 let formatSource (options: Options) (filePath: string) (input: string) : Result<string, ParseError> =
