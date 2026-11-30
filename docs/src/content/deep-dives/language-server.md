@@ -58,7 +58,11 @@ writes one; a `for` loop's lambda is found through `ForSyntax` and headed as the
 The library browser and search
 by type (`NyxCompiler.LibraryCatalog`, `NyxCompiler.LibrarySearch`, and the `nanyx/libraryModules`,
 `nanyx/libraryModule`, `nanyx/librarySearch` and `nanyx/addImport` requests) read the exports of the checked standard
-library. Each search query is unified against every export; keying the index by a type's shape, for bigger libraries,
+library. The browser lists the prelude and the public modules (`LibraryCatalog.listedModuleNames`); a public module's
+exports are its own, then those of each module it re-exports, read from its `export nanyx/stack` lines
+(`StandardLibrary.reExportsOf`), each with the import of the public module (`StandardLibrary.publicModuleOf`) and
+declared in the file of the module that declares it. A search reads every module, the ones the public modules re-export
+included, and gives each match the same import. Each search query is unified against every export; keying the index by a type's shape, for bigger libraries,
 is part of [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
 
 Doc comments are read by `Documentation.Reader`, which parses the file a symbol is declared in for them. Recording them

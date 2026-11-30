@@ -468,22 +468,29 @@ module StandardLibrary =
         (tryLoadSource moduleName |> Option.map (fun source -> resourceName moduleName, source) |> Option.toList)
         @ otherFragments moduleName
 
+    /// The library's modules that the module `moduleName` re-exports, in the order its files do, each with the names it
+    /// selects, or none when it re-exports the module whole: `stack, None` for a facade's `export nanyx/stack`, and
+    /// `prelude, Some ["list"; ...]` for `export nanyx/prelude (list, ...)`. Read from the module's sources.
+    let reExportsOf (moduleName: string) : (string * string list option) list =
+        moduleSources moduleName
+        |> List.collect (fun (file, source) ->
+            match Api.parseModuleFile file source with
+            | Ok items ->
+                items
+                |> List.choose (function
+                    | Kind (ReExport { Source = ModuleImport path; Selection = selection }) when path.StartsWith importPrefix ->
+                        Some (path.Substring importPrefix.Length, selection |> Option.map (List.map fst))
+                    | _ -> None)
+            | Error _ -> [])
+
     /// The public module that re-exports each of the library's other modules whole, by that module's name: the
-    /// facades' `export nanyx/stack`, read from their sources.
+    /// facades' `export nanyx/stack` (see `reExportsOf`).
     let private reExporters : Lazy<Map<string, string>> =
         lazy
             (publicModuleNames
              |> List.collect (fun publicModule ->
-                 moduleSources publicModule
-                 |> List.collect (fun (file, source) ->
-                     match Api.parseModuleFile file source with
-                     | Ok items ->
-                         items
-                         |> List.choose (function
-                             | Kind (ReExport { Source = ModuleImport path; Selection = None }) when path.StartsWith importPrefix ->
-                                 Some (path.Substring importPrefix.Length, publicModule)
-                             | _ -> None)
-                     | Error _ -> []))
+                 reExportsOf publicModule
+                 |> List.choose (fun (reExported, selection) -> if selection.IsNone then Some (reExported, publicModule) else None))
              |> Map.ofList)
 
     /// The public module a program imports the library's module `moduleName` through: the module itself, if it is

@@ -322,15 +322,18 @@ newer than 0.23.0.
 
 # Library
 
-The **Library** view, under the info view in the **Nanyx** tab, lists the standard library's modules, `nanyx/prelude`
-first, each with the first line of its doc comment. Open a module to see what it exports, grouped into functions,
-values, types and contexts, and then the definitions attached to each type under the type's name (`string.trim`
-under `string`). Each export shows its signature; hover over it for its doc comment and the import it needs.
+The **Library** view, under the info view in the **Nanyx** tab, lists the standard library's public modules, the ones a
+program imports, `nanyx/prelude` first, each with the first line of its doc comment. Open a module to see what it
+exports, what it re-exports included (`nanyx/collections` lists `Stack`, `Queue`, `Trie` and the rest), grouped into
+functions, values, types and contexts, and then the definitions attached to each type under the type's name
+(`string.trim` under `string`). Each export shows its signature; hover over it for its doc comment and the import it
+needs.
 
-Click an export to open its declaration in the library's source, as go to definition does. The **+** button beside an
-export of any module but the prelude, whose names need no import, adds that module's import to the active `.nyx`
-file, where the quick fix for a missing import would put it. It adds nothing if the file imports the module already,
-and nothing while the file does not parse. It needs a compiler newer than 0.28.0.
+Click an export to open its declaration in the library's source, as go to definition does: a re-exported name's is in
+the file of the module that declares it, such as `nanyx/stack.nyx`. The **+** button beside an export that needs an
+import adds it to the active `.nyx` file, where the quick fix for a missing import would put it. It adds nothing if the
+file imports the module already, and nothing while the file does not parse. It needs a compiler newer than 0.28.0, and
+one newer than 0.65.0 to list the public modules and what they re-export.
 
 ## Searching the library
 
