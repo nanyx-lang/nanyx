@@ -227,16 +227,16 @@ Packages without an entrypoint can still be built and consumed normally; they si
 
 The entrypoint is declared entirely in source code and does not need to be repeated in the package manifest.
 
-The entrypoint runs under the package's host, which loads the contexts it may use, such as `Console`. The manifest's `host` names the host's package, and the version of it to use:
+The entrypoint runs under the package's host, which loads the contexts it may use, such as `Console`. The manifest's `host` names the host's package:
 
 ```nanyx fragment
 (
   package = (name = "acme.web", version = "1.2.0")
-  host = (package = "nanyx.cli.host", version = "0.61.0")
+  host = (package = "nanyx.cli.host")
 )
 ```
 
-`nanyx.cli.host` is the host for a command-line program. The compiler ships it beside itself, so it needs nothing installed, and it brings `println`, `Console`, `Env` and `FileSystem` into scope in every module of the program. A host the compiler doesn't ship is found by its path instead of a version, as a dependency is: `host = (package = "acme.host", path = "../acme.host")`. A package with no `host` is a library: it can't have an `@entry`, and running it is an error. `nanyx run`, `nanyx build` and `nanyx check` take `--host` with a host's name or directory to choose one for a single command instead. A single `.nyx` file runs under `nanyx.cli.host` unless it names another host with a `::host` directive (see [Script mode](#script-mode)). [Hosts](../advanced/hosts) describes what a host provides, and how to write one.
+`nanyx.cli.host` is the host for a command-line program. The compiler ships it beside itself, so it needs nothing installed, and it brings `println`, `Console`, `Env` and `FileSystem` into scope in every module of the program. A host the compiler ships needs no `version`: without one, it is the copy the compiler ships, so the package goes on building as the compiler is updated. A version it does give must be the compiler's own. The same goes for a linter the compiler ships, as `nanyx.lint`. A host the compiler doesn't ship is found by its path instead of a version, as a dependency is: `host = (package = "acme.host", path = "../acme.host")`. A package with no `host` is a library: it can't have an `@entry`, and running it is an error. `nanyx run`, `nanyx build` and `nanyx check` take `--host` with a host's name or directory to choose one for a single command instead. A single `.nyx` file runs under `nanyx.cli.host` unless it names another host with a `::host` directive (see [Script mode](#script-mode)). [Hosts](../advanced/hosts) describes what a host provides, and how to write one.
 
 # Building and running a package
 
@@ -285,7 +285,7 @@ For script mode, Nanyx synthesizes a package description in memory rather than r
 import "./utils" as utils
 ```
 
-Each directive is a name and the words it takes, separated by spaces: `::linter nanyx.lint` and the `::lint unusedBindings #error` under it say what `linters = [(package = "nanyx.lint", version = "0.61.0", settings = (rules = (unusedBindings = #error)))]` says in a manifest. A `::lint` line is for the linter of the nearest `::linter` above it. `::host` and `::install` name the script's host and each package it imports from, as a manifest's `host` and `dependencies` do:
+Each directive is a name and the words it takes, separated by spaces: `::linter nanyx.lint` and the `::lint unusedBindings #error` under it say what `linters = [(package = "nanyx.lint", settings = (rules = (unusedBindings = #error)))]` says in a manifest. A `::lint` line is for the linter of the nearest `::linter` above it. `::host` and `::install` name the script's host and each package it imports from, as a manifest's `host` and `dependencies` do:
 
 ```nanyx fragment
 ::host nanyx.cli.host

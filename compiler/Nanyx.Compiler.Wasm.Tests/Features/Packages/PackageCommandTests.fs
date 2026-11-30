@@ -32,7 +32,7 @@ let ``New - makes a package that runs its greeting and builds cleanly`` () =
     Assert.Contains("No diagnostics.", built.StandardOutput)
 
 [<Fact>]
-let ``New - writes a formatted manifest naming the compiler's version for its linter and host, and its minor version as the oldest it builds with`` () =
+let ``New - writes a formatted manifest whose linter and host name no version, and the compiler's minor version as the oldest it builds with`` () =
     use directory = new TempDirectory()
     assertSucceeded (nanyxIn directory.Path [ "new"; "acme.demo" ])
     let manifest = Path.Combine(directory.Path, "demo", "acme.demo.nyxp")
@@ -41,8 +41,8 @@ let ``New - writes a formatted manifest naming the compiler's version for its li
     Assert.Equal(
         $"""(
   package = (name = "acme.demo", version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{minor}")
-  linters = [(package = "nanyx.lint", version = "{version}")]
-  host = (package = "nanyx.cli.host", version = "{version}")
+  linters = [(package = "nanyx.lint")]
+  host = (package = "nanyx.cli.host")
 )
 """
             .ReplaceLineEndings "\n",

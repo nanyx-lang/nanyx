@@ -252,12 +252,16 @@ module Manifest =
 
     let private anyText = Regex ".*"
 
-    /// The entry `value` of `linters`, or `host`, as `what`: the package it names, which `known` finds, if the entry
-    /// is right. The linters and hosts are the ones the compiler ships, so the version must be the compiler's own. Its `settings`, if any, are left to `settings`.
+    /// The versions of a package the compiler ships that an entry without a `version` accepts: the compiler's own.
+    let private shippedVersion () = VersionRequirement.tryParse Toolchain.version
+
+    /// The entry `value` of `linters`, as `what`: the package it names, which `known` finds, if the entry is right. The
+    /// linters it reads are the ones the compiler ships, so the version, if it gives one, must be the compiler's own;
+    /// without one, it is the compiler's (see `shippedVersion`). Its `settings`, if any, are left to `settings`.
     let private entry (problems: Problems) (what: string) (known: string -> Result<'a, string>) (value: DataValue) : (DataField list * 'a) option =
         problems.Record what entryFields value
         |> Option.bind (fun fields ->
-            let version = problems.RequiredText what value.Location fields "version" versionPattern "a semantic version, `1.2.0`"
+            let version = problems.Text what fields "version" versionPattern "a semantic version, `1.2.0`"
             match problems.RequiredText what value.Location fields "package" anyText "" with
             | Some name ->
                 match known name with
@@ -359,18 +363,19 @@ module Manifest =
                         problems.Add DiagnosticCodes.InvalidManifestValue path.NameSpan $"The compiler has '{linter.Package}' built in, so it has no `path`: name it at the compiler's version")
                     let severities = DataValue.field "settings" fields |> Option.map (fun field -> settingsOf problems linter.Package linter.Name linter.Rules field.Value) |> Option.defaultValue []
                     // It is a shipped linter package too, which runs beside the rules the compiler has built in (see
-                    // `Package.linterOptions`), at the version the entry names, which is the compiler's.
+                    // `Package.linterOptions`), at the version the entry names, which is the compiler's, or at the
+                    // compiler's if it names none.
                     let package =
                         match DataValue.field "version" fields with
-                        | Some { DataField.Value = { DataValue.Data = DataString written } } ->
-                            VersionRequirement.tryParse written
-                            |> Option.map (fun requirement ->
-                                { Package = linter.Package
-                                  Path = None
-                                  Version = Some requirement
-                                  Span = value.Location
-                                  Settings = DataValue.field "settings" fields |> Option.map _.Value })
-                        | _ -> None
+                        | Some { DataField.Value = { DataValue.Data = DataString written } } -> VersionRequirement.tryParse written
+                        | Some _ -> None
+                        | None -> shippedVersion ()
+                        |> Option.map (fun requirement ->
+                            { Package = linter.Package
+                              Path = None
+                              Version = Some requirement
+                              Span = value.Location
+                              Settings = DataValue.field "settings" fields |> Option.map _.Value })
                     Choice1Of2(linter, severities, package))
         let chosen =
             match value.Data with
@@ -388,8 +393,9 @@ module Manifest =
           Severities = builtInChosen |> List.collect snd |> Map.ofList },
         packages
 
-    /// The host the manifest's `host` names, if the entry is right: a package from the index, at a version, or one found
-    /// by its `path`, relative to `root`, which has no version. Whether it is a host is known once it is read (see
+    /// The host the manifest's `host` names, if the entry is right: a package from the index, at a version, which a host
+    /// the compiler ships may leave out to mean the compiler's own, or one found by its `path`, relative to `root`, which
+    /// has no version. Whether it is a host is known once it is read (see
     /// `Package`). Its `settings`, a record,
     /// are checked against those the host takes once the host is read (see `Package`).
     let private readHost (problems: Problems) (root: string) (value: DataValue) : HostEntry option =
@@ -413,6 +419,9 @@ module Manifest =
             | Some name, None when (RenamedPackages.asHost name).IsSome ->
                 problems.AddAbout DiagnosticCodes.RenamedPackage (DataValue.field "package" fields).Value.Value.Location name (RenamedPackages.asHost name).Value
                 None
+            // A host the compiler ships may leave out its version, which is then the compiler's: the one it ships.
+            | Some name, None when (DataValue.field "version" fields).IsNone && List.contains name (ShippedPackages.names ()) ->
+                shippedVersion () |> Option.map (fun version -> { Package = name; Path = None; Version = Some version; Span = value.Location; Settings = settings })
             | Some name, None ->
                 problems.RequiredText "the host" value.Location fields "version" versionPattern "a semantic version, `1.2.0`"
                 |> Option.bind VersionRequirement.tryParse
