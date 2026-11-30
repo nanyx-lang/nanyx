@@ -8,6 +8,17 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.61.0
+
+*30 November 2026*
+
+The standard library is imported only through its public modules.
+
+**Standard library**
+
+- Importing one of the library's files that isn't public, as `import nanyx/stack`, is an error (NYX0025) that names the
+  public module to import it from, `nanyx/collections` ([Standard library](../stdlib/standard-library),
+  [NYX0025](../standard-tools/errors#nyx0025)). nanyx.regex 0.1.3 builds with it.
 # 0.60.0
 
 *30 November 2026*
