@@ -30,6 +30,17 @@ The char whose Unicode code point is `n`: `char.fromInt(233)` is `#some("é")`. 
 surrogate (55296 to 57343, `0xD800` to `0xDFFF`) or a number past the last code point (1114111,
 `0x10FFFF`) gives `#invalidCodePoint`.
 
+## `char.succ`
+
+```nanyx fragment
+def char.succ: char -> char
+```
+
+The char after `c`, the next Unicode scalar value: `char.succ("a")` is `"b"`. The surrogates are
+skipped, so the char after `"\u{D7FF}"` is `"\u{E000}"`. The last char, `"\u{10FFFF}"`, has none,
+and asking for it crashes, as the largest `int` has none. `char`'s `Enumerable`, which makes a
+range of chars, `"a".."e"` where chars are expected.
+
 ## `char.toString`
 
 ```nanyx fragment

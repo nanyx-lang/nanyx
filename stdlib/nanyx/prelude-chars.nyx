@@ -20,6 +20,20 @@ export def char.fromInt: int -> #some(char) | #invalidCodePoint = { n ->
     else #some(__nanyx_from_int(n))
 }
 
+--| The char after `c`, the next Unicode scalar value: `char.succ("a")` is `"b"`. The surrogates are
+  skipped, so the char after `"\u{D7FF}"` is `"\u{E000}"`. The last char, `"\u{10FFFF}"`, has none,
+  and asking for it crashes, as the largest `int` has none. `char`'s [`Enumerable`], which makes a
+  range of chars, `"a".."e"` where chars are expected.
+export def char.succ: char -> char = { c ->
+  def n = char.toInt(c)
+
+  if n == 55295
+    then __nanyx_from_int(57344)
+    else if n >= 1114111
+      then crash("the last char, U+10FFFF, has no succ")
+      else __nanyx_from_int(n + 1)
+}
+
 --| The UTF-8 continuation byte that holds the six bits of `codePoint` above its lowest `shift`.
 def continuationByte: int, int -> string = { codePoint, shift ->
   __nanyx_string_from_byte(128 + codePoint // shift % 64)
