@@ -20,6 +20,9 @@ type ModuleFacts =
       UsesDbgHelpers: bool
       /// Whether some value `--show-values` shows is given to the runtime's `nanyx:debug` `value` (see `ShownValues`).
       UsesShownValues: bool
+      /// Whether some function `--show-values` reports entering tells the runtime's `nanyx:debug` `entered` (see
+      /// `ShownValues`).
+      UsesEnteredFunctions: bool
       /// Whether some function reads the address of the block the module sets aside for its host.
       UsesHostState: bool
       /// Whether some function writes a float or an `F32` as text, which needs the scratch block the module sets aside
@@ -39,6 +42,7 @@ let collect (functions: Function list) : ModuleFacts =
     let imports = ResizeArray<NyxCompiler.Extern>()
     let usesDbgHelpers = ref false
     let usesShownValues = ref false
+    let usesEnteredFunctions = ref false
     let usesHostState = ref false
     let usesFloatText = ref false
     let usesPowersOfFive = ref false
@@ -125,10 +129,15 @@ let collect (functions: Function list) : ModuleFacts =
         // leaves it to the program (see `CoreIrEmit`).
         | Dbg(site, text) ->
             strings.Add site.File
-            strings.Add site.Prefix
             atom text
-            usesDbgHelpers.Value <- true
-            if site.Shown then usesShownValues.Value <- true
+            match site.Kind with
+            // The program never writes an entry itself, so it needs neither the prefix nor `$dbg_str`.
+            | EnteredFunction -> usesEnteredFunctions.Value <- true
+            | WrittenDbg
+            | ShownValue ->
+                strings.Add site.Prefix
+                usesDbgHelpers.Value <- true
+                if site.Kind = ShownValue then usesShownValues.Value <- true
         | Crash(messages, _) ->
             strings.AddRange messages
             // What `Helpers.crashed` is given: the messages as one.
@@ -172,6 +181,7 @@ let collect (functions: Function list) : ModuleFacts =
       Imports = imports |> Seq.distinct |> List.ofSeq
       UsesDbgHelpers = usesDbgHelpers.Value
       UsesShownValues = usesShownValues.Value
+      UsesEnteredFunctions = usesEnteredFunctions.Value
       UsesHostState = usesHostState.Value
       UsesFloatText = usesFloatText.Value
       UsesPowersOfFive = usesPowersOfFive.Value

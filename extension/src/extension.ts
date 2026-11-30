@@ -17,6 +17,7 @@ import { InfoView } from "./infoView";
 import { LibraryView } from "./library";
 import { TracesView } from "./tracesView";
 import { DbgView } from "./dbgView";
+import { EnteredView } from "./enteredView";
 import { LiveMode } from "./liveMode";
 import { packageDirectoryOf, targetOf } from "./live";
 import { deleteDbgChannels, run, watchPackageFiles } from "./run";
@@ -58,9 +59,10 @@ export async function activate(context: vscode.ExtensionContext) {
   libraryView = library;
   const values = new DbgView(() => client);
   dbgView = values;
+  const entered = new EnteredView();
   const explorer = new TestExplorer(() => compiler, () => client, log, values);
-  const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, explorer);
-  const traces = new TracesView(() => compiler, values);
+  const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer);
+  const traces = new TracesView(() => compiler, values, entered);
   liveMode = live;
   testExplorer = explorer;
 
@@ -68,6 +70,7 @@ export async function activate(context: vscode.ExtensionContext) {
     view,
     library,
     values,
+    entered,
     traces,
     explorer,
     live,

@@ -816,6 +816,10 @@ module DbgSyntax =
     /// `ShownValues`).
     let shown = "__show"
 
+    /// What `nanyx run --show-values` makes of each function's body: a call of this, which no code can write, around
+    /// it, which tells the runtime the function was entered before the body runs (see the backend's `ShownValues`).
+    let entered = "__entered"
+
 /// `assert(condition)`: built in, as `dbg` is, and called by that name where nothing else is named `assert`. Once the
 /// condition is typed, the compiler writes each call as a call to `rewritten`, which carries what its message needs:
 /// where it is and its source text, then, for each value the message shows, its label and the expression, which is the

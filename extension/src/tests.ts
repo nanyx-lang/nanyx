@@ -60,6 +60,14 @@ export interface TestRunEvent extends ListedTest {
   errors?: string;
   /** Each `dbg` it reached, in order, its file named as a failure's place names it. */
   dbg?: { file: string; line: number; column: number; value: string; kind?: string }[];
+  /** Each function a replay entered, where it starts, of those its `functions` event lists (see `entered.ts`). */
+  entered?: { file: string; line: number; column: number }[];
+}
+
+/** The functions a replay may enter, which it lists after `start` (see `entered.ts`). */
+export interface FunctionsEvent {
+  type: "functions";
+  functions: { file: string; line: number; column: number; endLine: number; endColumn: number; name?: string }[];
 }
 
 export interface DiagnosticEvent {
@@ -91,7 +99,7 @@ export interface SummaryEvent {
   seed?: string;
 }
 
-export type TestEvent = DiagnosticEvent | StartEvent | TestRunEvent | SummaryEvent;
+export type TestEvent = DiagnosticEvent | StartEvent | FunctionsEvent | TestRunEvent | SummaryEvent;
 
 /** One line of `nanyx test --format json` as an event; none for a line that isn't one, such as a blank one. */
 export function parseLine(line: string): TestEvent | undefined {
@@ -110,6 +118,8 @@ export function parseLine(line: string): TestEvent | undefined {
       case "diagnostic":
       case "test":
         return parsed as TestEvent;
+      case "functions":
+        return Array.isArray(parsed.functions) ? (parsed as TestEvent) : undefined;
       default:
         return undefined;
     }

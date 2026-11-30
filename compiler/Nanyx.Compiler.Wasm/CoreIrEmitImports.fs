@@ -48,3 +48,6 @@ let dbgImport = "__nanyx_dbg"
 /// `value`, which a module built with `--show-values` gives each value it shows to, from `nanyx:debug`, as it gives a
 /// `dbg` to `dbg` (see `ShownValues`).
 let valueImport = "__nanyx_value"
+/// `entered`, which a module built with `--show-values` tells where each function it enters is written, from
+/// `nanyx:debug` (see `ShownValues`).
+let enteredImport = "__nanyx_entered"

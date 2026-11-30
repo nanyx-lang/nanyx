@@ -5,8 +5,10 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
-import { HitReader } from "./dbgValues";
+import { DbgHit, HitReader, parseHit } from "./dbgValues";
 import { DbgView } from "./dbgView";
+import { EnteredReport, parseChannelLine } from "./entered";
+import { EnteredView } from "./enteredView";
 import { endedText, isOn, LiveInfo, liveArguments, LiveShow, LiveTarget, LiveTests, packageDirectoryOf, Row, rowsOf, targetOf, testsOn } from "./live";
 import { TestExplorer } from "./testController";
 
@@ -46,7 +48,8 @@ interface Running {
  * still going. A save while a run is still going stops it and starts another, and a run past `nanyx.live.timeLimit`
  * seconds is stopped. With
  * `nanyx.live.show` set to `every`, which the view's row and **Nanyx: Toggle showing every value** switch, a run shows
- * every value its code binds or gives.
+ * every value its code binds or gives, and once it ends fades every function of its own files it didn't enter (see
+ * `enteredView.ts`), until live mode stops or a run shows only `dbg`s.
  */
 export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row> {
   private readonly output = vscode.window.createOutputChannel("Nanyx Live");
@@ -65,6 +68,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     private readonly compiler: () => string | undefined,
     private readonly client: () => LanguageClient | undefined,
     private readonly dbg: DbgView,
+    private readonly entered: EnteredView,
     private readonly tests: TestExplorer
   ) {
     this.view = vscode.window.createTreeView("nanyx.live", { treeDataProvider: this });
@@ -218,6 +222,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     await this.state.update(settingsKey, {});
     this.running.forEach((run) => run.process.kill());
     this.testRuns.forEach((cancel) => cancel.cancel());
+    this.entered.clear("live");
     this.changed.fire();
     const stopped = running > 0 ? `, and ${running} run${running === 1 ? "" : "s"} still going stopped` : "";
     void vscode.window.showInformationMessage(
@@ -302,10 +307,20 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     const process = spawn(executable, liveArguments(target.target, channel, this.show()), { cwd: target.directory, stdio: ["ignore", "pipe", "pipe"] });
     const dbgRun = this.dbg.beginRun();
     const reader = new HitReader(channel);
+    // What a run that shows every value says of the functions it may enter and those it entered.
+    const report: EnteredReport = { functions: [], entered: [] };
     const read = () => {
-      const hits = reader.read();
+      const lines = reader.readLines();
+      const hits = lines.map(parseHit).filter((hit): hit is DbgHit => hit !== undefined);
       if (hits.length > 0) {
         this.dbg.add(dbgRun, hits);
+      }
+      for (const line of lines.map(parseChannelLine)) {
+        if (line?.kind === "function") {
+          report.functions.push(line.function);
+        } else if (line?.kind === "entered") {
+          report.entered.push(line.entered);
+        }
       }
     };
     const reading = setInterval(read, readEvery);
@@ -324,6 +339,12 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
         clearTimeout(timer);
         read();
         fs.rmSync(channel, { force: true });
+        // Once it has ended, what it didn't enter fades; a run that shows only `dbg`s lists no functions, and fades none.
+        if (report.functions.length > 0) {
+          this.entered.show("live", report);
+        } else {
+          this.entered.clear("live");
+        }
         if (this.running.get(target.key)?.process === process) {
           this.running.delete(target.key);
         }

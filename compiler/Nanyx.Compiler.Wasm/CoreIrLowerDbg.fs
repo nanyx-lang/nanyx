@@ -16,10 +16,9 @@ open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 
-/// Where a `dbg` at `span` is written, in a debug build that names files from `root` (see `DbgBuild`); with `shown`,
-/// a value `--show-values` shows there (see `ShownValues`).
-let site (shown: bool) (root: string option) (span: Parser.Program.SourceSpan) : DbgSite =
-    { File = PackageModules.shownFile root span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; Shown = shown }
+/// Where a `dbg` of `kind` at `span` is written, in a debug build that names files from `root` (see `DbgBuild`).
+let site (kind: DbgKind) (root: string option) (span: Parser.Program.SourceSpan) : DbgSite =
+    { File = PackageModules.shownFile root span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; Kind = kind }
 
 /// A function that writes values as text.
 type Printer =
