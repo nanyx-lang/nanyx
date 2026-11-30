@@ -36,6 +36,9 @@ public sealed record OpenDocument(
     /// <summary>Converts positions in <see cref="Text"/>, built once per change rather than on every request.</summary>
     public SourcePositions Positions { get; } = new(Text);
 
+    /// <summary>Whether the document is a package's <c>.nyxp</c> manifest, which is data, not a module.</summary>
+    public bool IsManifest => FileName.EndsWith(ManifestModule.extension, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// The text the compile read of each other source file it needed, by full path: the files the document imports,
     /// directly or through other modules, and the other files of a module split across files. An open file's is its

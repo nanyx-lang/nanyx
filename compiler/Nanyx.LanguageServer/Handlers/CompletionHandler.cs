@@ -19,7 +19,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// for while the user types, when the text often does not parse, so these come from the document's last compile that
 /// was typed, at the place there nearest the cursor (see <see cref="OpenDocument.NearestInLastGood"/>): a name
 /// declared since is not offered until the text parses again. Nothing is offered in a comment or a string, or where a
-/// <c>def</c> names something new. A name declared with a doc comment has it as its documentation.
+/// <c>def</c> names something new. A name declared with a doc comment has it as its documentation. A <c>.nyxp</c>
+/// manifest is offered its fields, a host's settings and tags instead, read from its text (see <see cref="ManifestItems"/>).
 /// </summary>
 public sealed class CompletionHandler : CompletionHandlerBase
 {
@@ -51,6 +52,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
 
         var text = document.Positions.NormalizedText;
         var cursor = document.Positions.ToOffset(request.Position);
+        if (document.IsManifest)
+        {
+            return ManifestItems(document, cursor);
+        }
+
         if (CompletionContext.ImportPathAt(text, cursor) is { } import)
         {
             return ImportPaths(request.TextDocument.Uri, document, import, cursor);
@@ -100,6 +106,24 @@ public sealed class CompletionHandler : CompletionHandlerBase
         });
         return new CompletionList(names.Concat(keywords));
     }
+
+    /// <summary>
+    /// What can be written at the cursor in a manifest (see <see cref="ManifestEditing.completionsAt"/>): the fields of
+    /// the record there, a host's settings with their defaults, or the tags where a tag goes, each replacing what is
+    /// written of it before the cursor.
+    /// </summary>
+    private CompletionList ManifestItems(OpenDocument document, int cursor) =>
+        new(ManifestEditing.completionsAt(_settings.PackageStore(), document.FileName, document.Positions.NormalizedText, cursor)
+            .Select(item => new CompletionItem
+            {
+                Label = item.Label,
+                Kind = item.IsTag ? CompletionItemKind.EnumMember : CompletionItemKind.Field,
+                Detail = item.Detail?.Value,
+                Documentation = item.Description?.Value is { } markdown
+                    ? new StringOrMarkupContent(new MarkupContent { Kind = MarkupKind.Markdown, Value = markdown })
+                    : null,
+                TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = document.Positions.ToRange(item.Start, cursor), NewText = item.Label })
+            }));
 
     /// <summary>
     /// The versions of the package a script's <c>::install</c> or <c>::host</c> line names that the package index lists
