@@ -89,7 +89,10 @@ two branches that lock different packages rarely conflict. Only packages from th
 compiler ships among them: a path dependency's source changes with the code around it, and a dependency on GitHub is
 pinned by its commit in the manifest. A package the lockfile doesn't lock yet, whose requirement the version the
 compiler seeded accepts, is read from that copy until the next resolution locks it, which reports it with no line of
-its own, so a package needs no `nanyx pull` to build under the host the compiler ships. A package's dependencies named by version are resolved and locked with the
+its own, so a package needs no `nanyx pull` to build under the host the compiler ships. So is one the lockfile locks at
+a version the requirement no longer accepts, when the seeded copy is one it does: a manifest whose shipped host or
+linter names no version asks for the compiler's own, and the lockfile an earlier compiler wrote locks that one's
+(`Package.locked`). A package's dependencies named by version are resolved and locked with the
 package that reads the lockfile; a dependency's own lockfile isn't read.
 
 # The cache
