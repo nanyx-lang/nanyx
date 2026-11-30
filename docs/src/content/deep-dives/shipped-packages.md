@@ -60,7 +60,9 @@ with the compiler of its own version, and a manifest it shows writes `<the compi
   (`PackageIndex.shippedReplaced`): a package in the cache is otherwise never changed, but a shipped package's version is
   the compiler's, and a compiler of that version built from other sources, as one built from source whose `packages/`
   have changed, leaves a stale copy there ([#3215](https://github.com/nanyx-lang/nanyx/issues/3215)). Seeding writes the
-  index beside its place and moves it there, so a process never reads one another is still writing.
+  index, and unpacks each package, beside its place and moves it there, so a process never reads one another is still
+  writing; a package another process moved into place first is taken as seeded
+  ([#3263](https://github.com/nanyx-lang/nanyx/issues/3263)).
 - **Every store seeds.** A `PackageStore` is made with the function that seeds it, `Seed`: seeding packs, which needs
   modules compiled after the ones that read the store, so it is passed in where a store is made, and a store can't be
   made without one. `SeededPackages.user` is the user's store, which the CLI, the language server and the tests use, and

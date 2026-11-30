@@ -130,7 +130,26 @@ module SeededPackages =
         let directory = PackageStore.directoryOf store name version
         let cantUnpack message = $"The copy of '{name}' {version} the compiler ships can't be unpacked into the package cache: {message}"
         if not (Directory.Exists directory) then
-            PackageArchive.unpack bytes directory |> Result.map (fun () -> false) |> Result.mapError cantUnpack
+            // Unpacked beside it and moved into place, so that another process seeding at the same time sees all of it
+            // or none, as the index is (see `seedOnce`). One that appears meanwhile is that process's, and is this copy.
+            let staging = $"{directory}.{Guid.NewGuid():N}"
+            let removeStaging () =
+                try
+                    if Directory.Exists staging then Directory.Delete(staging, true)
+                with :? IOException | :? UnauthorizedAccessException -> ()
+            try
+                PackageArchive.unpack bytes staging
+                |> Result.mapError cantUnpack
+                |> Result.bind (fun () ->
+                    try
+                        Directory.Move(staging, directory)
+                        Result.Ok false
+                    with :? IOException | :? UnauthorizedAccessException as e ->
+                        removeStaging ()
+                        if Directory.Exists directory then Result.Ok false
+                        else Result.Error(cantUnpack $"it can't be moved into '{directory}': {e.Message}"))
+            finally
+                removeStaging ()
         elif List.isEmpty (differing bytes directory) then
             Result.Ok false
         else
@@ -151,8 +170,9 @@ module SeededPackages =
                     if Directory.Exists directory && List.isEmpty (differing bytes directory) then Result.Ok true
                     else Result.Error(cantUnpack $"its stale copy, in '{directory}', can't be replaced: {e.Message}"))
 
-    /// `seed`, done now: the index written, if it isn't, and each package unpacked into the cache, if it isn't.
-    let private seedOnce (store: PackageStore) : Result<Seeded, string list> =
+    /// `seed`, done now: the index written, if it isn't, and each package unpacked into the cache, if it isn't. It is
+    /// safe to run in several threads or processes over one cache at once.
+    let internal seedOnce (store: PackageStore) : Result<Seeded, string list> =
         let target = PackageStore.shippedIndex store
         let written =
             if Directory.Exists target then
