@@ -8,6 +8,39 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.60.0
+
+*30 November 2026*
+
+The standard library is imported through a few public modules, and bounded types reach the signatures that name them.
+
+**Language**
+
+- A signature that names a bounded type at a type variable requires its bound without writing it: `def total:
+  list(Length(a)) -> Length(a)` can add the `a`s, and a type that holds a bounded type, as `Span(a)` holds
+  `Length(a)`, has its bound too ([Bounded types](../advanced/contexts#bounded-types)).
+- Tables are written with the header row on the line after the `[`, every row starting with `|`, and the `]` on a line
+  of its own; the old `[|` … `|]` form still parses, and the formatter rewrites it
+  ([Table literals](../getting-started/basics#table-literals)).
+- A record field's or named argument's value can start on the line after its `=`, indented further, as a def's can.
+
+**Standard library**
+
+- The library's modules are imported through public modules: `nanyx/collections` (stacks, queues, tries, arrays and
+  slices, with the prelude's lists, maps, sets and sequences), `nanyx/collections.mutable`, `nanyx/memory`, `nanyx/time`
+  and `nanyx/host`, beside `nanyx/text`, `nanyx/math`, `nanyx/async`, `nanyx/random` and `nanyx/clock`. Errors, fixes
+  and completion name the public module ([Standard library](../stdlib/standard-library),
+  [collections](../stdlib/collections)).
+- The HTTP client's functions are in `nanyx.http/client`: `import nanyx.http/client as client`
+  ([client](../stdlib/client)).
+
+**Tools**
+
+- The editor completes a script's package versions after `::install` and `::host`, newest first, and fixes a version
+  range there (NYX0009) with the newest version it accepts
+  ([VS Code extension](../standard-tools/vs-code-extension)).
+- Convert to interpolated string is offered anywhere in a `++` chain of strings, not only at its start
+  ([VS Code extension](../standard-tools/vs-code-extension)).
 # 0.59.0
 
 *29 November 2026*
