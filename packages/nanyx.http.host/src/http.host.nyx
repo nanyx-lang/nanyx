@@ -9,18 +9,22 @@
 
   The host provides [`Http`], for requests the handler makes, written on the runtime's
   `nanyx:http`, `Async`, so that the handler can wait on them, [`Random`], which draws from the
-  operating system's random source, and [`Clock`], which reads its clocks, and nothing else: no `Console` and no `FileSystem`.
+  operating system's random source, [`Clock`], which reads its clocks, and [`KeyValue`], a store
+  on the runtime's `nanyx:keyvalue`, which `nanyx run` keeps in the project's `.nanyx`: what a
+  request keeps there, a later one reads. It provides nothing else: no `Console` and no `FileSystem`.
 export module http.host
 
 import (
   nanyx/async as (Async)
   nanyx/clock as (Clock)
   nanyx/host
+  nanyx/keyvalue as (KeyValue)
   nanyx/random as (Random)
   nanyx.http/client as (Http)
   nanyx.http/request as (Request)
   nanyx.http/response as (Response)
   nanyx.http/wire as (readRequest, writeResponse)
+  nanyx.wasi/keyvalue as (getOnRuntime, setOnRuntime, deleteOnRuntime, keysOnRuntime)
   nanyx.wasi/preview1 as (timeOn, systemBits)
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
 )
@@ -53,13 +57,20 @@ def answer: [HostRuntime] Response -> () = { response ->
 
 --| Answers the request this instance was started for with `handle`, the program's entry point, in
   an `Http` that makes requests through the runtime and a `Random` that draws from the operating
-  system, and a `Clock` that reads its clocks. A request the runtime wrote wrongly is answered with
-  a 400.
+  system, a `Clock` that reads its clocks, and a `KeyValue` on the runtime's store. A request the
+  runtime wrote wrongly is answered with a 400.
 export def run
-  : [HostRuntime, Async] ([Async, Clock, Http, Random] Request -> Response) -> ()
+  : [HostRuntime, Async] ([Async, Clock, Http, KeyValue, Random] Request -> Response) -> ()
   = { handle ->
     use Http(sendRequest = { request -> sendThroughRuntime(request) })
     use Random(bits = { _ -> systemBits() })
+
+    use KeyValue(
+      get = { key -> getOnRuntime(key) }
+      set = { key, value -> setOnRuntime(key, value) }
+      delete = { key -> deleteOnRuntime(key) }
+      keys = { _ -> keysOnRuntime() }
+    )
 
     use Clock(
       now = { _ -> Instant.epoch \plus(timeOn(0)) }

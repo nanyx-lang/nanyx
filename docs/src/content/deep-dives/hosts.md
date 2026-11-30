@@ -199,6 +199,10 @@ in progress.
   whatever its host: it compiles the module once, listens on `http://localhost:<port>/` with .NET's `HttpListener`,
   and answers each request in a store and an instance of its own, on a thread of its own. An instance that traps or
   exits without responding is answered with a 500, the reason goes to standard error, and the server carries on.
+  It also `use`s a `KeyValue`, declared in the standard library's `nanyx/keyvalue` and re-exported by its prelude, on
+  the runtime's `nanyx:keyvalue` (`nanyx.wasi/keyvalue`): the one thing the requests' instances share, which
+  `nanyx run` keeps in the project's `.nanyx/keyvalue` (`KeyValueImport.Store`, which `WasmServer.serve` is given).
+  `keyvalue.inMemory` is the library's own `KeyValue`, a map in a `mut` cell, for a test.
   `Request.path` takes the path from the whole URL the runtime passes. Its component root, `http.host.wasi`, which
   `nanyx build` builds a `wasi:http/service` component from, is on [Components](./components#the-http-hosts-component-root).
 - **The playground host.** `packages/nanyx.playground.host` declares itself a host with `host = (root = "playground.host",

@@ -168,8 +168,9 @@ host = (
 )
 ```
 
-- **The component root is written against `wasi:*`.** It provides the contexts the core root does, which the compiler
-  checks (`NYX0275`). Programs and libraries see only contexts, so they never know which root they ran on.
+- **The component root is written against `wasi:*`.** It provides no context the core root doesn't, which the compiler
+  checks (`NYX0275`), and may provide fewer, until a runtime serves their WASI interface (`KeyValue`,
+  [#3406](https://github.com/nanyx-lang/nanyx/issues/3406)). Programs and libraries see only contexts, so they never know which root they ran on.
 - **`nanyx build` writes a component** when the host has a component root, and `--core` writes a core module.
   `nanyx run` always runs the core root.
 - **CI tests the component roots** by building the examples as components and running them under `wasmtime run` (46 or

@@ -10,38 +10,45 @@ import todos as todos & (Todo)
   - `DELETE /todos/<id>` removes one, and answers with the todos that are left;
   - anything else is a 404.
 
-  The HTTP host answers each request with a fresh instance of the program, and gives it no file system or store, so
-  nothing is kept from one request to the next: each starts from `todos.seed`, and what `POST` and `DELETE` change is
-  shown in their answer and then forgotten (https://github.com/nanyx-lang/nanyx/issues/3399).
+  The HTTP host answers each request with a fresh instance of the program, so the todos are kept in the `KeyValue` it
+  provides: under `nanyx run`, in the project's `.nanyx`, where a later request, and a restarted server, find them.
 @entry
-def main: Request -> Response = { request ->
-  def ts = todos.seed
-
+def main: [KeyValue] Request -> Response = { request ->
   match (request.method, string.split(Request.path(request), on = "/"))
-    | (#get, ["", "todos"]) -> Response.text(200, todos.showAll(ts))
-    | (#post, ["", "todos"]) -> create(ts, string.trim(request.body))
-    | (#get, ["", "todos", id]) -> withTodo(ts, id, { t -> Response.text(200, todos.show(t)) })
+    | (#get, ["", "todos"]) -> Response.text(200, todos.showAll(todos.all()))
+    | (#post, ["", "todos"]) -> create(string.trim(request.body))
+    | (#get, ["", "todos", id]) -> withTodo(id, { t -> Response.text(200, todos.show(t)) })
     | (#post, ["", "todos", id, "done"]) ->
-      withTodo(ts, id, { t -> Response.text(200, todos.showAll(todos.markDone(ts, t.id))) })
+      withTodo(
+        id
+        { t ->
+          todos.markDone(t.id)
+          Response.text(200, todos.showAll(todos.all()))
+        }
+      )
     | (#delete, ["", "todos", id]) ->
-      withTodo(ts, id, { t -> Response.text(200, todos.showAll(todos.remove(ts, t.id))) })
+      withTodo(
+        id
+        { t ->
+          todos.remove(t.id)
+          Response.text(200, todos.showAll(todos.all()))
+        }
+      )
     | _ -> notFound
 }
 
 --| Adds a todo titled `title` and answers 201 with it, or 400 if the title is blank.
-def create: list(Todo), string -> Response = { ts, title ->
-  if string.isBlank(title) then
-    Response.text(400, "A todo needs a title")
-  else
-    def (_, todo) = todos.add(ts, title)
-    Response.text(201, todos.show(todo))
+def create: [KeyValue] string -> Response = { title ->
+  if string.isBlank(title)
+    then Response.text(400, "A todo needs a title")
+    else Response.text(201, todos.show(todos.add(title)))
 }
 
 --| Answers with `answer` for the todo numbered `id`, or with a 404 if `id` isn't a number or no todo has it.
-def withTodo: list(Todo), string, (Todo -> Response) -> Response = { ts, id, answer ->
+def withTodo: [KeyValue, c] string, ([c] Todo -> Response) -> Response = { id, answer ->
   match int.fromString(id)
     | #some(n) ->
-      match todos.find(ts, n)
+      match todos.find(n)
         | #some(t) -> answer(t)
         | #notFound -> notFound
     | #invalidInt -> notFound

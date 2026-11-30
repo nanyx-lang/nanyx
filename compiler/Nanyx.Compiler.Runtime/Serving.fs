@@ -26,6 +26,9 @@ type RequestTracing =
 ///   `nanyx.http/wire` reads it;
 /// - `request(destination: i32)`, which copies it to `destination`;
 /// - `respond(response: i32, length: i32)`, which gives the response written in the `length` bytes at `response`.
+///
+/// What a program keeps from one request to the next it keeps in the store the server is given, through
+/// `nanyx:keyvalue` (see `KeyValueImport`): the one thing the requests' instances share.
 module WasmServer =
     /// The import module's name.
     [<Literal>]
@@ -57,18 +60,20 @@ module WasmServer =
         HttpImport.writtenRequest request.HttpMethod (request.Url.ToString()) headers (body.ToArray())
 
     /// Answers the request `context` holds with a fresh instance of `module'`, run with the standard streams `io` and
-    /// the command-line arguments `arguments`; a request it doesn't answer is a 500, and why is given to `report`, as is
-    /// what its `dbg`s print.
+    /// the command-line arguments `arguments`, and the key-value store `keyValue`; a request it doesn't answer is a 500,
+    /// and why is given to `report`, as is what its `dbg`s print.
     /// `gate` is held while what the instance wrote to redirected streams is copied to them.
-    let private answer engine (module': Module) (table: SpanTable option) io arguments (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (context: HttpListenerContext) =
+    let private answer engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (context: HttpListenerContext) =
         let request = incoming context
         let what = $"{context.Request.HttpMethod} {context.Request.Url.PathAndQuery}"
         let response = ref None
         let mutable finish = ignore
         use recorded = new MemoryStream()
         use writer = new BinaryWriter(recorded)
-        // The functions of `nanyx:serve`, in the program's linker, or in the trampoline's when the request is traced.
+        // The functions of `nanyx:serve` and `nanyx:keyvalue`, in the program's linker, or in the trampoline's when the
+        // request is traced.
         let defineServe (linker: Linker) =
+            KeyValueImport.define linker keyValue
             linker.DefineFunction(moduleName, "requestLength", Func<int>(fun () -> request.Length))
             linker.DefineFunction(
                 moduleName,
@@ -151,11 +156,12 @@ module WasmServer =
     /// instance of it, with the standard streams `io` and the command-line arguments `arguments`, its name first. Once it
     /// is listening, it calls `listening` with where; it gives what goes wrong to `report`, and what each request's `dbg`s
     /// print, with the request (see `Probing.defineDbg`). With `tracing`, each request's calls are recorded, and its trace
-    /// given to `tracing.Save` once it is answered.
+    /// given to `tracing.Save` once it is answered. What the requests keep is kept in `keyValue`.
     let serve
         (io: ProgramIo)
         (arguments: string list)
         (program: Program)
+        (keyValue: KeyValueImport.Store)
         (port: int)
         (stop: CancellationToken)
         (listening: string -> unit)
@@ -186,7 +192,7 @@ module WasmServer =
                             // the stack a program runs with (see `ProgramStack`).
                             let task =
                                 Task.Factory.StartNew(
-                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments gate report tracing context)),
+                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report tracing context)),
                                     TaskCreationOptions.LongRunning)
                             answering.TryAdd(task, ()) |> ignore
                             task.ContinueWith(fun (finished: Task) -> answering.TryRemove finished |> ignore) |> ignore

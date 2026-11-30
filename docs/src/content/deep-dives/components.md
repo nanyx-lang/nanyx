@@ -157,10 +157,13 @@ keeps the worlds' WIT in its `wit` directory. `HostPackages` reads it into `Host
   passed to that root's `run`, so it is checked against the contexts the component root provides, and the backend
   compiles the program with `WasmOptions.Component`. `Host.IsComponent` says whether a host is one a component build
   sees. The componentizer is given the host's `wit` directory and the world.
-- **It provides what the core root does.** When the component root's own module is checked, in a component build,
-  `Library.checkModule` imports the core root and compares the contexts the two `run`s provide; one only one of them
-  provides is `NYX0275` (`Hosts.componentRootErrors`). So a program fits the one root when it fits the other, and an
-  entry point that requires a context neither provides is the same error, `NYX0237`, naming it, in either build.
+- **It provides no more than the core root does.** When the component root's own module is checked, in a component
+  build, `Library.checkModule` imports the core root and compares the contexts the two `run`s provide; one only the
+  component root provides is `NYX0275` (`Hosts.componentRootErrors`). So a program that fits the component root fits
+  the core root. The component root may provide fewer: one whose WASI interface no runtime serves yet, as the HTTP
+  host's lacks `KeyValue` ([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)). An entry point that requires a
+  context its build's root doesn't provide is `NYX0237`, naming it; in a component build, `Hosts.entryMismatch` says a
+  component build can't provide it yet, though `nanyx run` may.
 - **CI runs them.** The Compiler workflow builds each package in `examples/` as a component, runs it under
   `wasmtime run`, and checks that it prints what `nanyx run` does. A package under the HTTP host, `hello.server`, is
   served by `wasmtime serve` instead, and checked with requests in turn, which one instance answers. Its `/race`

@@ -1,41 +1,88 @@
 module todos
 
+import nanyx/keyvalue as keyvalue
+
 --| Something to do, with the number it was given when it was added.
 export type Todo = (id: int, title: string, done: bool)
 
---| The todos every request starts from.
-export def seed: list(Todo) = [
-  Todo(id = 1, title = "Read the tour", done = true)
-  Todo(id = 2, title = "Write a server", done = false)
-]
+-- The todos are kept in `KeyValue`, each under `todo/<id>` as its box and title, `[ ] Ship it`, and the number the next
+-- one is given under `next`.
 
---| Adds a todo with `title`, numbered one more than the highest number so far, and gives the todos with it at the
-  end, and the todo itself.
-export def add: list(Todo), string -> (list(Todo), Todo) = { ts, title ->
-  def highest = list.fold(ts, 0, { most, t -> if t.id > most then t.id else most })
-  def todo = Todo(id = highest + 1, title = title, done = false)
-  (list.append(ts, todo), todo)
+--| The key the todo numbered `id` is kept under.
+def keyOf: int -> string = { id ->
+  "todo/{id}"
+}
+
+--| The todos, in the order they were added.
+export def all: [KeyValue] () -> list(Todo) = { _ ->
+  def kept = list.filterMap(
+    keys()
+    { key ->
+      match int.fromString(string.removePrefix(key, "todo/"))
+        | #some(id) ->
+          match find(id)
+            | #some(t) -> #some(t)
+            | #notFound -> #skip
+        | #invalidInt -> #skip
+    }
+  )
+
+  list.sortBy(kept, { t -> t.id })
 }
 
 --| The todo numbered `id`.
-export def find: list(Todo), int -> #some(Todo) | #notFound = { ts, id ->
-  list.find(ts, { t -> t.id == id })
+export def find: [KeyValue] int -> #some(Todo) | #notFound = { id ->
+  match get(keyOf(id))
+    | #some(kept) ->
+      def title = string.substring(kept, start = 4, length = string.length(kept) - 4)
+      #some(Todo(id = id, title = title, done = string.startsWith(kept, "[x]")))
+    | #notFound -> #notFound
 }
 
---| The todos, with the one numbered `id` marked done.
-export def markDone: list(Todo), int -> list(Todo) = { ts, id ->
-  list.map(ts, { t -> if t.id == id then (t with done = true) else t })
+--| Adds a todo with `title`, numbered one more than the last todo added, and gives it.
+export def add: [KeyValue] string -> Todo = { title ->
+  def id =
+    match get("next")
+      | #some(text) ->
+        match int.fromString(text)
+          | #some(n) -> n
+          | #invalidInt -> 1
+      | #notFound -> 1
+
+  def todo = Todo(id = id, title = title, done = false)
+  keep(todo)
+  set("next", "{id + 1}")
+  todo
 }
 
---| The todos, without the one numbered `id`.
-export def remove: list(Todo), int -> list(Todo) = { ts, id ->
-  list.filter(ts, { t -> t.id != id })
+--| Marks the todo numbered `id` done, and gives it, or `#notFound` if there is none.
+export def markDone: [KeyValue] int -> #some(Todo) | #notFound = { id ->
+  match find(id)
+    | #some(t) ->
+      def finished = t with done = true
+      keep(finished)
+      #some(finished)
+    | #notFound -> #notFound
+}
+
+--| Removes the todo numbered `id`.
+export def remove: [KeyValue] int -> () = { id ->
+  delete(keyOf(id))
+}
+
+--| Keeps `t`, in place of the todo with its number.
+def keep: [KeyValue] Todo -> () = { t ->
+  set(keyOf(t.id), "{box(t)} {t.title}")
+}
+
+--| `[x]` if `t` is done, or `[ ]` if not.
+def box: Todo -> string = { t ->
+  if t.done then "[x]" else "[ ]"
 }
 
 --| A todo as a line of text: its number, `[x]` if it is done or `[ ]` if not, and its title.
 export def show: Todo -> string = { t ->
-  def box = if t.done then "[x]" else "[ ]"
-  "{t.id} {box} {t.title}"
+  "{t.id} {box(t)} {t.title}"
 }
 
 --| The todos, one line each.
@@ -44,37 +91,60 @@ export def showAll: list(Todo) -> string = { ts ->
 }
 
 @test
-def `numbers a new todo one more than the highest` = {
-  def (ts, todo) = add(remove(seed, 1), "Ship it")
-  assert(todo.id == 3)
-  assert(list.length(ts) == 2)
-}
-
-@test
-def `numbers the first todo 1` = {
-  def (_, todo) = add([], "Start")
-  assert(todo.id == 1)
+def `numbers each todo one more than the last added` = {
+  keyvalue.inMemory(
+    []
+    { _ ->
+      assert(add("Start").id == 1)
+      remove(1)
+      assert(add("Ship it").id == 2)
+      assert(list.map(all(), { t -> t.title }) == ["Ship it"])
+    }
+  )
 }
 
 @test
 def `finds a todo by its number` = {
-  assert(find(seed, 2) == #some(Todo(id = 2, title = "Write a server", done = false)))
-  assert(find(seed, 9) == #notFound)
+  keyvalue.inMemory(
+    [("todo/2", "[ ] Write a server")]
+    { _ ->
+      assert(find(2) == #some(Todo(id = 2, title = "Write a server", done = false)))
+      assert(find(9) == #notFound)
+    }
+  )
 }
 
 @test
 def `marks only the todo it names done` = {
-  def ts = markDone(seed, 2)
-  assert(list.all(ts, { t -> t.done }))
-  assert(markDone(seed, 9) == seed)
+  keyvalue.inMemory(
+    []
+    { _ ->
+      add("Read the tour")
+      add("Write a server")
+      assert(markDone(2) == #some(Todo(id = 2, title = "Write a server", done = true)))
+      assert(markDone(9) == #notFound)
+      assert(list.map(all(), { t -> t.done }) == [false, true])
+    }
+  )
 }
 
 @test
-def `removes the todo it names` = {
-  assert(remove(seed, 1) == [Todo(id = 2, title = "Write a server", done = false)])
+def `lists the todos in the order they were added` = {
+  keyvalue.inMemory(
+    []
+    { _ ->
+      def added = list.init(10, { n -> add("Todo {n + 1}") })
+      assert(all() == added)
+    }
+  )
 }
 
 @test
 def `shows a todo as a line` = {
-  assert(showAll(seed) == "1 [x] Read the tour\n2 [ ] Write a server")
+  def ts = [
+    Todo(id = 1, title = "Read the tour", done = true)
+    Todo(id = 2, title = "Write a server", done = false)
+  ]
+
+  assert(showAll(ts) == "1 [x] Read the tour\n2 [ ] Write a server")
 }

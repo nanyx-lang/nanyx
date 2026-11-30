@@ -101,9 +101,10 @@ does, on WASI 0.3. Its world is `nanyx:console/command`, which is `wasi:cli/comm
 
 The HTTP host, `nanyx.http.host`, serves a program whose entry point is a request handler, a `Request -> Response`
 function. It provides `Http`, for requests the handler makes itself, with `Async`, so that the handler can wait on
-them, `Random` and `Clock`, and neither `Console` nor `FileSystem`. While one handler waits, the host answers other requests. Each
-request is answered by a fresh instance of the program, so nothing is shared between requests, and a handler that
-stops the program ends only its own request, which is answered with a 500.
+them, `Random`, `Clock` and `KeyValue`, a store that keeps state from one request to the next, and neither `Console`
+nor `FileSystem`. While one handler waits, the host answers other requests. Each request is answered by a fresh
+instance of the program, so no memory is shared between requests, and a handler that stops the program ends only its
+own request, which is answered with a 500.
 
 ```nanyx fragment
 @entry
@@ -125,6 +126,64 @@ a token in a header. They are kept under the entry, so its newest 20 requests ar
 --no-traces` keeps none ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)). A component `nanyx build`
 writes keeps none.
 
+## Keeping state between requests
+
+What a handler must keep beyond its request, it keeps in [`KeyValue`](../stdlib/keyvalue), a store of `string` values
+by `string` keys: `get(key)` gives `#some(value)` or `#notFound`, `set(key, value)` keeps a value, `delete(key)` removes
+one, and `keys()` lists the keys, in order. A handler that requires `[KeyValue]` is given it by the host, as it is given
+`Clock`:
+
+```nanyx fragment
+@entry
+def main: [KeyValue] Request -> Response = { _ ->
+  def visits =
+    match get("visits")
+      | #some(text) ->
+        match int.fromString(text)
+          | #some(n) -> n
+          | #invalidInt -> 0
+      | #notFound -> 0
+
+  set("visits", "{visits + 1}")
+  Response.text(200, "Visit number {visits + 1}")
+}
+```
+
+`nanyx run` keeps the store in a file in the project's `.nanyx/keyvalue`, beside its traces, with a `.gitignore` that
+keeps it out of git: what one request sets, a later one gets, and so does a restarted server. Each request still has an
+instance of its own, and reads the store through a call of the host's, so a request's trace holds what it read there,
+as it holds the time it read. [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api)
+keeps its todos in it.
+
+A test gives the code it tests a store kept in memory, with no host and no file, with `keyvalue.inMemory`, which takes
+the entries the store starts with; a `use` of `KeyValue(get = ..., set = ..., delete = ..., keys = ...)` makes any
+other:
+
+```nanyx
+import nanyx/keyvalue as keyvalue & (KeyValue)
+
+def remember: [KeyValue] string -> int = { name ->
+  set("name/{name}", name)
+  list.length(keys())
+}
+
+@entry
+def main = {
+  keyvalue.inMemory(
+    [("name/Ada", "Ada")]
+    { _ ->
+      println(remember("Grace"))
+      println(get("name/Ada"))
+    }
+  )
+}
+```
+
+```text
+2
+#some(Ada)
+```
+
 ## Served as a component
 
 `nanyx build` writes a program under the HTTP host as a [WebAssembly component](../deep-dives/components) of the world
@@ -134,7 +193,11 @@ writes `dbg` and its crashes to. `nanyx run` serves the program as it always has
 module, as before.
 
 A component is built from the host's component root, `http.host.wasi`, which provides `Http`, `Async`, `Random` and
-`Clock` on WASI 0.3, as the core root does. Neither root provides `Env`: the world has no environment to read.
+`Clock` on WASI 0.3, as the core root does. Neither root provides `Env`: the world has no environment to read. The
+component root doesn't provide `KeyValue` yet, so a program that requires it is an error at its entry point in a
+component build ([`NYX0237`](../standard-tools/errors#nyx0237)), and is served by `nanyx run` only: no runtime of the
+world yet keeps a `wasi:keyvalue` store between requests that it could be built on
+([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)).
 
 - **The runtime may reuse an instance.** `wasmtime serve` gives an instance of the component up to 128 requests, one
   after another, and the program runs afresh for each, so nothing the program computes is kept from one request to the
@@ -218,8 +281,9 @@ Naming a package as a host when its manifest doesn't declare it one is an error.
 A host may also have a component root, which `nanyx build` builds a [WASI 0.3 component](../deep-dives/components)
 from: `component = (root = "shout.host.wasi", world = "wasi:cli/command@0.3.0")`, beside `root`. It exports `run` as the
 root does, written against the WIT of the world it names, which the package keeps in its `wit` directory, with the
-packages that WIT uses under `wit/deps`. It provides the contexts the root does: one more or fewer is an error at its
-`run` (`NYX0275`). A host whose programs may be library components, packages with `@component` defs and no `@entry`,
+packages that WIT uses under `wit/deps`. It provides no context the root doesn't: one more is an error at its `run`
+(`NYX0275`). It may provide fewer, one whose WASI interface no runtime serves yet: a program that requires it is then an
+error at its entry point in a component build alone (`NYX0237`), and runs under `nanyx run` as before. A host whose programs may be library components, packages with `@component` defs and no `@entry`,
 also names the world they are built in, which imports what its other world does and exports nothing:
 `library = "nanyx:console/library"`, beside `world`. Without one, building a library component under the host is an
 error.
@@ -380,7 +444,7 @@ The compiler ships the packages every program needs beside itself, in a `package
 - `nanyx.fs`, the interface package of the file system, which declares `FileSystem`, `Path` and the functions on them;
 - `nanyx.http`, the interface package of HTTP, which declares `Http`, `Request`, `Response` and the functions on them;
 - `nanyx.http.host`, the HTTP host;
-- `nanyx.wasi`, the [host library](#host-libraries) the console and HTTP hosts are written on: the console's `Console`, `Env` and `FileSystem` on WASI preview 1, WASI's random source and clocks, the runtime's `nanyx:http`, and the component model's canonical ABI and WASI 0.3 interfaces their component roots use;
+- `nanyx.wasi`, the [host library](#host-libraries) the console and HTTP hosts are written on: the console's `Console`, `Env` and `FileSystem` on WASI preview 1, WASI's random source and clocks, the runtime's `nanyx:http` and `nanyx:keyvalue`, and the component model's canonical ABI and WASI 0.3 interfaces their component roots use;
 - `nanyx.playground.host`, the playground host, which runs a console program in a web page;
 - `nanyx.test.host`, the test host, which runs one test of a program's in a test build.
 

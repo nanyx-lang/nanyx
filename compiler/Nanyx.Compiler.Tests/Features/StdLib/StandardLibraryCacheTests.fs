@@ -236,6 +236,7 @@ let ``The checked library has the shipped packages' modules, with paths beside t
           "nanyx.wasi/src/files.nyx"
           "nanyx.wasi/src/http.nyx"
           "nanyx.wasi/src/http.service.nyx"
+          "nanyx.wasi/src/keyvalue.nyx"
           "nanyx.wasi/src/preview1.nyx"
           "nanyx.wasi/src/preview1.system.files.nyx"
           "nanyx.wasi/src/random.nyx"

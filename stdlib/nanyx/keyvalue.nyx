@@ -1,0 +1,43 @@
+--| A key-value store: a function that keeps something beyond the run it is in, such as a request
+  handler that keeps state from one request to the next, requires [`KeyValue`], and calls its
+  members.
+
+  A host provides `KeyValue` to the program's entry point, as it provides `Clock`: the HTTP host
+  keeps what is set in a file in the project's `.nanyx` under `nanyx run`. [`inMemory`] runs a
+  function under a `KeyValue` that keeps its entries in memory, for a test; a `use` of
+  `KeyValue(get = ..., set = ..., delete = ..., keys = ...)` makes any other.
+
+  The HTTP host's prelude makes `get`, `set`, `delete` and `keys` names every module of a program
+  sees; elsewhere, import it with `import nanyx/keyvalue as keyvalue & (KeyValue)` to call them, and
+  `keyvalue.inMemory`.
+export module keyvalue
+
+--| A store of `string` values by `string` keys. A host supplies one, and [`inMemory`] makes one
+  for a test.
+export context KeyValue = (
+  --| The value kept under `key`, or `#notFound` when there is none.
+  get: string -> #some(string) | #notFound
+  --| Keeps `value` under `key`, in place of what was kept there.
+  set: (string, string) -> ()
+  --| Removes what is kept under `key`, if anything is.
+  delete: string -> ()
+  --| The keys something is kept under, in order.
+  keys: () -> list(string)
+)
+
+--| Runs `body` under a `KeyValue` that keeps its entries in memory, starting from `entries`, and
+  forgets them when `body` returns: a test gives the code it tests a store with no host and no file.
+export def inMemory: [c] list((string, string)), ([c, KeyValue] () -> a) -> a = { entries, body ->
+  memory {
+    mut kept = map.fromList(entries)
+
+    use KeyValue(
+      get = { key -> map.get(kept, key) }
+      set = { key, value -> kept := map.insert(kept, key, value) }
+      delete = { key -> kept := map.remove(kept, key) }
+      keys = { _ -> list.sort(map.keys(kept)) }
+    )
+
+    body()
+  }
+}
