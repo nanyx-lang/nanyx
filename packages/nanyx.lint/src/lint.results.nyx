@@ -4,7 +4,7 @@ module lint.results
 
 import (
   lint.edits as (removal)
-  lint.tree as (blocksWithin, itemExprs, moduleExprs)
+  lint.tree as (blocksWithin, isUndefined, itemExprs, moduleExprs)
   nanyx.analysis/analysis as (Analysis, Fix, Report, Ty)
   nanyx.analysis/syntax as (Expr, Module, NodeId, Statement)
 )
@@ -336,10 +336,4 @@ export def unawaitedTask: [Analysis] Module -> list(Report) = { m ->
         | #none -> #skip
     }
   )
-}
-
---| Whether a type is `undefined`, the union of no tags.
-def isUndefined: Ty -> bool = {
-  | #union(u) -> not u.isOpen and list.isEmpty(u.tags)
-  | _ -> false
 }

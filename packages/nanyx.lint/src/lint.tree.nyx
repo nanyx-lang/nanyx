@@ -1,7 +1,10 @@
 --| Walking a module's syntax tree, as the rules read it.
 module lint.tree
 
-import nanyx.analysis/syntax as (Expr, MatchArm, Module, NodeId, Pattern, Span, Statement, TopLevelItem, TypeExpr, TypeField)
+import (
+  nanyx.analysis/analysis as (Ty)
+  nanyx.analysis/syntax as (Expr, MatchArm, Module, NodeId, Pattern, Span, Statement, TopLevelItem, TypeExpr, TypeField)
+)
 
 --| The value of an optional node, as a list of none or one.
 def optional: (#some(a) | #none) -> list(a) = {
@@ -17,6 +20,35 @@ export def contains: Span, Span -> bool = { outer, inner ->
 --| Whether two spans are the same place.
 export def sameSpan: Span, Span -> bool = { a, b ->
   a.start == b.start and a.end == b.end
+}
+
+--| Whether a type is `undefined`, the union of no tags.
+export def isUndefined: Ty -> bool = {
+  | #union(u) -> not u.isOpen and list.isEmpty(u.tags)
+  | _ -> false
+}
+
+--| Whether a span is one the compiler made up, written nowhere.
+export def isMadeUp: Span -> bool = { span ->
+  span.start < 0
+}
+
+--| From the start of `first` to the end of `last`. A made-up span on either side gives the other.
+export def between: Span, Span -> Span = { first, last ->
+  if isMadeUp(first) then
+    last
+  else if isMadeUp(last) then
+    first
+  else
+    first with (end = last.end)
+}
+
+--| From the start of the first of `spans` to the end of the last.
+export def spanning: list(Span) -> Span = { spans ->
+  between(
+    list.head(spans) \orCrash("There are no spans to take in")
+    list.last(spans) \orCrash("There are no spans to take in")
+  )
 }
 
 --| The expressions written in a pattern and the patterns inside it: each guard's predicate, each

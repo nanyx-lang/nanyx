@@ -10,6 +10,7 @@ import (
   lint.results as (unawaitedTask, unusedResults, uselessExpressions)
   lint.style as (semicolons, shadowedPreludeNames, strayDocComments, useInBraces)
   lint.types as (noTagInCommon, redundantTypeNames, resultOnlyTypeVariable, unannotatedExports, unconstructibleType)
+  lint.unreachable as (unreachableArms, unreachableCode)
   lint.unused as (unusedBindings, unusedContexts, unusedImports, unusedPrivateDefinitions)
   nanyx.analysis/analysis as (Analysis, Report)
   nanyx.analysis/syntax as (Module)
@@ -35,6 +36,8 @@ export def lint: [Analysis] Module -> list(Report) = { m ->
       resultOnlyTypeVariable(m)
       unconstructibleType(m)
       redundantTypeNames(m)
+      unreachableArms(m)
+      unreachableCode(m)
     ]
   )
 }

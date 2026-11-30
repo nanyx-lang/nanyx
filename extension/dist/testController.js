@@ -39,7 +39,7 @@ const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const dbgValues_1 = require("./dbgValues");
 const tests_1 = require("./tests");
-/** How many `nanyx test --list`s run at once: each builds a package, so more than a few starve the language server. */
+/** How many packages the language server is asked to list at once: each is a check, so more would hold up its other answers. */
 const listingsAtOnce = 2;
 /** The command a "Run test" link runs, with the test item's ID. */
 exports.COMMAND_RUN_TEST = "nanyx.runTest";
@@ -50,8 +50,9 @@ exports.COMMAND_RUN_TEST = "nanyx.runTest";
  * each test (see `tests.ts` for the model, which is tested apart from VS Code).
  */
 class TestExplorer {
-    constructor(compiler, log, dbg) {
+    constructor(compiler, client, log, dbg) {
         this.compiler = compiler;
+        this.client = client;
         this.log = log;
         this.dbg = dbg;
         this.controller = vscode.tests.createTestController("nanyx", "Nanyx");
@@ -66,9 +67,8 @@ class TestExplorer {
         this.everything = false;
         /** The last listing of each package and script, by what `nanyx test` is given. */
         this.listings = new Map();
-        /** The refresh running last, and the listings it is running, which a newer one stops. */
+        /** The refresh running last, and what cancels its listings, which a newer one does. */
         this.generation = 0;
-        this.listing = new Set();
         this.controller.resolveHandler = async (item) => {
             if (!item) {
                 await this.refresh();
@@ -121,13 +121,15 @@ class TestExplorer {
         const changed = [...this.changed];
         this.everything = false;
         this.changed.clear();
-        const executable = this.compiler();
-        if (!executable) {
+        const client = this.client();
+        if (!client) {
             return;
         }
         const generation = ++this.generation;
-        this.listing.forEach((process) => process.kill());
-        this.listing.clear();
+        this.listingsCancelled?.cancel();
+        this.listingsCancelled?.dispose();
+        const cancelled = new vscode.CancellationTokenSource();
+        this.listingsCancelled = cancelled;
         // Without an exclude of its own, `findFiles` leaves out what `files.exclude` does.
         const manifests = await vscode.workspace.findFiles("**/*.nyxp");
         const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
@@ -143,7 +145,7 @@ class TestExplorer {
         const names = targets.map(({ target }) => target);
         const owners = new Set(changed.map((file) => (0, tests_1.ownerOf)(file, names)));
         const stale = targets.filter(({ target }) => everything || owners.has(target) || !this.listings.has(target));
-        const found = await (0, tests_1.mapLimited)(stale, listingsAtOnce, async (target) => generation === this.generation ? { ...target, listing: await this.list(executable, target.target, target.directory) } : undefined);
+        const found = await (0, tests_1.mapLimited)(stale, listingsAtOnce, async (target) => generation === this.generation ? { ...target, listing: await this.list(client, target.target, cancelled.token) } : undefined);
         // A newer refresh has stopped this one's listings, and shows its own.
         if (generation !== this.generation) {
             return;
@@ -163,17 +165,24 @@ class TestExplorer {
         this.controller.items.replace(items);
         this.lensesChanged.fire();
     }
-    /** The listing of `target`'s tests, run in `directory`: none when `nanyx test` can't list them, which it logs. */
-    async list(executable, target, directory) {
-        const process = (0, child_process_1.spawn)(executable, (0, tests_1.listArguments)(target), { cwd: directory });
-        this.listing.add(process);
-        const { lines, errors } = await collect(process);
-        this.listing.delete(process);
-        const listing = (0, tests_1.listingOf)(lines);
-        if (!listing.built && errors.trim() !== "" && process.signalCode === null) {
-            this.log(`nanyx test --list ${target}: ${errors.trim()}`);
+    /**
+     * The listing of `target`'s tests, as the language server's `nanyx/tests` gives it from a check in its own process,
+     * which reuses the modules it has checked already: none when it can't list them, which it logs.
+     */
+    async list(client, target, token) {
+        try {
+            const listed = await client.sendRequest("nanyx/tests", { target }, token);
+            if (listed.error) {
+                this.log(`Listing the tests of ${target}: ${listed.error}`);
+            }
+            return { built: listed.built, tests: listed.tests };
         }
-        return listing;
+        catch (error) {
+            if (!token.isCancellationRequested) {
+                this.log(`Listing the tests of ${target}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+            return { built: false, tests: [] };
+        }
     }
     /** The tree of `root`: the package or script, each module, and each test, where it is written. */
     rootItem(root) {
@@ -388,18 +397,4 @@ class TestExplorer {
     }
 }
 exports.TestExplorer = TestExplorer;
-/** What `process` writes to standard output, as lines, and to standard error, once it ends. */
-function collect(process) {
-    return new Promise((resolve) => {
-        const splitter = new tests_1.LineSplitter();
-        const lines = [];
-        let errors = "";
-        process.stdout?.setEncoding("utf8");
-        process.stdout?.on("data", (chunk) => lines.push(...splitter.push(chunk)));
-        process.stderr?.setEncoding("utf8");
-        process.stderr?.on("data", (chunk) => (errors += chunk));
-        process.on("error", (error) => (errors += error.message));
-        process.on("close", () => resolve({ lines: [...lines, ...splitter.end()], errors }));
-    });
-}
 //# sourceMappingURL=testController.js.map

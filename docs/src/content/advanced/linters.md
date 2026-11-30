@@ -48,7 +48,7 @@ Linters are declared in the `linters` list of the package manifest (the `.nyxp` 
   linters = [
     (
       package = "nanyx.lint"
-      version = "0.62.0"
+      version = "0.63.0"
       settings = (rules = (unusedBindings = #warning, shadowedPreludeNames = #info, unusedResults = #warning))
     )
   ]
@@ -106,7 +106,7 @@ A linter is a Nanyx package. Its manifest declares that it is a linter, with the
       ]
     )
   )
-  dependencies = [(package = "nanyx.analysis", version = "0.62.0")]
+  dependencies = [(package = "nanyx.analysis", version = "0.63.0")]
 )
 ```
 

@@ -335,19 +335,9 @@ internal static partial class CliCommands
     /// <summary>"1 test", "3 tests".</summary>
     private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
 
-    /// <summary>
-    /// What a name is written as in a test's full name: a name that is a plain identifier, letters, digits and
-    /// underscores that don't start with a digit and aren't a reserved word, as it is, and any other, such as a sentence,
-    /// in backticks, as it is written in the source.
-    /// </summary>
-    private static string WrittenName(string name) =>
-        PlainIdentifier.IsMatch(name) && !Parser.Program.Keywords.reserved.Contains(name) ? name : $"`{name}`";
-
-    private static readonly Regex PlainIdentifier = new("^[A-Za-z_][A-Za-z0-9_]*$");
-
-    /// <summary>A test's full name as the runner shows it and filters it: its module's name, then its own, as written:
+    /// <summary>A test's full name as the runner shows it and filters it (see <see cref="TestListing.fullName"/>):
     /// geometry.`adds points`.</summary>
-    private static string Shown(ListedTest test) => $"{test.Module}.{WrittenName(test.Name)}";
+    private static string Shown(ListedTest test) => TestListing.fullName(test.Module, test.Name);
 
     /// <summary>The environment variables a test marked <c>@test(#io)</c> sees: the shell's.</summary>
     private static FSharpList<Tuple<string, string>> EnvironmentOf(Shell shell) =>

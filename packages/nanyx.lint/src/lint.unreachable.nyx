@@ -1,0 +1,277 @@
+--| The rules about code that can never run: `unreachableArms` and `unreachableCode`.
+module lint.unreachable
+
+import (
+  lint.edits as (backOverSpaces, removal, spanBetween)
+  lint.tree as (between, blocksWithin, isMadeUp, isUndefined, itemExprs, moduleExprs, sameSpan, spanning, statementExprs)
+  nanyx.analysis/analysis as (Analysis, Report, TextEdit)
+  nanyx.analysis/syntax as (Expr, MatchArm, Module, Pattern, Span, Statement)
+)
+
+--| The patterns an arm of a match on `count` values matches them with, as exhaustiveness checking
+  reads them: a lone tuple of one pattern for each value is those patterns, since the brackets
+  around it are optional.
+def rowOf: int, list(Pattern) -> list(Pattern) = { count, patterns ->
+  match patterns
+    | [only] ->
+      match only.kind
+        | #tuple(t) -> (if count > 1 and not t.hasRest and list.length(t.items) == count
+          then t.items
+          else patterns)
+        | _ -> patterns
+    | _ -> patterns
+}
+
+--| Where an arm's patterns are written.
+def patternsSpan: list(Pattern) -> Span = { patterns ->
+  spanning(list.map(patterns, { p -> p.span }))
+}
+
+--| An edit that removes the arm whose patterns are `patterns` and whose value is `body`: from its
+  `|` to the end of its value, and its lines with them when nothing else is written on them (a
+  comment after it goes too). No edit when no `|` comes before the arm, as for the `else` of an
+  `if ... is`, which is no arm to remove.
+def armRemoval: string, list(Pattern), Expr -> list(TextEdit) = { text, patterns, body ->
+  def first = (list.head(patterns) \orCrash("An arm has no patterns")).span
+  def bar = backOverSpaces(text, first.start) - 1
+
+  if bar < 0 or string.substring(text, start = bar, length = 1) != "|" or isMadeUp(body.span) then
+    []
+  else
+    def arm = spanBetween(text, bar, body.span.end)
+    def edit = removal(text, arm)
+
+    -- On a line with other arms, it removes the arm and the space before its `|`.
+    if not sameSpan(edit.span, arm) then
+      [edit]
+    else
+      def start =
+        if bar > 0 and string.substring(text, start = bar - 1, length = 1) == " " then
+          bar - 1
+        else
+          bar
+
+      [(span = spanBetween(text, start, body.span.end), newText = "")]
+}
+
+--| The reports about the arms of the match `e` on `values` with `arms` that can never be chosen.
+def unreachableIn
+  : [Analysis] string, Expr, list(Expr), list(MatchArm) -> list(Report)
+  = { text, e, values, arms ->
+    def rows = list.map(arms, { arm -> rowOf(list.length(values), arm.patterns) })
+
+    list.flatten(
+      list.mapIndexed(
+        arms
+        { index, arm ->
+          def patterns = list.at(rows, index) \orCrash("An arm has no row")
+
+          match coveringArms(e.id, index)
+            | [] -> []
+            | covering ->
+              def single = list.length(covering) == 1
+
+              def message =
+                if single then
+                  "This arm can never match: an arm before it matches every value it does."
+                else
+                  "This arm can never match: the arms before it match every value it does between them."
+
+              def related =
+                list.map(
+                  covering
+                  { i ->
+                    def others = list.at(rows, i) \orCrash("No arm is at that position")
+
+                    (
+                      patternsSpan(others)
+                      if single then "matches every value first" else "matches some of them first"
+                    )
+                  }
+                )
+
+              def first = (list.head(patterns) \orCrash("An arm has no patterns")).span
+
+              -- The whole arm, which the editor draws faint: none of it can run.
+              def span =
+                if isMadeUp(arm.body.span) then
+                  patternsSpan(patterns)
+                else
+                  between(first, arm.body.span)
+
+              def fixes =
+                list.map(
+                  armRemoval(text, patterns, arm.body)
+                  { edit -> (title = "Remove the unreachable arm", edits = [edit]) }
+                )
+
+              [
+                (
+                  rule = "unreachableArms"
+                  span = span
+                  message = message
+                  subject = #none
+                  related = related
+                  fixes = fixes
+                )
+              ]
+        }
+      )
+    )
+  }
+
+--| `unreachableArms`: a match arm that can never be chosen, because the arms before it already
+  match every value it matches (`coveringArms`). It is reported at the whole arm, and its fix
+  removes it.
+export def unreachableArms: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+
+  def reports =
+    list.flatMap(
+      moduleExprs(m)
+      { e ->
+        match e.kind
+          | #match(x) -> unreachableIn(text, e, x.values, x.arms)
+          | _ -> []
+      }
+    )
+
+  list.sortBy(reports, { r -> r.span.start })
+}
+
+--| Whether an expression never gives a value: its type is `undefined`, or an alias of it.
+def never: [Analysis] Expr -> bool = { e ->
+  match expandedTypeOf(e.id)
+    | #some(ty) -> isUndefined(ty)
+    | #unknown -> false
+}
+
+--| Whether an expression ends its block: it never gives a value, or it is a `return`, whatever its
+  value's type.
+def ends: [Analysis] Expr -> bool = { e ->
+  match e.kind
+    | #return(_) -> true
+    | _ -> never(e)
+}
+
+--| Why `e`, which never gives a value or is a `return`, means what follows never runs.
+def whyNever: Expr -> string = { e ->
+  match e.kind
+    | #return(_) -> "`return` ends the block"
+    | #call(c) -> "`{c.name}` never returns"
+    | #pipe(p) -> "`{p.name}` never returns"
+    | _ -> "the statement before it never gives a value"
+}
+
+--| The arguments of a call as it is given them: a call of several arguments is given them as one
+  tuple.
+def spread: list(Expr) -> list(Expr) = { arguments ->
+  match arguments
+    | [only] ->
+      match only.kind
+        | #tuple(items) -> items
+        | _ -> arguments
+    | _ -> arguments
+}
+
+--| The report about the arguments of the call `e` after one that never gives a value: arguments
+  are evaluated left to right, so neither they nor the call itself ever run. A pipe's piped value
+  is its first argument.
+def afterArguments: [Analysis] Expr -> list(Report) = { e ->
+  def call =
+    match e.kind
+      | #call(c) -> [(c.name, spread(c.arguments))]
+      | #pipe(p) -> [(p.name, [p.value, ...spread(p.arguments)])]
+      | #contextCall(c) -> [(c.member, spread(c.arguments))]
+      | _ -> []
+
+  list.flatMap(
+    call
+    { found ->
+      def (name, arguments) = found
+
+      match list.findIndex(arguments, never)
+        | #some(index) ->
+          if index < list.length(arguments) - 1 then
+            def diverging = list.at(arguments, index) \orCrash("No argument is at that position")
+            def unreachable = list.skip(arguments, index + 1)
+            def callee = if string.startsWith(name, "__") then "the call" else "`{name}`"
+
+            [
+              (
+                rule = "unreachableCode"
+                span = spanning(list.map(unreachable, { a -> a.span }))
+                message = "This code never runs: {whyNever(
+                  diverging
+                )}, so the arguments after it are never evaluated and {callee} is never called"
+                subject = #none
+                related = [(diverging.span, "never gives a value")]
+                fixes = []
+              )
+            ]
+          else
+            []
+        | #notFound -> []
+    }
+  )
+}
+
+--| The report about the statements of a block after the first that ends it.
+def afterStatement: [Analysis] string, list(Statement) -> list(Report) = { text, statements ->
+  def count = list.length(statements)
+
+  def endsAt: int -> bool = { index ->
+    def statement = list.at(statements, index) \orCrash("No statement is at that position")
+
+    match statementExprs(statement)
+      | [value] -> index < count - 1 and ends(value)
+      | _ -> false
+  }
+
+  match list.findIndex(list.mapIndexed(statements, { index, _ -> index }), endsAt)
+    | #some(index) ->
+      def diverging = list.at(statements, index) \orCrash("No statement is at that position")
+      def value = list.head(statementExprs(diverging)) \orCrash("The statement has no value")
+      def span = spanning(list.map(list.skip(statements, index + 1), { s -> s.span }))
+
+      -- Removing them would leave the block ending with a def, which is an error (NYX0220).
+      def fixes =
+        match diverging.kind
+          | #expr(_) -> [(title = "Remove the unreachable code", edits = [removal(text, span)])]
+          | _ -> []
+
+      def what =
+        match value.kind
+          | #return(_) -> "ends the block"
+          | _ -> "never gives a value"
+
+      [
+        (
+          rule = "unreachableCode"
+          span = span
+          message = "This code never runs: {whyNever(value)}"
+          subject = #none
+          related = [(diverging.span, what)]
+          fixes = fixes
+        )
+      ]
+    | #notFound -> []
+}
+
+--| `unreachableCode`: the statements of a block after one that never gives a value, whose type is
+  `undefined` (a call to `crash`, say), or after a workflow's `return`, which ends the block. They
+  are reported once per block, from the first that never runs to the end of the block. The
+  arguments of a call after one that never gives a value are reported the same way, once per call.
+export def unreachableCode: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+  def exprs = moduleExprs(m)
+  def ofArguments = list.flatMap(exprs, afterArguments)
+
+  def ofBlocks =
+    list.flatMap(
+      list.flatMap(list.flatMap(m, itemExprs), blocksWithin)
+      { statements -> afterStatement(text, statements) }
+    )
+
+  list.sortBy(list.flatten([ofArguments, ofBlocks]), { r -> r.span.start })
+}

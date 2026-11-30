@@ -55,7 +55,7 @@ export async function activate(context: vscode.ExtensionContext) {
   libraryView = library;
   const values = new DbgView(() => client);
   dbgView = values;
-  const explorer = new TestExplorer(() => compiler, log, values);
+  const explorer = new TestExplorer(() => compiler, () => client, log, values);
   const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, explorer);
   const traces = new TracesView(() => compiler, values);
   liveMode = live;
