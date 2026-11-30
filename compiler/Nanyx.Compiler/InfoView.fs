@@ -169,22 +169,6 @@ let internal defSymbol (typed: TypedModule) (name: Identifier, _, statement: Sou
     |> Seq.sortBy (fun symbol -> symbol.Declaration.Start)
     |> Seq.tryHead
 
-/// The values the `use`s around `offset` load, nearest first, each with the span of its `use`: those before `offset`
-/// in each block around it, and the `use ... in` whose body it is in.
-let private usesAround (syntax: Module) (offset: int) : (Expression * SourceSpan) list =
-    Hover.expressionsAt offset syntax
-    |> List.collect (fun expr ->
-        match expr.Kind with
-        | Block statements ->
-            statements
-            |> List.choose (fun statement ->
-                match statement.Kind with
-                | UseStatement value when not (SourceSpan.isNone statement.Span) && statement.Span.End <= offset -> Some (value, statement.Span)
-                | _ -> None)
-            |> List.rev
-        | UseIn(value, body) when Hover.contains offset body.Span -> [ value, expr.Span ]
-        | _ -> [])
-
 /// The symbol `expr` refers to, if it is a name or a call of one.
 let internal referenced (typed: TypedModule) (expr: Expression) : Symbol option =
     WrittenReferences.symbolOf typed expr.Id
@@ -207,7 +191,7 @@ let private contextSymbol (typed: TypedModule) (context: Ty) : Symbol option =
 let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : (Ty * ContextSource * SourceSpan * Symbol option * SourceSpan) list =
     let defs = defsAround syntax offset |> List.choose (fun def -> defSymbol typed def |> Option.map (fun symbol -> symbol, def))
     let fromUses =
-        usesAround syntax offset
+        Completion.usesAround syntax offset
         |> List.choose (fun (value, span) ->
             typed.ExprTypes |> Map.tryFind value.Id |> Option.map (fun ty -> ty, Use, span, referenced typed value, span))
     let fromDefs =

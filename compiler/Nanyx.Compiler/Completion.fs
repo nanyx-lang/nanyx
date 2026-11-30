@@ -4,6 +4,22 @@ module NyxCompiler.Completion
 
 open Parser.Program
 
+/// The values the `use`s around `offset` load, nearest first, each with the span of its `use`: those before `offset`
+/// in each block around it, and the `use ... in` whose body it is in.
+let internal usesAround (syntax: Module) (offset: int) : (Expression * SourceSpan) list =
+    Hover.expressionsAt offset syntax
+    |> List.collect (fun expr ->
+        match expr.Kind with
+        | Block statements ->
+            statements
+            |> List.choose (fun statement ->
+                match statement.Kind with
+                | UseStatement value when not (SourceSpan.isNone statement.Span) && statement.Span.End <= offset -> Some (value, statement.Span)
+                | _ -> None)
+            |> List.rev
+        | UseIn(value, body) when Hover.contains offset body.Span -> [ value, expr.Span ]
+        | _ -> [])
+
 /// The names that can be written unqualified at `offset` in the compiled root module, one symbol for each name,
 /// ordered by name. Where several declarations of a name are in scope, the nearest is the one the name means: the one
 /// with the narrowest scope (a parameter before a top-level def, a top-level def before an import), and of equal
