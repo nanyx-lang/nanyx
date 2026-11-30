@@ -193,6 +193,38 @@ let ``A process that finds a cache seeded for this compiler packs nothing`` () =
     Assert.Equal<string list>([ Toolchain.version ], fst (listedIn (storeOf package) "nanyx.cli") |> List.map fst)
 
 [<Fact>]
+let ``Seeding one empty cache from several threads at once gives every thread the same seeded copies`` () =
+    // As two processes seeding a fresh cache together, such as the language server and a `nanyx check`, do (#3263):
+    // `seedOnce` is what each process runs, without the once-a-process memo that `seed` keeps.
+    use package = new TempPackage([])
+    let store = storeOf package
+    SeededPackages.seed store |> okOf |> ignore
+    Directory.Delete(store.Cache, true)
+    let threads = 8
+    use start = new System.Threading.Barrier(threads)
+    let seeded =
+        Array.init threads (fun _ ->
+            System.Threading.Tasks.Task.Run(fun () ->
+                start.SignalAndWait()
+                SeededPackages.seedOnce store))
+        |> Array.map _.Result
+    let copiesOf (result: Result<Seeded, string list>) =
+        match result with
+        | Result.Ok seeded -> seeded.Copies |> List.map (fun copy -> copy.Name, string copy.Version, copy.Sha256)
+        | Result.Error errors -> failwith (String.concat "\n" errors)
+    let expected = copiesOf seeded[0]
+    Assert.NotEmpty(expected)
+    for result in seeded do
+        Assert.Equal<(string * string * string) list>(expected, copiesOf result)
+        Assert.Empty((okOf result).Replaced)
+    for name, version, _ in expected do
+        let cached = PackageStore.directoryOf store name (SemanticVersion.tryParse version).Value
+        Assert.True(File.Exists(Path.Combine(cached, name + Manifest.extension)), $"{name} isn't in the cache")
+    // Nothing is left beside the copies: every staging directory was moved into place or removed.
+    for name, _, _ in expected do
+        Assert.Equal<string list>([ Toolchain.version ], Directory.GetDirectories(Path.Combine(store.Cache, name)) |> Array.map Path.GetFileName |> Array.toList)
+
+[<Fact>]
 let ``A package under a shipped host is read from the compiler's own copy, so no shipped module is checked from its source`` () =
     use package =
         new TempPackage(
