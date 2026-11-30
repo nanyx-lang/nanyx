@@ -82,6 +82,7 @@
     <Compile Include="Features\Contexts\ProtectedContextMatchingTests.fs" />
     <Compile Include="Features\Contexts\ContextAccessTests.fs" />
     <Compile Include="Features\Contexts\ContextNameTests.fs" />
+    <Compile Include="Features\Contexts\ImportedContextNameTests.fs" />
     <Compile Include="Features\Contexts\ContextNotATypeTests.fs" />
     <Compile Include="Features\Contexts\UseLoadsTests.fs" />
     <Compile Include="Features\Contexts\AliasedContextTests.fs" />

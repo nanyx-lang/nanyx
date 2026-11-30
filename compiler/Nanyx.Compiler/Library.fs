@@ -239,20 +239,19 @@ module Compiler =
         // The imports of `module'`, whose `module name =` blocks are `moduleBlocks`. Every module but the prelude imports
         // it first, so that anything it imports or defines itself wins. An import of a `module name =` block of this file
         // is not of another file: inference resolves it.
+        // Then the host's prelude, in a module of the program (see `Host.Prelude`).
+        let hostPrelude =
+            host
+            |> Option.bind _.PreludeImport
+            |> Option.map (fun prelude -> ImportItem.synthetic (ModuleImport prelude) None)
         let importsOf moduleBlocks (module': Module) =
             let blockImported = NyxCompiler.Infer.blockImports moduleBlocks module' |> List.map _.Import
             let fileImports = SyntaxTree.collectImports module' |> List.filter (fun item -> not (List.contains item blockImported))
-            // Then the host's prelude, in a module of the program (see `Host.Prelude`).
-            let hostPrelude =
-                host
-                |> Option.bind _.PreludeImport
-                |> Option.map (fun prelude -> ImportItem.synthetic (ModuleImport prelude) None)
-                |> Option.toList
             if key = preludeKey then
                 fileImports
             else
                 ImportItem.synthetic (ModuleImport (StandardLibrary.importPrefix + StandardLibrary.preludeModuleName)) None
-                :: hostPrelude
+                :: Option.toList hostPrelude
                 @ fileImports
         // The module an import brings in, checked, with where it is from; each import is checked once.
         let importedModules = System.Collections.Generic.Dictionary<ImportItem, Result<ModuleOrigin * CheckedModule, Diagnostic list>>(HashIdentity.Structural)
@@ -373,7 +372,12 @@ module Compiler =
                         let deferred =
                             imported.Errors @ imported.ImportedErrors |> List.map (fun diagnostic -> { diagnostic with Import = Some item.Span })
                         let merged = { merged with DeferredImportErrors = merged.DeferredImportErrors @ deferred }
-                        mergeWritten preludeKey reExportItems importOrigin item imported merged) initial
+                        let merged = mergeWritten preludeKey reExportItems importOrigin item imported merged
+                        // The types the host's prelude brings in, `Clock` say, are the prelude's too, which an import
+                        // of a type of the same name replaces (#3290).
+                        if Some item = hostPrelude then
+                            { merged with PreludeTypeNames = Set.union merged.PreludeTypeNames (Set.ofSeq merged.State.TypeDefs.Keys) }
+                        else merged) initial
             // Then the definitions owned by the types the imports bring in, from their modules (see `OwnedDefinitions`).
             // The standard library imports what it uses itself.
             let merged =
