@@ -170,12 +170,24 @@ let ``A missing package, name or version is an error`` () =
     )
 
 [<Fact>]
-let ``A linter or host without a package or version is an error`` () =
+let ``A host without a package is an error`` () =
     Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code, "A linter has no version, which it needs"
-          DiagnosticCodes.MissingManifestField.Code, "The host has no package, which it needs" ],
-        errorsOf
-            $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], host = (version = "{Toolchain.version}"))"""
+        [ DiagnosticCodes.MissingManifestField.Code, "The host has no package, which it needs" ],
+        errorsOf $"""(package = (name = "demo", version = "0.1.0"), host = (version = "{Toolchain.version}"))"""
+    )
+
+[<Fact>]
+let ``A host or linter the compiler ships, without a version, is the compiler's own`` () =
+    let manifest = okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], host = (package = "nanyx.cli.host"))"""
+    let compilers = VersionRequirement.tryParse Toolchain.version
+    Assert.Equal(Some compilers, manifest.Host |> Option.map _.Version)
+    Assert.Equal<VersionRequirement option list>([ compilers ], manifest.LinterPackages |> List.map _.Version)
+
+[<Fact>]
+let ``A host the compiler doesn't ship needs a version`` () =
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.MissingManifestField.Code, "The host has no version, which it needs" ],
+        errorsOf """(package = (name = "demo", version = "0.1.0"), host = (package = "acme.host"))"""
     )
 
 [<Fact>]
