@@ -1,0 +1,50 @@
+module main
+
+import todos as todos & (Todo)
+
+--| A todo API in plain text:
+  - `GET /todos` lists the todos, one a line;
+  - `POST /todos` adds one, whose title is the request's body;
+  - `GET /todos/<id>` gets one;
+  - `POST /todos/<id>/done` marks one done, and answers with the todos;
+  - `DELETE /todos/<id>` removes one, and answers with the todos that are left;
+  - anything else is a 404.
+
+  The HTTP host answers each request with a fresh instance of the program, and gives it no file system or store, so
+  nothing is kept from one request to the next: each starts from `todos.seed`, and what `POST` and `DELETE` change is
+  shown in their answer and then forgotten (https://github.com/nanyx-lang/nanyx/issues/3399).
+@entry
+def main: Request -> Response = { request ->
+  def ts = todos.seed
+
+  match (request.method, string.split(Request.path(request), on = "/"))
+    | (#get, ["", "todos"]) -> Response.text(200, todos.showAll(ts))
+    | (#post, ["", "todos"]) -> create(ts, string.trim(request.body))
+    | (#get, ["", "todos", id]) -> withTodo(ts, id, { t -> Response.text(200, todos.show(t)) })
+    | (#post, ["", "todos", id, "done"]) ->
+      withTodo(ts, id, { t -> Response.text(200, todos.showAll(todos.markDone(ts, t.id))) })
+    | (#delete, ["", "todos", id]) ->
+      withTodo(ts, id, { t -> Response.text(200, todos.showAll(todos.remove(ts, t.id))) })
+    | _ -> notFound
+}
+
+--| Adds a todo titled `title` and answers 201 with it, or 400 if the title is blank.
+def create: list(Todo), string -> Response = { ts, title ->
+  if string.isBlank(title) then
+    Response.text(400, "A todo needs a title")
+  else
+    def (_, todo) = todos.add(ts, title)
+    Response.text(201, todos.show(todo))
+}
+
+--| Answers with `answer` for the todo numbered `id`, or with a 404 if `id` isn't a number or no todo has it.
+def withTodo: list(Todo), string, (Todo -> Response) -> Response = { ts, id, answer ->
+  match int.fromString(id)
+    | #some(n) ->
+      match todos.find(ts, n)
+        | #some(t) -> answer(t)
+        | #notFound -> notFound
+    | #invalidInt -> notFound
+}
+
+def notFound: Response = Response.text(404, "Not Found")
