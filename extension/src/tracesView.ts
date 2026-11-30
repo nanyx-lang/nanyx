@@ -150,6 +150,8 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
       }
       this.dbg.add(dbgRun, testHits(root, event.dbg ?? []));
       this.stopped = stoppedAt(event, root, (file) => file.startsWith(root + path.sep) && fs.existsSync(file));
+      // What it printed, with a request's response, then how it ended.
+      this.output.append(event.output ?? "");
       this.output.appendLine(event.outcome === "passed" ? "passed" : `${event.outcome}: ${event.failure?.message ?? ""}`);
     };
     await new Promise<void>((resolve) => {

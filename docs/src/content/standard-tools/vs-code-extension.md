@@ -509,16 +509,19 @@ test the run would have run is marked errored, with the build's errors. Stopping
 
 The **Traces** view, in the Nanyx sidebar, lists the traces each workspace folder's project keeps of its functions'
 calls, as [`nanyx traces list`](./command-line#nanyx-traces) lists them: each function, then its traces, newest first,
-each by what made it, a test's run or a request, and when. Each test that runs keeps one, so the view fills as you run
-your tests; it is listed again as traces are made and deleted, and by its refresh button.
+each by what made it, a test's run or a request, and when. Each test that runs keeps one, and so does each request a
+program `nanyx run` serves answers, so the view fills as you run your tests and use your server; it is listed again as
+traces are made and deleted, and by its refresh button.
 
 Click a trace to pick it: it is replayed through the code as it is now (`nanyx traces replay`), with what the traced
 call read answered from the trace, and every value its code binds is shown at the end of its line, as live mode's
 "every value" shows them. While it is picked, it is replayed again each time a file of its project is saved, so an
 edit's effect on that call shows as you save. A replay that reaches a call the trace doesn't have, such as reading a
 file the traced call didn't, stops there, and its line is marked **not in the trace**, with the call; the values up to
-there are shown. The view's stop button unpicks the trace. A trace's pin button keeps it whatever newer ones come,
-and its unpin button lets it go. Needs compiler 0.58.0 or later.
+there are shown. A request's trace is replayed the same way, the request answered by the handler as it is now, and
+what the replay printed, with a request's response, is in the **Nanyx traces** output. The view's stop button unpicks
+the trace. A trace's pin button keeps it whatever newer ones come, and its unpin button lets it go. Needs compiler
+0.58.0 or later, and a request's trace compiler 0.66.0 or later.
 
 # Commands
 
