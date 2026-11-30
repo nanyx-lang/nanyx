@@ -141,9 +141,7 @@ module NonTailRecursion =
             | _ -> [])
         |> List.sortBy (fun report -> report.Span.Start)
 
-/// The official linter's `unreachableArms` rule: a match arm that can never be chosen, because the arms before it
-/// already match every value it matches (`PatternSpace.coveringArms`). It is reported at the whole arm. An arm with a guard never counts as covering
-/// another, since whether it matches depends on more than the value's shape.
+/// The official linter's `unreachableArms` rule, which its package, `nanyx.lint`, implements (`lint.unreachable`).
 module UnreachableArms =
     let rule =
         { Id = "unreachableArms"
@@ -153,10 +151,24 @@ module UnreachableArms =
           Description =
             "A match arm that can never be chosen, because the arms before it match every value it matches: it comes after a catch-all, after an arm that matches everything it does, or after arms that between them match every tag, boolean, int, length of list or combination of them it does." }
 
+/// The official linter's `undefinedPayloadArm` rule: an arm for a tag whose payload is `undefined`, which no value has,
+/// so the matched value's type leaves the tag out (see `Unifier.apply`): `| #some(x) -> ...` on the head of a
+/// `list(undefined)`, which is only ever `#emptyList` (#3129). The arm checks, as code after a `crash` does, since it
+/// is no mistake in the types, only code that can't run; this is a hint, drawn faint, whose fix removes the arm. An arm
+/// for a tag the type has nowhere is an error the type checker reports.
+module UndefinedPayloadArms =
+    let rule =
+        { Id = "undefinedPayloadArm"
+          Title = "Arm for a tag whose payload is undefined"
+          DefaultSeverity = Severity.Hint
+          Unnecessary = true
+          Description =
+            "A match arm for a tag whose payload is `undefined`, such as `#some(x)` on the head of a `list(undefined)`: no value has that tag, so the arm can never match." }
+
     /// An edit that removes the arm whose patterns are `patterns` and whose value is `body`: from its `|` to the end of
     /// its value, and its lines with them when nothing else is written on them (a comment after it goes too). `None`
     /// when no `|` comes before the arm, as for the `else` of an `if ... is`, which is no arm to remove.
-    let internal removal (source: string) (patterns: Pattern list) (body: Expression) : TextEdit option =
+    let private removal (source: string) (patterns: Pattern list) (body: Expression) : TextEdit option =
         let first = (List.head patterns).Span
         let mutable bar = first.Start - 1
         while bar >= 0 && (source.[bar] = ' ' || source.[bar] = '\t') do
@@ -172,54 +184,6 @@ module UnreachableArms =
                 // On a line with other arms: the arm and the space before its `|`.
                 let start = if bar > 0 && source.[bar - 1] = ' ' then bar - 1 else bar
                 Some { Span = TextEdit.spanBetween source first start body.Span.End; NewText = "" }
-
-    let lint (model: SemanticModel) : Report list =
-        model.Syntax
-        |> List.collect SyntaxTree.ofItem
-        |> List.collect SyntaxTree.expressionsWithin
-        |> List.collect (fun expr ->
-            match expr.Kind with
-            | Match(values, arms) ->
-                let indexed = MatchCoverage.rows values arms
-                let spanOf (patterns: Pattern list) = SourceSpan.between (List.head patterns).Span (List.last patterns).Span
-                indexed
-                |> List.choose (fun (index, patterns, body) ->
-                    MatchCoverage.covering model.Types values arms index
-                    |> Option.map (fun covering ->
-                        let message =
-                            match covering with
-                            | [ _ ] -> "This arm can never match: an arm before it matches every value it does."
-                            | _ -> "This arm can never match: the arms before it match every value it does between them."
-                        { Rule = rule.Id
-                          Subject = None
-                          // The whole arm, which the editor draws faint: none of it can run.
-                          Span = if SourceSpan.isNone body.Span then spanOf patterns else SourceSpan.between (List.head patterns).Span body.Span
-                          Message = message
-                          Related =
-                            covering
-                            |> List.map (fun i ->
-                                let _, others, _ = indexed.[i]
-                                spanOf others, (if covering.Length = 1 then "matches every value first" else "matches some of them first"))
-                          Fixes =
-                            removal model.Source patterns body
-                            |> Option.map (fun edit -> { Title = "Remove the unreachable arm"; Edits = [ edit ] })
-                            |> Option.toList }))
-            | _ -> [])
-        |> List.sortBy (fun report -> report.Span.Start)
-
-/// The official linter's `undefinedPayloadArm` rule: an arm for a tag whose payload is `undefined`, which no value has,
-/// so the matched value's type leaves the tag out (see `Unifier.apply`): `| #some(x) -> ...` on the head of a
-/// `list(undefined)`, which is only ever `#emptyList` (#3129). The arm checks, as code after a `crash` does, since it
-/// is no mistake in the types, only code that can't run; this is a hint, drawn faint, whose fix removes the arm. An arm
-/// for a tag the type has nowhere is an error the type checker reports.
-module UndefinedPayloadArms =
-    let rule =
-        { Id = "undefinedPayloadArm"
-          Title = "Arm for a tag whose payload is undefined"
-          DefaultSeverity = Severity.Hint
-          Unnecessary = true
-          Description =
-            "A match arm for a tag whose payload is `undefined`, such as `#some(x)` on the head of a `list(undefined)`: no value has that tag, so the arm can never match." }
 
     /// The tags `ty` can be, if it is a tag or a closed union of them.
     let private closedTags (ty: Ty) : Set<string> option =
@@ -253,7 +217,7 @@ module UndefinedPayloadArms =
                               Message = $"This arm can never match: `#{tag}` would hold a value of type `undefined`, of which there is none"
                               Related = []
                               Fixes =
-                                UnreachableArms.removal model.Source patterns body
+                                removal model.Source patterns body
                                 |> Option.map (fun edit -> { Title = "Remove the unreachable arm"; Edits = [ edit ] })
                                 |> Option.toList }))
             | _ -> [])
@@ -325,10 +289,7 @@ module NoTagInCommon =
                 | _ -> None
             | _ -> None)
 
-/// The official linter's `unreachableCode` rule: the statements of a block after one that never gives a value, whose
-/// type is `undefined` (a call to `crash`, say), or after a workflow's `return`, which ends the block. They can never run. It is reported once per block, at the statements
-/// from the first that never runs to the end of the block. The arguments of a call after one whose type is
-/// `undefined` are reported the same way, once per call.
+/// The official linter's `unreachableCode` rule, which its package, `nanyx.lint`, implements (`lint.unreachable`).
 module UnreachableCode =
     let rule =
         { Id = "unreachableCode"
@@ -337,80 +298,6 @@ module UnreachableCode =
           Unnecessary = true
           Description =
             "Statements of a block after one that never gives a value, such as a call to `crash`, whose type is `undefined`, or after a `return`, and the arguments of a call after one that never gives a value. They can never run." }
-
-    /// Why `expr`, whose type is `undefined` or which is a `return`, means what follows never runs.
-    let private whyNever (expr: Expression) =
-        match expr.Kind with
-        | WorkflowReturnExpr _ -> "`return` ends the block"
-        | FunctionCall(name, _, _)
-        | Pipe(_, name, _, _) -> $"`{name}` never returns"
-        | _ -> "the statement before it never gives a value"
-
-    /// The arguments of a call after one that never gives a value: arguments are evaluated left to right, so neither
-    /// they nor the call itself ever run. Reported once per call, from the first that never runs to its last. A pipe's
-    /// piped value is its first argument, and a call of several arguments is given them as one tuple.
-    let private afterArguments (never: Expression -> bool) (expr: Expression) : Report option =
-        let spread (arguments: Expression list) =
-            match arguments with
-            | [ Kind (TupleExpr items) ] -> items
-            | _ -> arguments
-        let call =
-            match expr.Kind with
-            | FunctionCall(name, _, arguments) -> Some (name, spread arguments)
-            | Pipe(piped, name, _, arguments) -> Some (name, piped :: spread arguments)
-            | ContextMemberCall(_, name, arguments) -> Some (name, spread arguments)
-            | _ -> None
-        call
-        |> Option.bind (fun (name, arguments) ->
-            arguments
-            |> List.tryFindIndex never
-            |> Option.filter (fun index -> index < arguments.Length - 1)
-            |> Option.map (fun index ->
-                let diverging = arguments.[index]
-                let unreachable = arguments |> List.skip (index + 1)
-                let callee = if MadeUpNames.isMadeUp name then "the call" else $"`{name}`"
-                { Rule = rule.Id
-                  Subject = None
-                  Span = SourceSpan.between (List.head unreachable).Span (List.last unreachable).Span
-                  Message = $"This code never runs: {whyNever diverging}, so the arguments after it are never evaluated and {callee} is never called"
-                  Related = [ diverging.Span, "never gives a value" ]
-                  Fixes = [] }))
-
-    let lint (model: SemanticModel) : Report list =
-        let never (expr: Expression) =
-            model.Types |> Map.tryFind expr.Id |> Option.exists Unifier.isBottom
-        // A `return` ends its whole block, whatever its value's type.
-        let ends (expr: Expression) =
-            match expr.Kind with
-            | WorkflowReturnExpr _ -> true
-            | _ -> never expr
-        let items = model.Syntax |> List.collect SyntaxTree.ofItem
-        let ofArguments = items |> List.collect SyntaxTree.expressionsWithin |> List.choose (afterArguments never)
-        items
-        |> List.collect SyntaxTree.blocksWithin
-        |> List.choose (fun statements ->
-            statements
-            |> List.indexed
-            |> List.tryPick (fun (index, statement) ->
-                match SyntaxTree.ofStatement statement with
-                | [ value ] when index < statements.Length - 1 && ends value -> Some (index, statement, value)
-                | _ -> None)
-            |> Option.map (fun (index, diverging, value) ->
-                let unreachable = statements |> List.skip (index + 1)
-                let span = SourceSpan.between (List.head unreachable).Span (List.last unreachable).Span
-                // Removing them would leave the block ending with a def, which is an error (NYX0220).
-                let fixes =
-                    match diverging.Kind with
-                    | ExprStatement _ -> [ { Title = "Remove the unreachable code"; Edits = [ SourceEdits.removal model.Source span ] } ]
-                    | _ -> []
-                { Rule = rule.Id
-                  Subject = None
-                  Span = span
-                  Message = $"This code never runs: {whyNever value}"
-                  Related = [ diverging.Span, (match value.Kind with WorkflowReturnExpr _ -> "ends the block" | _ -> "never gives a value") ]
-                  Fixes = fixes }))
-        |> List.append ofArguments
-        |> List.sortBy (fun report -> report.Span.Start)
 
 /// The official linter's `useInBraces` rule: `use X in { ... }`, where the body is a lambda of no arguments written
 /// with braces, as if they made a block. The context is loaded only to make the function, not when it is called, and
@@ -892,8 +779,8 @@ module Linters =
               UnconstructibleTypes.rule; UnusedContexts.rule; RepeatedPulls.rule; RedundantTypeNames.rule; UndefinedPayloadArms.rule; Allows.rule ]
           Lint =
             fun model ->
-                NonTailRecursion.lint model @ UnreachableArms.lint model
-                @ NoTagInCommon.lint model @ UnreachableCode.lint model @ UseInBraces.lint model
+                NonTailRecursion.lint model
+                @ NoTagInCommon.lint model @ UseInBraces.lint model
                 @ StrayDocComments.lint model @ UnannotatedExports.lint model @ ResultOnlyTypeVariables.lint model
                 @ UnusedResults.lint model @ UselessExpressions.lint model @ UnawaitedTasks.lint model @ ShadowedPreludeNames.lint model @ Semicolons.lint model
                 @ UnconstructibleTypes.lint model @ RepeatedPulls.lint model @ RedundantTypeNames.lint model
@@ -905,7 +792,8 @@ module Linters =
     /// The ids of the official linter's rules that its package, `nanyx.lint`, implements, which the compiler's own rules
     /// leave to it. The rules move to the package a group at a time; the compiler runs the rest beside it.
     let packageRules : Set<string> =
-        set [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id ]
+        set [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id
+              UnreachableArms.rule.Id; UnreachableCode.rule.Id ]
 
     /// The linter `builtIn`, one of `all`, run as its package's linter `made` runs it: the package's reports, and the
     /// compiler's own for each rule the package doesn't implement yet (see `packageRules`), rule by rule in the order

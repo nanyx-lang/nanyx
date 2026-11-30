@@ -264,7 +264,8 @@ and its tests show it reports what it did:
    project uses it, not when it is seeded: seeding is the compiler's core, which can't build one.
 3. **The rules**, a group at a time: the `unused*` rules (built,
    [#3175](https://github.com/nanyx-lang/nanyx/issues/3175): `lint.unused` in the package); `unreachableArms` and
-   `unreachableCode`; `unusedResults`,
+   `unreachableCode` (built, [#3176](https://github.com/nanyx-lang/nanyx/issues/3176): `lint.unreachable`, on the
+   `coveringArms` query); `unusedResults`,
    `uselessExpressions` and `unawaitedTask`; the style rules (`semicolons`, `strayDocComments`, `useInBraces`,
    `shadowedPreludeNames`); the rules about types (`unannotatedExports`, `resultOnlyTypeVariable`,
    `unconstructibleType`, `noTagInCommon`, `redundantTypeNames`); `repeatedPulls`; `nonTailRecursion`. The tests in
