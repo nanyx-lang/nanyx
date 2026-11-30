@@ -11,7 +11,7 @@ open Nanyx.Compiler.Tests.TestSupport
 let ``An MRef is made, read and changed inside its memory block`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def total = memory {
   def r = MRef.new(1)
   def holder = (ref = r, name = "x")
@@ -27,7 +27,7 @@ def total = memory {
 let ``An MRef holds values of one type, so a def of one is not generalised`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def strings = memory {
   def r = MRef.new([])
   MRef.set(r, [5])
@@ -43,7 +43,7 @@ def strings = memory {
 let ``A function that makes an MRef is still generalised`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def lengths = memory {
   def make = { () -> MRef.new([]) }
   def numbers = make()
@@ -60,7 +60,7 @@ def lengths = memory {
 let ``An MRef can't leave its memory block`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def leaks = memory { MRef.new(1) }
 """
     let code, text = singleError (normalized source)
@@ -71,7 +71,7 @@ def leaks = memory { MRef.new(1) }
 let ``Nor can a list holding one`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def held = memory { [MRef.new(1)] }
 """
     let code, _ = singleError (normalized source)
@@ -81,7 +81,7 @@ def held = memory { [MRef.new(1)] }
 let ``MRefs have no equality`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def same = memory {
   def r = MRef.new(1)
   r == r
@@ -95,7 +95,7 @@ def same = memory {
 let ``MRefs have no hash`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def hashed: [Hash(a)] a -> int = { _ -> 0 }
 def h = memory { hashed(MRef.new(1)) }
 """
@@ -107,7 +107,7 @@ def h = memory { hashed(MRef.new(1)) }
 let ``MRefs have no toString`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def shown = memory {
   def r = MRef.new(1)
   "{r}"
@@ -120,7 +120,7 @@ def shown = memory {
 let ``Only nanyx/mref makes an MRef`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def made = memory { MRef(__nanyx_box_new(1)) }
 """
     let result = Compiler.compile (normalized source)

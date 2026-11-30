@@ -16,7 +16,7 @@ let private quietHost (hostLibrary: bool) =
       "acme.exits/exits.nyx",
       """export module exits
 
-import nanyx/host.runtime
+import nanyx/host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
 def procExit: [HostRuntime] I32 -> ()
@@ -33,7 +33,7 @@ export def exitWith: [HostRuntime] () -> () = { -> procExit(7) }
       """export module quiet.host
 
 import (
-  nanyx/host.runtime
+  nanyx/host
   acme.exits/exits as (exitWith)
 )
 

@@ -7,7 +7,7 @@ open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
 
 /// `source`, an import of `nanyx/host.runtime` and then `declarations`.
-let private withRuntime (declarations: string) = normalized ("import nanyx/host.runtime\n\n" + declarations)
+let private withRuntime (declarations: string) = normalized ("import nanyx/host\n\n" + declarations)
 
 [<Fact>]
 let ``A host declares and calls a foreign function`` () =
@@ -138,7 +138,7 @@ let ``A host may declare a foreign function of the compiler's own module`` () =
 let ``A foreign function can't take a memory block's reference, so none leaves its block through the embedder`` () =
     let source =
         withRuntime
-            """import nanyx/mref
+            """import nanyx/memory
 
 @extern("test", "keep")
 def keep: [HostRuntime] MRef(I32) -> ()

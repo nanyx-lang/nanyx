@@ -9,9 +9,8 @@ open TranspilerWasmTestHelpers
 
 let private program =
     normalized """import (
-  nanyx/marray
-  nanyx/mslice
-  nanyx/slice
+  nanyx/collections.mutable
+  nanyx/collections
 )
 
 def made: int -> int = { n ->

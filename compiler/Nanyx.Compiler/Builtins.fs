@@ -433,6 +433,10 @@ module StandardLibrary =
     /// The library's public modules, in alphabetical order: those a program imports (see `isPublic`).
     let publicModuleNames : string list = moduleNames |> List.filter isPublic
 
+    /// Whether a module outside the library may import `moduleName`: a public module, or the prelude, which every
+    /// module imports anyway. The rest are the library's own, re-exported by a public module (see `publicModuleOf`).
+    let isImportable (moduleName: string) = isPublic moduleName || moduleName = preludeModuleName
+
     /// Whether `file` holds one of the library's own modules: the file an imported one is checked as
     /// (`nanyx/list.nyx`), or a file of its source on disk (`stdlib/nanyx/list.nyx`), as a checkout or the editor has it.
     let isModuleFile (file: string) =

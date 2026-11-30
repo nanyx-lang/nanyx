@@ -125,7 +125,7 @@ def main = {
 
 let private decoding =
     normalized """import nanyx/text
-import nanyx/array
+import nanyx/collections
 
 def encoded: int -> int = { n ->
   array.length(string.toUtf8(string.repeat("aé€😀", n)))

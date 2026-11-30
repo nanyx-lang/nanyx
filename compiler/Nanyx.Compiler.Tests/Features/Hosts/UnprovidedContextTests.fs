@@ -12,7 +12,7 @@ let private quietHost =
       "quiet/quiet.host.nyx",
       withFinalNewline """export module quiet.host
 
-import nanyx/host.runtime
+import nanyx/host
 
 export def run: [HostRuntime] (() -> a) -> () = { entry -> ignore(entry()) }""" ]
 

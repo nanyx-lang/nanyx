@@ -10,7 +10,7 @@ open TranspilerWasmTestHelpers
 let ``Run - a slice of an array, and a slice of that, view its elements`` () =
     runSource
         """
-import nanyx/slice
+import nanyx/collections
 
 def xs = Array[1, 2, 3, 4, 5]
 def middle = xs \slice(1, 4)
@@ -28,7 +28,7 @@ println("{Slice.map(inner, { x -> x * 10 })}")
 let ``Run - a slice's bounds clamp, and reading past its end is none`` () =
     runSource
         """
-import nanyx/slice
+import nanyx/collections
 
 def xs = Array[1, 2, 3]
 
@@ -45,7 +45,7 @@ println(Slice.length(Slice.slice(xs \slice(1, 3), 1, 10)))
 let ``Run - a slice keeps the array it views alive as long as it is used`` () =
     runSource
         """
-import nanyx/slice
+import nanyx/collections
 
 def tail: int -> Slice(int) = { n -> Array[n, n + 1, n + 2, n + 3] \slice(2, 4) }
 
@@ -60,8 +60,7 @@ println(Slice.at(kept, 1))
 let ``Run - a mutable slice is sorted, set, reversed and filled in place, in the array it views`` () =
     runSource
         """
-import nanyx/marray
-import nanyx/mslice
+import nanyx/collections.mutable
 
 def result = memory {
   def ys = MArray.fromArray(Array[5, 3, 9, 1, 7])
@@ -83,8 +82,7 @@ println("{result}")
 let ``Run - a mutable slice's toArray is a copy that later changes leave alone`` () =
     runSource
         """
-import nanyx/marray
-import nanyx/mslice
+import nanyx/collections.mutable
 
 def copied = memory {
   def ys = MArray.fromArray(Array[1, 2, 3])

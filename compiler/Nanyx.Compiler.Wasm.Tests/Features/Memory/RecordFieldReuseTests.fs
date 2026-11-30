@@ -45,7 +45,7 @@ let ``A record still held elsewhere is copied, and left as it was`` () =
     Assert.Equal(0, program.LiveBlocks)
 
 let private queueing =
-    normalized """import nanyx/queue
+    normalized """import nanyx/collections
 
 def fill: int, Queue(int) -> Queue(int) = { n, q ->
   if n == 0 then q else fill(n - 1, Queue.enqueue(q, n))

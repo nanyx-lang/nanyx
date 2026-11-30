@@ -92,7 +92,7 @@ export context Extra = (n: () -> int)
       $"""export module extra.host
 
 import (
-  nanyx/host.runtime
+  nanyx/host
   extra as (Extra)
 )
 
@@ -102,7 +102,7 @@ import (
       $"""export module extra.host.wasi
 
 import (
-  nanyx/host.runtime
+  nanyx/host
   extra as (Extra)
 )
 

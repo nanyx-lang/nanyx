@@ -455,6 +455,13 @@ export def mark = "!"
 To fix it, import one of the package's public modules, or, if you maintain the package, declare the module with
 `export module`.
 
+The standard library's files are the same: a program imports them through its [public
+modules](../stdlib/standard-library), and the error names the one that re-exports the file:
+
+```nanyx
+import nanyx/stack  -- error NYX0025: The module 'nanyx/stack' is internal to the standard library: import it from 'nanyx/collections', with `import nanyx/collections`
+```
+
 # NYX0026: Package is not a direct dependency
 
 A module imports a package that only one of its package's dependencies depends on. A package can import only the

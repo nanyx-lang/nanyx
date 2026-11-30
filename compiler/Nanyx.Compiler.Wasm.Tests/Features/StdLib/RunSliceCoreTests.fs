@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 // array has elements either side of it. A function that makes new elements gives an `Array`; `take` and `skip` give
 // a slice of the same array.
 
-let private slices = """import nanyx/slice
+let private slices = """import nanyx/collections
 
 def part = Array[9, 4, 7, 2, 8, 3] \slice(1, 5)
 def none = Array[9, 4, 7] \slice(2, 2)
@@ -119,7 +119,7 @@ println("{Slice.scan(part, 0, { total, x -> total + x })} {Slice.scan(none, 0, {
     |> assertRan "[(4, 7), (7, 2), (2, 8)]\n[]\n[0, 4, 11, 13, 21] [0]\n"
 
 let private allocations =
-    normalized """import nanyx/slice
+    normalized """import nanyx/collections
 
 def source: int -> Array(int) = { n -> array.init(n, { i -> i }) }
 

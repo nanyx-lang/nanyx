@@ -11,7 +11,7 @@ open Nanyx.Compiler.Tests.TestSupport
 let ``An MArray is made, changed and copied out inside its memory block`` () =
     let source =
         """
-import nanyx/marray
+import nanyx/collections.mutable
 def xs = memory {
   def ys = MArray.init(3, { i -> i * 10 })
   def changed = ys \set(1, 99)
@@ -25,7 +25,7 @@ def xs = memory {
 let ``An MArray can't leave its memory block`` () =
     let source =
         """
-import nanyx/marray
+import nanyx/collections.mutable
 def leaks = memory { MArray.fromList([1]) }
 """
     let code, text = singleError (normalized source)
@@ -36,7 +36,7 @@ def leaks = memory { MArray.fromList([1]) }
 let ``MArrays have no equality`` () =
     let source =
         """
-import nanyx/marray
+import nanyx/collections.mutable
 def same = memory {
   def xs = MArray.fromList([1])
   xs == xs
@@ -50,7 +50,7 @@ def same = memory {
 let ``MArrays have no hash`` () =
     let source =
         """
-import nanyx/marray
+import nanyx/collections.mutable
 def hashed: [Hash(a)] a -> int = { _ -> 0 }
 def h = memory { hashed(MArray.fromList([1])) }
 """
@@ -61,7 +61,7 @@ def h = memory { hashed(MArray.fromList([1])) }
 let ``create requires a Default of the element type`` () =
     let source =
         """
-import nanyx/marray
+import nanyx/collections.mutable
 def n = memory {
   def fs: MArray(int -> int) = MArray.create(2)
   MArray.length(fs)
@@ -75,7 +75,7 @@ def n = memory {
 let ``An MArray holds values of one type, so a def of one is not generalised`` () =
     let source =
         """
-import nanyx/marray
+import nanyx/collections.mutable
 def strings = memory {
   def xs = MArray.fromList([])
   def changed = MArray.set(xs, 0, 5)
@@ -91,7 +91,7 @@ let ``A memory block's unannotated result can be a recursive function's tag unio
     // `run` in nanyx.regex once needed the block's result bound with its type written to check (#2053).
     let source =
         """
-import nanyx/marray
+import nanyx/collections.mutable
 
 def step: [Memory] MArray(int), int, (#some(array(int)) | #none) -> #some(array(int)) | #none = { marks, pos, found ->
   if pos >= 3

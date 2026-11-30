@@ -15,7 +15,7 @@ let private codes (source: string) =
 /// A function that gives its callback a block's reference and gives back what the callback does (#2294).
 let private run =
     """
-import nanyx/mref
+import nanyx/memory
 
 def run = { f -> memory { f(MRef.new(0)) } }
 """
@@ -76,7 +76,7 @@ def total = memory { read() }
 /// `store` (#2295).
 let private storedOutside (declaration: string) (store: string) =
     $"""
-import nanyx/mref
+import nanyx/memory
 
 def total = memory {{
   {declaration}
@@ -92,7 +92,7 @@ def total = memory {{
 let ``An inner block's reference can't be stored in an outer block's cell`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 def total = memory {
   mut holder = []
@@ -113,7 +113,7 @@ def total = memory {
 let ``Nor in an outer block's reference`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 def total = memory {
   def outer = MRef.new([])
@@ -149,7 +149,7 @@ let ``An inner block may store what its reference holds in an outer block's cell
 let ``A lambda that loads the block's named Memory can't leave the block`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 def maker = memory { context m ->
   { use m in MRef.get(MRef.new(3)) }
@@ -166,14 +166,14 @@ def call: () -> int = { memory { maker() } }
 [<InlineData("(f = { use m in MRef.get(MRef.new(3)) })")>]
 [<InlineData("{ use m in 1 }")>]
 let ``Nor a list or record holding one, nor one that makes nothing`` (result: string) =
-    let source = $"import nanyx/mref\n\ndef maker = memory {{ context m ->\n  {result}\n}}\n"
+    let source = $"import nanyx/memory\n\ndef maker = memory {{ context m ->\n  {result}\n}}\n"
     Assert.Equal<string list>([ DiagnosticCodes.ScopedContextEscapes.Code ], codes source)
 
 [<Fact>]
 let ``A lambda that loads the block's named Memory is called inside the block`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 def total = memory { context m ->
   def f = { use m in MRef.get(MRef.new(3)) }
@@ -186,7 +186,7 @@ def total = memory { context m ->
 let ``A script that uses what escaped its block is told only of the escape`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 def s = memory {
   def r = MRef.new(10)
   { MRef.get(r) }
@@ -198,7 +198,7 @@ println(s())
 
 /// A block that gives back `lambda`, made where `r`, a reference, and `c`, a cell, are in scope.
 let private capturing (lambda: string) =
-    $"import nanyx/mref\n\ndef k = {{ a, b -> a }}\n\ndef x = memory {{\n  def r = MRef.new(1)\n  mut c = 0\n  c := 1\n  {lambda}\n}}\n"
+    $"import nanyx/memory\n\ndef k = {{ a, b -> a }}\n\ndef x = memory {{\n  def r = MRef.new(1)\n  mut c = 0\n  c := 1\n  {lambda}\n}}\n"
 
 [<Theory>]
 [<InlineData("{ list.length([r]) }")>]
@@ -213,7 +213,7 @@ let ``A lambda that captures a reference or a cell can't leave the block, though
 let ``A lambda that captures a reference is called inside the block`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 def x = memory {
   def r = MRef.new(1)
@@ -225,13 +225,13 @@ def x = memory {
 
 /// A block that installs a `Holder` whose `get`, of the type `memberType`, is `memberValue`, and gives back `result`.
 let private holding (memberType: string) (memberValue: string) (result: string) =
-    $"import nanyx/mref\n\ncontext Holder = (get: {memberType})\n\ncontext Store(a) = (take: () -> a)\n\ndef taken: [Store(a)] () -> a = {{ take() }}\n\ndef x = memory {{\n  def r = MRef.new(1)\n  use Holder(get = {memberValue})\n  use Store(take = {{ 1 }})\n  {result}\n}}\n"
+    $"import nanyx/memory\n\ncontext Holder = (get: {memberType})\n\ncontext Store(a) = (take: () -> a)\n\ndef taken: [Store(a)] () -> a = {{ take() }}\n\ndef x = memory {{\n  def r = MRef.new(1)\n  use Holder(get = {memberValue})\n  use Store(take = {{ 1 }})\n  {result}\n}}\n"
 
 [<Fact>]
 let ``A use can't install an instance whose member gives back the block's reference`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 context Holder = (get: () -> MRef(int))
 
@@ -249,7 +249,7 @@ def counter = memory {
 let ``Nor one of a generic context at the block's reference`` () =
     let source =
         """
-import nanyx/mref
+import nanyx/memory
 
 context Store(a) = (take: () -> a)
 
@@ -297,12 +297,12 @@ def dealt = random.seeded(42, { random.below(10) })
 [<InlineData("def s = memory {\n  def r = MRef.new(1)\n  seq.unfold(0, { n -> #some((MRef.get(r), n)) })\n}")>]
 [<InlineData("def s = memory {\n  def r = MRef.new(1)\n  list.toSeq([1, 2]) \\ seq.map({ n -> n + MRef.get(r) })\n}")>]
 let ``A reference can't leave its block in a structure, a type, a generic value, a closure or a sequence`` (program: string) =
-    Assert.Equal<string list>([ DiagnosticCodes.ScopedContextEscapes.Code ], codes $"import nanyx/mref\n\n{program}\n")
+    Assert.Equal<string list>([ DiagnosticCodes.ScopedContextEscapes.Code ], codes $"import nanyx/memory\n\n{program}\n")
 
 /// A def whose signature names `Memory`, then a script's block that makes an `MArray` with a written type (#2589).
 let private churn =
     """
-import nanyx/marray
+import nanyx/collections.mutable
 
 def churn: [Memory] MArray(int), int, int -> int = { xs, i, acc ->
   if i == 0 then acc else

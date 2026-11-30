@@ -14,7 +14,7 @@ let private variancesOf (source: string) (name: string) =
 [<Fact>]
 let ``Each parameter's variance is read from where the definition names it`` () =
     let source =
-        """import nanyx/marray
+        """import nanyx/collections.mutable
 
 type Stack(a) = private list(a)
 type Sink(a) = protected (put: a -> ())
@@ -52,7 +52,7 @@ def wrong: Sink(int) = none"""
 [<Fact>]
 let ``A type that holds a mutable array of its argument is invariant`` () =
     let source =
-        withFinalNewline """import nanyx/marray
+        withFinalNewline """import nanyx/collections.mutable
 
 type Buf(a) = [Memory] protected (items: MArray(a))
 

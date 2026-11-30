@@ -38,8 +38,7 @@ let ``An entry point that returns a value fits the console host, which ignores i
 let ``A def that requires HostRuntime outside a host is an error, reported at its name`` () =
     let source =
         """import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
 )
 
 def peek = { address -> readByte(address) }
@@ -52,7 +51,7 @@ def peek = { address -> readByte(address) }
 [<Fact>]
 let ``A def that calls something requiring HostRuntime is an error, even where nanyx/host.runtime isn't imported`` () =
     let source =
-        """import nanyx/host.memory
+        """import nanyx/host
 
 def peek = { address -> readByte(address) }
 """
@@ -62,8 +61,7 @@ def peek = { address -> readByte(address) }
 let ``A def that writes HostRuntime in its type outside a host is an error`` () =
     let source =
         """import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
 )
 
 def peek: [HostRuntime] I32 -> I32 = { address -> readByte(address) }
@@ -74,8 +72,7 @@ def peek: [HostRuntime] I32 -> I32 = { address -> readByte(address) }
 let ``A call at the top level that needs HostRuntime outside a host is an error, reported at the call`` () =
     let source =
         """import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
 )
 
 free(0)

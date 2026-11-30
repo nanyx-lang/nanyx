@@ -39,7 +39,7 @@ println([...(5..6)])
 let ``Run - a literal of another type spreads a set, a slice and a sequence`` () =
     runSource
         """
-import nanyx/slice
+import nanyx/collections
 
 def s = set[1, 2]
 
@@ -53,8 +53,7 @@ let ``Run - a literal spreads a sequence that needs a context, and a mutable sli
     runSource
         """
 import (
-  nanyx/marray
-  nanyx/mslice
+  nanyx/collections.mutable
 )
 
 @entry

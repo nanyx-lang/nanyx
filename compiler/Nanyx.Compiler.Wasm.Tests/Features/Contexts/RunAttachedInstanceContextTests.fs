@@ -93,7 +93,7 @@ def main = {
 [<Fact>]
 let ``Run - a queue is written, compared and used as a map key by its own toString, == and hash`` () =
     let source = """
-import nanyx/queue
+import nanyx/collections
 
 @entry
 def main = {

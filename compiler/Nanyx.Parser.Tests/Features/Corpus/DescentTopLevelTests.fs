@@ -8,7 +8,7 @@ open ParserTestHelpers
 [<Theory>]
 [<InlineData("module collections.list\n\ndef x = 1\n")>]
 [<InlineData("export module acme.web\n")>]
-[<InlineData("import nanyx/mref\nimport \"./util.nyx\" as u\nimport math as (sqrt, pi)\nimport strings as s & (trim, `++`)\n")>]
+[<InlineData("import nanyx/memory\nimport \"./util.nyx\" as u\nimport math as (sqrt, pi)\nimport strings as s & (trim, `++`)\n")>]
 [<InlineData("import (\n  math\n  \"./a.nyx\" as a\n)\n")>]
 [<InlineData("export collections.list (map, filter)\nexport shapes\n")>]
 [<InlineData("@entry\ndef main = { println(\"hi\") }\n")>]

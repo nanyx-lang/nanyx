@@ -7,7 +7,7 @@ open TranspilerWasmTestHelpers
 // tests count the blocks the allocator hands out, with memory checks on.
 
 let private program =
-    normalized """import nanyx/mlist
+    normalized """import nanyx/collections.mutable
 
 def built: int -> int = { n ->
   memory {

@@ -6,7 +6,7 @@ open TranspilerWasmTestHelpers
 /// A program that imports `nanyx/array` and prints each of `lines` in `main`. The tests run with memory checks on, so
 /// an element an array does not give up is reported.
 let private printing (lines: string list) =
-    [ "import nanyx/array"
+    [ "import nanyx/collections"
       ""
       "@entry"
       "def main = {"

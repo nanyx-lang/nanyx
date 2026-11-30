@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 // slow (#2417).
 
 let private churn (steps: int) =
-    normalized $"""import nanyx/marray
+    normalized $"""import nanyx/collections.mutable
 
 def churn: [Memory] MArray(int), int, int -> int = {{ xs, i, acc ->
   if i == 0 then acc else

@@ -86,10 +86,10 @@ def b = string.trim(" y ")"""
 
 [<Fact>]
 let ``An unused import is reported at the import, under its alias or its module`` () =
-    let source = "import (\n  nanyx/math as m\n  nanyx/text as s\n  nanyx/host.memory\n)\ndef x = m.abs(3)\n"
+    let source = "import (\n  nanyx/math as m\n  nanyx/text as s\n  nanyx/host\n)\ndef x = m.abs(3)\n"
     Assert.Equal<(string * string) list>(
         [ "It is imported but never used", "nanyx/text as s"
-          "It is imported but never used", "nanyx/host.memory" ],
+          "It is imported but never used", "nanyx/host" ],
         reported source)
 
 [<Fact>]

@@ -66,7 +66,7 @@ def main = {
 [<Fact>]
 let ``Check - a memory block giving back the MList an Emit handler adds to is NYX0233`` () =
     let source =
-        normalized """import nanyx/mlist
+        normalized """import nanyx/collections.mutable
 
 def leak: () -> MList(int) = {
   memory {
