@@ -97,8 +97,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
   printed text, and hovering shows a local or a part of one
   ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)). Still open:
   - **A dependency's frames**, and the standard library's, which would need the snippet compiled into that package.
-  - **Locals it refuses**: a function, an `MArray`, and a quantity stored as a float, since the printer writes it
-    rounded to its display unit. Printing a float quantity exactly would let it be used.
+  - **Locals it refuses**: a function and an `MArray`.
   - **Effects**, such as calling a function that reads a file. In a replay that would need the call answered from
     outside the recording.
 - **Going on past a failed `assert` in a replay,** showing the values after it and every failure, not only the first.

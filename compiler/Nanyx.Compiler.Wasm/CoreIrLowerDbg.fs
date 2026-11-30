@@ -217,17 +217,10 @@ let printerFunction (tools: PrinterTools) (callee: string -> Ty -> string) (name
                             texts decimalNames (fun decimalNames ->
                                 integers decimalScales (fun decimalScales ->
                                     call MeasuredText.intFunction [ n; names; scales; AString display; decimalNames; decimalScales; AString before; AString after ] IrString)))))
-            | MeasuredText.FloatUnits(factor, names, scales, display, before, after) ->
+            | MeasuredText.FloatUnits(names, scales, display, before, after) ->
                 withNumber (fun x ->
-                    let scaled (k: Atom -> Expr) =
-                        match factor with
-                        | Some factor ->
-                            bind "__dbg_factor" IrFloat (Expr.make (FloatConstant factor) IrFloat) (fun factor ->
-                                bind "__dbg_number" IrFloat (Expr.make (Prim(FloatBinary "*", [ x; factor ])) IrFloat) k)
-                        | None -> k x
-                    scaled (fun x ->
-                        texts names (fun names ->
-                            floats scales (fun scales -> call MeasuredText.floatFunction [ x; names; scales; AString display; AString before; AString after ] IrString))))
+                    texts names (fun names ->
+                        floats scales (fun scales -> call MeasuredText.floatFunction [ x; names; scales; AString display; AString before; AString after ] IrString)))
             | MeasuredText.RatioUnits(name, numerator, denominator, before, after) ->
                 withNumber (fun n ->
                     call MeasuredText.ratioFunction [ n; AString name; AInt(int64 numerator); AInt(int64 denominator); AString before; AString after ] IrString)

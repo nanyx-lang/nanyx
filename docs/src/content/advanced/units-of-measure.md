@@ -296,8 +296,8 @@ println(1500mm * 1mm)
 -- 1500mm*mm
 ```
 
-A `float` that arithmetic has left within a millionth of a millionth of a whole number counts as that whole number:
-`90kmh + 10m / 1s` prints `35.0m/s`. A unit defined as nothing, `0m`, or divided by nothing, `1m / 0s`, is an
+A `float` is printed exactly, so what arithmetic has rounded shows: `90kmh + 10m / 1s` prints `34.99999999999999m/s`.
+A unit defined as nothing, `0m`, or divided by nothing, `1m / 0s`, is an
 error ([NYX0298](../standard-tools/errors#nyx0298)).
 
 # Printing
@@ -308,7 +308,10 @@ A measured value prints in a unit chosen by its storage:
   storage unit when it is a whole number of no other: `1500ms`, `2min`.
 - **A `float` or `F32`** prints in the largest unit its magnitude is at least 1 of, `1.5s`, `16.5ms`, `-1.5s`, and in
   the smallest unit when it is under 1 of every unit: `0.25ns`. It is written as a `float` is, so a whole number keeps
-  its decimal point, as `println(2.0)` writes `2.0`: a `Time(float)` of `120s` prints `2.0min`.
+  its decimal point, as `println(2.0)` writes `2.0`: a `Time(float)` of `120s` prints `2.0min`. It has the fewest
+  digits that read back as the same value in that unit, as a `float` does, so `0.30000000000000004s` prints
+  `300.00000000000006ms`, not `300.0ms`, which is another value. One that no `float` of the unit is exactly prints in
+  the next unit down.
 - **Zero** prints in the default display unit, which is `s` for a `Time`: `0s`, `0.0s`.
 
 ```nanyx
