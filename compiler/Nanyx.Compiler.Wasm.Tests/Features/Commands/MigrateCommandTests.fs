@@ -55,6 +55,17 @@ def main = {
     Assert.Equal(0, run.ExitCode)
 
 [<Fact>]
+let ``A script's ::lint of the linter host's own check migrates to the manifest's lint`` () =
+    use directory = new TempDirectory()
+    let root = scripts directory "checks" [ "checks.nyx", "::linter nanyx.lint\n::lint lint/unusedAllows #error\n\nprintln(\"hi\")\n" ]
+    let outcome = nanyxIn directory.Path [ "migrate"; "checks" ]
+    Assert.Equal("", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Contains($"""  linters = [(package = "nanyx.lint", version = "{Toolchain.version}")]
+  lint = (unusedAllows = #error)
+""", read root "checks.nyxp")
+
+[<Fact>]
 let ``Scripts that import each other by path become modules that import each other by name`` () =
     use directory = new TempDirectory()
     let root =

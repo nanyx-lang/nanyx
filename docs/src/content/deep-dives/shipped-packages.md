@@ -40,6 +40,10 @@ with the compiler of its own version, and a manifest it shows writes `<the compi
 - **The official linter's lint build ships beside them.** The compiler's build writes `nanyx.lint`'s lint build, assembled,
   to `lint-builds` beside the compiler, with the checked library, so that the first lint after an upgrade loads it rather
   than building it ([Lint builds](./lint-builds#built-once)).
+- **They have no lockfile.** A shipped package's dependencies are the compiler's own shipped packages, at its version,
+  so neither a build nor `nanyx pull` reads or writes a `nanyx.lock` beside one (`ShippedPackages.isThisCompilers`,
+  `Package.lookupFor`, `PackageDependencies.update`), and the compiler's build doesn't copy one. A lockfile there,
+  left by another compiler's `nanyx test`, would lock that compiler's packages and fail every build with `NYX0023`.
 - **A release publishes them to the index.** Each shipped manifest names this repository, `repository =
   "nanyx-lang/nanyx"`, and the compilers it builds with: a library the one it ships with or a later one, and a host or
   a host library that one only, `=0.63.0`, since they use the compiler's internals. Each release attaches its

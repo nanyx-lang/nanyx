@@ -54,3 +54,6 @@ out
 
 # Test results, logs and hang dumps from dotnet test
 **/TestResults/
+
+# A package the compiler ships has no lockfile: its dependencies are the compiler's own (see Package.lookupFor).
+packages/*/nanyx.lock

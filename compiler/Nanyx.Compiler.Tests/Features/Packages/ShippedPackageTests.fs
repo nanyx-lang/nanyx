@@ -142,3 +142,27 @@ let ``The tests seed the shipped packages into a package cache of their own, not
     Assert.StartsWith(Path.GetFullPath(Path.GetTempPath()), cache)
     Assert.NotEqual<string>(Path.Combine(home, ".nanyx", "packages"), cache)
     Assert.True(Directory.Exists cache)
+
+[<Fact>]
+let ``A shipped package reads no lockfile beside it, and nanyx pull writes none`` () =
+    withTempDir (fun dir ->
+        // A copy of the console host, with the lockfile another compiler's `nanyx test` left beside it, locking an
+        // older interface package than this compiler ships.
+        let root = Path.Combine(dir, Hosts.consolePackage)
+        let source = ShippedPackages.directoryOf Hosts.consolePackage
+        for file in Directory.GetFiles(source, "*", SearchOption.AllDirectories) do
+            let copy = Path.Combine(root, Path.GetRelativePath(source, file))
+            Directory.CreateDirectory(Path.GetDirectoryName copy) |> ignore
+            File.Copy(file, copy)
+        let stale =
+            """(version = 1, packages = [(package = "nanyx.cli", version = "0.1.0", sha256 = "00", dependencies = [])])"""
+        File.WriteAllText(Lockfile.pathIn root, stale)
+        let store = SeededPackages.user ()
+        match Package.findIn store root with
+        | Result.Ok package -> Assert.Equal(Hosts.consolePackage, package.Manifest.Name)
+        | Result.Error errors -> Assert.Fail(String.concat "\n" errors)
+        let manifest = Path.Combine(root, Hosts.consolePackage + Manifest.extension)
+        match PackageDependencies.update store manifest false with
+        | Result.Ok pulled -> Assert.Empty(pulled.Lines)
+        | Result.Error failure -> Assert.Fail $"%A{failure}"
+        Assert.Equal(stale, File.ReadAllText(Lockfile.pathIn root)))
