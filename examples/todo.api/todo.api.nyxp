@@ -1,0 +1,4 @@
+-- A package under the HTTP host: `nanyx run` in this directory serves its @entry on port 3000, and `nanyx test`
+-- runs the tests beside the todos.
+package = (name = "todo.api", version = "0.1.0", sources = ["src/**/*.nyx"])
+host = (package = "nanyx.http.host")

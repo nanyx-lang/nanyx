@@ -1,0 +1,80 @@
+module todos
+
+--| Something to do, with the number it was given when it was added.
+export type Todo = (id: int, title: string, done: bool)
+
+--| The todos every request starts from.
+export def seed: list(Todo) = [
+  Todo(id = 1, title = "Read the tour", done = true)
+  Todo(id = 2, title = "Write a server", done = false)
+]
+
+--| Adds a todo with `title`, numbered one more than the highest number so far, and gives the todos with it at the
+  end, and the todo itself.
+export def add: list(Todo), string -> (list(Todo), Todo) = { ts, title ->
+  def highest = list.fold(ts, 0, { most, t -> if t.id > most then t.id else most })
+  def todo = Todo(id = highest + 1, title = title, done = false)
+  (list.append(ts, todo), todo)
+}
+
+--| The todo numbered `id`.
+export def find: list(Todo), int -> #some(Todo) | #notFound = { ts, id ->
+  list.find(ts, { t -> t.id == id })
+}
+
+--| The todos, with the one numbered `id` marked done.
+export def markDone: list(Todo), int -> list(Todo) = { ts, id ->
+  list.map(ts, { t -> if t.id == id then (t with done = true) else t })
+}
+
+--| The todos, without the one numbered `id`.
+export def remove: list(Todo), int -> list(Todo) = { ts, id ->
+  list.filter(ts, { t -> t.id != id })
+}
+
+--| A todo as a line of text: its number, `[x]` if it is done or `[ ]` if not, and its title.
+export def show: Todo -> string = { t ->
+  def box = if t.done then "[x]" else "[ ]"
+  "{t.id} {box} {t.title}"
+}
+
+--| The todos, one line each.
+export def showAll: list(Todo) -> string = { ts ->
+  string.join(list.map(ts, show), "\n")
+}
+
+@test
+def `numbers a new todo one more than the highest` = {
+  def (ts, todo) = add(remove(seed, 1), "Ship it")
+  assert(todo.id == 3)
+  assert(list.length(ts) == 2)
+}
+
+@test
+def `numbers the first todo 1` = {
+  def (_, todo) = add([], "Start")
+  assert(todo.id == 1)
+}
+
+@test
+def `finds a todo by its number` = {
+  assert(find(seed, 2) == #some(Todo(id = 2, title = "Write a server", done = false)))
+  assert(find(seed, 9) == #notFound)
+}
+
+@test
+def `marks only the todo it names done` = {
+  def ts = markDone(seed, 2)
+  assert(list.all(ts, { t -> t.done }))
+  assert(markDone(seed, 9) == seed)
+}
+
+@test
+def `removes the todo it names` = {
+  assert(remove(seed, 1) == [Todo(id = 2, title = "Write a server", done = false)])
+}
+
+@test
+def `shows a todo as a line` = {
+  assert(showAll(seed) == "1 [x] Read the tour\n2 [ ] Write a server")
+}

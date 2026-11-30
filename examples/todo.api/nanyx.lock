@@ -1,0 +1,9 @@
+-- Written by nanyx, which keeps it up to date: don't edit it by hand.
+version = 1
+packages = [
+  (package = "nanyx.cli", version = "0.65.0", sha256 = "c194cbb610188e8e6267f14e9bf79bb6be1b50e0c424be705bf15f9095834d55", dependencies = [])
+  (package = "nanyx.fs", version = "0.65.0", sha256 = "9d75bbf7a8747dc63228c1a77c88d0a2552223cab73496488c76dec83d842aa5", dependencies = [])
+  (package = "nanyx.http", version = "0.65.0", sha256 = "3bc252d8acc793ad106c828282bc99b758f7660bc86c1ada77cffa87d2a10f2b", dependencies = [])
+  (package = "nanyx.http.host", version = "0.65.0", sha256 = "d652b33c387eb85cda62cb6d8ef43d1dab7451dd256adec0a4815f608e903063", dependencies = ["nanyx.http", "nanyx.wasi"])
+  (package = "nanyx.wasi", version = "0.65.0", sha256 = "275cc575786a1ddc212d2bbcb7815bfdc73c9dc920768427aa513d5b7c52d5a2", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
+]
