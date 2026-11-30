@@ -358,17 +358,6 @@ let internal expressionById (syntax: Module) (node: NodeId) : Expression option 
     | true, expr -> Some expr
     | false, _ -> None
 
-let private isLocal (symbol: Symbol) =
-    match symbol.Kind with
-    | LocalValue
-    | Parameter
-    | PatternVariable -> true
-    | TopLevelValue
-    | ImportedModule
-    | TypeDefinition
-    | ContextMember
-    | UnitOfMeasure -> false
-
 /// The type of a top-level def or import in scope, after the contexts it requires, as hover writes it, with the types
 /// and contexts it names named by `rename`.
 let private topLevelType (names: TypeNotation) (rename: Ty -> Ty) (typed: TypedModule) (symbol: Symbol) : string option =
@@ -426,7 +415,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
         let inScope = Completion.namesInScope result offset
         let locals =
             inScope
-            |> List.filter isLocal
+            |> List.filter Completion.isLocal
             |> List.sortBy (fun symbol ->
                 let scope = typed.Scopes.[symbol.Id]
                 scope.End - scope.Start, -symbol.Declaration.Start)

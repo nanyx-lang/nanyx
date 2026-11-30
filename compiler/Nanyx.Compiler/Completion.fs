@@ -43,9 +43,18 @@ let namesInScope (result: CompileResult) (offset: int) : Symbol list =
         |> List.ofSeq
     | _ -> []
 
-/// A name `namesInScope` finds, with its type as hover writes it (with made-up type variables named by `names`), if
-/// it has one, and whether that type is a function's.
-type NameInScope = { Symbol: Symbol; Type: string option; IsFunction: bool }
+/// How the type of what completion offers fits the type the code expects where it is written (see
+/// `TypedHoles.expectedAt`). What fits is offered first.
+type Fit =
+    /// A value of the type expected.
+    | Value
+    /// A function whose result is of the type expected: a call of it fits.
+    | Result
+
+/// A name `namesInScope` finds, or a member of a context in scope (see `contextsAt`), with its type as hover writes it
+/// (with made-up type variables named by `names`), if it has one, and whether that type is a function's. A member has
+/// the name of the context it is of. `Fit` is how its type fits the type expected where it is written, if it does.
+type NameInScope = { Symbol: Symbol; Type: string option; IsFunction: bool; Context: string option; Fit: Fit option }
 
 /// The type of a symbol: what inference recorded for a declaration of the module's own, or what its module gave a
 /// definition an import brings in. An import's alias has none.
@@ -57,19 +66,112 @@ let private isFunction (ty: Ty) =
     | TyFunc _ -> true
     | _ -> false
 
-/// The names of `namesInScope` that code can write, with their types: a custom pattern's def is used by its tags, not
-/// its name (see `PatternSyntax`), and is left out.
+/// Whether `symbol` is declared in a def's value: a local, a parameter or a pattern variable.
+let isLocal (symbol: Symbol) =
+    match symbol.Kind with
+    | LocalValue
+    | Parameter
+    | PatternVariable -> true
+    | TopLevelValue
+    | ImportedModule
+    | TypeDefinition
+    | ContextMember
+    | UnitOfMeasure -> false
+
+/// How a value of type `ty` fits where one of type `expected` goes, if it does. A variable of `ty` stands for any type
+/// where it is `generic`, as a top-level def's does (see `TypedHoles.fits`). A value of any type at all fits anywhere,
+/// so it says nothing, and is not ranked.
+let private fitOf (expected: Ty option) (generic: bool) (ty: Ty option) : Fit option =
+    match expected, ty with
+    | Some expected, Some ty ->
+        match Unifier.unalias ty with
+        | TyVar _ -> None
+        | _ when TypedHoles.fits generic ty expected -> Some Value
+        | TyFunc(_, result, _) when TypedHoles.fits generic result expected -> Some Result
+        | _ -> None
+    | _ -> None
+
+/// The type the code expects of what is written at `offset` in the compiled root module, if it says.
+let private expectedAt (result: CompileResult) (offset: int) : Ty option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed -> TypedHoles.expectedAt (TypedHoles.ofTypedModule typed) syntax offset
+    | _ -> None
+
+/// The contexts whose members code at `offset` can call by name, nearest first: those the `use`s around it load, then
+/// those each lambda around it is given, innermost first, which for a def's value are those its annotation writes. A
+/// context variable stands for contexts nobody has named, and is left out.
+let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : Ty list =
+    let ofUses = usesAround syntax offset |> List.choose (fun (value, _) -> typed.ExprTypes.TryFind value.Id)
+    let ofLambdas =
+        Hover.expressionsAt offset syntax
+        |> List.choose (fun expr ->
+            match expr.Kind with
+            | Lambda _ -> typed.ExprTypes.TryFind expr.Id
+            | _ -> None)
+        |> List.collect (fun ty ->
+            match Unifier.unalias ty with
+            | TyFunc(_, _, contexts) -> Unifier.writtenContexts contexts
+            | _ -> [])
+    ofUses @ ofLambdas
+
+/// The members of `context`, a context applied to its arguments, each with its symbol and its type at those arguments.
+/// A private context's are left out of any file but the one that declares it, `ownFile`: only its home calls them.
+let private membersOf (typed: TypedModule) (ownFile: string option) (context: Ty) : (Symbol * Ty) list =
+    match context with
+    | TyApply(name, args)
+    | TyAlias(name, args, _) ->
+        match typed.TypeDefs.TryFind name with
+        | Some info when info.IsContext && not (info.IsPrivate && (info.Symbol |> Option.bind typed.Symbols.TryFind |> Option.map _.Declaration.File) <> ownFile) ->
+            // A signature leaves out a context's associated types, its last parameters.
+            let count = min info.Parameters.Length args.Length
+            let subst =
+                List.zip (List.truncate count info.Parameters) (List.truncate count args)
+                |> List.map (fun (var, arg) -> var.Id, arg)
+                |> Map.ofList
+            match Unifier.unalias info.Underlying with
+            | TyRecord(fields, _) ->
+                fields
+                |> Map.toList
+                |> List.choose (fun (memberName, memberType) ->
+                    info.Members
+                    |> Map.tryFind memberName
+                    |> Option.bind typed.Symbols.TryFind
+                    |> Option.map (fun symbol -> symbol, Unifier.apply subst memberType))
+            | _ -> []
+        | _ -> []
+    | _ -> []
+
+/// The names of `namesInScope` that code can write, and the members of the contexts in scope (see `contextsAt`), with
+/// their types, ordered by name: a custom pattern's def is used by its tags, not its name (see `PatternSyntax`), and is
+/// left out. A member is called by its name where its context is given, so it hides a top-level def or an import of
+/// its name, and a local hides it.
 let typedNamesInScope (names: TypeNotation) (result: CompileResult) (offset: int) : NameInScope list =
-    match result.Typed with
-    | Some typed ->
-        namesInScope result offset
-        |> List.filter (fun symbol -> (PatternSyntax.shapeOf symbol.Name).IsNone)
-        |> List.map (fun symbol ->
-            let ty = symbolType typed symbol
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let expected = expectedAt result offset
+        let named (symbol: Symbol) (ty: Ty option) (context: string option) =
             { Symbol = symbol
               Type = ty |> Option.map (Unifier.tyToDisplayString names)
-              IsFunction = ty |> Option.exists isFunction })
-    | None -> []
+              IsFunction = ty |> Option.exists isFunction
+              Context = context
+              Fit = fitOf expected (symbol.Kind = TopLevelValue) ty }
+        let inScope =
+            namesInScope result offset
+            |> List.filter (fun symbol -> (PatternSyntax.shapeOf symbol.Name).IsNone)
+            |> List.map (fun symbol -> named symbol (symbolType typed symbol) None)
+        let locals = inScope |> List.filter (fun name -> isLocal name.Symbol) |> List.map _.Symbol.Name |> Set.ofList
+        let ownFile = syntax |> List.tryHead |> Option.map _.Span.File
+        let members =
+            contextsAt typed syntax offset
+            |> List.collect (fun context ->
+                membersOf typed ownFile context
+                |> List.map (fun (symbol, ty) -> named symbol (Some ty) (FunctionContexts.contextName context)))
+            |> List.distinctBy _.Symbol.Name
+            |> List.filter (fun item -> not (locals.Contains item.Symbol.Name))
+        let memberNames = members |> List.map _.Symbol.Name |> Set.ofList
+        (inScope |> List.filter (fun name -> isLocal name.Symbol || not (memberNames.Contains name.Symbol.Name))) @ members
+        |> List.sortBy _.Symbol.Name
+    | _ -> []
 
 type MemberKind =
     /// A field of a record.
@@ -81,8 +183,9 @@ type MemberKind =
     /// A further prefix: `string` in `t.string.uppercase`.
     | Prefix
 
-/// What can follow a dot, with its type as hover writes it, if it has one, and the symbol of a definition.
-type Member = { Name: string; Kind: MemberKind; Type: string option; IsFunction: bool; Symbol: Symbol option }
+/// What can follow a dot, with its type as hover writes it, if it has one, and the symbol of a definition. `Fit` is
+/// how its type fits the type expected of the path it ends, if it does.
+type Member = { Name: string; Kind: MemberKind; Type: string option; IsFunction: bool; Symbol: Symbol option; Fit: Fit option }
 
 /// The fields of a record type, or of the record a named type stands for. An open record's are the ones it lists.
 let rec private recordFields (ty: Ty) : Map<string, Ty> option =
@@ -104,17 +207,10 @@ let private valueType (typed: TypedModule) (result: CompileResult) (offset: int)
             rest |> List.fold (fun ty field -> ty |> Option.bind recordFields |> Option.bind (Map.tryFind field)) (symbolType typed symbol))
     | [] -> None
 
-/// What can follow `path` and a dot at `offset` in the compiled root module, ordered by name, where `path` is the
-/// names written before the dot (`p`, or `p`, `inner` for `p.inner.`). If the first is a value in scope there, these
-/// are the fields of its record type, followed through the rest of the path, or the built-in properties of its type
-/// (a string's `length`); a tuple's numbered items are left out, and a value whose type is not yet known has none. Otherwise they are the module's names written
-/// under the path as a prefix (see `TypedModule.ModuleNames`): an import's exports under its alias (`m.`), or
-/// definitions attached to a type (`string.`). A dot on a value never reaches a definition attached to its type:
-/// that is a pipe's (see `pipeTargetsAt`). Empty when the module did not type-check.
 /// What can follow a dot on a value of type `valueType`, ordered by name: the fields of its record type, or the
-/// built-in properties of its type. A tuple's numbered items are left out, and a value whose type is not yet known
-/// has none.
-let private valueMembers (names: TypeNotation) (valueType: Ty option) : Member list =
+/// built-in properties of its type, each with how it fits `expected`. A tuple's numbered items are left out, and a value
+/// whose type is not yet known has none.
+let private valueMembers (names: TypeNotation) (expected: Ty option) (valueType: Ty option) : Member list =
     let typeOf ty = Some (Unifier.tyToDisplayString names ty)
     let fields =
         valueType
@@ -123,7 +219,8 @@ let private valueMembers (names: TypeNotation) (valueType: Ty option) : Member l
             fields
             |> Map.toList
             |> List.filter (fun (name, _) -> not (System.Char.IsDigit name.[0]))
-            |> List.map (fun (name, ty) -> { Name = name; Kind = Field; Type = typeOf ty; IsFunction = isFunction ty; Symbol = None }))
+            |> List.map (fun (name, ty) ->
+                { Name = name; Kind = Field; Type = typeOf ty; IsFunction = isFunction ty; Symbol = None; Fit = fitOf expected false (Some ty) }))
         |> Option.defaultValue []
     let properties =
         match valueType with
@@ -131,16 +228,28 @@ let private valueMembers (names: TypeNotation) (valueType: Ty option) : Member l
             Infer.builtInPropertyNames
             |> List.choose (fun name ->
                 Infer.builtInProperty ty name
-                |> Option.map (fun (_, propertyTy) -> { Name = name; Kind = Property; Type = typeOf propertyTy; IsFunction = false; Symbol = None }))
+                |> Option.map (fun (_, propertyTy) ->
+                    { Name = name; Kind = Property; Type = typeOf propertyTy; IsFunction = false; Symbol = None
+                      Fit = fitOf expected false (Some propertyTy) }))
         | None -> []
     fields @ properties |> List.sortBy (fun item -> item.Name)
 
+/// What can follow `path` and a dot at `offset` in the compiled root module, ordered by name, where `path` is the
+/// names written before the dot (`p`, or `p`, `inner` for `p.inner.`), and `offset` is where the path starts. If the
+/// first is a value in scope there, these are the fields of its record type, followed through the rest of the path, or
+/// the built-in properties of its type (a string's `length`); a tuple's numbered items are left out, and a value whose
+/// type is not yet known has none. Otherwise they are the module's names written under the path as a prefix (see
+/// `TypedModule.ModuleNames`): an import's exports under its alias (`m.`), or definitions attached to a type
+/// (`string.`). A dot on a value never reaches a definition attached to its type: that is a pipe's (see
+/// `pipeTargetsAt`). Each has how it fits the type expected of the path there. Empty when the module did not
+/// type-check.
 let membersAt (names: TypeNotation) (result: CompileResult) (offset: int) (path: string list) : Member list =
     let typeOf ty = Some (Unifier.tyToDisplayString names ty)
+    let expected = expectedAt result offset
     match result.Typed with
     | Some typed ->
         match valueType typed result offset path with
-        | Some pathType -> valueMembers names pathType
+        | Some pathType -> valueMembers names expected pathType
         | None ->
             let prefix = String.concat "." path + "."
             typed.ModuleNames
@@ -153,8 +262,8 @@ let membersAt (names: TypeNotation) (result: CompileResult) (offset: int) (path:
                 | -1 ->
                     let ty = symbolType typed typed.Symbols.[id]
                     { Name = after; Kind = Definition; Type = ty |> Option.bind typeOf; IsFunction = ty |> Option.exists isFunction
-                      Symbol = Some typed.Symbols.[id] }
-                | dot -> { Name = after.Substring(0, dot); Kind = Prefix; Type = None; IsFunction = false; Symbol = None })
+                      Symbol = Some typed.Symbols.[id]; Fit = fitOf expected true ty }
+                | dot -> { Name = after.Substring(0, dot); Kind = Prefix; Type = None; IsFunction = false; Symbol = None; Fit = None })
             // A prefix shared by several names is offered once; a definition of the same name comes first.
             |> List.sortBy (fun item -> item.Name, item.Kind <> Definition)
             |> List.distinctBy (fun item -> item.Name)
@@ -174,7 +283,7 @@ let implicitArgumentMembersAt (names: TypeNotation) (result: CompileResult) (off
         |> Option.bind (fun lambda -> typed.ExprTypes |> Map.tryFind lambda.Id)
         |> Option.map (fun ty ->
             match Unifier.unalias ty with
-            | TyFunc(argument, _, _) -> valueMembers names (Some argument)
+            | TyFunc(argument, _, _) -> valueMembers names None (Some argument)
             | _ -> [])
         |> Option.defaultValue []
     | _ -> []

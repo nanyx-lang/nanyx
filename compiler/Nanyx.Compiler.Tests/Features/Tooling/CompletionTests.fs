@@ -290,3 +290,111 @@ def parse = { (s: string) ->
     Assert.Contains("parse", offered)
     Assert.Contains("s", offered)
     Assert.DoesNotContain(offered, fun name -> name.StartsWith "__pattern_")
+
+// Context members: a context's members are names where code is given the context.
+
+/// The names `typedNamesInScope` offers at the start of `at` in `source`, which must check, as each name with the
+/// context it is a member of, if any, and its type.
+let private offeredAt (source: string) (at: string) =
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
+    Completion.typedNamesInScope Unicode result (offsetOf source at 0 0)
+    |> List.map (fun name -> name.Symbol.Name, (name.Context, name.Type))
+
+[<Fact>]
+let ``A context's members are offered where a signature or a use gives the context, and not elsewhere`` () =
+    let source =
+        normalized """context Log = (log: string -> (), level: int)
+def report: [Log] () -> () = {
+  log("x")
+}
+def plain = {
+  1
+}
+def main = {
+  use Log(log = { m -> () }, level = 2)
+  report()
+}
+"""
+    let members at = offeredAt source at |> List.filter (fun (name, _) -> name = "log" || name = "level")
+    let expected = [ "level", (Some "Log", Some "int"); "log", (Some "Log", Some "string -> ()") ]
+    Assert.Equal<(string * (string option * string option)) list>(expected, members "log(\"x\")")
+    Assert.Equal<(string * (string option * string option)) list>(expected, members "report()")
+    // A def that writes no type can't call a member of a context it isn't given.
+    Assert.Empty(members "  1")
+
+[<Fact>]
+let ``A lambda given a context offers its members, at the context's arguments`` () =
+    let source =
+        normalized """context Show(a) = (show: a -> string)
+def describe: [Show(int)] int -> string = { n -> show(n) }
+def withShow: ([Show(bool)] () -> a) -> a = { f -> use Show(show = { b -> "b" }) in f() }
+def main = withShow { show(true) }
+"""
+    Assert.Contains(("show", (Some "Show", Some "int -> string")), offeredAt source "show(n)")
+    Assert.Contains(("show", (Some "Show", Some "bool -> string")), offeredAt source "show(true)")
+
+[<Fact>]
+let ``A local hides a context's member of its name`` () =
+    let source =
+        normalized """context Log = (level: int)
+def report: [Log] () -> int = {
+  def level = "high"
+  1
+}
+"""
+    Assert.Equal<(string * (string option * string option)) list>(
+        [ "level", (None, Some "string") ],
+        offeredAt source "  1" |> List.filter (fun (name, _) -> name = "level"))
+
+// Ranking: what fits the type expected where a name is written comes first.
+
+/// How each of `names` offered at `offset` in `result` fits the type expected there.
+let private fitsAt (result: CompileResult) (offset: int) (names: string list) =
+    let offered = Completion.typedNamesInScope Unicode result offset
+    names |> List.map (fun name -> name, offered |> List.tryFind (fun item -> item.Symbol.Name = name) |> Option.bind _.Fit)
+
+[<Fact>]
+let ``A name whose type fits an argument fits, and a function whose result does fits as a call`` () =
+    let source =
+        normalized """def count: string -> int = { s -> 1 }
+def name = "a"
+def total = 3
+def apply = { (f: string -> int) -> f("x") }
+def r = apply(count)
+def t: int = total
+"""
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
+    Assert.Equal<(string * Completion.Fit option) list>(
+        [ "count", Some Completion.Value; "name", None; "total", None ],
+        fitsAt result (offsetOf source "count)" 0 0) [ "count"; "name"; "total" ])
+    Assert.Equal<(string * Completion.Fit option) list>(
+        [ "total", Some Completion.Value; "count", Some Completion.Result; "name", None ],
+        fitsAt result (offsetOf source "total\n" 0 0) [ "total"; "count"; "name" ])
+
+[<Fact>]
+let ``In a call's brackets with no argument written yet, what fits the argument fits`` () =
+    let source =
+        normalized """def count: string -> int = { s -> 1 }
+def name = "a"
+def apply = { (f: string -> int, s: string) -> f(s) }
+def r = apply()
+"""
+    // Too few arguments is an error, but the call is typed.
+    let result = Compiler.compile source
+    Assert.Equal<(string * Completion.Fit option) list>(
+        [ "count", Some Completion.Value; "name", None ],
+        fitsAt result (offsetOf source "apply()" 0 6) [ "count"; "name" ])
+
+[<Fact>]
+let ``After a dot, the fields that fit the type expected of the path fit`` () =
+    let source =
+        normalized """def p = (n = 1, s = "a")
+def k: int = p.n
+"""
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
+    Assert.Equal<(string * Completion.Fit option) list>(
+        [ "n", Some Completion.Value; "s", None ],
+        Completion.membersAt Unicode result (offsetOf source "p.n" 0 0) [ "p" ] |> List.map (fun item -> item.Name, item.Fit))

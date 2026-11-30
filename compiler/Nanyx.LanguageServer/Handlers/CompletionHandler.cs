@@ -1,4 +1,5 @@
 using Microsoft.FSharp.Collections;
+using Microsoft.FSharp.Core;
 using NyxCompiler;
 using OmniSharp.Extensions.LanguageServer.Protocol;
 using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
@@ -9,7 +10,8 @@ using TextEdit = OmniSharp.Extensions.LanguageServer.Protocol.Models.TextEdit;
 namespace Nanyx.LanguageServer.Handlers;
 
 /// <summary>
-/// Offers the names in scope at the cursor, with their types, and the language's keywords; after a dot, the fields
+/// Offers the names in scope at the cursor, with their types, the members of the contexts in scope there, and the
+/// language's keywords, what fits the type expected at the cursor first (see <see cref="FitRank"/>); after a dot, the fields
 /// of a record or the names under a prefix (an import's alias, a type's attached definitions); and in an import, the
 /// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>); and on a script's
 /// <c>::install</c> or <c>::host</c> line, the versions of its package the index lists (see <see cref="Versions"/>). Completion is asked
@@ -228,8 +230,16 @@ public sealed class CompletionHandler : CompletionHandlerBase
             : member.IsFunction ? CompletionItemKind.Function
             : CompletionItemKind.Variable,
         Detail = member.Type?.Value,
-        Documentation = member.Symbol is { } symbol ? DocumentationOf(docs, symbol.Value) : null
+        Documentation = member.Symbol is { } symbol ? DocumentationOf(docs, symbol.Value) : null,
+        SortText = $"{FitRank(member.Fit)}{member.Name}"
     };
+
+    /// <summary>
+    /// Where an item sorts by how its type fits the type expected where it is written (see <see cref="Completion.Fit"/>):
+    /// <c>0</c> for a value of that type, <c>1</c> for a function whose result is, and <c>2</c> for anything else.
+    /// </summary>
+    private static char FitRank(FSharpOption<Completion.Fit>? fit) =>
+        fit is null ? '2' : fit.Value.IsValue ? '0' : '1';
 
     /// <summary>
     /// What a pipe can call (see <see cref="Completion.pipeTargetsAt"/>): the definitions attached to the type of
@@ -261,14 +271,16 @@ public sealed class CompletionHandler : CompletionHandlerBase
         Completion.typedNamesInScope(_settings.TypeNotation, compiled, offset).Select(name => NameItem(name, lastGood.FileName, docs));
 
     /// <summary>
-    /// The item for a name. Names sort nearest first: locals, parameters and pattern variables, then the file's
-    /// top-level defs and import aliases, then what imports and the prelude bring in.
+    /// The item for a name. Names sort first by how their types fit the type expected where they are written (see
+    /// <see cref="FitRank"/>), then nearest first: locals, parameters, pattern variables and the members of the
+    /// contexts in scope, then the file's top-level defs and import aliases, then what imports and the prelude bring
+    /// in. A context's member says which context it is of.
     /// </summary>
     private static CompletionItem NameItem(Completion.NameInScope name, string fileName, Documentation.Reader docs)
     {
         var symbol = name.Symbol;
         var group =
-            symbol.Kind.IsLocalValue || symbol.Kind.IsParameter || symbol.Kind.IsPatternVariable ? 0
+            Completion.isLocal(symbol) || symbol.Kind.IsContextMember ? 0
             : symbol.Declaration.File == fileName ? 1
             : 2;
         return new CompletionItem
@@ -278,8 +290,9 @@ public sealed class CompletionHandler : CompletionHandlerBase
                 : name.IsFunction ? CompletionItemKind.Function
                 : CompletionItemKind.Variable,
             Detail = name.Type?.Value,
+            LabelDetails = name.Context is { } context ? new CompletionItemLabelDetails { Description = context.Value } : null,
             Documentation = DocumentationOf(docs, symbol),
-            SortText = $"{group}{symbol.Name}"
+            SortText = $"{FitRank(name.Fit)}{group}{symbol.Name}"
         };
     }
 
