@@ -81,6 +81,8 @@ settings = (rules = (shadowedPreludeNames = #off))
 
 A linter's diagnostics have codes made of the linter's name and the rule's, `default/unusedBindings` for the default linter's rules. To let one definition break a rule rather than turning it off everywhere, write [`@allow`](../tour/attributes#allow) before the definition, naming the rule by that code: `@allow(default/unusedBindings)` (see [Suppressing a rule in one place](../standard-tools/official-linter#suppressing-a-rule-in-one-place)).
 
+The linter host, the part of the compiler that runs linters and applies `@allow`, has a check of its own: an `@allow` that suppresses nothing, or names a linter or rule there is none of, is reported under `lint/unusedAllows` whenever any linter runs. It belongs to no linter, so its severity is set apart from their `settings`, in the manifest's `lint`, `lint = (unusedAllows = #off)`, and in a script by a `::lint` line that names it by its code, `::lint lint/unusedAllows #off`, which needs no `::linter` above it. A linter can't be named `lint`.
+
 Because severity is configured per project, a team that wants strictness can promote a linter rule to `#error`, which then blocks a release build exactly as a compiler error would. This is how "warnings as errors" works in Nanyx: it is a project choice, not a compiler setting.
 
 # Writing a linter

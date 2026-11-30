@@ -395,15 +395,16 @@ module UnusedContexts =
             "A context a def's signature requires that nothing in its body uses: no member of it is read, and nothing the body calls requires it. Every caller must supply it for nothing. Exported defs are not reported." }
 
 /// Where `@allow` suppresses linter rules: before a def, a local one too, or a top-level type, it suppresses the
-/// diagnostics of the rules it names within the def (see `Attributes.allowAttribute`). The host applies it to every linter's diagnostics, and the
-/// official linter's `unusedAllows` rule reports a rule an `@allow` names that suppressed nothing.
+/// diagnostics of the rules it names within the def (see `Attributes.allowAttribute`). The host applies it to every linter's
+/// diagnostics, and its own check, `lint/unusedAllows`, reports a rule an `@allow` names that suppressed nothing.
 module Allows =
     let rule =
         { Id = "unusedAllows"
           Title = "`@allow` that suppresses nothing"
           DefaultSeverity = Severity.Warning
           Unnecessary = false
-          Description = "An `@allow` names a linter rule that reports nothing in the definition after it. Remove it." }
+          Description =
+            "An `@allow` names a linter rule that reports nothing in the definition after it, or a linter or rule there is none of. Remove it." }
 
     /// An `@allow`: the attribute, the rules it names (each as its code and where it is written), and the def it is
     /// before.
@@ -476,13 +477,18 @@ module Linters =
             [ UnusedBindings.rule; NonTailRecursion.rule; UnreachableArms.rule; UnusedImports.rule; NoTagInCommon.rule
               UnusedPrivateDefinitions.rule; UnreachableCode.rule; UseInBraces.rule; StrayDocComments.rule
               UnannotatedExports.rule; ResultOnlyTypeVariables.rule; UnusedResults.rule; UselessExpressions.rule; UnawaitedTasks.rule; ShadowedPreludeNames.rule; Semicolons.rule
-              UnconstructibleTypes.rule; UnusedContexts.rule; RepeatedPulls.rule; RedundantTypeNames.rule; UndefinedPayloadArms.rule; Allows.rule ]
+              UnconstructibleTypes.rule; UnusedContexts.rule; RepeatedPulls.rule; RedundantTypeNames.rule; UndefinedPayloadArms.rule ]
           Lint =
             fun model ->
                 NonTailRecursion.lint model @ RepeatedPulls.lint model @ UndefinedPayloadArms.lint model }
 
     /// The linters the compiler has, which a manifest's `linters` or a script's `::linter` directives can turn on.
     let all = [ official ]
+
+    /// The linter host's own checks, which it reports whenever any linter runs, under codes of their own: `lint/unusedAllows`.
+    /// No linter has them, so a manifest sets their severities in its `lint`, `lint = (unusedAllows = #off)`, apart from
+    /// any linter's rules, and a script with `::lint lint/unusedAllows #off`.
+    let host = { Name = "lint"; Package = ""; Rules = [ Allows.rule ]; Lint = fun _ -> [] }
 
     /// The ids of the official linter's rules that its package, `nanyx.lint`, implements, which the compiler's own rules
     /// leave to it. The rules move to the package a group at a time; the compiler runs the rest beside it.
@@ -565,14 +571,14 @@ module Linters =
                     diagnostic options linter rules.[report.Rule] (Some report.Span) report.Message report.Related report.Fixes
                     |> Option.map (fun diagnostic -> { diagnostic with Subject = report.Subject }))
 
-    /// `diagnostics` without those an `@allow` suppresses, and, when the official linter runs, its `unusedAllows`
+    /// `diagnostics` without those an `@allow` suppresses, and, when any linter runs, the host's `lint/unusedAllows`
     /// diagnostics for each rule an `@allow` names that suppressed nothing (see `Allows`).
     let private applyAllows (options: LinterOptions) (model: SemanticModel) (diagnostics: Diagnostic list) =
         let allows = Allows.collect model
         let suppressed (diagnostic: Diagnostic) =
             allows |> List.exists (fun allow -> allow.Rules |> List.exists (fun rule -> Allows.suppresses allow rule diagnostic))
         let unused =
-            if not (options.Linters |> List.exists (fun linter -> linter.Name = official.Name)) then
+            if options.Linters.IsEmpty then
                 []
             else
                 allows
@@ -580,7 +586,7 @@ module Linters =
                     allow.Rules
                     |> List.filter (fun rule -> not (diagnostics |> List.exists (Allows.suppresses allow rule)))
                     |> List.choose (fun ((_, _, span) as rule) ->
-                        diagnostic options official Allows.rule (Some span) (Allows.message (options.Linters @ all |> List.distinctBy _.Name) rule) [] (Allows.fixes model allow)))
+                        diagnostic options host Allows.rule (Some span) (Allows.message (options.Linters @ all |> List.distinctBy _.Name) rule) [] (Allows.fixes model allow)))
         (diagnostics |> List.filter (suppressed >> not)) @ unused
 
     /// The diagnostics of every linter `options` names over `model`, at their configured severities, in the order

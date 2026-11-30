@@ -83,7 +83,7 @@ let ``An allow that suppresses nothing is reported, and its fix removes it`` () 
     let result = Compiler.compileWith (everyLinter ()) source
     match result.Diagnostics with
     | [ diagnostic ] ->
-        Assert.Equal("default/unusedAllows", diagnostic.Code)
+        Assert.Equal("lint/unusedAllows", diagnostic.Code)
         Assert.Equal(Severity.Warning, diagnostic.Severity)
         Assert.Equal("default/unusedBindings", textAt source diagnostic.Span.Value)
         Assert.Equal(
@@ -106,7 +106,7 @@ export def total: () -> int = { ->
   100
 }
 """
-    Assert.Equal<(string * string) list>([ "default/unusedAllows", "default/unusedResults" ], reported source)
+    Assert.Equal<(string * string) list>([ "lint/unusedAllows", "default/unusedResults" ], reported source)
 
 [<Fact>]
 let ``An allow of a rule there is not says so`` () =
@@ -120,13 +120,51 @@ export def total: () -> int = { -> 100 }
           "There is no linter 'other', so `@allow(other/unusedBindings)` suppresses nothing: remove it" ],
         result.Diagnostics |> List.map _.Message)
 
+/// An `@allow` that suppresses nothing, with a rule that reports nothing.
+let private unusedAllow = "@allow(default/unusedBindings)\nexport def total: () -> int = { -> 100 }\n"
+
 [<Fact>]
-let ``An allow is not reported when the official linter does not run`` () =
-    let source =
-        """@allow(default/unusedBindings)
-export def total: () -> int = { -> 100 }
-"""
-    Assert.Empty((Compiler.compileWith Linters.none (source.ReplaceLineEndings "\n")).Diagnostics)
+let ``An allow is not reported when no linter runs`` () =
+    Assert.Empty((Compiler.compileWith Linters.none unusedAllow).Diagnostics)
+
+[<Fact>]
+let ``An allow that suppresses nothing is reported whichever linter runs, since the host reports it`` () =
+    let acme = { Name = "acme"; Package = "acme.lint"; Rules = []; Lint = fun _ -> [] }
+    let diagnostic = Assert.Single((Compiler.compileWith { Linters = [ acme ]; Severities = Map.empty } unusedAllow).Diagnostics)
+    Assert.Equal("lint/unusedAllows", diagnostic.Code)
+    Assert.Equal("`default/unusedBindings` reports nothing in this definition, so `@allow(default/unusedBindings)` suppresses nothing: remove it", diagnostic.Message)
+
+[<Theory>]
+[<InlineData("(unusedAllows = #error)", "Error")>]
+[<InlineData("(unusedAllows = #off)", "")>]
+let ``A manifest's lint sets the severity of the host's unusedAllows, apart from the linters' rules`` (lint: string, severity: string) =
+    let text = $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], lint = {lint})"""
+    match Manifest.check "demo.nyxp" text with
+    | Result.Ok manifest ->
+        let result = Compiler.compileWith manifest.Linters unusedAllow
+        Assert.Equal<string list>((if severity = "" then [] else [ severity ]), result.Diagnostics |> List.map (fun diagnostic -> string diagnostic.Severity))
+    | Result.Error errors -> failwith (errors |> List.map Manifest.describe |> String.concat "\n")
+
+[<Fact>]
+let ``A manifest's lint names only the host's checks`` () =
+    match Manifest.check "demo.nyxp" """(package = (name = "demo", version = "0.1.0"), lint = (unusedBindings = #off))""" with
+    | Result.Error [ error ] ->
+        Assert.Equal(DiagnosticCodes.UnknownManifestField.Code, error.Code)
+        Assert.Equal("`lint` has no field 'unusedBindings': its fields are 'unusedAllows'", error.Message)
+    | other -> failwith $"Expected one error, got %A{other}"
+
+[<Fact>]
+let ``A script's ::lint lint/unusedAllows sets its severity, with no ::linter above it`` () =
+    let directives = Script.readFrom (SeededPackages.user ()) "" "::lint lint/unusedAllows #off\n::linter nanyx.lint\n"
+    Assert.Empty(directives.Diagnostics)
+    Assert.Equal(Some None, directives.Linters.Value.Severities |> Map.tryFind "lint/unusedAllows")
+
+[<Fact>]
+let ``A script's ::lint names only the host's checks under lint/`` () =
+    let directives = Script.readFrom (SeededPackages.user ()) "" "::lint lint/unusedBindings #off\n"
+    let diagnostic = Assert.Single(directives.Diagnostics)
+    Assert.Equal(DiagnosticCodes.UnknownManifestField.Code, diagnostic.Code)
+    Assert.Equal("`lint/` has no field 'unusedBindings': its fields are 'unusedAllows'", diagnostic.Message)
 
 [<Theory>]
 [<InlineData("@allow\ndef total: () -> int = { -> 100 }\n")>]
