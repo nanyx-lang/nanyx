@@ -39,6 +39,8 @@ const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const dbgValues_1 = require("./dbgValues");
 const tests_1 = require("./tests");
+/** How many `nanyx test --list`s run at once: each builds a package, so more than a few starve the language server. */
+const listingsAtOnce = 2;
 /** The command a "Run test" link runs, with the test item's ID. */
 exports.COMMAND_RUN_TEST = "nanyx.runTest";
 /**
@@ -59,6 +61,14 @@ class TestExplorer {
         this.lensesChanged = new vscode.EventEmitter();
         this.onDidChangeCodeLenses = this.lensesChanged.event;
         this.disposables = [];
+        /** The files changed since the last listing, and whether everything is to be listed again. */
+        this.changed = new Set();
+        this.everything = false;
+        /** The last listing of each package and script, by what `nanyx test` is given. */
+        this.listings = new Map();
+        /** The refresh running last, and the listings it is running, which a newer one stops. */
+        this.generation = 0;
+        this.listing = new Set();
         this.controller.resolveHandler = async (item) => {
             if (!item) {
                 await this.refresh();
@@ -69,28 +79,59 @@ class TestExplorer {
             await this.run(request, token);
         }, true);
         const watcher = vscode.workspace.createFileSystemWatcher("**/*.{nyx,nyxp}");
-        const later = () => this.refreshLater();
-        this.disposables.push(this.controller, this.lensesChanged, watcher, watcher.onDidChange(later), watcher.onDidCreate(later), watcher.onDidDelete(later), vscode.workspace.onDidOpenTextDocument((document) => document.languageId === "nanyx" && later()), vscode.languages.registerCodeLensProvider({ language: "nanyx" }, this), vscode.commands.registerCommand(exports.COMMAND_RUN_TEST, (id) => this.runOne(id)));
+        const later = (uri) => this.refreshLater(uri.fsPath);
+        this.disposables.push(this.controller, this.lensesChanged, watcher, watcher.onDidChange(later), watcher.onDidCreate(later), watcher.onDidDelete(later), vscode.workspace.onDidOpenTextDocument((document) => document.languageId === "nanyx" && document.uri.scheme === "file" && later(document.uri)), vscode.languages.registerCodeLensProvider({ language: "nanyx" }, this), vscode.commands.registerCommand(exports.COMMAND_RUN_TEST, (id) => this.runOne(id)));
     }
     dispose() {
         clearTimeout(this.refreshTimer);
         this.disposables.forEach((disposable) => disposable.dispose());
     }
-    /** Lists the tests again a moment after a file changes, once for several changes together. */
-    refreshLater() {
+    /**
+     * Lists again, a moment after a file changes, the tests of the package or script it is in, once for several changes
+     * together; with no file, every package's and script's.
+     */
+    refreshLater(file) {
+        if (file === undefined) {
+            this.everything = true;
+        }
+        else if ((0, tests_1.isListed)(file, (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath))) {
+            this.changed.add(file);
+        }
+        else {
+            // A file in a directory whose packages aren't listed, as another worktree's, changes nothing listed.
+            return;
+        }
         clearTimeout(this.refreshTimer);
-        this.refreshTimer = setTimeout(() => void this.refresh(), 1000);
+        this.refreshTimer = setTimeout(() => void this.refresh(false), 1000);
     }
-    /** Lists the tests of each package in the workspace, and of each script open outside one, again. */
-    async refresh() {
+    /** Lists again now the tests of the package or script `file` is in, and of any not listed yet, as a save in live mode does. */
+    relist(file) {
+        this.changed.add(file);
+        return this.refresh(false);
+    }
+    /**
+     * Lists the tests of each package in the workspace, and of each script open outside one: every one's when `all` is
+     * set, as the view's refresh button asks, or else those of the packages and scripts files have changed in since, and
+     * of any not listed yet. At most `listingsAtOnce` run at once, and a refresh stops those of the one before.
+     */
+    async refresh(all = true) {
         // A listing asked for later is this one.
         clearTimeout(this.refreshTimer);
+        const everything = all || this.everything;
+        const changed = [...this.changed];
+        this.everything = false;
+        this.changed.clear();
         const executable = this.compiler();
         if (!executable) {
             return;
         }
-        const manifests = await vscode.workspace.findFiles("**/*.nyxp", "**/{node_modules,.git}/**");
-        const directories = manifests.map((manifest) => path.dirname(manifest.fsPath));
+        const generation = ++this.generation;
+        this.listing.forEach((process) => process.kill());
+        this.listing.clear();
+        // Without an exclude of its own, `findFiles` leaves out what `files.exclude` does.
+        const manifests = await vscode.workspace.findFiles("**/*.nyxp");
+        const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+        const directories = manifests.map((manifest) => manifest.fsPath).filter((manifest) => (0, tests_1.isListed)(manifest, folders)).map((manifest) => path.dirname(manifest));
         const scripts = vscode.workspace.textDocuments
             .filter((document) => document.languageId === "nanyx" && document.uri.scheme === "file" && document.fileName.endsWith(".nyx"))
             .map((document) => document.fileName)
@@ -99,10 +140,19 @@ class TestExplorer {
             ...directories.map((directory) => ({ target: directory, directory })),
             ...scripts.map((script) => ({ target: script, directory: path.dirname(script) }))
         ];
-        const found = await Promise.all(targets.map(async (target) => ({ ...target, listing: await this.list(executable, target.target, target.directory) })));
+        const names = targets.map(({ target }) => target);
+        const owners = new Set(changed.map((file) => (0, tests_1.ownerOf)(file, names)));
+        const stale = targets.filter(({ target }) => everything || owners.has(target) || !this.listings.has(target));
+        const found = await (0, tests_1.mapLimited)(stale, listingsAtOnce, async (target) => generation === this.generation ? { ...target, listing: await this.list(executable, target.target, target.directory) } : undefined);
+        // A newer refresh has stopped this one's listings, and shows its own.
+        if (generation !== this.generation) {
+            return;
+        }
+        found.forEach((each) => each && this.listings.set(each.target, each));
+        [...this.listings.keys()].filter((target) => !names.includes(target)).forEach((target) => this.listings.delete(target));
         this.roots.clear();
         const items = [];
-        for (const { target, directory, listing } of found) {
+        for (const { target, directory, listing } of this.listings.values()) {
             if (listing.tests.length === 0) {
                 continue;
             }
@@ -115,9 +165,12 @@ class TestExplorer {
     }
     /** The listing of `target`'s tests, run in `directory`: none when `nanyx test` can't list them, which it logs. */
     async list(executable, target, directory) {
-        const { lines, errors } = await collect((0, child_process_1.spawn)(executable, (0, tests_1.listArguments)(target), { cwd: directory }));
+        const process = (0, child_process_1.spawn)(executable, (0, tests_1.listArguments)(target), { cwd: directory });
+        this.listing.add(process);
+        const { lines, errors } = await collect(process);
+        this.listing.delete(process);
         const listing = (0, tests_1.listingOf)(lines);
-        if (!listing.built && errors.trim() !== "") {
+        if (!listing.built && errors.trim() !== "" && process.signalCode === null) {
             this.log(`nanyx test --list ${target}: ${errors.trim()}`);
         }
         return listing;

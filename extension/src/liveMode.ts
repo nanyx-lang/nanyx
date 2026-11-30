@@ -191,7 +191,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       void vscode.window.showInformationMessage("Live mode is for a .nyx file: open one first.");
       return;
     }
-    await Promise.all([this.refresh(), this.tests.refresh()]);
+    await Promise.all([this.refresh(), this.tests.relist(active.document.fileName)]);
     const info = this.infos.get(active.target.key);
     const file = active.document.fileName;
     const tests = this.testsOf(file);
@@ -264,7 +264,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       this.infos.set(target.key, info);
     }
     // The tests are listed again first, since the save may have added or removed some.
-    await this.tests.refresh();
+    await this.tests.relist(document.fileName);
     this.changed.fire();
     const setting = this.setting(target);
     const runs: Promise<void>[] = [];
