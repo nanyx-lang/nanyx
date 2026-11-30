@@ -717,7 +717,7 @@ let ``Each local reads back as the value it is, or is refused by name`` () =
     Assert.Equal<int list>([ 27 ], client.Launch [ 27 ])
     client.Stopped() |> ignore
     let locals = snd (client.Locals 1) |> Map.ofList
-    for name in [ "ratio"; "big"; "low"; "nothing"; "text"; "letter"; "scores"; "seen"; "maybe"; "quantity"; "counts"; "names"; "n" ] do
+    for name in [ "ratio"; "big"; "low"; "nothing"; "text"; "letter"; "scores"; "seen"; "maybe"; "quantity"; "drift"; "counts"; "names"; "n" ] do
         Assert.Equal(("Ok", locals.[name]), evaluate client 1 name)
     Assert.Equal(("Ok", "true"), evaluate client 1 "nothing != nothing")
     Assert.Equal(("Ok", "0.6000000000000001"), evaluate client 1 "ratio * 2.0")
@@ -725,7 +725,6 @@ let ``Each local reads back as the value it is, or is refused by name`` () =
         match evaluate client 1 name with
         | "Error", message -> message
         | _, value -> failwith $"{name} gave {value}"
-    Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'drift' can't be used: it is a quantity stored as a float", refused "drift")
     // The program doesn't keep `twice` or `cells` at this line: the compiler applied the one where it was bound, and
     // reads the other's length only. A local the source binds that the frame has no value for is refused by name.
     Assert.StartsWith("error NYX0324: Value an expression at a breakpoint can't use: 'twice' can't be used: this frame has no value for it at this line", refused "twice")

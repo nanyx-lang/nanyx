@@ -140,7 +140,7 @@ they were.
   written out when it has no type variables (`Evaluation.typeText`), so that `[]` and `"x"`, which a char's value is
   written as, read as what they were. Braces in a string are escaped, and `NaN` and the infinities written as a
   division. A local whose text can't read back is refused before compiling, with the reason: one cut short, a function,
-  a value no printer writes, an `MArray`, and a quantity stored as a float, which is written rounded to its display unit.
+  a value no printer writes, and an `MArray`. A quantity stored as a float can be used, as its text reads back exactly.
   So is a local the source has in scope there (`Evaluation.localsAt`) that the frame wrote no value for, which would
   otherwise read as unknown.
 - **Compiling** a script's copy goes through `Script.compileSourceIn`, with the packages the program found. A package's

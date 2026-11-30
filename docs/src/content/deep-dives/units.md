@@ -110,7 +110,9 @@ gives, as the last `1s` of `10m / 2s / 1s` is, is defaulted after the others and
 Once every type is known, `NumericLiterals.check` works out each one's number of default storage units exactly, the
 written number
 times its unit's `Scale`, and reads the literal as that plain number from then on (`ReadAs`), so the backend sees
-`500000000` where `500ms` is written and lays the measured value out as its storage. In an integer storage the number
+`500000000` where `500ms` is written and lays the measured value out as its storage. In a float storage, a number in a
+unit that is a whole number of default storage units is the `float` of the number times the unit's scale, as
+`number * 1unit` is, so that a float quantity's text reads back as it (see [Printing](#printing)). In an integer storage the number
 must be whole, so `1.5ns` is an error that says how to store it as a `float`, and it must fit the storage, as a plain
 literal must. A plain literal where a measured value is expected is an error: a number with no unit is never a measured
 value. `dbg` writes a measured value as its `toString` does (see [Printing](#printing)).
@@ -159,9 +161,15 @@ display unit, `0s`, and a number no unit fits in the default storage unit. Where
 is written as an exact decimal of the smallest unit it is one of instead: 13 of 0.2mm is `2.6mm`. A
 `float` or `F32` storage calls `__measuredFloatToString`, which writes the number in the first unit its magnitude is at
 least 1 of, `1.5s`, `2.0min` for `120s`, and in the last, the smallest, when it is under 1 of every unit, `0.25ns`,
-as a float is written, and zero as `0.0s`. A number within a millionth of a millionth of a whole one, relatively,
-counts as that whole one, as float arithmetic rounds: `90kmh + 10m / 1s` is `3.4999999999999996e-8` of a metre a
-nanosecond, and is written `35.0m/s`. Any other storage, a type variable's among them, is written in the default storage unit through its own `ToString`, so the
+as a float is written, and zero as `0.0s`. Its number of the unit has the fewest significant digits that read back as
+the value (`readBack`), as a plain `float`'s text does: the number of the unit, rounded to 1 significant digit, then 2,
+and so on to 17, until one times the unit's scale is the value. That is how a number with a unit is read where it is
+stored as a float, the `float` of its number times the scale (`NumericLiterals.storedAs`), so the text reads back as the
+value: `0.30000000000000004s` is `300.00000000000006ms` (#3299). A value no `float` of the unit is, as a scale that is
+not a power of two leaves some, is written in the next unit, and past the last in the default storage unit, which every
+value is. A derived dimension's unit, smaller than its default storage unit, is read back by dividing by how many of it
+make one, and a value no number of it is is written as the nearest, since no literal is written in it: `90kmh + 10m /
+1s` is `34.99999999999999m/s`. Any other storage, a type variable's among them, is written in the default storage unit through its own `ToString`, so the
 definition for a `Time(a)` requires `ToString(a)`. A module that can't write its dimension's default storage unit writes
 the dimension around a number of default storage units, `Time(1500000000)`, and a derived dimension in brackets,
 `(Length / Time)(1.0)`, so that it doesn't read as `Length` over `Time(1.0)` (`Dimension.applied`).

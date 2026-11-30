@@ -2,4 +2,4 @@
 -- runs its tests. It reads and writes JSON with nanyx.json, from the package index.
 package = (name = "todo.api", version = "0.1.0", sources = ["src/**/*.nyx"])
 host = (package = "nanyx.http.host")
-dependencies = [(package = "nanyx.json", version = "0.5")]
+dependencies = [(package = "nanyx.json", from = #version("0.5"))]

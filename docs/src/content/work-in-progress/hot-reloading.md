@@ -1,0 +1,132 @@
+---
+title: "Hot reloading"
+description: "Picking up a change to a program while it runs, without losing its state: a served program, the browser host and a console program"
+order: 9
+---
+
+Hot reloading is changing a program's code while it runs, and having the running program pick the change up without
+restarting or losing its state. None of it is built. Today a change to a served program means stopping `nanyx run` and
+starting it again, and [live mode](../standard-tools/vs-code-extension#live-mode) runs a program from its start on every
+save. This page is the design, agreed with the maintainer on 2026-11-30.
+
+# Decisions
+
+- **Code is never swapped under a running instance.** An instance's linear memory holds layouts the compiler chose
+  (union tags, closures' environments, reference counts, the shadow stack), inlining copies a function's code into its
+  callers, and a waiting task holds a continuation into the old code. Nothing in the source says that two builds lay
+  their values out alike. Erlang can swap code because its state is immutable terms of one stable format and its calls
+  go through a module's name; Nanyx has neither. So a reload starts a new instance of the new build, and what survives
+  is what the host can carry across: what is in a store it owns, or a value it reads through its type's description.
+- **So hot reloading is a host's.** What a reload keeps follows from the host's entry shape, from how much of the
+  program's state lives outside its instance. A served program keeps everything, a browser app keeps its model, and a
+  console program keeps what replaying its inputs rebuilds.
+- **It is for `nanyx run` and live mode alone.** A deployed runtime already makes an instance for each request, and
+  putting a new build in front of it is a deployment's business. The shape hashes and the message log below are kept
+  by the development runtime and are never part of a deployed build's format.
+- **A build that doesn't compile is never loaded.** The last build that compiled keeps running, and the editor shows
+  the new one's errors.
+
+# A served program
+
+The [HTTP host](../advanced/hosts#the-http-host) is nearly there. `WasmServer.serve` compiles the program to one
+module and answers each request with a fresh instance of it, and the one thing the requests share is the `KeyValue`
+store, which `nanyx run` keeps in `.nanyx/keyvalue` and so outlives the server, let alone a reload
+([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)). With `nanyx run --watch`, or live
+mode on a served program:
+
+- **The server swaps its module, not its listener.** It compiles the new build beside the old, and once it compiles
+  gives new requests to it. The listener never stops, so no connection is dropped.
+- **A request finishes on the build it started on.** Each request already holds the module it was answered with; an old
+  module is freed when its last request ends, rather than when the server stops, as now. For a moment requests of both
+  builds run at once and share the store, which is fine for development.
+- **The set-up shared between requests runs again.** When the host gains `init`
+  ([Serving HTTP](./hosts#serving-http)), a reload runs it again, since it is code too.
+- **What the store holds is the program's to read.** A value kept by the old build that the new one reads differently
+  is a migration, the same one a deployed program meets, not a reload's. The typed layer planned over `KeyValue` reports
+  one that no longer fits its type by the [shape hash](#types-that-change) a carried model uses.
+- **Pinned traces check the new build.** After a reload, the runtime replays the
+  [traces](../deep-dives/recording#traces) pinned in the project through the new build, and the editor shows each that
+  now diverges, at the call where it diverges. The extension already replays a picked trace on every save; this does it
+  for the pinned ones, on every reload.
+
+A connection that stays open, such as a streamed body or a WebSocket, would keep the build it started on until it ends.
+Neither exists yet.
+
+# The browser host
+
+The [browser host](./hosts#a-browser-host)'s model lives in its instance's memory, so the host has to carry it across.
+The entry's shape is what makes that possible: the model is one value, and every effect comes back to `update` as a
+message. The host keeps a log of the messages it gives `update`, and a reload does the first of these that works:
+
+1. **The model's type is unchanged: the model is carried across.** The old instance writes it through its type's
+   description and the new one reads it back, and `view` draws it. This is what a front-end developer expects: change
+   the view, and the form half filled in is still half filled in. It is kept even when `update` changed.
+2. **The model's type changed: the messages are replayed.** The new instance starts from its `init` and is given the
+   logged messages, in order. What `update` asks the host to do while it replays, a fetch or a timer, is answered from
+   the recording and not done again, as a [replay](../deep-dives/recording) answers a call, and `Clock` and `Random` are
+   answered from it too, so the replay reaches the state the new code would have reached. Where the new code makes a
+   call the recording doesn't have, the replay doesn't stop with NYX0321: it carries on live from there, with the state
+   it reached.
+3. **The messages can't be replayed: the app starts from `init`.** That is when the message type changed so that a
+   logged message no longer reads as one.
+
+An editor command, **Replay from start**, does the second even when the model's type is unchanged: after fixing a bug
+in `update`, the model carried across is still the one the bug made.
+
+# A console program
+
+A console program's state is in its instance's memory, part of it in the middle of a call or in a task that is waiting,
+so nothing can be carried across. A reload starts the new build from its start with its inputs answered from a recording
+of the old run: what it read from standard input, files, `Http` and the clock. It carries on live where the new code
+makes a call the recording doesn't have, or where the recording ends. That is `nanyx run --replay` with the ending the
+browser host needs, carrying on live instead of NYX0321; what it costs grows with how long the program had run.
+
+A program that wants its state kept across a reload can take a shape that keeps state apart from code. A terminal UI
+written as `init`, `update` and `view` over the planned `Terminal` context
+([Libraries for a host](./hosts#libraries-for-a-host)) would reload as the browser host does.
+
+# Types that change
+
+The compiler writes a **shape hash** of each type a host carries across into a custom section of a development build:
+a hash of the type's structural description. For the browser host that is the model's type and the message type, which
+are the program's own, so their structure is known. The typed layer over `KeyValue` uses the same hashes and the same
+rules, so one notion of a value still fitting its type serves a carried model and a stored record.
+
+- **The same hash:** the value is carried as it is.
+- **A different hash:** the value is read anyway, by these rules. A record field added with a
+  [default](./record-defaults) is filled with it, and a union case added changes nothing. A field removed or renamed, a
+  field whose type changed so the value no longer reads as it, and a case removed that the value holds, each fail at a
+  path, such as `Model.todos[].done`, and the path is what the editor shows.
+
+# What the editor shows
+
+The [Live mode view](../standard-tools/vs-code-extension#live-mode) gets a line for the last reload:
+
+```text
+Serving localhost:8080 · build 7, reloaded 12:03:04
+Build 8 has errors: still serving build 7
+Kept the model
+The model changed at Model.todos[].done: replayed 42 messages
+Replayed 17 of 42 messages: Fetch /api/items differs, live from there
+Restarted from init: message 3 no longer reads as a Message
+```
+
+A served program isn't stopped by `nanyx.live.timeLimit`, since a server never ends. The pinned traces that diverge
+after a reload are listed under the line, each linked to where it diverged.
+
+# Plan
+
+1. **A served program:** `nanyx run --watch` swaps the module under the listener, and live mode runs a served program
+   that way.
+2. **A replay that carries on live** where it diverges, instead of stopping with NYX0321. The browser host and a
+   console program both need it.
+3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself.
+4. **A console program:** starting again with its inputs replayed.
+
+# Open questions
+
+- **A library's type inside a model.** A type whose structure is hidden outside its home module, such as `Map`, is read
+  and written through its own encoding, not its description's structure; which is the context it provides
+  ([#2721](https://github.com/nanyx-lang/nanyx/issues/2721)), and what its shape hash covers, is open.
+- **How long a message log is kept.** A long session's replay takes as long as the session's messages take to run
+  again. Whether to keep a snapshot of the model now and then, and replay from the newest one that still reads, is open.

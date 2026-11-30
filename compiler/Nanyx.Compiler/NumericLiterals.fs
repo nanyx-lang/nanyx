@@ -368,7 +368,14 @@ module internal NumericLiterals =
             match outOfRange { Type = ty; Value = integer; At = span; Node = None; Operator = None; Requires = None } ty with
             | Some message -> Error (Diagnostics.at DiagnosticCodes.LiteralOutOfRange span $"'{written}' is {value.Numerator} '{baseUnit}': {message}")
             | None -> Ok integer
-        | _ -> Ok (FloatLit (Rational.toFloat value))
+        | _ ->
+            // In a unit that is a whole number of default storage units, the number is read as a `float` times that
+            // many, as `number * 1unit` is worked out, so that the text a float quantity is written as reads back as it
+            // (see the prelude's `__measuredFloatToString`, #3299).
+            match state.Units |> Map.tryFind unitName with
+            | Some info when Rational.isWhole info.Scale ->
+                Ok (FloatLit (Rational.toFloat (Rational.ofWritten number) * Rational.toFloat info.Scale))
+            | _ -> Ok (FloatLit (Rational.toFloat value))
 
     /// `state` with every literal settled, and each that cannot be of the type it has, as the constraints solve it, an
     /// error. A number with a unit is stored as its number of default storage units, the plain literal it is read as

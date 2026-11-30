@@ -46,7 +46,8 @@ there.
 
 The host provides contexts for what a page can do (`Dom`, `Fetch`, `Clock`, `Log`) and none for what it can't
 (`FileSystem`, `Env`). A library that requires `[FileSystem]` is then a compile error under the browser host, by the
-same check as for any other host. It provides `Random` from `crypto.getRandomValues`.
+same check as for any other host. It provides `Random` from `crypto.getRandomValues`. How it picks up a change to the
+code without losing its model is on [Hot reloading](./hot-reloading).
 
 Unlike the WASI worlds, this host's imports have no standard on the other side. The host package has to ship the
 JavaScript that implements them, and `nanyx build` has to write that file out beside the module (see
