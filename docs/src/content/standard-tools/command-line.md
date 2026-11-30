@@ -129,7 +129,7 @@ does a run where the `CI` environment variable is `true`, nor one with `--debug`
 
 ## `nanyx check`
 
-`nanyx check` checks a script, or every source file of a package, and writes nothing. Unlike `run`, it fails on any
+`nanyx check` checks a script, or every source file of a package, and writes nothing but the package's lockfile, which it brings up to date first, as `build` and `run` do. Unlike `run`, it fails on any
 error, including one a debug build would defer, and it shows every diagnostic, info and hints included. A test file,
 which the manifest's `tests` selects, is checked as `nanyx test` compiles it, and so is every file of a
 [test package](../tour/packages#test-packages).

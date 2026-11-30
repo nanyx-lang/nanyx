@@ -105,7 +105,7 @@ package = (
     ]
   )
 )
-dependencies = [(package = "nanyx.analysis", version = "0.63.0")]
+dependencies = [(package = "nanyx.analysis")]
 ```
 
 Name the package for what it checks, with `.lint` at the end, as `acme.lint`. Its `name` is the first part of its rules' codes, so the rule above reports as `acme/shortNames`, and `@allow(acme/shortNames)` suppresses it. Each rule has an `id`, in camelCase, a `title`, which heads each diagnostic it reports, a default `severity`, and a `description`; `unnecessary = true` says that what it reports is code that does nothing, which the editor draws faded. Because the rules are in the manifest, the compiler checks a project's `settings` and `@allow` against them without running the linter.

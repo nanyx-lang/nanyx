@@ -245,6 +245,20 @@ let ``A host the compiler doesn't ship needs a version`` () =
     )
 
 [<Fact>]
+let ``A dependency on a package the compiler ships, without a version, is the compiler's own`` () =
+    let manifest = okOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "nanyx.fs")])"""
+    let dependency = Assert.Single manifest.Dependencies
+    Assert.Equal(("nanyx.fs", FromIndex (VersionRequirement.tryParse Toolchain.version).Value), (dependency.Name, dependency.Source))
+    // As `nanyx install` writes it back.
+    Assert.Equal("""(package = "nanyx.fs")""", Manifest.entryText "" dependency.Name dependency.Source)
+
+[<Fact>]
+let ``A dependency the compiler doesn't ship needs a path or a version`` () =
+    let code, message = Assert.Single(errorsOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "acme.util")])""")
+    Assert.Equal(DiagnosticCodes.MissingManifestField.Code, code)
+    Assert.StartsWith("A dependency has no `path` or `version`", message)
+
+[<Fact>]
 let ``A value of the wrong kind is an error saying what it must be`` () =
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.InvalidManifestValue.Code, "Package must be a record, `(name = value, ...)`, not a list" ],
