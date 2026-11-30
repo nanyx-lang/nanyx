@@ -120,6 +120,58 @@ A library for a kind of host depends on the host's interface package, never on t
 - **Which hosts a library works with**, shown by the package index with nothing written by its author: a package's
   `api.json` lists the contexts it requires, and a host lists those it provides.
 
+# What a host doesn't build in
+
+A program can use only the contexts its host provides ([Hosts and contexts](../advanced/hosts#hosts-and-contexts)), and
+a [host library](../advanced/hosts#host-libraries) is for a host's authors: a program can't call what requires
+`HostRuntime` in it. So a program that wants Postgres under a host that doesn't provide it has no way to reach it. That
+is by design: it is how a host guarantees what no part of a program touches. The aim is to make it rare without giving
+the guarantee up, in two layers.
+
+## Hosts provide primitives, and drivers are packages
+
+A host provides a few low-level capabilities, and a client for Redis, Postgres or SMTP is an ordinary package written
+in Nanyx on them. The first is a **`Tcp` context**: connect to a host and port, write, read and close. It is provided
+by the console host and the HTTP host, under `nanyx run` on the runtime's own imports and in a component on
+`wasi:sockets`. TLS comes later, on top of it.
+
+- **The guarantee holds.** A driver requires `[Tcp]`, and so does everything that calls it, up to the entry; a host
+  that withholds `Tcp` withholds every driver.
+- **Traces still replay.** What a connection reads comes through host calls, so a request's trace replays with no
+  database running.
+- **It runs under every host that provides `Tcp`**, with no host knowing about the database. That is where WASI is
+  heading too: a few standard capabilities, and libraries on them.
+
+It costs each protocol a client written in Nanyx, and the hosts sockets and TLS, once.
+
+**The first driver is Redis**: a `nanyx.redis` package over `Tcp`. Its protocol, RESP, is a few lines of text framing,
+against Postgres's authentication, extended query protocol and type encodings, and a local Redis needs no TLS, so it
+proves `Tcp` before TLS exists. It is useful straight away, as a cache or a store shared by a served program's requests.
+Postgres follows, once the approach is proven:
+
+- **A `query` that reads rows as a type**: SQL text with its parameters passed apart, never spliced in, and each row
+  decoded by the row type's description, as `nanyx.json`'s decoders are. A linter package, not the compiler, checks a
+  query's columns and parameters against the project's schema.
+- **Transactions as a scoped context**: `transaction { ... }` supplies a `[Tx]` that commits when the block returns and
+  rolls back when it fails, and a cursor in the transaction's scope can't leave it (NYX0233), as on
+  [Contexts](../advanced/contexts#types-in-a-scope).
+
+## Host extensions, for what needs native code
+
+What can't be written over primitives, such as a native library, the system's keychain or a GPU, would be a **host
+extension**: a package that declares a context and implements it with foreign functions, as a host does. A program
+names its extensions in its manifest beside its host,
+
+```
+host = (package = "nanyx.cli.host")
+extensions = [(package = "acme.keychain")]
+```
+
+and the toolchain runs the host's `run` with each extension's `provide` around the entry, so the entry is given the
+host's contexts and the extensions'. What a program may touch is still decided in one place, its manifest. The hard
+part is the embedder's: `nanyx run` has to load an extension's native implementation, and a component build has to
+import the extension's WIT. It waits for a case that can't be built on primitives.
+
 # The test runner is a host
 
 `nanyx test` runs the program under a test host, `nanyx.test.host`, which runs test functions instead of an `@entry`
@@ -149,6 +201,9 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 2. **The test host**: built ([Test builds](../deep-dives/test-builds)).
 3. **The rest of [Serving HTTP](#serving-http).** The HTTP host's component root, exporting `wasi:http/handler`, is
    built ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)).
+4. **A `Tcp` context ([#3428](https://github.com/nanyx-lang/nanyx/issues/3428)), then `nanyx.redis`
+   ([#3429](https://github.com/nanyx-lang/nanyx/issues/3429))**, as [What a host doesn't build in](#what-a-host-doesnt-build-in)
+   plans; then TLS and Postgres.
 
 # Open questions
 
@@ -160,3 +215,8 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
   it, and how does the build write it out? The playground host ships its runner in `packages/nanyx.playground.host/runner`,
   outside its `sources`, which the compiler built for the browser publishes with the page; a general mechanism is open.
 - **Composing hosts.** Language-level, or a dedicated host? See [Composing hosts](#composing-hosts).
+- **Bytes.** `Tcp` reads and writes `string`s to start with, as `KeyValue` does, which serves a text protocol such as
+  Redis's. A protocol with binary data, such as Postgres's, and Redis's binary-safe values want a bytes type, which the
+  standard library doesn't have.
+- **Loading a host extension's native code** under `nanyx run`, and its imports in a component. See
+  [Host extensions](#host-extensions-for-what-needs-native-code).
