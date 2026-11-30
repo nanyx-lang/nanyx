@@ -28,10 +28,10 @@ module MeasuredText =
             decimalScales: bigint list *
             before: string *
             after: string
-        /// `__measuredFloatToString` of its number of default storage units, a `float`, times `factor` where it has one,
-        /// with the units it may be written in, their scales, the default display unit for zero, and what is written
-        /// around a number of default storage units.
-        | FloatUnits of factor: float option * names: string list * scales: float list * display: string * before: string * after: string
+        /// `__measuredFloatToString` of its number of default storage units, a `float`, with the units it may be written
+        /// in, their scales, the default display unit for zero, and what is written around a number of default storage
+        /// units.
+        | FloatUnits of names: string list * scales: float list * display: string * before: string * after: string
         /// `__measuredRatioToString` of its number of its parts' default storage units, an `int`, with the name of its
         /// parts' default display units, how many of the one the other is, as a numerator and a denominator, and what
         /// is written around a number of default storage units.
@@ -133,9 +133,7 @@ module MeasuredText =
         if Dimension.isDerived dimension then
             match derivedDisplay dimension units, stored with
             | Some (name, scale), StoredInt -> RatioUnits(name, scale.Numerator, scale.Denominator, before, after)
-            // Multiplied by how many display units a storage unit is, which rounds less than dividing by the scale.
-            | Some (name, scale), StoredFloat ->
-                FloatUnits(Some (Rational.toFloat (Rational.divide Rational.one scale)), [ name ], [ 1.0 ], name, before, after)
+            | Some (name, scale), StoredFloat -> FloatUnits([ name ], [ Rational.toFloat scale ], name, before, after)
             | _ -> Framed(before, after)
         else
             let display = units |> List.tryFind (fun info -> info.IsDisplay && info.Dimension = dimension) |> Option.map _.Name |> Option.defaultValue ""
@@ -156,5 +154,5 @@ module MeasuredText =
                     before,
                     after
                 )
-            | StoredFloat -> FloatUnits(None, units |> List.map _.Name, units |> List.map (_.Scale >> Rational.toFloat), display, before, after)
+            | StoredFloat -> FloatUnits(units |> List.map _.Name, units |> List.map (_.Scale >> Rational.toFloat), display, before, after)
             | StoredOther -> Framed(before, after)

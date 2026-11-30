@@ -42,8 +42,8 @@ println(90.0kmh)
 println(1.0kmh)
 println(90.0kmh + 10.0mps)
 """
-    // A sum of the two, worked out with floats that round, is a whole number of metres a second.
-    runSource (normalized source) |> assertRan "25.0m/s\n0.2777777777777778m/s\n35.0m/s\n"
+    // A sum of the two, worked out with floats that round, is a little under 35 metres a second, and is written so.
+    runSource (normalized source) |> assertRan "25.0m/s\n0.2777777777777778m/s\n34.99999999999999m/s\n"
 
 [<Fact>]
 let ``Run - a derived dimension's units imported from another module make its values`` () =

@@ -3090,13 +3090,12 @@ yet](./recording#what-cant-be-recorded-yet)).
 # NYX0324: Value an expression at a breakpoint can't use
 
 An expression evaluated where the debugger stopped names a local whose value can't be rebuilt as it is: a function, a
-value no printer writes, a mutable array, a quantity stored as a float, which is written rounded to its display unit, or
-a local of a frame further out whose value was cut short, or one the frame has no value for at that line. Or its value,
+value no printer writes, a mutable array, or a local of a frame further out whose value was cut short, or one the frame has no value for at that line. Or its value,
 written again, doesn't read the same. The
 message names the local and why:
 
 ```text
-error NYX0324: Value an expression at a breakpoint can't use: 'delay' can't be used: it is a quantity stored as a float, which is written rounded to its display unit
+error NYX0324: Value an expression at a breakpoint can't use: 'cells' can't be used: it is a mutable array, which an expression would only get a copy of
 ```
 
 To fix it, write the expression without that local, or stop in the frame that has it whole
