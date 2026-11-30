@@ -422,6 +422,8 @@ a type no `dbg` could write is shown by its type, `<value of MArray(int)>`, and 
 [`nanyx run --show-values`](./command-line#nanyx-run), and shows only the values of the script or the package's own
 files, not of the library's.
 
+The values, a live run's, a test's or a [replayed trace](#traces)'s, are drawn in the `nanyx.valueForeground` and`nanyx.valueBackground` theme colours, an inlay hint's unless your theme sets them, so that they stand apart from comments; change them under `workbench.colorCustomizations`. Values from before an edit to the file are faded.
+
 A save while a run is still going stops it and starts another, and a run that takes longer than `nanyx.live.timeLimit`
 seconds is stopped, so a program that never ends doesn't keep a process busy.
 
@@ -454,7 +456,9 @@ The program runs in a terminal of its own in the panel, so it reads what you typ
 does. The debugger listens on a port of 127.0.0.1 that the system chooses (`nanyx run --debug --dap-port 0`), and the
 session connects to it. With `"console": "debugConsole"`, what the program writes is in the Debug Console instead, and
 its input is empty. Where there is no terminal to run it in, as in VS Code for the web, it runs that way, and the Debug
-Console says so. If the debugger doesn't start, because the program doesn't compile, say, its terminal says why.
+Console says so. If the debugger doesn't start, because the program doesn't compile, say, its terminal says why. A served
+program, such as one under the HTTP host, can't be debugged yet: the session says so, and to replay one of its requests
+in the [Traces](#traces) view instead.
 
 A `launch.json` configuration of type `nanyx` names what to debug. Its snippets, **Nanyx: Debug the current file** and
 **Nanyx: Debug a package**, write one:

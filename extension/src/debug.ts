@@ -89,6 +89,15 @@ export function portIn(text: string): number | undefined {
   return Number.isInteger(port) && port > 0 && port <= 65535 ? port : undefined;
 }
 
+/**
+ * Why the debugger won't start, if `nanyx` wrote that to its port file, `text`, in place of a port: `error: ` and the
+ * reason, as for a served program, which can't be debugged yet.
+ */
+export function refusalIn(text: string): string | undefined {
+  const written = text.trim();
+  return written.startsWith("error: ") ? written.slice("error: ".length) : undefined;
+}
+
 /** The directory a session for `program` runs in: `cwd`, or the script's directory, or the package's. */
 export function workingDirectory(program: string, cwd: string | undefined): string {
   if (cwd) {
