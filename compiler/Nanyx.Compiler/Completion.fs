@@ -20,6 +20,40 @@ let internal usesAround (syntax: Module) (offset: int) : (Expression * SourceSpa
         | UseIn(value, body) when Hover.contains offset body.Span -> [ value, expr.Span ]
         | _ -> [])
 
+/// The value defs whose statements contain `offset`, innermost first, each as its name, its annotation, the span of its
+/// statement and its value.
+let internal defsAround (syntax: Module) (offset: int) : (Identifier * TypeExpr option * SourceSpan * Expression) list =
+    let local =
+        Hover.expressionsAt offset syntax
+        |> List.collect (fun expr ->
+            match expr.Kind with
+            | Block statements ->
+                statements
+                |> List.choose (fun statement ->
+                    match statement.Kind with
+                    | DefStatement(_, name, annotation, value) when Hover.contains offset statement.Span ->
+                        Some (name, annotation, statement.Span, value)
+                    | _ -> None)
+            | _ -> [])
+    let rec topLevel (items: TopLevelItem list) =
+        items
+        |> List.collect (fun item ->
+            match item.Kind with
+            | Def (ValueDef(_, name, annotation, value)) when Hover.contains offset item.Span -> [ name, annotation, item.Span, value ]
+            | ModuleBlock(_, inner) -> topLevel inner
+            | _ -> [])
+    local @ topLevel syntax
+
+/// The symbol a def declares: the first value of its name declared in its statement, since a def's name comes before
+/// its value.
+let internal defSymbol (typed: TypedModule) (name: Identifier, _, statement: SourceSpan, _) : Symbol option =
+    typed.Symbols
+    |> Map.values
+    |> Seq.filter (fun symbol ->
+        (symbol.Kind = TopLevelValue || symbol.Kind = LocalValue) && symbol.Name = name && SourceSpan.contains statement symbol.Declaration)
+    |> Seq.sortBy (fun symbol -> symbol.Declaration.Start)
+    |> Seq.tryHead
+
 /// The names that can be written unqualified at `offset` in the compiled root module, one symbol for each name,
 /// ordered by name. Where several declarations of a name are in scope, the nearest is the one the name means: the one
 /// with the narrowest scope (a parameter before a top-level def, a top-level def before an import), and of equal
