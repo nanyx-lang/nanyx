@@ -53,7 +53,7 @@ println("Hello!")
 | `::host acme.server ../server` | Runs the script under the host package in a directory, relative to the script | `host = (package = "acme.server", path = "../server")` |
 | `::install acme.json ../json` | Depends on the package in a directory, so the script can import its public modules, `import acme.json/parse` | `dependencies = [(package = "acme.json", path = "../json")]` |
 | `::install acme.json 1.2.0` | Depends on a package from the [package index](../tour/packages#package-dependencies), at exactly that version | `dependencies = [(package = "acme.json", version = "1.2.0")]`, locked in `nanyx.lock` |
-| `::install nanyx.cli` | Depends on a package the compiler ships | `dependencies = [(package = "nanyx.cli", version = "0.61.0")]` |
+| `::install nanyx.cli` | Depends on a package the compiler ships | `dependencies = [(package = "nanyx.cli", version = "0.62.0")]` |
 | `::linter nanyx.lint` | Turns the official linter on, with every rule at its default severity | `linters = [(package = "nanyx.lint")]` |
 | `::lint unusedBindings #error` | Sets a rule's severity (`#error`, `#warning`, `#info`, `#hint` or `#off`) for the linter of the nearest `::linter` above it | `settings = (rules = (unusedBindings = #error))` in that linter's entry |
 | `::format lineWidth 80` | Sets one of the formatter's settings, `lineWidth` or `indentSize` | `formatter = (lineWidth = 80)` |
