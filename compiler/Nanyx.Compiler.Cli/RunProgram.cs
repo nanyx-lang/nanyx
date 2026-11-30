@@ -86,8 +86,10 @@ internal static partial class CliCommands
                     return 1;
                 }
 
-                tracing = RequestTracingOf(result, packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!, programArguments.Head);
-                errors.WriteLine($"Keeping a trace of each request in {shell.DisplayPath(TraceStore.directoryIn(packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!))}, the newest {TraceStore.keep}: the requests are kept in full, which may be secret. --no-traces keeps none.");
+                // A package's traces are kept under its root, and a script's beside it.
+                var root = packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!;
+                tracing = RequestTracingOf(result, root, programArguments.Head);
+                errors.WriteLine($"Keeping a trace of each request in {shell.DisplayPath(TraceStore.directoryIn(root))}, the newest {TraceStore.keep}: the requests are kept in full, which may be secret. --no-traces keeps none.");
             }
 
             return Serve(shell, programArguments, wasm, port, errors, tracing);
@@ -116,7 +118,6 @@ internal static partial class CliCommands
         return exitCode;
     }
 
-    /// <summary>The root a program names its files from (see <c>WasmOptions.SourceRoot</c>): none for a script.</summary>
     /// <summary>
     /// The files the code of <paramref name="result"/> is in, as its spans name them, that are <paramref name="program"/>'s
     /// own: the script at that full path, or those in the package directory it names. None without one.
@@ -135,6 +136,7 @@ internal static partial class CliCommands
             .Where(file => Path.IsPathRooted(file) && (file == full || file.StartsWith(directory, StringComparison.Ordinal)));
     }
 
+    /// <summary>The root a program names its files from (see <c>WasmOptions.SourceRoot</c>): none for a script.</summary>
     private static FSharpOption<string> SourceRoot(string? packageRoot) =>
         packageRoot is null ? FSharpOption<string>.None : FSharpOption<string>.Some(packageRoot);
 

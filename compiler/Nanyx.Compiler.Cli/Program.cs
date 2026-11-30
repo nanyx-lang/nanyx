@@ -672,6 +672,21 @@ internal static partial class CliCommands
         return result;
     }
 
+    /// <summary>The manifest of the package whose source file is at <paramref name="path"/>, a full path; null for a script.</summary>
+    private static string? ManifestOf(Shell shell, string path) =>
+        PackageModule.sourceFilesOf(shell.Packages, path) is not null
+        && ManifestModule.tryFind(Path.GetDirectoryName(path)!) is { IsOk: true } found && found.ResultValue is { } manifest
+            ? manifest.Value
+            : null;
+
+    /// <summary>
+    /// The root of the package whose source file is at <paramref name="path"/>, a full path, the directory of its
+    /// manifest; null for a script. A file of a package builds as part of it, so it names its files from there, as the
+    /// package's program does, and keeps its traces there.
+    /// </summary>
+    private static string? PackageRootOf(Shell shell, string path) =>
+        ManifestOf(shell, path) is { } manifest ? Path.GetDirectoryName(manifest) : null;
+
     /// <summary>
     /// Downloads into the package cache the packages from the index that the script <paramref name="inputFile"/> pins
     /// with its <c>::install</c> lines, and the packages they depend on, unless the cache holds them all already (see
@@ -690,10 +705,9 @@ internal static partial class CliCommands
         var store = PackageStoreModule.downloading(shell.Packages);
         // A file of a package builds as part of it, so the package's lockfile is what's brought up to date, as a build of
         // the package would bring it, rather than a script's pins.
-        if (!listPulled && PackageModule.sourceFilesOf(shell.Packages, path) is not null
-            && ManifestModule.tryFind(Path.GetDirectoryName(path)!) is { IsOk: true } found && found.ResultValue is { } manifest)
+        if (!listPulled && ManifestOf(shell, path) is { } manifest)
         {
-            return TryUpdateLockfile(shell, manifest.Value, frozen: false, out _);
+            return TryUpdateLockfile(shell, manifest, frozen: false, out _);
         }
 
         var source = File.ReadAllText(path);
@@ -1254,7 +1268,14 @@ internal static partial class CliCommands
         // program reaches it.
         var deferred = ErrorsDeferred(result);
         ReportDeferredRun(shell, deferred, result.Diagnostics);
-        return RunProgram(shell, result, deferred, memoryCheck, timings, [inputFile, .. programArguments ?? []], inlineCalls, allowedDirectories, HostSettings.port(Script.hostOf(shell.Packages, shell.FullPath(inputFile)), FSharpOption<HostEntry>.None), null, profile, yieldAtEveryWait, dbgTo, showValues ? shell.FullPath(inputFile) : null, debug is null ? null : Path.GetDirectoryName(shell.FullPath(inputFile)), debug, record, noTraces: noTraces);
+        // A file of a package runs as its package's program does: served on the port its manifest's host settings give,
+        // naming its files from the package's root, and keeping its traces there.
+        var package = ManifestOf(shell, shell.FullPath(inputFile)) is { } manifest && PackageModule.findIn(shell.Packages, manifest) is { IsOk: true } found ? found.ResultValue : null;
+        var port = package is null
+            ? HostSettings.port(Script.hostOf(shell.Packages, shell.FullPath(inputFile)), FSharpOption<HostEntry>.None)
+            : HostSettings.port(package.Host, package.Manifest.Host);
+        var packageRoot = package?.Manifest.Root;
+        return RunProgram(shell, result, deferred, memoryCheck, timings, [inputFile, .. programArguments ?? []], inlineCalls, allowedDirectories, port, packageRoot, profile, yieldAtEveryWait, dbgTo, showValues ? shell.FullPath(inputFile) : null, debug is null ? null : packageRoot ?? Path.GetDirectoryName(shell.FullPath(inputFile)), debug, record, noTraces: noTraces);
     }
 
     /// <summary>

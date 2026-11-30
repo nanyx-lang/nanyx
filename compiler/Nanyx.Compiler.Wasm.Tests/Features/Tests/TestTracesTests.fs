@@ -42,6 +42,27 @@ let ``nanyx test keeps a trace of each test's run, with the calls it made`` () =
     Assert.Equal(4, (TraceStore.list directory.Path None).Length)
 
 [<Fact>]
+let ``nanyx test of one file of a package keeps its traces under the package's root, not beside the file (#3397)`` () =
+    use directory = new TempDirectory()
+    directory.Write "checks.nyxp" $"""(
+  package = (name = "checks", version = "0.1.0", sources = ["src/**/*.nyx"])
+  {consoleHostEntry}
+)
+"""
+    directory.Write "src/main.nyx" """module main
+
+@entry
+def main = {
+  print("hi")
+}
+"""
+    directory.Write "src/checks.nyx" checks
+    let outcome = nanyxInWithVariables directory.Path [ "GREETING", "hello" ] [ "test"; Path.Combine("src", "checks.nyx") ]
+    Assert.True((outcome.ExitCode = 0), outcome.StandardError + outcome.StandardOutput)
+    Assert.Equal<string list>([ "adds up"; "reads the greeting" ], TraceStore.list directory.Path None |> List.map _.Header.Function.Name |> List.sort)
+    Assert.False(Directory.Exists(TraceStore.directoryIn (Path.Combine(directory.Path, "src"))))
+
+[<Fact>]
 let ``nanyx test keeps no traces with --no-traces, or when the CI variable is true`` () =
     use directory = new TempDirectory()
     directory.Write "checks.nyx" checks
