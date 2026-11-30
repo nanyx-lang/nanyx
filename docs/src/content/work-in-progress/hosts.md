@@ -57,8 +57,8 @@ JavaScript that implements them, and `nanyx build` has to write that file out be
 The [HTTP host](../advanced/hosts#the-http-host) is built: its entry is a `Request -> Response` handler, and
 `nanyx run` serves it with a fresh instance per request. What it still needs:
 
-- **More contexts.** It provides `Http`, `Async`, `Random` and `Clock`. `Log`, `Env` and `KeyValue` (below) are
-  planned, and later perhaps a database. `Log` doesn't exist yet. `Env`'s members are written in the console host's root
+- **More contexts.** It provides `Http`, `Async`, `Random`, `Clock` and `KeyValue`. `Log` and `Env` are planned, and
+  later perhaps a database. `Log` doesn't exist yet. `Env`'s members are written in the console host's root
   module; moved into the [host library](../advanced/hosts#host-libraries) `nanyx.wasi`, they could be shared. It won't
   provide `Console` or `FileSystem`.
 - **Route patterns.** A `#Path` pattern would match a path and bind its parts. It isn't built; the
@@ -74,27 +74,18 @@ The [HTTP host](../advanced/hosts#the-http-host) is built: its entry is a `Reque
   }
   ```
 
-- **State kept between requests: a `KeyValue` context** ([#3399](https://github.com/nanyx-lang/nanyx/issues/3399)).
-  Each request keeps its own instance, and a program keeps what must outlast a request in a store the host provides,
-  read and written through a context, as it reads the time through `Clock`. This is decided; it isn't built.
-  - **Why not memory shared between requests.** A component `nanyx build` writes is served by `wasmtime serve`, or any
-    runtime of `wasi:http/service`, with an instance per request too, so memory kept between requests would work under
-    `nanyx run` and be lost once deployed. A request's [trace](../standard-tools/command-line#nanyx-traces) can be
-    replayed because everything the handler reads comes through a host call; a read of the store is one more, where
-    memory shared between requests would be state no trace records. And one request can't see another's memory, which
-    concurrency and crash boundaries rely on.
-  - **The context.** `KeyValue` has `get`, `set`, `delete` and `keys`, with `string` keys and values to start with. A
-    handler that requires `[KeyValue]` is given it by the host, as it is given `Clock`.
-  - **Where it keeps its data.** Under `nanyx run`, in a file in the project's `.nanyx`, beside its traces, so the
-    data outlives a restart and stays out of git. A component built for a runtime maps it onto `wasi:keyvalue`, the
-    WASI interface for a store the runtime provides; which runtimes provide one, and how they are told where, is to
-    check before that part is built.
-  - **Tests.** A test supplies an instance kept in memory with `use`, with no host and no file.
-  - **Later.** A typed layer, a library over `KeyValue` that writes and reads records through their type descriptions,
-    so a program doesn't write JSON by hand; and a database context for a program that outgrows a key-value store.
-    Neither changes the context.
-
-  Once it's built, `examples/todo.api` keeps its todos in it rather than starting each request from seeded ones.
+- **More of `KeyValue`.** The store a program keeps state in between requests is built
+  ([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)); no memory is shared between
+  requests, since a deployed runtime gives each request an instance too, and a request's trace records what it read
+  from the store. What is still to come:
+  - **In a component** ([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)). The component root doesn't provide
+    `KeyValue` yet, so a component build of a program that requires it is `NYX0237`. It would map `KeyValue` onto
+    `wasi:keyvalue`, the WASI interface for a store the runtime provides. `wasmtime serve`'s own store is kept in
+    memory and starts afresh for each instance, so it keeps nothing between requests; Spin 4.1 serves
+    `wasi:http/handler@0.3.0` and provides `wasi:keyvalue` stores it is told of in its manifest, untried.
+  - **A typed layer**, a library over `KeyValue` that writes and reads records through their type descriptions, so a
+    program doesn't write JSON by hand; and a database context for a program that outgrows a key-value store. Neither
+    changes the context.
 - **Set-up shared between requests.** When a program needs something made once, such as its configuration or a
   connection pool, the entry gains a second part. It doesn't keep state: that is `KeyValue`'s. It is still one shape,
   and it mirrors the browser host's `init`:

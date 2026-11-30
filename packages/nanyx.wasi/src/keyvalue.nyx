@@ -1,0 +1,71 @@
+--| The `nanyx` runtime's own `nanyx:keyvalue`, a store that outlives the program's instance, on which
+  the HTTP host's core root provides `KeyValue` under `nanyx run`, so that a request handler keeps
+  state from one request to the next.
+export module keyvalue
+
+import nanyx/host
+
+@extern("nanyx:keyvalue", "get")
+def storeGet: [HostRuntime] I32, I32 -> I32
+
+@extern("nanyx:keyvalue", "keys")
+def storeKeys: [HostRuntime] () -> I32
+
+@extern("nanyx:keyvalue", "receive")
+def storeReceive: [HostRuntime] I32 -> ()
+
+@extern("nanyx:keyvalue", "set")
+def storeSet: [HostRuntime] I32, I32, I32, I32 -> ()
+
+@extern("nanyx:keyvalue", "delete")
+def storeDelete: [HostRuntime] I32, I32 -> ()
+
+-- Keys and values are passed as UTF-8. `get` and `keys` keep what they give, and give its length,
+-- which `receive` then copies to where the program has made room for it: `get` gives -1 when nothing
+-- is kept under the key, and `keys` writes each key as its length, an `i32`, then its bytes.
+
+--| The value the store keeps under `key`, or `#notFound` when there is none.
+export def getOnRuntime: [HostRuntime] string -> #some(string) | #notFound = { key ->
+  def length = storeGet(addressOf(key), byteLength(key))
+  keepAlive(key)
+  if length < 0 then #notFound else #some(received(length))
+}
+
+--| Keeps `value` under `key` in the store, in place of what was kept there.
+export def setOnRuntime: [HostRuntime] string, string -> () = { key, value ->
+  storeSet(addressOf(key), byteLength(key), addressOf(value), byteLength(value))
+  keepAlive(key)
+  keepAlive(value)
+}
+
+--| Removes what the store keeps under `key`, if anything is.
+export def deleteOnRuntime: [HostRuntime] string -> () = { key ->
+  storeDelete(addressOf(key), byteLength(key))
+  keepAlive(key)
+}
+
+--| The keys the store keeps something under, in order.
+export def keysOnRuntime: [HostRuntime] () -> list(string) = { _ ->
+  def length = storeKeys()
+  def buffer = allocate(length + 1)
+  storeReceive(buffer)
+  def keys = keysAt(buffer, buffer + length, [])
+  free(buffer)
+  keys
+}
+
+--| The `length` bytes the store kept, as text.
+def received: [HostRuntime] I32 -> string = { length ->
+  def buffer = allocate(length + 1)
+  storeReceive(buffer)
+  def text = stringAt(buffer, length)
+  free(buffer)
+  text
+}
+
+--| The keys written from `address` up to `end`, after `keys`, the ones before them, last first.
+def keysAt: [HostRuntime] I32, I32, list(string) -> list(string) = { address, end, keys ->
+  if address >= end then list.reverse(keys) else
+    def length = readI32(address)
+    keysAt(address + 4 + length, end, [stringAt(address + 4, length), ...keys])
+}

@@ -54,10 +54,43 @@ Serving http://localhost:3000/ (Ctrl+C to stop)
 
 Open `http://localhost:3000/hello/Ada` and it answers `Hello, Ada!`.
 
+# Keep state between requests
+
+Each request is answered by a fresh instance of the program, so a value the handler makes is gone when it has
+answered. What it must keep, it keeps in `KeyValue`, a store of strings by key that the host provides. A handler that
+requires it gets it: here `POST /notes` keeps the request's body as a note, and `GET /notes` lists them.
+
+```nanyx fragment
+@entry
+def main: [KeyValue] Request -> Response = { request ->
+  match (request.method, string.split(Request.path(request), on = "/"))
+    | (#post, ["", "notes"]) ->
+      set("notes", notes() ++ request.body ++ "\n")
+      Response.text(201, "Noted")
+    | (#get, ["", "notes"]) -> Response.text(200, notes())
+    | _ -> Response.text(404, "Not Found")
+}
+
+--| The notes kept so far, one a line.
+def notes: [KeyValue] () -> string = { _ ->
+  match get("notes")
+    | #some(kept) -> kept
+    | #notFound -> ""
+}
+```
+
+`get(key)` gives `#some(value)` or `#notFound`, `set(key, value)` keeps a value, `delete(key)` removes one, and
+`keys()` lists the keys in order. `nanyx run` keeps them in the project's `.nanyx` folder, so they are still there when
+the server restarts. A test gives the handler a store of its own, kept in memory, with `keyvalue.inMemory`
+([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)). The todo API in
+[`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) is a larger example.
+
 # Key concepts
 
 - **The handler is the entry point.** The HTTP host takes a `Request -> Response`, and provides `Http` for requests
-  the handler makes itself, but neither `Console` nor `FileSystem`: a library that writes files can't be used here.
-- **Each request runs on its own.** Every request is answered by a fresh instance of the program, so nothing is shared
-  between requests, and one whose handler crashes is answered with a 500 while the others carry on.
+  the handler makes itself, and `KeyValue` for what it keeps, but neither `Console` nor `FileSystem`: a library that
+  writes files can't be used here.
+- **Each request runs on its own.** Every request is answered by a fresh instance of the program, so no memory is
+  shared between requests, and one whose handler crashes is answered with a 500 while the others carry on. What
+  outlasts a request is in `KeyValue`.
 - **Pattern matching on routes**, with list patterns over the path's parts: readable routing without a framework.

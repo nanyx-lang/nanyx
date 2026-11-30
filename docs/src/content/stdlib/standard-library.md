@@ -34,6 +34,8 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
 - [async](./async) — `Async`, the context of the functions that can wait (`nanyx/async`)
 - [random](./random) — `Random`, random numbers from the host or from a seed (`nanyx/random`)
 - [clock](./clock) — `Clock`, the time of day from `now`, a timer from `ticks`, and `sleep` (`nanyx/clock`)
+- [keyvalue](./keyvalue) — `KeyValue`, a store of strings by key, which keeps state between a server's requests
+  (`nanyx/keyvalue`)
 - [host](./host) — what a host package is written on, which a program never imports (`nanyx/host`):
   - [host.runtime](./host-runtime) — the privileged layer a host is written on
   - [host.memory](./host-memory) — a host's access to linear memory, for the foreign functions it calls

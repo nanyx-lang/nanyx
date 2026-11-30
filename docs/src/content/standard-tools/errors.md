@@ -1913,6 +1913,11 @@ The error is reported at `@entry`, and shows the type the host expects and the t
 contexts it requires, and names each context the entry point requires that the host doesn't provide. To fix it, give the entry point the shape the host
 expects: for a command-line program, a function that takes nothing.
 
+A component build, `nanyx build`, runs the entry point under the host's component root, which may provide fewer contexts
+than `nanyx run` does, and says so: the HTTP host's component root doesn't provide `KeyValue` yet, so a program that
+keeps state in it runs under `nanyx run` but can't be built as a component
+([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)).
+
 # NYX0238: HostRuntime required outside a host
 
 A definition or call requires `HostRuntime`, the context a host is written on. The toolchain provides it only to the
@@ -2511,12 +2516,13 @@ def values: a, Type(a) -> int = { value, t ->
 
 To fix it, use the value where it is opened, with the field's `type`.
 
-# NYX0275: Component root provides other contexts than its core root
+# NYX0275: Component root provides a context its core root doesn't
 
 A host's [component root](../advanced/hosts#writing-a-host), which `nanyx build` builds a WebAssembly component from,
-provides a context in its `run` that the host's core root doesn't, or doesn't provide one the core root does. A program
-that runs under the one would then not run under the other. It is reported at the component root's `run`, when a program
-is built as a component.
+provides a context in its `run` that the host's core root doesn't. A program written for the component would then not
+run under `nanyx run`. It is reported at the component root's `run`, when a program is built as a component. A component
+root may provide fewer contexts than its core root: a program that requires one it lacks is
+[`NYX0237`](#nyx0237) at its entry point, in a component build.
 
 ```nanyx fragment
 export module shout.host.wasi
@@ -2533,7 +2539,7 @@ export def run: [HostRuntime] ([Extra, Log] () -> a) -> () = { entry ->
 }
 ```
 
-To fix it, provide the same contexts in both roots.
+To fix it, provide the context in the core root too, or not in the component root.
 
 # NYX0276: Foreign function of the compiler's own module
 

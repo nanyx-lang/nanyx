@@ -37,7 +37,7 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
 - **The runtime's own imports.** What WASI preview 1 lacks, the `nanyx` runtime supplies under a module name of its
   own, `nanyx:<area>`. A component, which `nanyx build` writes, uses the standard WASI 0.3 interface instead
   ([Components](./components)). A core module that imports one runs under `nanyx run`, and fails to load under another
-  WASI runtime, which is accurate: it needs what only this runtime gives it. There are three. One is `nanyx:http`
+  WASI runtime, which is accurate: it needs what only this runtime gives it. There are four. One is `nanyx:http`
   (`Nanyx.Runtime.HttpImport`), which the console host implements `Http` on in a core module; in a component,
   `Http` is on `wasi:http/client`, with no change to programs, since they see only `Http`:
   - `start(request: i32, length: i32) -> i32` starts the request written in the `length` bytes at `request` with
@@ -70,6 +70,15 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   give the instance the request it was started for, written as above with a timeout of 0, and
   `respond(response: i32, length: i32)` gives the runtime the response. `nanyx run` serves a program whose module
   imports it, rather than running it once (see [Hosts](./hosts#how-its-built)).
+
+  The fourth is `nanyx:keyvalue` (`Nanyx.Runtime.KeyValueImport`), the store the HTTP host writes `KeyValue` on
+  ([#3399](https://github.com/nanyx-lang/nanyx/issues/3399)), which every request's instance shares. Keys and values
+  are UTF-8. `get(key: i32, length: i32) -> i32` keeps the value under the key and gives its length, or -1 when there
+  is none; `keys() -> i32` keeps the keys, in order, each written as its length, an `i32`, then its bytes, and gives
+  the length of them all; `receive(destination: i32)` copies what either kept to `destination`, as `nanyx:http`'s
+  does; `set(key: i32, keyLength: i32, value: i32, valueLength: i32)` keeps a value, and `delete(key: i32, length: i32)`
+  removes one. `nanyx run` keeps the store in `.nanyx/keyvalue/store.json` under the project's root, written after each
+  change, so it outlives the server.
 - **Host memory.** `nanyx/host.memory` is written over intrinsics of its own, private to the standard library as the
   others are (`__nanyx_memory_allocate`, `__nanyx_memory_read_i32`, `__nanyx_string_address`, ...): a read or a
   write is the one instruction that does it (`CoreIrEmit`'s `memoryAccesses`), a block comes from the allocator every
