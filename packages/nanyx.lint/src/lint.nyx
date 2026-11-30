@@ -7,6 +7,8 @@
 export module lint
 
 import (
+  lint.pulls as (repeatedPulls)
+  lint.recursion as (nonTailRecursion)
   lint.results as (unawaitedTask, unusedResults, uselessExpressions)
   lint.style as (semicolons, shadowedPreludeNames, strayDocComments, useInBraces)
   lint.types as (noTagInCommon, redundantTypeNames, resultOnlyTypeVariable, unannotatedExports, unconstructibleType)
@@ -21,6 +23,7 @@ export def lint: [Analysis] Module -> list(Report) = { m ->
   list.flatten(
     [
       unusedBindings(m)
+      nonTailRecursion(m)
       unusedImports(m)
       unusedPrivateDefinitions(m)
       unusedContexts(m)
@@ -35,6 +38,7 @@ export def lint: [Analysis] Module -> list(Report) = { m ->
       unannotatedExports(m)
       resultOnlyTypeVariable(m)
       unconstructibleType(m)
+      repeatedPulls(m)
       redundantTypeNames(m)
       unreachableArms(m)
       unreachableCode(m)

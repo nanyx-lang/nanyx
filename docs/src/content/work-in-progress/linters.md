@@ -176,7 +176,11 @@ for `shadowedPreludeNames`. The rules about types added three
 ([#3179](https://github.com/nanyx-lang/nanyx/issues/3179)): `describeAll`, types written together as hover writes them,
 so that a variable they share has one name; `unfold`, what an alias, or a nominal type that isn't private, stands for;
 and `signatureOf`, a def's type and contexts as an annotation of it writes them. `describe`, `describeAll` and `unfold`
-work on the type the linter was given, so its variables are told apart as the compiler tells them.
+work on the type the linter was given, so its variables are told apart as the compiler tells them. `repeatedPulls`
+([#3180](https://github.com/nanyx-lang/nanyx/issues/3180)) added a case to `Ty`, `#contexts`, the contexts a type is
+given as an argument, as `[Log] seq(int)` is, and made `typeOfSymbol` answer for a def the module imports, such as
+`seq.length`, whose declared type says which of its parameters are sequences. Which calls are in tail position,
+for `nonTailRecursion`, is the linter's own walk over the syntax.
 
 ## What a linter reports
 
@@ -281,7 +285,9 @@ and its tests show it reports what it did:
    `shadowedPreludeNames`; built, [#3178](https://github.com/nanyx-lang/nanyx/issues/3178): `lint.style` in the
    package); the rules about types (built, [#3179](https://github.com/nanyx-lang/nanyx/issues/3179): `lint.types` in
    the package, `unannotatedExports`, `resultOnlyTypeVariable`, `unconstructibleType`, `noTagInCommon` and
-   `redundantTypeName`); `repeatedPulls`; `nonTailRecursion`. The tests in
+   `redundantTypeName`); `repeatedPulls` and `nonTailRecursion` (built,
+   [#3180](https://github.com/nanyx-lang/nanyx/issues/3180): `lint.pulls` and `lint.recursion` in the package). The
+   tests in
    `Features/Linters` stay, and run the package: same codes, messages, spans and fixes.
    `unusedAllows` has moved to the host as `lint/unusedAllows` (built, [#3181](https://github.com/nanyx-lang/nanyx/issues/3181)).
 4. **The F# rules go.** `Linters.fs` keeps only the host, the `Linter*.fs` rule files are deleted, and a Deep dives

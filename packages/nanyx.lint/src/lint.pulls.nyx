@@ -1,0 +1,558 @@
+--| The rule about sequences: `repeatedPulls`.
+module lint.pulls
+
+import (
+  lint.edits as (spanBetween)
+  lint.tree as (armExprs, blocksWithin, children, childrenOf, contains, forLoop, itemExprs, moduleExprs, unaliased)
+  nanyx.analysis/analysis as (Analysis, Fix, Report, Symbol, SymbolId, TextEdit, Ty)
+  nanyx.analysis/syntax as (Expr, Module, Span, Statement)
+)
+
+--| What a function takes as one of its parameters: a `seq`, anything `Iterable` (a type variable
+  it requires `Iterable` of), or something else.
+type Parameter = #seq | #iterable | #other
+
+--| What a call does with its arguments: what it takes each as, by position, and whether what it
+  gives back is a sequence.
+type Callee = (parameters: list(Parameter), givesSeq: bool)
+
+--| A pull of a sequence: where, and whether it is in a loop.
+type Pull = (span: Span, inLoop: bool)
+
+--| The pulls on the path through an expression that pulls each sequence the most, by the symbol
+  that holds it: its first two pulls on that path. Two are all a report needs.
+type Pulls = map(SymbolId, list(Pull))
+
+--| What each local made from sequences with effects was made from, by its symbol.
+type MadeFrom = map(SymbolId, set(SymbolId))
+
+--| A local def that names one value: the statement, its symbol and its value.
+type LocalDef = (statement: Statement, symbol: SymbolId, value: Expr)
+
+--| Whether a type is the prelude's sequence, `seq(a)`.
+def isSeq: [Analysis] Ty -> bool = { ty ->
+  match unaliased(ty)
+    | #named(n) -> n.isNominal and n.name == "Sequence"
+    | _ -> false
+}
+
+--| The contexts the steps of a sequence of a type require, if it is one and they hold one that is
+  not a variable. A sequence whose contexts are only a variable, `[c] seq(a)`, may require none.
+def effectfulSeq: [Analysis] Ty -> #some(list(Ty)) | #none = { ty ->
+  def isVariable = {
+    | #variable(_) -> true
+    | _ -> false
+  }
+
+  match unaliased(ty)
+    | #named(n) ->
+      if n.isNominal and n.name == "Sequence" then
+        match list.last(n.arguments)
+          | #some(last) ->
+            match unaliased(last)
+              | #contexts(contexts) ->
+                if list.any(contexts, { context -> not isVariable(context) }) then
+                  #some(contexts)
+                else
+                  #none
+              | _ -> #none
+          | #emptyList -> #none
+      else
+        #none
+    | _ -> #none
+}
+
+--| The types the parameters of a function whose input is `input` have when it is called with
+  `arity` arguments: a function of several takes a record of them by position.
+def parameterTypes: [Analysis] int, Ty -> #some(list(Ty)) | #none = { arity, input ->
+  def position = { field ->
+    match int.fromString(field.0)
+      | #some(at) -> #some(at, field.1)
+      | #invalidInt -> #skip
+  }
+
+  if arity == 1 then
+    #some([input])
+  else
+    match unaliased(input)
+      | #record(fields) ->
+        def positions = list.filterMap(fields, position)
+
+        if list.length(fields) == arity and list.length(positions) == arity then
+          #some(list.map(list.sortBy(positions, { p -> p.0 }), { p -> p.1 }))
+        else
+          #none
+      | _ -> #none
+}
+
+--| What the function `called` does with its `arity` arguments, from the type it is declared with:
+  it takes a sequence where its parameter is a `seq`, or a type variable it requires `Iterable` of.
+def calleeOf: [Analysis] int, Symbol -> #some(Callee) | #none = { arity, called ->
+  def iterableVariable = { context ->
+    match unaliased(context)
+      | #applied(a) ->
+        match list.head(a.arguments)
+          | #some(first) ->
+            match first
+              | #variable(name) -> (if a.name == "Iterable" then #some(name) else #skip)
+              | _ -> #skip
+          | #emptyList -> #skip
+      | _ -> #skip
+  }
+
+  match typeOfSymbol(called.id)
+    | #some(ty) ->
+      match unaliased(ty)
+        | #function(f) ->
+          def iterable = list.filterMap(contextsOf(called.id), iterableVariable)
+
+          def parameter: Ty -> Parameter = { t ->
+            match unaliased(t)
+              | #variable(name) -> (if list.contains(iterable, name) then #iterable else #other)
+              | other -> if isSeq(other) then #seq else #other
+          }
+
+          match parameterTypes(arity, f.input)
+            | #some(types) -> #some(
+              parameters = list.map(types, parameter)
+              givesSeq = isSeq(f.output)
+            )
+            | #none -> #none
+        | _ -> #none
+    | #unknown -> #none
+}
+
+--| Whether a function takes an argument as a sequence: a `seq`, or anything `Iterable`.
+def takesSeq: Parameter -> bool = {
+  | #seq -> true
+  | #iterable -> true
+  | #other -> false
+}
+
+--| The arguments of a call as they were written: `f(a, b)` passes its arguments as one tuple,
+  which starts where its first item does, but `f((a, b))` passes a tuple, whose span takes in its
+  brackets.
+def writtenArguments: list(Expr) -> list(Expr) = { arguments ->
+  match arguments
+    | [single] ->
+      match single.kind
+        | #tuple(items) ->
+          match list.head(items)
+            | #some(first) -> (if first.span.start == single.span.start then items else arguments)
+            | #emptyList -> arguments
+        | _ -> arguments
+    | _ -> arguments
+}
+
+--| The callee of an expression if it is a call or a pipe of a function the module knows the type
+  of, with the arguments it is given in order, as they are written: a pipe's value first.
+def callOf: [Analysis] Expr -> #some(Callee, list(Expr)) | #none = { e ->
+  def arguments =
+    match e.kind
+      | #call(c) -> writtenArguments(c.arguments)
+      | #pipe(p) -> [p.value, ...writtenArguments(p.arguments)]
+      | _ -> []
+
+  if list.isEmpty(arguments) then
+    #none
+  else
+    match symbolOf(e.id)
+      | #some(called) ->
+        match calleeOf(list.length(arguments), called)
+          | #some(callee) ->
+            if list.length(callee.parameters) == list.length(arguments) then
+              #some(callee, arguments)
+            else
+              #none
+          | #none -> #none
+      | #none -> #none
+}
+
+--| The arguments of a call each with what the function takes it as.
+def withParameters: Callee, list(Expr) -> list((Parameter, Expr)) = { call ->
+  list.zip(call.0.parameters, call.1)
+}
+
+--| Whether a `for` loop's body `yield`s, in it or in a loop within it but not in another lambda:
+  one that makes a sequence, not one that walks it.
+def yields: Expr -> bool = { e ->
+  def isYield =
+    match e.kind
+      | #bind(b) -> b.keyword == "yield"
+      | _ -> false
+
+  def within =
+    match forLoop(e)
+      | #some(loop) -> [loop.body, ...loop.iterables]
+      | #none ->
+        match e.kind
+          | #lambda(_) -> []
+          | _ -> children(e)
+
+  isYield or list.any(within, yields)
+}
+
+--| The `while` loop an expression is, if it is one: a call of `__while` with its condition and
+  its body.
+def whileLoop: Expr -> #some(Expr, Expr) | #none = { e ->
+  match e.kind
+    | #call(c) ->
+      match c.arguments
+        | [condition, body] -> (if c.name == "__while" then #some(condition, body) else #none)
+        | _ -> #none
+    | _ -> #none
+}
+
+--| The union of sets of symbols.
+def unionAll: list(set(SymbolId)) -> set(SymbolId) = { sets ->
+  list.fold(sets, set.empty, set.union)
+}
+
+--| What pulling an expression pulls: the sequences with effects it is, or was made from, each as
+  the local, parameter or pattern variable that holds it. A sequence a call makes is made from
+  those it is given, and from those a lambda it is given gives: `seq { for xs | x -> yield x }` is
+  made from `xs`.
+def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
+  def recur = { value -> sources(madeFrom, value) }
+
+  def holds: Symbol -> set(SymbolId) = { held ->
+    def isLocal =
+      match held.kind
+        | #local -> true
+        | #parameter -> true
+        | #patternVariable -> true
+        | _ -> false
+
+    def isEffectful =
+      match typeOf(e.id)
+        | #some(ty) ->
+          match effectfulSeq(ty)
+            | #some(_) -> true
+            | #none -> false
+        | #unknown -> false
+
+    if isLocal and isEffectful then set.fromList([held.id]) else set.empty
+  }
+
+  def madeBy = { () ->
+    match callOf(e)
+      | #some(call) ->
+        if call.0.givesSeq then
+          def given = { entry ->
+            match entry.1.kind
+              | #lambda(_) -> #some(recur(entry.1))
+              | _ -> if takesSeq(entry.0) then #some(recur(entry.1)) else #skip
+          }
+
+          unionAll(list.filterMap(withParameters(call), given))
+        else
+          set.empty
+      | #none -> set.empty
+  }
+
+  def yielding =
+    match forLoop(e)
+      | #some(loop) -> (if yields(loop.body) then #some(loop.iterables) else #none)
+      | #none -> #none
+
+  match yielding
+    | #some(iterables) -> unionAll(list.map(iterables, recur))
+    | #none ->
+      match e.kind
+        | #name(_) ->
+          match symbolOf(e.id)
+            | #some(held) ->
+              match map.get(madeFrom, held.id)
+                | #some(from) -> from
+                | #notFound -> holds(held)
+            | #none -> set.empty
+        | #call(_) -> madeBy()
+        | #pipe(_) -> madeBy()
+        | #lambda(l) -> recur(l.body)
+        | #block(statements) ->
+          match list.last(statements)
+            | #some(last) ->
+              match last.kind
+                | #expr(value) -> recur(value)
+                | _ -> set.empty
+            | #emptyList -> set.empty
+        | #if(i) -> set.union(recur(i.whenTrue), recur(i.whenFalse))
+        | #match(m) -> unionAll(list.map(m.arms, { arm -> recur(arm.body) }))
+        | _ -> set.empty
+}
+
+--| The pulls of `first` and then `second`.
+def andThen: Pulls, Pulls -> Pulls = { first, second ->
+  map.fold(
+    second
+    first
+    { acc, held, pulls ->
+      def before =
+        match map.get(acc, held)
+          | #some(found) -> found
+          | #notFound -> []
+
+      map.insert(acc, held, list.take(list.flatten([before, pulls]), 2))
+    }
+  )
+}
+
+--| The pulls of whichever of `one` and `other` pulls each sequence more.
+def either: Pulls, Pulls -> Pulls = { one, other ->
+  map.fold(
+    other
+    one
+    { acc, held, pulls ->
+      match map.get(acc, held)
+        | #some(found) ->
+          if list.length(found) >= list.length(pulls) then acc else map.insert(acc, held, pulls)
+        | #notFound -> map.insert(acc, held, pulls)
+    }
+  )
+}
+
+--| The pulls of a loop's body that pulls as `body` does each time round.
+def repeated: Pulls -> Pulls = { body ->
+  map.map(
+    body
+    { pulls ->
+      match list.head(pulls)
+        | #some(first) -> [(span = first.span, inLoop = true), (span = first.span, inLoop = true)]
+        | #emptyList -> []
+    }
+  )
+}
+
+--| The pulls of an expression. A `for` loop that doesn't `yield` pulls what it walks, and its
+  body's pulls happen each time round, as a `while` loop's do. Pulls in different arms of an `if`
+  or a `match` are on different paths. A call to a function that takes a sequence and gives back
+  something else pulls it. One inside a lambda other than a loop's counts once, where the lambda
+  is written, since how often it runs isn't known.
+def pullsOf: [Analysis] MadeFrom, Expr -> Pulls = { madeFrom, e ->
+  def recur = { value -> pullsOf(madeFrom, value) }
+  def inOrder = { values -> list.fold(list.map(values, recur), map.empty, andThen) }
+  def eitherOf = { values -> list.fold(list.map(values, recur), map.empty, either) }
+
+  def pull = { span, pulled ->
+    map.fromList(
+      list.map(
+        set.toList(sources(madeFrom, pulled))
+        { held -> (held, [(span = span, inLoop = false)]) }
+      )
+    )
+  }
+
+  def walking =
+    match forLoop(e)
+      | #some(loop) -> (if yields(loop.body) then #none else #some(loop))
+      | #none -> #none
+
+  def calls = { () ->
+    def pulled =
+      match callOf(e)
+        | #some(call) ->
+          if call.0.givesSeq then
+            map.empty
+          else
+            def given = { entry -> if takesSeq(entry.0)
+                then #some(pull(entry.1.span, entry.1))
+                else #skip
+            }
+
+            list.fold(list.filterMap(withParameters(call), given), map.empty, andThen)
+        | #none -> map.empty
+
+    andThen(inOrder(childrenOf(e).0), pulled)
+  }
+
+  match walking
+    | #some(loop) ->
+      def walks = list.map(
+        loop.iterables
+        { iterable -> andThen(recur(iterable), pull(iterable.span, iterable)) }
+      )
+
+      andThen(list.fold(walks, map.empty, andThen), repeated(recur(loop.body)))
+    | #none ->
+      match whileLoop(e)
+        | #some(w) -> repeated(inOrder([w.0, w.1]))
+        | #none ->
+          match e.kind
+            | #if(i) -> andThen(recur(i.condition), either(recur(i.whenTrue), recur(i.whenFalse)))
+            | #match(m) ->
+              andThen(
+                inOrder(list.flatten([m.values, armExprs(m.arms)]))
+                eitherOf(list.map(m.arms, { arm -> arm.body }))
+              )
+            | #except(x) ->
+              andThen(
+                inOrder([x.value, ...armExprs(x.arms)])
+                eitherOf(list.map(x.arms, { arm -> arm.body }))
+              )
+            | #call(_) -> calls()
+            | #pipe(_) -> calls()
+            | _ -> inOrder(children(e))
+}
+
+--| The local defs of a module that name one value, each with its symbol and value, in the order
+  they are written.
+def localDefs: [Analysis] Module -> list(LocalDef) = { m ->
+  def locals = list.filter(symbols(), { s -> s.kind == #local })
+
+  def declaredIn = { span, s ->
+    match s.declaration
+      | #some(at) -> contains(span, at)
+      | #none -> false
+  }
+
+  def found = list.filterMap(
+    list.flatten(list.flatMap(list.flatMap(m, itemExprs), blocksWithin))
+    { statement ->
+      match statement.kind
+        | #def(d) ->
+          match list.find(locals, { s -> s.name == d.name and declaredIn(statement.span, s) })
+            | #some(s) -> #some(statement = statement, symbol = s.id, value = d.value)
+            | #notFound -> #skip
+        | _ -> #skip
+    }
+  )
+
+  list.sortBy(found, { d -> d.statement.span.start })
+}
+
+--| What each local made from sequences with effects was made from, from the local defs in the
+  order they are written: `def evens = seq.filter(lines, even)` is made from `lines`.
+def madeFromIn: [Analysis] list(LocalDef) -> MadeFrom = { defs ->
+  list.fold(
+    defs
+    map.empty
+    { madeFrom, d ->
+      def found = sources(madeFrom, d.value)
+
+      if set.isEmpty(found) then madeFrom else map.insert(madeFrom, d.symbol, found)
+    }
+  )
+}
+
+--| The fix for a local, `def name = value`, pulled more than once: pulling it once into a list,
+  `value \seq.toList`, and passing that as a sequence where a use of it needs one,
+  `seq.length(name \list.toSeq)`. None for a local whose type is written, which the list would
+  not match.
+def fixFor
+  : [Analysis] Module, string, list(LocalDef), Symbol -> list(Fix)
+  = { m, text, defs, held ->
+    def insert: int, string -> TextEdit = { at, newText ->
+      (span = spanBetween(text, at, at), newText = newText)
+    }
+
+    def asSeq = { e ->
+      match callOf(e)
+        | #some(call) ->
+          list.filterMap(
+            withParameters(call)
+            { entry ->
+              match (entry.0, entry.1.kind)
+                | (#seq, #name(_)) ->
+                  match symbolOf(entry.1.id)
+                    | #some(named) ->
+                      if named.id == held.id then
+                        #some(insert(entry.1.span.end, " \\list.toSeq"))
+                      else
+                        #skip
+                    | #none -> #skip
+                | _ -> #skip
+            }
+          )
+        | #none -> []
+    }
+
+    def fixOf = { value ->
+      def pulled =
+        match value.kind
+          | #call(_) -> [insert(value.span.end, " \\seq.toList")]
+          | #pipe(_) -> [insert(value.span.end, " \\seq.toList")]
+          | #name(_) -> [insert(value.span.end, " \\seq.toList")]
+          | #member(_) -> [insert(value.span.end, " \\seq.toList")]
+          | _ -> [insert(value.span.start, "("), insert(value.span.end, ") \\seq.toList")]
+
+      (
+        title = "Pull `{held.name}` once into a list"
+        edits = list.flatten([pulled, list.flatMap(moduleExprs(m), asSeq)])
+      )
+    }
+
+    match list.find(defs, { d -> d.symbol == held.id })
+      | #some(d) ->
+        match d.statement.kind
+          | #def(written) ->
+            match written.annotation
+              | #none -> [fixOf(d.value)]
+              | #some(_) -> []
+          | _ -> []
+      | #notFound -> []
+  }
+
+--| The contexts the steps of the sequence a symbol holds require, as its first use has them.
+def seqContextsOf: [Analysis] SymbolId -> list(Ty) = { held ->
+  def contextsAt = { node ->
+    match typeOf(node)
+      | #some(ty) ->
+        match effectfulSeq(ty)
+          | #some(contexts) -> #some(contexts)
+          | #none -> #skip
+      | #unknown -> #skip
+  }
+
+  match list.head(list.filterMap(referencesTo(held), contextsAt))
+    | #some(contexts) -> contexts
+    | #emptyList -> []
+}
+
+--| `repeatedPulls`: a sequence whose steps require contexts, `[FileSystem] seq(string)`, that is
+  pulled more than once on some path through a def. A sequence is a recipe, so pulling it again
+  runs its steps again: it prints again, reads the file again, and may give other elements. A pure
+  sequence, or one whose contexts are only a variable, is left alone.
+
+  What pulls is deduced from types, not written: a `for` loop over the sequence, or passing it to a
+  function that takes a `seq`, or anything `Iterable`, and whose result is not a `seq`
+  (`seq.toList`, `seq.length`). A function whose result is a `seq` (`seq.filter`, `seq.map`) makes a
+  new sequence from it, and pulling that pulls the one it was made from, as a `for` whose body
+  `yield`s does. Passing it anywhere else does neither.
+export def repeatedPulls: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+  def defs = localDefs(m)
+  def madeFrom = madeFromIn(defs)
+
+  def pulls = list.flatMap(
+    list.flatMap(m, itemExprs)
+    { value -> list.sortBy(map.toList(pullsOf(madeFrom, value)), { entry -> entry.0 }) }
+  )
+
+  def reportOf = { entry ->
+    match (entry.1, symbol(entry.0))
+      | ([first, again], #some(held)) ->
+        def contexts = string.join(list.map(seqContextsOf(held.id), describe), ", ")
+
+        def how =
+          if again.inLoop then
+            "is pulled each time round the loop"
+          else
+            "is pulled again here"
+
+        def related = if again.inLoop
+          then []
+          else [(first.span, "'{held.name}' is first pulled here")]
+
+        #some(
+          rule = "repeatedPulls"
+          span = again.span
+          message = "'{held.name}' {how}, and its steps, which require {contexts}, run again: pull it once into a list with `seq.toList` and use that"
+          subject = #some(held.name)
+          related = related
+          fixes = fixFor(m, text, defs, held)
+        )
+      | _ -> #skip
+  }
+
+  list.sortBy(list.filterMap(pulls, reportOf), { r -> r.span.start })
+}

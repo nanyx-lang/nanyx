@@ -1,0 +1,262 @@
+--| The rule about recursion: `nonTailRecursion`.
+module lint.recursion
+
+import (
+  lint.tree as (childrenOf, contains, moduleExprs, statementExprs)
+  nanyx.analysis/analysis as (Analysis, Report, Symbol)
+  nanyx.analysis/syntax as (Expr, Module, NodeId, Span, Statement, TopLevelItem)
+)
+
+--| Why a call is not in tail position, if it may not be.
+type Why = #some(string) | #none
+
+--| A function that can call itself: the span of the def that declares it, which holds its name,
+  and its lambda.
+type Function = (declaration: Span, lambda: Expr)
+
+--| `why`, or else `otherwise`: a reason given further out is the one that counts.
+def orElse: Why, string -> Why = { why, otherwise ->
+  match why
+    | #some(_) -> why
+    | #none -> #some(otherwise)
+}
+
+--| What a function does with the result of a call within an expression that is not the call
+  itself, which is why the call is not in tail position.
+def whyNotTail: Expr -> string = { e ->
+  match e.kind
+    | #call(c) -> "its result is passed to `{c.name}`"
+    | #pipe(p) -> "its result is passed to `{p.name}`"
+    | #contextCall(c) -> "its result is passed to `{c.member}`"
+    | #binary(b) ->
+      -- `[x, ...rest]` is parsed as `[x] ++ rest`.
+      match b.left.kind
+        | #list(_) ->
+          if b.operator == "++" then
+            "its result goes into a list"
+          else
+            "its result is an operand of `{b.operator}`"
+        | _ -> "its result is an operand of `{b.operator}`"
+    | #if(_) -> "the `if` decides on its result"
+    | #match(_) -> "the `match` matches on its result"
+    | #except(_) -> "the `except` matches on its result"
+    | #block(_) -> "the block goes on after it"
+    | #list(_) -> "its result goes into a list"
+    | #tuple(_) -> "its result goes into a tuple"
+    | #record(_) -> "its result goes into a record"
+    | #tag(t) -> "its result is the payload of `#{t.name}`"
+    | #member(m) -> "`.{m.field}` is read from its result"
+    | #interpolated(_) -> "its result is interpolated into a string"
+    | #useIn(_) -> "its result is loaded as a context"
+    | #bind(_) -> "a workflow keyword is applied to its result"
+    | #return(_) -> "a workflow keyword is applied to its result"
+    | _ -> "it is not the last thing the function does"
+}
+
+--| The body of a `memory` block, if an expression is one: a call of `memory` with a lambda.
+def memoryBody: Expr -> #some(Expr) | #none = { e ->
+  match e.kind
+    | #call(c) ->
+      if c.name == "memory" then
+        match c.arguments
+          | [block] ->
+            match block.kind
+              | #lambda(l) -> #some(l.body)
+              | _ -> #none
+          | _ -> #none
+      else
+        #none
+    | _ -> #none
+}
+
+--| The value a lambda's annotated result names, if a block is one: `def __result: T = value`
+  and then `__result`.
+def annotatedResult: list(Statement) -> #some(Expr) | #none = {
+  | [defined, result] ->
+    match (defined.kind, result.kind)
+      | (#def(d), #expr(value)) ->
+        match (d.annotation, value.kind)
+          | (#some(_), #name(name)) ->
+            if d.name == "__result" and name == "__result" then #some(d.value) else #none
+          | _ -> #none
+      | _ -> #none
+  | _ -> #none
+}
+
+--| The calls in tail position in a function's body, by node: calls, pipes and context member
+  calls that are the last thing the function does. The branches of an `if`, the arms of a
+  `match` or an `except`, the last expression of a block, the body of a `use ... in` and a
+  lambda's annotated result are in tail position when the expression they belong to is; nothing
+  else is.
+def tailCalls: Expr -> list(NodeId) = { e ->
+  match e.kind
+    | #call(_) -> [e.id]
+    | #pipe(_) -> [e.id]
+    | #contextCall(_) -> [e.id]
+    | #if(i) -> list.flatten([tailCalls(i.whenTrue), tailCalls(i.whenFalse)])
+    | #match(m) -> list.flatMap(m.arms, { arm -> tailCalls(arm.body) })
+    | #except(x) -> list.flatMap(x.arms, { arm -> tailCalls(arm.body) })
+    | #block(statements) ->
+      match annotatedResult(statements)
+        | #some(inner) -> tailCalls(inner)
+        | #none ->
+          match list.last(statements)
+            | #some(last) ->
+              match last.kind
+                | #expr(value) -> tailCalls(value)
+                | _ -> []
+            | #emptyList -> []
+    | #useIn(u) -> tailCalls(u.body)
+    | _ -> []
+}
+
+--| The children of an expression that are in tail position when it is.
+def keepsTail: Expr -> list(NodeId) = { e ->
+  match e.kind
+    | #if(i) -> [i.whenTrue.id, i.whenFalse.id]
+    | #match(m) -> list.map(m.arms, { arm -> arm.body.id })
+    | #except(x) -> list.map(x.arms, { arm -> arm.body.id })
+    | #useIn(u) -> [u.body.id]
+    | _ -> []
+}
+
+--| The calls within an expression, a function's body or part of it, other than those within
+  lambdas, each with why it is not in tail position if it may not be: `why` says that for the
+  expression itself. A `memory` block's are among them: the block runs in the function, and frees
+  its memory after its body, so no call in it is in tail position.
+def callsWithin: Why, Expr -> list((Expr, Why)) = { why, e ->
+  def call =
+    match e.kind
+      | #call(_) -> [(e, why)]
+      | #pipe(_) -> [(e, why)]
+      | #contextCall(_) -> [(e, why)]
+      | _ -> []
+
+  def (children, statements) = childrenOf(e)
+  def keepTail = keepsTail(e)
+  -- Any child not in tail position loses it here, unless it already lost it further out.
+  def childWhy = orElse(why, whyNotTail(e))
+
+  def ofChild = { child ->
+    callsWithin((if list.contains(keepTail, child.id) then why else childWhy), child)
+  }
+
+  def ofChildren =
+    match e.kind
+      | #lambda(_) -> []
+      | _ ->
+        match memoryBody(e)
+          | #some(body) ->
+            callsWithin(orElse(why, "the `memory` block frees its memory after it"), body)
+          | #none -> list.flatMap(children, ofChild)
+
+  def last = list.length(statements) - 1
+
+  def ofStatement = { index, statement ->
+    match statement.kind
+      | #expr(value) ->
+        if index == last then callsWithin(why, value) else callsWithin(childWhy, value)
+      | #def(d) -> callsWithin(orElse(why, "its result is bound to `{d.name}`"), d.value)
+      | _ -> list.flatMap(statementExprs(statement), { value -> callsWithin(childWhy, value) })
+  }
+
+  list.flatten([call, ofChildren, list.flatten(list.mapIndexed(statements, ofStatement))])
+}
+
+--| The functions a module declares at its top level, a `module name =` block's among them: each
+  def whose value is a lambda.
+def topLevelFunctions: list(TopLevelItem) -> list(Function) = { items ->
+  list.flatMap(
+    items
+    { item ->
+      match item.kind
+        | #def(d) ->
+          match d.value.kind
+            | #lambda(_) -> [(declaration = item.span, lambda = d.value)]
+            | _ -> []
+        | #moduleBlock(b) -> topLevelFunctions(b.items)
+        | _ -> []
+    }
+  )
+}
+
+--| The local functions a block declares that can call themselves: each `rec` whose value is a
+  lambda.
+def localFunctions: Expr -> list(Function) = { e ->
+  def (_, statements) = childrenOf(e)
+
+  list.filterMap(
+    statements
+    { statement ->
+      match statement.kind
+        | #def(d) ->
+          match d.value.kind
+            | #call(c) ->
+              match c.arguments
+                | [value] ->
+                  match value.kind
+                    | #lambda(_) ->
+                      if c.name == "__rec" then
+                        #some(declaration = statement.span, lambda = value)
+                      else
+                        #skip
+                    | _ -> #skip
+                | _ -> #skip
+            | _ -> #skip
+        | _ -> #skip
+    }
+  )
+}
+
+--| `nonTailRecursion`: a function that calls itself other than in tail position, where each call
+  keeps a stack frame until it returns. A tail call uses no stack, so a function that only calls
+  itself in tail position can recurse to any depth. Calls within a lambda written in the function
+  (a workflow block, a `for` loop's body) are left alone: they are calls from that lambda, not the
+  function. A `memory` block's are not.
+export def nonTailRecursion: [Analysis] Module -> list(Report) = { m ->
+  def functions = list.flatten([topLevelFunctions(m), list.flatMap(moduleExprs(m), localFunctions)])
+
+  def reportsIn: Function -> list(Report) = { f ->
+    match f.lambda.kind
+      | #lambda(l) ->
+        def tail = tailCalls(l.body)
+
+        -- A call to the function itself: to the symbol the def declares, not one declared within
+        -- the lambda (a local def that hides its name).
+        def isSelf: Symbol -> bool = { called ->
+          match called.declaration
+            | #some(at) -> contains(f.declaration, at) and not contains(f.lambda.span, at)
+            | #none -> false
+        }
+
+        list.filterMap(
+          callsWithin(#none, l.body)
+          { found ->
+            def (call, why) = found
+
+            match symbolOf(call.id)
+              | #some(called) ->
+                if isSelf(called) and not list.contains(tail, call.id) then
+                  def reason =
+                    match why
+                      | #some(given) -> given
+                      | #none -> "it is not the last thing the function does"
+
+                  #some(
+                    rule = "nonTailRecursion"
+                    span = call.span
+                    message = "`{called.name}` calls itself here, but not in tail position: {reason}. Each call keeps a stack frame until it returns, so a deep enough input runs out of stack."
+                    subject = #none
+                    related = []
+                    fixes = []
+                  )
+                else
+                  #skip
+              | #none -> #skip
+          }
+        )
+      | _ -> []
+  }
+
+  list.sortBy(list.flatMap(functions, reportsIn), { r -> r.span.start })
+}

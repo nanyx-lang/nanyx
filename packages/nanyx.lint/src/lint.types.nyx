@@ -4,7 +4,7 @@ module lint.types
 
 import (
   lint.edits as (spanBetween)
-  lint.tree as (contains, moduleExprs, sameSpan)
+  lint.tree as (contains, moduleExprs, sameSpan, unaliased)
   nanyx.analysis/analysis as (Analysis, Fix, Report, Symbol, SymbolKind, Ty)
   nanyx.analysis/syntax as (Module, Span, TopLevelItem, TypeDefinition)
 )
@@ -30,19 +30,6 @@ def listed: list(string) -> string = { items ->
       list.skip(items, count - 1)
       ""
     )
-}
-
---| What a type stands for once each alias it is is unfolded: the type itself if it isn't an alias.
-def unaliased: [Analysis] Ty -> Ty = { ty ->
-  match ty
-    | #named(n) ->
-      if n.isNominal then
-        ty
-      else
-        match unfold(ty)
-          | #some(underlying) -> unaliased(underlying)
-          | #none -> ty
-    | _ -> ty
 }
 
 --| The types a type is made of, one level down. A nominal type's or an alias's representation is
