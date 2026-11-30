@@ -119,7 +119,7 @@ host = (package = "nanyx.cli.host", version = "{Toolchain.version}")
     Assert.Equal("acme.demo", unbracketed.Name)
     Assert.Equal<string list>(bracketed.Sources, unbracketed.Sources)
     Assert.Equal(bracketed.Host |> Option.map _.Package, unbracketed.Host |> Option.map _.Package)
-    Assert.Equal(bracketed.Linters.Severities, unbracketed.Linters.Severities)
+    Assert.Equal<Map<string, Severity option>>(bracketed.Linters.Severities, unbracketed.Linters.Severities)
 
 [<Fact>]
 let ``A manifest without its brackets may write its fields on one line, separated by commas`` () =

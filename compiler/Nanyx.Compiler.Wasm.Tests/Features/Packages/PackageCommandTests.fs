@@ -39,11 +39,9 @@ let ``New - writes a formatted manifest whose linter and host name no version, a
     let version = (nanyxIn directory.Path [ "--version" ]).StandardOutput.Trim()
     let minor = version.Substring(0, version.LastIndexOf '.')
     Assert.Equal(
-        $"""(
-  package = (name = "acme.demo", version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{minor}")
-  linters = [(package = "nanyx.lint")]
-  host = (package = "nanyx.cli.host")
-)
+        $"""package = (name = "acme.demo", version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{minor}")
+linters = [(package = "nanyx.lint")]
+host = (package = "nanyx.cli.host")
 """
             .ReplaceLineEndings "\n",
         File.ReadAllText manifest

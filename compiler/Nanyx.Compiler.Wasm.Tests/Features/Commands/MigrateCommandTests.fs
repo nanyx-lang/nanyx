@@ -131,7 +131,7 @@ let ``Dependencies move into the manifest, a path made relative to it, and one n
             "tools/fetch.nyx", "::install acme.util ../../util\n::install acme.json 1.2.0\n\nexport def fetch = 1\n" ]
     let outcome = nanyxIn directory.Path [ "migrate"; "app" ]
     Assert.Equal(0, outcome.ExitCode)
-    Assert.Contains("""  dependencies = [(package = "acme.util", path = "../util"), (package = "acme.json", version = "1.2.0")]""", read root "app.nyxp")
+    Assert.Contains("\n" + """dependencies = [(package = "acme.util", path = "../util"), (package = "acme.json", version = "1.2.0")]""", read root "app.nyxp")
     Assert.Contains(
         "note: 'acme.json' is named by its version, but packages can't be downloaded yet, so the package won't build until they can",
         outcome.StandardOutput)
