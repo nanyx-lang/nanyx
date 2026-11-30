@@ -71,6 +71,7 @@ module Migration =
     type private Setting =
         | LinterOn of linter: string
         | RuleSeverity of linter: string * rule: string * severity: string
+        | HostCheckSeverity of check: string * severity: string
         | FormatterSetting of key: string * value: string
         | HostEntry of name: string * source: DependencySource
         | DependencyEntry of name: string * source: DependencySource
@@ -79,6 +80,7 @@ module Migration =
         match setting with
         | LinterOn linter -> $"linter {linter}"
         | RuleSeverity(linter, rule, _) -> $"linter {linter}: lint {rule}"
+        | HostCheckSeverity(check, _) -> $"lint {check}"
         | FormatterSetting(key, _) -> $"format {key}"
         | HostEntry _ -> "host"
         | DependencyEntry(name, _) -> $"dependency {name}"
@@ -90,6 +92,7 @@ module Migration =
         match setting with
         | LinterSetting(package, _) -> Result.Ok(LinterOn package.Text)
         | LintSetting(linter, rule, severity) -> Result.Ok(RuleSeverity(linter.Text, rule.Text, dataText severity))
+        | HostCheckSetting(check, severity) -> Result.Ok(HostCheckSeverity(check.Text.Substring(Linters.host.Name.Length + 1), dataText severity))
         | FormatSetting(key, value) -> Result.Ok(FormatterSetting(key.Text, dataText value))
         | HostSetting(package, place) -> sourceOf toolVersion scriptDirectory place |> Result.map (fun source -> HostEntry(package.Text, source))
         | DependencySetting(package, place) -> sourceOf toolVersion scriptDirectory place |> Result.map (fun source -> DependencyEntry(package.Text, source))
@@ -143,10 +146,12 @@ module Migration =
             |> Option.map (fun (name, source) -> Manifest.entryText root name source)
             |> Option.orElse (if hasEntry then Some $"(package = {Manifest.quotedString Hosts.consolePackage}, version = {Manifest.quotedString toolVersion})" else None)
         let dependencies = settings |> List.choose (function DependencyEntry(name, source) -> Some(Manifest.entryText root name source) | _ -> None)
+        let checks = settings |> List.choose (function HostCheckSeverity(check, severity) -> Some $"{check} = {severity}" | _ -> None)
         let formatter = settings |> List.choose (function FormatterSetting(key, value) -> Some $"{key} = {value}" | _ -> None)
         [ yield "("
           yield $"  package = (name = {Manifest.quotedString name}, version = \"0.1.0\", sources = [{quotedSources}])"
           if not linters.IsEmpty then yield $"""  linters = [{String.concat ", " linters}]"""
+          if not checks.IsEmpty then yield $"""  lint = ({String.concat ", " checks})"""
           match host with
           | Some host -> yield $"  host = {host}"
           | None -> ()

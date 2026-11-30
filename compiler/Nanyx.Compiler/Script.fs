@@ -46,6 +46,9 @@ type DirectiveSetting =
     /// `::lint unusedBindings #error`: a rule's severity, for the linter whose package `linter` names, the nearest
     /// `::linter` above it.
     | LintSetting of linter: DirectiveWord * rule: DirectiveWord * severity: DataValue
+    /// `::lint lint/unusedAllows #off`: the severity of one of the linter host's own checks (see `Linters.host`), which
+    /// needs no `::linter` above it, as a manifest's `lint` is apart from its `linters`.
+    | HostCheckSetting of check: DirectiveWord * severity: DataValue
     /// `::format indentSize 4`: a formatter setting, which the formatter reads itself.
     | FormatSetting of key: DirectiveWord * value: DataValue
 
@@ -183,6 +186,8 @@ module Script =
                         | Result.Error error -> Result.Error error, linter
                     | "lint" ->
                         match directive.Arguments, linter with
+                        | [ check; severity ], _ when check.Text.StartsWith $"{Linters.host.Name}/" ->
+                            valueOf directive severity |> Result.map (fun severity -> HostCheckSetting(check, severity)), linter
                         | [ rule; severity ], Some linter -> valueOf directive severity |> Result.map (fun severity -> LintSetting(linter, rule, severity)), Some linter
                         | [ _; _ ], None -> Result.Error(lintWithoutLinter directive), linter
                         | _ -> Result.Error(invalid directive.Span (usage "lint") |> Diagnostics.about "::lint"), linter
@@ -215,13 +220,23 @@ module Script =
                 [ field "github" { place with Text = github } ] @ (rev |> Option.map (fun rev -> field "rev" { place with Text = rev }) |> Option.toList)
         { Data = DataRecord([ named ] @ where @ fields); Location = span }
 
-    /// The linter options the `::linter` and `::lint` directives of `settings` make, as the manifest's `linters` their
-    /// entries stand for would, with what is wrong with them; none when there is no `::linter`.
+    /// The linter options the `::linter` and `::lint` directives of `settings` make, as the manifest's `linters` and
+    /// `lint` their entries stand for would, with what is wrong with them; none when there is no `::linter`.
     /// The linter packages they name are read from `store`: a shipped linter's seeded copy.
     let private linters (store: PackageStore) (settings: (Directive * DirectiveSetting) list) : LinterOptions option * LinterPackage list * Diagnostic list =
         let linters = settings |> List.choose (function directive, LinterSetting(package, place) -> Some(directive, package, place) | _ -> None)
+        let checks =
+            settings
+            |> List.choose (function
+                | directive, HostCheckSetting(check, severity) ->
+                    Some(directive, { Name = check.Text.Substring(Linters.host.Name.Length + 1); NameSpan = check.Span; Value = severity })
+                | _ -> None)
+        let hostSeverities, checkErrors =
+            match checks with
+            | [] -> [], []
+            | (first, _) :: _ -> Manifest.hostChecks $"`{Linters.host.Name}/`" { Data = DataRecord(checks |> List.map snd); Location = first.Span }
         match linters with
-        | [] -> None, [], []
+        | [] -> None, [], checkErrors
         | (first, _, _) :: _ ->
             let entry (directive: Directive, package: DirectiveWord, place) =
                 let rules =
@@ -237,7 +252,8 @@ module Script =
                 entryOf directive.Span package place settingsField
             let options, entries, errors = Manifest.linterEntries { Data = DataList(linters |> List.map entry); Location = first.Span }
             let packages, packageErrors = if errors.IsEmpty then Package.scriptLinters store first.Span entries else [], []
-            Some options, packages, errors @ packageErrors
+            let severities = (options.Severities, hostSeverities) ||> List.fold (fun severities (code, severity) -> Map.add code severity severities)
+            Some { options with Severities = severities }, packages, checkErrors @ errors @ packageErrors
 
     /// The versions of each package that a new resolution could choose, as an index last gave them, and when.
     let private choosableFound = Collections.Concurrent.ConcurrentDictionary<string * string, DateTime * SemanticVersion list>()

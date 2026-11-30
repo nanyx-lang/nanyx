@@ -56,6 +56,7 @@ println("Hello!")
 | `::install nanyx.cli` | Depends on a package the compiler ships | `dependencies = [(package = "nanyx.cli", version = "0.63.0")]` |
 | `::linter nanyx.lint` | Turns the official linter on, with every rule at its default severity | `linters = [(package = "nanyx.lint")]` |
 | `::lint unusedBindings #error` | Sets a rule's severity (`#error`, `#warning`, `#info`, `#hint` or `#off`) for the linter of the nearest `::linter` above it | `settings = (rules = (unusedBindings = #error))` in that linter's entry |
+| `::lint lint/unusedAllows #off` | Sets the severity of the linter host's own [check](../standard-tools/official-linter#allow-that-suppresses-nothing), which needs no `::linter` above it | `lint = (unusedAllows = #off)` |
 | `::format lineWidth 80` | Sets one of the formatter's settings, `lineWidth` or `indentSize` | `formatter = (lineWidth = 80)` |
 
 `::host`, `::install` and `::linter` take a package's name and then, if it isn't one the compiler ships, where it is found: a version, which starts with a digit (`1.2.0`), or a directory, which starts with `.` or `/` (`../util`), relative to the script. A package the compiler ships, named on its own, is at the compiler's version, and a version given for one must be the compiler's.
