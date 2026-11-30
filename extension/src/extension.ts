@@ -1,3 +1,4 @@
+import * as path from "path";
 import * as vscode from "vscode";
 import { LanguageClient, LanguageClientOptions, ServerOptions } from "vscode-languageclient/node";
 import {
@@ -17,13 +18,15 @@ import { LibraryView } from "./library";
 import { TracesView } from "./tracesView";
 import { DbgView } from "./dbgView";
 import { LiveMode } from "./liveMode";
-import { deleteDbgChannels, runFile } from "./run";
+import { packageDirectoryOf, targetOf } from "./live";
+import { deleteDbgChannels, run, watchPackageFiles } from "./run";
 import { registerDebugger } from "./debugger";
 import { TestExplorer } from "./testController";
 
 const COMMAND_DOWNLOAD = "nanyx.downloadCompiler";
 const COMMAND_RESTART = "nanyx.restartServer";
 const COMMAND_RUN = "nanyx.runFile";
+const COMMAND_RUN_PACKAGE = "nanyx.runPackage";
 const COMMAND_INFO_VIEW = "nanyx.showInfoView";
 /** Run by the language server after a refactoring that makes up a name, to start renaming it. Not in the palette. */
 const COMMAND_RENAME_AT = "nanyx.renameAt";
@@ -83,6 +86,8 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand(COMMAND_RESTART, () => startOrRestart(context)),
     vscode.commands.registerCommand(COMMAND_RUN, (uri?: vscode.Uri) => runCurrentFile(context, uri)),
+    vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri?: vscode.Uri) => runCurrentPackage(context, uri)),
+    ...watchPackageFiles(),
     ...registerDebugger(() => compiler),
     vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt),
     vscode.workspace.onDidChangeConfiguration((event) => {
@@ -153,32 +158,76 @@ async function startOrRestart(context: vscode.ExtensionContext): Promise<void> {
  * active editor's. It is saved first, since the compiler reads it from disk.
  */
 async function runCurrentFile(context: vscode.ExtensionContext, uri?: vscode.Uri): Promise<void> {
-  const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
-  if (!document || document.languageId !== "nanyx" || document.fileName.endsWith(".nyxp")) {
-    void vscode.window.showWarningMessage("Nanyx: open a .nyx file to run it.");
+  const document = await documentToRun(uri);
+  const executable = document && (await compilerToRun(context));
+  if (document && executable) {
+    await run(executable, targetOf(document.fileName, undefined), dbgView!);
+  }
+}
+
+/**
+ * Runs the package of a `.nyx` file with `nanyx run`, by the nearest `.nyxp` manifest above the file, whichever of
+ * its files it is: the one the editor title's button was pressed on, or else the active editor's. The package's
+ * open files are saved first, since the compiler reads them from disk.
+ */
+async function runCurrentPackage(context: vscode.ExtensionContext, uri?: vscode.Uri): Promise<void> {
+  const document = await documentToRun(uri);
+  if (!document) {
     return;
   }
 
-  if (document.isUntitled || document.uri.scheme !== "file") {
-    void vscode.window.showWarningMessage("Nanyx: save the file to disk before running it.");
+  const directory = packageDirectoryOf(document.fileName);
+  if (!directory) {
+    void vscode.window.showWarningMessage(`Nanyx: ${path.basename(document.fileName)} is in no package, so there is no package to run.`);
     return;
   }
 
-  if (document.isDirty && !(await document.save())) {
-    void vscode.window.showErrorMessage(`Nanyx: could not save ${document.fileName}, so it was not run.`);
-    return;
-  }
-
-  if (!compiler) {
-    // Asking to run is asking for a compiler, so offer the download again even if it was declined earlier.
-    declinedDownload = false;
-    await startOrRestart(context);
-    if (!compiler) {
+  const unsaved = vscode.workspace.textDocuments.filter(
+    (other) => other.isDirty && other.uri.scheme === "file" && other.fileName.startsWith(directory + path.sep)
+  );
+  for (const other of unsaved) {
+    if (!(await other.save())) {
+      void vscode.window.showErrorMessage(`Nanyx: could not save ${other.fileName}, so the package was not run.`);
       return;
     }
   }
 
-  await runFile(compiler, document.uri, dbgView!);
+  const executable = await compilerToRun(context);
+  if (executable) {
+    await run(executable, targetOf(document.fileName, directory), dbgView!);
+  }
+}
+
+/** The saved `.nyx` file at `uri`, or else the active editor's, or `undefined` after saying why there is none to run. */
+async function documentToRun(uri?: vscode.Uri): Promise<vscode.TextDocument | undefined> {
+  const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
+  if (!document || document.languageId !== "nanyx" || document.fileName.endsWith(".nyxp")) {
+    void vscode.window.showWarningMessage("Nanyx: open a .nyx file to run it.");
+    return undefined;
+  }
+
+  if (document.isUntitled || document.uri.scheme !== "file") {
+    void vscode.window.showWarningMessage("Nanyx: save the file to disk before running it.");
+    return undefined;
+  }
+
+  if (document.isDirty && !(await document.save())) {
+    void vscode.window.showErrorMessage(`Nanyx: could not save ${document.fileName}, so it was not run.`);
+    return undefined;
+  }
+
+  return document;
+}
+
+/** The `nanyx` to run with, starting the language server, and offering a download, if there is none yet. */
+async function compilerToRun(context: vscode.ExtensionContext): Promise<string | undefined> {
+  if (!compiler) {
+    // Asking to run is asking for a compiler, so offer the download again even if it was declined earlier.
+    declinedDownload = false;
+    await startOrRestart(context);
+  }
+
+  return compiler;
 }
 
 /**

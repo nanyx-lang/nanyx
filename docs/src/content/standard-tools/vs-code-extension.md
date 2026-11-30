@@ -25,7 +25,7 @@ The Nanyx extension for Visual Studio Code highlights `.nyx` files and package m
 - **Expand Selection** and **Shrink Selection** (Shift+Alt+Right and Shift+Alt+Left), which grow the selection to the syntax around it, a name, then the call it is an argument of, the statement, the lambda, the def, and back
 - an [info view](#info-view), a view in the secondary side bar that shows what the compiler knows at the cursor
 - a [library browser](#library), which lists what the standard library exports, and a [search](#searching-the-library) of it by name and by type
-- a run button, which runs the file as `nanyx run` does; a manifest has none
+- a run button, which runs the file as `nanyx run` does, and, for a file in a package, one that runs the package; a manifest has neither
 - the values a run's [`dbg`](../stdlib/console#dbg)s gave, at the end of their lines ([dbg values](#dbg-values))
 - [live mode](#live-mode), which re-runs a program on every save
 - the package's [tests](#testing) in VS Code's **Testing** view, with a **Run test** link above each one
@@ -350,7 +350,11 @@ The run button at the top right of a `.nyx` editor, or **Nanyx: Run the current 
 
 The program's working directory is the workspace folder the file is in, or the file's own folder when it is in none. The file runs as a script, even when it is part of a package. In [development mode](#working-on-the-compiler), it runs with `--timings`, so the terminal also shows how long each module took to check.
 
-The command has no keyboard shortcut. To give it one, look for it in **Keyboard Shortcuts**.
+## Running a package
+
+A `.nyx` file in a package, one with a `.nyxp` manifest in its folder or a folder above it, also has a **Run the current package** button, beside the run button. It, or **Nanyx: Run the current package** from the command palette, saves the package's open files and runs the package of the nearest manifest above the file, as `nanyx run` does given the package's folder, so its `@entry` runs whichever of its files is open. The program runs in the package's folder, in a terminal of its own, with its [`dbg` values](#dbg-values) in the editor, as a file's run does.
+
+Neither command has a keyboard shortcut. To give one a shortcut, look for it in **Keyboard Shortcuts**.
 
 ## dbg values
 
@@ -509,6 +513,7 @@ and its unpin button lets it go. Needs compiler 0.58.0 or later.
 | Command | What it does |
 |---------|--------------|
 | **Nanyx: Run the current file** | Saves the file and runs it in a terminal. See [Running a file](#running-a-file). |
+| **Nanyx: Run the current package** | Saves the package's open files and runs the package of the active file in a terminal. See [Running a package](#running-a-package). |
 | **Nanyx: Debug the current file** | Debugs the active file with the debugger. See [Debugging](#debugging). |
 | **Nanyx: Show dbg values** | Lists every value the `dbg` on the cursor's line gave in the last run, in order, or else the value shown there, and copies the one you choose. See [dbg values](#dbg-values). |
 | **Nanyx: Start live mode** | Starts live mode for the active file's script or package, and runs it once. See [Live mode](#live-mode). |
