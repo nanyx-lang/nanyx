@@ -181,6 +181,82 @@ public static class CompletionContext
     }
 
     /// <summary>
+    /// The names of the record a <c>with</c> updates, and where they start, if the word at <paramref name="wordStart"/>
+    /// is where the name of a field to update goes: just after the <c>with</c> (<c>p with x</c>), or first in its
+    /// brackets or after a comma there (<c>p with (x = 1, y</c>). <c>null</c> elsewhere, or if what is updated is not
+    /// a name or a dotted name.
+    /// </summary>
+    public static (IReadOnlyList<string> Path, int Start)? UpdatedPath(string text, int wordStart)
+    {
+        if (!IsCode(text, wordStart))
+        {
+            return null;
+        }
+
+        var before = SpaceBefore(text, wordStart);
+        if (!EndsWithWord(text[..before], "with"))
+        {
+            if (before == 0 || text[before - 1] is not ('(' or ',') || OpenBracketBefore(text, before) is not { } open || text[open] != '(')
+            {
+                return null;
+            }
+
+            before = SpaceBefore(text, open);
+            if (!EndsWithWord(text[..before], "with"))
+            {
+                return null;
+            }
+        }
+
+        var end = SpaceBefore(text, before - "with".Length);
+        var start = end;
+        while (start > 0 && (IsNameCharacter(text[start - 1]) || text[start - 1] == '.'))
+        {
+            start--;
+        }
+
+        var path = text[start..end].Split('.');
+        var isName = start < end && path.All(segment => segment.Length > 0) && !char.IsDigit(path[0][0]) && (start == 0 || text[start - 1] != '#');
+        return isName ? (path, start) : null;
+    }
+
+    /// <summary>Where the white space that ends just before <paramref name="offset"/> starts.</summary>
+    private static int SpaceBefore(string text, int offset)
+    {
+        while (offset > 0 && char.IsWhiteSpace(text[offset - 1]))
+        {
+            offset--;
+        }
+
+        return offset;
+    }
+
+    /// <summary>
+    /// Where the bracket that is open at <paramref name="offset"/> is: the last <c>(</c>, <c>[</c> or <c>{</c> before
+    /// it that isn't closed before it. <c>null</c> if none is.
+    /// </summary>
+    private static int? OpenBracketBefore(string text, int offset)
+    {
+        var depth = 0;
+        for (var index = offset - 1; index >= 0; index--)
+        {
+            switch (text[index])
+            {
+                case ')' or ']' or '}':
+                    depth++;
+                    break;
+                case '(' or '[' or '{' when depth == 0:
+                    return index;
+                case '(' or '[' or '{':
+                    depth--;
+                    break;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The names of the value piped into the word at <paramref name="wordStart"/>, if the word follows a pipe's
     /// <c>\</c>: <c>s</c> for <c>s \tr</c>, <c>p</c> and <c>inner</c> for <c>p.inner\</c>. The <c>\</c> may stand
     /// at the start of a line, piping what the lines before it end with. Empty when what is piped is not a name or a

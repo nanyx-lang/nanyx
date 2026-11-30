@@ -12,7 +12,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// <summary>
 /// Offers the names in scope at the cursor, with their types, the members of the contexts in scope there, and the
 /// language's keywords, what fits the type expected at the cursor first (see <see cref="FitRank"/>); after a dot, the fields
-/// of a record or the names under a prefix (an import's alias, a type's attached definitions); and in an import, the
+/// of a record or the names under a prefix (an import's alias, a type's attached definitions); where a <c>with</c>
+/// names the fields it updates, the fields of the record (see <see cref="CompletionContext.UpdatedPath"/>); and in an import, the
 /// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>); and on a script's
 /// <c>::install</c> or <c>::host</c> line, the versions of its package the index lists (see <see cref="Versions"/>). Completion is asked
 /// for while the user types, when the text often does not parse, so these come from the document's last compile that
@@ -74,6 +75,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
         if (CompletionContext.PipedPath(text, wordStart) is { } piped)
         {
             return PipeTargets(request.TextDocument.Uri, document, piped, wordStart);
+        }
+
+        if (CompletionContext.UpdatedPath(text, wordStart) is { } updated)
+        {
+            return Members(request.TextDocument.Uri, document, updated.Path, updated.Start, fieldsOnly: true);
         }
 
         if (!CompletionContext.OffersNames(text, wordStart))
@@ -188,10 +194,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
 
     /// <summary>
     /// What can follow <paramref name="path"/> and a dot (see <see cref="Completion.membersAt"/>), where the path
-    /// starts at <paramref name="pathStart"/>. A record whose fields were added since the last good compile offers
-    /// the fields it had then.
+    /// starts at <paramref name="pathStart"/>, or, where the names of the fields a <c>with</c> updates go
+    /// (<paramref name="fieldsOnly"/>), only the fields of the record it names. A record whose fields were added since
+    /// the last good compile offers the fields it had then.
     /// </summary>
-    private CompletionList Members(DocumentUri uri, OpenDocument document, IReadOnlyList<string> path, int pathStart)
+    private CompletionList Members(DocumentUri uri, OpenDocument document, IReadOnlyList<string> path, int pathStart, bool fieldsOnly = false)
     {
         if (document.LastGood is not { Compiled: { } compiled } lastGood
             || document.NearestInLastGood(pathStart) is not { } offset)
@@ -202,6 +209,7 @@ public sealed class CompletionHandler : CompletionHandlerBase
         var docs = lastGood.DocReader(uri, offset, _standardLibrary);
         return new CompletionList(
             Completion.membersAt(_settings.TypeNotation, compiled, offset, ListModule.OfSeq(path))
+                .Where(member => !fieldsOnly || member.Kind.IsField)
                 .Select(member => MemberItem(member, docs)));
     }
 

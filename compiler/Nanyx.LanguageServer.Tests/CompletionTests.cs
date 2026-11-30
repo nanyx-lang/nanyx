@@ -106,6 +106,29 @@ public sealed class CompletionTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Completion_after_with_offers_the_fields_of_the_record_it_updates()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-with.nyx"));
+
+        Open(uri, """
+            def a = (x = "x", y = "y")
+            def b = a with x = "z"
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        // The field's name is being written: the text doesn't parse, so the last typed one says what `a` is.
+        Change(uri, version: 2, """
+            def a = (x = "x", y = "y")
+            def b = a with (x = "z",
+
+            """.ReplaceLineEndings("\n"));
+        Assert.NotEmpty((await NextPublished(uri)).Diagnostics!);
+        Assert.Equal(["x", "y"], (await CompletionsAt(uri, 1, 25)).Select(item => item.Label));
+        Assert.Equal(["x", "y"], (await CompletionsAt(uri, 1, 15)).Select(item => item.Label));
+    }
+
+    [Fact]
     public async Task Completion_offers_the_reserved_words_as_keywords_and_not_a_workflows_keywords()
     {
         var uri = DocumentUri.FromFileSystemPath(TempPath("completion-keywords.nyx"));
