@@ -87,7 +87,7 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
     protected static readonly ServerSettings TestSettings = ServerSettings.Default with
     {
         FormattingHints = false,
-        LintRunner = Transpiler.Wasm.LintBuild.runner(Microsoft.FSharp.Core.FuncConvert.FromFunc((byte[] wasm) => Nanyx.Runtime.WasmLinter.load(wasm)))
+        LintRunner = Transpiler.Wasm.LintBuild.runner(Microsoft.FSharp.Core.FuncConvert.FromFunc((string start, byte[] wasm) => Nanyx.Runtime.WasmLinter.load(start, wasm)))
     };
 
     public Task InitializeAsync() => StartAsync(TestSettings);

@@ -43,9 +43,9 @@ module WasmLinter =
         linker.DefineFunction(moduleName, "report", CallerAction<int, int>(fun caller address length -> reports.Value <- Some(read (caller.GetMemory "memory") address length)))
 
     /// Runs the lint build `module'`, compiled for `engine` with the epoch interruption that stops it after `timeout`,
-    /// its places in `table`, on a thread with the stack a program runs with, answering its questions with `answer`.
-    /// Gives the bytes of what it reports, or why it gave none.
-    let runIn (engine: Engine) (module': Module) (table: SpanTable option) (timeout: TimeSpan) (answer: byte array -> Result<byte array, string>) : Result<byte array, RunError> =
+    /// its places in `table`, on a thread with the stack a program runs with, answering its questions with `answer`: it
+    /// instantiates it and calls the start it exports as `start`. Gives the bytes of what it reports, or why it gave none.
+    let runIn (engine: Engine) (module': Module) (table: SpanTable option) (timeout: TimeSpan) (start: string) (answer: byte array -> Result<byte array, string>) : Result<byte array, RunError> =
         ProgramStack.run <| fun () ->
             let input = IO.Path.GetTempFileName()
             let printed = new IO.MemoryStream()
@@ -66,8 +66,11 @@ module WasmLinter =
                     store.SetEpochDeadline 1UL
                     use _ = new Timer((fun _ -> engine.IncrementEpoch()), null, timeout, Timeout.InfiniteTimeSpan)
                     try
-                        linker.Instantiate(store, module') |> ignore
-                        Ok ()
+                        match linker.Instantiate(store, module').GetAction start with
+                        | null -> Error(InvalidModule $"it exports no '{start}'")
+                        | run ->
+                            run.Invoke()
+                            Ok ()
                     with
                     | :? WasmtimeException as ex when WasmRunner.exitedCleanly ex -> Ok ()
                     | :? TrapException as trap when trap.Type = TrapCode.Interrupt ->
@@ -82,15 +85,16 @@ module WasmLinter =
             | Ok (), None -> Error(Trapped("it finished without reporting", []))
             | Error error, _ -> Error error
 
-    /// The lint build `wasm`, compiled once, as a function that lints a module: given the answers to its questions,
-    /// it runs the build in an instance of its own, as `runIn` does, with `defaultTimeout`. Or why the build can't be run.
-    let compile (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, RunError>, RunError> =
+    /// The lint build `wasm`, which exports its start as `start`, compiled once, as a function that lints a module: given
+    /// the answers to its questions, it runs the build in an instance of its own, as `runIn` does, with `defaultTimeout`.
+    /// Or why the build can't be run.
+    let compile (start: string) (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, RunError>, RunError> =
         let engine = ProgramStack.engine (fun config -> config.WithEpochInterruption true)
         match WasmRunner.compile engine (Binary wasm) with
         | Error error -> Error error
         | Ok module' ->
             let table = SpanTable.read wasm
-            Ok(fun answer -> runIn engine module' table defaultTimeout answer)
+            Ok(fun answer -> runIn engine module' table defaultTimeout start answer)
 
     /// Why a lint build gave no reports, as the `linterFailed` it is reported as says it, after "failed: ".
     let describe (error: RunError) =
@@ -109,5 +113,5 @@ module WasmLinter =
 
     /// `compile`, with why it failed, or why a run did, as `describe` says it: how the CLI loads a linter package's lint
     /// build (see `NyxCompiler.LintRunner`).
-    let load (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, string>, string> =
-        compile wasm |> Result.map (fun run answer -> run answer |> Result.mapError describe) |> Result.mapError describe
+    let load (start: string) (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, string>, string> =
+        compile start wasm |> Result.map (fun run answer -> run answer |> Result.mapError describe) |> Result.mapError describe

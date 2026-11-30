@@ -1259,7 +1259,7 @@ let lintBuildOf (inputPath: string) : byte array =
 /// The linter `name`, with the rules `rules`, that runs the lint build `wasm` (see `lintBuildOf`) over each module, as
 /// the compiler runs a linter package.
 let lintBuildLinter (name: string) (rules: NyxCompiler.Rule list) (wasm: byte array) : NyxCompiler.Linter =
-    let run = Nanyx.Runtime.WasmLinter.compile wasm |> Result.defaultWith (fun error -> failwith $"%A{error}")
+    let run = Nanyx.Runtime.WasmLinter.compile CheckedExports.start wasm |> Result.defaultWith (fun error -> failwith $"%A{error}")
     { Name = name
       Package = $"{name}.lint"
       Rules = rules

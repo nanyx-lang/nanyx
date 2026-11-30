@@ -275,14 +275,14 @@ jobs:
       - name: Test
         run: node Nanyx.Browser/playground-test.mjs
 
-      # The published page, with the shipped packages and the playground host's runner. The publish writes no .br or .gz
-      # copies, which the zip would leave out anyway.
+      # The published page, with the shipped packages, the official linter's lint build and the playground host's
+      # runner. The publish writes no .br or .gz copies, which the zip would leave out anyway.
       - name: Package
         working-directory: compiler/Nanyx.Browser/bin/Release/net10.0/publish/wwwroot
         run: |
           mkdir -p "$GITHUB_WORKSPACE/compiler/dist"
           zip -qr "$GITHUB_WORKSPACE/compiler/dist/nanyx-browser.zip" . -x '*.br' -x '*.gz'
-          unzip -l "$GITHUB_WORKSPACE/compiler/dist/nanyx-browser.zip" packages/nanyx.playground.host/runner/playground.js compiler.js _framework/dotnet.js
+          unzip -l "$GITHUB_WORKSPACE/compiler/dist/nanyx-browser.zip" packages/nanyx.playground.host/runner/playground.js compiler.js _framework/dotnet.js lint-build-files.txt 'lint-builds/*.wasm'
 
       - name: Test the playground page
         working-directory: docs

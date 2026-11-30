@@ -42,6 +42,13 @@ public static partial class BrowserCompiler
     private static readonly PackageStore Store = SeededPackages.inMemory("/playground/cache", "/playground/index", GitHub.unsupported);
 
     /// <summary>
+    /// Makes the linters of the linter packages a page's program turns on, <c>::linter nanyx.lint</c>, which run with the
+    /// browser's WebAssembly engine (see <see cref="BrowserLinter"/>).
+    /// </summary>
+    private static readonly FSharpFunc<LinterPackage, FSharpResult<Linter, string>> MakeLinter =
+        FuncConvert.FromFunc((LinterPackage linter) => LintBuilds.make(Store, BrowserLinter.Runner, linter));
+
+    /// <summary>
     /// How a page's program is compiled: its start exported, so that the runner calls it once it can read the module's
     /// memory, and what its <c>dbg</c>s print given to the page, apart from what it writes.
     /// </summary>
@@ -60,7 +67,7 @@ public static partial class BrowserCompiler
     public static string Compile(string source)
     {
         var stopwatch = Stopwatch.StartNew();
-        var result = Script.compileUnder(Hosts.playgroundPackage, Store, ScriptPath, source);
+        var result = Script.compileUnder(Hosts.playgroundPackage, MakeLinter, Store, ScriptPath, source);
         var checkMs = stopwatch.Elapsed.TotalMilliseconds;
         var diagnostics = result.Diagnostics.Select(d => $"{d.Code}: {Diagnostics.oneLine(d)}").ToList();
         string? wasm = null, wat = null;
@@ -95,7 +102,7 @@ public static partial class BrowserCompiler
     [JSExport]
     public static string Check(string source)
     {
-        var result = Script.compileUnder(Hosts.playgroundPackage, Store, ScriptPath, source);
+        var result = Script.compileUnder(Hosts.playgroundPackage, MakeLinter, Store, ScriptPath, source);
         var diagnostics =
             result.Diagnostics
                 .Select(d =>

@@ -528,12 +528,13 @@ module Script =
     let compileSourceIn (store: PackageStore) (filePath: string) (source: string) : CompileResult =
         compileSourceReportingIn store CompileListener.none filePath source
 
-    /// `compileSourceIn`, for a script that runs under the shipped host `defaultHost` unless its `::host` names another,
-    /// with the packages its directives name found in `store`: as the compiler built for the browser compiles a page's
-    /// program, under the playground host.
-    let compileUnder (defaultHost: string) (store: PackageStore) (filePath: string) (source: string) : CompileResult =
+    /// `compileSourceMakingIn`, telling nobody, for a script that runs under the shipped host `defaultHost` unless its
+    /// `::host` names another, with the packages its directives name found in `store`: as the compiler built for the
+    /// browser compiles a page's program, under the playground host, with the linters it makes with the browser's
+    /// WebAssembly engine.
+    let compileUnder (defaultHost: string) (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (filePath: string) (source: string) : CompileResult =
         let directives = readFromUnder defaultHost store filePath source
-        compileSourceReading store CompileListener.none File.ReadAllText directives Linters.none filePath source
+        compileSourceReading store CompileListener.none File.ReadAllText directives (linterOptions make directives) filePath source
         |> withDirectives directives
 
     /// `compileSourceMakingIn` for the file at `filePath` as it is on disk.

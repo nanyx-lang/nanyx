@@ -140,6 +140,19 @@ match readToEnd()
     assert.match(wat, /__nanyx_start/);
     assert.equal(await page.evaluate(() => window.playground.wat('println(1 + "a")\n')), null);
   }],
+  ["a program that turns on nanyx.lint is linted by the lint build the compiler ships, run by the browser", async (playground, page) => {
+    const source = '::linter nanyx.lint\n\ndef unused = 1\n\nprintln("linted")\n';
+    const result = await playground(source);
+    assert.equal(result.diagnostics.length, 1);
+    assert.match(result.diagnostics[0], /^default\/unusedPrivateDefinitions: /);
+    assert.equal(result.stdout, "linted\n");
+    const [diagnostic] = await page.evaluate((source) => window.playground.check(source), source);
+    assert.equal(diagnostic.code, "default/unusedPrivateDefinitions");
+    assert.equal(diagnostic.error, false);
+    assert.equal(source.slice(diagnostic.from, diagnostic.to), "unused");
+    // Each compile lints in an instance of its own, with the build compiled once.
+    assert.equal((await playground(source)).diagnostics.length, 1);
+  }],
   ["Stop ends a program that never does", async (_, page) => {
     const result = await page.evaluate(() => window.playground.runAndStopAfter("def spin: int -> int = { n -> spin(n + 1) }\n\nprintln(spin(0))\n", 500));
     assert.deepEqual(result.exit, { code: null, stopped: true });

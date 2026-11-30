@@ -1,22 +1,16 @@
 ---
 title: "Linters: compiler design"
-description: "What is still open about linters written in Nanyx: the playground, and questions to decide"
+description: "What is still open about linters written in Nanyx: fixes from the command line, and questions to decide"
 order: 29
 ---
 
 Every linter is a Nanyx package, the official one, `nanyx.lint`, among them, and the compiler keeps only the linter host:
 how they run is on [Linters](../deep-dives/linters) and [Lint builds](../deep-dives/lint-builds) in Deep dives. Moving
 the official linter out of the compiler's F# into its package is done
-([#1343](https://github.com/nanyx-lang/nanyx/issues/1343)). This page is what is left: the playground, and the
-[open questions](#open-questions), which are the maintainer's to decide.
-
-# The playground
-
-The playground runs the compiler in the browser, where there is no Wasmtime, and the compiler's core can't run a lint
-build, so it runs no linter: a playground program's `::linter nanyx.lint` turns nothing on. It will run a linter's lint
-build with the browser's own WebAssembly engine, answering the `Analysis` imports from the compiler's worker (decided by
-the maintainer, [#3183](https://github.com/nanyx-lang/nanyx/issues/3183)). The playground runs a pinned release, so it
-loses the official linter's diagnostics from the first release without the F# rules until that lands.
+([#1343](https://github.com/nanyx-lang/nanyx/issues/1343)), and so is the playground's running linter packages on the
+browser's WebAssembly engine ([Lint builds](../deep-dives/lint-builds#in-the-browser),
+[#3183](https://github.com/nanyx-lang/nanyx/issues/3183)). This page is what is left: fixes from the command line, and
+the [open questions](#open-questions), which are the maintainer's to decide.
 
 # Fixes from the command line
 
