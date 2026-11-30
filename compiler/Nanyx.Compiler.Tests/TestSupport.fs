@@ -84,26 +84,19 @@ let makeLinter (store: PackageStore) : LinterPackage -> Result<Linter, string> =
     LintBuilds.make store (Transpiler.Wasm.LintBuild.runner Nanyx.Runtime.WasmLinter.load)
 
 /// The official linter as a project that turns it on runs it: its package, `nanyx.lint`, seeded, built into a lint build
-/// and run, beside the compiler's own rules for each rule the package doesn't implement yet (see `Linters.withPackage`).
+/// and run.
 let officialLinter : Lazy<Linter> =
     lazy
         (let store = SeededPackages.user ()
-         let entry : LinterEntry =
-             { Package = Linters.official.Package
-               Path = None
-               Version = VersionRequirement.tryParse Toolchain.version
-               Span = SourceSpan.none
-               Settings = None }
-         match Package.scriptLinters store SourceSpan.none [ entry ] with
-         | [ linter ], [] -> Linters.withPackage (makeLinter store linter |> Result.defaultWith failwith) Linters.official
+         match Package.scriptLinters store SourceSpan.none [ LintBuilds.officialEntry ] with
+         | [ linter ], [] -> makeLinter store linter |> Result.defaultWith failwith
          | _, errors -> failwith $"nanyx.lint can't be read: %A{errors}")
 
-/// Every linter the compiler has, each rule at its default severity, as `Linters.everyLinter` is, with the official one
-/// run as its package (see `officialLinter`).
-let everyLinter () : LinterOptions = { Linters.everyLinter with Linters = [ officialLinter.Value ] }
+/// The official linter, each rule at its default severity.
+let everyLinter () : LinterOptions = { Linters = [ officialLinter.Value ]; Severities = Map.empty }
 
-/// Compiles `source` with every linter the compiler has turned on, at its defaults, but for `unusedPrivateDefinitions`:
-/// these tests write top-level defs nothing uses, and that rule has tests of its own.
+/// Compiles `source` with the official linter turned on, at its defaults, but for `unusedPrivateDefinitions`: these tests
+/// write top-level defs nothing uses, and that rule has tests of its own.
 let compileWithOfficial (source: string) =
     Compiler.compileWith
         { everyLinter () with Severities = Map.ofList [ "default/unusedPrivateDefinitions", None ] }

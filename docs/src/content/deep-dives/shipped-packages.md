@@ -7,8 +7,7 @@ order: 11
 The packages the compiler ships, the console host among them, are described for users in
 [Hosts](../advanced/hosts#packages-the-compiler-ships). This page says how they are built and found, and why the
 official ones are ordinary packages: packages from the package index that come seeded with the compiler
-([#2699](https://github.com/nanyx-lang/nanyx/issues/2699)). What is left is in issues: the official linter as a package
-([#1343](https://github.com/nanyx-lang/nanyx/issues/1343)), a host from the index that declares the runtime interfaces
+([#2699](https://github.com/nanyx-lang/nanyx/issues/2699)). What is left is in issues: a host from the index that declares the runtime interfaces
 it imports ([#2632](https://github.com/nanyx-lang/nanyx/issues/2632)), and whether parts of the standard library become
 packages too ([#2770](https://github.com/nanyx-lang/nanyx/issues/2770)).
 
@@ -22,7 +21,7 @@ with the compiler of its own version, and a manifest it shows writes `<the compi
   should be able to write one that works exactly as the official one does. If the official ones use privileges no
   package has, the public contract for linters and hosts is never really tested.
 - **Nanyx should be enough to write Nanyx's tools.** A linter written in Nanyx exercises the language, the standard
-  library and the [semantic model](../work-in-progress/linters#what-a-linter-sees) that every other linter will use.
+  library and the [semantic model](./linters#what-a-linter-sees) that every other linter will use.
 - **The compiler gets smaller.** Its job becomes running linter packages and hosts, not containing them.
 
 # How shipped packages are built

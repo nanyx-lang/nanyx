@@ -69,7 +69,7 @@ def variablesInOrder: Ty -> list(string) = { ty ->
 }
 
 --| The names of the tags a value of a type can be, if it is a tag or a union closed to others.
-def closedTags: [Analysis] Ty -> #some(list(string)) | #none = { ty ->
+export def closedTags: [Analysis] Ty -> #some(list(string)) | #none = { ty ->
   def tagName: Ty -> #some(string) | #skip = { item ->
     match unaliased(item)
       | #tag(t) -> #some(t.name)

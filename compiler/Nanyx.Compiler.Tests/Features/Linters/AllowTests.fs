@@ -117,7 +117,7 @@ export def total: () -> int = { -> 100 }
     let result = Compiler.compileWith (everyLinter ()) (source.ReplaceLineEndings "\n")
     Assert.Equal<string list>(
         [ "The linter 'default' has no rule 'noSuchRule', so `@allow(default/noSuchRule)` suppresses nothing: remove it"
-          "There is no linter 'other', so `@allow(other/unusedBindings)` suppresses nothing: remove it" ],
+          "No linter 'other' runs here, so `@allow(other/unusedBindings)` suppresses nothing: remove it" ],
         result.Diagnostics |> List.map _.Message)
 
 /// An `@allow` that suppresses nothing, with a rule that reports nothing.
@@ -132,7 +132,7 @@ let ``An allow that suppresses nothing is reported whichever linter runs, since 
     let acme = { Name = "acme"; Package = "acme.lint"; Rules = []; Lint = fun _ -> [] }
     let diagnostic = Assert.Single((Compiler.compileWith { Linters = [ acme ]; Severities = Map.empty } unusedAllow).Diagnostics)
     Assert.Equal("lint/unusedAllows", diagnostic.Code)
-    Assert.Equal("`default/unusedBindings` reports nothing in this definition, so `@allow(default/unusedBindings)` suppresses nothing: remove it", diagnostic.Message)
+    Assert.Equal("No linter 'default' runs here, so `@allow(default/unusedBindings)` suppresses nothing: remove it", diagnostic.Message)
 
 [<Theory>]
 [<InlineData("(unusedAllows = #error)", "Error")>]
@@ -141,7 +141,7 @@ let ``A manifest's lint sets the severity of the host's unusedAllows, apart from
     let text = $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], lint = {lint})"""
     match Manifest.check "demo.nyxp" text with
     | Result.Ok manifest ->
-        let result = Compiler.compileWith manifest.Linters unusedAllow
+        let result = Compiler.compileWith { manifest.Linters with Linters = [ officialLinter.Value ] } unusedAllow
         Assert.Equal<string list>((if severity = "" then [] else [ severity ]), result.Diagnostics |> List.map (fun diagnostic -> string diagnostic.Severity))
     | Result.Error errors -> failwith (errors |> List.map Manifest.describe |> String.concat "\n")
 

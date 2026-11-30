@@ -8,9 +8,9 @@ open Parser.Program.DataValues
 
 /// What a script's `::` directives say: what a package's manifest would, for a file run on its own, which has none.
 type ScriptDirectives =
-    { /// The linters the `::linter` directives turn on and the severities the `::lint` lines under them set, as a
-      /// manifest's `linters` would. None when there is no `::linter` directive: then no linter runs, as for a package
-      /// whose manifest has no `linters`.
+    { /// The severities the `::lint` lines set the linter host's own checks, as a manifest's `lint` would, with no
+      /// linters: those made from `LinterPackages` join them (see `Script.linterOptions`). None when there is no
+      /// `::linter` directive: then no linter runs, as for a package whose manifest has no `linters`.
       Linters: LinterOptions option
       /// The linter packages the `::linter` directives name, read: a shipped linter's seeded copy (see
       /// `Script.linterOptions`).
@@ -111,7 +111,7 @@ module Script =
     /// whether a linter is turned on above it already, so a rule's severity needs no `::linter` of its own.
     let private rewritten (linterAbove: bool) (text: string) : string option =
         let matching (pattern: string) = Regex.Match(text, $@"^::{pattern}\s*$")
-        let linterPackage (name: string) = Linters.all |> List.tryFind (fun linter -> linter.Name = name) |> Option.map _.Package
+        let linterPackage (name: string) = if name = "default" then Some LinterPackages.official else None
         let place (path: string) =
             if path.StartsWith "." || path.StartsWith "/" || Path.IsPathRooted path then path else "./" + path
         let linterOn = matching @"linters\.(\w+)"
@@ -155,7 +155,7 @@ module Script =
 
     /// The error for a `::lint` with no `::linter` above it, with a fix that turns on the official linter above it.
     let private lintWithoutLinter (directive: Directive) : Diagnostic =
-        let official = Linters.all |> List.map _.Package |> List.head
+        let official = LinterPackages.official
         { Diagnostics.at
               DiagnosticCodes.LintWithoutLinter
               directive.Span
@@ -250,10 +250,22 @@ module Script =
                     | [] -> []
                     | _ -> [ { Name = "settings"; NameSpan = directive.Span; Value = record [ { Name = "rules"; NameSpan = directive.Span; Value = record rules } ] } ]
                 entryOf directive.Span package place settingsField
-            let options, entries, errors = Manifest.linterEntries { Data = DataList(linters |> List.map entry); Location = first.Span }
+            // A linter named with no version is one the compiler ships.
+            let unshipped =
+                linters
+                |> List.choose (fun (_, package, place) ->
+                    match place with
+                    | Shipped when (PackageStore.seededCopy store package.Text).IsNone ->
+                        Some(
+                            invalid package.Span $"The compiler ships no linter '{package.Text}': name one it ships, as in `::linter {LinterPackages.official}`, or the version of '{package.Text}' to use, as in `::linter {package.Text} 1.2.0`"
+                            |> Diagnostics.about package.Text
+                        )
+                    | _ -> None)
+            let entries, errors = Manifest.linterEntries { Data = DataList(linters |> List.map entry); Location = first.Span }
+            let errors = unshipped @ errors
             let packages, packageErrors = if errors.IsEmpty then Package.scriptLinters store first.Span entries else [], []
-            let severities = (options.Severities, hostSeverities) ||> List.fold (fun severities (code, severity) -> Map.add code severity severities)
-            Some { options with Severities = severities }, packages, checkErrors @ errors @ packageErrors
+            let severities = Map.ofList hostSeverities
+            Some { Linters.none with Severities = severities }, packages, checkErrors @ errors @ packageErrors
 
     /// The versions of each package that a new resolution could choose, as an index last gave them, and when.
     let private choosableFound = Collections.Concurrent.ConcurrentDictionary<string * string, DateTime * SemanticVersion list>()
@@ -496,10 +508,6 @@ module Script =
         | Some options -> Package.linterOptions make options directives.LinterPackages
         | None -> Linters.none
 
-    /// Makes no linter from a linter package, as a compile that can't run one, in the compiler's core, does: a linter the
-    /// compiler has built in runs its own rules alone.
-    let private noLinterPackages (_: LinterPackage) : Result<Linter, string> = Result.Error "linter packages can't be run here"
-
     /// Compiles `source` as the script at `filePath`, with the linters its directives turn on (none if they turn none
     /// on), the linters of the linter packages they name made by `make`, under the host and with the dependencies they
     /// name, as `nanyx run` does. A source file of a package is compiled as one (see `Package.compileSourceWith`). The
@@ -509,9 +517,12 @@ module Script =
         compileSourceReading store listener File.ReadAllText directives (linterOptions make directives) filePath source
         |> withDirectives directives
 
-    /// `compileSourceMakingIn`, running no linter package but as a linter the compiler has built in.
+    /// `compileSourceMakingIn`, running no linter: linter packages run on WebAssembly, which the compiler's core can't
+    /// run.
     let compileSourceReportingIn (store: PackageStore) (listener: CompileListener) (filePath: string) (source: string) : CompileResult =
-        compileSourceMakingIn noLinterPackages store listener filePath source
+        let directives = readFrom store filePath source
+        compileSourceReading store listener File.ReadAllText directives Linters.none filePath source
+        |> withDirectives directives
 
     /// `compileSourceReportingIn`, telling nobody.
     let compileSourceIn (store: PackageStore) (filePath: string) (source: string) : CompileResult =
@@ -522,16 +533,16 @@ module Script =
     /// program, under the playground host.
     let compileUnder (defaultHost: string) (store: PackageStore) (filePath: string) (source: string) : CompileResult =
         let directives = readFromUnder defaultHost store filePath source
-        compileSourceReading store CompileListener.none File.ReadAllText directives (linterOptions noLinterPackages directives) filePath source
+        compileSourceReading store CompileListener.none File.ReadAllText directives Linters.none filePath source
         |> withDirectives directives
 
     /// `compileSourceMakingIn` for the file at `filePath` as it is on disk.
     let compileFileMakingIn (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (listener: CompileListener) (filePath: string) : CompileResult =
         if File.Exists filePath then compileSourceMakingIn make store listener filePath (File.ReadAllText filePath) else Compiler.compileFile filePath
 
-    /// `compileFileMakingIn`, running no linter package but as a linter the compiler has built in.
+    /// `compileSourceReportingIn` for the file at `filePath` as it is on disk.
     let compileFileReportingIn (store: PackageStore) (listener: CompileListener) (filePath: string) : CompileResult =
-        compileFileMakingIn noLinterPackages store listener filePath
+        if File.Exists filePath then compileSourceReportingIn store listener filePath (File.ReadAllText filePath) else Compiler.compileFile filePath
 
     /// `compileFileMakingIn`, with the host the script runs under made what `rehost` makes of it: as
     /// `nanyx run --files-in-memory` builds it under its host's `Host.InMemory`.
@@ -573,8 +584,7 @@ module Script =
                 { own with
                     TestRoot = Some root
                     TestHost = Option.map2 (fun host hostPackage -> host, hostPackage) testHost.Host testHost.HostPackage }
-            let options = linterOptions noLinterPackages directives
-            let script = Compiler.compileSourceInReporting listener File.ReadAllText build options filePath source |> withDirectives directives
+            let script = Compiler.compileSourceInReporting listener File.ReadAllText build Linters.none filePath source |> withDirectives directives
             let own (tests: Test list) = tests |> List.filter (fun test -> PackageModules.samePath test.Span.File filePath)
             match script.Typed |> Option.map (_.Tests >> own) with
             | Some (_ :: _ as tests) ->

@@ -1,7 +1,9 @@
 module Nanyx.Compiler.Tests.Features.Packages.Manifests
 
+open System.IO
 open Xunit
 open NyxCompiler
+open Nanyx.Compiler.Tests.TestSupport
 
 /// The manifest `text`, read.
 let private check (text: string) = Manifest.check "demo.nyxp" (text.ReplaceLineEndings "\n")
@@ -56,19 +58,19 @@ let ``A manifest is read with comments, its sources, public modules, formatter, 
 
 [<Fact>]
 let ``Linters turn on the linters they name, with the severities their settings set`` () =
-    let manifest =
-        okOf
-            $"""
-(
-  package = (name = "demo", version = "0.1.0")
-  linters = [
-    (package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error, linterFailed = #off)))
-  ]
-)
-"""
-    Assert.Equal<string list>([ "default" ], manifest.Linters.Linters |> List.map _.Name)
-    Assert.Equal(Some(Some Severity.Error), manifest.Linters.Severities |> Map.tryFind "default/unusedBindings")
-    Assert.Equal(Some None, manifest.Linters.Severities |> Map.tryFind "default/linterFailed")
+    use package =
+        new TempPackage(
+            [ "demo.nyxp",
+              $"""(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error, linterFailed = #off)))])"""
+              "main.nyx", "export module main\n\nexport def answer = 42\n" ]
+        )
+    match Package.findIn (SeededPackages.user ()) package.Root with
+    | Result.Ok found ->
+        let linter = Assert.Single(found.LinterPackages)
+        Assert.Equal("default", linter.Declaration.Name)
+        Assert.Equal(Some(Some Severity.Error), linter.Severities |> Map.tryFind "default/unusedBindings")
+        Assert.Equal(Some None, linter.Severities |> Map.tryFind "default/linterFailed")
+    | Result.Error errors -> failwith (String.concat "\n" errors)
 
 [<Fact>]
 let ``A package's repository is the GitHub repository its versions are released on`` () =
@@ -261,19 +263,15 @@ let ``A value of the wrong kind is an error saying what it must be`` () =
 
 [<Fact>]
 let ``An unknown rule or severity of the official linter is an error`` () =
+    // The linter's rules are those its package declares, so its settings are checked once the package is read.
+    let text = """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint", settings = (rules = (noSuchRule = #error, unusedBindings = "error")))])"""
+    use package = new TempPackage([ "demo.nyxp", text ])
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.UnknownManifestField.Code,
           "The rules of 'nanyx.lint' has no field 'noSuchRule': its fields are 'unusedBindings', 'nonTailRecursion', 'unreachableArms', 'unusedImports', 'noTagInCommon', 'unusedPrivateDefinitions', 'unreachableCode', 'useInBraces', 'strayDocComments', 'unannotatedExports', 'resultOnlyTypeVariable', 'unusedResults', 'uselessExpressions', 'unawaitedTask', 'shadowedPreludeNames', 'semicolons', 'unconstructibleType', 'unusedContexts', 'repeatedPulls', 'redundantTypeName', 'undefinedPayloadArm', 'linterFailed'"
           DiagnosticCodes.InvalidManifestValue.Code, "The rule unusedBindings must be #error, #warning, #info, #hint, #off, not the string \"error\"" ],
-        errorsOf
-            $"""
-(
-  package = (name = "demo", version = "0.1.0")
-  linters = [
-    (package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (noSuchRule = #error, unusedBindings = "error")))
-  ]
-)
-"""
+        (Package.compileManifestFrom (SeededPackages.user ()) (Path.Combine(package.Root, "demo.nyxp")) text).Diagnostics
+        |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message)
     )
 
 // Which settings a host takes is checked once the host is read (see `HostSettings`, and the HTTP host's tests).

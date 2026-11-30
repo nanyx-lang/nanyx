@@ -32,9 +32,10 @@ let private options linters severities =
 let private source = "def one = 1\ndef two = one + 1"
 
 [<Fact>]
-let ``The official linter is registered, and runs only when turned on`` () =
-    let official = Assert.Single(Linters.all)
+let ``The official linter is nanyx.lint's, with the rules its manifest declares, and runs only when turned on`` () =
+    let official = officialLinter.Value
     Assert.Equal("default", official.Name)
+    Assert.Equal(LinterPackages.official, official.Package)
     Assert.Equal<string list>(
         [ "unusedBindings"; "nonTailRecursion"; "unreachableArms"; "unusedImports"; "noTagInCommon"; "unusedPrivateDefinitions"; "unreachableCode"; "useInBraces"; "strayDocComments"; "unannotatedExports"; "resultOnlyTypeVariable"; "unusedResults"; "uselessExpressions"; "unawaitedTask"; "shadowedPreludeNames"; "semicolons"; "unconstructibleType"; "unusedContexts"; "repeatedPulls"; "redundantTypeName"; "undefinedPayloadArm" ],
         official.Rules |> List.map (fun rule -> rule.Id))

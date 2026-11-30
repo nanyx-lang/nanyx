@@ -32,6 +32,9 @@ module LinterPackages =
     /// The fields of a rule of a linter's declaration.
     let ruleFields = [ "id"; "title"; "severity"; "unnecessary"; "description" ]
 
+    /// The official linter's package, which the compiler ships: the linter `default`.
+    let official = "nanyx.lint"
+
     /// The package every linter is written against, whose version must be the compiler's.
     let analysisPackage = "nanyx.analysis"
 

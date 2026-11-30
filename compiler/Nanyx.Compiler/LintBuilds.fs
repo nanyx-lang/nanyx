@@ -169,7 +169,7 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
     /// The entry that names the official linter's package, `nanyx.lint`, at this compiler's version, as `::linter
     /// nanyx.lint` does.
     let officialEntry : LinterEntry =
-        { Package = Linters.official.Package
+        { Package = LinterPackages.official
           Path = None
           Version = VersionRequirement.tryParse Toolchain.version
           Span = Parser.Program.SourceSpan.none

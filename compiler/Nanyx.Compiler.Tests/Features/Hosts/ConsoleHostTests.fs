@@ -99,6 +99,6 @@ let ``The console host, its interface package and nanyx/host.runtime call no com
 
 [<Fact>]
 let ``The console host requires HostRuntime, and checks`` () =
-    let result = compileAsHost Linters.everyLinter (File.ReadAllText consoleHostFile)
+    let result = compileAsHost (everyLinter ()) (File.ReadAllText consoleHostFile)
     Assert.True(result.TypeChecked, $"%A{result.Diagnostics}")
     Assert.Empty(result.Diagnostics |> List.filter Diagnostics.isError)
