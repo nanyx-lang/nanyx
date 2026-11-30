@@ -4,6 +4,8 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using CompilerHover = NyxCompiler.Hover;
 using Definition = NyxCompiler.Definition;
 using LambdaCaptureHover = NyxCompiler.LambdaCaptureHover;
+using ManifestEditing = NyxCompiler.ManifestEditing;
+using ManifestSchema = NyxCompiler.ManifestSchema;
 
 namespace Nanyx.LanguageServer.Handlers;
 
@@ -20,7 +22,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// <c>module name</c> and the module's doc comment. On a dimension, in a type or its own declaration, it shows the
 /// dimension's declaration and the units that make values of it, from the smallest to the largest; so does a measured
 /// value's type. On the unit of a number with a unit, <c>ms</c> in <c>500ms</c>, or a unit's declaration, it shows the
-/// unit's declaration, how many of its dimension's default storage units it is, and the dimension's units.
+/// unit's declaration, how many of its dimension's default storage units it is, and the dimension's units. In a
+/// <c>.nyxp</c> manifest, on a field's name, it shows what the field is (see <see cref="ManifestSchema"/>).
 /// </summary>
 public sealed class HoverHandler : HoverHandlerBase
 {
@@ -41,6 +44,11 @@ public sealed class HoverHandler : HoverHandlerBase
     private Hover? Compute(HoverParams request)
     {
         var document = _documents.TryGet(request.TextDocument.Uri);
+        if (document is { IsManifest: true })
+        {
+            return ManifestHover(document, document.Positions.ToOffset(request.Position));
+        }
+
         if (document?.LastGood is not { Compiled: { } compiled } lastGood
             || document.ToLastGood(document.Positions.ToOffset(request.Position)) is not { } offset)
         {
@@ -108,6 +116,23 @@ public sealed class HoverHandler : HoverHandlerBase
             Range = document.Positions.ToRange(span.Start, span.End)
         };
     }
+
+    /// <summary>
+    /// The hover on a field's name in a manifest (see <see cref="ManifestEditing.hoverAt"/>): the field, with the fields
+    /// it is in, then what it is.
+    /// </summary>
+    private static Hover? ManifestHover(OpenDocument document, int offset) =>
+        ManifestEditing.hoverAt(document.Positions.NormalizedText, offset)?.Value is { } field
+            ? new Hover
+            {
+                Contents = new MarkedStringsOrMarkupContent(new MarkupContent
+                {
+                    Kind = MarkupKind.Markdown,
+                    Value = $"```nanyx\n{field.Name}\n```\n\n---\n\n{field.Description}"
+                }),
+                Range = document.Positions.ToRange(field.Start, field.End)
+            }
+            : null;
 
     protected override HoverRegistrationOptions CreateRegistrationOptions(
         HoverCapability capability,

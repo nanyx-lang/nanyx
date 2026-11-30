@@ -520,6 +520,27 @@ module Package =
             | Result.Ok host -> Result.Ok { package with Host = host |> Option.map fst; HostPackage = host |> Option.map snd }
             | Result.Error problems -> Result.Error(problems |> List.map describe |> String.concat "; ")
 
+    /// The host `package` that a manifest in `root` names, found by its `path`, relative to `root`, or else from the index at
+    /// its `version`, or at the compiler's if it ships the host, as a build of the package finds it, with the lockfile
+    /// beside the manifest; none if it can't be found or read. For the editor, which reads the host's settings (see
+    /// `ManifestEditing`).
+    let hostNamed (store: PackageStore) (root: string) (package: string) (path: string option) (version: string option) : Host option =
+        let requirement =
+            match version with
+            | Some written -> VersionRequirement.tryParse written
+            | None when List.contains package (ShippedPackages.names ()) -> Some atCompilerVersion
+            | None -> None
+        let entry : HostEntry =
+            { Package = package
+              Path = path |> Option.map (fun path -> Path.GetFullPath(Path.Combine(root, path)))
+              Version = requirement
+              Span = SourceSpan.none
+              Settings = [] }
+        let locked = Lockfile.read (Lockfile.pathIn root) |> Result.toOption |> Option.flatten |> Option.defaultValue Lockfile.empty
+        match hostIn { Store = store; Locked = locked } (Reached()) (Some entry) with
+        | Result.Ok(Some(host, _)) -> Some host
+        | _ -> None
+
     /// The package `path` names: a manifest, or a directory in or under the package, with the packages it depends on,
     /// found in `store`. An error says why there is none.
     let findIn (store: PackageStore) (path: string) : Result<Package, string list> =
