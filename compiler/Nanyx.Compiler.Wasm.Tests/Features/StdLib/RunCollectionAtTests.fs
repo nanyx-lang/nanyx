@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - at on a list, a sequence, an array and a slice gives #some or #notFound`` () =
     let source = """
-import nanyx/slice
+import nanyx/collections
 
 @entry
 def main = {
@@ -33,9 +33,7 @@ def main = {
 [<Fact>]
 let ``Run - at on an MArray, an MList and an MSlice gives #some or #notFound`` () =
     let source = """
-import nanyx/marray
-import nanyx/mlist
-import nanyx/mslice
+import nanyx/collections.mutable
 
 @entry
 def main = {

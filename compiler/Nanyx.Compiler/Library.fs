@@ -929,6 +929,14 @@ module Compiler =
             | None ->
                 let available = Diagnostics.listed (StandardLibrary.publicModuleNames |> List.map (fun name -> $"'{StandardLibrary.importPrefix}{name}'"))
                 Error [ Diagnostics.at DiagnosticCodes.UnknownStandardLibraryModule item.Span $"The modules are {available}" |> Diagnostics.about $"{StandardLibrary.importPrefix}{moduleName}" ]
+            // A module of the library that isn't public is imported only by the library's own modules; anything else
+            // imports it through the public module that re-exports it.
+            | Some _ when not (StandardLibrary.isImportable moduleName) && (match origin with StandardLibraryModule _ -> false | _ -> true) ->
+                let instead =
+                    match StandardLibrary.publicModuleOf moduleName with
+                    | Some publicModule -> $"import it from '{StandardLibrary.importPrefix}{publicModule}', with `import {StandardLibrary.importPrefix}{publicModule}`"
+                    | None -> "its public modules are " + Diagnostics.listed (StandardLibrary.publicModuleNames |> List.map (fun name -> $"'{StandardLibrary.importPrefix}{name}'"))
+                Error [ Diagnostics.at DiagnosticCodes.ModuleNotPublic item.Span $"The module '{StandardLibrary.importPrefix}{moduleName}' is internal to the standard library: {instead}" |> Diagnostics.about $"{StandardLibrary.importPrefix}{moduleName}" ]
             | Some moduleSource ->
                 match checkImport (StandardLibraryModule moduleName) (fun () -> moduleSource) with
                 | Ok (_, imported) when imported.Name <> Some moduleName ->

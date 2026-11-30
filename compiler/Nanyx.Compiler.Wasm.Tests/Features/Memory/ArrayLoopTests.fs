@@ -7,7 +7,7 @@ open Xunit
 open TranspilerWasmTestHelpers
 
 let private program =
-    normalized """import nanyx/array
+    normalized """import nanyx/collections
 
 def made: int -> int = { n -> array.length(array.init(n, { i -> i })) }
 

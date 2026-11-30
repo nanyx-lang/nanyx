@@ -133,7 +133,7 @@ let ``A list literal that spreads a set is a list of its elements`` () =
 let ``A fromArray that requires a context makes the literal require it`` () =
     let source =
         """
-import nanyx/mstack
+import nanyx/collections.mutable
 
 def outside = MStack[1, 2]
 """

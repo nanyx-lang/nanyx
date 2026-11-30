@@ -10,7 +10,7 @@ open TranspilerWasmTestHelpers
 // away what making the input costs.
 
 let private program =
-    normalized """import nanyx/mlist
+    normalized """import nanyx/collections.mutable
 
 def input: int -> list(int) = { n -> list.init(n, { i -> i }) }
 

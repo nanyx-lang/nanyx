@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - an MArray is made, read, set and swapped, and an index out of range is never a trap`` () =
     let source = """
-import nanyx/marray
+import nanyx/collections.mutable
 
 @entry
 def main = {
@@ -30,8 +30,8 @@ def main = {
 [<Fact>]
 let ``Run - sets of strings give up the strings they replace, and converting copies`` () =
     let source = """
-import nanyx/array
-import nanyx/marray
+import nanyx/collections
+import nanyx/collections.mutable
 
 @entry
 def main = {
@@ -53,7 +53,7 @@ def main = {
 [<Fact>]
 let ``Run - create fills each element with its type's default`` () =
     let source = """
-import nanyx/marray
+import nanyx/collections.mutable
 
 @entry
 def main = {

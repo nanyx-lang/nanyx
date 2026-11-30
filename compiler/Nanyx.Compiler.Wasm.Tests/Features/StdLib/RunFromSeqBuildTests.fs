@@ -69,7 +69,7 @@ let ``Run - set and map fromSeq and build, a later key winning`` () =
 let ``Run - Stack and Queue fromSeq and build`` () =
     let source =
         program
-            "import nanyx/stack\nimport nanyx/queue\n"
+            "import nanyx/collections\nimport nanyx/collections\n"
             """  def none: seq(int) = seq.empty()
   println(none \Stack.fromSeq)
   println((1..3) \Stack.fromSeq)
@@ -92,7 +92,7 @@ let ``Run - Stack and Queue fromSeq and build`` () =
 let ``Run - MList and MArray fromSeq and build`` () =
     let source =
         program
-            "import nanyx/mlist\nimport nanyx/marray\n"
+            "import nanyx/collections.mutable\nimport nanyx/collections.mutable\n"
             """  memory {
     def none: seq(int) = seq.empty()
     println(none \MList.fromSeq \MList.length)

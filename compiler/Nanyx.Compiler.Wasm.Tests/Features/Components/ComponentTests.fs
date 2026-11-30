@@ -89,7 +89,7 @@ let ``A handler's core module exports handle, lifted async with its callback, an
 [<Fact>]
 let ``A handler's core module defines the compiler's own foreign functions, rather than import them`` () =
     let source =
-        "import nanyx/host.runtime\n\n@extern(\"nanyx:component\", \"argument\")\ndef argument: [HostRuntime] () -> I32\n\n"
+        "import nanyx/host\n\n@extern(\"nanyx:component\", \"argument\")\ndef argument: [HostRuntime] () -> I32\n\n"
         + "@extern(\"nanyx:component\", \"result\")\ndef result: [HostRuntime] I32, I32, I32, I32, I32 -> ()\n\n"
         + "result(argument(), 0, 0, 0, 0)\n"
     let wat = hostWatWith handlerOptions source

@@ -10,8 +10,7 @@ open Nanyx.Compiler.Tests.TestSupport
 let ``A stack and a list are used inside their memory block`` () =
     let source =
         """
-import nanyx/mstack
-import nanyx/mlist
+import nanyx/collections.mutable
 def total = memory {
   def stack = MStack.empty()
   stack \push(1)
@@ -27,7 +26,7 @@ def total = memory {
 let ``A stack can't leave its memory block`` () =
     let source =
         """
-import nanyx/mstack
+import nanyx/collections.mutable
 def leaks = memory { MStack.fromList([1]) }
 """
     let code, _ = singleError (normalized source)
@@ -37,7 +36,7 @@ def leaks = memory { MStack.fromList([1]) }
 let ``Nor can a list`` () =
     let source =
         """
-import nanyx/mlist
+import nanyx/collections.mutable
 def leaks = memory { (items = MList.fromList([1]), name = "x") }
 """
     let code, _ = singleError (normalized source)
@@ -47,7 +46,7 @@ def leaks = memory { (items = MList.fromList([1]), name = "x") }
 let ``A stack holds values of one type`` () =
     let source =
         """
-import nanyx/mstack
+import nanyx/collections.mutable
 def mixed = memory {
   def stack = MStack.empty()
   stack \push(1)

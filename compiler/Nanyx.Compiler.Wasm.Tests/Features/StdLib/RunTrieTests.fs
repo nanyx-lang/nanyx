@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 let ``Run - a trie maps list keys to values, and answers prefix queries`` () =
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 def t: Trie(int, string) = [[1, 2, 3] => "c", [1] => "a", [1, 2] => "b"]
 
@@ -28,7 +28,7 @@ println(Trie.toString(t))
 let ``Run - the empty trie has no keys, and no prefix of any`` () =
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 def t: Trie(int, int) = Trie.empty
 
@@ -42,7 +42,7 @@ println(Trie.toString(t))
 let ``Run - inserting a key again replaces its value, and removing one prunes what it leaves empty`` () =
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 def t = Trie.fromList([([1, 2], "x"), ([1, 2], "y"), ([1], "a")])
 def without = Trie.remove(t, [1, 2])
@@ -57,7 +57,7 @@ println("{Trie.remove(t, [7]) == t} {Trie.remove(without, [1]) == Trie.empty}")
 let ``Run - an old trie reads the same after a new one is made from it`` () =
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 def t: Trie(int, string) = [[1] => "a"]
 def more = Trie.insert(t, [1, 2], "b")
@@ -71,7 +71,7 @@ println("{Trie.toList(t)} {Trie.toList(more)} {Trie.toList(less)}")
 let ``Run - tries holding the same keys are equal, whatever order they were added in`` () =
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 def a = Trie.fromList([([1, 2], "b"), ([3], "c"), ([1], "a")])
 def b = Trie.fromList([([1], "a"), ([3], "c"), ([1, 2], "b"), ([4, 5], "d")]) \remove([4, 5])
@@ -85,7 +85,7 @@ let ``Run - a trie's elements are compared and hashed with their own == and hash
     runSource
         """
 import nanyx/text
-import nanyx/trie
+import nanyx/collections
 
 type Code = protected string
 
@@ -107,7 +107,7 @@ println("{Trie.get(t, [Code("gb"), Code("lon")])} {region}")
 let ``Run - a string trie takes and gives strings, its keys sorted`` () =
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 def t = StringTrie["abc" => 3, "b" => 9, "a" => 1, "ab" => 2]
 
@@ -124,7 +124,7 @@ println(StringTrie.toString(t))
 let ``Run - removing from a string trie leaves the old one as it was`` () =
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 def t: StringTrie(int) = ["a" => 1, "ab" => 2, "abc" => 3]
 def without = StringTrie.remove(t, "ab")
@@ -141,7 +141,7 @@ let ``Run - tries with the same entries are ==, whatever order their keys were a
     // A trie is a node with a map below it, which its own `==` compares by its entries, as a map is (#2522).
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 println(Trie[[1] => "a", [2] => "b"] == Trie[[2] => "b", [1] => "a"])
 println(Trie[[1, 2] => "a", [1, 3] => "b", [1] => "c"] == Trie[[1] => "c", [1, 3] => "b", [1, 2] => "a"])
@@ -158,7 +158,7 @@ println([StringTrie["a" => 1, "b" => 2]] == [StringTrie["b" => 2, "a" => 1]])
 let ``Run - a string trie reads keys of several bytes a character`` () =
     runSource
         """
-import nanyx/trie
+import nanyx/collections
 
 def t = StringTrie["héllo" => 1, "hé" => 2, "日本" => 3, "h" => 4]
 
@@ -170,7 +170,7 @@ println("{StringTrie.longestPrefixOf(t, "hélp")} {StringTrie.longestPrefixOf(t,
 
 let private lookingUp =
     normalized """import nanyx/text
-import nanyx/trie
+import nanyx/collections
 
 def key: int -> string = { n -> string.repeat("aé", n) }
 

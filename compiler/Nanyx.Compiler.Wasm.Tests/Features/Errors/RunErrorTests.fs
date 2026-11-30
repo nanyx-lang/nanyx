@@ -144,7 +144,7 @@ let ``Run - a lambda that cannot be compiled because of a deferred error reports
     // the error: it still takes and returns what its type says, as `memory` calls it through a function value. The
     // cell's type is written, so that the match is of a union, whose arms fit it (#2160).
     let source =
-        normalized """import nanyx/mref
+        normalized """import nanyx/memory
 
 def cycle: int -> int = { n ->
   memory {

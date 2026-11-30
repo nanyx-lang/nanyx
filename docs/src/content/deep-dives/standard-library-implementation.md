@@ -45,8 +45,9 @@ attaches to `list` and doesn't define it (`ModuleLinking.selectedExports`). A pr
 the prelude a second time, selected, as the re-export's made-up import; the prelude's definitions for the backend
 are still those of its own first, whole import (`ImportMerging.mergeImport`).
 
-For now a program can still import a file that is not public; making that an error (`NYX0025`) waits for
-`nanyx.regex` to import `nanyx/collections.mutable` rather than `nanyx/marray`.
+A module outside the library that imports a file that is not public gets `NYX0025`, which names the public module
+that re-exports it (`StandardLibrary.isImportable` and `publicModuleOf`, checked in `Library.checkImportItem`). The
+library's own modules import any of its files, and any module may import the prelude, which it imports anyway.
 
 The compiler's build checks every standard-library module once and writes the result beside the compiler, so a
 compile checks none of them ([#837](https://github.com/nanyx-lang/nanyx/issues/837)). `Nanyx.Compiler.CheckedLibrary`,

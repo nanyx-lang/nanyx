@@ -685,7 +685,7 @@ let private kinds =
   export def Celsius.of: float -> Celsius = { degrees -> Celsius(degrees) }
 
 import temps
-import nanyx/marray
+import nanyx/collections.mutable
 import nanyx/random as random
 
 def kinds = { n: int ->

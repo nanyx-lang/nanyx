@@ -20,9 +20,9 @@ for Bag(items = ["a", "b"]) | x -> println(x)
 [<Fact>]
 let ``Run - a for loop walks an array, a slice, a stack and a mutable array`` () =
     let source =
-        normalized """import nanyx/slice
-import nanyx/stack
-import nanyx/marray
+        normalized """import nanyx/collections
+import nanyx/collections
+import nanyx/collections.mutable
 
 for Array[1, 2] | x -> println("array {x}")
 for Array.slice(Array[3, 4, 5], 1, 3) | x -> println("slice {x}")
@@ -37,7 +37,7 @@ memory {
 [<Fact>]
 let ``Run - a for loop walks a value of a type its function requires Iterable of`` () =
     let source =
-        normalized """import nanyx/stack
+        normalized """import nanyx/collections
 
 type Bag = (items: list(string))
 

@@ -61,7 +61,7 @@ let ``Run - set, map and seq reduce from the first element`` () =
 let ``Run - array, slice, stack and queue reduce from the first element`` () =
     let source =
         reduced
-            "import nanyx/array\nimport nanyx/slice\nimport nanyx/stack\nimport nanyx/queue\n"
+            "import nanyx/collections\nimport nanyx/collections\nimport nanyx/collections\nimport nanyx/collections\n"
             """  def xs = array.fromList([1, 2, 3, 4, 5])
   println(xs \array.reduce { * })
   def noElements: array(int) = array.fromList([])
@@ -82,7 +82,7 @@ let ``Run - array, slice, stack and queue reduce from the first element`` () =
 let ``Run - MList, MArray and MSlice reduce from the first element`` () =
     let source =
         reduced
-            "import nanyx/mlist\nimport nanyx/marray\nimport nanyx/mslice\n"
+            "import nanyx/collections.mutable\nimport nanyx/collections.mutable\nimport nanyx/collections.mutable\n"
             """  memory {
     def items = MList.fromList([1, 2, 3, 4, 5])
     println(items \MList.reduce { * })

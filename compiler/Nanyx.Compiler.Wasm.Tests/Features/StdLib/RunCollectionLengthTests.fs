@@ -9,8 +9,7 @@ open TranspilerWasmTestHelpers
 let ``Run - a map, a set, an MList and an MStack give their size as length`` () =
     runSource
         """
-import nanyx/mlist
-import nanyx/mstack
+import nanyx/collections.mutable
 
 @entry
 def main = {

@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 // on.
 
 let private program =
-    normalized """import nanyx/mlist
+    normalized """import nanyx/collections.mutable
 
 def built: int -> int = { n ->
   memory {
@@ -51,8 +51,8 @@ let ``MList - a list handed over keeps one block per element`` () =
 [<Fact>]
 let ``Run - a reference an inner block adds to an outer block's MList lives until the outer block ends`` () =
     let source = """
-import nanyx/mlist
-import nanyx/mref
+import nanyx/collections.mutable
+import nanyx/memory
 
 def v = memory { context m ->
   def items: MList(MRef(int)) = MList.empty()
@@ -71,8 +71,8 @@ println(v)
 [<Fact>]
 let ``Run - an MList that holds itself through a reference is freed when its block ends`` () =
     let source = """
-import nanyx/mlist
-import nanyx/mref
+import nanyx/collections.mutable
+import nanyx/memory
 
 type Node = [Memory] protected (name: string, owner: MRef(#some(MList(Node)) | #none))
 

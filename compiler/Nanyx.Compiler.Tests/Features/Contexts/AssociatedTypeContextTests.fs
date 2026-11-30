@@ -84,7 +84,7 @@ def all: [Iterable(i), Console] i -> () = { xs ->
 let ``A call to a def that writes the context of its associated type needs an instance at the call`` () =
     let source =
         normalized
-            """import nanyx/stack
+            """import nanyx/collections
 
 def iterate: [Iterable(i), ToString(elem), Console] i -> () = { seq ->
   for seq | item ->

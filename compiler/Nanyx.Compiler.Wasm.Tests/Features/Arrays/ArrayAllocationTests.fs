@@ -7,7 +7,7 @@ open TranspilerWasmTestHelpers
 // and filled in place. The tests count the blocks the allocator hands out, with memory checks on.
 
 let private program =
-    normalized """import nanyx/array
+    normalized """import nanyx/collections
 
 def made: int -> int = { n -> array.length(array.init(n, { i -> i })) }
 

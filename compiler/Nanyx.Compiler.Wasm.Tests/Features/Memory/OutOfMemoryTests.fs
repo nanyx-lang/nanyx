@@ -11,8 +11,7 @@ let private host (definitions: string) =
     $"""module test.host
 
 import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
 )
 
 {definitions}
