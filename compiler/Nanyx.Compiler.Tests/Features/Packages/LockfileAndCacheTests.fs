@@ -399,3 +399,29 @@ let ``A version requirement must be one`` () =
         Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
         Assert.Contains("must be a version, `1.2.0`, or its first numbers, `1.2`", error.Message)
     | other -> failwith $"%A{other}"
+
+[<Fact>]
+let ``A lockfile an earlier compiler wrote doesn't stop a shipped host that names no version`` () =
+    let source = "module main\n\n@entry\ndef main = {\n  println(\"hi\")\n}\n"
+    use package =
+        new TempPackage(
+            [ "app.nyxp", "(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"nanyx.cli.host\")\n)\n"
+              // As 0.55's `nanyx run` locked the console host and its interface package, before an entry without a
+              // version meant this compiler's.
+              "nanyx.lock",
+              "(version = 1, packages = [(package = \"nanyx.cli\", version = \"0.55.0\", sha256 = \"00\", dependencies = []), (package = \"nanyx.cli.host\", version = \"0.55.0\", sha256 = \"00\", dependencies = [\"nanyx.cli\"])])\n"
+              "src/main.nyx", source ]
+        )
+    let result = Package.compileSourceWith (SeededPackages.user ()) Linters.none (package.Path "src/main.nyx") source
+    Assert.Empty(result.Diagnostics |> List.filter Diagnostics.isError)
+
+[<Fact>]
+let ``A file of a package whose host can't be read reports the host's error, not an entry point in a library`` () =
+    let source = "module main\n\n@entry\ndef main = {\n  println(\"hi\")\n}\n"
+    use package =
+        new TempPackage(
+            [ "app.nyxp", "(\n  package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\n  host = (package = \"acme.host\", version = \"1.0.0\")\n)\n"
+              "src/main.nyx", source ]
+        )
+    let result = Package.compileSourceWith (SeededPackages.user ()) Linters.none (package.Path "src/main.nyx") source
+    Assert.Equal<string list>([ DiagnosticCodes.DependencyNotLocked.Code ], result.Diagnostics |> List.map _.Code)

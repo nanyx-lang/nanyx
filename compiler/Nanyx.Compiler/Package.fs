@@ -238,9 +238,15 @@ module Package =
                         DiagnosticCodes.DependencyNotLocked
                         $"The linter '{name}' {requirement} is not locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `(package = \"{name}\", path = \"../{name}\")`"
         | Result.Ok _, Some locked when not (VersionRequirement.accepts requirement locked.Version) ->
-            error
-                DiagnosticCodes.InvalidManifestValue
-                $"'{Lockfile.fileName}' locks '{name}' {locked.Version}, but this dependency accepts only {requirement} and the versions compatible with it"
+            match seeded with
+            // A package the compiler ships, which the manifest now asks for at the compiler's version, as an entry that
+            // names none does, though a lockfile written by an earlier compiler locks that compiler's: the copy this one
+            // seeded, as if it weren't locked yet, and the next lockfile it writes locks it.
+            | Some copy when VersionRequirement.accepts requirement copy.Version -> Result.Ok(Seeded copy)
+            | _ ->
+                error
+                    DiagnosticCodes.InvalidManifestValue
+                    $"'{Lockfile.fileName}' locks '{name}' {locked.Version}, but this dependency accepts only {requirement} and the versions compatible with it"
         | Result.Ok _, Some locked ->
             let directory = PackageStore.directoryOf lookup.Store name locked.Version
             match seeded with
@@ -646,7 +652,8 @@ module Package =
     /// its host and its `@entry` is an ordinary def; a source file's include the test files, so that an editor finds a
     /// name's uses in them too. A file the manifest selects that is not on disk yet (an editor's new buffer) is one of
     /// them. The manifest's problems are the error if it does not read: which files it selects can't be known, and the
-    /// file can't be checked as a script without blaming its package imports.
+    /// file can't be checked as a script without blaming its package imports. So are the host's, if it names one that
+    /// can't be read.
     let modulesFor (store: PackageStore) (filePath: string) : Result<PackageModules option, Diagnostic list> =
         let filePath = Path.GetFullPath filePath
         let directory = Path.GetDirectoryName filePath
@@ -661,7 +668,11 @@ module Package =
                     match dependenciesIn lookup reached [ manifest.Path, manifest.Name ] manifest.Dependencies with
                     | Result.Ok dependencies -> dependencies
                     | Result.Error _ -> []
-                let host = match hostIn lookup reached manifest.Host with Result.Ok host -> host | Result.Error _ -> None
+                match hostIn lookup reached manifest.Host with
+                // A host the manifest names but that can't be read is its problems, not no host: without one, an
+                // `@entry` would be blamed for being in a library.
+                | Result.Error problems -> Result.Error(problems |> List.map (diagnosticOf manifest.PackageSpan))
+                | Result.Ok host ->
                 let sources = sources manifest
                 let tests = testFiles manifest
                 let package =
