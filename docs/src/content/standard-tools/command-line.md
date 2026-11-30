@@ -196,8 +196,8 @@ accepts the version locked), `nanyx build` and `nanyx run` choose versions again
 
 `nanyx test` runs the tests of a package, the defs marked [`@test`](../tour/attributes#test) beside its code and in the
 files its manifest's [`tests`](../tour/packages#test-files) selects, or of a script, whose top-level statements it
-doesn't run. Given a test file, one the manifest's `tests` selects, it runs that file's tests, in its package's test
-build. It builds them once, under the test host, and runs each test in a fresh instance of the build, so a test
+doesn't run. Given one file of a package, a source file or a test file, one the manifest's `tests` selects, it runs
+that file's tests, and only its, in its package's test build. It builds them once, under the test host, and runs each test in a fresh instance of the build, so a test
 that crashes fails alone, and reports each as it ends:
 
 ```text

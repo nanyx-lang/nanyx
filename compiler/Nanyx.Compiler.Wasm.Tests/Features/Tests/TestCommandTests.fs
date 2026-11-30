@@ -97,6 +97,17 @@ let ``nanyx test of a test file runs its tests, and only its, as part of its pac
     Assert.Equal("Running 1 test in tested\n\nPASS geometry.tests.`doubles zero`\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 [<Fact>]
+let ``nanyx test of a source file that declares its module runs its tests, and only its, as part of its package (#3398)`` () =
+    let doubles = "export module doubles\n\n@test\ndef `doubles one` = {\n  assert(1 * 2 == 2)\n}\n"
+    use directory = testedPackage "" [ "src/geometry.nyx", geometry; "src/doubles.nyx", doubles ]
+    let outcome = nanyxIn directory.Path [ "test"; "--seed"; "7"; "src/geometry.nyx" ]
+    Assert.Equal(1, outcome.ExitCode)
+    let output = outcome.StandardOutput.ReplaceLineEndings "\n"
+    Assert.StartsWith("Running 2 tests in tested\n\nPASS geometry.`doubles a number`\nFAIL geometry.halves  src/geometry.nyx:11:1\n", output)
+    Assert.DoesNotContain("doubles one", output)
+    Assert.Equal("", outcome.StandardError)
+
+[<Fact>]
 let ``nanyx run of a test file runs its tests, as nanyx test of it does`` () =
     use directory = testedPackage "tests/**/*.nyx" [ "src/geometry.nyx", geometry; "tests/geometry_tests.nyx", geometryTests ]
     let outcome = nanyxIn directory.Path [ "run"; "tests/geometry_tests.nyx" ]

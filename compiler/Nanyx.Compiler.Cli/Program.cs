@@ -680,14 +680,6 @@ internal static partial class CliCommands
             : null;
 
     /// <summary>
-    /// The root of the package whose source file is at <paramref name="path"/>, a full path, the directory of its
-    /// manifest; null for a script. A file of a package builds as part of it, so it names its files from there, as the
-    /// package's program does, and keeps its traces there.
-    /// </summary>
-    private static string? PackageRootOf(Shell shell, string path) =>
-        ManifestOf(shell, path) is { } manifest ? Path.GetDirectoryName(manifest) : null;
-
-    /// <summary>
     /// Downloads into the package cache the packages from the index that the script <paramref name="inputFile"/> pins
     /// with its <c>::install</c> lines, and the packages they depend on, unless the cache holds them all already (see
     /// <c>Script.pullForRun</c>); false, with each error reported, if they can't be. With <paramref name="listPulled"/>,
