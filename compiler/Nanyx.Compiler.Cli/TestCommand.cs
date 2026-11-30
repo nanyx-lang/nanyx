@@ -470,6 +470,24 @@ internal static partial class CliCommands
     internal static bool HasOnlyTests(CompileResult result) =>
         result.Typed is { } typed && LiveMode.entryOf(typed.Value) is null && !typed.Value.Tests.IsEmpty;
 
+    /// <summary>
+    /// What <c>nanyx run</c> says of the script <paramref name="path"/>, compiled to <paramref name="result"/> without
+    /// errors, when it has neither a program nor tests; null when it has one of them. A script with a def <c>main</c>
+    /// is told to mark it <c>@entry</c> first.
+    /// </summary>
+    internal static string? NothingToRun(string path, CompileResult result)
+    {
+        if (result.Typed is not { } typed || HasErrors(result.Diagnostics) || LiveMode.entryOf(typed.Value) is not null || !typed.Value.Tests.IsEmpty)
+        {
+            return null;
+        }
+
+        var ways = typed.Value.Types.ContainsKey("main")
+            ? "mark its def main @entry, write statements at its top level, or mark a def @test"
+            : "mark a def @entry, write statements at its top level, or mark a def @test";
+        return $"{path} has nothing to run: {ways}";
+    }
+
     /// <summary>Writes each line of <paramref name="text"/> to <paramref name="writer"/>, after <paramref name="indent"/>.</summary>
     private static void WriteIndented(TextWriter writer, string text, string indent)
     {

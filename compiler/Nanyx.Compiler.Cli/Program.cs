@@ -1255,7 +1255,20 @@ internal static partial class CliCommands
         }
 
         var result = CompileScript(compiling, inputFile, timings, filesInMemory);
-        return HasOnlyTests(result) ? null : RunCompiledScript(compiling, inputFile, result, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, showValues, debug, record, noTraces);
+        if (HasOnlyTests(result))
+        {
+            return null;
+        }
+
+        // A script with nothing to run is still compiled and instantiated, as a program is, and then said to have
+        // nothing to run; its exit code stays that of `nanyx test` of a file with no tests.
+        var exitCode = RunCompiledScript(compiling, inputFile, result, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, showValues, debug, record, noTraces);
+        if (exitCode == 0 && NothingToRun(shell.DisplayPath(shell.FullPath(inputFile)), result) is { } nothing)
+        {
+            compiling.Error.WriteLine(nothing);
+        }
+
+        return exitCode;
     }
 
     /// <summary>Runs the script <paramref name="inputFile"/>, compiled to <paramref name="result"/>, as <c>run</c> does

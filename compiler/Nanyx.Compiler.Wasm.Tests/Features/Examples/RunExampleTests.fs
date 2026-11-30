@@ -305,9 +305,12 @@ let examplesRun () : obj array seq = prints |> Map.keys |> Seq.map (fun name -> 
 [<MemberData(nameof examplesRun)>]
 let ``Running an example prints what it should`` (example: string) =
     let outcome = runFile (Path.Combine(examplesDirectory, example))
-    Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
-    Assert.Equal(prints[example].ReplaceLineEndings "\n", outcome.StandardOutput.ReplaceLineEndings "\n")
-    Assert.Equal("", outcome.StandardError)
+    // An example of definitions alone prints nothing, and `nanyx run` says it has nothing to run.
+    if prints[example] = "" then assertRanNothing outcome
+    else
+        Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
+        Assert.Equal(prints[example].ReplaceLineEndings "\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+        Assert.Equal("", outcome.StandardError)
 
 [<Theory>]
 [<MemberData(nameof examplesRun)>]

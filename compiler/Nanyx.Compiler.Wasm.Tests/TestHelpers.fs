@@ -654,6 +654,12 @@ let assertRan (expectedOutput: string) (outcome: RunOutcome) =
     Assert.Equal(expectedOutput, outcome.StandardOutput)
     Assert.Equal("", outcome.StandardError)
 
+/// `assertRan` for a script of definitions alone: it runs, prints nothing, and `nanyx run` says it has nothing to run.
+let assertRanNothing (outcome: RunOutcome) =
+    Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
+    Assert.Equal("", outcome.StandardOutput)
+    Assert.Contains("has nothing to run: mark a def @entry", outcome.StandardError)
+
 /// `assertRan` for `expected` written in a test's source, whose line breaks are a checkout's: they are made `\n`.
 let assertPrinted (expected: string) (outcome: RunOutcome) = assertRan (expected.ReplaceLineEndings "\n") outcome
 
