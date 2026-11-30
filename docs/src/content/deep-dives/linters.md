@@ -58,7 +58,7 @@ package = (
     ]
   )
 )
-dependencies = [(package = "nanyx.analysis", version = "0.63.0")]
+dependencies = [(package = "nanyx.analysis")]
 ```
 
 The rules are in the manifest so the compiler knows them without running anything: it checks a project's `settings` and

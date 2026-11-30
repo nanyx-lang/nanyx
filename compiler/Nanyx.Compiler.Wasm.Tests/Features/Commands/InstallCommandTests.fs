@@ -41,11 +41,11 @@ let ``A dependency is added after the last one, laid out as the list is`` () =
     Assert.Contains($"  dependencies = [\n    {core}\n    (package = \"acme.util\", path = \"../util\")\n  ]\n", manifestOf app)
 
 [<Fact>]
-let ``A package the compiler ships is added at the compiler's version`` () =
+let ``A package the compiler ships is added with no version, which makes it the compiler's`` () =
     use directory = new TempDirectory()
     let app = appWith directory plain
     Assert.Equal(0, (nanyxIn app [ "install"; "nanyx.cli" ]).ExitCode)
-    Assert.Contains($"dependencies = [(package = \"nanyx.cli\", version = \"{Toolchain.version}\")]", manifestOf app)
+    Assert.Contains("dependencies = [(package = \"nanyx.cli\")]", manifestOf app)
 
 /// A store whose cache and index are directories in `directory`, whose index lists acme.json 1.0.0 and 1.1.0, each with
 /// a public module `json` whose `version` says which it is.

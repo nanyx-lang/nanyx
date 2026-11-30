@@ -108,6 +108,10 @@ internal static partial class CliCommands
             return NoHostForScript(shell, host) ?? Execute(shell, single, Target.Check, outputPath: null, timings: timings);
         }
 
+        // As a build does, the lockfile is brought up to date first, so that a check needs no `nanyx pull` before it. A
+        // resolution that fails is reported, and the check goes on, since what it finds wrong with the package (a host
+        // with no path, a linter for another compiler) says more than the resolver can.
+        var resolved = TryUpdateLockfile(shell, single, frozen: false, out _);
         if (!TryFindPackage(shell, single, host, out var package, out var failed))
         {
             return failed;
@@ -129,7 +133,7 @@ internal static partial class CliCommands
         var build = BuildPackage(shell, package, timings);
         PrintDiagnostics(shell, build.Diagnostics, shell.Out);
         shell.Out.WriteLine($"{Checked(package)}.");
-        return HasErrors(build.Diagnostics) ? 1 : 0;
+        return HasErrors(build.Diagnostics) || !resolved ? 1 : 0;
     }
 
     /// <summary>
@@ -684,6 +688,14 @@ internal static partial class CliCommands
         }
 
         var store = PackageStoreModule.downloading(shell.Packages);
+        // A file of a package builds as part of it, so the package's lockfile is what's brought up to date, as a build of
+        // the package would bring it, rather than a script's pins.
+        if (!listPulled && PackageModule.sourceFilesOf(shell.Packages, path) is not null
+            && ManifestModule.tryFind(Path.GetDirectoryName(path)!) is { IsOk: true } found && found.ResultValue is { } manifest)
+        {
+            return TryUpdateLockfile(shell, manifest.Value, frozen: false, out _);
+        }
+
         var source = File.ReadAllText(path);
         var pulled = listPulled ? Script.pull(store, path, source) : Script.pullForRun(store, path, source);
         if (pulled.IsError)
@@ -1177,7 +1189,13 @@ internal static partial class CliCommands
             return RunScript(shell, inputFile, memoryCheck, timings, programArguments, inlineCalls, allowedDirectories, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, debug, record, noTraces);
         }
 
-        // Script mode: the file's :: directives say what a package's manifest would.
+        // Script mode: the file's :: directives say what a package's manifest would. What it needs is pulled first, as
+        // for a run, so that a check or a build needs no `nanyx pull` before it.
+        if (!TryPullScript(shell, inputFile))
+        {
+            return 1;
+        }
+
         var result = CompileScript(shell, inputFile, timings);
 
         shell.Out.WriteLine($"Phase: {result.Phase}");

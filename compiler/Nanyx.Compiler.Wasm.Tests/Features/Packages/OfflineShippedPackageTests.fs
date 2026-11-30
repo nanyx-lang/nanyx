@@ -66,3 +66,29 @@ let ``The tests seed the shipped packages into a package cache of their own, not
     Assert.StartsWith(Path.GetFullPath(Path.GetTempPath()), cache)
     Assert.NotEqual<string>(Path.Combine(home, ".nanyx", "packages"), cache)
     Assert.True(Directory.Exists cache)
+
+[<Fact>]
+let ``Checking or running a file of a package with no lockfile locks the package first, as a build of it would`` () =
+    use directory = new TempDirectory()
+    let store = offline directory
+    Assert.Equal(0, (nanyxInStore store directory.Path [ "new"; "acme.hello"; "hello" ]).ExitCode)
+    let package = Path.Combine(directory.Path, "hello")
+    File.Delete(Lockfile.pathIn package)
+    let checkedFile = nanyxInStore store package [ "check"; "src/main.nyx" ]
+    Assert.Equal(0, checkedFile.ExitCode)
+    Assert.Contains(Hosts.consolePackage, lockedIn package |> List.map (fun (name, _, _) -> name))
+    File.Delete(Lockfile.pathIn package)
+    let ran = nanyxInStore store package [ "run"; "src/main.nyx" ]
+    Assert.Equal("Hello, World!\n", ran.StandardOutput.ReplaceLineEndings "\n")
+    Assert.True(File.Exists(Lockfile.pathIn package))
+
+[<Fact>]
+let ``A package depends on a package the compiler ships with no version, and checks with no network`` () =
+    use directory = new TempDirectory()
+    directory.Write
+        "app/app.nyxp"
+        "package = (name = \"acme.app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\ndependencies = [(package = \"nanyx.fs\")]\nhost = (package = \"nanyx.cli.host\")\n"
+    directory.Write "app/src/main.nyx" "module main\n\nimport nanyx.fs/path as path\n\n@entry\ndef main = {\n  println(path.of(\"a/b.txt\"))\n}\n"
+    let outcome = nanyxInStore (offline directory) (Path.Combine(directory.Path, "app")) [ "check" ]
+    Assert.Equal("", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)

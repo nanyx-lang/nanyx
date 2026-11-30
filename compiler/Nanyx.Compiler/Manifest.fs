@@ -578,7 +578,7 @@ module Manifest =
             None
 
     /// The packages the manifest's `dependencies` lists, each in a directory relative to `root`, one the compiler ships,
-    /// named at the compiler's version exactly, one from the index, at a version, or one on GitHub; and the files on
+    /// at the compiler's version if it names none, one from the index, at a version, or one on GitHub; and the files on
     /// GitHub it lists, each a module of the package. `pin` finds the commit for the
     /// fix of a GitHub reference that is not pinned to one.
     let private readDependencies (problems: Problems) (pin: Pin) (root: string) (value: DataValue) : Dependency list * FileReference list =
@@ -614,6 +614,12 @@ module Manifest =
                 | _ ->
                     problems.Add DiagnosticCodes.InvalidManifestValue version.Value.Location $"a dependency's version must be a string, {VersionRequirement.rule}, not {DataValue.describe version.Value}"
                     None
+            // A package the compiler ships may leave out its version, which is then the compiler's: the copy it ships.
+            | None, None when name |> Option.exists (fun name -> List.contains name (ShippedPackages.names ())) ->
+                shippedVersion ()
+                |> Option.map (fun requirement ->
+                    let span = (DataValue.field "package" fields).Value.Value.Location
+                    { Name = name.Value; Source = FromIndex requirement; NameSpan = span; SourceSpan = span })
             | None, None ->
                 problems.Add DiagnosticCodes.MissingManifestField value.Location ($"""A dependency has no `path` or `version`: give the directory the package is in, `{example}`, or the version to download, `version = "1.2"`""")
                 None
@@ -851,12 +857,14 @@ module Manifest =
 
     /// The entry of `dependencies`, or the `host`, that names the package `name` found at `source`, as `nanyx migrate`,
     /// `nanyx install` and `nanyx new` write it: `(package = "acme.util", path = "../util")`, its path relative to
-    /// `root`, the manifest's directory; one from the index at a version, `(package = "nanyx.cli", version = "0.43.0")`;
-    /// and a file on GitHub, which is a module of the package, `(module = "retry", github = "acme/snippets/retry.nyx",
-    /// rev = "...")`. A reference with no commit yet is written with no `rev`, which the build's fix pins.
+    /// `root`, the manifest's directory; one from the index at a version, `(package = "acme.json", version = "0.5.1")`,
+    /// but one the compiler ships, at its version, with none, `(package = "nanyx.fs")`; and a file on GitHub, which is a
+    /// module of the package, `(module = "retry", github = "acme/snippets/retry.nyx", rev = "...")`. A reference with no
+    /// commit yet is written with no `rev`, which the build's fix pins.
     let entryText (root: string) (name: string) (source: DependencySource) : string =
         match source with
         | AtPath directory -> $"(package = {quotedString name}, path = {quotedString (PackageModules.relativePath root directory)})"
+        | FromIndex requirement when ShippedPackages.isThisCompilers name (string requirement) -> $"(package = {quotedString name})"
         | FromIndex requirement -> $"(package = {quotedString name}, version = {quotedString (string requirement)})"
         | OnGitHub reference ->
             let key = if reference.File.IsSome then "module" else "package"

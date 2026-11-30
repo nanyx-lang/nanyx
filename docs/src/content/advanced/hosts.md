@@ -10,7 +10,7 @@ A host is an ordinary Nanyx package. The compiler ships one, the console host `n
 
 # Choosing a host
 
-A package names its host in its manifest's `host` field. A host the compiler ships is named at the compiler's version:
+A package names its host in its manifest's `host` field. A host the compiler ships needs no version, which makes it the compiler's own:
 
 ```nanyx fragment
 package = (name = "acme.tool", version = "0.1.0", sources = ["src/**/*.nyx"])
@@ -63,11 +63,11 @@ match args()
 
 `nanyx run greet.nyx Ada` prints `Hello, Ada!`; with no arguments, it prints `Hello, whoever you are!`. Arguments for the program go after the file or package.
 
-`Console` and `Env` are declared in a separate package, `nanyx.cli`, which the compiler ships too. A library has no host, so it sees no host's prelude: it lists `nanyx.cli` in its dependencies, at the compiler's version, and imports what it uses:
+`Console` and `Env` are declared in a separate package, `nanyx.cli`, which the compiler ships too. A library has no host, so it sees no host's prelude: it lists `nanyx.cli` in its dependencies, with no version, so the compiler's own, and imports what it uses:
 
 ```nanyx fragment
 package = (name = "acme.report", version = "0.1.0")
-dependencies = [(package = "nanyx.cli", version = "0.63.0")]
+dependencies = [(package = "nanyx.cli")]
 ```
 
 ```nanyx fragment
