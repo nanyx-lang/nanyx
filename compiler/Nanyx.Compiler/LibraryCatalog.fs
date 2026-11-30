@@ -73,6 +73,16 @@ let private kindOf (typed: TypedModule) (symbol: Symbol) =
         | Some (ty, _) when (match Unifier.unalias ty with TyFunc _ -> true | _ -> false) -> Function
         | _ -> Value
 
+/// `export`, a name of the module compiled as `typed`, as the browser lists it, brought in by `import`, without its doc
+/// comment.
+let internal exportOf (typed: TypedModule) (import: string option) (export: StandardLibraryDocs.Export) : LibraryExport =
+    { Name = export.Symbol.Name
+      Kind = kindOf typed export.Symbol
+      Signature = export.Written
+      Doc = None
+      Import = import
+      Declaration = export.Symbol.Declaration }
+
 /// A module's exports as `exports` lists them, each with its symbol but without its doc comment, together with the
 /// module's name and compile, for searching them (see `LibrarySearch`). Made once per process (see `moduleExports`),
 /// since nothing in them can change while it runs; the doc comments, whose links depend on who reads them, are read
@@ -103,14 +113,7 @@ let internal moduleExports (moduleName: string) : ModuleExports =
              let exports =
                  StandardLibrary.moduleFiles moduleName
                  |> List.collect (fun file -> byFile |> Map.tryFind file |> Option.defaultValue [])
-                 |> List.map (fun export ->
-                     { Name = export.Symbol.Name
-                       Kind = kindOf typed export.Symbol
-                       Signature = export.Written
-                       Doc = None
-                       Import = import
-                       Declaration = export.Symbol.Declaration },
-                     export.Symbol)
+                 |> List.map (fun export -> exportOf typed import export, export.Symbol)
              { ModuleName = moduleName; Typed = typed; Exports = exports })).Value
 
 /// What the module at `importPath` (`nanyx/text`) exports, without the names it reserves, with doc comments whose links

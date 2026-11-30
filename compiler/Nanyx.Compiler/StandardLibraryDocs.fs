@@ -255,8 +255,18 @@ let private publicModules (pin: (string * SemanticVersion) option) (modules: Pac
                   Pin = pin }
         | [] -> None)
 
+/// The modules of each package the compiler ships that a program calls: all but the hosts and the host libraries.
+let internal shippedLibraries () : PackageModules list =
+    ShippedPackages.names ()
+    // A host is what programs run under, not what they call.
+    |> List.filter (fun name -> Manifest.tryReadIn (ShippedPackages.directoryOf name) |> Option.exists (fun manifest -> manifest.Declares.IsNone))
+    |> List.choose ShippedPackages.tryModules
+    // A host library is what hosts are written on, which a program can't call (see `HostLibraries`).
+    |> List.filter (fun modules -> not modules.HostLibrary)
+
 /// The modules whose reference is written: each of the standard library's, and each public module of a package the
-/// compiler ships but for the hosts' and the host libraries', compiled as a program that imports it checks it.
+/// compiler ships but for the hosts' and the host libraries' (see `shippedLibraries`), compiled as a program that
+/// imports it checks it.
 let private documented () : Documented list =
     let library =
         StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames
@@ -265,15 +275,7 @@ let private documented () : Documented list =
               Result = compile moduleName
               ModuleFile = StandardLibrary.resourceName moduleName
               Pin = None })
-    let packages =
-        ShippedPackages.names ()
-        // A host is what programs run under, not what they call.
-        |> List.filter (fun name -> Manifest.tryReadIn (ShippedPackages.directoryOf name) |> Option.exists (fun manifest -> manifest.Declares.IsNone))
-        |> List.choose ShippedPackages.tryModules
-        // A host library is what hosts are written on, which a program can't call (see `HostLibraries`).
-        |> List.filter (fun modules -> not modules.HostLibrary)
-        |> List.collect (publicModules None)
-    library @ packages
+    library @ (shippedLibraries () |> List.collect (publicModules None))
 
 /// The package and version the page `text` pins in its front matter, `package: nanyx.json 0.1.0`, whose reference it
 /// shows rather than the standard library's; none if it pins none; or what is wrong with the pin.

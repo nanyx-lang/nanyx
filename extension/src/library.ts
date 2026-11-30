@@ -1,22 +1,26 @@
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
 import { LspLocation, openLocation } from "./infoView";
-import { groupsOf, LibraryExportItem, moduleToImport, summaryOf } from "./libraryExports";
+import {
+  groupsOf,
+  LibraryExportItem,
+  LibraryModuleItem,
+  LibraryPackageItem,
+  moduleToImport,
+  packageDescription,
+  summaryOf
+} from "./libraryExports";
 
 /** The language server's requests for the standard library's modules and exports (see `LibraryHandlers` in the compiler). */
 const MODULES_REQUEST = "nanyx/libraryModules";
 const MODULE_REQUEST = "nanyx/libraryModule";
+const PACKAGES_REQUEST = "nanyx/libraryPackages";
 const ADD_IMPORT_REQUEST = "nanyx/addImport";
 const SEARCH_REQUEST = "nanyx/librarySearch";
 
 export const COMMAND_OPEN_EXPORT = "nanyx.library.open";
 export const COMMAND_ADD_IMPORT = "nanyx.library.addImport";
 export const COMMAND_SEARCH = "nanyx.library.search";
-
-interface LibraryModuleItem {
-  name: string;
-  documentation?: string;
-}
 
 /** A match of `nanyx/librarySearch`: an export, or a member of a context the library exports (`ToString(a).toString`). */
 interface LibrarySearchItem {
@@ -42,16 +46,21 @@ interface LspTextEdit {
   newText: string;
 }
 
-/** A node of the tree: a module, a group of its exports, or an export. */
+/**
+ * A node of the tree: a package, a module, a group of its exports, or an export. A package's module carries the
+ * document whose build lists the package, which the server finds the package through.
+ */
 type LibraryNode =
-  | { kind: "module"; module: LibraryModuleItem }
+  | { kind: "package"; package: LibraryPackageItem; document?: string }
+  | { kind: "module"; module: LibraryModuleItem; document?: string }
   | { kind: "group"; label: string; exports: LibraryExportItem[] }
   | { kind: "export"; export: LibraryExportItem };
 
 /**
- * The *Library* view: the standard library's public modules, the prelude first, each with what it exports, what it
- * re-exports included, grouped by kind, attached definitions under the type they attach to. An export opens its
- * declaration in the library's source, and its button adds the import it needs to the active document.
+ * The *Library* view: the standard library's public modules, the prelude first, then the packages the active Nanyx
+ * document can use (see `nanyx/libraryPackages`), each with its public modules. Each module lists what it exports, what
+ * it re-exports included, grouped by kind, attached definitions under the type they attach to. An export opens its
+ * declaration in its source, and its button adds the import it needs to the active document.
  */
 export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode.Disposable {
   static readonly viewId = "nanyx.library";
@@ -59,12 +68,27 @@ export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
   private readonly registrations: vscode.Disposable[];
-  /** Each module's exports, asked for once per server. */
+  /** Each module's exports, asked for once per server, and a package's once per document too. */
   private readonly exports = new Map<string, Promise<LibraryExportItem[]>>();
+  /** The Nanyx document last active, whose build's packages are listed. */
+  private document: vscode.Uri | undefined = activeNanyxDocument();
 
   constructor(private readonly client: () => LanguageClient | undefined) {
     this.registrations = [
       vscode.window.registerTreeDataProvider(LibraryView.viewId, this),
+      vscode.window.onDidChangeActiveTextEditor(() => {
+        const document = activeNanyxDocument();
+        if (document && document.toString() !== this.document?.toString()) {
+          this.document = document;
+          this.changed.fire();
+        }
+      }),
+      // A change to a manifest can change what a document depends on.
+      vscode.workspace.onDidSaveTextDocument((saved) => {
+        if (saved.fileName.endsWith(".nyxp")) {
+          this.refresh();
+        }
+      }),
       vscode.commands.registerCommand(COMMAND_OPEN_EXPORT, (location: LspLocation) => openLocation(location)),
       vscode.commands.registerCommand(COMMAND_ADD_IMPORT, (node: LibraryNode) => {
         const module = node.kind === "export" ? moduleToImport(node.export) : undefined;
@@ -94,12 +118,26 @@ export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode
     }
 
     if (!node) {
-      const modules = await client.sendRequest<LibraryModuleItem[]>(MODULES_REQUEST, {});
-      return modules.map((module) => ({ kind: "module", module }));
+      const document = this.document && client.code2ProtocolConverter.asUri(this.document);
+      const [modules, packages] = await Promise.all([
+        client.sendRequest<LibraryModuleItem[]>(MODULES_REQUEST, {}),
+        // A compiler older than the request lists no packages.
+        client
+          .sendRequest<LibraryPackageItem[]>(PACKAGES_REQUEST, { textDocument: document ? { uri: document } : undefined })
+          .catch(() => [] as LibraryPackageItem[])
+      ]);
+      return [
+        ...modules.map((module): LibraryNode => ({ kind: "module", module })),
+        ...packages.map((item): LibraryNode => ({ kind: "package", package: item, document }))
+      ];
+    }
+
+    if (node.kind === "package") {
+      return node.package.modules.map((module) => ({ kind: "module", module, document: node.document }));
     }
 
     if (node.kind === "module") {
-      return groupsOf(await this.exportsOf(client, node.module.name)).map((group) => ({ kind: "group", ...group }));
+      return groupsOf(await this.exportsOf(client, node.module.name, node.document)).map((group) => ({ kind: "group", ...group }));
     }
 
     if (node.kind === "group") {
@@ -111,6 +149,12 @@ export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode
 
   getTreeItem(node: LibraryNode): vscode.TreeItem {
     switch (node.kind) {
+      case "package": {
+        const item = new vscode.TreeItem(node.package.name, vscode.TreeItemCollapsibleState.Collapsed);
+        item.description = packageDescription(node.package);
+        item.iconPath = new vscode.ThemeIcon("library");
+        return item;
+      }
       case "module": {
         const item = new vscode.TreeItem(node.module.name, vscode.TreeItemCollapsibleState.Collapsed);
         item.description = summaryOf(node.module.documentation);
@@ -139,11 +183,13 @@ export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode
     }
   }
 
-  private exportsOf(client: LanguageClient, module: string): Promise<LibraryExportItem[]> {
-    let exports = this.exports.get(module);
+  private exportsOf(client: LanguageClient, module: string, document?: string): Promise<LibraryExportItem[]> {
+    const key = document ? `${module} ${document}` : module;
+    let exports = this.exports.get(key);
     if (!exports) {
-      exports = client.sendRequest<LibraryExportItem[] | null>(MODULE_REQUEST, { name: module }).then((found) => found ?? []);
-      this.exports.set(module, exports);
+      const textDocument = document ? { uri: document } : undefined;
+      exports = client.sendRequest<LibraryExportItem[] | null>(MODULE_REQUEST, { name: module, textDocument }).then((found) => found ?? []);
+      this.exports.set(key, exports);
     }
 
     return exports;
@@ -282,6 +328,12 @@ function detailOf(found: LibrarySearchItem): string | undefined {
 function insertedName(name: string): string {
   const member = name.lastIndexOf(").");
   return member >= 0 ? name.substring(member + 2) : name;
+}
+
+/** The active editor's document, if it is a Nanyx file on disk, whose build's packages the view lists. */
+function activeNanyxDocument(): vscode.Uri | undefined {
+  const document = vscode.window.activeTextEditor?.document;
+  return document?.languageId === "nanyx" && document.uri.scheme === "file" ? document.uri : undefined;
 }
 
 function iconOf(kind: LibraryExportItem["kind"]): string {
