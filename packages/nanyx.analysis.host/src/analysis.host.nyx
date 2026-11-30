@@ -50,7 +50,7 @@ def ask: [HostRuntime] Type(a), Data -> a = { t, question ->
 
 type MaybeTy = #some(Ty) | #unknown
 
-type MaybeUnfolded = #some(Ty) | #none
+type MaybeResult = #some(Ty) | #none
 
 type MaybeSymbol = #some(Symbol) | #none
 
@@ -68,6 +68,7 @@ export def run: [HostRuntime] ([Analysis] Module -> list(Report)) -> () = { lint
     use Analysis(
       source = { () -> ask(type string, #tag("source", #unit)) }
       typeOf = { node -> ask(type MaybeTy, about("typeOf", node)) }
+      expandedTypeOf = { node -> ask(type MaybeTy, about("expandedTypeOf", node)) }
       calleeTypeOf = { node -> ask(type MaybeTy, about("calleeTypeOf", node)) }
       symbolOf = { node -> ask(type MaybeSymbol, about("symbolOf", node)) }
       importOf = { node -> ask(type MaybeSymbol, about("importOf", node)) }
@@ -80,7 +81,7 @@ export def run: [HostRuntime] ([Analysis] Module -> list(Report)) -> () = { lint
       describe = { ty -> ask(type string, #tag("describe", toData(ty, type Ty))) }
       describeAll = { tys -> ask(type list(string), #tag("describeAll", toData(tys, type list(Ty))))
       }
-      unfold = { ty -> ask(type MaybeUnfolded, #tag("unfold", toData(ty, type Ty))) }
+      unfold = { ty -> ask(type MaybeResult, #tag("unfold", toData(ty, type Ty))) }
       signatureOf = { id -> ask(type MaybeName, about("signatureOf", id)) }
       coveringArms = { node, index -> ask(
           type list(int)
@@ -92,6 +93,8 @@ export def run: [HostRuntime] ([Analysis] Module -> list(Report)) -> () = { lint
       isContext = { name -> ask(type bool, #tag("isContext", #text(name))) }
       contextOfMember = { node -> ask(type MaybeName, about("contextOfMember", node)) }
       instanceDefinitions = { () -> ask(type list(string), #tag("instanceDefinitions", #unit)) }
+      isPure = { node -> ask(type bool, about("isPure", node)) }
+      taskResultOf = { node -> ask(type MaybeResult, about("taskResultOf", node)) }
     ) in lint(ask(type Module, #tag("module", #unit)))
 
   giving(toData(reports, type list(Report)), reportImport)

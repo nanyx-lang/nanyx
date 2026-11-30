@@ -166,11 +166,15 @@ A rule that needs another such answer adds a query in the same way. A purely syn
 tail position, is the linter's own. The `unused*` rules added three
 ([#3175](https://github.com/nanyx-lang/nanyx/issues/3175)): `isContext`, whether the module can name a context by a
 name; `contextOfMember`, the context whose member a node refers to, an operator among them; and `instanceDefinitions`,
-the defs an instance built from attached definitions picks up, which nothing names. The rules about types added three
-more ([#3179](https://github.com/nanyx-lang/nanyx/issues/3179)): `describeAll`, types written together, so that a
-variable they share has one name; `unfold`, what an alias, or a nominal type that isn't private, stands for; and
-`signatureOf`, a def's type and contexts as an annotation of it writes them. `describe` and `describeAll` write the
-type the linter was given, so its variables are told apart as the compiler tells them.
+the defs an instance built from attached definitions picks up, which nothing names. `unusedResults`, `uselessExpressions`
+and `unawaitedTask` added three more ([#3177](https://github.com/nanyx-lang/nanyx/issues/3177)): `expandedTypeOf`, a
+node's type with its alias unfolded; `isPure`, whether an expression can do nothing but give its value
+(`ExpressionPurity`); and `taskResultOf`, what a task of `nanyx/async` gives back. `describe` writes a type as the
+compiler's messages do, as they need. The rules about types added three more
+([#3179](https://github.com/nanyx-lang/nanyx/issues/3179)): `describeAll`, types written together as hover writes them,
+so that a variable they share has one name; `unfold`, what an alias, or a nominal type that isn't private, stands for;
+and `signatureOf`, a def's type and contexts as an annotation of it writes them. `describe`, `describeAll` and `unfold`
+work on the type the linter was given, so its variables are told apart as the compiler tells them.
 
 ## What a linter reports
 

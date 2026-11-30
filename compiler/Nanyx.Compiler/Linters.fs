@@ -460,6 +460,36 @@ module ResultOnlyTypeVariables =
           Description =
             "A function whose result has a type variable that a context it requires names but no parameter fixes: nothing at a call says which type it is but a type written on the result. Take it as a type argument." }
 
+/// The official linter's `unusedResults` rule, which its package, `nanyx.lint`, implements (`lint.results`).
+module UnusedResults =
+    let rule =
+        { Id = "unusedResults"
+          Title = "Unused result"
+          DefaultSeverity = Severity.Error
+          Unnecessary = false
+          Description =
+            "A statement of a block, other than its last, whose value is not `()` and is thrown away. Bind it to a name, or pass it to `ignore` to say it is not needed." }
+
+/// The official linter's `uselessExpressions` rule, which its package, `nanyx.lint`, implements (`lint.results`).
+module UselessExpressions =
+    let rule =
+        { Id = "uselessExpressions"
+          Title = "Useless expression"
+          DefaultSeverity = Severity.Error
+          Unnecessary = false
+          Description =
+            "A statement of a block, other than its last, whose value is thrown away and which can do nothing else, because neither its type nor any call in it requires a context. Remove it, or use its value." }
+
+/// The official linter's `unawaitedTask` rule, which its package, `nanyx.lint`, implements (`lint.results`).
+module UnawaitedTasks =
+    let rule =
+        { Id = "unawaitedTask"
+          Title = "Unawaited task"
+          DefaultSeverity = Severity.Warning
+          Unnecessary = false
+          Description =
+            "A task that is thrown away though what it gives back isn't `()`: its value is never read. Await it, or start it for what it does, giving back `()`." }
+
 /// The official linter's `shadowedPreludeNames` rule: a top-level def, a local def, a lambda's argument or a variable a
 /// pattern binds whose name is one the prelude brings into scope, which it hides wherever it is in scope itself. Only
 /// the prelude's unqualified definitions are in scope by name: one attached to a type (`list.map`) is reached through
@@ -695,7 +725,7 @@ module Linters =
             fun model ->
                 NonTailRecursion.lint model @ UnreachableArms.lint model
                 @ UnreachableCode.lint model @ UseInBraces.lint model @ StrayDocComments.lint model
-                @ UnusedResults.lint model @ UselessExpressions.lint model @ UnawaitedTasks.lint model @ ShadowedPreludeNames.lint model @ Semicolons.lint model
+                @ ShadowedPreludeNames.lint model @ Semicolons.lint model
                 @ RepeatedPulls.lint model @ UndefinedPayloadArms.lint model }
 
     /// The linters the compiler has, which a manifest's `linters` or a script's `::linter` directives can turn on.
@@ -706,6 +736,7 @@ module Linters =
     let packageRules : Set<string> =
         set
             [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id
+              UnusedResults.rule.Id; UselessExpressions.rule.Id; UnawaitedTasks.rule.Id
               UnannotatedExports.rule.Id; ResultOnlyTypeVariables.rule.Id; UnconstructibleTypes.rule.Id; NoTagInCommon.rule.Id
               RedundantTypeNames.rule.Id ]
 
