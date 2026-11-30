@@ -86,6 +86,7 @@ export def run: [HostRuntime] ([Analysis] Module -> list(Report)) -> () = { lint
       isContext = { name -> ask(type bool, #tag("isContext", #text(name))) }
       contextOfMember = { node -> ask(type MaybeName, about("contextOfMember", node)) }
       instanceDefinitions = { () -> ask(type list(string), #tag("instanceDefinitions", #unit)) }
+      preludeNames = { () -> ask(type list(string), #tag("preludeNames", #unit)) }
     ) in lint(ask(type Module, #tag("module", #unit)))
 
   giving(toData(reports, type list(Report)), reportImport)

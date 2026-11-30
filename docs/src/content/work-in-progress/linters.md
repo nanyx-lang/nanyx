@@ -166,7 +166,9 @@ A rule that needs another such answer adds a query in the same way. A purely syn
 tail position, is the linter's own. The `unused*` rules added three
 ([#3175](https://github.com/nanyx-lang/nanyx/issues/3175)): `isContext`, whether the module can name a context by a
 name; `contextOfMember`, the context whose member a node refers to, an operator among them; and `instanceDefinitions`,
-the defs an instance built from attached definitions picks up, which nothing names.
+the defs an instance built from attached definitions picks up, which nothing names. The style rules added one
+([#3178](https://github.com/nanyx-lang/nanyx/issues/3178)): `preludeNames`, the names the prelude brings into scope,
+for `shadowedPreludeNames`.
 
 ## What a linter reports
 
@@ -266,7 +268,8 @@ and its tests show it reports what it did:
    [#3175](https://github.com/nanyx-lang/nanyx/issues/3175): `lint.unused` in the package); `unreachableArms` and
    `unreachableCode`; `unusedResults`,
    `uselessExpressions` and `unawaitedTask`; the style rules (`semicolons`, `strayDocComments`, `useInBraces`,
-   `shadowedPreludeNames`); the rules about types (`unannotatedExports`, `resultOnlyTypeVariable`,
+   `shadowedPreludeNames`; built, [#3178](https://github.com/nanyx-lang/nanyx/issues/3178): `lint.style` in the
+   package); the rules about types (`unannotatedExports`, `resultOnlyTypeVariable`,
    `unconstructibleType`, `noTagInCommon`, `redundantTypeNames`); `repeatedPulls`; `nonTailRecursion`. The tests in
    `Features/Linters` stay, and run the package: same codes, messages, spans and fixes.
    `unusedAllows` moves to the host as `lint/unusedAllows` in this stage too.

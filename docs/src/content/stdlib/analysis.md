@@ -116,6 +116,7 @@ context Analysis = (
   isContext: string -> bool
   contextOfMember: NodeId -> #some(string) | #none
   instanceDefinitions: () -> list(string)
+  preludeNames: () -> list(string)
 )
 ```
 
@@ -149,5 +150,8 @@ What type checking found out about the module a linter checks, asked by node or 
   member of one the module can name, as `x + y` does to `Add`'s.
 - `instanceDefinitions`: The names of the module's defs that an instance built from a type's attached definitions
   picks up somewhere in it, which nothing names but are used.
+- `preludeNames`: The names the prelude brings into scope, which the module can name without importing them:
+  its unqualified definitions. None in a module of the standard library, which the prelude
+  is made from.
 
 <!-- End of the generated reference. -->

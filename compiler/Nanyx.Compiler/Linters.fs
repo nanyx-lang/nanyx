@@ -412,9 +412,7 @@ module UnreachableCode =
         |> List.append ofArguments
         |> List.sortBy (fun report -> report.Span.Start)
 
-/// The official linter's `useInBraces` rule: `use X in { ... }`, where the body is a lambda of no arguments written
-/// with braces, as if they made a block. The context is loaded only to make the function, not when it is called, and
-/// the statements are not run. A lambda written with its `()` argument, `{ () -> ... }`, says it means a function.
+/// The official linter's `useInBraces` rule, which its package, `nanyx.lint`, implements (`lint.style`).
 module UseInBraces =
     let rule =
         { Id = "useInBraces"
@@ -424,25 +422,7 @@ module UseInBraces =
           Description =
             "`use X in { ... }`, whose body is a function of no arguments, not a block run with `X` loaded. Put the statements on the lines after `in`, indented." }
 
-    let lint (model: SemanticModel) : Report list =
-        model.Syntax
-        |> List.collect SyntaxTree.ofItem
-        |> List.collect SyntaxTree.expressionsWithin
-        |> List.choose (fun expr ->
-            match expr.Kind with
-            | UseIn(_, (Kind (Lambda([], _, false)) as body)) ->
-                Some
-                    { Rule = rule.Id
-                      Subject = None
-                      Span = body.Span
-                      Message =
-                        "The braces make this a function of no arguments, not a block run with the context loaded: put the statements on the lines after `in`, indented"
-                      Related = []
-                      Fixes = [] }
-            | _ -> None)
-
-/// The official linter's `strayDocComments` rule: a doc comment (`--|`) that documents nothing, because what follows
-/// it is not something a doc comment can document (see `DocTarget`). Its fix makes it an ordinary comment.
+/// The official linter's `strayDocComments` rule, which its package, `nanyx.lint`, implements (`lint.style`).
 module StrayDocComments =
     let rule =
         { Id = "strayDocComments"
@@ -451,31 +431,6 @@ module StrayDocComments =
           Unnecessary = false
           Description =
             "A doc comment (`--|`) documents the definition, type, context member, field or tag on the line after it, or the module at the top of the file. One followed by anything else documents nothing." }
-
-    /// The doc comment `written` as ordinary comments: its `--|` made `--`, and each of its continuation lines a `--`
-    /// comment at the indent it has.
-    let private asOrdinaryComment (written: string) =
-        written.Split '\n'
-        |> Array.mapi (fun index line ->
-            if index = 0 then "--" + line.Substring 3
-            elif String.IsNullOrWhiteSpace line then line
-            else
-                let text = line.TrimStart(' ', '\t')
-                line.Substring(0, line.Length - text.Length) + "-- " + text)
-        |> String.concat "\n"
-
-    let lint (model: SemanticModel) : Report list =
-        model.DocComments.Value
-        |> List.filter (fun comment -> comment.Target = DocumentsNothing)
-        |> List.map (fun comment ->
-            let written = model.Source.Substring(comment.Span.Start, comment.Span.End - comment.Span.Start)
-            { Rule = rule.Id
-              Subject = None
-              Span = comment.Span
-              Message =
-                "This doc comment documents nothing: put it on the line before a definition, a type, a field or a tag, or make it an ordinary comment with `--`"
-              Related = []
-              Fixes = [ { Title = "Make it an ordinary comment"; Edits = [ { Span = comment.Span; NewText = asOrdinaryComment written } ] } ] })
 
 /// The official linter's `unannotatedExports` rule: an exported top-level def, a `module name =` block's among them,
 /// that does not write its type. Its fix writes the type it was inferred to have after its name, with the contexts it
@@ -595,12 +550,7 @@ module ResultOnlyTypeVariables =
         |> List.ofSeq
         |> List.sortBy (fun report -> report.Span.Start)
 
-/// The official linter's `shadowedPreludeNames` rule: a top-level def, a local def, a lambda's argument or a variable a
-/// pattern binds whose name is one the prelude brings into scope, which it hides wherever it is in scope itself. Only
-/// the prelude's unqualified definitions are in scope by name: one attached to a type (`list.map`) is reached through
-/// the type's name, and a context's member only in a def that requires the context. Left alone: the standard library's
-/// own modules, which define the names the prelude brings in. There is no fix, since a fix's edits cannot ask for the
-/// new name.
+/// The official linter's `shadowedPreludeNames` rule, which its package, `nanyx.lint`, implements (`lint.style`).
 module ShadowedPreludeNames =
     let rule =
         { Id = "shadowedPreludeNames"
@@ -610,44 +560,7 @@ module ShadowedPreludeNames =
           Description =
             "A def, a lambda's argument or a variable a pattern binds whose name is one the prelude brings into scope, such as `ignore` or `pow`, so the prelude's can't be named where it is in scope." }
 
-    let lint (model: SemanticModel) : Report list =
-        if StandardLibrary.isModuleFile model.File then
-            []
-        else
-            let preludeFiles = StandardLibrary.moduleFiles StandardLibrary.preludeModuleName |> Set.ofList
-            let preludeNames =
-                model.Symbols
-                |> Map.values
-                |> Seq.filter (fun symbol ->
-                    symbol.Kind = TopLevelValue && symbol.IsExported && preludeFiles.Contains symbol.Declaration.File && not (symbol.Name.Contains '.'))
-                |> Seq.map _.Name
-                |> Set.ofSeq
-            model.Symbols
-            |> Map.values
-            |> Seq.filter (fun symbol ->
-                match symbol.Kind with
-                | TopLevelValue
-                | LocalValue
-                | Parameter
-                | PatternVariable -> symbol.Declaration.File = model.File && not (SourceSpan.isNone symbol.Declaration)
-                | ImportedModule
-                | TypeDefinition
-                | ContextMember
-                | UnitOfMeasure -> false)
-            |> Seq.filter (fun symbol -> preludeNames.Contains symbol.Name)
-            |> Seq.sortBy (fun symbol -> symbol.Declaration.Start)
-            |> Seq.map (fun symbol ->
-                { Rule = rule.Id
-                  Subject = Some symbol.Name
-                  Span = symbol.Declaration
-                  Message = $"The prelude's '{symbol.Name}' can't be named where it is in scope"
-                  Related = []
-                  Fixes = [] })
-            |> List.ofSeq
-
-/// The official linter's `semicolons` rule: statements separated by `;` on one line, rather than written one per line.
-/// Where the statements are a block's lines, its fix puts the statement after the `;` on a line of its own, at the
-/// block's indent; a match arm's or a lambda's one-line body is left to the author to lay out.
+/// The official linter's `semicolons` rule, which its package, `nanyx.lint`, implements (`lint.style`).
 module Semicolons =
     let rule =
         { Id = "semicolons"
@@ -656,50 +569,6 @@ module Semicolons =
           Unnecessary = false
           Description =
             "Statements separated by `;` on one line. Put each statement on a line of its own; turn the rule off to write short sequences on one line." }
-
-    /// The `;` between `before` and `after`, two statements of `block`, if they are separated by one, with its fix.
-    let private separator (source: string) (block: Statement list) (before: Statement) (after: Statement) =
-        if before.Span.End < 0 || before.Span.End >= after.Span.Start || after.Span.Start > source.Length then
-            None
-        else
-            let between = source.Substring(before.Span.End, after.Span.Start - before.Span.End)
-            if between.Trim(' ', '\t') <> ";" then
-                None
-            else
-                let offset = before.Span.End + between.IndexOf ';'
-                let span =
-                    { after.Span with
-                        Start = offset
-                        End = offset + 1
-                        StartColumn = after.Span.StartColumn - (after.Span.Start - offset) }
-                let lineStart = offset - span.StartColumn
-                let indent = source.Substring(lineStart, span.StartColumn).Length - source.Substring(lineStart, span.StartColumn).TrimStart(' ', '\t').Length
-                let startsTheLine = block |> List.exists (fun s -> s.Span.StartLine = after.Span.StartLine && s.Span.StartColumn = indent)
-                let fixes =
-                    if startsTheLine then
-                        [ { Title = "Put the statement on a line of its own"
-                            Edits = [ { Span = { span with Start = before.Span.End; End = after.Span.Start; StartColumn = before.Span.End - lineStart }
-                                        NewText = "\n" + source.Substring(lineStart, indent) } ] } ]
-                    else
-                        []
-                Some(span, fixes)
-
-    let lint (model: SemanticModel) : Report list =
-        model.Syntax
-        |> List.collect SyntaxTree.ofItem
-        |> List.collect SyntaxTree.blocksWithin
-        |> List.collect (fun block ->
-            block
-            |> List.pairwise
-            |> List.choose (fun (before, after) -> separator model.Source block before after)
-            |> List.map (fun (span, fixes) ->
-                { Rule = rule.Id
-                  Subject = None
-                  Span = span
-                  Message = "Put each statement on a line of its own, rather than separating them with `;`"
-                  Related = []
-                  Fixes = fixes }))
-        |> List.sortBy (fun report -> report.Span.Start)
 
 /// The official linter's `unconstructibleType` rule: an exported `protected` or `private` type that nothing its module
 /// exports gives out, so that code outside the module can name the type but never get a value of it. An exported def
@@ -893,9 +762,9 @@ module Linters =
           Lint =
             fun model ->
                 NonTailRecursion.lint model @ UnreachableArms.lint model
-                @ NoTagInCommon.lint model @ UnreachableCode.lint model @ UseInBraces.lint model
-                @ StrayDocComments.lint model @ UnannotatedExports.lint model @ ResultOnlyTypeVariables.lint model
-                @ UnusedResults.lint model @ UselessExpressions.lint model @ UnawaitedTasks.lint model @ ShadowedPreludeNames.lint model @ Semicolons.lint model
+                @ NoTagInCommon.lint model @ UnreachableCode.lint model @ UnannotatedExports.lint model
+                @ ResultOnlyTypeVariables.lint model @ UnusedResults.lint model @ UselessExpressions.lint model
+                @ UnawaitedTasks.lint model
                 @ UnconstructibleTypes.lint model @ RepeatedPulls.lint model @ RedundantTypeNames.lint model
                 @ UndefinedPayloadArms.lint model }
 
@@ -905,7 +774,8 @@ module Linters =
     /// The ids of the official linter's rules that its package, `nanyx.lint`, implements, which the compiler's own rules
     /// leave to it. The rules move to the package a group at a time; the compiler runs the rest beside it.
     let packageRules : Set<string> =
-        set [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id ]
+        set [ UnusedBindings.rule.Id; UnusedImports.rule.Id; UnusedPrivateDefinitions.rule.Id; UnusedContexts.rule.Id
+              UseInBraces.rule.Id; StrayDocComments.rule.Id; ShadowedPreludeNames.rule.Id; Semicolons.rule.Id ]
 
     /// The linter `builtIn`, one of `all`, run as its package's linter `made` runs it: the package's reports, and the
     /// compiler's own for each rule the package doesn't implement yet (see `packageRules`), rule by rule in the order
