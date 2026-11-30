@@ -135,40 +135,6 @@ let internal headingCode (more: bool) (written: string) : string =
     elif more then oneLine + " …"
     else oneLine
 
-/// The value defs whose statements contain `offset`, innermost first, each as its name, its annotation, the span of its
-/// statement and its value.
-let internal defsAround (syntax: Module) (offset: int) : (Identifier * TypeExpr option * SourceSpan * Expression) list =
-    let local =
-        Hover.expressionsAt offset syntax
-        |> List.collect (fun expr ->
-            match expr.Kind with
-            | Block statements ->
-                statements
-                |> List.choose (fun statement ->
-                    match statement.Kind with
-                    | DefStatement(_, name, annotation, value) when Hover.contains offset statement.Span ->
-                        Some (name, annotation, statement.Span, value)
-                    | _ -> None)
-            | _ -> [])
-    let rec topLevel (items: TopLevelItem list) =
-        items
-        |> List.collect (fun item ->
-            match item.Kind with
-            | Def (ValueDef(_, name, annotation, value)) when Hover.contains offset item.Span -> [ name, annotation, item.Span, value ]
-            | ModuleBlock(_, inner) -> topLevel inner
-            | _ -> [])
-    local @ topLevel syntax
-
-/// The symbol a def declares: the first value of its name declared in its statement, since a def's name comes before
-/// its value.
-let internal defSymbol (typed: TypedModule) (name: Identifier, _, statement: SourceSpan, _) : Symbol option =
-    typed.Symbols
-    |> Map.values
-    |> Seq.filter (fun symbol ->
-        (symbol.Kind = TopLevelValue || symbol.Kind = LocalValue) && symbol.Name = name && SourceSpan.contains statement symbol.Declaration)
-    |> Seq.sortBy (fun symbol -> symbol.Declaration.Start)
-    |> Seq.tryHead
-
 /// The symbol `expr` refers to, if it is a name or a call of one.
 let internal referenced (typed: TypedModule) (expr: Expression) : Symbol option =
     WrittenReferences.symbolOf typed expr.Id
@@ -189,7 +155,7 @@ let private contextSymbol (typed: TypedModule) (context: Ty) : Symbol option =
 /// `use`s around it load, each with the def the `use` names or calls, belonging where the `use` is; then those each def
 /// around it requires, innermost first, belonging to the def's value; then the runtime's, which belong to the module.
 let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : (Ty * ContextSource * SourceSpan * Symbol option * SourceSpan) list =
-    let defs = defsAround syntax offset |> List.choose (fun def -> defSymbol typed def |> Option.map (fun symbol -> symbol, def))
+    let defs = Completion.defsAround syntax offset |> List.choose (fun def -> Completion.defSymbol typed def |> Option.map (fun symbol -> symbol, def))
     let fromUses =
         Completion.usesAround syntax offset
         |> List.choose (fun (value, span) ->
@@ -215,7 +181,7 @@ let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : (Ty
 /// out.
 let private lambdasAround (syntax: Module) (offset: int) : Expression list =
     let around = Hover.expressionsAt offset syntax
-    let defValues = defsAround syntax offset |> List.map (fun (_, _, _, value) -> value.Id) |> Set.ofList
+    let defValues = Completion.defsAround syntax offset |> List.map (fun (_, _, _, value) -> value.Id) |> Set.ofList
     let memoryBlocks =
         around
         |> List.choose (fun expr ->
@@ -311,7 +277,7 @@ let internal callContextsOf
             | Some value -> context, Provided Use, value.Span, referenced typed value
             | None -> context, Provided Use, SourceSpan.none, None
         | FromInference ->
-            let def = defsAround syntax call.Span.Start |> List.tryPick (defSymbol typed)
+            let def = Completion.defsAround syntax call.Span.Start |> List.tryPick (Completion.defSymbol typed)
             context, Provided Inferred, def |> Option.map _.Declaration |> Option.defaultValue SourceSpan.none, None
         | FromRuntime -> context, Provided Runtime, SourceSpan.none, None
     let providers = typed.ContextProviders |> Map.tryFind call.Id |> Option.defaultValue []
@@ -425,7 +391,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                 Completion.symbolType typed symbol,
                 typed.ContextTypes |> Map.tryFind symbol.Id |> Option.defaultValue [] |> Unifier.writtenContexts)
         let lambdas = lambdasAround syntax offset
-        let defs = defsAround syntax offset |> List.choose (fun def -> defSymbol typed def |> Option.map (fun symbol -> symbol, def))
+        let defs = Completion.defsAround syntax offset |> List.choose (fun def -> Completion.defSymbol typed def |> Option.map (fun symbol -> symbol, def))
         let contexts = contextsAt typed syntax offset
         let localGroups = localTypes |> List.map (fun (ty, required) -> Option.toList ty @ required)
         let lambdaGroups = lambdas |> List.map (fun lambda -> typed.ExprTypes |> Map.tryFind lambda.Id |> Option.toList)
@@ -522,7 +488,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
 /// recursive call.
 let private calledAt (syntax: Module) (typed: TypedModule) (span: SourceSpan) : (Symbol * Ty * Expression option) option =
     let isAt (other: SourceSpan) = other.File = span.File && other.Start = span.Start && other.End = span.End
-    let around = defsAround syntax span.Start |> List.choose (defSymbol typed) |> List.map _.Id |> Set.ofList
+    let around = Completion.defsAround syntax span.Start |> List.choose (Completion.defSymbol typed) |> List.map _.Id |> Set.ofList
     let isFunction (symbol: Symbol) =
         match Hover.declaredType typed symbol |> Option.map (fst >> Unifier.unalias) with
         | Some (TyFunc _) -> true
