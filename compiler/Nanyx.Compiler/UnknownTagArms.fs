@@ -5,7 +5,8 @@ open Parser.Program
 /// The error for a match arm whose pattern names a tag the value matched can't have: one its closed tag union doesn't
 /// name. Such an arm can never match, so it is most likely a misspelt tag (`#nothing` for `#none`).
 module internal UnknownTagArms =
-    let rec private unwrap (ty: Ty) =
+    /// `ty` with the nominal types and aliases it is unwrapped to what they stand for.
+    let rec internal unwrap (ty: Ty) =
         match ty with
         | RecursiveNominals.Nominal(_, _, underlying, _)
         | TyAlias(_, _, underlying) -> unwrap underlying
@@ -13,7 +14,7 @@ module internal UnknownTagArms =
 
     /// The tags of `ty` with their payloads, in the order it names them, if it is a closed union of tags. A union
     /// with a rest can have any tag. A single tag, as `def simple = #nil` is, is a union of that one tag (#2160).
-    let private closedTags (ty: Ty) : (string * Ty option) list option =
+    let internal closedTags (ty: Ty) : (string * Ty option) list option =
         match unwrap ty with
         | TyTag(name, payload) -> Some [ name, payload ]
         | TyUnion items when not items.IsEmpty && items |> List.forall (function TyTag _ -> true | _ -> false) ->

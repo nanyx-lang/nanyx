@@ -53,6 +53,7 @@
     <Compile Include="ArmUnion.fs" />
     <Compile Include="ScrutineeRests.fs" />
     <Compile Include="UnknownTagArms.fs" />
+    <Compile Include="PayloadFieldArms.fs" />
     <Compile Include="NestedCatchAlls.fs" />
     <Compile Include="InterpolationHoles.fs" />
     <Compile Include="WellKnownContexts.fs" />
