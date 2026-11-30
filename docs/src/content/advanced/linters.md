@@ -47,7 +47,7 @@ package = (name = "acme.web", version = "1.2.0")
 linters = [
   (
     package = "nanyx.lint"
-    version = "0.63.0"
+    version = "0.64.0"
     settings = (rules = (unusedBindings = #warning, shadowedPreludeNames = #info, unusedResults = #warning))
   )
 ]
