@@ -8,6 +8,34 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.64.0
+
+*30 November 2026*
+
+The official linter is an ordinary package, and a package keeps building as the compiler is updated, with no
+`nanyx pull` before it.
+
+**Tools**
+
+- The official linter runs only as its package, `nanyx.lint`, written in Nanyx against the public linter contract,
+  with the same rules, codes and fixes as before ([The official linter](../standard-tools/official-linter)). An
+  `@allow` that suppresses nothing is now the linter host's own check, `lint/unusedAllows`, reported whenever any
+  linter runs, with its severity in the manifest's `lint` field, `lint = (unusedAllows = #off)`
+  ([Configuring linters](../advanced/linters#configuring-linters)).
+- A manifest is written without its record's brackets, its fields at the start of the line; the bracketed form still
+  reads ([Package manifests](../tour/packages#package-manifests)).
+- A dependency on a package the compiler ships needs no version: `(package = "nanyx.fs")` is the compiler's own copy,
+  and `nanyx install` writes it so ([Package dependencies](../tour/packages#package-dependencies)).
+- `nanyx check`, and `run`, `check` and `test` of a single file of a package, bring the package's lockfile up to date
+  first, as `build` and `run` of the package did, so nothing needs a `nanyx pull` before it.
+- The playground runs linter packages, so a program with `::linter nanyx.lint` shows its diagnostics there.
+
+**Fixes**
+
+- A lockfile an earlier compiler wrote no longer stops a package whose shipped host or linter names no version, and a
+  host that can't be read is reported as itself, not as an `@entry` in a library (NYX0031).
+- A package the compiler ships reads and writes no lockfile of its own, so a stray one can't lock another compiler's
+  packages (NYX0023).
 # 0.63.0
 
 *30 November 2026*
@@ -269,7 +297,7 @@ so an assignment written in a hole needs brackets, `{(x := 1)}`.
   `"1.5s"`. `x \tryFormat(spec)` gives `#badFormat` with the reason instead of stopping the program
   ([prelude: format](../stdlib/prelude-format)).
 - `nanyx.analysis` and `nanyx.analysis.host` ship: the types a linter written in Nanyx is written against, and the host
-  that runs one. Running such a linter from a manifest is still to come ([Linters](../advanced/linters)).
+  that runs one. Running such a linter from a manifest is still to come ([Configuring linters](../advanced/linters#configuring-linters)).
 
 **Tools**
 
@@ -1904,7 +1932,7 @@ now compiled through a monomorphising core IR.
 - `run`, `build` and `wasm` make debug builds that defer errors to run time; `--release` refuses them
   ([Deferred errors](../tour/error-handling#deferred-errors)).
 - Every type error in a module is reported, not just the first.
-- Analyzers are now linters, off unless something turns them on ([Linters](../advanced/linters)).
+- Analyzers are now linters, off unless something turns them on ([Configuring linters](../advanced/linters#configuring-linters)).
 
 **Performance**
 
