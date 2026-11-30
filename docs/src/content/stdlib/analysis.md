@@ -111,6 +111,9 @@ context Analysis = (
   referencesTo: SymbolId -> list(NodeId)
   lowered: NodeId -> list(NodeId)
   describe: Ty -> string
+  describeAll: list(Ty) -> list(string)
+  unfold: Ty -> #some(Ty) | #none
+  signatureOf: SymbolId -> #some(string) | #none
   coveringArms: NodeId, int -> list(int)
   redundantTypeName: NodeId -> bool
   docComments: () -> list(DocComment)
@@ -143,6 +146,12 @@ What type checking found out about the module a linter checks, asked by node or 
 - `lowered`: The nodes desugaring made for a node as written, such as a workflow bind's call, whose types
   `typeOf` has too.
 - `describe`: A type written as the compiler's messages and hover write it.
+- `describeAll`: Types written together, as hover and an annotation write them: a type variable they share
+  has one name in each.
+- `unfold`: What an alias, or a nominal type that isn't private, stands for, its arguments put in for
+  its parameters: `#none` for any other type.
+- `signatureOf`: A top-level def's type with the contexts it requires, written as an annotation of it would
+  be, as hover writes it: `[Add(a)] a, a -> a`.
 - `coveringArms`: Of the `match` at the node, the positions of the arms before the arm at the position given
   that between them match every value it does, from the pattern space exhaustiveness checking
   uses: none for an arm that can match.

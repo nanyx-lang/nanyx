@@ -7,28 +7,56 @@ module NyxCompiler.LintAnswers
 open Parser.Program
 open NyxCompiler.LintData
 
-/// `nanyx.analysis`'s `Ty`: what a linter is told about a type. An alias and a nominal type are named, not unfolded.
-let rec tyData (ty: Ty) : LintData =
+/// `nanyx.analysis`'s `Ty`: what a linter is told about a type, with `given` told of it and of each type within it. An
+/// alias and a nominal type are named, not unfolded.
+let rec private tyDataGiving (given: Ty -> LintData -> unit) (ty: Ty) : LintData =
+    let tyData = tyDataGiving given
     let named name args isNominal = DTag("named", DRecord [ "name", DText name; "arguments", DList(List.map tyData args); "isNominal", DBool isNominal ])
     let fields (fields: Map<string, Ty>) = DList(fields |> Map.toList |> List.map (fun (name, fieldTy) -> tuple [ DText name; tyData fieldTy ]))
-    match ty with
-    | TyVar v -> DTag("variable", DText(v.Name |> Option.defaultValue $"t{v.Id}"))
-    | TyPrimitive name -> DTag("primitive", DText name)
-    | TyNominal(id, args, _, _) -> named id.Name args true
-    | TyAlias(name, args, _) -> named name args false
-    | TyFunc(input, output, contexts) -> DTag("function", DRecord [ "input", tyData input; "output", tyData output; "contexts", DList(List.map tyData contexts) ])
-    | TyRecord(recordFields, _) -> DTag("record", fields recordFields)
-    | TyOpenRecord(recordFields, _) -> DTag("openRecord", fields recordFields)
-    | TyTag(name, payload) -> DTag("tag", DRecord [ "name", DText name; "payload", option "none" (Option.map tyData payload) ])
-    | TyUnion items ->
-        let rests, tags = items |> List.partition (function TyVar _ -> true | _ -> false)
-        DTag("union", DRecord [ "tags", DList(List.map tyData tags); "isOpen", DBool(not rests.IsEmpty) ])
-    | TyApply(name, args) -> DTag("applied", DRecord [ "name", DText name; "arguments", DList(List.map tyData args) ])
-    | _ -> DTag("other", DText(Unifier.tyToString ty))
+    let data =
+        match ty with
+        | TyVar v -> DTag("variable", DText(v.Name |> Option.defaultValue $"t{v.Id}"))
+        | TyPrimitive name -> DTag("primitive", DText name)
+        | TyNominal(id, args, _, _) -> named id.Name args true
+        | TyAlias(name, args, _) -> named name args false
+        | TyFunc(input, output, contexts) -> DTag("function", DRecord [ "input", tyData input; "output", tyData output; "contexts", DList(List.map tyData contexts) ])
+        | TyRecord(recordFields, _) -> DTag("record", fields recordFields)
+        | TyOpenRecord(recordFields, _) -> DTag("openRecord", fields recordFields)
+        | TyTag(name, payload) -> DTag("tag", DRecord [ "name", DText name; "payload", option "none" (Option.map tyData payload) ])
+        | TyUnion items ->
+            let rests, tags = items |> List.partition (function TyVar _ -> true | _ -> false)
+            DTag("union", DRecord [ "tags", DList(List.map tyData tags); "isOpen", DBool(not rests.IsEmpty) ])
+        | TyApply(name, args) -> DTag("applied", DRecord [ "name", DText name; "arguments", DList(List.map tyData args) ])
+        | _ -> DTag("other", DText(Unifier.tyToString ty))
+    given ty data
+    data
 
-/// The type `data`, a `Ty` as `tyData` gives it, stands for, as near as it says: an alias stands for nothing but its
+/// `nanyx.analysis`'s `Ty`: what a linter is told about a type. An alias and a nominal type are named, not unfolded.
+let tyData (ty: Ty) : LintData = tyDataGiving (fun _ _ -> ()) ty
+
+/// `data` with each record's fields in order of their names, so that two records of the same fields are equal however
+/// they were written.
+let rec private canonical (data: LintData) : LintData =
+    match data with
+    | DList items -> DList(List.map canonical items)
+    | DRecord fields -> DRecord(fields |> List.map (fun (name, value) -> name, canonical value) |> List.sortBy fst)
+    | DTag(name, payload) -> DTag(name, canonical payload)
+    | DInt _
+    | DFloat _
+    | DText _
+    | DBool _
+    | DUnit -> data
+
+/// The type `data`, a `Ty` as `tyData` gives it, stands for: the type it was given for, by `given`, where it is one, so
+/// that its variables are told apart as they were; and otherwise as near as it says, an alias standing for nothing but its
 /// name, which is all printing it writes.
-let rec private ofTyData (data: LintData) : Ty option =
+let rec private ofTyData (given: LintData -> Ty option) (data: LintData) : Ty option =
+    match given data with
+    | Some ty -> Some ty
+    | None -> ofTyDataWritten given data
+
+and private ofTyDataWritten (given: LintData -> Ty option) (data: LintData) : Ty option =
+    let ofTyData = ofTyData given
     let all (items: LintData) =
         match items with
         | DList items ->
@@ -104,7 +132,33 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
               "isExported", DBool symbol.IsExported ]
     let symbolAt (table: Map<NodeId, SymbolId>) (node: NodeId) =
         table |> Map.tryFind node |> Option.bind (fun id -> model.Symbols |> Map.tryFind id) |> Option.map symbolData |> option "none"
+    // Each type the linter has been told of, by what it was told, so that a type it asks about is the one it was given.
+    let given = System.Collections.Generic.Dictionary<LintData, Ty>()
+    let tyData = tyDataGiving (fun ty data -> given[canonical data] <- ty)
+    let ofTyData =
+        ofTyData (fun data ->
+            match given.TryGetValue(canonical data) with
+            | true, ty -> Some ty
+            | false, _ -> None)
     let tyAt (table: Map<'k, Ty>) (key: 'k) = table |> Map.tryFind key |> Option.map tyData |> option "unknown"
+    let described (tys: LintData list) =
+        let read = tys |> List.map ofTyData
+        if read |> List.forall Option.isSome then Ok (Unifier.tysToDisplayStringsIn model.TypeDefs Source (List.choose id read))
+        else Error "It asked to describe something that isn't a type"
+    // What an alias, or a nominal type that isn't private, stands for.
+    let unfolded (ty: Ty) =
+        match ty with
+        | TyAlias(_, _, underlying) -> Some underlying
+        | TyNominal(_, _, underlying, facts) when not facts.IsPrivate -> Some underlying
+        | _ -> None
+    // A top-level def's type and the contexts it requires, as an annotation of it writes them.
+    let signature (id: SymbolId) =
+        model.SymbolTypes
+        |> Map.tryFind id
+        |> Option.map (fun ty ->
+            let contexts = model.ContextTypes |> Map.tryFind id |> Option.defaultValue []
+            let named = Signatures.writable model.TypeDefs model.Symbols
+            Signatures.typeWithContexts model.TypeDefs Source (named ty) (List.map named contexts))
     // The references to each symbol: the nodes written to refer to it, and to an import the names that came in through it.
     // A def that starts tasks calls, from a node desugaring made, the def the compiler made to run its body in its
     // caller's scope, which is written as itself (see `WrittenReferences`): that call is no reference to it (#3035).
@@ -217,6 +271,12 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
             match ofTyData ty with
             | Some ty -> Ok (DText(Unifier.tyToDisplayString Ascii ty))
             | None -> Error "It asked to describe something that isn't a type"
+        | DTag("describeAll", DList tys) -> described tys |> Result.map (List.map DText >> DList)
+        | DTag("unfold", ty) ->
+            match ofTyData ty with
+            | Some ty -> Ok (unfolded ty |> Option.map tyData |> option "none")
+            | None -> Error "It asked to unfold something that isn't a type"
+        | DTag("signatureOf", DInt id) -> Ok (signature id |> Option.map DText |> option "none")
         | DTag("coveringArms", arm) ->
             match field "0" arm, field "1" arm with
             | Some(DInt node), Some(DInt index) ->

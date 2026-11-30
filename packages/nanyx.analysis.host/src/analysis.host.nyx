@@ -79,6 +79,10 @@ export def run: [HostRuntime] ([Analysis] Module -> list(Report)) -> () = { lint
       referencesTo = { id -> ask(type list(NodeId), about("referencesTo", id)) }
       lowered = { node -> ask(type list(NodeId), about("lowered", node)) }
       describe = { ty -> ask(type string, #tag("describe", toData(ty, type Ty))) }
+      describeAll = { tys -> ask(type list(string), #tag("describeAll", toData(tys, type list(Ty))))
+      }
+      unfold = { ty -> ask(type MaybeResult, #tag("unfold", toData(ty, type Ty))) }
+      signatureOf = { id -> ask(type MaybeName, about("signatureOf", id)) }
       coveringArms = { node, index -> ask(
           type list(int)
           #tag("coveringArms", #record([("0", #int(node)), ("1", #int(index))]))
