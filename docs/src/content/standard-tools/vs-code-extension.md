@@ -420,7 +420,9 @@ A live run shows what each `dbg` writes, or, once switched, every value the prog
 a type no `dbg` could write is shown by its type, `<value of MArray(int)>`, and a sequence always is,
 `<sequence of int>`, so that showing it never runs it. It is
 [`nanyx run --show-values`](./command-line#nanyx-run), and shows only the values of the script or the package's own
-files, not of the library's.
+files, not of the library's. Once such a run ends, the functions of those files it never entered are faded, as a
+[replayed trace](#traces) fades them, until live mode stops or a run shows only `dbg`s; this needs compiler 0.66.0 or
+later.
 
 The values, a live run's, a test's or a [replayed trace](#traces)'s, are drawn in the `nanyx.valueForeground` and`nanyx.valueBackground` theme colours, an inlay hint's unless your theme sets them, so that they stand apart from comments; change them under `workbench.colorCustomizations`. Values from before an edit to the file are faded.
 
@@ -526,6 +528,14 @@ there are shown. A request's trace is replayed the same way, the request answere
 what the replay printed, with a request's response, is in the **Nanyx traces** output. The view's stop button unpicks
 the trace. A trace's pin button keeps it whatever newer ones come, and its unpin button lets it go. Needs compiler
 0.58.0 or later, and a request's trace compiler 0.66.0 or later.
+
+Every function of the project's own files that the replay never entered is faded, as the editor fades unused code, so
+the code the request or test went through stands out: a handler's branch that passes a lambda nobody called, a helper
+it didn't reach, the tests a request's replay never runs. A def fades from the start of its line, and a lambda from
+where it is written; one inside a function that faded fades with it. It is what the replay entered, not what showed a
+value, so a function that only printed, and showed none, isn't faded. The fading is of the code itself, where values
+from before an edit fade only their text at the end of the line; a file's fading goes once you edit it, and comes back
+at the next replay, on save. Unpicking the trace stops it. Needs compiler 0.66.0 or later.
 
 # Commands
 

@@ -185,8 +185,26 @@ definition it goes into. `__show` is lowered as `dbg` is, but calls `nanyx:debug
 same arguments, and its printer, `ShowingAny`, writes a value as `dbg`'s does only where `CoreIrLowerDbg.printable`
 says it can, and otherwise by its type, `<value of MArray(int)>`, so that showing a value never makes a program fail
 to compile. A sequence is always written by its type, `<sequence of int>`, and never pulled. The runtime's `value` is
-`Probing.defineDbg`'s handler too, with the hit marked `Shown`, and the channel `--dbg-to` writes says so in each line's
-`kind`. A program built without it is unchanged: it imports `value` only when it shows a value.
+`Probing.defineDbg`'s handler too, with the hit's `Kind` `ValueShown`, and the channel `--dbg-to` writes says so in each
+line's `kind`. A program built without it is unchanged: it imports `value` only when it shows a value.
+
+It reports each function of those files it enters too, so that an editor can fade those it didn't
+([#3440](https://github.com/nanyx-lang/nanyx/issues/3440)): a function that ran may show no value, as one that only
+prints does. `ShownValues.wrap` puts a call of `__entered` around each lambda's body, a top-level def's, a local one's
+or one written inline, inside the names of its contexts, if it has any, with the lambda's span. It is lowered to a `Dbg`
+whose `DbgSite.Kind` is `EnteredFunction`, before the body, which stays in tail position, and emitted as a call of
+`nanyx:debug` `entered(file, line, column)`, where the function starts, with no text, and nothing the program writes
+itself: a module that gives `dbg` to nothing has no call. Inlined or specialised, each copy of a function keeps its
+call, with its place. The runtime's `entered` gives the handler each function's first entry, a `FunctionEntered` hit,
+and none after (`Probing.defineDbg` keeps the places it has seen), so that a loop that enters one a million times
+costs a host call each time but reports it once. Before the program runs, the CLI lists every function the build may
+enter (`CodeGen.shownFunctions`, from `ShownValues.functionsIn`, the same walk as `wrap`), with each top-level def's
+name as the file writes it, and each top-level def that is a function and that the build left out, as nothing calls it
+(`ShownValues.withSource`, from the files parsed again): one never compiled never runs. Where each ends is read from the
+file's text. `--dbg-to` writes them as lines of the kind `function`, and each entry as one of the kind `entered`; a
+replay's `--format json` writes them as its `functions` object and its test's `entered` (see
+[`nanyx traces replay`](../standard-tools/command-line#nanyx-traces)). A test's output and a server's log leave entries
+out, as they have no text.
 
 # What it costs
 
