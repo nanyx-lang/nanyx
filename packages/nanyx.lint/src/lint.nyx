@@ -3,6 +3,7 @@
 export module lint
 
 import (
+  lint.duplicates as (duplicateItems)
   lint.pulls as (repeatedPulls)
   lint.recursion as (nonTailRecursion)
   lint.results as (unawaitedTask, unusedResults, uselessExpressions)
@@ -40,6 +41,7 @@ export def lint: [Analysis] Module -> list(Report) = { m ->
       repeatedPulls(m)
       redundantTypeNames(m)
       undefinedPayloadArm(m)
+      duplicateItems(m)
     ]
   )
 }
