@@ -263,6 +263,17 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
                 : FSharpOption<FSharpList<Rename.ModuleFile>>.None);
 
     /// <summary>
+    /// Each module of the document's package, by its name and the first file that declares it, without compiling them,
+    /// when a refactoring asks for them; none for a file in no package.
+    /// </summary>
+    private static FSharpFunc<Unit, FSharpList<Tuple<string, string>>> PackageModules(OpenDocument document) =>
+        FuncConvert.FromFunc((Unit _) =>
+            ListModule.OfSeq(
+                document.FileName.Length != 0 && NyxCompiler.PackageModule.modulesFor(NyxCompiler.SeededPackages.user(), document.FileName) is { IsOk: true } found && found.ResultValue is { } modules
+                    ? modules.Value.Modules.Select(entry => Tuple.Create(entry.Key, entry.Value.Head))
+                    : []));
+
+    /// <summary>
     /// Compiles texts of files, each a full path and a text, as a refactoring that edits several files checks what it
     /// would make: the document's package with them, or the document alone for a file in no package.
     /// </summary>
@@ -361,6 +372,11 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             yield return make;
         }
 
+        foreach (var move in MoveToModule.at(options, document.FileName, document.Text, compiled, start, PackageModules(document), PackageFiles(document), RecompileFiles(uri, document)))
+        {
+            yield return move;
+        }
+
         foreach (var make in NamedParameter.at(options, document.FileName, document.Text, compiled, start, PackageFiles(document), RecompileFiles(uri, document)))
         {
             yield return make;
@@ -457,6 +473,9 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         };
     }
 
+    /// <summary><c>refactor.move</c>, which the protocol names from version 3.18, and the server's library doesn't yet.</summary>
+    private static readonly CodeActionKind RefactorMove = new("refactor.move");
+
     private static CodeActionKind KindOf(RefactoringKind kind) =>
         kind.Tag switch
         {
@@ -464,6 +483,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             RefactoringKind.Tags.Rewrite => CodeActionKind.RefactorRewrite,
             RefactoringKind.Tags.Inline => CodeActionKind.RefactorInline,
             RefactoringKind.Tags.OrganiseImports => CodeActionKind.SourceOrganizeImports,
+            RefactoringKind.Tags.Move => RefactorMove,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
 
@@ -516,7 +536,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         return new()
         {
             DocumentSelector = TextDocumentSyncHandler.Selector,
-            CodeActionKinds = new Container<CodeActionKind>(CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline, CodeActionKind.RefactorRewrite, CodeActionKind.SourceOrganizeImports),
+            CodeActionKinds = new Container<CodeActionKind>(CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline, CodeActionKind.RefactorRewrite, RefactorMove, CodeActionKind.SourceOrganizeImports),
             ResolveProvider = _clientResolvesEdits
         };
     }

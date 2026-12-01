@@ -407,6 +407,44 @@ public sealed class CodeActionTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task A_def_s_name_offers_to_move_it_to_each_other_module_of_its_package()
+    {
+        File.WriteAllText(TempPath("app.nyxp"), """
+            (package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]))
+            """.ReplaceLineEndings("\n"));
+        var geometryText = """
+            module geometry
+
+            export def double: int -> int = { n ->
+              n * 2
+            }
+
+            """.ReplaceLineEndings("\n");
+        var shapesText = "module shapes\n";
+        var mainText = "module main\n\nimport geometry\n\ndef four = double(2)\n";
+        File.WriteAllText(TempPath("src", "geometry.nyx"), geometryText);
+        File.WriteAllText(TempPath("src", "shapes.nyx"), shapesText);
+        File.WriteAllText(TempPath("src", "main.nyx"), mainText);
+        var geometry = DocumentUri.FromFileSystemPath(TempPath("src", "geometry.nyx"));
+
+        Open(geometry, geometryText);
+        Assert.Empty((await NextPublished(geometry)).Diagnostics!);
+
+        var actions = await CodeActionsIn(geometry, new Range(2, 12, 2, 12));
+        Assert.Contains(actions, action => action.Title == "Move `double` to `main`");
+        var move = Assert.Single(actions, action => action.Title == "Move `double` to `shapes`");
+        Assert.Equal("refactor.move", move.Kind.ToString());
+        var changes = move.Edit!.Changes!;
+        Assert.Equal("module geometry\n", Applied(geometryText, changes[geometry]));
+        Assert.Equal(
+            "module shapes\n\nexport def double: int -> int = { n ->\n  n * 2\n}\n",
+            Applied(shapesText, changes[DocumentUri.FromFileSystemPath(TempPath("src", "shapes.nyx"))]));
+        Assert.Equal(
+            "module main\n\nimport (\n  geometry\n  shapes as (double)\n)\n\ndef four = double(2)\n",
+            Applied(mainText, changes[DocumentUri.FromFileSystemPath(TempPath("src", "main.nyx"))]));
+    }
+
+    [Fact]
     public async Task A_selected_expression_offers_to_introduce_a_function()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-introduce-function");
