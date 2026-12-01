@@ -476,3 +476,20 @@ let ``A function value that can stop where its type says it can't is an internal
         Assert.Throws<CoreIr.InternalError>(fun () ->
             CoreIrSplitPoints.checkFunctionValues "start" [ waiting; maker (CoreIr.IrFunction(CoreIr.IrInt, CoreIr.IrInt, [], false)) ])
     Assert.Equal("the function value `waiting` can stop where it waits, but its type `(int -> int)` says it can't", error.Data0)
+
+[<Fact>]
+let ``A temporary read after a call that waits is kept in a local`` () =
+    // `let t = 1 in do f(t) in t`, where `f` waits: `t` is read after the state machine stops at the call, so it is kept
+    // in a local, as the list a `for` loop over an expression walks is when its body waits (#3511).
+    let waitingTy = CoreIr.IrFunction(CoreIr.IrInt, CoreIr.IrInt, [], true)
+    let f: CoreIr.Var = { Id = 1; Name = "f"; Kind = CoreIr.Param; Type = waitingTy }
+    let t: CoreIr.Var = { Id = 2; Name = "__t2"; Kind = CoreIr.Temp; Type = CoreIr.IrInt }
+    let call = CoreIr.Expr.make (CoreIr.CallClosure(f, [ CoreIr.AVar t ], CoreIr.Borrowing)) CoreIr.IrInt
+    let body =
+        CoreIr.Expr.make
+            (CoreIr.Let(t, CoreIr.Expr.make (CoreIr.Atom(CoreIr.AInt 1L)) CoreIr.IrInt, CoreIr.Expr.make (CoreIr.Do(call, CoreIr.Expr.make (CoreIr.Atom(CoreIr.AVar t)) CoreIr.IrInt)) CoreIr.IrInt))
+            CoreIr.IrInt
+    let func: CoreIr.Function = { Name = "g"; Source = "g"; TypeArguments = []; Params = [ f ]; Result = CoreIr.IrInt; Body = body; Place = None }
+    let plan = (CoreIrSplitPoints.plan Set.empty false func).Value
+    Assert.Equal<int list>([ t.Id ], plan.Saved.[1] |> List.map _.Id)
+    Assert.Contains(t.Id, plan.StoredTemps)

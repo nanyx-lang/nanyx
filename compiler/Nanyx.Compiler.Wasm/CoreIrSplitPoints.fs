@@ -25,8 +25,9 @@ type SplitPlan =
       /// The variables each state keeps in the frame while the function is stopped: those in scope there that the code
       /// after it reads.
       Saved: Map<int, Var list>
-      /// The temporaries kept in locals, by id: those whose value holds a split point, and those that wait to be used
-      /// while it is computed, which would otherwise be on the stack when the function stops.
+      /// The temporaries kept in locals, by id: those whose value holds a split point, those that wait to be used
+      /// while it is computed, which would otherwise be on the stack when the function stops, and those a split point
+      /// keeps, which are read after it.
       StoredTemps: Set<int>
       /// How many states there are.
       Count: int }
@@ -247,6 +248,10 @@ let plan (machines: Set<string>) (yieldAtEveryWait: bool) (func: Function) : Spl
         let first = next
         if isSplit machines expr then
             let keep = scope |> Map.filter (fun id _ -> after.Contains id) |> Map.values |> List.ofSeq
+            // A temporary kept across the split point is kept in a local: the list a `for` loop walks, when it is not a
+            // name, is read again after each wait in the loop's body (#3511).
+            for var in keep do
+                if var.Kind = Temp then stored.Add var.Id |> ignore
             states.[expr] <- next
             let count = statesOf yieldAtEveryWait expr
             if count = 2 then
