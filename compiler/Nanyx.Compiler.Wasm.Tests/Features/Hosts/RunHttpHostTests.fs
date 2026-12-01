@@ -140,6 +140,25 @@ def main: Request -> Response = { request ->
     Assert.DoesNotContain("dbg", outcome.StandardOutput)
 
 [<Fact>]
+let ``A handler's own Clock is its own, beside the host's (#3415)`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port """module main
+
+context Clock = (today: () -> int)
+
+def day: [Clock] () -> int = { _ -> today() }
+
+@entry
+def main: Request -> Response = { _ ->
+  use Clock(today = { 3 })
+  Response.text(200, "day {day()}")
+}
+"""
+    let outcome = serving directory.Path port (fun client -> Assert.Equal((200, "day 3"), get client "/"))
+    Assert.Equal(0, outcome.ExitCode)
+
+[<Fact>]
 let ``A handler reads the time through the host's Clock`` () =
     use directory = new TempDirectory()
     let port = freePort ()

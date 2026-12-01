@@ -48,6 +48,14 @@ text to the binary format for `nanyx build` and `nanyx wasm` (below).
   (`main.ignore`, `CheckedModule.OwnRenames`), and its references to it are written so: the library's definition is
   kept, so the library's code, and the host's, which calls `ignore(provide(entry))`, still reach it. Its importers read
   the module by the names it writes.
+- Types are inlined under their own names, and so is a context, which the backend knows by its name. A context an
+  imported module names that the program gives its name to another context, its own or one it imports, is renamed
+  where the program meets it ([#3415](https://github.com/nanyx-lang/nanyx/issues/3415)): the host's `Clock`, beside a
+  program's own `Clock`, is `Clock@nanyx/clock`, a name no source can write (`ShadowedContextNames`). The types of the
+  definitions the program imports name it so (`ShadowedContexts.ofImports`), and so do the definitions it inlines,
+  their nodes' types, their `use`s and their calls' instances, by the module each is from
+  (`ShadowedContexts.ofInlined`). A reader sees it qualified by its module, `nanyx/clock.Clock`, in a type and in a
+  diagnostic.
 - How values are laid out and freed is in [Memory management](./memory-management), and how context members are
   passed in [Context calls](./context-calls).
 

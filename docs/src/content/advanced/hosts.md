@@ -63,7 +63,7 @@ match args()
 
 `nanyx run greet.nyx Ada` prints `Hello, Ada!`; with no arguments, it prints `Hello, whoever you are!`. Arguments for the program go after the file or package.
 
-A name the module defines or imports itself replaces the host prelude's, as it does the standard prelude's: after an import of a module that exports a `Clock` of its own, `Clock` in a `use` or a signature is that one.
+A name the module defines or imports itself replaces the host prelude's, as it does the standard prelude's: after an import of a module that exports a `Clock` of its own, `Clock` in a `use` or a signature is that one. The host's is still the host's in its own code and the standard library's, and a program that has both runs: where a type or an error names the host's, it is qualified by its module, `nanyx/clock.Clock`.
 
 `Console` and `Env` are declared in a separate package, `nanyx.cli`, which the compiler ships too. A library has no host, so it sees no host's prelude: it lists `nanyx.cli` in its dependencies, with no version, so the compiler's own, and imports what it uses:
 
