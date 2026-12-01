@@ -1,11 +1,11 @@
 -- Written by nanyx, which keeps it up to date: don't edit it by hand.
 version = 1
 packages = [
-  (package = "nanyx.cli", version = "0.68.0", sha256 = "3b69ad55f4c29cb292a77d6917fb9a8e89123f096b268ee51dca132dcb6af0b0", dependencies = [])
-  (package = "nanyx.fs", version = "0.68.0", sha256 = "f097352a8f122ab30240e5bed4e51551c2eb4bb3cb5b7211b374a2f6a1d17f17", dependencies = [])
-  (package = "nanyx.http", version = "0.68.0", sha256 = "84a07f3ae6ab5cfc43eee3c541f3ae29714c67b21e3a7d2ea9a489e64adcb5dd", dependencies = [])
-  (package = "nanyx.http.host", version = "0.68.0", sha256 = "2e301c1a50d21374d96ab332bd2d2ab2a5e9c949aae01e5a33e274eedb3f5656", dependencies = ["nanyx.http", "nanyx.wasi"])
+  (package = "nanyx.cli", version = "0.69.0", sha256 = "15311faa1ec03a7b28624ee43002b90842056384e0ef2a0aa8fd54661c4d2390", dependencies = [])
+  (package = "nanyx.fs", version = "0.69.0", sha256 = "78dfe773e6411045ac5ad884c2d9cef245a48692d607f8a895a16012fd009ce6", dependencies = [])
+  (package = "nanyx.http", version = "0.69.0", sha256 = "7bafad5e227a661cc52fba8352787d85c64a3e6c71eec4c46e7b9b4672241daf", dependencies = [])
+  (package = "nanyx.http.host", version = "0.69.0", sha256 = "bc65837144753956333518bf447f656c62e7495d2d91988a7ea04f176121b30e", dependencies = ["nanyx.http", "nanyx.wasi"])
   (package = "nanyx.json", version = "0.5.1", sha256 = "86f185c941723a22a2751f0959c1fbe21ec6947e45febe7fa0ca9ae78cf6fbc7", dependencies = [])
   (package = "nanyx.redis", version = "0.1.1", sha256 = "5f219aa8992d16fa228836ed612b3229615718a4013b9c452af993354dcd447e", dependencies = [])
-  (package = "nanyx.wasi", version = "0.68.0", sha256 = "74588d49819974ebb88d3da52af2e42dd392fbcf17f4a76f4dd787986e20b2b9", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
+  (package = "nanyx.wasi", version = "0.69.0", sha256 = "7441dba3551feb7490a203c9cef283da387d185d1066df02a0c2462f6d3eeb1d", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
 ]
