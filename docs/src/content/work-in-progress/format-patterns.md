@@ -137,8 +137,8 @@ condition.
 
 The use that matters most is a web handler choosing a route. Today the
 [todo API](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) splits `Request.path` on `/` and matches
-the list, `#get, ["", "todos", id]`, then reads `id` with `int.fromString` in a helper that answers 404 when it isn't
-a number.
+the list, `#get, ["", "todos", id]`, then reads `id` with `int.fromString` in a helper, `todoAt`, that fails with a
+404 when it isn't a number.
 
 ## Not the raw path
 
@@ -161,17 +161,17 @@ So a route matches the path's segments, already split and decoded, and a string 
 match Request.segments(request)
   | ["todos"] ->
     match request.method
-      | #get -> answer(200, todos.all())
+      | #get -> #some(answer(200, todos.all()))
       | #post -> create(request.body)
-      | _ -> notAllowed("GET, POST")
+      | _ -> #some(notAllowed("GET, POST"))
   | ["todos", "{id:d}"] ->
     match request.method
-      | #get -> withTodo(id, { t -> answer(200, t) })
-      | #patch -> withTodo(id, { t -> change(t, request.body) })
-      | #delete -> withTodo(id, remove)
-      | _ -> notAllowed("GET, PATCH, DELETE")
+      | #get -> todoAt(id) \mapSome { t -> answer(200, t) }
+      | #patch -> change(id, request.body)
+      | #delete -> remove(id)
+      | _ -> #some(notAllowed("GET, PATCH, DELETE"))
   | ["files", ...rest] -> serve(rest)
-  | _ -> problem(404, "There is nothing at {Request.path(request)}")
+  | _ -> #problem(404, "There is nothing at {Request.path(request)}")
 ```
 
 This needs nothing beyond string patterns and the list patterns there are now:
@@ -181,7 +181,7 @@ This needs nothing beyond string patterns and the list patterns there are now:
 - **A hole can't cross a segment,** because each string pattern reads one element of the list. `...rest` takes what is
   left, as Flask's `<path:rest>` and ASP.NET's `{*rest}` do.
 - **A typed hole is a condition.** `"{id:d}"` matches only a number, so `/todos/abc` falls through to the 404, and
-  `withTodo` no longer reads `id` itself.
+  `todoAt` no longer reads `id` itself.
 - **Path first, method second.** Matching the method inside the path's arm sends a path whose hole doesn't read to the
   404, and a path that matched but whose method doesn't to the arm's 405. Matching both at once, `_, ["todos", _]`,
   would answer `/todos/abc` with a 405, since `_` matches what `"{id:d}"` doesn't.
