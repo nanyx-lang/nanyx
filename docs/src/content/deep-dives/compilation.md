@@ -148,6 +148,10 @@ pass is `DeferredErrors.deferErrors`, and the backend lowers what it leaves to a
   `apply { v -> v + 10 }`, `apply` taking a `string -> int`, is a `string -> int`. The backend lowers it at the
   signature the callee calls it at, so the call reaches its trap ([#3462](https://github.com/nanyx-lang/nanyx/issues/3462)).
   Where nothing else says, its result is the error type.
+- **A call given a value of the error type is never made.** The value is a deferred error, which stops the program
+  before the call, so a context the callee requires at that type, which the type checker found no instance of, is
+  passed a stand-in (`CoreIrLowerInstances.neverCalled`): `format(nope, "x")` reports `nope` where the program reaches
+  it ([#3463](https://github.com/nanyx-lang/nanyx/issues/3463)).
 - **Conflicts among constraints.** Once the module is checked, its constraints are solved past each failure: the
   constraints from where it failed are set aside and the rest solved again, until they agree. The variables of a
   failed constraint's expected side that nothing else fixes are bound to the error type, solved after everything else

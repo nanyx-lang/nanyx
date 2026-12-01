@@ -253,7 +253,10 @@ and contextMembers (tools: MemberTools) (scope: Scope) (name: string) (node: Nod
                 pass rest acc
             // A member that is a value (`Point.`0``) is passed as it is, at the member's type if it is generic.
             | (key, (DefinitionValue _ as argument), memberTy) :: rest -> argumentAtom tools scope argument memberTy (fun atom -> pass rest ((key, atom) :: acc))
-            | (key, Unfound _, Some memberTy) :: rest when CoreIrLowerInstances.neverCalled (substitute (tools.Subst ()) instanceTy) ->
+            // A stand-in is a function: a member that is a value is left to be reported (see `argumentAtom`).
+            | (key, Unfound _, Some memberTy) :: rest when
+                CoreIrLowerInstances.neverCalled (substitute (tools.Subst ()) instanceTy)
+                && (match tools.ToIrType (unconstrainedAsUnit memberTy) with IrFunction _ -> true | _ -> false) ->
                 let ty = tools.ToIrType (unconstrainedAsUnit memberTy)
                 let standIn = tools.Request (SpecKey.plain $"__stand_in_{IrType.mangle ty}" []) (tools.Subst ()) (StandingIn ty)
                 next key (AStaticClosure(standIn, CoreIrLowerInstances.standInArity ty, ty)) (Some memberTy) rest
