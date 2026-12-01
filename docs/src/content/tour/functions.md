@@ -196,7 +196,23 @@ with no defaults: passed to `apply`, `join` is a `(list(string), sep: string) ->
 A default is evaluated each time it is filled in, can call a private def of the def's module, and can't read the
 other parameters. Only a named parameter has a default: a positional one is always given
 ([NYX0330](../standard-tools/errors#nyx0330)).
-## Annotating lambda parameters
+
+A def without a signature writes its defaults and `?` in the parameters of the lambda that is its value. Each one with
+a default or `?` is named, and the others are positional:
+
+```nanyx
+def connect = { url, (timeout?: int), retries = 3 ->
+  match timeout
+    | #some(t) -> "{url}, {t}s, {retries} tries"
+    | #none -> "{url}, {retries} tries"
+}
+
+println(connect("example.com")) -- example.com, 3 tries
+println(connect("example.com", timeout = 5, retries = 1)) -- example.com, 5s, 1 tries
+```
+
+A def with a signature writes them there, never in its lambda ([NYX0334](../standard-tools/errors#nyx0334)), and a
+lambda that isn't a def's value has none, since nothing names it at a call ([NYX0335](../standard-tools/errors#nyx0335)).## Annotating lambda parameters
 
 A lambda's parameters and result can be annotated inline when inference needs a nudge or when the types document intent:
 

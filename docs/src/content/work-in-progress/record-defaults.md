@@ -6,16 +6,16 @@ order: 38
 
 > **Status: decided; being built.** The manifest's `from` tags
 > ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)), defaults on a type's fields
-> ([#3387](https://github.com/nanyx-lang/nanyx/issues/3387), [Fields with defaults](../tour/records#fields-with-defaults))
-> and optional fields ([#3513](https://github.com/nanyx-lang/nanyx/issues/3513),
-> [Fields that may be absent](../tour/records#fields-that-may-be-absent)) are built, with
+> ([#3387](https://github.com/nanyx-lang/nanyx/issues/3387), [Fields with defaults](../tour/records#fields-with-defaults)),
+> optional fields ([#3513](https://github.com/nanyx-lang/nanyx/issues/3513),
+> [Fields that may be absent](../tour/records#fields-that-may-be-absent)) and defaults on a def's parameters
+> ([#3514](https://github.com/nanyx-lang/nanyx/issues/3514), [Defaults](../tour/functions#defaults)) are built, with
 > [a Deep dive](../deep-dives/field-defaults). The rest is filed in stages:
 >
 > 1. Defaults on a type's fields, [#3387](https://github.com/nanyx-lang/nanyx/issues/3387): built.
 > 2. Optional fields, `x?: T`, [#3513](https://github.com/nanyx-lang/nanyx/issues/3513): built.
-> 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514): built where a def's
->    signature writes them ([Defaults](../tour/functions#defaults)). Writing them in an unannotated lambda's parameters,
->    and the errors that go with it, is still to come.
+> 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514): built
+>    ([Defaults](../tour/functions#defaults)).
 > 4. The tools, [#3515](https://github.com/nanyx-lang/nanyx/issues/3515), and `nanyx bump`,
 >    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516).
 > 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389), then a host's
