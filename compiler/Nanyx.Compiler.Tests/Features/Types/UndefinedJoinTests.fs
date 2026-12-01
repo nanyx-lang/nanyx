@@ -51,7 +51,7 @@ def grown = [1, 2] ++ e
 def main = {
   match list.head(grown)
     | #some(x) -> println(string.length(x))
-    | #emptyList -> println("empty")
+    | #empty -> println("empty")
 }
 """
     let result = Compiler.compile source

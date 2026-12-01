@@ -322,7 +322,7 @@ and private bindSchemeWith (rests: bool) (bindings: Map<int, Ty>) (scheme: Ty) (
                     match items' |> List.tryFind (fun item' -> tagName item' = Some name) with
                     | Some item' -> bindScheme acc item item'
                     // A tag whose payload is `undefined` has no values, so a union leaves it out (see `Unifier.apply`):
-                    // `list.head` used at a `#emptyList`, the head of a `list(undefined)`, has its `a` `undefined`.
+                    // `list.head` used at a `#empty`, the head of a `list(undefined)`, has its `a` `undefined`.
                     | None ->
                         match item with
                         | TyTag(_, Some payload) when not (TypeEnv.freeTyVars payload).IsEmpty -> bindScheme acc payload Unifier.bottomType

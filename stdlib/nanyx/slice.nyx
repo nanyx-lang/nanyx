@@ -81,12 +81,12 @@ export def Slice.fold: [c] Slice(a), b, ([c] b, a -> b) -> b = { s, initial, ste
 }
 
 --| The elements of `s` combined with `f`, in order, starting from the first: a slice of `1` to `5`
-  reduced with `{ * }` is `#some(120)`, and an empty slice, having no first element, gives `#none`.
+  reduced with `{ * }` is `#some(120)`, and an empty slice, having no first element, gives `#empty`.
   To start from another value, use [`Slice.fold`].
-export def Slice.reduce: [c] Slice(a), ([c] a, a -> a) -> #some(a) | #none = { s, f ->
+export def Slice.reduce: [c] Slice(a), ([c] a, a -> a) -> #some(a) | #empty = { s, f ->
   match Slice.at(s, 0)
     | #some(first) -> #some(foldFrom(s, 1, first, f))
-    | #notFound -> #none
+    | #notFound -> #empty
 }
 
 def foldFrom: [c] Slice(a), int, b, ([c] b, a -> b) -> b = { s, index, acc, step ->

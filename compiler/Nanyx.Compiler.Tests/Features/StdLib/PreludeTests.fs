@@ -160,7 +160,7 @@ def pairs = list.zip(xs, names)"""
     Assert.Equal("list(int)", typeOf "doubled")
     Assert.Equal("list(string)", typeOf "names")
     Assert.Equal("list(int)", typeOf "big")
-    Assert.Equal("#some(int) | #emptyList", typeOf "first")
+    Assert.Equal("#some(int) | #empty", typeOf "first")
     Assert.Equal("int", typeOf "total")
     Assert.Equal("list((int, string))", typeOf "pairs")
 

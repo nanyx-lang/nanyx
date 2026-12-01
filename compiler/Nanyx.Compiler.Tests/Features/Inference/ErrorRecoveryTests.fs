@@ -246,7 +246,7 @@ def step = { x -> if x == 1 then applyOp else other }
 def head2: list(int) -> int = { xs ->
   match list.head(xs)
     | #some(m) -> m
-    | #emptyList -> 0
+    | #empty -> 0
 }
 """
     let source = (if conflictFirst then conflict + head else head + conflict).ReplaceLineEndings "\n"

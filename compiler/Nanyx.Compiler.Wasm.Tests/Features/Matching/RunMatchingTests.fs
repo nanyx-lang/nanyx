@@ -362,7 +362,7 @@ def won: list(Score) -> bool = { set ->
 
 def record: Game, string -> Game = { game, team ->
   def finished = game.score \dropLast
-  def #some(current) = game.score \last except #emptyList -> #some([])
+  def #some(current) = game.score \last except #empty -> #some([])
   def set = [...current, Score(team = team, at = 0)]
   def updated = (...game, score = [...finished, set])
   if won(set) then (...updated, score = [...updated.score, []]) else updated

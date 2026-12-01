@@ -405,11 +405,11 @@ stops: `(1..) \seq.foldWhile(0, { total, n -> if total + n > 10 then #full(total
 ## `seq.reduce`
 
 ```nanyx fragment
-def seq.reduce: [c, d] ([c] seq(a)), ([d] (a, a) -> a) -> #some(a) | #none
+def seq.reduce: [c, d] ([c] seq(a)), ([d] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `s`, pulled now, combined with `f`, in order, starting from the first: `(1..5)
-\seq.reduce { * }` is `#some(120)`, and an empty sequence, having no first element, gives `#none`.
+\seq.reduce { * }` is `#some(120)`, and an empty sequence, having no first element, gives `#empty`.
 To start from another value, use [`seq.fold`](#sequencefold).
 
 ## `seq.toList`
@@ -486,10 +486,10 @@ doesn't.
 ## `seq.head`
 
 ```nanyx fragment
-def seq.head: [c] ([c] seq(a)) -> #some(a) | #emptyList
+def seq.head: [c] ([c] seq(a)) -> #some(a) | #empty
 ```
 
-The first element of `s`, or `#emptyList` when it has none, as [`list.head`](prelude-lists#listhead) says. It pulls one
+The first element of `s`, or `#empty` when it has none, as [`list.head`](prelude-lists#listhead) says. It pulls one
 element.
 
 ## `seq.at`
@@ -537,45 +537,45 @@ How many elements `s` has. It pulls the whole of `s`.
 ## `seq.last`
 
 ```nanyx fragment
-def seq.last: [c] ([c] seq(a)) -> #some(a) | #emptyList
+def seq.last: [c] ([c] seq(a)) -> #some(a) | #empty
 ```
 
-The last element of `s`, or `#emptyList` when it has none. It pulls the whole of `s`.
+The last element of `s`, or `#empty` when it has none. It pulls the whole of `s`.
 
 ## `seq.max`
 
 ```nanyx fragment
-def seq.max: [Ord(a), c] ([c] seq(a)) -> #some(a) | #emptyList
+def seq.max: [Ord(a), c] ([c] seq(a)) -> #some(a) | #empty
 ```
 
-The largest element of `s`, or `#emptyList` when it has none; of equal ones, the first. It pulls the
+The largest element of `s`, or `#empty` when it has none; of equal ones, the first. It pulls the
 whole of `s`.
 
 ## `seq.min`
 
 ```nanyx fragment
-def seq.min: [Ord(a), c] ([c] seq(a)) -> #some(a) | #emptyList
+def seq.min: [Ord(a), c] ([c] seq(a)) -> #some(a) | #empty
 ```
 
-The smallest element of `s`, or `#emptyList` when it has none; of equal ones, the first. It pulls
+The smallest element of `s`, or `#empty` when it has none; of equal ones, the first. It pulls
 the whole of `s`.
 
 ## `seq.maxBy`
 
 ```nanyx fragment
-def seq.maxBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #emptyList
+def seq.maxBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #empty
 ```
 
-The element of `s` whose `key` is largest, or `#emptyList` when it has none; of equal keys, the
+The element of `s` whose `key` is largest, or `#empty` when it has none; of equal keys, the
 first. It pulls the whole of `s`.
 
 ## `seq.minBy`
 
 ```nanyx fragment
-def seq.minBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #emptyList
+def seq.minBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #empty
 ```
 
-The element of `s` whose `key` is smallest, or `#emptyList` when it has none; of equal keys, the
+The element of `s` whose `key` is smallest, or `#empty` when it has none; of equal keys, the
 first. It pulls the whole of `s`.
 
 ## `seq.sum`

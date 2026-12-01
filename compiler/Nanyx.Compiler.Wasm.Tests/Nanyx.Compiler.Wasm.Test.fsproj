@@ -326,6 +326,7 @@
     <Compile Include="Features\StdLib\RunSeqZipToSeqTests.fs" />
     <Compile Include="Features\StdLib\RunTrieTests.fs" />
     <Compile Include="Features\StdLib\RunCollectionLengthTests.fs" />
+    <Compile Include="Features\StdLib\RunEmptyCollectionTests.fs" />
     <Compile Include="Features\StdLib\RunCollectionAtTests.fs" />
     <Compile Include="Features\StdLib\RunSliceCoreTests.fs" />
     <Compile Include="Features\StdLib\RunArrayCoreTests.fs" />

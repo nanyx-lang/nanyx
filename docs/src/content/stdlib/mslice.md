@@ -329,11 +329,11 @@ The elements of `s` now, in order, as a list.
 ## `MSlice.reduce`
 
 ```nanyx fragment
-def MSlice.reduce: [Memory, c] MSlice(a), ([c] (a, a) -> a) -> #some(a) | #none
+def MSlice.reduce: [Memory, c] MSlice(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `s` combined with `f`, in order, starting from the first: a slice of `1` to `5`
-reduced with `{ * }` is `#some(120)`, and an empty one, having no first element, gives `#none`.
+reduced with `{ * }` is `#some(120)`, and an empty one, having no first element, gives `#empty`.
 To start from another value, use [`list.fold`](prelude-lists#listfold).
 
 ## `MSlice.toArray`

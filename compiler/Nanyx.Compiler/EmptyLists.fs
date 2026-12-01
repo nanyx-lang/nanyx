@@ -1,5 +1,5 @@
 /// `[]` where nothing says what its elements are is a `list(undefined)`, a list that can hold nothing (#3129): `def items
-/// = []` is one, so `items \head` is `#emptyList`, and it can still be given where a list of any type is expected, as
+/// = []` is one, so `items \head` is `#empty`, and it can still be given where a list of any type is expected, as
 /// `undefined` in a type's arguments joins with the other type (see `Unifier.holdsBottom`). Its element is left a
 /// variable until the def it is in is generalised, as a number literal's type is (see `NumericLiterals.settle`), since
 /// what comes after may say what it is: `mut buffer = []` and a later `buffer := buffer ++ [x]`. A variable in a
@@ -47,7 +47,7 @@ let close (state: InferState) (scheme: TypeScheme) : TypeScheme * InferState =
 
 /// `scheme`, the type of a top-level value that is no function and doesn't write its type, with each variable the
 /// compiler made up in it `undefined`, and that closing: nothing could make a value of such a variable, so `items
-/// \head`, for the `items` above, is a `#some(undefined) | #emptyList`, which is `#emptyList`, as `undefined` binds no
+/// \head`, for the `items` above, is a `#some(undefined) | #empty`, which is `#empty`, as `undefined` binds no
 /// variable it is given for. One that a context the value requires names is left alone, since an instance can make a
 /// value of it, as `Default(a)` can; `requiresParameterised` says whether it requires one. Only the value's type, as
 /// other defs read it, is closed, not the variables its own expressions are of: `list.head` there is still read at

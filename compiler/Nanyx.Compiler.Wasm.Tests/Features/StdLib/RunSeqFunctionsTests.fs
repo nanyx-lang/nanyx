@@ -84,7 +84,7 @@ def main = {
 }
 """
     runSource (source.ReplaceLineEndings "\n")
-    |> assertRan "#notFound\n#emptyList\ntrue\n#notFound\n#notFound\ntrue\n#notFound\n"
+    |> assertRan "#notFound\n#empty\ntrue\n#notFound\n#notFound\ntrue\n#notFound\n"
 
 [<Fact>]
 let ``Run - the functions that read the whole sequence`` () =
@@ -104,7 +104,7 @@ def main = {
 }
 """
     runSource (source.ReplaceLineEndings "\n")
-    |> assertRan "5\n10\n#some(10)\n#emptyList\n#some(9)\n#some(2)\n#some(ccc)\n#some(b)\n10\n([2, 4, 6], [1, 3, 5])\n"
+    |> assertRan "5\n10\n#some(10)\n#empty\n#some(9)\n#some(2)\n#some(ccc)\n#some(b)\n10\n([2, 4, 6], [1, 3, 5])\n"
 
 [<Fact>]
 let ``Run - a lazy function pulls only what is needed from a sequence whose steps print`` () =

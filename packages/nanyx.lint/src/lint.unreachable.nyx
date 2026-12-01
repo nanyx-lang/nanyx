@@ -161,12 +161,12 @@ def missingTag: [Analysis] list(Expr), MatchArm -> #some(string) | #none = { val
   else
     match list.head(list.filterMap(list.zip(arm.patterns, values), missing))
       | #some(tag) -> #some(tag)
-      | #emptyList -> #none
+      | #empty -> #none
 }
 
 --| `undefinedPayloadArm`: an arm for a tag whose payload is `undefined`, which no value has, so
   the matched value's type leaves the tag out: `| #some(x) -> ...` on the head of a
-  `list(undefined)`, which is only ever `#emptyList`. The arm type-checks, as code after a `crash`
+  `list(undefined)`, which is only ever `#empty`. The arm type-checks, as code after a `crash`
   does, since it is no mistake in the types, only code that can't run; it is reported at the whole
   arm, and its fix removes it. An arm for a tag the type has nowhere is an error the type checker
   reports.

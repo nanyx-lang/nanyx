@@ -655,8 +655,8 @@ The lowercase `a`, when used in a type position, is a type variable (equivalent
 to the concept of 'generics' in other languages). 
 
 ```nanyx
-def head: list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+def head: list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x, ...] -> #some(x)
 }
 ```

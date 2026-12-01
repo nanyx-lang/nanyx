@@ -537,12 +537,12 @@ export def seq.foldWhile
   }
 
 --| The elements of `s`, pulled now, combined with `f`, in order, starting from the first: `(1..5)
-  \seq.reduce { * }` is `#some(120)`, and an empty sequence, having no first element, gives `#none`.
+  \seq.reduce { * }` is `#some(120)`, and an empty sequence, having no first element, gives `#empty`.
   To start from another value, use [`seq.fold`].
-export def seq.reduce: [c, d] ([c] seq(a)), ([d] a, a -> a) -> #some(a) | #none = { s, f ->
+export def seq.reduce: [c, d] ([c] seq(a)), ([d] a, a -> a) -> #some(a) | #empty = { s, f ->
   match s.next()
     | #next(x, rest) -> #some(seq.fold(rest, x, f))
-    | #done -> #none
+    | #done -> #empty
 }
 
 --| The elements of `s`, pulled now, as a list: `(1..3) \seq.toList` is `[1, 2, 3]`. Stack-safe, but
@@ -614,12 +614,12 @@ export def seq.all: [c, d] ([c] seq(a)), ([d] a -> bool) -> bool = { s, test ->
     | #notFound -> true
 }
 
---| The first element of `s`, or `#emptyList` when it has none, as [`list.head`] says. It pulls one
+--| The first element of `s`, or `#empty` when it has none, as [`list.head`] says. It pulls one
   element.
-export def seq.head: [c] ([c] seq(a)) -> #some(a) | #emptyList = { s ->
+export def seq.head: [c] ([c] seq(a)) -> #some(a) | #empty = { s ->
   match s.next()
     | #next(x, _) -> #some(x)
-    | #done -> #emptyList
+    | #done -> #empty
 }
 
 --| The element of `s` at `index`, counting from 0, or `#notFound` when `index` is negative or `s`
@@ -670,11 +670,11 @@ def seq.lastAfter: [c] ([c] seq(a)), a -> a = { s, x ->
     | #done -> x
 }
 
---| The last element of `s`, or `#emptyList` when it has none. It pulls the whole of `s`.
-export def seq.last: [c] ([c] seq(a)) -> #some(a) | #emptyList = { s ->
+--| The last element of `s`, or `#empty` when it has none. It pulls the whole of `s`.
+export def seq.last: [c] ([c] seq(a)) -> #some(a) | #empty = { s ->
   match s.next()
     | #next(x, rest) -> #some(seq.lastAfter(rest, x))
-    | #done -> #emptyList
+    | #done -> #empty
 }
 
 --| `best`, or the element of `s` that `better` keeps over it and each of the others.
@@ -684,40 +684,36 @@ def seq.bestAfter: [c, d] ([c] seq(a)), ([d] a, a -> bool), a -> a = { s, better
     | #done -> best
 }
 
---| The element of `s` that `better` keeps over each of the others, or `#emptyList`.
-def seq.bestOf: [c, d] ([c] seq(a)), ([d] a, a -> bool) -> #some(a) | #emptyList = { s, better ->
+--| The element of `s` that `better` keeps over each of the others, or `#empty`.
+def seq.bestOf: [c, d] ([c] seq(a)), ([d] a, a -> bool) -> #some(a) | #empty = { s, better ->
   match s.next()
     | #next(x, rest) -> #some(seq.bestAfter(rest, better, x))
-    | #done -> #emptyList
+    | #done -> #empty
 }
 
---| The largest element of `s`, or `#emptyList` when it has none; of equal ones, the first. It pulls the
+--| The largest element of `s`, or `#empty` when it has none; of equal ones, the first. It pulls the
   whole of `s`.
-export def seq.max: [Ord(a), c] ([c] seq(a)) -> #some(a) | #emptyList = { s ->
+export def seq.max: [Ord(a), c] ([c] seq(a)) -> #some(a) | #empty = { s ->
   seq.bestOf(s, { x, y -> x > y })
 }
 
---| The smallest element of `s`, or `#emptyList` when it has none; of equal ones, the first. It pulls
+--| The smallest element of `s`, or `#empty` when it has none; of equal ones, the first. It pulls
   the whole of `s`.
-export def seq.min: [Ord(a), c] ([c] seq(a)) -> #some(a) | #emptyList = { s ->
+export def seq.min: [Ord(a), c] ([c] seq(a)) -> #some(a) | #empty = { s ->
   seq.bestOf(s, { x, y -> x < y })
 }
 
---| The element of `s` whose `key` is largest, or `#emptyList` when it has none; of equal keys, the
+--| The element of `s` whose `key` is largest, or `#empty` when it has none; of equal keys, the
   first. It pulls the whole of `s`.
-export def seq.maxBy
-  : [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #emptyList
-  = { s, key ->
-    seq.bestOf(s, { x, y -> key(x) > key(y) })
-  }
+export def seq.maxBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #empty = { s, key ->
+  seq.bestOf(s, { x, y -> key(x) > key(y) })
+}
 
---| The element of `s` whose `key` is smallest, or `#emptyList` when it has none; of equal keys, the
+--| The element of `s` whose `key` is smallest, or `#empty` when it has none; of equal keys, the
   first. It pulls the whole of `s`.
-export def seq.minBy
-  : [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #emptyList
-  = { s, key ->
-    seq.bestOf(s, { x, y -> key(x) < key(y) })
-  }
+export def seq.minBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #empty = { s, key ->
+  seq.bestOf(s, { x, y -> key(x) < key(y) })
+}
 
 --| The elements of `s` added up, from the element type's zero: `(1..4) \seq.sum` is `10`. It pulls
   the whole of `s`.
