@@ -90,8 +90,9 @@ for hasn't finished: a task, a scope's tasks, or the host (below); a call that c
   Nothing in the language drops a frame yet, so the option is off, and a program compiles as before; the tests in
   `FrameDropTests.fs` stop a function and drop its frame instead of resuming it, with memory checks.
 - **Temporaries.** A value the emitter would compute where it is used, on the stack (see `CoreIrEmit`), can't be there
-  when the function stops: a temporary whose value holds a split point, and those waiting to be used while it is
-  computed, are kept in locals instead (`SplitPlan.StoredTemps`). Each is computed where it would have been used: after
+  when the function stops: a temporary whose value holds a split point, those waiting to be used while it is
+  computed, and any a split point keeps because the code after it reads them, such as the list a `for` loop over an
+  expression walks when its body waits, are kept in locals instead (`SplitPlan.StoredTemps`). Each is computed where it would have been used: after
   the counting between its definition and its use, which the lowering puts before it, as in `f(x, x.length)`, where the
   count `x` takes for the first argument comes before `x.length` gives up the reference the code held. A debug build's
   probe that comes among them waits with them, so that the counting after it still comes first: in

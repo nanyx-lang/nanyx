@@ -198,7 +198,7 @@ def `lists only the todos still there, however many were deleted` = {
 
     keptInRedis(client) {
       def added = list.init(50) { n -> add("Todo {n + 1}") }
-      added \list.filter { .id % 10 != 0 } \list.map { t -> deleteTodo(t.id) } \ignore
+      for added \list.filter { .id % 10 != 0 } | t -> deleteTodo(t.id)
       -- A todo kept under a deleted number isn't read: listing reads only the numbers in the set.
       redis.set(client, "todo:3", '{"id":3,"title":"Gone","done":false}') \ignore
       assert(allTodos() \list.map { .id } == [10, 20, 30, 40, 50])
