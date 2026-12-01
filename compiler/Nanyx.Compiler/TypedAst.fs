@@ -743,6 +743,8 @@ type TypedModule =
       /// What each literal or direct call that leaves out fields or parameters with defaults fills in, by where it is
       /// written, each as `x = default` (see `InferState.DefaultHints`).
       DefaultHints: Map<SourceSpan, string list>
+      /// The named type each record literal is expected to be, where what it is written in says, by the literal's node.
+      NamedLiterals: Map<NodeId, string>
       ContextInstances: Map<NodeId, ContextInstance option list>
       ContextProviders: Map<NodeId, ProvidedContext list>
       UseContexts: Map<NodeId, TypeExpr>

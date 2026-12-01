@@ -492,6 +492,11 @@ let private expectedWithDefaults (state: InferState) (expr: Expression) : (TypeD
 /// the defaults of the type expected of it fill in, and `state` with them noted for the backend. As it is when what it
 /// is written in expects no type with defaults of it.
 let fillLiteral (state: InferState) (expr: Expression) (recordTy: Ty) : Ty * InferState =
+    // The named type it is expected to be, for completion to offer its fields.
+    let state =
+        match ExpectedLiterals.expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state) with
+        | Some (TyAlias(name, _, _)) when (TypeResolution.tryFindTypeDef name state).IsSome -> { state with NamedLiterals = state.NamedLiterals |> Map.add expr.Id name }
+        | _ -> state
     match expectedWithDefaults state expr, Unifier.unalias (resolveSoFar state recordTy) with
     | Some (info, declared), TyRecord(fields, order) -> fill state expr expr.Id info declared fields order recordTy
     | _ -> recordTy, state

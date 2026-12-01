@@ -223,7 +223,19 @@ public static class CompletionContext
     /// it is one (<c>sep = </c>, or <c>sep? = </c>), and whether a pipe gives it its first argument (<c>xs \join(</c>).
     /// <c>null</c> outside a call's brackets, where what is called is not a name or a dotted name, or outside code.
     /// </summary>
-    public static CallArguments? CallAt(string text, int cursor)
+    public static CallArguments? CallAt(string text, int cursor) =>
+        ArgumentsAt(text, cursor) is { Call.Callee.Length: > 0 } arguments ? arguments.Call : null;
+
+    /// <summary>
+    /// Where a named argument or field goes at <paramref name="wordStart"/>: first in a call's brackets or a record
+    /// literal's, or after a comma there, with nothing before the word in its argument. The call, whose <c>Callee</c> is
+    /// empty for a literal. <c>null</c> elsewhere.
+    /// </summary>
+    public static CallArguments? NamedArgumentAt(string text, int wordStart) =>
+        ArgumentsAt(text, wordStart) is { } arguments && text[arguments.CurrentStart..wordStart].Trim().Length == 0 ? arguments.Call : null;
+
+    /// <summary>The call or literal whose brackets <paramref name="cursor"/> is in, and where the argument it is in starts.</summary>
+    private static (CallArguments Call, int CurrentStart)? ArgumentsAt(string text, int cursor)
     {
         if (!IsCode(text, cursor) || OpenBracketBefore(text, cursor) is not { } open || text[open] != '(')
         {
@@ -237,7 +249,7 @@ public static class CompletionContext
         }
 
         var callee = text[start..open];
-        if (callee.Length == 0 || char.IsDigit(callee[0]) || callee.Split('.').Any(segment => segment.Length == 0) || (start > 0 && text[start - 1] == '#'))
+        if (callee.Length > 0 && (char.IsDigit(callee[0]) || callee.Split('.').Any(segment => segment.Length == 0) || (start > 0 && text[start - 1] == '#')))
         {
             return null;
         }
@@ -281,13 +293,13 @@ public static class CompletionContext
         var current = arguments.FindIndex(argument => argument.Start <= cursor && cursor <= argument.End);
         var named = arguments.Select(argument => NameOf(text[argument.Start..argument.End])).ToList();
         var positional = Enumerable.Range(0, Math.Max(current, 0)).Count(position => named[position] is null);
-        return new CallArguments(
+        return (new CallArguments(
             callee,
             open,
             positional,
             named.Where((name, position) => name is not null && position != current).Select(name => name!).ToList(),
             current >= 0 ? named[current] : null,
-            piped);
+            piped), current >= 0 ? arguments[current].Start : cursor);
     }
 
     /// <summary>The name an argument written as <c>name = value</c> or <c>name? = value</c> gives, or <c>null</c>.</summary>
