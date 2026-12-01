@@ -21,6 +21,11 @@ type ContextSource =
 /// info view shows (for an import, its module's).
 type ScopedName = { Name: string; Type: string option; Kind: SymbolKind; Declaration: SourceSpan; Symbol: Symbol }
 
+/// A type or context the module declares, with what kind it is as the info view writes it: `type`, `context`,
+/// `scoped context`, after `protected` or `private` for a nominal one (see `Definition.nominalKindOf`).
+/// `Symbol` is the type's, whose doc comment the info view shows.
+type ScopedType = { Name: string; Kind: string; Declaration: SourceSpan; Symbol: Symbol }
+
 /// A context in scope, written as hover writes it, and the span of what provides it: the annotation, the `use`, or the
 /// name of the def that was inferred to require it. The runtime's has none. `Documented` are the symbols whose doc
 /// comment describes it, the first that has one first: for a `use`, the def it names or calls, then the context itself.
@@ -62,6 +67,7 @@ type Heading = { Label: string option; Code: string }
 /// contexts it carries, or a def's signature, as hover writes them; `Symbol` is the def's, whose doc comment the info view shows. `Names` are the parameters, locals and pattern variables it declares, nearest the position first, and for
 /// the module its top-level defs and imports, its own first, then by name, less intrinsics. `Contexts` are those it
 /// provides: a `use` in it, a def's signature or what a def was inferred to require, or the module's runtime.
+/// `Types` are the types and contexts the module declares, in the order it declares them, and none for any other scope.
 ///
 /// A type's declaration is headed as declared (`context Iter(c)`) and links to the name it declares. Its `Type` is its
 /// definition as hover writes it, with `Note` after it, its `Symbol` the type's, its `Parameters` its type parameters,
@@ -75,6 +81,7 @@ type Scope =
       Symbol: Symbol option
       Parameters: TypeScopes.TypeParameter list
       Names: ScopedName list
+      Types: ScopedType list
       Contexts: ScopedContext list }
 
 /// What the info view shows. `Scopes` are the scopes around the position, innermost first and the module last, each
@@ -370,7 +377,29 @@ let private moduleScope (syntax: Module) : Scope =
       Symbol = None
       Parameters = []
       Names = []
+      Types = []
       Contexts = [] }
+
+/// The types and contexts the compiled root module, compiled as `file`, declares, in the order it declares them, each
+/// with its kind (see `ScopedType`).
+let private moduleTypes (file: string) (typed: TypedModule) : ScopedType list =
+    typed.TypeDefs
+    |> Map.toList
+    |> List.choose (fun (_, info) ->
+        info.Symbol
+        |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id)
+        |> Option.filter (fun symbol -> symbol.Kind = TypeDefinition && symbol.Declaration.File = file && not (ReservedNames.isHidden symbol))
+        |> Option.map (fun symbol ->
+            let keyword = Definition.typeKeyword info
+            { Name = symbol.Name
+              Kind =
+                match Definition.nominalKindOf info with
+                | Some nominal -> $"{Definition.NominalKind.keyword nominal} {keyword}"
+                | None -> keyword
+              Declaration = symbol.Declaration
+              Symbol = symbol }))
+    |> List.distinctBy _.Symbol.Id
+    |> List.sortBy _.Declaration.Start
 
 /// What the info view shows at `offset` in the compiled root module, compiled as `file` (empty for source compiled
 /// directly) from `source`, with made-up type variables named by `names`. The locals' types, the lambdas' and the contexts are named
@@ -439,6 +468,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                       Symbol = None
                       Parameters = []
                       Names = []
+                      Types = []
                       Contexts = [] },
                     lambda.Span)
                 lambdas
@@ -453,6 +483,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                      Symbol = Some symbol
                      Parameters = []
                      Names = []
+                     Types = []
                      Contexts = [] },
                    value.Span))
             @ (TypeScopes.declarationsAround names file source result offset
@@ -465,6 +496,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                      Symbol = declaration.Symbol
                      Parameters = declaration.Parameters
                      Names = declaration.Attached |> List.map (fun symbol -> scoped symbol (attachedType names rename file typed symbol))
+                     Types = []
                      Contexts = [] },
                    declaration.Span))
             |> List.sortBy (fun (_, covering) -> covering.End - covering.Start)
@@ -483,7 +515,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
              |> List.mapi (fun index (scope, _) ->
                  if scope.Kind = TypeScope then scope
                  else { scope with Names = namesIn (Some index); Contexts = contextsIn (Some index) }))
-            @ [ { moduleScope syntax with Names = namesIn None @ topLevel; Contexts = contextsIn None } ]
+            @ [ { moduleScope syntax with Names = namesIn None @ topLevel; Types = moduleTypes file typed; Contexts = contextsIn None } ]
           TypeNames = Signatures.typeNamesAt typed.TypeDefs typed.Symbols syntax offset }
     | _ -> { Scopes = []; TypeNames = [] }
 

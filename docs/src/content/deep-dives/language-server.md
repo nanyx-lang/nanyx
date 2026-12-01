@@ -62,7 +62,9 @@ Every scope's heading, the expression's included, comes from `InfoView` as an `I
 where the code doesn't say what it is (`expression`, `type`, `lambda`), so neither the handler nor the extension
 writes one; a `for` loop's lambda is found through `ForSyntax` and headed as the loop is written, and a `memory`
 block's (the lambda `MemoryCells.memoryFunction` is called with) is headed `memory`, by the `context` names it gives.
-`InfoViewHandler.WithoutRepeats` is the one place that drops an item a scope further out repeats.
+`InfoViewHandler.WithoutRepeats` is the one place that drops an item a scope further out repeats. The module's scope
+lists the types and contexts the file declares (`InfoView.moduleTypes`), each with its kind; a nominal one's is
+`Definition.nominalKindOf`, which hover's note and the browser's `LibraryExport.Nominal` read too.
 The library browser and search
 by type (`NyxCompiler.LibraryCatalog`, `NyxCompiler.LibrarySearch`, and the `nanyx/libraryModules`,
 `nanyx/libraryModule`, `nanyx/librarySearch` and `nanyx/addImport` requests) read the exports of the checked standard

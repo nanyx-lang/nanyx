@@ -269,7 +269,8 @@ view, such as a long parameter's, wraps.
   and a context's associated types, marked `associated type`; and the definitions **Attached** to it, such as
   `Point.norm: Point -> int`, each with its type and linked, whether it is declared beside the type or elsewhere in the
   module.
-- **The module**: its doc comment, the top-level definitions and imports in scope, the file's own first, and the
+- **The module**: its doc comment, the top-level definitions and imports in scope, the file's own first, its **Types**,
+  each type and context it declares with its kind, `type`, `context`, `protected type` or `private type` say, and the
   contexts the runtime supplies (`Console`, `Env` and `FileSystem`, from the host's prelude).
 
 A link to the docs site, such as a message's code, opens in VS Code's built-in Simple Browser, in a tab beside the
@@ -330,8 +331,9 @@ The **Library** view, under the info view in the **Nanyx** tab, lists the standa
 program imports, `nanyx/prelude` first, each with the first line of its doc comment. Open a module to see what it
 exports, what it re-exports included (`nanyx/collections` lists `Stack`, `Queue`, `Trie` and the rest), grouped into
 functions, values, types and contexts, and then the definitions attached to each type under the type's name
-(`string.trim` under `string`). Each export shows its signature; hover over it for its doc comment and the import it
-needs.
+(`string.trim` under `string`). Each export shows its signature, a [nominal](../advanced/nominal-and-protected-types)
+type or context marked `protected ·` or `private ·` before it, since a private type's definition leaves its shape out;
+hover over it for its doc comment and the import it needs.
 
 After the standard library come the packages the active `.nyx` file can use, each with its version and its public
 modules, which open as the library's do. First are the packages its build depends on: a package's dependencies, at the
