@@ -56,13 +56,13 @@ for points | p -> println("({p.x}, {p.y})")
 A range of a type with no `succ` is an error that says so: `Enumerable` is missing, as any context a call needs is.
 
 A `char` has both too, so a range of characters counts through the Unicode scalar values, skipping the surrogates. A
-string literal is a `char` only where one is expected, so give the bounds their type:
+string literal is a `char` where one is expected: in a range expected to be a `seq(char)`, or beside a bound that is a
+`char`:
 
 ```nanyx
-def first: char = "a"
-def last: char = "e"
+def letters: seq(char) = "a".."e"
 
-for first..last | c -> println(c)
+for letters | c -> println(c)
 ```
 
 # Implementing ranges

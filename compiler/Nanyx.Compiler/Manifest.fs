@@ -91,6 +91,12 @@ type Manifest =
       /// Globs relative to `Root` that select the package's test files, which are part of it only in a test build (see
       /// `Package.testResult`); none unless the manifest says.
       Tests: string list
+      /// What the package is for, `description = "..."`, which the package index shows; none if the manifest doesn't
+      /// say. `nanyx publish` refuses a package without one.
+      Description: string option
+      /// The terms the package may be used under, an SPDX license expression (see `SpdxExpression`), `license =
+      /// "MIT"`; none if the manifest doesn't say. `nanyx publish` refuses a package without one.
+      License: string option
       /// The GitHub repository whose releases are the package's versions, `repository = "acme/web"`, which
       /// `nanyx publish` creates them in; none if the manifest doesn't say.
       Repository: GitHubRepository option
@@ -224,8 +230,12 @@ module Manifest =
         /// The string in the field `name` of `fields`, `what` in messages, if it has one; one that does not match
         /// `pattern` is an error that says it must be `rule`.
         member this.Text (what: string) (fields: DataField list) (name: string) (pattern: Regex) (rule: string) : string option =
+            this.TextWhere what fields name pattern.IsMatch rule
+
+        /// The string in the field `name` of `fields`, if `accepts` it; an error at it, saying it must be `rule`, if not.
+        member this.TextWhere (what: string) (fields: DataField list) (name: string) (accepts: string -> bool) (rule: string) : string option =
             match DataValue.field name fields with
-            | Some { DataField.Value = { DataValue.Data = DataString text } } when pattern.IsMatch text -> Some text
+            | Some { DataField.Value = { DataValue.Data = DataString text } } when accepts text -> Some text
             | Some { DataField.Value = { DataValue.Data = DataString text } as value } ->
                 this.AddAbout DiagnosticCodes.InvalidManifestValue value.Location name $"""{what}'s {name} "{text}" must be {rule}"""
                 None
@@ -825,7 +835,7 @@ module Manifest =
                     if manifest.Data.IsDataRecord then
                         problems.AddAbout DiagnosticCodes.MissingManifestField manifest.Location "package" "The manifest has no `package`, which needs at least a name and a version"
                     None
-            let name, version, sources, tests, repository, nanyx =
+            let name, version, sources, tests, repository, nanyx, description, license =
                 match package with
                 | Some (fields, span) ->
                     let name = problems.RequiredText "package" span fields "name" namePattern nameRule
@@ -843,8 +853,11 @@ module Manifest =
                         |> Option.map (fun text -> let found = repositoryPattern.Match text in { Owner = found.Groups["owner"].Value; Name = found.Groups["name"].Value })
                     let nanyx = DataValue.field "nanyx" fields |> Option.bind (readNanyx problems)
                     let tests = problems.Strings "package" fields "tests" |> Option.map (List.map fst)
-                    name, version, problems.Strings "package" fields "sources" |> Option.map (List.map fst), tests, repository, nanyx
-                | None -> None, None, None, None, None, None
+                    let description = problems.TextWhere "package" fields "description" (not << String.IsNullOrWhiteSpace) "a sentence saying what the package is for"
+                    let license =
+                        problems.TextWhere "package" fields "license" SpdxExpression.isValid "an SPDX license expression, as `MIT` or `MIT OR Apache-2.0`"
+                    name, version, problems.Strings "package" fields "sources" |> Option.map (List.map fst), tests, repository, nanyx, description, license
+                | None -> None, None, None, None, None, None, None, None
             let linters = field "linters" |> Option.map (fun field -> readLinters problems (Path.GetDirectoryName path) field.Value)
             let hostChecks = field "lint" |> Option.map (fun field -> hostChecksOf problems "`lint`" field.Value) |> Option.defaultValue []
             let host = field "host" |> Option.bind (fun field -> readHost problems (Path.GetDirectoryName path) field.Value)
@@ -858,6 +871,8 @@ module Manifest =
                       // A manifest that selects tests and no sources is a test package's, which has no sources.
                       Sources = defaultArg sources (if tests |> Option.exists (not << List.isEmpty) then [] else [ "**/*.nyx" ])
                       Tests = defaultArg tests []
+                      Description = description
+                      License = license
                       Repository = repository
                       Nanyx = nanyx
                       PackageSpan = package |> Option.map snd |> Option.defaultValue manifest.Location

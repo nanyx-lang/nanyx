@@ -18,6 +18,7 @@
     <Compile Include="StandardLibraryImports.fs" />
     <Compile Include="Rationals.fs" />
     <Compile Include="TypedAst.fs" />
+    <Compile Include="ShadowedContextNames.fs" />
     <Compile Include="SizedIntegers.fs" />
     <Compile Include="FormatSpecs.fs" />
     <Compile Include="RecursiveAliases.fs" />
@@ -174,6 +175,7 @@
     <Compile Include="FormatSpecChecks.fs" />
     <Compile Include="LookAlikes.fs" />
     <Compile Include="CheckedModule.fs" />
+    <Compile Include="ShadowedContexts.fs" />
     <Compile Include="BinaryData.fs" />
     <Compile Include="TypedHoles.fs" />
     <Compile Include="DimensionDivisions.fs" />
@@ -194,6 +196,7 @@
     <Compile Include="VersionSolver.fs" />
     <Compile Include="Lockfile.fs" />
     <Compile Include="PackageStore.fs" />
+    <Compile Include="SpdxExpression.fs" />
     <Compile Include="ManifestSchema.fs" />
     <Compile Include="Manifest.fs" />
     <Compile Include="HostSettings.fs" />

@@ -59,6 +59,12 @@ let expectsChar (state: InferState) (expr: Expression) : bool =
     | Some Chars.CharType -> true
     | _ -> false
 
+/// Whether what `expr` is written in expects a sequence of `char`s of it, as of a range (see `InferCalls.inferRange`).
+let expectsChars (state: InferState) (expr: Expression) : bool =
+    match expectedOf state expr with
+    | Some (Seqs.SeqType element) -> (match resolveSoFar state element |> Unifier.unalias with Chars.CharType -> true | _ -> false)
+    | _ -> false
+
 /// The type the items of the list literal `expr` are checked against: the element type of the list expected of it.
 let elementOf (state: InferState) (expr: Expression) : Ty option =
     match expectedOf state expr with

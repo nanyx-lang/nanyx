@@ -30,6 +30,9 @@ module internal ImportMerging =
           InlinedUseContexts: Map<NodeId, TypeExpr>
           /// The types of the defs the imports bring in, with the contexts they require (see `ImportedContextTypes`).
           ImportedContextTypes: Map<SymbolId, Ty * Ty list>
+          /// The types of the module each def the imports bring in is from, by the def's symbol: the contexts its type
+          /// names are that module's, which another of the name may take the place of (see `ShadowedContexts`).
+          ContextHomes: Map<SymbolId, Map<string, TypeDefInfo>>
           /// Whether a module declares contexts the module's host provides, which importing it makes ambient (see
           /// `providesContexts`).
           ProvidesContexts: ModuleOrigin -> bool
@@ -390,6 +393,7 @@ module internal ImportMerging =
             ImportedContextTypes =
                 RequiredContexts.ofImport imported.Subst imported.Typed.ContextTypes imported.RawSymbolTypes exportedSymbols.Keys
                 |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.ImportedContextTypes
+            ContextHomes = exportedSymbols.Keys |> Seq.fold (fun acc id -> acc |> Map.add id imported.Typed.TypeDefs) merged.ContextHomes
             CarriedAmbientMembers =
                 merged.CarriedAmbientMembers @ ModuleLinking.ambientMembersForImport qualifies item imported (carried |> List.map fst |> Set.ofList)
             ComponentExports = merged.ComponentExports @ ModuleLinking.componentExportsForImport qualifies item imported

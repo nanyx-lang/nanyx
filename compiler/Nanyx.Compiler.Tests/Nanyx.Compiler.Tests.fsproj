@@ -84,6 +84,7 @@
     <Compile Include="Features\Contexts\ContextNameTests.fs" />
     <Compile Include="Features\Contexts\FailedDefContextTests.fs" />
     <Compile Include="Features\Contexts\ImportedContextNameTests.fs" />
+    <Compile Include="Features\Contexts\ShadowedHostContextTests.fs" />
     <Compile Include="Features\Contexts\ContextNotATypeTests.fs" />
     <Compile Include="Features\Contexts\UseLoadsTests.fs" />
     <Compile Include="Features\Contexts\AliasedContextTests.fs" />
@@ -239,6 +240,7 @@
     <Compile Include="Features\Packages\LockfileAndCacheTests.fs" />
     <Compile Include="Features\Packages\ManifestTests.fs" />
     <Compile Include="Features\Packages\LinterManifestTests.fs" />
+    <Compile Include="Features\Packages\PackageDescriptionTests.fs" />
     <Compile Include="Features\Packages\PackageTests.fs" />
     <Compile Include="Features\Packages\PathDependencyTests.fs" />
     <Compile Include="Features\Packages\SemanticVersioningTests.fs" />
