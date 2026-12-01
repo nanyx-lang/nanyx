@@ -134,7 +134,7 @@ def load: string -> #some(Config) | #notFound | #unreadable(string) | #denied = 
 
 def config = load(path) except
   | #notFound -> #some(Config.default)
-  | #unreadable(reason) -> #some(Config.default with note = reason)
+  | #unreadable(reason) -> #some(Config.default with (note = reason))
 -- `config` is `#some(Config) | #denied`
 ```
 

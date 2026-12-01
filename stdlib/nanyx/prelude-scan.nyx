@@ -1,0 +1,516 @@
+@partial module prelude
+
+-- Part of the prelude, which is prelude.nyx and each file beside it marked @partial.
+
+-- Scanning --------------------------------------------------------------------------------------
+--
+-- A value is read back from text by the spec `Format` writes it by. Each type's `tryScan` reads the
+-- text loosely, then writes what it read by the spec, and keeps it only if that gives the text back,
+-- so that a spec reads only what it writes.
+
+--| Why `text` doesn't read: the byte of it at which it stops matching, counting from 0, and what
+  could be there.
+export type BadScan = (text: string, at: int, expected: string)
+
+--| How a value of type `a` is read back from text by a format spec, as [`Format`] writes it:
+  `int.tryScan("00042", "05d")` is `#some(42)`, and `float.tryScan("3.14", ".2f")` is
+  `#some(3.14)`. Its one member gives `#badScan` for text the spec doesn't write.
+
+  A spec reads only what it writes: `"7"` doesn't read by `05d`, which writes `"00007"`, and
+  `"1234"` doesn't read by `,d`, which writes `"1,234"`. What a spec writes may lose something, so
+  what it reads is the value it writes as the text: `"3.14"` reads by `.2f` as `3.14`, which may
+  not be the float that was written.
+
+  The prelude has an instance for `int`, `float`, the sized numbers, `string`, `char` and `bool`.
+  A hole with a spec in a string pattern, `"{n:05d}"`, reads its text through it.
+export context Scan(a) = (tryScan: (string, string) -> #some(a) | #badScan(BadScan))
+
+--| `#badScan` for `text`, at the byte `at`, which could have `expected` there.
+def scanBad: string, int, string -> #some(a) | #badScan(BadScan) = { text, at, expected ->
+  #badScan(BadScan(text = text, at = at, expected = expected))
+}
+
+--| What a value of the type `of` written by `spec` is, as a `BadScan` says it could be there.
+def scanExpected: string, string -> string = { of, spec ->
+  "a value of `{of}` written by `{spec}`"
+}
+
+--| The first byte, from `at`, at which `a` and `b` differ.
+def scanDiffer: string, string, int -> int = { a, b, at ->
+  if at >= __nanyx_string_length(a) or at >= __nanyx_string_length(b) or
+    __nanyx_string_byte_at(a, at) != __nanyx_string_byte_at(b, at)
+    then at
+    else scanDiffer(a, b, at + 1)
+}
+
+--| `value`, which `text` was read as by `spec`, a spec for a value of the type `of`, if `spec`
+  writes it as `text`.
+def scanWritten
+  : [Format(a)] a, string, string, string -> #some(a) | #badScan(BadScan)
+  = { value, text, spec, of ->
+    match tryFormat(value, spec)
+      | #some(written) ->
+        if written == text
+          then #some(value)
+          else scanBad(text, scanDiffer(written, text, 0), scanExpected(of, spec))
+      | #badFormat(_) -> scanBad(text, 0, scanExpected(of, spec))
+  }
+
+--| `s` without each `fill` at its start.
+def scanTrimStart: string, string -> string = { s, fill ->
+  def length = __nanyx_string_length(fill)
+  def size = __nanyx_string_length(s)
+
+  if length > 0 and size >= length and __nanyx_string_slice(s, 0, length) == fill
+    then scanTrimStart(__nanyx_string_slice(s, length, size - length), fill)
+    else s
+}
+
+--| `s` without each `fill` at its end.
+def scanTrimEnd: string, string -> string = { s, fill ->
+  def length = __nanyx_string_length(fill)
+  def size = __nanyx_string_length(s)
+
+  if length > 0 and size >= length and __nanyx_string_slice(s, size - length, length) == fill
+    then scanTrimEnd(__nanyx_string_slice(s, 0, size - length), fill)
+    else s
+}
+
+--| `s` without its first `count` bytes.
+def scanDrop: string, int -> string = { s, count ->
+  __nanyx_string_slice(s, count, __nanyx_string_length(s) - count)
+}
+
+--| `s` from the byte `at` without each byte `byte`, after `acc`.
+def scanWithout: string, int, int, string -> string = { s, byte, at, acc ->
+  if at >= __nanyx_string_length(s) then acc else
+    def next = __nanyx_string_byte_at(s, at)
+
+    scanWithout(
+      s
+      byte
+      at + 1
+      if next == byte then acc else acc ++ __nanyx_string_slice(s, at, 1)
+    )
+}
+
+-- Numbers
+
+--| `text`, a number written by `parsed`, without its padding, its sign, the prefix of a number in
+  `base` and its grouping: whether it is negative, and the digits, point and exponent left. Padding
+  with a digit is taken off only if `trimDigits` says so, since the digits may be the number's.
+def scanNumber
+  : string, FormatSpec, int, bool -> (negative: bool, body: string)
+  = { text, parsed, base, trimDigits ->
+    def fill = if parsed.fill != "" then parsed.fill else if parsed.zero then "0" else " "
+    def padding = if not trimDigits and fmtIsDigit(fmtByte(fill, 0)) then "" else fill
+    def trimmed = scanTrimEnd(scanTrimStart(text, padding), padding)
+    def first = fmtByte(trimmed, 0)
+    def signed = first == 45 or first == 43 or first == 32
+    def unsigned = scanTrimStart((if signed then scanDrop(trimmed, 1) else trimmed), padding)
+    def letter = fmtByte(unsigned, 1)
+
+    def prefixed = base != 10 and fmtByte(unsigned, 0) == 48 and
+      (letter == 98 or letter == 66 or letter == 111 or letter == 79 or letter == 120 or
+        letter == 88)
+
+    def digits = if prefixed then scanDrop(unsigned, 2) else unsigned
+
+    def body = if parsed.grouping == ""
+      then digits
+      else scanWithout(digits, fmtByte(parsed.grouping, 0), 0, "")
+
+    (negative = first == 45, body = body)
+  }
+
+--| The value of `byte` as a digit, or 99 if it is none.
+def scanDigit: int -> int = { byte ->
+  if byte >= 48 and byte <= 57
+    then byte - 48
+    else if byte >= 97 and byte <= 102
+      then byte - 87
+      else if byte >= 65 and byte <= 70 then byte - 55 else 99
+}
+
+--| The whole number the digits of `text` from `at` write in `base`, after `acc`, or `#none` if one
+  isn't a digit in that base.
+def scanDigits: string, int, int, int -> #some(int) | #none = { text, base, at, acc ->
+  if at >= __nanyx_string_length(text) then #some(acc) else
+    def digit = scanDigit(__nanyx_string_byte_at(text, at))
+    if digit >= base then #none else scanDigits(text, base, at + 1, acc * base + digit)
+}
+
+--| The float `text` writes by `parsed`, its padding trimmed as `trimDigits` says (see
+  `scanNumber`): `nan`, `inf`, a percentage or a decimal, or `#none`.
+def scanFloatOf: string, FormatSpec, bool -> #some(float) | #none = { text, parsed, trimDigits ->
+  def number = scanNumber(text, parsed, 10, trimDigits)
+  def length = __nanyx_string_length(number.body)
+  def percent = parsed.kind == "%"
+
+  def body = if percent and fmtByte(number.body, length - 1) == 37
+    then __nanyx_string_slice(number.body, 0, length - 1)
+    else number.body
+
+  def magnitude = if body == "nan" or body == "NAN"
+    then #some(0.0 / 0.0)
+    else if body == "inf" or body == "INF" then #some(1.0 / 0.0) else scanDecimal(body, percent)
+
+  mapSome(magnitude, { x -> if number.negative then float.negate(x) else x })
+}
+
+--| The float the digits, point and exponent `body` write, a hundredth of it if it is a `percent`,
+  or `#none`.
+def scanDecimal: string, bool -> #some(float) | #none = { body, percent ->
+  def first = fmtByte(body, 0)
+
+  if not (fmtIsDigit(first) or first == 46) then #none else
+    match float.fromString(body)
+      | #some(x) -> #some(if percent then x / 100.0 else x)
+      | _ -> #none
+}
+
+--| What `read` reads from `text`, a value of the type `of` written by `spec`, with digits of
+  padding taken off or, if `spec` doesn't write what that reads as `text`, left on. Padding with a
+  digit can't be told from the number's own digits: `"42000"` by `0<5` is 42, and by `0>5`, 42000.
+def scanPadded
+  : [Format(a)]
+    (bool -> #some(a) | #badScan(BadScan)), string, string, string -> #some(a) | #badScan(BadScan)
+  = { read, text, spec, of ->
+    def written = { trimDigits ->
+      match read(trimDigits)
+        | #some(value) -> scanWritten(value, text, spec, of)
+        | #badScan(bad) -> #badScan(bad)
+    }
+
+    match written(true)
+      | #some(value) -> #some(value)
+      | #badScan(_) -> written(false)
+  }
+
+--| The integer `text` writes by `spec`, a spec for a value of the type `of`, its padding trimmed as
+  `trimDigits` says (see `scanNumber`), read loosely: as a float rounded, for a spec that writes it
+  as one.
+def scanInteger
+  : string, string, string, bool -> #some(int) | #badScan(BadScan)
+  = { text, spec, of, trimDigits ->
+    def bad = scanBad(text, 0, scanExpected(of, spec))
+
+    match fmtSpec(spec, of)
+      | #badFormat(_) -> bad
+      | #some(parsed) ->
+        match fmtIntegerKind(spec, of, parsed)
+          | #badFormat(_) -> bad
+          | #asFloat ->
+            match scanFloatOf(text, parsed, trimDigits)
+              | #some(x) -> #some(float.toInt(x, #round))
+              | #none -> bad
+          | #base(base, _) ->
+            def number = scanNumber(text, parsed, base, trimDigits)
+
+            if number.body == "" then bad else
+              match scanDigits(number.body, base, 0, 0)
+                | #some(n) -> #some(if number.negative then 0 - n else n)
+                | #none -> bad
+  }
+
+--| `text` read as the integer `spec` writes it as: `int.tryScan("00042", "05d")` is `#some(42)`,
+  `int.tryScan("0xff", "#x")` is `#some(255)`, and `int.tryScan("1,234", ",")` is `#some(1234)`.
+  Text `spec` doesn't write that way is `#badScan` (see [`Scan`]).
+export def int.tryScan: string, string -> #some(int) | #badScan(BadScan) = { text, spec ->
+  scanPadded({ trimDigits -> scanInteger(text, spec, "int", trimDigits) }, text, spec, "int")
+}
+
+--| The integer `text` writes by `spec`, as `scanInteger` reads it, if it is from `low` to `high`,
+  the range of the type `of`.
+def scanSized
+  : string, string, string, int, int, bool -> #some(int) | #badScan(BadScan)
+  = { text, spec, of, low, high, trimDigits ->
+    match scanInteger(text, spec, of, trimDigits)
+      | #some(n) -> (if n >= low and n <= high
+        then #some(n)
+        else scanBad(text, 0, scanExpected(of, spec)))
+      | #badScan(bad) -> #badScan(bad)
+  }
+
+--| `text` read as the `I8` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def I8.tryScan: string, string -> #some(I8) | #badScan(BadScan) = { text, spec ->
+  def low = I8.toInt(I8.minValue)
+  def high = I8.toInt(I8.maxValue)
+
+  scanPadded(
+    { trim -> mapSome(scanSized(text, spec, "I8", low, high, trim), I8.fromInt) }
+    text
+    spec
+    "I8"
+  )
+}
+
+--| `text` read as the `I16` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def I16.tryScan: string, string -> #some(I16) | #badScan(BadScan) = { text, spec ->
+  def low = I16.toInt(I16.minValue)
+  def high = I16.toInt(I16.maxValue)
+
+  scanPadded(
+    { trim -> mapSome(scanSized(text, spec, "I16", low, high, trim), I16.fromInt) }
+    text
+    spec
+    "I16"
+  )
+}
+
+--| `text` read as the `I32` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def I32.tryScan: string, string -> #some(I32) | #badScan(BadScan) = { text, spec ->
+  def low = I32.toInt(I32.minValue)
+  def high = I32.toInt(I32.maxValue)
+
+  scanPadded(
+    { trim -> mapSome(scanSized(text, spec, "I32", low, high, trim), I32.fromInt) }
+    text
+    spec
+    "I32"
+  )
+}
+
+--| `text` read as the `U8` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def U8.tryScan: string, string -> #some(U8) | #badScan(BadScan) = { text, spec ->
+  def high = U8.toInt(U8.maxValue)
+
+  scanPadded(
+    { trim -> mapSome(scanSized(text, spec, "U8", 0, high, trim), U8.fromInt) }
+    text
+    spec
+    "U8"
+  )
+}
+
+--| `text` read as the `U16` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def U16.tryScan: string, string -> #some(U16) | #badScan(BadScan) = { text, spec ->
+  def high = U16.toInt(U16.maxValue)
+
+  scanPadded(
+    { trim -> mapSome(scanSized(text, spec, "U16", 0, high, trim), U16.fromInt) }
+    text
+    spec
+    "U16"
+  )
+}
+
+--| `text` read as the `U32` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def U32.tryScan: string, string -> #some(U32) | #badScan(BadScan) = { text, spec ->
+  def high = U32.toInt(U32.maxValue)
+
+  scanPadded(
+    { trim -> mapSome(scanSized(text, spec, "U32", 0, high, trim), U32.fromInt) }
+    text
+    spec
+    "U32"
+  )
+}
+
+--| `text` read as the `U64` `spec` writes it as, as an `int` is (see [`int.tryScan`]), up to the
+  largest `int`.
+export def U64.tryScan: string, string -> #some(U64) | #badScan(BadScan) = { text, spec ->
+  def high = 9_223_372_036_854_775_807
+
+  scanPadded(
+    { trim -> mapSome(scanSized(text, spec, "U64", 0, high, trim), U64.fromInt) }
+    text
+    spec
+    "U64"
+  )
+}
+
+--| The float `text` writes by `spec`, a spec for a value of the type `of`, its padding trimmed as
+  `trimDigits` says (see `scanNumber`), read loosely.
+def scanFloat
+  : string, string, string, bool -> #some(float) | #badScan(BadScan)
+  = { text, spec, of, trimDigits ->
+    def bad = scanBad(text, 0, scanExpected(of, spec))
+
+    match fmtSpec(spec, of)
+      | #badFormat(_) -> bad
+      | #some(parsed) ->
+        match scanFloatOf(text, parsed, trimDigits)
+          | #some(x) -> #some(x)
+          | #none -> bad
+  }
+
+--| `text` read as the float `spec` writes it as: `float.tryScan("3.14", ".2f")` is `#some(3.14)`,
+  `float.tryScan("25%", ".0%")` is `#some(0.25)`, and `float.tryScan("1.235e+04", ".3e")` is
+  `#some(12350.0)`. What it reads is the float `spec` writes as `text`, which may not be the one that
+  was written, since a precision rounds. Text `spec` doesn't write that way is `#badScan` (see
+  [`Scan`]).
+export def float.tryScan: string, string -> #some(float) | #badScan(BadScan) = { text, spec ->
+  scanPadded({ trimDigits -> scanFloat(text, spec, "float", trimDigits) }, text, spec, "float")
+}
+
+--| `text` read as the `F32` `spec` writes it as, as a `float` is (see [`float.tryScan`]).
+export def F32.tryScan: string, string -> #some(F32) | #badScan(BadScan) = { text, spec ->
+  scanPadded(
+    { trim -> mapSome(scanFloat(text, spec, "F32", trim), float.toF32) }
+    text
+    spec
+    "F32"
+  )
+}
+
+-- Text
+
+--| `text`, which `spec` wrote for a value of the type `of`, without the padding `spec` gives it.
+def scanText: string, string, string -> #some(string) | #badScan(BadScan) = { text, spec, of ->
+  match fmtSpec(spec, of)
+    | #badFormat(_) -> scanBad(text, 0, scanExpected(of, spec))
+    | #some(parsed) ->
+      def fill = if parsed.fill != "" then parsed.fill else " "
+      def align = if parsed.align != "" then parsed.align else "<"
+
+      #some(
+        if parsed.width < 0
+          then text
+          else if align == "<"
+            then scanTrimEnd(text, fill)
+            else if align == ">"
+              then scanTrimStart(text, fill)
+              else scanTrimEnd(scanTrimStart(text, fill), fill)
+      )
+}
+
+--| `text` read as the string `spec` writes it as: `string.tryScan("ab   ", "<5")` is
+  `#some("ab")`, and `string.tryScan("**ab**", "*^6")` is `#some("ab")`. Spaces at a string's own
+  ends read as padding, so `" ab"` written by `<5` reads back as `"ab"`.
+export def string.tryScan: string, string -> #some(string) | #badScan(BadScan) = { text, spec ->
+  match scanText(text, spec, "string")
+    | #some(s) -> scanWritten(s, text, spec, "string")
+    | #badScan(bad) -> #badScan(bad)
+}
+
+--| The code point of the one character `s` is, or -1 if it is not one character.
+def scanCodePoint: string -> int = { s ->
+  def b = { at -> fmtByte(s, at) - 128 }
+  def first = fmtByte(s, 0)
+  def length = fmtCharLength(first)
+
+  if first < 0 or __nanyx_string_length(s) != length
+    then -1
+    else if length == 1
+      then first
+      else if length == 2
+        then (first - 192) * 64 + b(1)
+        else if length == 3
+          then (first - 224) * 4_096 + b(1) * 64 + b(2)
+          else (first - 240) * 262_144 + b(1) * 4_096 + b(2) * 64 + b(3)
+}
+
+--| `text` read as the char `spec` writes it as, as a string of it is (see [`string.tryScan`]).
+export def char.tryScan: string, string -> #some(char) | #badScan(BadScan) = { text, spec ->
+  match scanText(text, spec, "char")
+    | #some(s) ->
+      match char.fromInt(scanCodePoint(s))
+        | #some(c) -> scanWritten(c, text, spec, "char")
+        | _ -> scanBad(text, 0, scanExpected("char", spec))
+    | #badScan(bad) -> #badScan(bad)
+}
+
+--| `text` read as the bool `spec` writes it as, `"true"` or `"false"` as a string is (see
+  [`string.tryScan`]): `bool.tryScan("  true", ">6")` is `#some(true)`.
+export def bool.tryScan: string, string -> #some(bool) | #badScan(BadScan) = { text, spec ->
+  match scanText(text, spec, "bool")
+    | #some("true") -> scanWritten(true, text, spec, "bool")
+    | #some("false") -> scanWritten(false, text, spec, "bool")
+    | #some(_) -> scanBad(text, 0, scanExpected("bool", spec))
+    | #badScan(bad) -> #badScan(bad)
+}
+
+-- String patterns and scan
+
+--| The text a hole of a string pattern, or of a `scan`'s template, ran over, and the byte of the
+  whole text it starts at.
+export type ScanHole = (text: string, at: int)
+
+--| What a hole with a spec calls, `"{n:05d}"` as `__scanHole(whole, hole, "05d")`: the value the
+  hole's text is by `spec`, read by [`Scan`], or why not, at its byte of `whole`.
+export def __scanHole
+  : [Scan(a)] string, ScanHole, string -> #some(a) | #badScan(BadScan)
+  = { whole, hole, spec ->
+    match tryScan(hole.text, spec)
+      | #some(value) -> #some(value)
+      | #badScan(bad) -> scanBad(whole, hole.at + bad.at, bad.expected)
+  }
+
+--| What a hole with a type and no spec calls, `"{(id: TodoId)}"` as
+  `__scanFromString(whole, hole, "a value of `TodoId`")`: the value the hole's text is by its type's
+  [`FromString`], or `#badScan` at the hole, which could have been `expected`.
+export def __scanFromString
+  : [FromString(a)] string, ScanHole, string -> #some(a) | #badScan(BadScan)
+  = { whole, hole, expected ->
+    match fromString(hole.text)
+      | #some(value) -> #some(value)
+      | _ -> scanBad(whole, hole.at, expected)
+  }
+
+--| The byte at which the `count` characters of `text` from the byte `at` end, or -1 if it has
+  fewer.
+def scanCharsEnd: string, int, int -> int = { text, at, count ->
+  if count <= 0
+    then at
+    else if at >= __nanyx_string_length(text)
+      then -1
+      else scanCharsEnd(text, at + fmtCharLength(__nanyx_string_byte_at(text, at)), count - 1)
+}
+
+--| Each hole of a template in `text` from the byte `at`, after `acc`, last first: `texts` is the
+  text after each hole, and `widths` the characters each reads, or -1 to read up to the first place
+  where the text after it is. A hole with a width reads exactly that many when no text is after it,
+  and the last hole reads up to the text that ends `text`.
+def scanHoles
+  : string,
+    int,
+    list(string),
+    list(int),
+    list(ScanHole)
+    -> #some(list(ScanHole)) | #badScan(BadScan)
+  = {
+    | text, at, [after], [_], acc ->
+      def size = __nanyx_string_length(text)
+      def end = size - __nanyx_string_length(after)
+
+      if end >= at and __nanyx_string_slice(text, end, __nanyx_string_length(after)) == after
+        then #some([ScanHole(text = __nanyx_string_slice(text, at, end - at), at = at), ...acc])
+        else scanBad(text, size, "`{after}` to end the text")
+    | text, at, [after, ...texts], [width, ...widths], acc ->
+      def length = __nanyx_string_length(after)
+      def counted = width >= 0 and length == 0
+
+      def end = if counted
+        then scanCharsEnd(text, at, width)
+        else __nanyx_string_index_between(text, after, at, __nanyx_string_length(text))
+
+      if end < 0 then
+        scanBad(
+          text
+          (if counted then __nanyx_string_length(text) else at)
+          if counted then "{width} characters for a hole" else "text with `{after}` after it"
+        )
+      else
+        def hole = ScanHole(text = __nanyx_string_slice(text, at, end - at), at = at)
+        scanHoles(text, end + length, texts, widths, [hole, ...acc])
+    | text, _, _, _, _ -> scanBad(text, 0, "a template with a hole")
+  }
+
+--| What a string pattern, or a `scan`, calls on the text it reads: each of its holes in `text`, in
+  order, or why `text` doesn't match. `texts` is the text before its first hole, then the text after
+  each; `widths` the characters each hole reads when another is straight after it, or -1. The
+  text must start with the first text, each hole but the last runs to the first place the text after
+  it is, and the last to the text that ends `text`.
+export def __scanSplit
+  : string, list(string), list(int) -> #some(list(ScanHole)) | #badScan(BadScan)
+  = { text, texts, widths ->
+    match texts
+      | [before, ...after] ->
+        def length = __nanyx_string_length(before)
+
+        if __nanyx_string_length(text) >= length and __nanyx_string_slice(text, 0, length) == before
+          then mapSome(scanHoles(text, length, after, widths, []), list.reverse)
+          else scanBad(text, scanDiffer(before, text, 0), "`{before}`")
+      | [] -> scanBad(text, 0, "a template with a hole")
+  }

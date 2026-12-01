@@ -459,27 +459,6 @@ module internal CustomPatterns =
             let rewritten = made (Match(scrutinees' @ (results |> List.map snd), arms'))
             Some (Block(bindings @ [ Statement.from matchExpr (ExprStatement rewritten) ])), errors
 
-    /// `pattern` with `f` applied to each pattern directly inside it.
-    let private mapPatternChildren (f: Pattern -> Pattern) (pattern: Pattern) : Pattern =
-        let kind =
-            match pattern.Kind with
-            | TuplePattern(patterns, hasRest) -> TuplePattern(List.map f patterns, hasRest)
-            | AndPattern patterns -> AndPattern(List.map f patterns)
-            | RecordPattern(name, patterns) -> RecordPattern(name, List.map f patterns)
-            | RecordMemberPattern(members, hasRest) -> RecordMemberPattern(members |> List.map (fun (name, p) -> name, f p), hasRest)
-            | ListPattern(patterns, rest) -> ListPattern(List.map f patterns, Option.map f rest)
-            | ListSplatMiddle(before, after) -> ListSplatMiddle(List.map f before, List.map f after)
-            | TagPattern(name, payload) -> TagPattern(name, Option.map f payload)
-            | ArgumentTagPattern(name, arguments, payload) -> ArgumentTagPattern(name, arguments, Option.map f payload)
-            | LiteralPattern _
-            | IdentifierPattern _
-            | WildcardPattern
-            | UnitPattern
-            | ElsePattern
-            | RangePattern _
-            | GuardPattern _ -> pattern.Kind
-        { pattern with Kind = kind }
-
     /// The pattern `tag`, written in `pattern`, names in `scope`, if it is a pattern's tag; and whether what follows it in
     /// brackets is its payload, to take apart, rather than the arguments it is given (`#DivisibleBy(3)`).
     let private patternOf (scope: Scope) (pattern: Pattern) : (InScope * bool) option =
@@ -510,7 +489,7 @@ module internal CustomPatterns =
     /// A copy of `pattern`, a pattern's tag inside another pattern, that binds no names, as a guard runs it.
     let private unbound (scope: Scope) (pattern: Pattern) : Pattern =
         let rec fresh (p: Pattern) =
-            let copied = mapPatternChildren fresh p
+            let copied = Pattern.mapChildren fresh p
             { copied with Id = NodeId.next (); Kind = (match copied.Kind with IdentifierPattern _ -> WildcardPattern | kind -> kind) }
         let copied = match patternOf scope pattern with Some (_, true) -> mapPayload fresh pattern | _ -> pattern
         { copied with Id = NodeId.next () }
@@ -562,7 +541,7 @@ module internal CustomPatterns =
                     let replaced, wrapped = lowerNested p body
                     body <- wrapped
                     replaced
-                | None -> mapPatternChildren inner p
+                | None -> Pattern.mapChildren inner p
             let rec top (p: Pattern) =
                 match p.Kind, patternOf scope p with
                 | AndPattern parts, _ -> { p with Kind = AndPattern(List.map top parts) }

@@ -73,8 +73,10 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         | FunctionCall(name, _, [ _ ]) when name = NegateSyntax.builtIn -> position.Prec >= prefixPrecedence
         // A pipe binds tighter than every binary operator, but not than a prefix one: `-(x \abs)` keeps its brackets, as `-x \abs` is `(-x) \abs`.
         | Pipe _ -> position.Prec >= prefixPrecedence
+        // A `scan` is a call, or a pipe step, though the parser writes it as a match (see `ScanSyntax`).
+        | ScanSyntax.Call(subject, _, _) -> subject.Span.Start = e.Span.Start && position.Prec >= prefixPrecedence
         // `(r with (x = 1)).x`: nothing follows a `with` but an operator, though its updates are bracketed.
-        | WithSyntax.Call(_, updates) when sourceText.StartsWith updates.Span "(" -> position.Prec >= prefixPrecedence
+        | WithSyntax.Call _ -> position.Prec >= prefixPrecedence
         // A test binds as `is` does, and one with an `and` chain after it as `and` does.
         | IsSyntax.Test(_, _, None) -> isOperator.Precedence < position.Prec
         | IsSyntax.Test(_, _, Some _) -> precedence "and" < position.Prec
@@ -90,7 +92,6 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         | UseIn _
         | WorkflowBindExpr _
         | WorkflowReturnExpr _ -> true
-        | WithSyntax.Call _ -> true
         | ForSyntax.Call _
         | WhileSyntax.Call _
         | AssignSyntax.Call _ -> true
@@ -132,17 +133,8 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         | RangeSyntax.Call(a, Some b) ->
             cat [ expr { position with Tail = false; Prec = rangePrecedence + 1 } a; text ".."; expr { position with Prec = rangePrecedence + 1 } b ]
         | RangeSyntax.Call(a, None) -> cat [ expr { position with Tail = false; Prec = rangePrecedence + 1 } a; text ".." ]
-        // Updates written in parentheses, `record with (x = 1, y = 2)`, stay there, laid out as a record's fields are.
-        | WithSyntax.Call(record, updates) when sourceText.StartsWith updates.Span "(" ->
-            cat [ expr operandPosition record; text " with "; exprBare full updates ]
-        | WithSyntax.Call(record, updates) when (match updates.Kind with RecordExpr fields -> fields |> List.forall (function NamedField _ -> true | _ -> false) | _ -> false) ->
-            let fields = match updates.Kind with RecordExpr fields -> fields | _ -> []
-            let count = fields.Length
-            let update index field =
-                match field with
-                | NamedField(n, value) -> cat [ text (Names.written n); text " = "; expr (itemPosition (index = count - 1) value) value ]
-                | PositionalField value -> expr full value
-            cat [ expr operandPosition record; text " with "; commaJoin (List.mapi update fields) ]
+        // The updates, `record with (x = 1, y = 2)`, laid out as a record's fields are.
+        | WithSyntax.Call(record, updates) -> cat [ expr operandPosition record; text " with "; exprBare full updates ]
         | ForSyntax.Call(iterables, loop, parameters, _) when parameters = List.init iterables.Length (fun index -> (ForSyntax.element (index + 1), None)) ->
             forDoc iterables loop
         | WhileSyntax.Call(condition, body) -> cat [ text "while "; expr { full with Tail = false } condition; armBody true body ]
@@ -162,6 +154,9 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         // A block where a def's value, an arm's body or a branch would not take one is a `do` block.
         | Block _ -> cat [ text "do"; nest (cat [ hard; block e ]) ]
         | IsSyntax.Test(value, p, rest) -> isTestDoc position value p rest
+        // `scan(text, "{name}: {age:d}")`, or a pipe step, `text \scan(...)`, which starts where its text does.
+        | ScanSyntax.Call(subject, _, _) when sourceText.Valid subject.Span && subject.Span.Start = e.Span.Start -> pipeChain position e
+        | ScanSyntax.Call(subject, template, _) -> cat [ text $"{ScanSyntax.name}("; exprBare full subject; text ", "; pattern template; text ")" ]
         | Match([ scrutinee ], arms) when sourceText.IsPipedMatch e scrutinee -> pipeChain position e
         | Match(scrutinees, arms) ->
             match (branches ()).IfArm e with
@@ -472,7 +467,7 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
             Doc.group (IfBreak(expr full value, unbracketed))
         | _ -> expr full value
 
-    and pattern (p: Pattern) : Doc = PatternPrinter(source, sourceText, literalDoc, expr full).Pattern p
+    and pattern (p: Pattern) : Doc = PatternPrinter(source, sourceText, literalDoc, expr full, typeExpr).Pattern p
 
     /// The types in the module, with the expressions in them printed as `expr` prints them.
     and types () = TypePrinter(expr full, expr { full with Tail = false }, attributeDoc)

@@ -9,7 +9,7 @@ prelude brings it, and `Method`, into every module of a program. Make one with `
 with `with`:
 
 ```nanyx fragment
-def request = Request.of(#get, "https://example.com/report") with timeout = 5s
+def request = Request.of(#get, "https://example.com/report") with (timeout = 5s)
 ```
 # Reference
 
@@ -19,7 +19,7 @@ HTTP requests.
 
 A [`Request`](#request) is a record: its [`Method`](#method), its URL, its headers, its body and how long to wait
 for an answer. [`Request.of`](#requestof) makes one with no headers and no body, and `with` changes the rest:
-`Request.of(#post, url) with body = text`. Send one with `client.send`, from `nanyx.http/client`.
+`Request.of(#post, url) with (body = text)`. Send one with `client.send`, from `nanyx.http/client`.
 
 ## `Method`
 
@@ -56,5 +56,20 @@ def Request.path: Request -> string
 
 The path `request`'s URL names, without its query or fragment: `/hello/ada` for
 `http://localhost:3000/hello/ada?greeting=hi`, and `/` for a URL with no path.
+
+## `Request.segments`
+
+```nanyx fragment
+def Request.segments: Request -> list(string)
+```
+
+The segments of the path `request`'s URL names (see [`Request.path`](#requestpath)): the path split at each
+`/`, without the empty segment before the first, and each segment percent-decoded after the split,
+so a `/` written `%2F` stays in its segment. `["todos", "17"]` for
+`http://localhost:3000/todos/17?full=yes`, `["a b", "c/d"]` for `/a%20b/c%2Fd`, and `[]` for `/`. A
+`/` at the path's end leaves an empty segment after it: `["todos", ""]` for `/todos/`.
+
+A handler routes by matching the segments with string patterns, path first, then method:
+`["todos", "{id:d}"]` matches `/todos/17` with `id` the `int` 17, and not `/todos/abc`.
 
 <!-- End of the generated reference. -->

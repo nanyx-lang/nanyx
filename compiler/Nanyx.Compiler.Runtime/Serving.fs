@@ -98,6 +98,7 @@ module WasmServer =
             try
                 use linker = new Linker(engine)
                 use store = new Store(engine)
+                use connections = new TcpImport.Connections()
                 // A traced or replayed request's calls, its request among them, go through wrappers, connected to the
                 // real calls once the instance is made, before its start function runs (see `RecordedImports`).
                 let session, start =
@@ -113,6 +114,7 @@ module WasmServer =
                     let waits = AsyncImport.Waits()
                     AsyncImport.define linker waits
                     HttpImport.define linker waits
+                    TcpImport.define linker waits connections
                     defineServe linker
                 Probing.define linker table None
                 let reported = ref None
@@ -123,7 +125,7 @@ module WasmServer =
                     let instance = linker.Instantiate(store, module')
                     match session, start with
                     | Some session, Some start ->
-                        RecordedImports.connect engine store module' instance defineServe session
+                        RecordedImports.connect engine store module' instance connections defineServe session
                         match instance.GetAction start with
                         | null -> ()
                         | start -> start.Invoke()

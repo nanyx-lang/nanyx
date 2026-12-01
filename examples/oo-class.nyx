@@ -59,8 +59,8 @@ export def AttestationCache.refresh
           { generateCertificateChain(getChallenge()) }
         )
 
-        return cache with current = #some(
-          Attestation(certificateChain = chain, generatedAt = now())
+        return cache with (
+          current = #some(Attestation(certificateChain = chain, generatedAt = now()))
         )
       }
   }

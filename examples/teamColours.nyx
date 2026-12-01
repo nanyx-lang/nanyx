@@ -79,11 +79,11 @@ export def recordScore
     def point = Score(by = by, at = at)
     def finishedSets = game.score \dropLast
     def #some(currentSet) = game.score \last except #emptyList -> #some([])
-    def updated = game with score = [...finishedSets, [...currentSet, point]]
+    def updated = game with (score = [...finishedSets, [...currentSet, point]])
 
     match updated
       | #SetInPlay -> #open(updated)
-      | #SetWon -> #open(updated with score = [...updated.score, []])
+      | #SetWon -> #open(updated with (score = [...updated.score, []]))
       | #GameWon -> #finished(
         FinishedGame(
           id = updated.id

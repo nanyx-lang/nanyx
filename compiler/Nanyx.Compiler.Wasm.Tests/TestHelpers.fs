@@ -129,8 +129,8 @@ let private inProcessWith (store: NyxCompiler.PackageStore option) (github: NyxC
 
 /// The packages from the index that the tests' programs and the docs' examples use, so that no test needs the network:
 /// the packages the compiler ships, seeded into the store (see `SeededPackages`), and, though the compiler doesn't ship
-/// them, `nanyx.json` 0.1.0, 0.2.0, 0.4.2, 0.5.0 and 0.5.1, and `nanyx.regex` 0.1.1, 0.1.2 and 0.1.3, the `.nyxpkg`s their releases on nanyx-lang/json
-/// and nanyx-lang/regex carry (`Packages/<package>-<version>.nyxpkg`, downloaded from the
+/// them, `nanyx.json` 0.1.0, 0.2.0, 0.4.2, 0.5.0 and 0.5.1, `nanyx.regex` 0.1.4 and `nanyx.redis` 0.1.0 and 0.1.1, the `.nyxpkg`s their
+/// releases on nanyx-lang/json, nanyx-lang/regex and nanyx-lang/redis carry (`Packages/<package>-<version>.nyxpkg`, downloaded from the
 /// releases, whose SHA-256s the index records). They are listed in an index on disk, in a directory of its own, and
 /// downloaded into the store's cache once, before any test reads them, so that tests run in parallel never unpack one at
 /// the same time.
@@ -144,7 +144,7 @@ let private packagesForTests =
          Directory.CreateDirectory(Path.Combine(store.Index, "artifacts")) |> ignore
          Directory.CreateDirectory(Path.Combine(store.Index, "index", "nanyx")) |> ignore
          File.WriteAllText(Path.Combine(store.Index, "config.json"), """{ "format": 1, "index": "index/" }""")
-         for name, versions in [ "nanyx.json", [ "0.1.0"; "0.2.0"; "0.4.2"; "0.5.0"; "0.5.1" ]; "nanyx.regex", [ "0.1.1"; "0.1.2"; "0.1.3" ] ] do
+         for name, versions in [ "nanyx.json", [ "0.1.0"; "0.2.0"; "0.4.2"; "0.5.0"; "0.5.1" ]; "nanyx.regex", [ "0.1.4" ]; "nanyx.redis", [ "0.1.0"; "0.1.1" ] ] do
              let versions =
                  versions
                  |> List.map (fun version ->
@@ -934,6 +934,94 @@ type TestServer(answer: string -> string -> (string * string) list -> string -> 
             listener.Stop()
             listener.Close()
 
+/// A TCP server on a port of its own on this machine, for as long as it is held, that answers each line a connection
+/// sends with the line `answer` makes of it, and closes the connection when `answer` gives none. It serves each
+/// connection on a thread of its own.
+type TestTcpServer(answer: string -> string option) =
+    let listener = new Net.Sockets.TcpListener(Net.IPAddress.Loopback, 0)
+    do listener.Start()
+    let serve (client: Net.Sockets.TcpClient) =
+        try
+            use client = client
+            use stream = client.GetStream()
+            use reader = new StreamReader(stream, Text.Encoding.UTF8)
+            use writer = new StreamWriter(stream, Text.UTF8Encoding false, AutoFlush = true)
+            let rec answering () =
+                match reader.ReadLine() with
+                | null -> ()
+                | line ->
+                    match answer line with
+                    | Some reply ->
+                        writer.Write(reply + "\n")
+                        answering ()
+                    | None -> ()
+            answering ()
+        with _ -> ()
+    let accepting =
+        Threading.Thread(
+            (fun () ->
+                try
+                    while true do
+                        let client = listener.AcceptTcpClient()
+                        Threading.Thread((fun () -> serve client), IsBackground = true).Start()
+                with _ -> ()),
+            IsBackground = true)
+    do accepting.Start()
+
+    /// The port it listens on, on `localhost`.
+    member _.Port = (listener.LocalEndpoint :?> Net.IPEndPoint).Port
+
+    interface IDisposable with
+        member _.Dispose() = listener.Stop()
+
+/// A package in `directory` whose host is the HTTP host, serving on `port`, with `main` as its one source file.
+let writeHttpHostPackage (directory: string) (port: int) (main: string) =
+    let manifest =
+        $"""(
+  package = (name = "server", version = "0.1.0", sources = ["src/**/*.nyx"])
+  host = (package = "nanyx.http.host", from = #version("{NyxCompiler.Toolchain.version}"), settings = (port = {port}))
+  dependencies = [(package = "nanyx.http", from = #version("{NyxCompiler.Toolchain.version}"))]
+)
+"""
+    Directory.CreateDirectory(Path.Combine(directory, "src")) |> ignore
+    File.WriteAllText(Path.Combine(directory, "server.nyxp"), manifest)
+    File.WriteAllText(Path.Combine(directory, "src", "main.nyx"), main)
+
+/// Runs `nanyx run` on the package in `directory`, which serves on `port`, calls `requests` with a client once it
+/// answers, then stops it, and gives what the run printed.
+let rec serving (directory: string) (port: int) (requests: Net.Http.HttpClient -> unit) : RunOutcome =
+    servingWith [] [] directory port requests
+
+/// `serving`, with the environment variables `variables` and `options` after `run`.
+and servingWith (variables: (string * string) list) (options: string list) (directory: string) (port: int) (requests: Net.Http.HttpClient -> unit) : RunOutcome =
+    use stop = new Threading.CancellationTokenSource()
+    // On a thread of its own, not the thread pool's, which it would hold for as long as it serves: the pool also
+    // finishes the requests it answers, and the test's own, and on a loaded machine is slow to make up a thread it lacks
+    // (#2367).
+    let run = Threading.Tasks.Task.Factory.StartNew((fun () -> nanyxInUntilWith stop.Token directory variables ("run" :: options)), Threading.Tasks.TaskCreationOptions.LongRunning)
+    use client = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 30.0)
+    let deadline = DateTime.UtcNow.AddSeconds 60.0
+    let rec waitForServer () =
+        let answered =
+            try
+                client.GetAsync("/").GetAwaiter().GetResult() |> ignore
+                true
+            with :? Net.Http.HttpRequestException -> false
+        if not answered then
+            if run.IsCompleted || DateTime.UtcNow > deadline then
+                stop.Cancel()
+                failwith $"The server didn't start:\n{run.Result.StandardError}"
+            Threading.Thread.Sleep 200
+            waitForServer ()
+    try
+        waitForServer ()
+        requests client
+    finally
+        stop.Cancel()
+    let outcome = run.Result
+    { outcome with StandardError = outcome.StandardError.ReplaceLineEndings "\n" }
+
+
 /// The core module `wat`, of a component, instantiated on Wasmtime with each of its imports the function `implement`
 /// gives for it, or else a function that traps.
 let instantiateCoreWith (implement: Wasmtime.FunctionImport -> Wasmtime.Function.UntypedCallbackDelegate option) (wat: string) =
@@ -951,6 +1039,7 @@ let instantiateCoreWith (implement: Wasmtime.FunctionImport -> Wasmtime.Function
             linker.Define(func.ModuleName, func.Name, Wasmtime.Function.FromCallback(store, callback, func.Parameters, func.Results))
         | _ -> ()
     engine, store, linker.Instantiate(store, module')
+
 
 /// The core module `wat`, of a component, instantiated on Wasmtime with each of its imports a function that traps.
 let instantiateCore (wat: string) = instantiateCoreWith (fun _ -> None) wat

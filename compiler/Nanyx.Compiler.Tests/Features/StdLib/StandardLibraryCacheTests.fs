@@ -242,6 +242,7 @@ let ``The checked library has the shipped packages' modules, with paths beside t
           "nanyx.wasi/src/random.nyx"
           "nanyx.wasi/src/runtime.nyx"
           "nanyx.wasi/src/stdin.nyx"
+          "nanyx.wasi/src/tcp.nyx"
           "nanyx.wasi/src/waits.nyx" ],
         shipped |> List.choose (fun entry -> ShippedPackages.tryDisplay entry.Key) |> List.sort)
     for entry in shipped do

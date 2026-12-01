@@ -60,7 +60,14 @@ let arrayIntrinsics =
         Intrinsics.arrayNew
         Intrinsics.arrayGet
         Intrinsics.arrayOfList
-        Intrinsics.arrayToList ]
+        Intrinsics.arrayToList
+        Intrinsics.arrayExclusive
+        Intrinsics.arraySet
+        Intrinsics.arrayTruncate
+        Intrinsics.arrayFits
+        Intrinsics.arrayTake
+        Intrinsics.arrayReplace
+        Intrinsics.arrayRetyped ]
 
 /// The operators that give a number, where the others on numbers give a bool.
 let arithmetic = set [ "+"; "-"; "*"; "/"; "//"; "%" ]

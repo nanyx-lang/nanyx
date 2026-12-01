@@ -19,53 +19,6 @@ let private cookbookProgram () =
     let page = Path.Combine(docsContentDirectory, "cookbook", "http-server.md")
     docExamplesOf page |> Map.values |> Seq.map _.Code |> Seq.find _.StartsWith("module main\n")
 
-/// A package in `directory` whose host is the HTTP host, serving on `port`, with `main` as its one source file.
-let private writePackage (directory: string) (port: int) (main: string) =
-    let manifest =
-        $"""(
-  package = (name = "server", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.http.host", from = #version("{NyxCompiler.Toolchain.version}"), settings = (port = {port}))
-  dependencies = [(package = "nanyx.http", from = #version("{NyxCompiler.Toolchain.version}"))]
-)
-"""
-    Directory.CreateDirectory(Path.Combine(directory, "src")) |> ignore
-    File.WriteAllText(Path.Combine(directory, "server.nyxp"), manifest)
-    File.WriteAllText(Path.Combine(directory, "src", "main.nyx"), main)
-
-/// Runs `nanyx run` on the package in `directory`, which serves on `port`, calls `requests` with a client once it
-/// answers, then stops it, and gives what the run printed.
-let rec private serving (directory: string) (port: int) (requests: HttpClient -> unit) : RunOutcome =
-    servingWith [] [] directory port requests
-
-/// `serving`, with the environment variables `variables` and `options` after `run`.
-and private servingWith (variables: (string * string) list) (options: string list) (directory: string) (port: int) (requests: HttpClient -> unit) : RunOutcome =
-    use stop = new CancellationTokenSource()
-    // On a thread of its own, not the thread pool's, which it would hold for as long as it serves: the pool also
-    // finishes the requests it answers, and the test's own, and on a loaded machine is slow to make up a thread it lacks
-    // (#2367).
-    let run = Task.Factory.StartNew((fun () -> nanyxInUntilWith stop.Token directory variables ("run" :: options)), TaskCreationOptions.LongRunning)
-    use client = new HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 30.0)
-    let deadline = DateTime.UtcNow.AddSeconds 60.0
-    let rec waitForServer () =
-        let answered =
-            try
-                client.GetAsync("/").GetAwaiter().GetResult() |> ignore
-                true
-            with :? HttpRequestException -> false
-        if not answered then
-            if run.IsCompleted || DateTime.UtcNow > deadline then
-                stop.Cancel()
-                failwith $"The server didn't start:\n{run.Result.StandardError}"
-            Thread.Sleep 200
-            waitForServer ()
-    try
-        waitForServer ()
-        requests client
-    finally
-        stop.Cancel()
-    let outcome = run.Result
-    { outcome with StandardError = outcome.StandardError.ReplaceLineEndings "\n" }
-
 /// The status and body of the answer to GET `path`.
 let private get (client: HttpClient) (path: string) =
     let response = client.GetAsync(path: string).GetAwaiter().GetResult()
@@ -75,7 +28,7 @@ let private get (client: HttpClient) (path: string) =
 let ``nanyx run serves the HTTP server cookbook's program`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port (cookbookProgram ())
+    writeHttpHostPackage directory.Path port (cookbookProgram ())
     let outcome =
         serving directory.Path port (fun client ->
             Assert.Equal((200, "Welcome to Nanyx!"), get client "/")
@@ -89,7 +42,7 @@ let ``nanyx run serves the HTTP server cookbook's program`` () =
 let ``A handler that traps answers its request with a 500, and the next request is answered`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port """module main
+    writeHttpHostPackage directory.Path port """module main
 
 @entry
 def main: Request -> Response = { request ->
@@ -111,7 +64,7 @@ def main: Request -> Response = { request ->
 [<Fact>]
 let ``Debugging a served program is refused, and an editor waiting on the port file is told why there`` () =
     use directory = new TempDirectory()
-    writePackage directory.Path (freePort ()) """module main
+    writeHttpHostPackage directory.Path (freePort ()) """module main
 
 @entry
 def main: Request -> Response = { request -> Response.text(200, "ok") }
@@ -129,7 +82,7 @@ def main: Request -> Response = { request -> Response.text(200, "ok") }
 let ``A handler that crashes answers with a 500, and the server's log says where it crashed and why`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port """module main
+    writeHttpHostPackage directory.Path port """module main
 
 @entry
 def main: Request -> Response = { request ->
@@ -144,7 +97,7 @@ def main: Request -> Response = { request ->
 let ``What a handler's dbg prints goes to the server's log with its request, not into the response (#2058)`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port """module main
+    writeHttpHostPackage directory.Path port """module main
 
 @entry
 def main: Request -> Response = { request ->
@@ -160,7 +113,7 @@ def main: Request -> Response = { request ->
 let ``A handler's own Clock is its own, beside the host's (#3415)`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port """module main
+    writeHttpHostPackage directory.Path port """module main
 
 context Clock = (today: () -> int)
 
@@ -179,7 +132,7 @@ def main: Request -> Response = { _ ->
 let ``A handler reads the time through the host's Clock`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port """module main
+    writeHttpHostPackage directory.Path port """module main
 
 @entry
 def main: [Clock] Request -> Response = { _ ->
@@ -204,7 +157,7 @@ def main: [Clock] Request -> Response = { _ ->
 let ``A handler makes requests of its own, through Http`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port $"""module main
+    writeHttpHostPackage directory.Path port $"""module main
 
 import nanyx.http/client as client
 
@@ -223,7 +176,7 @@ def main: [Async, Http] Request -> Response = {{ request ->
 [<Fact>]
 let ``The HTTP host provides no Console`` () =
     use directory = new TempDirectory()
-    writePackage directory.Path (freePort ()) """module main
+    writeHttpHostPackage directory.Path (freePort ()) """module main
 
 @entry
 def main: Request -> Response = { request ->
@@ -276,7 +229,7 @@ let ``A request is answered while another's handler waits on a request of its ow
             with _ -> ()), TaskCreationOptions.LongRunning)
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port $"""module main
+    writeHttpHostPackage directory.Path port $"""module main
 
 import nanyx.http/client as client
 
@@ -348,7 +301,7 @@ let private send (client: HttpClient) (method: string) (path: string) (body: str
 let ``A handler keeps state from one request to the next, and across a restart, in the host's KeyValue (#3399)`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port keeping
+    writeHttpHostPackage directory.Path port keeping
     let first =
         servingWith [] [ "--no-traces" ] directory.Path port (fun client ->
             Assert.Equal((200, "1"), send client "POST" "/count" "")
@@ -372,7 +325,7 @@ let ``A handler keeps state from one request to the next, and across a restart, 
 let ``A request's trace holds what its handler read from the store, and what it wrote`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port keeping
+    writeHttpHostPackage directory.Path port keeping
     servingWith [] [] directory.Path port (fun client ->
         Assert.Equal((200, "kept"), send client "PUT" "/name" "Ada")
         Assert.Equal((200, "Ada"), get client "/name"))
@@ -408,7 +361,7 @@ def main: [Clock] Request -> Response = { request ->
 let ``nanyx run keeps a trace of each request, under the program's entry, saying so once`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port greeting
+    writeHttpHostPackage directory.Path port greeting
     let outcome =
         servingWith [] [] directory.Path port (fun client ->
             Assert.Equal((200, "/a true"), get client "/a")
@@ -435,7 +388,7 @@ let ``nanyx run keeps a trace of each request, under the program's entry, saying
 let ``nanyx run of one file of a package keeps its traces under the package's root, not beside the file (#3397)`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port greeting
+    writeHttpHostPackage directory.Path port greeting
     let outcome = servingWith [] [ Path.Combine("src", "main.nyx") ] directory.Path port (fun client -> get client "/a" |> ignore)
     Assert.Equal(0, outcome.ExitCode)
     let traces = Nanyx.Runtime.Recording.TraceStore.list directory.Path None
@@ -445,10 +398,10 @@ let ``nanyx run of one file of a package keeps its traces under the package's ro
 [<Fact>]
 let ``nanyx run keeps no traces of requests with --no-traces, or when the CI variable is true`` () =
     use directory = new TempDirectory()
-    writePackage directory.Path (freePort ()) greeting
+    writeHttpHostPackage directory.Path (freePort ()) greeting
     for variables, options in [ [], [ "--no-traces" ]; [ "CI", "true" ], [] ] do
         let port = freePort ()
-        writePackage directory.Path port greeting
+        writeHttpHostPackage directory.Path port greeting
         let outcome = servingWith variables options directory.Path port (fun client -> get client "/a" |> ignore)
         Assert.Equal(0, outcome.ExitCode)
         Assert.DoesNotContain("Keeping a trace", outcome.StandardError)
@@ -457,7 +410,7 @@ let ``nanyx run keeps no traces of requests with --no-traces, or when the CI var
 [<Fact>]
 let ``A program nanyx build writes never traces: its start isn't exported, and the build keeps none`` () =
     use directory = new TempDirectory()
-    writePackage directory.Path (freePort ()) greeting
+    writeHttpHostPackage directory.Path (freePort ()) greeting
     let built = nanyxIn directory.Path [ "build"; "--core" ]
     Assert.True(built.ExitCode = 0, built.StandardError + built.StandardOutput)
     let wasm = Directory.GetFiles(Path.Combine(directory.Path, "out"), "*.wasm") |> Array.exactlyOne
@@ -474,7 +427,7 @@ let private stamped (prefix: string) (extra: string) =
 let ``A request's trace replays through the handler as it is now, with the request and the time it had`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port (stamped "" "")
+    writeHttpHostPackage directory.Path port (stamped "" "")
     let mutable body = ""
     serving directory.Path port (fun client -> body <- snd (get client "/a")) |> ignore
     let traced =
@@ -505,7 +458,7 @@ let ``A request's trace replays through the handler as it is now, with the reque
 let ``A request's replay reads the store from its trace, and keeps nothing in it`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writePackage directory.Path port keeping
+    writeHttpHostPackage directory.Path port keeping
     servingWith [] [] directory.Path port (fun client ->
         Assert.Equal((200, "kept"), send client "PUT" "/name" "Ada")
         Assert.Equal((200, "Ada"), get client "/name"))

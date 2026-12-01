@@ -1,5 +1,10 @@
 -- A package under the HTTP host: `nanyx run` in this directory serves its @entry on port 3000, and `nanyx test`
--- runs its tests. It reads and writes JSON with nanyx.json, from the package index.
+-- runs its tests. It reads and writes JSON with nanyx.json, and keeps the todos in Redis with nanyx.redis, both from the
+-- package index.
 package = (name = "todo.api", version = "0.1.0", sources = ["src/**/*.nyx"])
 host = (package = "nanyx.http.host")
-dependencies = [(package = "nanyx.json", from = #version("0.5"))]
+
+dependencies = [
+  (package = "nanyx.json", from = #version("0.5"))
+  (package = "nanyx.redis", from = #version("0.1.1"))
+]

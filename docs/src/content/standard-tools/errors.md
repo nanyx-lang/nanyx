@@ -910,8 +910,8 @@ package cache and locked as any package from the index is, with the SHA-256 of i
 packs to another SHA-256 than the one the package index records for the same version, the copy its release attached:
 
 ```text
-warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.65.0'
-  = This compiler's nanyx.cli 0.65.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
+warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.68.0'
+  = This compiler's nanyx.cli 0.68.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
 ```
 
 The compiler builds with its own copy, which a lockfile it writes locks, so another machine that downloads the version
@@ -924,8 +924,8 @@ A warning, not an error: the build goes on. The package cache held a copy of a p
 compiler's version, that wasn't this compiler's, and the compiler replaced it with its own:
 
 ```text
-warning NYX0308: Stale copy of a shipped package replaced 'nanyx.cli.host 0.65.0'
-  = The package cache held a copy of nanyx.cli.host 0.65.0, in '…/.nanyx/packages/nanyx.cli.host/0.65.0', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. …
+warning NYX0308: Stale copy of a shipped package replaced 'nanyx.cli.host 0.68.0'
+  = The package cache held a copy of nanyx.cli.host 0.68.0, in '…/.nanyx/packages/nanyx.cli.host/0.68.0', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. …
 ```
 
 A compiler of the same version built from other sources leaves such a copy behind: one built from source whose
@@ -948,7 +948,7 @@ write to.
 # NYX0052: Package that needs another compiler
 
 The package's manifest says, with `nanyx` in its `package`, that it builds with a compiler newer than the one running,
-or with one compiler only, as `nanyx = "=0.65.0"`, which isn't the one running. The message names both versions:
+or with one compiler only, as `nanyx = "=0.68.0"`, which isn't the one running. The message names both versions:
 
 ```nanyx
 -- file: demo.nyxp
@@ -983,7 +983,7 @@ the new one. `nanyx.http` is the library's name now, so it is an error only wher
 ```nanyx
 -- file: demo.nyxp
 package = (name = "demo", version = "0.1.0")
-dependencies = [(package = "nanyx.console.core", from = #version("0.65.0"))]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
+dependencies = [(package = "nanyx.console.core", from = #version("0.68.0"))]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
 ```
 
 To fix it, write the new name, and change the imports of its modules to match: `nanyx.console.core/console` is
@@ -2957,7 +2957,7 @@ To fix it, define the dimension's units closer in size, or, for a dimension stor
 
 # NYX0307: Format spec its value's type doesn't take
 
-A spec written in a string's hole, after a `:`, is one the type of the value it writes doesn't take: a precision for an
+A spec written in a string's hole, after a `:`, is one the type of the value it writes, or a [string pattern](../advanced/string-patterns)'s hole reads, doesn't take: a precision for an
 integer, a sign for text, a type letter the value has no form for, a unit, or a composite of units, that a unit quantity's dimension doesn't have in
 the module. The compiler reads the spec as the value's
 [`tryFormat`](../stdlib/prelude-format) would, and reports where in it the spec goes wrong and what could come there.
@@ -3123,6 +3123,21 @@ def label: Length(string) -> string = { l -> l.base }  -- error NYX0327: This ty
 To fix it, use an argument that has the context, such as `Length(int)`, or give the argument's type an instance of it
 ([Bounded types](../advanced/contexts#bounded-types)).
 
+# NYX0328: String pattern that can't be read
+
+A [string pattern](../advanced/string-patterns) has two holes with nothing between them, and the first has no width, so
+nothing says where it ends and the next starts:
+
+```nanyx
+def split = { (s: string) ->
+  match s
+    | "{first}{rest}" -> first  -- error NYX0328: `{first}` has another hole straight after it, so where it ends can't be told: ...
+    | _ -> ""
+}
+```
+
+To fix it, put text between the holes, `"{first} {rest}"`, or give the first a width in its spec, which it then reads
+exactly that many characters of: `"{year:04d}{month:02d}"` reads `"202611"`.
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

@@ -18,6 +18,7 @@
     <Compile Include="Features\Comments\TrailingCommentTests.fs" />
     <Compile Include="Features\Comments\MatchArmCommentTests.fs" />
     <Compile Include="Features\Comments\ElseCommentTests.fs" />
+    <Compile Include="Features\Comments\IfBranchCommentTests.fs" />
     <Compile Include="Features\Comments\UnionCaseCommentTests.fs" />
     <Compile Include="Features\CustomPatterns\CustomPatternTests.fs" />
     <Compile Include="Features\Doc\DocTests.fs" />
@@ -38,6 +39,8 @@
     <Compile Include="Features\Loops\LoopTests.fs" />
     <Compile Include="Features\Matches\MatchTests.fs" />
     <Compile Include="Features\Matches\IsExpressionTests.fs" />
+    <Compile Include="Features\Matches\StringPatternTests.fs" />
+    <Compile Include="Features\Matches\ScanTests.fs" />
     <Compile Include="Features\Memory\MemoryTests.fs" />
     <Compile Include="Features\Pipes\PipePrecedenceTests.fs" />
     <Compile Include="Features\Pipes\PipeTests.fs" />

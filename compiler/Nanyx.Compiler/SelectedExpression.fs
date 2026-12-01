@@ -69,10 +69,13 @@ let rec internal findIn (source: string) (selection: SourceSpan) (site: Site) (s
         | None -> inChildren ()
 
 /// `selection`, a span of `source`, less the spaces around it: what is selected, for the rule that what is written
-/// exactly there is what the selection picks.
+/// exactly there is what the selection picks. Empty, at its start, for a selection of only spaces.
 let internal trimmed (source: string) (selection: SourceSpan) : SourceSpan =
     let text = SourceSpan.textIn source selection
-    { selection with Start = selection.Start + (text.Length - text.TrimStart().Length); End = selection.End - (text.Length - text.TrimEnd().Length) }
+    if System.String.IsNullOrWhiteSpace text then
+        { selection with End = selection.Start }
+    else
+        { selection with Start = selection.Start + (text.Length - text.TrimStart().Length); End = selection.End - (text.Length - text.TrimEnd().Length) }
 
 /// The expression of `syntax`, parsed from `source`, written exactly at `selection` less the spaces around it, the
 /// outermost if several are (see `findIn`): in the value of a def or a top-level expression. None for an empty selection,

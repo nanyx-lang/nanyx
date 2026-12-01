@@ -16,7 +16,7 @@ export def newMachine = Machine(
 )
 
 export def Machine.deposit: Machine, int -> Machine = { machine, coins ->
-  machine with coinsDeposited = machine.coinsDeposited + coins
+  machine with (coinsDeposited = machine.coinsDeposited + coins)
 }
 
 -- Vending is a function from the machine before to the machine after
@@ -31,7 +31,7 @@ export def Machine.vend: Machine, string -> #some(Machine) | VendError = { machi
         #some(
           machine with (
             coinsDeposited = machine.coinsDeposited - item.price
-            inventory = machine.inventory \map.insert(name, item with count = item.count - 1)
+            inventory = machine.inventory \map.insert(name, item with (count = item.count - 1))
           )
         )
 }

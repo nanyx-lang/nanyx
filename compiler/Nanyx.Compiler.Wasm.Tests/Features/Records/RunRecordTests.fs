@@ -90,15 +90,15 @@ def main = {
 
 [<Fact>]
 let ``Run - with record update`` () =
-    // Regression: `alice with age = 31` was a parse error (#40).
+    // Regression: `alice with (age = 31)` was a parse error (#40).
     let source =
         normalized """type Point = (x: int, y: int)
-def shiftedX: Point -> int = { p -> (p with x = p.x + 1).x }
+def shiftedX: Point -> int = { p -> (p with (x = p.x + 1)).x }
 @entry
 def main = {
   def alice = (name = "Alice", age = 30)
-  def older = alice with age = 31
-  def renamed = older with name = "Al" ++ "ice", age = older.age + 1
+  def older = alice with (age = 31)
+  def renamed = older with (name = "Al" ++ "ice", age = older.age + 1)
   println("{older.age} {alice.age} {renamed.name} {renamed.age}")
   println("{shiftedX(Point(x = 3, y = 4))}")
 }
@@ -219,7 +219,7 @@ println(label((city = "York", name = "b")))
 show(#some((name = "c", age = 3)), "one")
 show(#some((zip = 1, name = "d")), "two")
 def home = (name = "e", city = "Bath")
-def moved = home with city = "Ely"
+def moved = home with (city = "Ely")
 println(label(moved))
 println(twice((name = "f", city = "Hull", extra = 0)))
 def people = [(name = "g", city = "X"), (name = "h", city = "Y")]
@@ -235,7 +235,7 @@ let ``Run - records, tuples and nominal values through the core IR`` () =
 
 type Money = private int
 
-def older: Person -> Person = { p -> p with age = p.age + 1 }
+def older: Person -> Person = { p -> p with (age = p.age + 1) }
 
 def nOf = { r -> r.n }
 
@@ -310,7 +310,7 @@ let ``Run - an open record parameter takes a record with more fields, and a name
     let source = """
 def g: (x: int, y: int, ...) -> int = { x, y -> x + y }
 
-def moveRight: (x: int, ...r) -> (x: int, ...r) = { p -> p with x = p.x + 1 }
+def moveRight: (x: int, ...r) -> (x: int, ...r) = { p -> p with (x = p.x + 1) }
 
 def main = {
   def data = (x = 1, y = 2, z = 3)

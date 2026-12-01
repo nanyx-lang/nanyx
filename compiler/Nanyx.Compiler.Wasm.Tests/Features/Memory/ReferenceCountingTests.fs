@@ -37,7 +37,7 @@ let ``Counting - a loop over lists and records runs in constant memory`` () =
         + normalized """def step: int -> int = { i ->
   def words = ["one {i}", "two {i}"] ++ ["three"]
   def entry = (name = "entry {i}", words = words, size = i)
-  def bigger = entry with size = entry.size + 1
+  def bigger = entry with (size = entry.size + 1)
   count(bigger.words) + bigger.size + count([bigger.name, ...words])
 }
 """

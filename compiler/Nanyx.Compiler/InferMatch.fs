@@ -74,6 +74,17 @@ let internal inferMatch
                 let payloadTy, next = freshVar state'
                 payload |> Option.map (inferPattern armBody env' next payloadTy) |> Option.defaultValue (Ok (env', next, mkTypedPattern pattern scrutineeTy))
                 |> Result.map (fun (nextEnv, nextState, _) -> nextEnv, nextState, mkTypedPattern pattern scrutineeTy)
+            // `StringPatterns` rewrites each one as a custom pattern's use, so none is left but where that reported an
+            // error: it matches a string, and its holes bind their names all the same.
+            | StringTemplatePattern parts ->
+                Pattern.templateBinders parts
+                |> List.fold
+                    (fun result binder ->
+                        result |> Result.bind (fun (env, state, _) ->
+                            let holeTy, next = freshVar state
+                            inferPattern armBody env next holeTy binder))
+                    (Ok (env', addConstraint scrutineeTy (primitiveType "string") state', mkTypedPattern pattern scrutineeTy))
+                |> Result.map (fun (nextEnv, nextState, _) -> nextEnv, nextState, mkTypedPattern pattern scrutineeTy)
             | IdentifierPattern name ->
                 let symbol, declared = declareSymbol ArmBody armBody.Id name PatternVariable false (Some armBody.Span.End) state'
                 Ok (TypeEnv.declare name symbol (TypeEnv.mono scrutineeTy) env', recordSymbolType symbol scrutineeTy declared, mkTypedPattern pattern scrutineeTy)

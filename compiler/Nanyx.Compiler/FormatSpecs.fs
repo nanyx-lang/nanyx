@@ -33,6 +33,7 @@ module internal FormatSpecs =
           ZAt: int
           AlternateAt: int
           ZeroAt: int
+          Width: int
           Grouping: byte
           GroupingAt: int
           PrecisionAt: int
@@ -92,6 +93,7 @@ module internal FormatSpecs =
                   ZAt = zAt
                   AlternateAt = alternateAt
                   ZeroAt = zeroAt
+                  Width = (if widthEnd > afterZero then int (System.Text.Encoding.ASCII.GetString(spec, afterZero, widthEnd - afterZero)) else -1)
                   Grouping = (if groupingAt >= 0 then spec[groupingAt] else noByte)
                   GroupingAt = groupingAt
                   PrecisionAt = dotAt
@@ -225,6 +227,22 @@ module internal FormatSpecs =
             | Formatted.Text -> readBy text
             | Formatted.Instant -> instant bytes
             | Formatted.Measured(dimension, units, partUnits, powers, parts) -> measured dimension units partUnits powers parts bytes
+
+    /// What a hole of a string pattern with the spec `spec` and no type written reads (see `StringPatterns`): an `int`
+    /// for `d`, `b`, `o`, `x` and `X`, a `float` for `e`, `f`, `g` and `%` in either case, and a `string` for any other
+    /// spec, which a `string` may reject.
+    let holeType (spec: string) : string =
+        match read (System.Text.Encoding.UTF8.GetBytes spec) with
+        | Ok parsed when "dboxX".Contains(char parsed.Kind) && parsed.Kind <> noByte -> "int"
+        | Ok parsed when parsed.Kind <> noByte && floatKinds.Contains(char parsed.Kind) -> "float"
+        | _ -> "string"
+
+    /// The width `spec` writes, as `fmtSpec` reads it, if it writes one: how many characters a hole of a string pattern
+    /// with the spec reads when another hole is straight after it.
+    let width (spec: string) : int option =
+        match read (System.Text.Encoding.UTF8.GetBytes spec) with
+        | Ok parsed when parsed.Width >= 0 -> Some parsed.Width
+        | _ -> None
 
     /// The character of `spec` that its byte `at` is in, counting from 0, for a span on it.
     let charAt (spec: string) (at: int) : int =
