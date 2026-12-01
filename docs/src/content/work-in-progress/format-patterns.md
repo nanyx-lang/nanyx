@@ -7,7 +7,7 @@ order: 39
 > **Status: decided, being built.** The [decisions](#decisions) are at the end, with what is still open. It is built in
 > stages: string patterns and `Scan` (built in [#3494](https://github.com/nanyx-lang/nanyx/issues/3494)), `Scan` for
 > `Instant` and unit quantities ([#3499](https://github.com/nanyx-lang/nanyx/issues/3499)), `scan` (built in [#3495](https://github.com/nanyx-lang/nanyx/issues/3495)), `Request.segments`
-> ([#3496](https://github.com/nanyx-lang/nanyx/issues/3496)), and the todo API routed through them
+> (built in [#3496](https://github.com/nanyx-lang/nanyx/issues/3496)), and the todo API routed through them
 > ([#3501](https://github.com/nanyx-lang/nanyx/issues/3501)). Code in plain
 > blocks is proposed syntax, which the compiler does not read.
 
@@ -106,8 +106,8 @@ match Request.segments(request)
 
 This needs nothing beyond string patterns and the list patterns there are now:
 
-- `Request.segments` is new in `nanyx.http`. It is the path split at `/`, without the empty segment before the first
-  `/`, each segment percent-decoded after splitting.
+- `Request.segments` in `nanyx.http` is built ([#3496](https://github.com/nanyx-lang/nanyx/issues/3496)): the path split
+  at `/`, without the empty segment before the first `/`, each segment percent-decoded after splitting.
 - **A hole can't cross a segment,** because each string pattern reads one element of the list. `...rest` takes what is
   left, as Flask's `<path:rest>` and ASP.NET's `{*rest}` do.
 - **A typed hole is a condition.** `"{id:d}"` matches only a number, so `/todos/abc` falls through to the 404, and
