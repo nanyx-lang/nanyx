@@ -297,7 +297,7 @@ the name the callee's signature gives it (`TypedModule.AssociatedArguments`), or
 are solved (`InferState.AssociatedVariables`). The backend binds the callee's variables of those names, in its body's
 types and in its context members' types, to them where it specialises it (`CoreIrLower.withAssociatedArguments`), so
 `countAll` at a `Bag` of ints reads the `int` in `#some(elem, c)`, and a member known at the call, such as the generic
-`list.toSeq` for `Iterable(list(int))`, is called at the type the call fixes. A context member's type that names an
+`list.loop` for `Iterable(list(int))`, is called at the type the call fixes. A context member's type that names an
 associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGen.fs`).
 
 Another of a function's contexts may name an associated type, as `ToString(elem)` does in

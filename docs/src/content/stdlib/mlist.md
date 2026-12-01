@@ -245,7 +245,18 @@ def MList.toSeq: [Memory] MList(a) -> seq(a)
 ```
 
 The elements of `items` now, in order, as a sequence: adding to `items` later doesn't change
-it. A mutable list is `Iterable` by it, so a `for` loop walks one.
+it.
+
+## `MList.loop`
+
+```nanyx fragment
+def MList.loop: [Memory, k] MList(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element `items` holds now, in order, until it gives something other than
+`#continue`, which is the result; `#done` when it reaches the end. Adding to `items` in `f`
+doesn't change which elements it is called on. A mutable list is `Iterable` by it, so a `for`
+loop walks one.
 
 ## `MList.toList`
 

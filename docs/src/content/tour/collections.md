@@ -124,7 +124,7 @@ println("{StringTrie.withPrefix(commands, "gi")}")
 
 A square-bracket literal of plain items, `[1, 2, 3]`, is a `list(a)`, and one of `key => value` entries, `["a" => 1]`, is a `map(k, v)`, unless something says it's another type: the type expected where it's written, or the type's name written before the brackets. See [Syntax](#syntax).
 
-Every collection can be iterated: it has the prelude's `Iterable` context, which a type gets by attaching `toSeq`, so a `for` loop walks it and a function can take any collection by requiring `Iterable(c)`. The context's associated type `elem` is the element type, and a function fixes it where it needs to, `[Iterable(c, elem = string)]` (see [Loops](./loops#looping-collections)).
+Every collection can be iterated: it has the prelude's `Iterable` context, which a type gets by attaching `loop`, so a `for` loop walks it and a function can take any collection by requiring `Iterable(c)`, as `string.join` does. The context's associated type `elem` is the element type, and a function fixes it where it needs to, `[Iterable(c, elem = string)]` (see [Loops](./loops#looping-collections)).
 
 # Syntax
 
@@ -159,7 +159,7 @@ println(list.length(bag.items))
 
 The standard library's `list`, `set`, `map`, `Array`, `Slice`, `seq` (`seq[1, 2, 3]` is a sequence), `Stack`, `Queue`, `Trie` and mutable collections get their literals the same way, with nothing special about them. A `fromArray` that requires a context makes the literal require it: `MStack[1, 2]` needs `Memory`, so it is written inside a `memory` block. A literal of a type with no `fromArray` is an error (NYX0257).
 
-Anything that can be iterated can be spread into a literal: a list, an array, a set, a map, a slice, a sequence, or a type of your own that attaches `toSeq`. A sequence is pulled when the literal is built, and spreading one whose steps need a context makes the literal need it:
+Anything that can be iterated can be spread into a literal: a list, an array, a set, a map, a slice, a sequence, or a type of your own that attaches `loop`. A sequence is pulled when the literal is built, and spreading one whose steps need a context makes the literal need it:
 
 ```nanyx
 import nanyx/collections

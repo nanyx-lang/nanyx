@@ -129,8 +129,17 @@ there are.
 def Stack.toSeq: Stack(a) -> seq(a)
 ```
 
-The values on `stack`, the top one first, as a sequence. A stack is `Iterable` by it, so a
-`for` loop walks one.
+The values on `stack`, the top one first, as a sequence.
+
+## `Stack.loop`
+
+```nanyx fragment
+def Stack.loop: [k] Stack(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each value on `stack`, the top one first, until it gives something other than
+`#continue`, which is the result; `#done` when it reaches the bottom. A stack is `Iterable` by
+it, so a `for` loop walks one.
 
 ## `Stack.toList`
 

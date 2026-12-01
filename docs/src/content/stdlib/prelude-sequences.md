@@ -123,15 +123,21 @@ The elements `step` gives, starting from `state`: `#some(x, next)` gives `x` and
 ```nanyx fragment
 context Iterable(c) = (
   elem: type
-  toSeq: c -> seq(elem)
+  loop: [k] c, ([k] elem -> #continue | r) -> #done | r
 )
 ```
 
-What can be iterated: a value of type `c` that gives a sequence of `elem`s. A `for` loop walks
-anything `Iterable`, and the `seq` functions that read a sequence take one. A type gets it by
-attaching `toSeq`, whose type fixes `elem`: `list.toSeq: list(a) -> seq(a)` makes the `elem` of a
-`list(int)` an `int`. A signature that needs the element type fixes it by name,
-`[Iterable(c, elem = string)]`. The sequence `toSeq` gives needs no contexts.
+What can be iterated: a value of type `c` whose `elem`s can be walked in order. A `for` loop
+walks anything `Iterable`, and a function can take any collection by requiring it. A type gets it
+by attaching `loop`, which calls a function on each element in order, there and then, and whose
+type fixes `elem`: `list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r` makes the
+`elem` of a `list(int)` an `int`. A signature that needs the element type fixes it by name,
+`[Iterable(c, elem = string)]`.
+
+In `loop(xs, f)`, `f` gives `#continue` to go on to the next element, and anything else it gives
+stops the loop there and is its result. A loop that reaches the end gives `#done`. Over a list it
+is a plain loop, with nothing made for each element. To read the elements as a sequence, or two
+collections side by side, use [`seq.fromIterable`](#sequencefromiterable).
 
 ## `seq.toSeq`
 
@@ -139,7 +145,35 @@ attaching `toSeq`, whose type fixes `elem`: `list.toSeq: list(a) -> seq(a)` make
 def seq.toSeq: seq(a) -> seq(a)
 ```
 
-`s` itself: a sequence is [`Iterable`](#iterable).
+`s` itself.
+
+## `seq.loop`
+
+```nanyx fragment
+def seq.loop: [k] seq(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element of `s`, in order, until it gives something other than `#continue`,
+which is the result; `#done` when it reaches the end. A sequence is [`Iterable`](#iterable) by it.
+
+## `list.fromIterable`
+
+```nanyx fragment
+def list.fromIterable: [Iterable(c, elem = a)] c -> list(a)
+```
+
+The elements of `xs`, in order, as a list, read through its [`Iterable`](#iterable):
+`list.fromIterable(Array[1, 2])` is `[1, 2]`.
+
+## `seq.fromIterable`
+
+```nanyx fragment
+def seq.fromIterable: [Iterable(c, elem = a)] c -> seq(a)
+```
+
+The elements of `xs`, in order, as a sequence. They are read through its [`Iterable`](#iterable) now, when
+the sequence is made, not when it is pulled, so make a sequence that is endless as a sequence, not
+through this.
 
 ## `list.toSeq`
 
@@ -148,6 +182,16 @@ def list.toSeq: list(a) -> seq(a)
 ```
 
 The elements of `xs`, in order.
+
+## `list.loop`
+
+```nanyx fragment
+def list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element of `xs`, in order, until it gives something other than `#continue`,
+which is the result; `#done` when it reaches the end: `list.loop([1, 5, 9], { x -> if x > 3 then
+#found(x) else #continue })` is `#found(5)`. A list is [`Iterable`](#iterable) by it.
 
 ## `seq.fromList`
 

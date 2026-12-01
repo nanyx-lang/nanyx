@@ -131,8 +131,17 @@ How many values are in `queue`.
 def Queue.toSeq: Queue(a) -> seq(a)
 ```
 
-The values in `queue`, the front one first, as a sequence. A queue is `Iterable` by it, so a
-`for` loop walks one.
+The values in `queue`, the front one first, as a sequence.
+
+## `Queue.loop`
+
+```nanyx fragment
+def Queue.loop: [k] Queue(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each value in `queue`, the front one first, until it gives something other than
+`#continue`, which is the result; `#done` when it reaches the back. A queue is `Iterable` by it,
+so a `for` loop walks one.
 
 ## `Queue.toList`
 

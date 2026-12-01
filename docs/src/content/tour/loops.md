@@ -30,13 +30,13 @@ def data = [1, 2, 3]
 for data | item -> println(item)
 ```
 
-A `for` loop walks anything that can be iterated: a list, a sequence, a map, a set, an array, a stack, a queue, a slice or a mutable collection, and a type of your own that attaches a `toSeq`. Attaching one gives the type the prelude's [`Iterable`](../stdlib/prelude-sequences) context, whose element type, `elem`, is what `toSeq`'s sequence holds:
+A `for` loop walks anything that can be iterated: a list, a sequence, a map, a set, an array, a stack, a queue, a slice or a mutable collection, and a type of your own that attaches a `loop`. Attaching one gives the type the prelude's [`Iterable`](../stdlib/prelude-sequences) context, whose element type, `elem`, is what `loop` calls its function with. The function gives `#continue` to go on to the next element, and anything else stops the loop and is its result:
 
 ```nanyx
 type Playlist = protected (songs: list(string))
 
-def Playlist.toSeq: Playlist -> seq(string) = { p ->
-  list.toSeq(p.songs)
+def Playlist.loop: [k] Playlist, ([k] string -> #continue | r) -> #done | r = { p, f ->
+  list.loop(p.songs, f)
 }
 
 for Playlist(songs = ["Intro", "Outro"]) | song -> println(song)

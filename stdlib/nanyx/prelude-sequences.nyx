@@ -120,7 +120,7 @@ export def seq.unfold: b, ([c] b -> #some(a, b) | #done) -> [c] seq(a) = { state
   stops the loop there and is its result. A loop that reaches the end gives `#done`. Over a list it
   is a plain loop, with nothing made for each element. To read the elements as a sequence, or two
   collections side by side, use [`seq.fromIterable`].
-export context Iterable(c) = (elem: type, loop: ([k] c, ([k] elem -> #continue | r) -> #done | r))
+export context Iterable(c) = (elem: type, loop: [k] (c, ([k] elem -> #continue | r)) -> #done | r)
 
 --| `s` itself.
 export def seq.toSeq: seq(a) -> seq(a) = { s -> s }
@@ -141,6 +141,7 @@ export def seq.loop: [k] seq(a), ([k] a -> #continue | r) -> #done | r = { s, f 
 export def list.fromIterable: [Iterable(c)] c -> list(elem) = { xs ->
   memory {
     mut items = []
+
     loop(
       xs
       { x ->
@@ -148,6 +149,7 @@ export def list.fromIterable: [Iterable(c)] c -> list(elem) = { xs ->
         #continue
       }
     )
+
     list.reverse(items)
   }
 }
