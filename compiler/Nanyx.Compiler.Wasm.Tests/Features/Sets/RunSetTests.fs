@@ -137,3 +137,15 @@ let ``Run - a set is written as a list of its elements is`` () =
           """println([set.fromList([1]), noElements])""" ]
     |> runSource
     |> assertRan "[1, 3]\n[tea, cake]\n(name = s, s = [#a, #b])\n[[1], []]\n"
+
+[<Fact>]
+let ``Run - set.find and set.selectOne give an element that passes, or #notFound`` () =
+    program
+        []
+        [ "def s = set.fromList([3, 8, 5])"
+          """println(s \set.find { n -> n % 2 == 0 })"""
+          """println(s \set.find { n -> n > 10 })"""
+          """println(s \set.selectOne { n -> if n > 6 then yield n * 2 })"""
+          """println(s \set.selectOne { n -> if n > 10 then yield n })""" ]
+    |> runSource
+    |> assertRan "#some(8)\n#notFound\n#some(16)\n#notFound\n"

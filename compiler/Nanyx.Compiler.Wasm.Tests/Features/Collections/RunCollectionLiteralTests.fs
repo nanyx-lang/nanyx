@@ -15,7 +15,7 @@ def m: map(string, int) = ["a" => 1, "b" => 2]
 
 println("{a}")
 println(set.length(s))
-println(map.get(m, "b"))
+println(map.at(m, "b"))
 """
     |> assertRan "[1, 2, 3]\n3\n#some(2)\n"
 
@@ -30,7 +30,7 @@ def l = List[7, 8]
 
 println("{a}")
 println(set.length(s))
-println(map.get(m, "x"))
+println(map.at(m, "x"))
 println("{l}")
 """
     |> assertRan "[4, 5]\n3\n#some(10)\n[7, 8]\n"

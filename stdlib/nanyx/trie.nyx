@@ -61,7 +61,7 @@ def descend
       | [first, ...rest] ->
         def #node(_, children, _) = node
 
-        match map.get(children, first)
+        match map.at(children, first)
           | #some(child) -> descend(child, rest, [(node, first), ...path], extend)
           | #notFound -> if extend
             then descend(emptyNode, rest, [(node, first), ...path], extend)
@@ -113,7 +113,7 @@ def nodeAt: [Eq(k), Hash(k)] Node(k, v), list(k) -> #some(Node(k, v)) | #none = 
     | [first, ...rest] ->
       def #node(_, children, _) = node
 
-      match map.get(children, first)
+      match map.at(children, first)
         | #some(child) -> nodeAt(child, rest)
         | #notFound -> #none
 }
@@ -162,7 +162,7 @@ def longestFrom
     match rest
       | [] -> found
       | [first, ...others] ->
-        match map.get(children, first)
+        match map.at(children, first)
           | #some(child) -> longestFrom(child, others, depth + 1, found)
           | #notFound -> found
   }
@@ -173,7 +173,7 @@ def stringNodeAt: Node(char, v), string, int -> #some(Node(char, v)) | #none = {
   if at >= string.length(key) then #some(node) else
     def #node(_, children, _) = node
 
-    match map.get(children, __stringCharAt(key, at))
+    match map.at(children, __stringCharAt(key, at))
       | #some(child) -> stringNodeAt(child, key, __stringNextChar(key, at))
       | #notFound -> #none
 }
@@ -190,7 +190,7 @@ def stringLongestFrom
 
     if at >= string.length(key)
       then found
-      else match map.get(children, __stringCharAt(key, at))
+      else match map.at(children, __stringCharAt(key, at))
         | #some(child) -> stringLongestFrom(child, key, __stringNextChar(key, at), found)
         | #notFound -> found
   }
@@ -211,18 +211,20 @@ export def Trie.remove: [Eq(k), Hash(k)] Trie(k, v), list(k) -> Trie(k, v) = { T
   Trie(removeAt(root, key))
 }
 
---| The value `trie` maps `key` to, or `#none` when it has no `key`.
-export def Trie.get: [Eq(k), Hash(k)] Trie(k, v), list(k) -> #some(v) | #none = { Trie(root), key ->
-  match nodeAt(root, key)
-    | #some(#node(own, _, _)) -> own
-    | #none -> #none
-}
+--| The value `trie` maps `key` to, or `#notFound` when it has no `key`.
+export def Trie.at
+  : [Eq(k), Hash(k)] Trie(k, v), list(k) -> #some(v) | #notFound
+  = { Trie(root), key ->
+    match nodeAt(root, key)
+      | #some(#node(#some(value), _, _)) -> #some(value)
+      | _ -> #notFound
+  }
 
 --| Whether `trie` maps `key` to a value.
 export def Trie.containsKey: [Eq(k), Hash(k)] Trie(k, v), list(k) -> bool = { trie, key ->
-  match Trie.get(trie, key)
+  match Trie.at(trie, key)
     | #some(_) -> true
-    | #none -> false
+    | #notFound -> false
 }
 
 --| How many keys `trie` holds.
@@ -325,20 +327,20 @@ export def StringTrie.remove: StringTrie(v), string -> StringTrie(v) = { StringT
   StringTrie(Trie.remove(trie, string.chars(key)))
 }
 
---| The value `trie` maps `key` to, or `#none` when it has no `key`.
-export def StringTrie.get
-  : StringTrie(v), string -> #some(v) | #none
+--| The value `trie` maps `key` to, or `#notFound` when it has no `key`.
+export def StringTrie.at
+  : StringTrie(v), string -> #some(v) | #notFound
   = { StringTrie(Trie(root)), key ->
     match stringNodeAt(root, key, 0)
-      | #some(#node(own, _, _)) -> own
-      | #none -> #none
+      | #some(#node(#some(value), _, _)) -> #some(value)
+      | _ -> #notFound
   }
 
 --| Whether `trie` maps `key` to a value.
 export def StringTrie.containsKey: StringTrie(v), string -> bool = { trie, key ->
-  match StringTrie.get(trie, key)
+  match StringTrie.at(trie, key)
     | #some(_) -> true
-    | #none -> false
+    | #notFound -> false
 }
 
 --| How many keys `trie` holds.

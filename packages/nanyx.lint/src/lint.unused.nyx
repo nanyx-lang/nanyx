@@ -238,7 +238,7 @@ export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
     list.any(
       referencesTo(symbol.id)
       { node ->
-        match map.get(spans, node)
+        match map.at(spans, node)
           | #some(at) -> not contains(definition.span, at)
           | #notFound -> true
       }

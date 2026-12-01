@@ -86,14 +86,14 @@ export def fake: [c] ([c] Array(U8) -> Array(U8)), ([c, Tcp] () -> a) -> a = { a
         #some(Connection(id = opened))
       }
       writeBytes = { connection, bytes ->
-        match map.get(waiting, connection.id)
+        match map.at(waiting, connection.id)
           | #some(kept) ->
             waiting := map.insert(waiting, connection.id, Array[...kept, ...answer(bytes)])
             #ok
           | #notFound -> #other("the connection is closed")
       }
       readBytes = { connection, max ->
-        match map.get(waiting, connection.id)
+        match map.at(waiting, connection.id)
           | #some(kept) ->
             waiting := map.insert(waiting, connection.id, array.skip(kept, max))
             #some(array.take(kept, max))

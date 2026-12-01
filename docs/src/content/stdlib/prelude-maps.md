@@ -109,13 +109,22 @@ def map.toSeq: map(k, v) -> seq((k, v))
 
 The entries of `m` as a sequence of key-value pairs, in the order [`map.toList`](#maptolist) gives them.
 
+## `map.at`
+
+```nanyx fragment
+def map.at: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound
+```
+
+The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
+
 ## `map.get`
 
 ```nanyx fragment
 def map.get: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound
 ```
 
-The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
+[`map.at`](#mapat), by the name it had before. It goes once the packages that still call it, `nanyx.json` and
+`nanyx.redis`, are published again calling `map.at` ([#3530](https://github.com/nanyx-lang/nanyx/issues/3530)).
 
 ## `map.containsKey`
 
@@ -253,6 +262,36 @@ def map.all: [c] map(k, v), ([c] (k, v) -> bool) -> bool
 
 Whether `test` holds for every key and its value (so `true` for an empty map). It stops at the
 first entry it fails for.
+
+## `map.find`
+
+```nanyx fragment
+def map.find: [c] map(k, v), ([c] (k, v) -> bool) -> #some(k, v) | #notFound
+```
+
+An entry of `m` whose key and value pass `test`, as a key-value pair, or `#notFound`. Which entry,
+when several pass, is unspecified: a program should not rely on the order of a map's entries.
+
+## `map.select`
+
+```nanyx fragment
+def map.select: [Eq(j), Hash(j), c] map(k, v), ([c, Emit((j, w))] (k, v) -> ()) -> map(j, w)
+```
+
+The map of the key-value pairs `f` emits for each entry in turn, each entry a key-value pair,
+through `Emit`, as in [`list.select`](prelude-lists#listselect). Of two pairs with the same key, the one emitted later
+wins, in an order a program should not rely on.
+
+## `map.selectOne`
+
+```nanyx fragment
+def map.selectOne: [c, d] map(k, v), ([c] (k, v) -> [d] seq(b)) -> #some(b) | #notFound
+```
+
+A value `f` yields, running it on the entries of `m` in turn, each a key-value pair, or
+`#notFound` when it yields none: it stops at the first yield, as [`list.selectOne`](prelude-lists#listselectone) does. Which
+value, when `f` could yield for several entries, is unspecified: a program should not rely on the
+order of a map's entries.
 
 ## `map.update`
 
@@ -460,6 +499,25 @@ def set.all: [c] set(a), ([c] a -> bool) -> bool
 
 Whether `test` holds for every element (so `true` for an empty set). It stops at the first
 element it fails for.
+
+## `set.find`
+
+```nanyx fragment
+def set.find: [c] set(a), ([c] a -> bool) -> #some(a) | #notFound
+```
+
+An element of `s` that passes `test`, or `#notFound`. Which element, when several pass, is
+unspecified: a program should not rely on the order of a set's elements.
+
+## `set.selectOne`
+
+```nanyx fragment
+def set.selectOne: [c, d] set(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+```
+
+A value `f` yields, running it on the elements of `s` in turn, or `#notFound` when it yields
+none: it stops at the first yield, as [`list.selectOne`](prelude-lists#listselectone) does. Which value, when `f` could yield
+for several elements, is unspecified: a program should not rely on the order of a set's elements.
 
 ## `set.isSubset`
 

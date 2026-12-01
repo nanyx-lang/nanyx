@@ -21,7 +21,7 @@ map can be passed where its lookup's function type is wanted ([#2763](https://gi
   literal of an expected type, goes through `fromArray` ([Syntax](../tour/collections#syntax)).
 - **Keys need `Eq` and `Hash`**, as [Hash(a)](../advanced/contexts#hasha) describes: the hash finds a key's place in
   the trie, and `==` tells apart keys whose hashes are the same.
-- **Calling a map is a lookup.** The type checker types `m(k)` as the call to `map.get` (`inferLookup` in
+- **Calling a map is a lookup.** The type checker types `m(k)` as the call to `map.at` (`inferLookup` in
   `Infer.fs`, which reads a call of an array as `array.at` the same way) and records it in `ReadAs`, and `ExpressionRewrites.writeAsRead` writes it as that call for the backend.
   A call of a field that holds a function, `statement.setInt(position, value)`, is read the same way, as a block that
   keeps the field's value in a local and calls it (`FieldCalls`, [#1513](https://github.com/nanyx-lang/nanyx/issues/1513)).
