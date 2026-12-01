@@ -106,7 +106,7 @@ module CallResultSyntax =
             Some (callee, call)
         | _ -> None
 
-/// `record with f = v, ...` (see the records page): a call to the built-in "__with" with the record and a record of the
+/// `record with (f = v, ...)` (see the records page): a call to the built-in "__with" with the record and a record of the
 /// updated fields.
 module WithSyntax =
     let builtIn = "__with"

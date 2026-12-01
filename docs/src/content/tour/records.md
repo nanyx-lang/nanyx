@@ -116,7 +116,7 @@ Give the other fields a name, as in `...r`, when a type needs to say that two re
 
 ```nanyx
 def moveRight: (x: int, ...r) -> (x: int, ...r) = { p ->
-  p with x = p.x + 1
+  p with (x = p.x + 1)
 }
 
 def moved = moveRight(x = 1, y = 2, label = "a")
@@ -216,13 +216,13 @@ The record must be a name in scope, as `counter` is here. A function attached to
 
 # Copy and update (non-destructive mutation)
 
-Records are typically treated immutably. To create a modified copy, use `with`.
+Records are typically treated immutably. To create a modified copy, use `with`, and write the fields it changes in brackets after it.
 
 Update a single field:
 
 ```nanyx
 def alice = (name = "Alice", age = 30)
-def olderAlice = alice with age = 31
+def olderAlice = alice with (age = 31)
 ```
 
 Update multiple fields at once:
@@ -241,6 +241,9 @@ def updatedLine = line with (
   range = line.range with (start = line.range.start with (character = 4))
 )
 ```
+
+The brackets are always written, so a `with` in a call's arguments or a list ends where they do: `move(p with (x = 1), 2)`
+passes two arguments. Without them, `p with x = 1` is a syntax error.
 
 This preserves the original value and returns a new record with only the specified fields changed. This means that the result of a `with` expression is always of the same type as the input record.
 

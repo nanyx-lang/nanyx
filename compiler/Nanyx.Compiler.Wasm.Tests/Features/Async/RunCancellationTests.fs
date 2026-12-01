@@ -76,7 +76,7 @@ import (
   nanyx.http/request as (Request)
 )
 
-def get = {{ url: string -> client.send(Request.of(#get, url) with timeout = 10min) }}
+def get = {{ url: string -> client.send(Request.of(#get, url) with (timeout = 10min)) }}
 
 def fetch: [Async, Console, Http] string -> #some(string) | #cancelled | #failed = {{ url ->
   match get(url)
@@ -115,7 +115,7 @@ import (
   nanyx.http/request as (Request)
 )
 
-def get = {{ url: string -> client.send(Request.of(#get, url) with timeout = 10min) }}
+def get = {{ url: string -> client.send(Request.of(#get, url) with (timeout = 10min)) }}
 
 def child: [Async, Console, Http] string -> string = {{ url ->
   match get(url)

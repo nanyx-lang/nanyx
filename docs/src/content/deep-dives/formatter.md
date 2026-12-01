@@ -39,7 +39,9 @@ attaches each comment to a node:
   A comment after the `=` of a union written over lines stays at the end of that line, and those among its cases stay
   beside or above the case they were written with (`Formatter.unionPerLine`).
 - A comment on a line of its own before an `if`'s `else` stays on its own line before the `else`, at its indent, and
-  one after the `else` on its line stays there (`BranchPrinter.commentsAroundElse`).
+  one after the `else` on its line stays there (`BranchPrinter.commentsAroundElse`). One after the `then`, before the
+  first statement of a `then` block, stays there as one after a match arm's `->` does: at the end of the `then`'s
+  line, or on a line of its own at the block's indent (`BranchPrinter.commentsBefore`).
 - A comment on a line of its own is a *leading* comment of the next node that starts after it, and is printed on its
   own line, at that node's indent, before it.
 - A comment with no following node in its block (the end of a file, a match or a lambda body) is printed at the end
@@ -61,7 +63,7 @@ construct are written once, as documents, and the printer decides where to break
   precedence needs them, and nowhere else. A record of plain named fields that is a type application's only argument
   or a tag's payload shares its brackets: `list(price: int)`, not `list((price: int))`
   ([#1628](https://github.com/nanyx-lang/nanyx/issues/1628)). A construct that takes everything after it, such as an
-  `if`, a `match` or a `with` (`Formatter.isOpenEnded`), is bracketed unless nothing follows it (`Position.Tail`). A
+  `if` or a `match` (`Formatter.isOpenEnded`), is bracketed unless nothing follows it (`Position.Tail`). A
   workflow keyword applied to a value, `try x`, `yield x` or `return x`, that is an item in brackets (an argument, a
   field, an element or an entry) is not, since the parser ends it at the item's `,` or line break
   (`Position.endsWithItsItem`, [#2411](https://github.com/nanyx-lang/nanyx/issues/2411)).

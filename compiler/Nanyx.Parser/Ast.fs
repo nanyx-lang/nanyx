@@ -315,6 +315,17 @@ and PatternKind =
     /// `p1 & p2 & ...`: matches when every one of its patterns matches the same value, and binds the names of all
     /// of them. It has two parts or more.
     | AndPattern of Pattern list
+    /// `"{name}: {age:d}"`: a string with holes, which matches a string that its text and holes could have written and
+    /// binds what each hole reads (see the format patterns page). The compiler runs it as a custom pattern of its own
+    /// (see `NyxCompiler.StringPatterns`).
+    | StringTemplatePattern of TemplatePart list
+
+/// A part of a string pattern: text, decoded, which matches itself, or a hole.
+and TemplatePart =
+    | TemplateText of string
+    /// `{name}`, `{_}` or `{(name: T)}`, with a spec after a `:` or none: the pattern that binds what the hole reads, a
+    /// name or `_`; the type it reads, where it is written; and its spec, where it is written, with where.
+    | TemplateHole of binder: Pattern * typeExpr: TypeExpr option * spec: (string * SourceSpan) option
 
 /// A statement in a block and where it came from. Like `Expression`, equality and comparison look only at `Kind`,
 /// and it is printed (`%A`) as its kind alone. Like `Pattern`, it is declared before `Expression`.
@@ -625,7 +636,12 @@ module Pattern =
         | IdentifierPattern _
         | WildcardPattern
         | UnitPattern
-        | ElsePattern -> []
+        | ElsePattern
+        | StringTemplatePattern _ -> []
+
+    /// The patterns that bind what the holes of a string pattern's `parts` read, in order.
+    let templateBinders (parts: TemplatePart list) : Pattern list =
+        parts |> List.choose (function TemplateHole(binder, _, _) -> Some binder | TemplateText _ -> None)
 
     /// `pattern` and every pattern inside it, in order.
     let rec within (pattern: Pattern) : Pattern list =
@@ -639,6 +655,7 @@ module Pattern =
             | ListSplatMiddle(before, after) -> before @ after
             | TagPattern(_, payload)
             | ArgumentTagPattern(_, _, payload) -> Option.toList payload
+            | StringTemplatePattern parts -> templateBinders parts
             | GuardPattern _
             | RangePattern _
             | LiteralPattern _
@@ -660,6 +677,7 @@ module Pattern =
         | ListSplatMiddle(before, after) -> (before @ after) |> List.collect boundNames
         | TagPattern(_, payload)
         | ArgumentTagPattern(_, _, payload) -> payload |> Option.toList |> List.collect boundNames
+        | StringTemplatePattern parts -> templateBinders parts |> List.collect boundNames
         | GuardPattern _
         | RangePattern _
         | LiteralPattern _
@@ -710,7 +728,8 @@ module Pattern =
             | IdentifierPattern _
             | WildcardPattern
             | UnitPattern
-            | ElsePattern -> pattern.Kind
+            | ElsePattern
+            | StringTemplatePattern _ -> pattern.Kind
         { pattern with Kind = kind }
 
     /// `pattern` with `f` applied to the type name of each pattern in it that takes a nominal value apart, `UserId(n)`.
@@ -733,7 +752,35 @@ module Pattern =
             | IdentifierPattern _
             | WildcardPattern
             | UnitPattern
-            | ElsePattern -> pattern.Kind
+            | ElsePattern
+            | StringTemplatePattern _ -> pattern.Kind
+        { pattern with Kind = kind }
+
+    /// `pattern` with `f` applied to each pattern directly inside it.
+    let mapChildren (f: Pattern -> Pattern) (pattern: Pattern) : Pattern =
+        let kind =
+            match pattern.Kind with
+            | TuplePattern(patterns, hasRest) -> TuplePattern(List.map f patterns, hasRest)
+            | AndPattern patterns -> AndPattern(List.map f patterns)
+            | RecordPattern(name, patterns) -> RecordPattern(name, List.map f patterns)
+            | RecordMemberPattern(members, hasRest) -> RecordMemberPattern(members |> List.map (fun (name, p) -> name, f p), hasRest)
+            | ListPattern(patterns, rest) -> ListPattern(List.map f patterns, Option.map f rest)
+            | ListSplatMiddle(before, after) -> ListSplatMiddle(List.map f before, List.map f after)
+            | TagPattern(name, payload) -> TagPattern(name, Option.map f payload)
+            | ArgumentTagPattern(name, arguments, payload) -> ArgumentTagPattern(name, arguments, Option.map f payload)
+            | StringTemplatePattern parts ->
+                parts
+                |> List.map (function
+                    | TemplateHole(binder, written, spec) -> TemplateHole(f binder, written, spec)
+                    | text -> text)
+                |> StringTemplatePattern
+            | LiteralPattern _
+            | IdentifierPattern _
+            | WildcardPattern
+            | UnitPattern
+            | ElsePattern
+            | RangePattern _
+            | GuardPattern _ -> pattern.Kind
         { pattern with Kind = kind }
 
     /// The names `pattern` binds, as `boundNames` gives them, each with the span of the pattern that binds it.

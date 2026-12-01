@@ -188,12 +188,17 @@ module Helpers =
     /// own, except `listCons`, which takes both over, `listConcat`, which copies the first list's cells and makes the
     /// second their tail, the intrinsics that write an array's element, change a mutable array's element and a list
     /// cell's tail or head, which take the value over, the one that says whether a value is held exclusively, which takes
-    /// over the reference it counts, and those that give a task its function and its result, which it keeps.
+    /// over the reference it counts, those that give an array to write into in place, or as an array of another type,
+    /// which take the array over, and those that give a task its function and its result, which it keeps.
     let operandUse (name: string) (index: int) =
         if name = listCons
            || (name = listConcat && index = 1)
            || (name = NyxCompiler.Intrinsics.marraySet && index = 2)
            || (name = NyxCompiler.Intrinsics.arrayWrite && index = 2)
+           || (name = NyxCompiler.Intrinsics.arraySet && index = 2)
+           || (name = NyxCompiler.Intrinsics.arrayReplace && index = 2)
+           || name = NyxCompiler.Intrinsics.arrayExclusive
+           || name = NyxCompiler.Intrinsics.arrayRetyped
            || (name = NyxCompiler.Intrinsics.listSetTail && index = 1)
            || (name = NyxCompiler.Intrinsics.listSetHead && index = 1)
            || name = NyxCompiler.Intrinsics.isExclusive

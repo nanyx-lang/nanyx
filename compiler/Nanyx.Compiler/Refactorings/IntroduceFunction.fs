@@ -100,12 +100,10 @@ let at
     (recompile: string -> CompileResult)
     : Offer list =
     let source = normalised source
+    // The selection less the spaces around it.
+    let selection = SelectedExpression.trimmed source selection
     match result.Syntax, result.Typed with
     | Some syntax, Some typed when selection.End > selection.Start ->
-        // The selection less the spaces around it.
-        let text = SourceSpan.textIn source selection
-        let selection =
-            { selection with Start = selection.Start + (text.Length - text.TrimStart().Length); End = selection.End - (text.Length - text.TrimEnd().Length) }
         let values = topLevelValues syntax
         let refused reason = [ Refused(title, RefactoringKind.Extract, reason) ]
         match selectedIn values selection with

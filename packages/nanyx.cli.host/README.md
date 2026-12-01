@@ -1,7 +1,7 @@
 # nanyx.cli.host
 
 The console host for [Nanyx](https://github.com/nanyx-lang/nanyx): it runs a command-line program, calling its `@entry`,
-or a script's statements, with `Console`, `Env`, `FileSystem`, `Http`, `Random` and `Clock` provided. It is the host a
+or a script's statements, with `Console`, `Env`, `FileSystem`, `Http`, `Random`, `Clock` and `Tcp` provided. It is the host a
 new package gets, and the one a script runs under.
 
 The compiler ships this package, and it builds with that compiler only (`nanyx = "=<version>"`), since a host uses the

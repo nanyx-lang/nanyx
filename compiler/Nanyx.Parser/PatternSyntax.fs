@@ -147,3 +147,46 @@ module PatternSyntax =
         match definition with
         | ValueDef(_, name, Some (Signature signature), body) when (shapeOf name).IsSome -> Some (signature, body)
         | _ -> None
+
+/// A string pattern, `"{name}: {age:d}"` (see `StringTemplatePattern`), is a custom pattern the compiler declares for
+/// it, which runs these prelude functions (see `NyxCompiler.StringPatterns`).
+module StringPatternSyntax =
+    /// Splits the string at the template's text, giving each hole's text and where it starts.
+    let split = "__scanSplit"
+
+    /// Reads a hole's text by its spec, through `Scan`, or says why not.
+    let hole = "__scanHole"
+
+    /// Reads the text of a hole with a type and no spec, through `FromString`, or says why not.
+    let fromString = "__scanFromString"
+
+    /// The tag of the pattern made for the `index`th distinct string pattern of a module, which no code can write
+    /// without its `__`.
+    let tag (index: int) = $"Template__{index}"
+
+    /// `__scanHole(whole, hole, "spec")`: the hole a hole of a template read, and its spec, with the spec's span.
+    let (|HoleCall|_|) (kind: ExpressionKind) =
+        match kind with
+        | FunctionCall(name, _, [ _; read; { Kind = LiteralExpr (StringLit spec); Span = span } ]) when name = hole -> Some (read, spec, span)
+        | _ -> None
+
+/// `scan(text, "{name}: {age:d}")`, or `text \scan("{name}: {age:d}")`: `text` read by a template, given back as a record
+/// of the holes it names, or `#badScan` (see the string patterns page). It is a call of `scan` only where its template
+/// is a string with holes and nothing else follows it, so `xs \scan(0) { + }` is `list.scan`'s. The parser reads the
+/// template as a string pattern, and writes the call as a match of `text` against it, with `__scan` as the arm's body,
+/// which `NyxCompiler.StringPatterns` rewrites.
+module ScanSyntax =
+    let name = "scan"
+
+    let builtIn = "__scan"
+
+    /// The call, spanning `span`, that reads `subject` by `template`.
+    let at (span: SourceSpan) (subject: Expression) (template: Pattern) : Expression =
+        Expression.at span (Match([ subject ], [ [ template ], Expression.at span (IdentifierExpr builtIn) ]))
+
+    /// A call of `scan` (see `at`): the text it reads, its template, and the template's parts.
+    let (|Call|_|) (kind: ExpressionKind) =
+        match kind with
+        | Match([ subject ], [ [ { Kind = StringTemplatePattern parts } as template ], { Kind = IdentifierExpr body } ]) when body = builtIn ->
+            Some (subject, template, parts)
+        | _ -> None

@@ -108,6 +108,8 @@ println("Total: {price:.2f}, {count:,} sold, [{name:<8}]") -- "Total: 2.50, 1,23
 
 A spec the value's type doesn't take, `{price:.2d}`, is an error as the program compiles ([NYX0307](../standard-tools/errors#nyx0307)). A `:` inside brackets in the hole, as in a lambda's annotation, is part of the value, and a hole with no spec writes its value with its `ToString`. To write a value some other way, call a function in the hole.
 
+A string with holes is also a pattern, which reads values back out of a string: `match line | "{name}: {age:d}" -> ...` binds `name` and `age`. See [String patterns](../advanced/string-patterns).
+
 Double-quoted strings have backslash escapes:
 
 | Escape | Stands for |

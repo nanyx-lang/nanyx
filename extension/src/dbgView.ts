@@ -106,6 +106,15 @@ export class DbgView implements vscode.Disposable {
     }
   }
 
+  /** Stops showing the values the run `run` gave, in every file where they are still its. */
+  forgetRun(run: number): void {
+    const files = [...this.files].filter(([, values]) => values.run === run).map(([file]) => file);
+    files.forEach((file) => this.files.delete(file));
+    if (files.length > 0) {
+      this.renderAll();
+    }
+  }
+
   private clear(file: string): void {
     if (this.files.delete(file)) {
       this.renderAll();

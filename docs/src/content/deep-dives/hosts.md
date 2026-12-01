@@ -111,7 +111,8 @@ in progress.
   host (`Contexts.ensureContextAvailable`, [#1811](https://github.com/nanyx-lang/nanyx/issues/1811)). `HostRuntime`,
   which only a host may require, is left out: it has an error of its own, `NYX0238`.
 - **`Env`** is declared in `nanyx.cli/env` (`args`, `variable`, `exit`), and `run` `use`s it beside `Console`, with
-  `FileSystem`, `Http` (see below), `Random` and `Clock`, so its parameter is `[Async, Clock, Console, Env, FileSystem, Http, Random] () -> a`; an entry that requires fewer
+  `FileSystem`, `Http` (see below), `Random`, `Clock` and `Tcp`, so its parameter is
+  `[Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a`; an entry that requires fewer
   contexts fits. The host's prelude re-exports
   `Env`, so its members are ambient names in every module of the program. Its members are functions of the host's own
   over WASI's `args_sizes_get` and `args_get`, `environ_sizes_get` and `environ_get`, and `proc_exit`, declared with
@@ -176,6 +177,17 @@ in progress.
   on the runtime's own import `nanyx:http`, not on WASI, which has no networking (see
   [Foreign functions](./foreign-functions#whats-built)). `nanyx.http`'s module `wire` writes and reads requests
   and responses as the runtime's imports pass them, so the console host and the HTTP host share it.
+- **`Tcp`** is declared in the standard library's `nanyx/tcp`, and both hosts' preludes re-export it, so a script's top
+  level and a def that infers its contexts have it, as they have `Http`. Its members are named `openConnection`, `writeBytes`,
+  `readBytes` and `closeConnection`, since the prelude makes them ambient names in every module, where a plain `open` or `send`
+  would take the place of a name a program imports, and code calls the module's `connect`,
+  `write`, `read` and `close`, written on them. Each host writes them on the runtime's own import `nanyx:tcp`
+  (`nanyx.wasi/tcp`), not on WASI (see [Foreign functions](./foreign-functions#whats-built)): a connect, a write and a
+  read wait on the runtime as a request does, through `nanyx.wasi/runtime`'s `runtimeWait`. A connection carries
+  `Array(U8)`, a byte to an element in one block, and an array literal with spreads joins two in one copy, so a client
+  keeps its own buffer with no type of bytes beside the array. `tcp.fake` is the library's own `Tcp`, connections
+  answered by a function, for a test. Neither host's component root provides it yet, so a component build of a program
+  that requires it is `NYX0237` ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
 - **`Random`** is declared in the standard library's `nanyx/random`, and both hosts' preludes re-export it. Each host
   writes its one member, `bits`, on WASI's `random_get`, which fills 8 bytes that `readI64` then reads: both call
   `systemBits` in the host library `nanyx.wasi` (`nanyx.wasi/preview1`), which their packages depend on.

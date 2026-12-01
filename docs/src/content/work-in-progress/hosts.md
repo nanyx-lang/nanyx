@@ -58,7 +58,7 @@ JavaScript that implements them, and `nanyx build` has to write that file out be
 The [HTTP host](../advanced/hosts#the-http-host) is built: its entry is a `Request -> Response` handler, and
 `nanyx run` serves it with a fresh instance per request. What it still needs:
 
-- **More contexts.** It provides `Http`, `Async`, `Random`, `Clock` and `KeyValue`. `Log` and `Env` are planned, and
+- **More contexts.** It provides `Http`, `Async`, `Random`, `Clock`, `KeyValue` and `Tcp`. `Log` and `Env` are planned, and
   later perhaps a database. `Log` doesn't exist yet. `Env`'s members are written in the console host's root
   module; moved into the [host library](../advanced/hosts#host-libraries) `nanyx.wasi`, they could be shared. It won't
   provide `Console` or `FileSystem`.
@@ -132,16 +132,13 @@ the guarantee up, in two layers.
 ## Hosts provide primitives, and drivers are packages
 
 A host provides a few low-level capabilities, and a client for Redis, Postgres or SMTP is an ordinary package written
-in Nanyx on them. The first is a **`Tcp` context**: connect to a host and port, write, read and close. It is provided
-by the console host and the HTTP host, under `nanyx run` on the runtime's own imports and in a component on
-`wasi:sockets`. TLS comes later, on top of it.
+in Nanyx on them. The first, `Tcp`, is built: the console host and the HTTP host provide it under `nanyx run`, and a
+request's trace holds what each connection read ([Connecting over TCP](../advanced/hosts#connecting-over-tcp)). What is
+still to come:
 
-- **The guarantee holds.** A driver requires `[Tcp]`, and so does everything that calls it, up to the entry; a host
-  that withholds `Tcp` withholds every driver.
-- **Traces still replay.** What a connection reads comes through host calls, so a request's trace replays with no
-  database running.
-- **It runs under every host that provides `Tcp`**, with no host knowing about the database. That is where WASI is
-  heading too: a few standard capabilities, and libraries on them.
+- **`Tcp` in a component**, on `wasi:sockets` ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)). Until then a
+  component build of a program that requires it is `NYX0237`.
+- **TLS**, on top of `Tcp`, which Postgres in production and SMTP need.
 
 It costs each protocol a client written in Nanyx, and the hosts sockets and TLS, once.
 
@@ -202,9 +199,10 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 2. **The test host**: built ([Test builds](../deep-dives/test-builds)).
 3. **The rest of [Serving HTTP](#serving-http).** The HTTP host's component root, exporting `wasi:http/handler`, is
    built ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)).
-4. **A `Tcp` context ([#3428](https://github.com/nanyx-lang/nanyx/issues/3428)), then `nanyx.redis`
-   ([#3429](https://github.com/nanyx-lang/nanyx/issues/3429))**, as [What a host doesn't build in](#what-a-host-doesnt-build-in)
-   plans; then TLS and Postgres.
+4. **`nanyx.redis` ([#3429](https://github.com/nanyx-lang/nanyx/issues/3429))**, on the `Tcp` context the hosts provide,
+   as [What a host doesn't build in](#what-a-host-doesnt-build-in) plans: built, and
+   [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) keeps its todos with it
+   ([Connecting over TCP](../advanced/hosts#connecting-over-tcp)). Next, TLS and Postgres.
 
 # Open questions
 
@@ -216,8 +214,5 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
   it, and how does the build write it out? The playground host ships its runner in `packages/nanyx.playground.host/runner`,
   outside its `sources`, which the compiler built for the browser publishes with the page; a general mechanism is open.
 - **Composing hosts.** Language-level, or a dedicated host? See [Composing hosts](#composing-hosts).
-- **Bytes.** `Tcp` reads and writes `string`s to start with, as `KeyValue` does, which serves a text protocol such as
-  Redis's. A protocol with binary data, such as Postgres's, and Redis's binary-safe values want a bytes type, which the
-  standard library doesn't have.
 - **Loading a host extension's native code** under `nanyx run`, and its imports in a component. See
   [Host extensions](#host-extensions-for-what-needs-native-code).

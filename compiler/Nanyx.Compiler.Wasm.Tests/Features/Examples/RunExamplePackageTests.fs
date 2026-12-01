@@ -21,9 +21,9 @@ let private copyExample (name: string) (directory: string) =
             File.Copy(file, target)
 
 [<Fact>]
-let ``examples/todo.api, which depends on nanyx.json from the index, passes its tests`` () =
+let ``examples/todo.api, which depends on nanyx.json and nanyx.redis from the index, passes its tests`` () =
     use directory = new TempDirectory()
     copyExample "todo.api" directory.Path
     let outcome = nanyxIn directory.Path [ "test" ]
     Assert.True((outcome.ExitCode = 0), $"nanyx test failed:\n{outcome.StandardOutput}\n{outcome.StandardError}")
-    Assert.Contains("8 passed", outcome.StandardOutput)
+    Assert.Contains("11 passed", outcome.StandardOutput)

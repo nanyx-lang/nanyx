@@ -160,6 +160,7 @@ let rec private patternFields (typed: TypedModule) (ty: Ty option) (pattern: Pat
     | ArgumentTagPattern(_, _, Some payload) -> patternFields typed None payload
     | TagPattern(_, None)
     | ArgumentTagPattern(_, _, None)
+    | StringTemplatePattern _
     | GuardPattern _
     | RangePattern _
     | LiteralPattern _

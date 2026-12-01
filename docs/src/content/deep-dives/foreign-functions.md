@@ -79,6 +79,20 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   does; `set(key: i32, keyLength: i32, value: i32, valueLength: i32)` keeps a value, and `delete(key: i32, length: i32)`
   removes one. `nanyx run` keeps the store in `.nanyx/keyvalue/store.json` under the project's root, written after each
   change, so it outlives the server.
+
+  The fifth is `nanyx:tcp` (`Nanyx.Runtime.TcpImport`), the connections the console host and the HTTP host write `Tcp`
+  on ([#3428](https://github.com/nanyx-lang/nanyx/issues/3428)), backed by .NET's `TcpClient`. Connecting, writing and
+  reading are operations, as a request is: `connect(host: i32, length: i32, port: i32)`, `write(connection: i32,
+  bytes: i32, length: i32)` and `read(connection: i32, max: i32)` each start one and give a handle to it at once,
+  signalling the store's waits once it is done; `poll(handle: i32, kind: i32) -> i32` gives -1 while it is pending, and
+  once it is done keeps its answer, writes its kind at `kind` (0 done, 1 the connection couldn't be made, 2 another
+  failure) and gives its length; `forget(handle: i32)` is done with one a cancelled task waited on; `receive` copies
+  the answer, as `nanyx:http`'s does; and `close(connection: i32)` closes a connection. A connection's answer is its
+  number, an `i32`; a write's is empty, since `write` copies the bytes when it starts; a read's is the bytes it read,
+  up to `max` and at most 1 MiB, none once the other end has closed the connection; a failure's is the message saying
+  why. A store's connections are a `TcpImport.Connections`, which `nanyx run` disposes when the run, or the request,
+  ends, closing any the program left open. `nanyx.wasi/tcp` copies an `Array(U8)` into and out of memory a byte at a
+  time.
 - **Host memory.** `nanyx/host.memory` is written over intrinsics of its own, private to the standard library as the
   others are (`__nanyx_memory_allocate`, `__nanyx_memory_read_i32`, `__nanyx_string_address`, ...): a read or a
   write is the one instruction that does it (`CoreIrEmit`'s `memoryAccesses`), a block comes from the allocator every

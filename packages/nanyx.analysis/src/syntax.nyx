@@ -155,6 +155,11 @@ export type PatternKind =
   | #tag(name: string, payload: #some(Pattern) | #none)
   | #argumentTag(name: string, arguments: Expr, payload: #some(Pattern) | #none)
   | #and(list(Pattern))
+  | #template(list(TemplatePart))
+
+--| A part of a string pattern, `"{name}: {age:d}"`: text, which matches itself, or a hole, with
+  the pattern that binds what it reads and its spec, if it has one.
+export type TemplatePart = #text(string) | #hole(binder: Pattern, spec: #some(string) | #none)
 
 --| A type as written.
 export type TypeExpr = (id: NodeId, span: Span, kind: TypeExprKind)

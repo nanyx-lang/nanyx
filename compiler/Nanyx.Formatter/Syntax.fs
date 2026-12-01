@@ -98,6 +98,12 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | GuardPattern predicate -> GuardPattern(expr predicate)
             | TagPattern(n, payload) -> TagPattern(n, Option.map pattern payload)
             | ArgumentTagPattern(n, args, payload) -> ArgumentTagPattern(n, expr args, Option.map pattern payload)
+            | StringTemplatePattern parts ->
+                parts
+                |> List.map (function
+                    | TemplateText s -> TemplateText s
+                    | TemplateHole(binder, written, spec) -> TemplateHole(pattern binder, Option.map typeExpr written, spec))
+                |> StringTemplatePattern
         { p with Kind = kind }
 
     and typeExpr (t: TypeExpr) : TypeExpr =

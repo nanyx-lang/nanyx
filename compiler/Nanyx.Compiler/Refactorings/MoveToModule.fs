@@ -239,8 +239,8 @@ let private usesIn (move: Move) (files: Rename.ModuleFile list) : Uses =
       Others = files |> List.filter (fun moduleFile -> not (PackageModules.samePath moduleFile.Path move.File)) |> List.map (fun moduleFile -> moduleFile, usesOf moduleFile) }
 
 /// The modules from `target` back to it, if the imports of `texts`, the text of each source file of the package of
-/// `move` once it is made, by path, make a cycle through it. Compiling a package as `Package.compilePackageReading` does
-/// reports a cycle among its modules only as a module it can't find (#3454), so it is found here first.
+/// `move` once it is made, by path, make a cycle through it. Compiling the package would report the cycle too, as
+/// `NYX0004` at each import on it, but it is found here first so the refusal can name the modules on it in order.
 let private cycle (move: Move) (target: string) (texts: (string * string) list) =
     let edges =
         texts
