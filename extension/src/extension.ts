@@ -380,6 +380,9 @@ async function restartClient(context: vscode.ExtensionContext, executable: strin
   if (!config.get<boolean>("inlayHints.patternVariables", true)) {
     args.push("--no-pattern-variable-type-hints");
   }
+  if (config.get<boolean>("inlayHints.defaults", false)) {
+    args.push("--default-hints");
+  }
   if (!config.get<boolean>("formattingHints", true)) {
     args.push("--no-format-hints");
   }

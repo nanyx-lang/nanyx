@@ -119,11 +119,8 @@ let private typeSignature (typed: TypedModule) (symbol: Symbol) (info: TypeDefIn
             let associated = info.AssociatedTypes |> List.map (fun name -> $"  {name}: type")
             let lines = associated @ List.map2 (fun (name, _) ty -> $"  {writtenName name}: {ty}") written types
             "(\n" + String.concat "\n" lines + "\n)"
-        | _ ->
-            // Its fields' defaults and `?` as written (see `FieldDefaults.shownWithDefaults`).
-            let shape, spliced = FieldDefaults.shownWithDefaults info.DefaultTexts info.OptionalFields None shape
-            spliced (Unifier.tyToDisplayStringIn typeDefs Source shape)
-    fst (Definition.writtenTypeDefinition writeShape symbol info true)
+        | _ -> Unifier.tyToDisplayStringIn typeDefs Source shape
+    fst (Definition.writtenTypeDefinition None writeShape symbol info true)
 
 /// The compile of the standard-library module `moduleName`, as an import of it checks it: from the checked library (see
 /// `Compiler.compileStandardLibraryModuleReporting`).

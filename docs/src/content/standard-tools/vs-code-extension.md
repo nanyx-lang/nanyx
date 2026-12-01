@@ -123,6 +123,7 @@ yours replace the default. `type.private:nanyx` selects the private ones. Needs 
 | `nanyx.inlayHints.localDefinitions` | on | Show the inferred type of each local `def` that does not write its type. |
 | `nanyx.inlayHints.parameters` | on | Show the inferred type of each lambda parameter that does not write its type. |
 | `nanyx.inlayHints.patternVariables` | on | Show the inferred type of each variable a pattern binds. |
+| `nanyx.inlayHints.defaults` | off | Show what fills in the fields or parameters with [defaults](../tour/records#fields-with-defaults) that a record literal or a call leaves out, after it: `connect(url) timeout = 30`. Hover on a def or a type shows its defaults whether this is on or not. Needs compiler 0.70.0 or later. |
 
 Double-click an inlay hint to write its type into the file as an annotation: `def offset = 1` becomes `def offset: int = 1`, and `def apply = { f -> f(1) }` becomes `def apply = { f: ([c] int -> a) -> f(1) }`. What is written is source, whatever `nanyx.asciiTypes` says, so it type-checks to the same type. A pattern variable, or a name a destructuring `def (a, b) = ...` binds, can't be annotated, so its hint writes nothing; neither does a hint with `???` in it. Needs compiler 0.28.0 or later.
 
