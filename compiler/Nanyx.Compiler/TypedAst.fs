@@ -464,6 +464,9 @@ type TypeDefInfo =
       /// The function that gives the default of each named field of a record type's definition that has one, by the
       /// field's name: its name where this module calls it (see `FieldDefaults`).
       FieldDefaults: Map<string, string>
+      /// The named fields of a record type's definition written `x?: T`, which a literal gives as `x = v` or `x? = o`
+      /// (see `OptionalFieldSyntax`). Each has the default `#none` too.
+      OptionalFields: Set<string>
       /// Declared `dimension Time` or `dimension Bytes(int)`: a kind of quantity, a private nominal type generic in the
       /// number that stores it unless constrained to one (see `Units`).
       IsDimension: bool }

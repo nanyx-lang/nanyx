@@ -214,7 +214,9 @@ and private typeField (c: Cursor) (declared: ResizeArray<Identifier * SourceSpan
         else false
     let fieldName, nameSpan = name c
     declared.Add((fieldName, nameSpan))
-    noOptionalMarker c (optionalField fieldName)
+    // `name?: T`, a field that may be absent (see `OptionalFieldSyntax`).
+    let isOptional = c.Adjacent && c.Is(Operator, "?")
+    if isOptional then c.Take() |> ignore
     if isMut then c.NoteDocumentable fieldStart nameSpan.Start
     if not c.OnSameLine || not (c.Is Colon || c.Is DoubleColon) then raise NoMatch
     c.Take() |> ignore
@@ -224,7 +226,15 @@ and private typeField (c: Cursor) (declared: ResizeArray<Identifier * SourceSpan
             let token = c.Take()
             TypeExpr.at (c.SpanOf token) TypeKeyword
         else typeExpr c
+    let defaultStart = c.Start
     let defaultValue = fieldDefault c
+    let value, defaultValue =
+        if not isOptional then value, defaultValue
+        elif defaultValue.IsSome then
+            c.Report defaultStart $"A field marked optional with `?` has the default `#none` already: write `{Names.written fieldName}?: T` without one, or `{Names.written fieldName}: T = ...` without the `?`"
+        else
+            let optional, none = OptionalFieldSyntax.declared value
+            optional, Some none
     c.Declare NamedFieldValue value.Id [ fieldName, nameSpan ]
     attributes @ [ TypeField(fieldName, isMut, Some value, defaultValue) ]
 
@@ -475,6 +485,8 @@ and internal typePostfix (c: Cursor) =
             let held = typeAtom c
             TypeExpr.at (c.SpanFrom start) (TypeApply(CellPassingSyntax.typeName, [ held ]))
         else typeAtom c
+    // `name?: T` is a field marked optional, which a reading of the brackets as a record reads.
+    if c.Adjacent && c.Is(Operator, "?") && c.IsAt(1, Colon) then raise NoMatch
     noOptionalMarker c "A type can't be marked optional with `?`: write a value that may be absent as `#some(T) | #none`"
     atom
 

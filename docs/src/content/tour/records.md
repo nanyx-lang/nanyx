@@ -238,8 +238,37 @@ println(describe(bob))
 
 The field is always there, so a record of this type is built with a value for it, `#none` when there is nothing to say. Tags of your own can say why a value is missing, as `#unknown | #declined | #some(string)` does.
 
-There is no `?` that marks a field or a type optional: `petsName?: string` is an error, which says to write the union instead.
+A field of a type can say this in short with `?`. `petsName?: string` is `petsName: #some(string) | #none` with the
+default `#none` (see [Fields with defaults](#fields-with-defaults)), and its type is that union wherever it is read. A
+record of the type gives it a `string`, which is wrapped in `#some`, gives it an option as it is with `?` after the
+field's name, or leaves it out:
 
+```nanyx
+type Pet = (name: string, nickname?: string)
+
+def found = #some("Rexy")
+
+def describe = { (pet: Pet) ->
+  match pet.nickname
+    | #some(nick) -> "{pet.name}, called {nick}"
+    | #none -> pet.name
+}
+
+println(describe(Pet(name = "Rex", nickname = "Rexy"))) -- Rex, called Rexy
+println(describe(Pet(name = "Rex", nickname? = found))) -- Rex, called Rexy
+println(describe(Pet(name = "Rex"))) -- Rex
+```
+
+Which one is meant depends on how the field is written, never on the value's type, so a field whose type is itself an
+option, `value?: #some(int) | #none`, wraps it once more. `x? = o` for a field that isn't marked optional is an error
+([NYX0332](../standard-tools/errors#nyx0332)), and so is `?` where a default couldn't be, such as on a field of a
+record type no `type` names. A type alone can't be marked optional: `string?` is an error, which says to write the union
+instead.
+
+`with` sets a field to what it is given as it is, since the record it updates may not carry the type's name: it sets an
+optional field to an option, `p with (nickname = #some("Rexy"))`. To give it a `string`, make the record with the
+type's constructor and a spread, `Pet(...p, nickname = "Rexy")`. `p with (nickname = "Rexy")` is an error that says both
+([NYX0333](../standard-tools/errors#nyx0333)).
 # Fields that hold functions
 
 A field can hold a function. Call it as you would call a function, through the record: `counter.add(1, 2)` calls the function in `counter`'s `add` field.

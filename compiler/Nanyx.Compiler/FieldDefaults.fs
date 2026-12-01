@@ -80,11 +80,23 @@ let private misplaced (module': Module) : Diagnostic list =
         |> List.collect (fun typeExpr ->
             match typeExpr.Kind with
             | TypeRecord fields
-            | TypeOpenRecord(fields, _) when not (isParameters written typeExpr) ->
+            | TypeOpenRecord(fields, _) ->
+                let parameters = isParameters written typeExpr
                 fields
                 |> List.choose (function
-                    | TypeField(field, _, _, Some value) when not (allowed.Contains value.Id) ->
-                        if isPositional field then
+                    | TypeField(field, _, Some fieldType, Some value) when not (allowed.Contains value.Id) ->
+                        let isOptional = match fieldType, Some value with OptionalFieldSyntax.Declared _ -> true | _ -> false
+                        if parameters && not isOptional then None
+                        elif isOptional then
+                            let message =
+                                match written.As with
+                                | SyntaxTree.TypeBody name when written.Type.Id = typeExpr.Id ->
+                                    $"A field of '{name}' can't be marked optional with `?`, because '{name}' is declared in a block: declare it at the top level of its module"
+                                | _ when parameters -> "A parameter can't be marked optional with `?` yet: take `#some(T) | #none`, and pass `#none` where there is nothing to give"
+                                | _ ->
+                                    $"Only a field of a type that a `type` declares can be marked optional with `?`, since what it fills in belongs to the type's name: declare a type with the field `{field}?`, or write its type as `#some(T) | #none`"
+                            Some (Diagnostics.at DiagnosticCodes.DefaultWithoutTypeName value.Span message |> Diagnostics.about field)
+                        elif isPositional field then
                             let message = "Only a named field can have a default: a positional field is always given, so give this one a name, or leave its default out"
                             Some (Diagnostics.at DiagnosticCodes.PositionalFieldDefault value.Span message)
                         else
@@ -188,14 +200,76 @@ let fillCall (state: InferState) (expr: Expression) (info: TypeDefInfo) (underly
     | Some (fields, order), Some declared -> fill state expr expr.Id info declared fields order inputTy
     | _ -> inputTy, state
 
-/// `expr` with the defaults inference filled in (`filled`, by the node of the literal or constructor call) written in
-/// after the fields written, each as the call of the function that gives it.
-let writeFilled (filled: Map<NodeId, (Identifier * Expression) list>) (expr: Expression) : Expression =
-    if filled.IsEmpty then
+/// The type with optional fields the record literal `expr` is expected to be, if it is one.
+let expectedWithOptionals (state: InferState) (expr: Expression) : TypeDefInfo option =
+    expectedWithDefaults state expr |> Option.map fst |> Option.filter (fun info -> not info.OptionalFields.IsEmpty)
+
+/// `fields`, the fields a literal or a constructor call of the type `info` writes, with what each gives an optional
+/// field as the option it is: `x = v` as `#some(v)`, a node made up for it, and `x? = o` as `o`; and `state` with how
+/// each is written noted for the backend. `x? = o` for a field that isn't optional is left as it is, an error where
+/// it is inferred.
+let optionalArguments (state: InferState) (info: TypeDefInfo) (fields: RecordField list) : RecordField list * InferState =
+    if info.OptionalFields.IsEmpty then
+        fields, state
+    else
+        fields
+        |> List.mapFold (fun (state: InferState) field ->
+            match field with
+            | NamedField(name, ({ Kind = OptionalFieldSyntax.Given option } as given)) when info.OptionalFields.Contains name ->
+                NamedField(name, option), { state with OptionalArguments = state.OptionalArguments |> Map.add given.Id None }
+            | NamedField(name, ({ Kind = OptionalFieldSyntax.Given _ })) -> field, state
+            | NamedField(name, value) when info.OptionalFields.Contains name ->
+                let wrapped = Expression.from value (TagExpr("some", Some value))
+                NamedField(name, wrapped), { state with OptionalArguments = state.OptionalArguments |> Map.add value.Id (Some wrapped.Id) }
+            | _ -> field, state) state
+
+/// `args`, the arguments of a call of the constructor of the type `info`, with what each gives an optional field as the
+/// option it is (see `optionalArguments`): those of a record, or of a record with spreads.
+let optionalCallArguments (state: InferState) (info: TypeDefInfo) (args: Expression list) : Expression list * InferState =
+    match args with
+    | [ { Kind = RecordExpr fields } as arg ] ->
+        let fields, state = optionalArguments state info fields
+        [ { arg with Kind = RecordExpr fields } ], state
+    | [ { Kind = SpreadSyntax.Call _ & FunctionCall(spread, span, [ { Kind = RecordExpr parts } as record ]) } as arg ] ->
+        let parts, state = optionalArguments state info parts
+        [ { arg with Kind = FunctionCall(spread, span, [ { record with Kind = RecordExpr parts } ]) } ], state
+    | _ -> args, state
+
+/// The error for `record with (field = value)`, where `record`, typed `typedRecord`, is of a type whose `field` is
+/// marked optional with `?`, and `value`, typed `typedValue`, isn't an option: `with` sets a field to what it is given,
+/// as it is, so it doesn't wrap the value as a literal of the type does. None where the value may be an option.
+let valueForOptional (state: InferState) (typedRecord: TypedExpr) (record: Expression) (field: Identifier) (value: Expression) (typedValue: TypedExpr) : Diagnostic option =
+    let mayBeOption =
+        match Unifier.unalias (resolveSoFar state typedValue.Type) with
+        | TyUnion _
+        | TyTag _
+        | TyVar _ -> true
+        | _ -> false
+    match resolveSoFar state typedRecord.Type with
+    | TyAlias(name, _, _) when not mayBeOption ->
+        match TypeResolution.tryFindTypeDef name state with
+        | Some info when info.OptionalFields.Contains field ->
+            let recordText = match record.Kind with IdentifierExpr written -> written | _ -> "..."
+            let message =
+                $"'{field}' is marked optional with `?`, so it holds `#some(...)` or `#none`, and `with` sets it to what it is given as it is: write `{field} = #some(...)`, or make the record with `{name}(...{recordText}, {field} = ...)`, which gives it the value"
+            Some (Diagnostics.at DiagnosticCodes.OptionalFieldInWith value.Span message |> Diagnostics.about field)
+        | _ -> None
+    | _ -> None
+/// `expr` with what inference read in the literals and constructor calls of types with defaults written in: each value
+/// given to an optional field as the option it is (`optional`, by the node of the value, see `optionalArguments`), and
+/// each default filled in (`filled`, by the node of the literal or call) after the fields written, as the call of the
+/// function that gives it.
+let writeFilled (optional: Map<NodeId, NodeId option>) (filled: Map<NodeId, (Identifier * Expression) list>) (expr: Expression) : Expression =
+    if filled.IsEmpty && optional.IsEmpty then
         expr
     else
         let rec walk (current: Expression) : Expression =
             let current = SyntaxTree.mapChildren walk current
+            match optional |> Map.tryFind current.Id, current.Kind with
+            | Some (Some wrapper), _ -> { Kind = TagExpr("some", Some (withFilled current)); Span = current.Span; Id = wrapper }
+            | Some None, OptionalFieldSyntax.Given option -> option
+            | _ -> withFilled current
+        and withFilled (current: Expression) : Expression =
             match filled |> Map.tryFind current.Id with
             | None -> current
             | Some calls ->

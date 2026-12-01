@@ -197,6 +197,10 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
             match defaultValue with
             | Some value -> cat [ typeExpr t; text " = "; expressionFollowed value ]
             | None -> typeExpr t
+        // `x?: T`, a field marked optional (see `OptionalFieldSyntax`).
+        | TypeField(n, isMutable, Some fieldType, defaultValue) when (match fieldType, defaultValue with OptionalFieldSyntax.Declared _ -> true | _ -> false) ->
+            let written = match fieldType, defaultValue with OptionalFieldSyntax.Declared written -> written | _ -> fieldType
+            cat [ (if isMutable then text "mut " else Doc.empty); text (Names.written n); text "?: "; typeExpr written ]
         | TypeField(n, isMutable, typeOpt, defaultValue) ->
             cat [
                 (if isMutable then text "mut " else Doc.empty)

@@ -102,6 +102,8 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
         let fieldDoc index field =
             let isLast = index = count - 1
             match field with
+            // `x? = o`, an option given to an optional field as it is (see `OptionalFieldSyntax`).
+            | NamedField(n, { Kind = OptionalFieldSyntax.Given value }) -> cat [ text (Names.written n); text "? = "; item isLast value ]
             | NamedField(n, value) -> cat [ text (Names.written n); text " = "; item isLast value ]
             | PositionalField value when spread -> cat [ text "..."; item isLast value ]
             | PositionalField value -> item isLast value

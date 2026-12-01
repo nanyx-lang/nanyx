@@ -159,10 +159,13 @@ let rec private doubleQuoted (c: Cursor) : Expression =
     if parts |> Seq.exists (function StringExpr _ -> true | StringText _ -> false) then Expression.at span (InterpolatedString(List.ofSeq parts))
     else Expression.at span (LiteralExpr(StringLit(parts |> Seq.choose (function StringText text -> Some text | StringExpr _ -> None) |> String.concat "")))
 
-/// `name = value` or `value`, a field of a record or tuple, or an argument.
+/// `name = value` or `value`, a field of a record or tuple, or an argument. `name? = value` gives an optional field an
+/// option as it is (see `OptionalFieldSyntax`).
 and private recordField (c: Cursor) : RecordField =
     let named () =
         let fieldName, nameSpan = name c
+        let isOptional = c.Adjacent && c.Is(Operator, "?")
+        if isOptional then c.Take() |> ignore
         c.Expect Equals |> ignore
         // A value on the lines after the `=`, indented further, is a block the layout pass opens, as a def's is (rule 2):
         // its single expression, or its statements.
@@ -174,6 +177,7 @@ and private recordField (c: Cursor) : RecordField =
                 | { Kind = Block [ { Kind = ExprStatement single } ] } -> single
                 | block -> block
             | _ -> expression Crossing c
+        let value = if isOptional then OptionalFieldSyntax.given value else value
         c.Declare NamedFieldValue value.Id [ fieldName, nameSpan ]
         NamedField(fieldName, value)
     // `named` takes a name and then expects `=`: where a name has no `=` after it, it would fail there, and is not tried.
@@ -181,6 +185,7 @@ and private recordField (c: Cursor) : RecordField =
         if c.Is BacktickedName then true
         elif not (c.Is Name || c.Is Keyword) then false
         elif c.IsAt(1, Equals) then true
+        elif c.AdjacentAt 1 && c.IsAt(1, Operator, "?") && c.IsAt(2, Equals) then true
         else
             c.NoteAt(1, "`=`")
             false
