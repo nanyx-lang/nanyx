@@ -231,6 +231,9 @@ and private call (c: Cursor) : Expression =
         Expression.at (c.SpanFrom start) (FunctionCall(callee, Some calleeSpan, [ lambda ]))
     else
     if not (c.Adjacent && c.Is LeftParen) then raise NoMatch
+    match (if callee = ScanSyntax.name then c.Attempt(fun () -> scanArguments c) else None) with
+    | Some (subject, template) -> ScanSyntax.at (c.SpanFrom start) subject template
+    | None ->
     let args = callArguments c
     let mutable result = Expression.at (c.SpanFrom start) (FunctionCall(callee, Some calleeSpan, args))
     while c.Adjacent && c.Is LeftParen do
@@ -241,6 +244,24 @@ and private call (c: Cursor) : Expression =
         let calling = Statement.at span (ExprStatement(Expression.at span (FunctionCall(CallResultSyntax.name, None, args))))
         result <- Expression.at span (Block [ definition; calling ])
     result
+
+/// `(text, "{name}: {age:d}")` after `scan`: the text, and the template, a string with holes read as a string pattern,
+/// with nothing after them (see `ScanSyntax`). Anything else is an ordinary call's arguments.
+and private scanArguments (c: Cursor) : Expression * Pattern =
+    c.Expect LeftParen |> ignore
+    let subject = expression Crossing c
+    if not (c.Is Comma) then raise NoMatch
+    c.Take() |> ignore
+    let template = scanTemplate c
+    if not (c.Is RightParen) then raise NoMatch
+    c.Take() |> ignore
+    if lambdaFollows c then raise NoMatch
+    subject, template
+
+/// A string with holes, the template of a `scan`, read as a string pattern (see `ScanSyntax`).
+and private scanTemplate (c: Cursor) : Pattern =
+    if not (c.Is StringStart) then raise NoMatch
+    DescentPatterns.stringTemplatePattern c
 
 /// Whether `contextMember` can read past the name at the cursor: a capitalised name with `(` straight after it. Where a
 /// name is there without them, it would fail having taken the name, and this notes that (see `Cursor.AttemptIf`).
@@ -603,9 +624,26 @@ and private withPipes (lines: Lines) (c: Cursor) (value: Operand) : Operand =
         | Crossing -> across c (fun c -> c.Is Backslash)
         | Inline -> c.Is Backslash
     let mutable result = value
+    // `\scan("{name}: {age:d}")`, with nothing after the template (see `ScanSyntax`).
+    let scanStep () =
+        let start = c.Start
+        c.Expect(Name, ScanSyntax.name) |> ignore
+        if not (c.Adjacent && c.Is LeftParen) then raise NoMatch
+        c.Take() |> ignore
+        let template = scanTemplate c
+        if not (c.Is RightParen) then raise NoMatch
+        c.Take() |> ignore
+        if lambdaFollows c then raise NoMatch
+        template, c.SpanFrom start
     while pipeNext () do
         c.Take() |> ignore
         if not c.OnSameLine then raise NoMatch
+        match (if c.Is(Name, ScanSyntax.name) then c.Attempt scanStep else None) with
+        | Some (template, targetSpan) ->
+            let acc, accText = result
+            let span = SourceSpan.between accText targetSpan
+            result <- ScanSyntax.at span acc template, span
+        | None ->
         let step, targetSpan = pipeTarget c
         let acc, accText = result
         let span = SourceSpan.between accText targetSpan

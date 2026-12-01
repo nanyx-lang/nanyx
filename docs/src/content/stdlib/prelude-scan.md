@@ -166,4 +166,13 @@ def bool.tryScan: string, string -> #some(bool) | #badScan(BadScan)
 `text` read as the bool `spec` writes it as, `"true"` or `"false"` as a string is (see
 [`string.tryScan`](#stringtryscan)): `bool.tryScan("  true", ">6")` is `#some(true)`.
 
+## `ScanHole`
+
+```nanyx fragment
+type ScanHole = (text: string, at: int)
+```
+
+The text a hole of a string pattern, or of a `scan`'s template, ran over, and the byte of the
+whole text it starts at.
+
 <!-- End of the generated reference. -->
