@@ -158,9 +158,8 @@ def main: [KeyValue] Request -> Response = { _ ->
 `nanyx run` keeps the store in a file in the project's `.nanyx/keyvalue`, beside its traces, with a `.gitignore` that
 keeps it out of git: what one request sets, a later one gets, and so does a restarted server. Each request still has an
 instance of its own, and reads the store through a call of the host's, so a request's trace holds what it read there,
-as it holds the time it read. [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api)
-keeps its todos in it, each as its JSON, behind a `TodoStore` context of its own, so that only its `@entry` requires
-`KeyValue`.
+as it holds the time it read. A program whose data outgrows it keeps it in a database over [`Tcp`](#connecting-over-tcp)
+instead.
 
 A test gives the code it tests a store kept in memory, with no host and no file, with `keyvalue.inMemory`, which takes
 the entries the store starts with; a `use` of `KeyValue(get = ..., set = ..., delete = ..., keys = ...)` makes any
@@ -254,6 +253,12 @@ def main: [Async, Tcp] Request -> Response = { _ ->
 replays with no server running; a replay whose program writes something else to a connection than the request did stops
 there. A connection the program leaves open is closed when its run, or under the HTTP host its request, ends. A
 component doesn't provide `Tcp` yet ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
+
+[nanyx.redis](https://github.com/nanyx-lang/redis), from the package index, is such a client: a Redis client written
+over `Tcp`, with `fake.serve`, a Redis kept in memory, for tests.
+[`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) keeps its todos in Redis with it,
+behind a `TodoStore` context of its own, so that only its `@entry` requires `Tcp`: its tests run the routes against a
+list in memory, and the Redis-backed store against `fake.serve`.
 
 # The playground host
 
