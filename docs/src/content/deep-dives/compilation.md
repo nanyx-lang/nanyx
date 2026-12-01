@@ -143,6 +143,11 @@ pass is `DeferredErrors.deferErrors`, and the backend lowers what it leaves to a
   NYX0111 gains the type and the names, each as a fix, in `state.FailedExprs` too, so the deferral pass, which finds
   the diagnostics it places there, defers the message that was reported. Hover reads the same from the typed module
   (`Hover.holeAt`).
+- **A lambda whose body failed gives back what its caller expects.** Its result is a variable, constrained to the
+  error type before the call it is passed to constrains it, so that call, whose constraint is solved first, decides it:
+  `apply { v -> v + 10 }`, `apply` taking a `string -> int`, is a `string -> int`. The backend lowers it at the
+  signature the callee calls it at, so the call reaches its trap ([#3462](https://github.com/nanyx-lang/nanyx/issues/3462)).
+  Where nothing else says, its result is the error type.
 - **Conflicts among constraints.** Once the module is checked, its constraints are solved past each failure: the
   constraints from where it failed are set aside and the rest solved again, until they agree. The variables of a
   failed constraint's expected side that nothing else fixes are bound to the error type, solved after everything else

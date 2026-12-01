@@ -167,6 +167,50 @@ def main = {
     Assert.Contains(":6:17: error NYX0201: Type mismatch: 'string' vs 'int' (deferred from compile time)", outcome.StandardError)
     Assert.DoesNotContain("Runtime error", outcome.StandardError)
 
+[<Fact>]
+let ``Run - a lambda with a deferred error reports it when the function it is passed to calls it (#3462)`` () =
+    let source =
+        normalized """def apply: (string -> int) -> int = { f -> f("x") }
+
+println("before")
+dbg(apply { v -> v + 10 })
+"""
+    let outcome = runSource source
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Equal("before\n", outcome.StandardOutput)
+    Assert.Contains(":4:18: error NYX0201: Type mismatch", outcome.StandardError)
+    Assert.Contains("(deferred from compile time)", outcome.StandardError)
+    Assert.DoesNotContain("Runtime error", outcome.StandardError)
+
+[<Fact>]
+let ``Run - a lambda with a deferred error that map.update calls reports it (#3462)`` () =
+    let source =
+        normalized """def m = ["a" => 1]
+
+println("before")
+dbg(m \map.update("a", { v -> v + 10 }))
+"""
+    let outcome = runSource source
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Equal("before\n", outcome.StandardOutput)
+    Assert.Contains(":4:31: error NYX0201: Type mismatch", outcome.StandardError)
+    Assert.Contains("(deferred from compile time)", outcome.StandardError)
+    Assert.DoesNotContain("Runtime error", outcome.StandardError)
+
+[<Fact>]
+let ``Run - a lambda with a deferred error that is passed but never called lets the program run to its end (#3462)`` () =
+    let source =
+        normalized """def ignore: (string -> int) -> int = { f -> 1 }
+
+dbg(ignore { v -> v + 10 })
+println("after")
+"""
+    let outcome = runSource source
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Contains("after\n", outcome.StandardOutput)
+    Assert.Contains("Running with 1 deferred error", outcome.StandardError)
+    Assert.DoesNotContain("Runtime error", outcome.StandardError)
+
 /// A package whose @entry reaches a deferred error, with another file that has one it never reaches.
 let private packageWithDeferredErrors =
     let main =
