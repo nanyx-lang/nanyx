@@ -79,6 +79,26 @@ let private compileOf (modules: PackageModules) (file: string) : CompileResult =
         compiled[file] <- (written, result)
         result.Value
 
+/// A public module of a package, compiled: what it exports, each with its symbol and the import that brings it in but
+/// without its doc comment, and the compile its doc comments are read from, as of `File`, the module's first file.
+type internal PackageModuleExports = { Exports: ModuleExports; File: string; Result: CompileResult }
+
+/// The public module `moduleName` of `package`, compiled (see `PackageModuleExports`). `None` when it doesn't check.
+let internal moduleExportsOf (package: LibraryPackage) (moduleName: string) : PackageModuleExports option =
+    moduleFileOf package moduleName
+    |> Option.bind (fun file ->
+        let result = compileOf package.Modules file
+        result.Typed
+        |> Option.map (fun typed ->
+            let files = package.Modules.Modules |> Map.find moduleName
+            let byFile = StandardLibraryDocs.exportsIn files typed (fun _ -> None)
+            let import = Some $"import {importPathOf package moduleName}"
+            let exports =
+                files
+                |> List.collect (fun file -> byFile |> Map.tryFind file |> Option.defaultValue [])
+                |> List.map (fun export -> exportOf typed import export, export.Symbol)
+            { Exports = { ModuleName = importPathOf package moduleName; Typed = typed; Exports = exports }; File = file; Result = result }))
+
 /// What the module at `importPath` (`nanyx.fs/path`) of one of `packages` exports, in the order its files declare them,
 /// each with the import that brings it in and its doc comment, whose links lead where `linkTo` says. `None` when none
 /// of `packages` has a public module of that path.
@@ -89,16 +109,7 @@ let exports (linkTo: Func<SourceSpan, string>) (packages: LibraryPackage list) (
         let packageName, moduleName = importPath.Substring(0, slash), importPath.Substring(slash + 1)
         packages
         |> List.tryFind (fun package -> package.Name = packageName && List.contains moduleName package.Modules.PublicModules)
-        |> Option.bind (fun package ->
-            moduleFileOf package moduleName
-            |> Option.bind (fun file ->
-                let result = compileOf package.Modules file
-                result.Typed
-                |> Option.map (fun typed ->
-                    let files = package.Modules.Modules |> Map.find moduleName
-                    let reader = Documentation.Reader(file, result, 0, linkTo)
-                    let byFile = StandardLibraryDocs.exportsIn files typed (fun _ -> None)
-                    files
-                    |> List.collect (fun file -> byFile |> Map.tryFind file |> Option.defaultValue [])
-                    |> List.map (fun export ->
-                        { exportOf typed (Some $"import {importPath}") export with Doc = reader.ForSymbol export.Symbol }))))
+        |> Option.bind (fun package -> moduleExportsOf package moduleName)
+        |> Option.map (fun compiled ->
+            let reader = Documentation.Reader(compiled.File, compiled.Result, 0, linkTo)
+            compiled.Exports.Exports |> List.map (fun (export, symbol) -> { export with Doc = reader.ForSymbol symbol }))

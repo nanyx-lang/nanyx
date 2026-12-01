@@ -4,13 +4,14 @@ open System
 open Xunit
 open NyxCompiler
 open NyxCompiler.LibrarySearch
+open Nanyx.Compiler.Tests.TestSupport
 
-// Searching the standard library by name, by type, or both (`nanyx search`).
+// Searching the standard library, and the packages a build can use, by name, by type, or both (`nanyx search`).
 
 /// What matches `query`, best first.
 let private search (query: string) =
     match parse query with
-    | Ok parsed -> LibrarySearch.search (Func<_, _>(fun _ -> "")) parsed
+    | Ok parsed -> LibrarySearch.search (Func<_, _>(fun _ -> "")) [] parsed
     | Error message -> failwith message
 
 /// The match named `name` among those for `query`, and its place in them.
@@ -19,6 +20,8 @@ let private find (query: string) (name: string) =
     match matches |> List.tryFindIndex (fun found -> found.Name = name) with
     | Some index -> index, matches.[index]
     | None -> failwith $"""{name} does not match {query}; these do: {matches |> List.map _.Name |> String.concat ", "}"""
+
+let private parsed (query: string) = parse query |> Result.defaultWith failwith
 
 let private isFound (query: string) (name: string) =
     search query |> List.exists (fun found -> found.Name = name)
@@ -150,3 +153,29 @@ let ``A library module is compiled from the checked library, checking nothing`` 
     let result = Compiler.compileStandardLibraryModuleReporting listener "text"
     Assert.True(result.TypeChecked)
     Assert.Empty(started)
+
+[<Fact>]
+let ``A search finds a path dependency's exports, with their import and doc comment`` () =
+    use package =
+        appWithPathDependency
+            [ "strings.nyx",
+              """--| Shouting.
+export module strings
+
+--| `s`, shouted.
+export def shout: string -> string = { s -> s ++ "!" }
+""" ]
+    let matches = LibrarySearch.search (Func<_, _>(fun _ -> "")) (dependenciesOfApp package) (parsed "string -> string")
+    let shout = matches |> List.find (fun found -> found.Name = "shout")
+    Assert.Equal((Equal, Some "import acme.util/strings", Some "`s`, shouted."), (shout.Rank, shout.Import, shout.Doc))
+    Assert.DoesNotContain(search "string -> string", fun found -> found.Name = "shout")
+
+[<Fact>]
+let ``A query is unified only with the exports whose shape fits it`` () =
+    use package = appWithPathDependency [ "many.nyx", manyDefs 2_000 ]
+    let packages = dependenciesOfApp package
+    // The dependency's 2,000 `int -> int` defs give a query of another result no more work.
+    Assert.Equal(typeMatchesTried [] (parsed "int -> string"), typeMatchesTried packages (parsed "int -> string"))
+    Assert.True(typeMatchesTried [] (parsed "int -> string") * 4 < typeMatchesTried [] (parsed "a"))
+    let matches = LibrarySearch.search (Func<_, _>(fun _ -> "")) packages (parsed "int -> int")
+    Assert.Equal(2_000, matches |> List.filter (fun found -> found.Import = Some "import acme.util/many") |> List.length)
