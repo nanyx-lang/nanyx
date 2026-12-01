@@ -403,7 +403,8 @@ and private bracketItems (c: Cursor) : Choice<Choice<Expression list, Expression
 /// A table (see `TableSyntax`): a header row of field names, `| a | b |`, and then rows of cells, each on a line of its
 /// own and spanning its `|`s, in `[` and `]`: the list of a record for each row, with the header's fields. The header
 /// row starts on the line after the `[` and the `]` goes on a line of its own, or the header follows the `[` straight
-/// away, `[| a | b |`, and the `]` the last row's `|`.
+/// away, `[| a | b |`, and the `]` the last row's `|`. A blank cell, `|  |`, leaves its field out of its row's record,
+/// so that the field takes its default, or none for an optional one.
 and private table (c: Cursor) : Expression =
     let start = c.Start
     c.Expect LeftBracket |> ignore
@@ -419,16 +420,20 @@ and private table (c: Cursor) : Expression =
         c.Take() |> ignore
         let cells = ResizeArray()
         while c.OnSameLine && not (c.Is RightBracket) do
-            cells.Add(expression Crossing c)
-            if not c.OnSameLine then raise NoMatch
+            if c.Is Bar then cells.Add None
+            else
+                cells.Add(Some(expression Crossing c))
+                if not c.OnSameLine then raise NoMatch
             c.Expect Bar |> ignore
         if cells.Count <> header.Count then
-            c.Report rowStart $"This row has {cells.Count} cells, but the table's header names {header.Count} fields: each row has a value for each field"
+            c.Report rowStart $"This row has {cells.Count} cells, but the table's header names {header.Count} fields: each row has a cell for each field, left blank to leave the field out"
         let fields =
             Seq.zip header cells
-            |> Seq.map (fun ((field, fieldSpan), value) ->
-                c.Declare NamedFieldValue value.Id [ field, fieldSpan ]
-                NamedField(field, value))
+            |> Seq.choose (fun ((field, fieldSpan), cell) ->
+                cell
+                |> Option.map (fun value ->
+                    c.Declare NamedFieldValue value.Id [ field, fieldSpan ]
+                    NamedField(field, value)))
             |> List.ofSeq
         rows.Add(Expression.at (c.SpanFrom rowStart) (RecordExpr fields))
     if rows.Count = 0 then c.Report c.LastEnd "A table literal has a row of values under its header"

@@ -49,9 +49,10 @@ let rec expectLiteralResult (body: Expression) (expected: Ty) (state: InferState
     | _ -> state
 
 /// The type `expr` is checked against, as far as `state` has settled it, aliases looked through, if what it is written in
-/// expects one.
+/// expects one, or if it is the last statement of a typed def's block: a literal on the lines under a def's `=` is
+/// checked as one on its line is.
 let private expectedOf (state: InferState) (expr: Expression) : Ty option =
-    state.ExpectedTypes |> Map.tryFind expr.Id |> Option.map (resolveSoFar state >> Unifier.unalias)
+    expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state >> Unifier.unalias)
 
 /// Whether what `expr` is written in expects a `char` of it (see `CharLiterals`).
 let expectsChar (state: InferState) (expr: Expression) : bool =

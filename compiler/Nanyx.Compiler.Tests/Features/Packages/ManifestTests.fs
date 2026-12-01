@@ -288,6 +288,24 @@ let ``A dependency the compiler doesn't ship needs a from`` () =
     Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, code)
     Assert.StartsWith("The compiler doesn't ship the dependency 'acme.util', so it needs a `from`", message)
 
+[<Fact>]
+let ``A table of dependencies leaves a shipped package's from blank`` () =
+    let manifest =
+        okOf
+            """
+package = (name = "demo", version = "0.1.0")
+dependencies = [
+  | package     | from            |
+  | "acme.core" | #version("1.2") |
+  | "nanyx.fs"  |                 |
+]
+"""
+    Assert.Equal<(string * DependencySource) list>(
+        [ "acme.core", FromIndex (VersionRequirement.tryParse "1.2").Value
+          "nanyx.fs", FromIndex (VersionRequirement.tryParse Toolchain.version).Value ],
+        manifest.Dependencies |> List.map (fun dependency -> dependency.Name, dependency.Source)
+    )
+
 // Where a package is found: one `from` tag per entry.
 
 [<Fact>]

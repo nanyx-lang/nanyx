@@ -28,6 +28,10 @@ def c: Config = (main = (url = "m"), others = [(url = "n"), (url = "o", tags = [
     compileClean source |> ignore
 
 [<Fact>]
+let ``A literal on the lines under a def's equals sign is filled in as one on its line is`` () =
+    compileClean (options + "def os: list(Options) =\n  [(url = \"x\"), (url = \"y\", timeout = 5)]\n") |> ignore
+
+[<Fact>]
 let ``A spread in the constructor gives its fields, and the defaults fill in the rest`` () =
     compileClean (options + "def partial = (url = \"x\")\ndef o = Options(...partial, timeout = 5)\n") |> ignore
 

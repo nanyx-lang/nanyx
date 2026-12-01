@@ -278,7 +278,21 @@ def namesAndAges = [
 ]
 ```
 
-This is the list `[(name = "Alex", age = 22), (name = "Taylor", age = 30), ...]`, a `list(name: string, age: int)`. Each row has a value for each field, written one row per line; a cell can be any expression. A list whose first item starts with `|` is a table, so the header may also follow the `[` on its line, `[| name | age |`, with the `]` after the last row's `|`; the formatter writes it as above. Where a def's type asks for another collection, such as an `Array`, the table builds that instead, as any [collection literal](../tour/collections#syntax) does. The formatter lines up each column's `|`.
+This is the list `[(name = "Alex", age = 22), (name = "Taylor", age = 30), ...]`, a `list(name: string, age: int)`. Each row has a cell for each field, written one row per line; a cell can be any expression. A list whose first item starts with `|` is a table, so the header may also follow the `[` on its line, `[| name | age |`, with the `]` after the last row's `|`; the formatter writes it as above. Where a def's type asks for another collection, such as an `Array`, the table builds that instead, as any [collection literal](../tour/collections#syntax) does. The formatter lines up each column's `|`.
+
+A blank cell leaves its field out of that row's record, so the field takes its [default](../tour/records), or none if it is optional, as it does in a record literal that leaves it out:
+
+```nanyx
+type Contact = (name: string, phone?: string, country: string = "UK")
+
+def contacts: list(Contact) = [
+  | name     | phone      | country |
+  | "Alex"   | "555-0100" |         |
+  | "Taylor" |            | "FR"    |
+]
+```
+
+A blank cell for a field that has no default and isn't optional is a missing field, an error at its row.
 
 # Conditionals
 
