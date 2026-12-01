@@ -170,9 +170,9 @@ let private sourceOf (file: string) : string option =
     else StandardLibrary.tryLoadFile file
 
 /// The dimensions and units `file` exports at its top level, in the order it declares them, each written as its
-/// declaration is, but for `export`, with its doc comment as `docOf` writes the one of the name declared at a span.
-/// They have no symbols (see `TypedModule.Units`), so they are read from the file's syntax.
-let private unitEntries (file: string) (docOf: SourceSpan -> string option) : Entry list =
+/// declaration is, but for `export`, with its doc comment as `docOf` writes the one of the symbol of a dimension's or
+/// unit's name. They are not definitions (see `TypedModule.Units`), so they are read from the file's syntax.
+let private unitEntries (file: string) (docOf: Identifier -> string option) : Entry list =
     match sourceOf file |> Option.map (fun source -> source.ReplaceLineEndings "\n", parseModuleFileWithDocs file source) with
     | Some (source, Ok ((items, _, _), docs)) ->
         let textOf (span: SourceSpan) = source.Substring(span.Start, span.End - span.Start)
@@ -182,7 +182,7 @@ let private unitEntries (file: string) (docOf: SourceSpan -> string option) : En
             |> Option.map snd
         let entry (written: string) (item: TopLevelItem) (name: string) =
             declaredIn item name
-            |> Option.map (fun declaration -> { Name = name; Declaration = declaration; Written = written; Doc = docOf declaration; Members = [] })
+            |> Option.map (fun declaration -> { Name = name; Declaration = declaration; Written = written; Doc = docOf name; Members = [] })
         let marked = UnitSyntax.unitsWithAttributes items
         items
         |> List.choose (fun item ->
@@ -207,7 +207,12 @@ let private unitEntries (file: string) (docOf: SourceSpan -> string option) : En
 /// `reader` writes them.
 let private entriesIn (files: string list) (typed: TypedModule) (reader: Documentation.Reader option) : Map<string, Entry list> =
     let exports = exportsIn files typed (fun symbol -> reader |> Option.bind (fun reader -> reader.ForSymbol symbol))
-    let docOf (declaration: SourceSpan) = reader |> Option.bind (fun reader -> reader.ForDeclaration declaration)
+    let docOf (name: Identifier) =
+        let unitSymbol = typed.Units |> Map.tryFind name |> Option.bind _.Symbol
+        let dimensionSymbol () = typed.TypeDefs |> Map.tryFind name |> Option.filter _.IsDimension |> Option.bind _.Symbol
+        match reader, unitSymbol |> Option.orElseWith dimensionSymbol |> Option.bind typed.Symbols.TryFind with
+        | Some reader, Some symbol -> reader.ForSymbol symbol
+        | _ -> None
     files
     |> List.choose (fun file ->
         let entries =
@@ -375,7 +380,7 @@ let private referencesOf (compiled: Documented list) : Map<string, string * (str
                     | Some (target, id) -> $"{target}#{id}"
                     | None -> null)
             let result = documented.Result
-            let reader = Documentation.Reader(documented.ModuleFile, result.DocComments.Value, result, 0, linkTo)
+            let reader = Documentation.Reader(documented.ModuleFile, result, 0, linkTo)
             let exports =
                 entriesIn documented.Files result.Typed.Value (Some reader)
                 |> Map.tryFind file

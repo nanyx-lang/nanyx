@@ -262,7 +262,9 @@ public sealed class CompletionHandler : CompletionHandlerBase
             : member.IsFunction ? CompletionItemKind.Function
             : CompletionItemKind.Variable,
         Detail = member.Type?.Value,
-        Documentation = member.Symbol is { } symbol ? DocumentationOf(docs, symbol.Value) : null,
+        Documentation = member.Symbol is { } symbol ? DocumentationOf(docs, symbol.Value)
+            : member.Kind.IsField ? Markdown(docs?.ForPart(member.Name, member.Record)?.Value)
+            : null,
         SortText = $"{FitRank(member.Fit)}{member.Name}"
     };
 
@@ -330,9 +332,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
 
     /// <summary>The doc comment of <paramref name="symbol"/>, as Markdown, or null if it has none.</summary>
     private static StringOrMarkupContent? DocumentationOf(Documentation.Reader? docs, Symbol symbol) =>
-        docs?.ForSymbol(symbol)?.Value is { } markdown
-            ? new StringOrMarkupContent(new MarkupContent { Kind = MarkupKind.Markdown, Value = markdown })
-            : null;
+        Markdown(docs?.ForSymbol(symbol)?.Value);
+
+    /// <summary>A doc comment, <paramref name="markdown"/>, as an item's documentation, or null if there is none.</summary>
+    private static StringOrMarkupContent? Markdown(string? markdown) =>
+        markdown is null ? null : new StringOrMarkupContent(new MarkupContent { Kind = MarkupKind.Markdown, Value = markdown });
     protected override CompletionRegistrationOptions CreateRegistrationOptions(
         CompletionCapability capability,
         ClientCapabilities clientCapabilities) =>

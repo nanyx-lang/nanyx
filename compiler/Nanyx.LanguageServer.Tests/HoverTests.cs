@@ -162,6 +162,43 @@ public sealed class HoverTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Hover_on_a_tag_or_a_field_shows_the_doc_comment_its_types_definition_gives_it()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("hover-parts.nyx"));
+
+        Open(uri, """
+            type Shape =
+              --| A circle of radius `r`.
+              | #circle(float)
+              | #square(float)
+            type Point = (
+              --| How far across.
+              x: int
+              y: int
+            )
+            def round: Shape = #circle(2.0)
+            def across = { p: Point -> p.x }
+            def name = { s: Shape ->
+              match s
+                | #circle(_) -> "circle"
+                | #square(_) -> "square"
+            }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        static string? DocOf(Hover? hover) =>
+            hover?.Contents.MarkupContent?.Value.Split("\n\n---\n\n") is [_, var doc] ? doc : null;
+        // Where the tag makes a value, where an arm matches it, and where its type declares it.
+        Assert.Equal("A circle of radius `r`.", DocOf(await HoverAt(uri, 9, 20)));
+        Assert.Equal("A circle of radius `r`.", DocOf(await HoverAt(uri, 13, 7)));
+        // A tag declared without one has none.
+        Assert.Null(DocOf(await HoverAt(uri, 14, 7)));
+        // A field read.
+        Assert.Equal("How far across.", DocOf(await HoverAt(uri, 10, 29)));
+    }
+
+    [Fact]
     public async Task Hover_on_a_defs_name_shows_its_declaration_with_its_contexts_then_its_doc_comment()
     {
         var uri = DocumentUri.FromFileSystemPath(TempPath("hover-def.nyx"));

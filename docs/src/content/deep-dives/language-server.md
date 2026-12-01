@@ -78,5 +78,14 @@ module of the standard library, the ones the public modules re-export included, 
 it doesn't read the packages yet. Each search query is unified against every export; searching the packages too, and
 keying the index by a type's shape for bigger libraries, is [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
 
-Doc comments are read by `Documentation.Reader`, which parses the file a symbol is declared in for them. Recording them
-by symbol in `TypedModule` instead is [#2776](https://github.com/nanyx-lang/nanyx/issues/2776).
+Doc comments are kept in the compile, as types are: each module records those of its files when it is checked
+(`TypedModule.Docs`, a `DocTable` built by `DocTables.ofModule`, for a module split across files from each of its
+files), and a compile's root module has those of every module the compile checked too (`compileChecked`), so the
+checked library carries the standard library's. A symbol's is kept by the symbol; a record's field's and a union's
+tag's, which have no symbols, by the symbol of the type whose definition declares them and their names; a module's, and
+the top-level names its file declares, which a link in one of its doc comments is looked for among, by its file.
+`Documentation.Reader` reads them there for hover, completion, the info view and the library browser, and writes their
+links; it reads no file. A field's or a tag's is found from the type it is read or made at (`Hover.fieldAt`,
+`Hover.tagAt`, `Completion.Member.Record`): the definition of the innermost type the type is written as that documents
+it (`DocTables.namedTypes`), or else the only doc comment any type gives a field or tag of that name. A module's import
+path being completed has not been checked, so its doc comment is still read from its file (`Documentation.ofModule`).

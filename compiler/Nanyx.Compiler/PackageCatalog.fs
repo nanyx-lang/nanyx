@@ -96,7 +96,7 @@ let exports (linkTo: Func<SourceSpan, string>) (packages: LibraryPackage list) (
                 result.Typed
                 |> Option.map (fun typed ->
                     let files = package.Modules.Modules |> Map.find moduleName
-                    let reader = Documentation.Reader(file, result.DocComments.Value, result, 0, linkTo)
+                    let reader = Documentation.Reader(file, result, 0, linkTo)
                     let byFile = StandardLibraryDocs.exportsIn files typed (fun _ -> None)
                     files
                     |> List.collect (fun file -> byFile |> Map.tryFind file |> Option.defaultValue [])

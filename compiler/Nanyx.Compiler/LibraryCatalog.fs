@@ -52,7 +52,7 @@ let internal listedModuleNames () = StandardLibrary.preludeModuleName :: Standar
 /// The reader of the doc comments of the module `moduleName`, with each link's target as `linkTo` gives it.
 let internal readerOf (moduleName: string) (linkTo: Func<SourceSpan, string>) =
     let result = compileOf moduleName
-    Documentation.Reader(StandardLibrary.resourceName moduleName, result.DocComments.Value, result, 0, linkTo)
+    Documentation.Reader(StandardLibrary.resourceName moduleName, result, 0, linkTo)
 
 /// Every module of the library a program imports, the prelude first, with its doc comment, whose links lead where
 /// `linkTo` says (see `listedModuleNames`).

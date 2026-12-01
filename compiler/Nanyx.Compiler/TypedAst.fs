@@ -603,6 +603,35 @@ type ProvidedContext = { Context: Ty; Provider: ContextProvider }
 /// module's import path, `nanyx/text.nyx`), and the name its `module` line declares, if it has one.
 type ImportedFile = { File: string; Name: string option }
 
+/// The doc comments of what a module can name, each with what it documents, recorded when the module is checked: the
+/// tools read them here as they read types, rather than parse a file for them (see `Documentation.Reader`). A module
+/// checked for an import has those of its own file; the root module of a compile has those of every module the compile
+/// checked too (see `DocTables`).
+type DocTable =
+    { /// The doc comment of each symbol declared with one, by the symbol: a def, a type, a context and its members, a
+      /// dimension, a unit.
+      Symbols: Map<SymbolId, DocComment>
+      /// The doc comment of each field of a record type and each tag of a union type declared with one, which have no
+      /// symbols of their own, by the symbol of the type whose definition declares it and its name (a tag's without
+      /// its `#`).
+      Parts: Map<SymbolId * Identifier, DocComment>
+      /// The doc comment of each module that has one, by its file, as its spans name it.
+      Modules: Map<string, DocComment>
+      /// The names each file's top level declares, with where it declares them (see `FileDocComments.TopLevel`), by
+      /// the file: where a link in one of the file's doc comments is looked for first.
+      TopLevel: Map<string, (Identifier * SourceSpan) list> }
+
+module DocTable =
+    let empty: DocTable = { Symbols = Map.empty; Parts = Map.empty; Modules = Map.empty; TopLevel = Map.empty }
+
+    /// The doc comments of both tables, `table`'s where both have one.
+    let union (table: DocTable) (other: DocTable) : DocTable =
+        let add one two = Map.fold (fun acc key value -> Map.add key value acc) two one
+        { Symbols = add table.Symbols other.Symbols
+          Parts = add table.Parts other.Parts
+          Modules = add table.Modules other.Modules
+          TopLevel = add table.TopLevel other.TopLevel }
+
 /// `ExprTypes` holds the resolved type of every expression inference typed, and of every `_` written in a type that
 /// it read, by node; `CalleeTypes` the type of
 /// the function at each call or pipe, by the call's node; `SymbolTypes` the type of each declaration the module
@@ -716,6 +745,8 @@ type TypedModule =
       /// The names the module's own nodes declare, as the parser recorded them, each where it is written: a record's
       /// fields and a context's members among them, which have no nodes of their own (see `DeclaredNames`).
       Declared: DeclaredNames
+      /// The doc comments of what the module can name (see `DocTable`), found the first time they are asked for.
+      Docs: Lazy<DocTable>
       /// The name each definition of `Module` is written by where its name differs, by the name the backend knows it by:
       /// `perimeter` for an import's `shapes.perimeter`, `helper` for a private `shapes.helper`, `twice` for a block's
       /// `lib.outer.twice`, `ignore` for a module's own `main.ignore` (see `ModuleLinking.nameAsWritten`). A stack names a

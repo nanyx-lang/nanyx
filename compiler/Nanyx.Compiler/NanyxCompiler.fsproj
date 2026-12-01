@@ -189,6 +189,7 @@
     <Compile Include="ImportMerging.fs" />
     <Compile Include="TestChecks.fs" />
     <Compile Include="TypedItems.fs" />
+    <Compile Include="DocTables.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="LiveMode.fs" />
     <Compile Include="Downloads.fs" />
