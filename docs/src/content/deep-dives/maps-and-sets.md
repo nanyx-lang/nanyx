@@ -16,9 +16,9 @@ map can be passed where its lookup's function type is wanted ([#2763](https://gi
   `Set(a)` are the same types, by their capitalised names (`Nanyx.Compiler/Maps.fs`, `Sets.fs` and
   `BuiltinTypeNames.fs`).
 - **Literals.** `[k => v, ...]` with no other expected type is a map: the parser makes it a call to the prelude's
-  `__map` with the list of the entries as tuples, `__map([(k, v), ...])` (`MapSyntax` in `Nanyx.Parser/Ast.fs`), so the
-  type checker and the backend see an ordinary call. A set literal, or a map literal of an expected type, goes through
-  `fromArray` ([Syntax](../tour/collections#syntax)).
+  `__map` with the list of the entries as tuples, `__map([(k, v), ...])` (`MapSyntax` in
+  `Nanyx.Parser/ExpressionSyntax.fs`), so the type checker and the backend see an ordinary call. A set literal, or a map
+  literal of an expected type, goes through `fromArray` ([Syntax](../tour/collections#syntax)).
 - **Keys need `Eq` and `Hash`**, as [Hash(a)](../advanced/contexts#hasha) describes: the hash finds a key's place in
   the trie, and `==` tells apart keys whose hashes are the same.
 - **Calling a map is a lookup.** The type checker types `m(k)` as the call to `map.get` (`inferLookup` in
