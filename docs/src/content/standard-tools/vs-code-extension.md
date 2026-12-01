@@ -205,10 +205,11 @@ around it (a local one as well as a top-level one), the `type`, `context`, `dime
 and the module. Each scope's heading names it by its code and links to it: the expression by its text,
 `expression x + 1`, on one line and cut with `…` when it is long; a lambda by its parameters and line,
 `lambda { message -> … } (line 4)`, or, for a shorthand lambda, as it is written, `lambda { * 2 } (line 4)`; a `for`
-loop's body as the loop is written, `for words | word -> … (line 4)`; a definition by its name, `def greet`; a type's
+loop's body as the loop is written, `for words | word -> … (line 4)`; a `memory` block by the `Memory` it names,
+`memory { context m -> … } (line 4)`, or `memory { … } (line 4)`; a definition by its name, `def greet`; a type's
 declaration as it is declared, `context Iter(c)`; the module by its name.
 Click the heading's arrow to open or close a scope. The module starts closed, and so does every scope after the third,
-not counting the messages, the expression or type, and the definition it calls, since the side bar is narrow. A `memory` block or a `use` is part of the
+not counting the messages, the expression or type, and the definition it calls, since the side bar is narrow. A `use` is part of the
 scope it is in.
 
 The view shows nothing twice. An item that repeats one a scope further down shows, the same text naming the same thing
@@ -256,7 +257,8 @@ view, such as a long parameter's, wraps.
   as `a` in `def twice: [Num(a)] a -> a`, is headed `type variable a`, links to its first use, and lists the
   **Contexts** the signature requires of it, `Num(a)`.
 - **A lambda**: its type, with the contexts it carries, such as `[Log] int -> ()`; its parameters, locals and pattern
-  variables, each with its type, nearest first; and each `use` in it, with the context it gives.
+  variables, each with its type, nearest first; and each `use` in it, with the context it gives. A `memory` block is
+  one too: its cells and other locals, and the `Memory` it names, `m: Memory`.
 - **A definition**: its signature, with its doc comment; its parameters and locals; its contexts, each with where it comes from (its signature, inference, or a
   `use` in it); and, in the innermost definition, its **Context flow**: each context its signature writes or it was
   inferred to need, each `use` in it, and each instance the compiler builds for a call in it, from the definitions
