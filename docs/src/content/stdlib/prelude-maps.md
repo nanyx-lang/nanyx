@@ -117,6 +117,15 @@ def map.at: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound
 
 The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
 
+## `map.get`
+
+```nanyx fragment
+def map.get: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound
+```
+
+[`map.at`](#mapat), by the name it had before. It goes once the packages that still call it, `nanyx.json` and
+`nanyx.redis`, are published again calling `map.at` ([#3530](https://github.com/nanyx-lang/nanyx/issues/3530)).
+
 ## `map.containsKey`
 
 ```nanyx fragment

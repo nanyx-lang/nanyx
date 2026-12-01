@@ -934,6 +934,12 @@ export def map.at: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound = { m, 
   findIn(__nanyx_map_store(m), key, hash(key), 0)
 }
 
+--| [`map.at`], by the name it had before. It goes once the packages that still call it, `nanyx.json` and
+  `nanyx.redis`, are published again calling `map.at` ([#3530](https://github.com/nanyx-lang/nanyx/issues/3530)).
+export def map.get: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound = { m, key ->
+  map.at(m, key)
+}
+
 --| Whether `m` holds a value for `key`.
 export def map.containsKey: [Eq(k), Hash(k)] map(k, v), k -> bool = { m, key ->
   isSome(findIn(__nanyx_map_store(m), key, hash(key), 0))
