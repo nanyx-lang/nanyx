@@ -39,7 +39,7 @@ let ``Run - a map literal can be written one entry per line`` () =
           "  1 => \"one\""
           "  2 => \"two\""
           "]"
-          """println(map.get(m, 2) \someOr("none"))""" ]
+          """println(map.at(m, 2) \someOr("none"))""" ]
     |> runSource
     |> assertRan "two\n"
 
@@ -212,10 +212,10 @@ let ``Run - map changes a map's values and keeps its keys`` () =
     program
         []
         [ """def m = ["a" => 1, "b" => 2] \map.map { * 10 }"""
-          """found(m \map.get("b"))"""
+          """found(m \map.at("b"))"""
           """println(map.keys(m) \list.fold("", { acc, k -> acc ++ k }))"""
           """def named = m \map.map { n -> "#{n}" }"""
-          """println(map.get(named, "a") \someOr("none"))""" ]
+          """println(map.at(named, "a") \someOr("none"))""" ]
     |> runSource
     |> assertRan "20\nba\n#10\n"
 
@@ -385,3 +385,38 @@ let ``Run - a for loop over a map walks every entry of a deep trie once, nests, 
           """for set.fromList([3, 4]), ["x", "y"] | n, s -> println(n + string.length(s))""" ]
     |> runSource
     |> assertRan "820\n1681\n4\n5\n"
+
+[<Fact>]
+let ``Run - map.at gives the value a key holds, or #notFound`` () =
+    program
+        []
+        [ """def m = ["a" => 1, "b" => 2]"""
+          """found(map.at(m, "b"))"""
+          """found(map.at(m, "z"))"""
+          """found(m \map.at("a"))""" ]
+    |> runSource
+    |> assertRan "2\nnot found\n1\n"
+
+[<Fact>]
+let ``Run - map.select gives a map of the pairs each entry emits`` () =
+    program
+        []
+        [ """def m = ["a" => 1, "b" => 2, "c" => 3]"""
+          """def odd = m \map.select { entry -> if entry.1 % 2 == 1 then emit((entry.1, entry.0)) }"""
+          """println("{map.length(odd)} {odd(1) \someOr("-")} {odd(3) \someOr("-")} {odd(2) \someOr("-")}")"""
+          """def doubled = m \map.select { entry -> emit((entry.0, entry.1)); emit((entry.0 ++ entry.0, entry.1 * 2)) }"""
+          """println("{map.length(doubled)} {doubled("bb") \someOr(0)}")""" ]
+    |> runSource
+    |> assertRan "2 a c -\n6 4\n"
+
+[<Fact>]
+let ``Run - map.find and map.selectOne give an entry that passes, or #notFound`` () =
+    program
+        []
+        [ """def m = ["a" => 1, "b" => 2, "c" => 3]"""
+          """println(m \map.find { key, value -> value > 2 })"""
+          """println(m \map.find { key, value -> key == "z" })"""
+          """println(m \map.selectOne { entry -> if entry.0 == "b" then yield entry.1 * 10 })"""
+          """println(m \map.selectOne { entry -> if entry.1 > 5 then yield entry.0 })""" ]
+    |> runSource
+    |> assertRan "#some(c, 3)\n#notFound\n#some(20)\n#notFound\n"

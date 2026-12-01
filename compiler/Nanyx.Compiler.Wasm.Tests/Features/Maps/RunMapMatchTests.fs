@@ -25,7 +25,7 @@ let private program (found: string) =
       "      match j"
       "        | #obj(o) ->"
       "          def payload ="
-      """            match map.get(o, "value")"""
+      """            match map.at(o, "value")"""
       "              | #some(v) -> v"
       "              | _ -> #null"
       """          def unknown: #some(int) | #error(string) = #error("unknown")"""
@@ -46,9 +46,9 @@ let private program (found: string) =
     |> String.concat "\n"
 
 [<Fact>]
-let ``Run - an unused local of a map.get match in a match arm is dropped`` () =
+let ``Run - an unused local of a map.at match in a match arm is dropped`` () =
     program "1" |> runSource |> assertRan "1\n"
 
 [<Fact>]
-let ``Run - a local of a map.get match captured by a lambda and passed to a call is dropped`` () =
+let ``Run - a local of a map.at match captured by a lambda and passed to a call is dropped`` () =
     program "depth(payload)" |> runSource |> assertRan "1\n"

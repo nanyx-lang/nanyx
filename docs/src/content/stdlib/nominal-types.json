@@ -15,14 +15,12 @@
     "Trie"
   ],
   "private": [
-    "Decoder",
     "Instant",
     "MArray",
     "MList",
     "MRef",
     "MSlice",
     "MStack",
-    "Member",
     "Slice",
     "StringSlice"
   ]

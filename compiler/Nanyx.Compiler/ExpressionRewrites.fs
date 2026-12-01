@@ -52,7 +52,7 @@ module internal ExpressionRewrites =
 
     /// Every expression that inference read as another (`readAs`, by the node of the one written) written as that
     /// one: `0` in `x + 0` becomes `zero`, `x ** n` becomes `__pow(x, n)` (see `ArithmeticOperators`), and a call of a
-    /// map, `m(k)`, becomes `map.get(m, k)` (see `Maps`). A call an operator is read as takes the operands as they are
+    /// map, `m(k)`, becomes `map.at(m, k)` (see `Maps`). A call an operator is read as takes the operands as they are
     /// rewritten, since one may be read as another too, and so does a call that a call is read as with the callee
     /// first: the map's lookup takes the call's arguments as they are rewritten. A call that is already what it is read as
     /// keeps its arguments as they are rewritten: `(x ** 2) ** 3`.

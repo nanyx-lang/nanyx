@@ -5,7 +5,7 @@
 -- Maps ------------------------------------------------------------------------------------------
 --
 -- A `map(k, v)` holds one value for each of its keys. It is written `["a" => 1, "b" => 2]`, and
--- calling it looks a key up: `m("a")` is `map.get(m, "a")`. Keys are compared with `==`, so a map
+-- calling it looks a key up: `m("a")` is `map.at(m, "a")`. Keys are compared with `==`, so a map
 -- needs an `Eq` of its key type. Attached to `map`, so they are called as `map.insert(m, k, v)`, or
 -- as `m \insert(k, v)` when `m` is known to be a map. Maps are immutable: every function gives back
 -- a new map.
@@ -930,7 +930,7 @@ export def map.toSeq: map(k, v) -> seq((k, v)) = { m ->
 }
 
 --| The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
-export def map.get: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound = { m, key ->
+export def map.at: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound = { m, key ->
   findIn(__nanyx_map_store(m), key, hash(key), 0)
 }
 
@@ -958,7 +958,7 @@ export def map.length: map(k, v) -> int = { m ->
 def groupInto: [Eq(b), Hash(b), c] list(a), ([c] a -> b), map(b, list(a)) -> map(b, list(a)) = {
   | [], _, groups -> groups
   | [x, ...rest], key, groups ->
-    def group = someOr(map.get(groups, key(x)), [])
+    def group = someOr(map.at(groups, key(x)), [])
     groupInto(rest, key, map.insert(groups, key(x), [x, ...group]))
 }
 
@@ -1040,6 +1040,31 @@ export def map.all: [c] map(k, v), ([c] k, v -> bool) -> bool = { m, test ->
   list.all(map.toList(m), { entry -> test(entry.0, entry.1) })
 }
 
+--| An entry of `m` whose key and value pass `test`, as a key-value pair, or `#notFound`. Which entry,
+  when several pass, is unspecified: a program should not rely on the order of a map's entries.
+export def map.find: [c] map(k, v), ([c] k, v -> bool) -> #some(k, v) | #notFound = { m, test ->
+  list.find(map.toList(m), { entry -> test(entry.0, entry.1) })
+}
+
+--| The map of the key-value pairs `f` emits for each entry in turn, each entry a key-value pair,
+  through [`Emit`], as in [`list.select`]. Of two pairs with the same key, the one emitted later
+  wins, in an order a program should not rely on.
+export def map.select
+  : [Eq(j), Hash(j), c] map(k, v), ([c, Emit((j, w))] k, v -> ()) -> map(j, w)
+  = { m, f ->
+    map.fromList(list.select(map.toList(m), f))
+  }
+
+--| A value `f` yields, running it on the entries of `m` in turn, each a key-value pair, or
+  `#notFound` when it yields none: it stops at the first yield, as [`list.selectOne`] does. Which
+  value, when `f` could yield for several entries, is unspecified: a program should not rely on the
+  order of a map's entries.
+export def map.selectOne
+  : [c, d] map(k, v), ([c] k, v -> [d] seq(b)) -> #some(b) | #notFound
+  = { m, f ->
+    list.selectOne(map.toList(m), f)
+  }
+
 --| Whether the maps `m` and `n` hold the same keys, compared with `==`, and equal values for each,
   as `same` compares two values, whatever order their keys were added in. The `==` the compiler
   derives for a map calls it.
@@ -1092,7 +1117,7 @@ export def __mapToString
 export def map.update
   : [Eq(k), Hash(k), c] map(k, v), k, ([c] (#some(v) | #notFound) -> v) -> map(k, v)
   = { m, key, f ->
-    map.insert(m, key, f(map.get(m, key)))
+    map.insert(m, key, f(map.at(m, key)))
   }
 
 --| The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
@@ -1272,6 +1297,19 @@ export def set.any: [c] set(a), ([c] a -> bool) -> bool = { s, test ->
   element it fails for.
 export def set.all: [c] set(a), ([c] a -> bool) -> bool = { s, test ->
   list.all(set.toList(s), test)
+}
+
+--| An element of `s` that passes `test`, or `#notFound`. Which element, when several pass, is
+  unspecified: a program should not rely on the order of a set's elements.
+export def set.find: [c] set(a), ([c] a -> bool) -> #some(a) | #notFound = { s, test ->
+  list.find(set.toList(s), test)
+}
+
+--| A value `f` yields, running it on the elements of `s` in turn, or `#notFound` when it yields
+  none: it stops at the first yield, as [`list.selectOne`] does. Which value, when `f` could yield
+  for several elements, is unspecified: a program should not rely on the order of a set's elements.
+export def set.selectOne: [c, d] set(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound = { s, f ->
+  list.selectOne(set.toList(s), f)
 }
 
 --| Whether `t` holds every element of `s`.
