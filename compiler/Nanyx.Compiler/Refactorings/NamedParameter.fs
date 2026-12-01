@@ -303,7 +303,7 @@ let private editsIn (file: string) (source: string) (files: Rename.ModuleFile li
 /// The refactoring titled `title` that makes `edits` to their files, laid out with `options`, or why it is refused:
 /// `recompile` compiles the files' new texts, and it is refused if any has an error it did not have before. `file` is
 /// the file the refactoring is made from, whose errors are not named by their file.
-let private checked
+let private verified
     (options: Formatter.Options)
     (file: string)
     (recompile: (string * string) list -> CompileResult list)
@@ -426,5 +426,5 @@ let at
                             | _ -> [ root ]
                         match editsIn file source files symbol change with
                         | Error reason -> Refused(title, RefactoringKind.Rewrite, reason)
-                        | Ok edits -> checked options file recompile title edits) ]
+                        | Ok edits -> verified options file recompile title edits) ]
     | _ -> []
