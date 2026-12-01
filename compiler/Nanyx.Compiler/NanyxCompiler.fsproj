@@ -250,6 +250,7 @@
     <Compile Include="Refactorings/Rename.fs" />
     <Compile Include="Refactorings/MakeNominal.fs" />
     <Compile Include="Refactorings/MoveToModule.fs" />
+    <Compile Include="Refactorings/NamedParameter.fs" />
     <Compile Include="Documentation.fs" />
     <Compile Include="StandardLibraryDocs.fs" />
     <Compile Include="PackageApi.fs" />
