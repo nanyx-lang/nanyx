@@ -85,7 +85,10 @@ the server restarts. A test gives the handler a store of its own, kept in memory
 ([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)).
 
 The todo API in [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) is a larger
-example. It keeps its todos in `KeyValue` and speaks JSON with `nanyx.json` ([Parse JSON Data](json-parsing)): it
+example. Its routes require a `TodoStore`, a [context](../advanced/contexts) of its own with members such as
+`allTodos`, `addTodo` and `deleteTodo`, and know nothing of how the todos are kept: its `@entry` alone requires
+`KeyValue`, and runs them under an instance that keeps each todo there as its JSON, while its tests run them under one
+that keeps a list in memory. It speaks JSON with `nanyx.json` ([Parse JSON Data](json-parsing)): it
 decodes a request's body into a record type with `json.decode`, answers a body that doesn't fit with a 400 and an error
 object saying why, and writes its answers with `json.encode`, with an `application/json` content type and the status
 code each route calls for, 201 and a `location` for a todo it adds, 204 for one it removes, 405 for a method a path

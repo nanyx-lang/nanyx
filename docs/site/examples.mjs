@@ -233,7 +233,7 @@ export const examplePackages = [
   { directory: "hello.server", title: "Hello server", description: "A package under the HTTP host, which serves its @entry." },
   { directory: "sleepers", title: "Sleepers", description: "A package whose tasks take turns while they sleep." },
   { directory: "racers", title: "Racers", description: "A package whose race cancels the loser's sleep as soon as the winner wakes." },
-  { directory: "todo.api", title: "Todo API", description: "A todo API under the HTTP host, with its routes matched on the path's parts, and tests beside the todos." },
+  { directory: "todo.api", title: "Todo API", description: "A todo API under the HTTP host, with its routes matched on the path's parts, and its todos behind a context its tests keep in memory." },
 ];
 
 /** Every example in display order, with its page order and group. */
