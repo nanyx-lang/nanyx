@@ -9,20 +9,20 @@ Build a basic web server: a program whose entry point answers HTTP requests, run
 # Setup
 
 ```bash
-nanyx new my_server
+nanyx new my_server --host nanyx.http.host
 cd my_server
 ```
 
-Then name the HTTP host in the manifest, `my_server.nyxp`, in place of the console host, with the port to serve on:
+`--host` makes the package on the HTTP host in place of the console host. Its manifest, `my_server.nyxp`, names the
+host and the port to serve on:
 
 ```nanyx fragment
-package = (name = "my_server", version = "0.1.0", sources = ["src/**/*.nyx"])
 host = (package = "nanyx.http.host", settings = (port = 3000))
 ```
 
 # The code
 
-In `src/main.nyx`:
+`nanyx new` wrote `src/main.nyx`:
 
 ```nanyx fragment
 module main

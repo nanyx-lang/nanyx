@@ -242,7 +242,7 @@ Both are debug builds: a type or name error is reported, but does not stop the p
 
 `nanyx check` does the same checks as `nanyx build`, but writes nothing, and any error fails it. It takes the package's directory or manifest too, or a single `.nyx` file.
 
-`nanyx new acme.web` makes a new package in a directory called `web` (the name's last segment), or in the directory you give after the name: an `acme.web.nyxp` manifest with the official linter turned on, and a `src/main.nyx` whose `@entry` prints a greeting. The directory must be new or empty.
+`nanyx new acme.web` makes a new package in a directory called `web` (the name's last segment), or in the directory you give after the name: an `acme.web.nyxp` manifest with the official linter turned on, and a `src/main.nyx` whose `@entry` prints a greeting. The directory must be new or empty. `nanyx new acme.web --host nanyx.http.host` makes a web server instead, on the HTTP host, whose `@entry` answers requests ([`nanyx new`](../standard-tools/command-line#nanyx-new)).
 
 The linters that check a package are the ones its manifest names; see [Linters](../advanced/linters).
 

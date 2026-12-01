@@ -199,7 +199,9 @@ let private command (arguments: string list) : Shell -> int =
     match arguments with
     | [ "--version" ] -> CliCommands.VersionIn
     | [ "parse"; inputFile ] -> fun shell -> CliCommands.ParseIn(shell, inputFile)
-    | "new" :: name :: directory ->fun shell -> CliCommands.NewIn(shell, name, Array.ofList directory)
+    | "new" :: name :: rest ->
+        let _, _, _, host, directory = options (null, false, false, null, []) rest
+        fun shell -> CliCommands.NewIn(shell, name, directory, host)
     | "manifest" :: rest ->
         let json, rest = takeFlag "--json" rest
         fun shell -> CliCommands.ManifestIn(shell, json, Array.ofList rest)

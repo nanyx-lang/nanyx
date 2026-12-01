@@ -104,6 +104,10 @@ module Hosts =
     /// `nanyx new` names.
     let consolePackage = "nanyx.cli.host"
 
+    /// The package of the HTTP host the compiler ships, whose entry point answers a request: what `nanyx new --host`
+    /// can name in place of the console host.
+    let httpPackage = "nanyx.http.host"
+
     /// The package of the playground host the compiler ships, a stand-in for the console host in a web page: what a
     /// script runs under in the compiler built for the browser (`Nanyx.Browser`), unless it names another.
     let playgroundPackage = "nanyx.playground.host"

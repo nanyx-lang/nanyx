@@ -75,6 +75,50 @@ let ``New - refuses a directory that is already a package, or is not empty`` () 
     Assert.Contains("is not empty", notEmpty.StandardError)
 
 [<Fact>]
+let ``New - with --host nanyx.http.host makes a server whose manifest names the HTTP host and a port`` () =
+    use directory = new TempDirectory()
+    assertSucceeded (nanyxIn directory.Path [ "new"; "my_server"; "--host"; "nanyx.http.host" ])
+    let package = Path.Combine(directory.Path, "my_server")
+    let manifest = Path.Combine(package, "my_server.nyxp")
+    let text = File.ReadAllText manifest
+    Assert.EndsWith(
+        """linters = [(package = "nanyx.lint")]
+host = (package = "nanyx.http.host", settings = (port = 3000))
+"""
+            .ReplaceLineEndings "\n",
+        text
+    )
+    Assert.Equal(Nanyx.Formatter.FormatCommand.Formatted text, Nanyx.Formatter.FormatCommand.formatText Nanyx.Formatter.Formatter.Options.defaults manifest text)
+    let built = nanyxIn package [ "build" ]
+    assertSucceeded built
+    Assert.Contains("No diagnostics.", built.StandardOutput)
+    let port = freePort ()
+    File.WriteAllText(manifest, text.Replace("port = 3000", $"port = {port}"))
+    let mutable answer = ""
+    let served = serving package port (fun client -> answer <- client.GetStringAsync("/hello/Ada").GetAwaiter().GetResult())
+    Assert.Equal("Hello, Ada!", answer)
+    Assert.DoesNotContain("error", served.StandardError)
+
+[<Fact>]
+let ``New - with --host nanyx.cli.host makes the console program it makes without one`` () =
+    use directory = new TempDirectory()
+    assertSucceeded (nanyxIn directory.Path [ "new"; "acme.demo"; "--host"; "nanyx.cli.host"; "here" ])
+    assertSucceeded (nanyxIn directory.Path [ "new"; "acme.demo"; "there" ])
+    for file in [ "acme.demo.nyxp"; Path.Combine("src", "main.nyx") ] do
+        Assert.Equal(File.ReadAllText(Path.Combine(directory.Path, "there", file)), File.ReadAllText(Path.Combine(directory.Path, "here", file)))
+
+[<Fact>]
+let ``New - refuses a host it has no starter for, and writes nothing`` () =
+    use directory = new TempDirectory()
+    let outcome = nanyxIn directory.Path [ "new"; "acme.demo"; "--host"; "acme.server" ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains(
+        "`nanyx new` starts a package on 'nanyx.cli.host' or 'nanyx.http.host', not 'acme.server': make it on one of those, then name 'acme.server' in its manifest's `host`",
+        outcome.StandardError
+    )
+    Assert.Empty(Directory.GetFileSystemEntries directory.Path)
+
+[<Fact>]
 let ``Check - a package, however it is named, reports what build does and writes nothing`` () =
     use directory = new TempDirectory()
     copyGreeter directory.Path
