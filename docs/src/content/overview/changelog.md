@@ -8,6 +8,40 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.70.0
+
+*1 December 2026*
+
+Defaults are complete: a field can be optional, a function's named parameters can have defaults, and the editor shows
+and fills them in. A manifest is checked by the type checker, and an empty collection's case has one tag.
+
+**Language**
+
+- A named field can be optional, `repository?: string`, which is `#some(string) | #none` defaulting to `#none`, given
+  as `repository = "acme/web"` or passed on as `repository? = maybe` ([Records](../tour/records)).
+- A def's named parameters can have defaults and `?`, in its signature or in its lambda when it has none,
+  `def join: (list(string), sep: string = ", ") -> string`. A direct call or a pipe fills in those it leaves out
+  ([Functions](../tour/functions)).
+
+**Standard library**
+
+- Every function that has nothing to give because its collection is empty gives `#empty`: `head`, `last`, `min`,
+  `max`, `minBy`, `maxBy`, `peek`, `pop` and `reduce`, on every collection. **This breaks code** that matches
+  `#emptyList`, or `#none` from those functions. A lookup or search that finds nothing still gives `#notFound`.
+- `nanyx/manifest` declares a manifest's types, `Manifest`, `Package`, `Dependency` and the rest, with their defaults
+  and doc comments ([manifest](../stdlib/manifest)).
+
+**Tools**
+
+- A `.nyxp` manifest is checked by the type checker against `nanyx/manifest`'s types, so a field misspelt, missing or
+  of the wrong type is an ordinary type error with its suggestions. `NYX0022` is gone, and `NYX0021` now covers only a
+  host's or linter's `settings` ([Packages](../tour/packages)).
+- In the editor: signature help shows a call's signature with its defaults and the named parameters still to give;
+  completion offers a call's or a literal's named arguments not given yet, with their defaults; fixes and a refactoring
+  fill in the fields a literal or call leaves out; and hover, field errors and opt-in inlay hints show defaults
+  ([VS Code extension](../standard-tools/vs-code-extension)).
+- `nanyx bump` records defaults and `?` in a package's API, and classifies adding, removing or changing one.
+
 # 0.69.0
 
 *1 December 2026*
