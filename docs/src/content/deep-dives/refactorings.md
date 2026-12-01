@@ -43,5 +43,5 @@ rules every refactoring follows. The planned ones are issues with the
   text, the editor's if it is open. Move to module offers one action for each other module of the package, so it
   lists the package's modules without compiling them (`Package.modulesFor`), and compiles the package only when one is
   picked. It finds an import cycle the move would make from the imports of the texts it would write, before it
-  compiles them, since compiling the package as the server does reports a cycle among its modules only as a module it
-  can't find ([#3454](https://github.com/nanyx-lang/nanyx/issues/3454)).
+  compiles them, so its refusal names the modules on the cycle in order; compiling the package would report the cycle
+  too, as `NYX0004` at each import on it, but by file.
