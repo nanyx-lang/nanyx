@@ -235,14 +235,22 @@ let rec internal joinBranchTypes (rowVars: Set<int>) (state: InferState) (branch
                 // a branch that holds none, and a branch that holds it is given where the anchor's type is expected,
                 // where `undefined` binds no variable (see `Unifier.bottomType`).
                 let holdsBottom ty = Unifier.holdsBottom (resolveSoFar state ty)
+                // A branch that failed to check agrees with whatever the others are, and says nothing of them: made the
+                // anchor's type, it would make a variable there the error type, and a def whose `else` fails, as in
+                // `{ x, flag -> if flag then x else missing(x) }`, would give back the error type, not an `a` (#2771).
+                let isError ty = Unifier.isError (resolveSoFar state ty)
                 let anchorIndex =
                     match tagsOf head with
                     | Some _ -> branchTypes |> List.tryFindIndex isNamed |> Option.defaultValue 0
-                    | None -> branchTypes |> List.tryFindIndex (holdsBottom >> not) |> Option.defaultValue 0
+                    | None ->
+                        branchTypes |> List.tryFindIndex (fun ty -> not (holdsBottom ty) && not (isError ty))
+                        |> Option.orElseWith (fun () -> branchTypes |> List.tryFindIndex (holdsBottom >> not))
+                        |> Option.defaultValue 0
                 let anchor = branchTypes.[anchorIndex]
                 let others = branchTypes |> List.removeAt anchorIndex
                 let constrain st ty =
-                    if holdsBottom ty && not (holdsBottom anchor) then addAssignableConstraint (settled ty) (settled anchor) st
+                    if isError ty then st
+                    elif holdsBottom ty && not (holdsBottom anchor) then addAssignableConstraint (settled ty) (settled anchor) st
                     else addConstraint (settled anchor) (settled ty) st
                 anchor, others |> List.fold constrain state
 
