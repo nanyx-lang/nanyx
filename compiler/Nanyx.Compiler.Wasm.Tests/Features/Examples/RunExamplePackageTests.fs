@@ -26,4 +26,4 @@ let ``examples/todo.api, which depends on nanyx.json and nanyx.redis from the in
     copyExample "todo.api" directory.Path
     let outcome = nanyxIn directory.Path [ "test" ]
     Assert.True((outcome.ExitCode = 0), $"nanyx test failed:\n{outcome.StandardOutput}\n{outcome.StandardError}")
-    Assert.Contains("9 passed", outcome.StandardOutput)
+    Assert.Contains("11 passed", outcome.StandardOutput)

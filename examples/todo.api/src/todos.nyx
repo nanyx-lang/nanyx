@@ -3,7 +3,7 @@ module todos
 import (
   nanyx.json/json as json
   nanyx.redis/fake as fake
-  nanyx.redis/redis as redis & (Client, RedisError)
+  nanyx.redis/redis as redis & (Client, RedisError, Reply)
 )
 
 --| Something to do, with the number it was given when it was added.
@@ -28,26 +28,28 @@ export def add: [Async, TodoStore] string -> Todo = { title ->
   todo
 }
 
--- In Redis, each todo is kept under `todo:<id>` as its JSON, `{"id":1,"title":"Ship it","done":false}`, and the number
--- the last one was given under `todo:last`.
+-- In Redis, each todo is kept under `todo:<id>` as its JSON, `{"id":1,"title":"Ship it","done":false}`, the numbers of
+-- the todos still there in a set under `todo:ids`, and the number the last one was given under `todo:last`.
 
 --| The key the number the last todo was given is kept under.
 def lastKey: string = "todo:last"
 
+--| The key the set of the numbers of the todos still there is kept under.
+def idsKey: string = "todo:ids"
+
 --| Runs `block` with a `TodoStore` that keeps the todos in Redis, through `client`. `nextId` raises the last number given
   with `INCR`, so two requests at once are never given the same one, and a todo's number isn't given again when it is
-  deleted. `allTodos` asks for every number given so far in one round trip, and gives the todos still there in the order
-  they were added. A command Redis doesn't answer stops the program, which the HTTP host answers with a 500.
+  deleted. Adding a todo adds its number to the set under `todo:ids`, and deleting it removes it, in the same round
+  trip, so `allTodos` reads only the todos still there, however many have been deleted: the set, then those todos in one
+  round trip, in the order they were added. A command Redis doesn't answer stops the program, which the HTTP host
+  answers with a 500.
 export def keptInRedis: [Async, Tcp, c] Client, ([c, TodoStore] () -> a) -> a = { client, block ->
   use TodoStore(
     allTodos = { _ ->
-      def last = match redis.get(client, lastKey)
-        | #some(text) -> int.fromString(text) ?? 0
-        | #notFound -> 0
-        | e -> failed(e)
+      def ids = redis.smembers(client, idsKey) \answered
 
-      if last == 0 then [] else
-        redis.pipeline(client, list.init(last) { n -> ["GET", keyOf(n + 1)] })
+      if list.isEmpty(ids) then [] else
+        redis.pipeline(client, ids \list.map { id -> ["GET", "todo:{id}"] })
           \answered
           \list.map { reply ->
             match reply
@@ -55,6 +57,7 @@ export def keptInRedis: [Async, Tcp, c] Client, ([c, TodoStore] () -> a) -> a = 
               | _ -> #notFound
           }
           \somes
+          \list.sortBy { .id }
     }
     findTodo = { id ->
       match redis.get(client, keyOf(id))
@@ -63,9 +66,12 @@ export def keptInRedis: [Async, Tcp, c] Client, ([c, TodoStore] () -> a) -> a = 
         | e -> failed(e)
     }
     nextId = { _ -> redis.incr(client, lastKey) \answered }
-    addTodo = { t -> keep(client, t) }
+    addTodo = { t ->
+      redis.pipeline(client, [["SET", keyOf(t.id), encoded(t)], ["SADD", idsKey, "{t.id}"]]) \ran
+    }
     updateTodo = { t -> keep(client, t) }
-    deleteTodo = { id -> redis.delete(client, [keyOf(id)]) \answered \ignore }
+    deleteTodo = { id -> redis.pipeline(client, [["DEL", keyOf(id)], ["SREM", idsKey, "{id}"]]) \ran
+    }
   ) in block()
 }
 
@@ -79,9 +85,14 @@ def decoded: string -> #some(Todo) | #notFound = { text ->
   json.decode(type Todo, text) \orElseSome { #notFound }
 }
 
+--| The JSON `t` is kept as.
+def encoded: Todo -> string = { t ->
+  t \json.encode \orCrash("a todo is written as JSON")
+}
+
 --| Keeps `t` under its number, in place of what was there.
 def keep: [Async, Tcp] Client, Todo -> () = { client, t ->
-  match redis.set(client, keyOf(t.id), t \json.encode \orCrash("a todo is written as JSON"))
+  match redis.set(client, keyOf(t.id), encoded(t))
     | #ok -> ()
     | e -> failed(e)
 }
@@ -90,6 +101,14 @@ def keep: [Async, Tcp] Client, Todo -> () = { client, t ->
 def answered: (#some(a) | RedisError) -> a = {
   | #some(value) -> value
   | e -> failed(e)
+}
+
+--| Nothing, once Redis has answered each command of a pipeline, or, when it gave no answer or sent an error back for
+  one, a stop saying why.
+def ran: (#some(list(Reply)) | RedisError) -> () = { result ->
+  match answered(result) \list.find { reply -> reply is #error(_) }
+    | #some(#error(message)) -> failed(#redisError(message))
+    | _ -> ()
 }
 
 --| Stops the program, saying why Redis gave no answer.
@@ -150,5 +169,41 @@ def `keeps each todo as JSON under its number` = {
     keptInRedis(client) { add("Ship it") }
     assert(redis.get(client, "todo:1") == #some('{"id":1,"title":"Ship it","done":false}'))
     assert(redis.get(client, "todo:last") == #some("1"))
+    assert(redis.smembers(client, "todo:ids") == #some(["1"]))
+  }
+}
+
+@test
+def `neither lists nor finds a deleted todo` = {
+  fake.serve {
+    def client = redis.connect("127.0.0.1", 6379) \orCrash("the fake Redis answers")
+
+    keptInRedis(client) {
+      add("Read the tour")
+      def server = add("Write a server")
+      deleteTodo(1)
+      assert(allTodos() == [server])
+      assert(findTodo(1) == #notFound)
+    }
+
+    assert(redis.get(client, "todo:1") == #notFound)
+    assert(redis.smembers(client, "todo:ids") == #some(["2"]))
+  }
+}
+
+@test
+def `lists only the todos still there, however many were deleted` = {
+  fake.serve {
+    def client = redis.connect("127.0.0.1", 6379) \orCrash("the fake Redis answers")
+
+    keptInRedis(client) {
+      def added = list.init(50) { n -> add("Todo {n + 1}") }
+      added \list.filter { .id % 10 != 0 } \list.map { t -> deleteTodo(t.id) } \ignore
+      -- A todo kept under a deleted number isn't read: listing reads only the numbers in the set.
+      redis.set(client, "todo:3", '{"id":3,"title":"Gone","done":false}') \ignore
+      assert(allTodos() \list.map { .id } == [10, 20, 30, 40, 50])
+    }
+
+    assert(redis.smembers(client, "todo:ids") \mapSome { \list.length } == #some(5))
   }
 }
