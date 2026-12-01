@@ -54,13 +54,6 @@ module Compiler =
         | [] -> Ok (parsed, syntax)
         | oldForms -> Error (syntax @ oldForms)
 
-    /// The source of the file at `filePath` parsed, or the errors it has (see `parseWithDocs`).
-    let private parseWithDiagnostics (filePath: string) (source: string) : Result<Module * DeclaredNames * (ModuleName * SourceSpan) list, Diagnostic list> =
-        match parseWithDocs filePath source with
-        | Ok ((parsed, _), []) -> Ok parsed
-        | Ok (_, errors)
-        | Error errors -> Error errors
-
     /// The modules one compilation has checked, by `originKey`, so that a module imported along several paths is
     /// checked once and every importer sees the same symbols; with the package whose files' imports are resolved
     /// through its module table, if the compilation is of a package's file; with the standard-library file open in
@@ -267,6 +260,16 @@ module Compiler =
             imports
             |> List.choose (fun item -> match importModule item with Ok (_, imported) -> Some imported.KeywordKinds | Error _ -> None)
             |> List.fold (fun kinds imported -> Attributes.withKeywordKinds imported kinds) Map.empty
+        // The doc comments of the module's other files, if it is split across files, by the file, noted as each file is
+        // parsed, or the errors it has (see `parseWithDocs`).
+        let fragmentDocs = ResizeArray<string * Lazy<FileDocComments>>()
+        let parseFragment (path: string) (text: string) : Result<ParsedFile, Diagnostic list> =
+            match parseWithDocs path text with
+            | Ok ((parsed, docs), []) ->
+                fragmentDocs.Add((path, docs))
+                Ok parsed
+            | Ok (_, errors)
+            | Error errors -> Error errors
         let resolved =
             // A module with syntax errors is checked with the items that read, for the editor's features, and the errors
             // are its own: it cannot be run or imported.
@@ -274,7 +277,7 @@ module Compiler =
             // A module split across files is checked as one: its other files' items join this one's.
             |> Result.bind (fun ((parsed, docComments), syntaxDiagnostics) ->
                 let packages = Option.toList checkedModules.Package @ Option.toList hostModules
-                PartialModules.assemble parseWithDiagnostics (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
+                PartialModules.assemble parseFragment (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
                 |> Result.map (fun assembled -> (let ast, _, _ = parsed in ast), docComments, assembled, syntaxDiagnostics)
                 |> Result.mapError (fun diagnostics -> syntaxDiagnostics @ diagnostics))
             |> Result.mapError (fun diagnostics -> Parsed, diagnostics)
@@ -861,6 +864,10 @@ module Compiler =
                           ScriptEntryValues = state.ScriptEntryValues
                           Units = state.Units
                           Declared = state.Declared
+                          Docs =
+                            lazy
+                                (let files = (checkedModules.FileName origin, docComments.Value) :: [ for file, docs in fragmentDocs -> file, docs.Value ]
+                                 DocTables.ofModule files desugared state.Declared state.Symbols)
                           WrittenNames =
                             own
                             |> List.fold (fun acc item ->
@@ -1303,7 +1310,14 @@ module Compiler =
                             | Result.Error _ -> [])
                         |> List.filter (fun (name, _) -> not (checkedModule.Typed.TypeDefs.ContainsKey name))
                         |> List.distinctBy fst
-                        |> Map.ofList }
+                        |> Map.ofList
+                    // With the doc comments of every module the compile checked, which its names may be declared in.
+                    Docs =
+                        lazy
+                            (imported
+                             |> List.fold
+                                 (fun table read -> match read.Value with Result.Ok m -> DocTable.union table m.Typed.Docs.Value | Result.Error _ -> table)
+                                 checkedModule.Typed.Docs.Value) }
                 // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
                 |> ShadowedContexts.ofInlined
                     (imported |> List.choose (fun read -> match read.Value with Result.Ok m -> Some m | Result.Error _ -> None))

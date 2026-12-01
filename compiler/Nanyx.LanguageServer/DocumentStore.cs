@@ -91,7 +91,7 @@ public sealed record OpenDocument(
     /// compile found in <see cref="Text"/>.
     /// </summary>
     public Documentation.Reader DocReader(DocumentUri uri, int offset, StandardLibrarySource standardLibrary) =>
-        new(FileName, Compiled!.DocComments.Value, Compiled, offset, span => SourceLocations.LinkTo(uri, this, span, standardLibrary)!);
+        new(FileName, Compiled!, offset, span => SourceLocations.LinkTo(uri, this, span, standardLibrary)!);
 
     /// <summary>
     /// Whether <see cref="Compiled"/> has the types and symbols editor features read for the whole text. A text with

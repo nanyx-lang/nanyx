@@ -901,6 +901,45 @@ public sealed class InfoViewTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Info_view_shows_an_imported_defs_doc_comment_as_its_compile_recorded_it()
+    {
+        var imported = TempPath("info-view-doc-import", "greet.nyx");
+        File.WriteAllText(imported, "--| Says hello.\nexport def hello = { \"hello\" }\n");
+        var uri = DocumentUri.FromFileSystemPath(TempPath("info-view-doc-import", "main.nyx"));
+
+        Open(uri, """
+            import "./greet.nyx" as g
+            def main = { g.hello() }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        // The doc comment was recorded when the import was checked, so its file isn't read for it again.
+        File.Delete(imported);
+        var signature = Assert.Single(Section(await InfoViewAt(uri, 1, 16), "definition", "signature"));
+        Assert.Equal("Says hello.", signature.Documentation);
+    }
+
+    [Fact]
+    public async Task Info_view_shows_a_selected_tags_doc_comment()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("info-view-tag-doc.nyx"));
+
+        Open(uri, """
+            type Shape =
+              --| A circle of radius `r`.
+              | #circle(float)
+              | #square(float)
+            def round: Shape = #circle(2.0)
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var expression = Assert.Single(Section(await InfoViewAt(uri, 4, 20), "expression", "type"));
+        Assert.Equal(("#circle(float)", "A circle of radius `r`."), (expression.Text, expression.Documentation));
+    }
+
+    [Fact]
     public async Task Info_view_shows_what_a_call_fills_in_the_called_defs_type_variables()
     {
         var uri = DocumentUri.Parse("untitled:InfoView-Filled");
