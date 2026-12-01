@@ -709,7 +709,7 @@ module Compiler =
                         state.Symbols
                         desugared
                 let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans inferErrors) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
-                let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn
+                let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn |> FieldDefaults.withFillFixes (normalizeSource source) state.MissingFields
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError
                 // A message the program writes names a file as a crash's place does: from the package's root, or by its
@@ -834,6 +834,7 @@ module Compiler =
                           ParameterDefaults = state.ParameterDefaults
                           DefaultHints = state.DefaultHints
                           NamedLiterals = state.NamedLiterals
+                          MissingFields = state.MissingFields
                           ContextInstances = state.ContextInstances |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances
                           ContextProviders = state.ContextProviders
                           UseContexts = ContextInstances.settledUseContexts state subst |> Map.fold (fun acc id context -> acc |> Map.add id context) merged.InlinedUseContexts

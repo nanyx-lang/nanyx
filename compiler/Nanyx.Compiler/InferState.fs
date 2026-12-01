@@ -381,6 +381,10 @@ type InferState =
             /// The named type each record literal is expected to be, where what it is written in says, by the literal's node:
             /// what completion offers its fields from (see `FieldDefaults.fillLiteral`).
             NamedLiterals: Map<NodeId, string>;
+            /// What each record literal or call of a named type, or direct call of a def, leaves out, by where it is written:
+            /// the named fields or parameters it must give, and each with a default as `x = default` (see
+            /// `FieldDefaults.noteMissing`), for the fixes that fill them in.
+            MissingFields: Map<SourceSpan, string list * string list>;
             /// The defaults of the parameters of each def and context's member that has some, by its symbol: those of the
             /// module's own, and of those it imports (see `FieldDefaults.fillParameters`).
             ParameterDefaults: Map<SymbolId, NamedDefaults>;
@@ -646,6 +650,7 @@ let emptyState =
             DefaultTexts = Map.empty;
             DefaultHints = Map.empty;
             NamedLiterals = Map.empty;
+            MissingFields = Map.empty;
             ParameterDefaults = Map.empty;
             DefaultCalls = Set.empty;
             LambdaDefaults = Map.empty;

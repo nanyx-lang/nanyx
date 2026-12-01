@@ -286,6 +286,7 @@
     <Compile Include="Features\Refactorings\ImplementContextTests.fs" />
     <Compile Include="Features\Refactorings\WriteHoleTypesTests.fs" />
     <Compile Include="Features\Refactorings\WriteInferredTypeTests.fs" />
+    <Compile Include="Features\Refactorings\FillInFieldsTests.fs" />
     <Compile Include="Features\Tooling\CompletionTests.fs" />
     <Compile Include="Features\Tooling\ContextFlowTests.fs" />
     <Compile Include="Features\Tooling\DocumentationTests.fs" />
