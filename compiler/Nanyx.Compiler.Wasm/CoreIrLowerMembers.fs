@@ -95,9 +95,17 @@ let rec differInContexts (given: IrType) (wanted: IrType) : bool =
         givenBodies.Length = wantedBodies.Length && List.exists2 differInContexts givenBodies wantedBodies
     | _ -> false
 
+/// Whether `given` is a function that never returns, whose result is `undefined`, the empty union, as
+/// `{ crash(message) }`'s is, and `wanted` one that gives a value: called through `wanted`'s signature, it would be the
+/// wrong type at the indirect call (#3482).
+let neverGivesWhereWanted (given: IrType) (wanted: IrType) : bool =
+    match given, wanted with
+    | IrFunction(_, IrTags [], _, _), IrFunction(_, output, _, _) -> output <> IrTags []
+    | _ -> false
+
 /// `atom` as a value of type `expected`. A function value where it requires other contexts' members where it is
-/// called, takes or returns values boxed where `expected` does not or the other way round, or takes or returns values
-/// that need adapting, is a closure over an adapter that holds it and calls it with the members it requires, those
+/// called, takes or returns values boxed where `expected` does not or the other way round, takes or returns values
+/// that need adapting, or never returns where `expected` gives a value (see `neverGivesWhereWanted`), is a closure over an adapter that holds it and calls it with the members it requires, those
 /// `expected` requires passed on, and the others captured here, converting its arguments and its result. Any other
 /// value with values boxed where `expected` does not, or the other way round, is converted (see `CoreIrLowerBoxes`).
 /// A value with a function in it that needs adapting (see `differInContexts`) is made again around its parts, each
@@ -105,7 +113,7 @@ let rec differInContexts (given: IrType) (wanted: IrType) : bool =
 /// itself for the parts that are of the type again. A value of `expected`'s layout is left as it is.
 let rec coerce (tools: MemberTools) (scope: Scope) (atom: Atom) (expected: IrType) (k: Atom -> Expr) : Expr =
     match atomType atom, expected with
-    | IrFunction(_, _, given, _) as givenTy, IrFunction(_, _, wanted, _) when differInContexts givenTy expected || CoreIrLowerBoxes.needsConversion givenTy expected ->
+    | IrFunction(_, _, given, _) as givenTy, IrFunction(_, _, wanted, _) when differInContexts givenTy expected || CoreIrLowerBoxes.needsConversion givenTy expected || neverGivesWhereWanted givenTy expected ->
         let missing = given |> List.filter (fun (key, _) -> not (wanted |> List.exists (fst >> (=) key)))
         memberAtoms tools scope None missing (fun captured ->
             let name = tools.Request (SpecKey.plain $"__adapt_{IrType.mangle givenTy}_to_{IrType.mangle expected}" []) (tools.Subst ()) (Adapting(givenTy, expected))
