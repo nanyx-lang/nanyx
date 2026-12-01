@@ -149,8 +149,9 @@ let ``A manifest's lint sets the severity of the host's unusedAllows, apart from
 let ``A manifest's lint names only the host's checks`` () =
     match Manifest.check "demo.nyxp" """(package = (name = "demo", version = "0.1.0"), lint = (unusedBindings = #off))""" with
     | Result.Error [ error ] ->
-        Assert.Equal(DiagnosticCodes.UnknownManifestField.Code, error.Code)
-        Assert.Equal("`lint` has no field 'unusedBindings': its fields are 'unusedAllows'", error.Message)
+        // `lint` is a `LintChecks` of `nanyx/manifest`, whose fields are the host's checks.
+        Assert.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code)
+        Assert.EndsWith("where only the first has 'unusedBindings'", error.Message)
     | other -> failwith $"Expected one error, got %A{other}"
 
 [<Fact>]

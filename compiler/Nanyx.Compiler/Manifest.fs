@@ -128,7 +128,7 @@ type Manifest =
       /// The whole manifest as it is written, for tools that read the rest (see `toJson`).
       Value: DataValue }
 
-/// Reading a manifest: one Nanyx record, written as data (see `DataValue.read`), whose shape is the manifest's own.
+/// Reading a manifest: one Nanyx record, written as data (see `DataValue.read`), a literal of `nanyx/manifest`'s `Manifest`.
 module Manifest =
     /// The manifest's file extension.
     let extension = ".nyxp"
@@ -208,20 +208,14 @@ module Manifest =
         member _.AddWithFixes (code: DiagnosticCode) (span: SourceSpan) (message: string) (fixes: Fix list) =
             found.Add { Diagnostics.at code span (sentence message) with Fixes = fixes }
 
-        /// The fields of `value`, `what` in messages, if it is a record; each one not in `known` is an error.
+        /// The fields of `value`, `what` in messages, if it is a record; each one not in `known` is an error. Only what
+        /// the manifest's types leave out is read with it: a host's or a linter's settings, and a script's `::lint` lines.
         member this.Record (what: string) (known: string list) (value: DataValue) : DataField list option =
-            this.RecordReplacing what known (fun _ _ -> None) value
-
-        /// `Record`, where a field not in `known` that `replaced` gives a sentence for, given all the fields, is one a
-        /// manifest no longer has, whose error says what to write in its place.
-        member this.RecordReplacing (what: string) (known: string list) (replaced: DataField list -> DataField -> string option) (value: DataValue) : DataField list option =
             match value.Data with
             | DataRecord fields ->
                 for field in fields do
                     if not (List.contains field.Name known) then
-                        match replaced fields field with
-                        | Some instead -> this.AddAbout DiagnosticCodes.UnknownManifestField field.NameSpan field.Name $"{what} has no field '{field.Name}': {instead}"
-                        | None -> this.AddAbout DiagnosticCodes.UnknownManifestField field.NameSpan field.Name $"{what} has no field '{field.Name}': its fields are {quoted known}"
+                        this.AddAbout DiagnosticCodes.UnknownManifestField field.NameSpan field.Name $"{what} has no field '{field.Name}': its fields are {quoted known}"
                 Some fields
             | _ ->
                 this.Add DiagnosticCodes.InvalidManifestValue value.Location $"{what} must be a record, `(name = value, ...)`, not {DataValue.describe value}"
@@ -239,26 +233,14 @@ module Manifest =
             | Some { DataField.Value = { DataValue.Data = DataString text } as value } ->
                 this.AddAbout DiagnosticCodes.InvalidManifestValue value.Location name $"""{what}'s {name} "{text}" must be {rule}"""
                 None
-            | Some field ->
-                this.AddAbout DiagnosticCodes.InvalidManifestValue field.Value.Location name $"{what}'s {name} must be a string, not {DataValue.describe field.Value}"
-                None
-            | None -> None
-
-        /// `Text`, for a field that must be there: its absence is an error at `at`.
-        member this.RequiredText (what: string) (at: SourceSpan) (fields: DataField list) (name: string) (pattern: Regex) (rule: string) =
-            if (DataValue.field name fields).IsNone then
-                this.AddAbout DiagnosticCodes.MissingManifestField at name $"{what} has no {name}, which it needs"
-            this.Text what fields name pattern rule
+            | _ -> None
 
         /// The strings of the list in the field `name` of `fields`, each with where it is written, if it has one.
-        member this.Strings (what: string) (fields: DataField list) (name: string) : (string * SourceSpan) list option =
+        member this.Strings (fields: DataField list) (name: string) : (string * SourceSpan) list option =
             match DataValue.field name fields with
-            | Some { DataField.Value = { DataValue.Data = DataList items } } when items |> List.forall (fun item -> item.Data.IsDataString) ->
+            | Some { DataField.Value = { DataValue.Data = DataList items } } ->
                 Some(items |> List.choose (fun item -> match item.Data with DataString text -> Some(text, item.Location) | _ -> None))
-            | Some field ->
-                this.AddAbout DiagnosticCodes.InvalidManifestValue field.Value.Location name $"{what}'s {name} must be a list of strings, not {DataValue.describe field.Value}"
-                None
-            | None -> None
+            | _ -> None
 
         /// An error at each of `entries` whose name an earlier one has already, which `message` describes given the name.
         member this.Repeats (entries: (string * SourceSpan) list) (message: string -> string) =
@@ -267,7 +249,11 @@ module Manifest =
                 if not (seen.Add name) then
                     this.Add DiagnosticCodes.InvalidManifestValue span (message name)
 
-    let private anyText = Regex ".*"
+    /// The fields of `value`, a record of the manifest's types (see `ManifestTypes`).
+    let private fieldsOf (value: DataValue) : DataField list =
+        match value.Data with
+        | DataRecord fields -> fields
+        | _ -> []
 
     /// The versions of a package the compiler ships that an entry without a `from` accepts: the compiler's own.
     let private shippedVersion () = VersionRequirement.tryParse Toolchain.version
@@ -282,9 +268,6 @@ module Manifest =
         /// if it gives one, with where the repository and the commit are written.
         | FromGitHub of repo: string * repoSpan: SourceSpan * commit: (string * SourceSpan) option
 
-    /// The ways a `from` is written, to finish "must be ...".
-    let private fromRule = "`#path(\"../core\")`, `#version(\"1.2\")` or `#github(repo = \"acme/web\", commit = \"<SHA>\")`"
-
     /// The string a tag's payload is, `"../core"` in `#path("../core")`, if it is one.
     let private payloadText (payload: DataValue) : string option =
         match payload.Data with
@@ -292,58 +275,17 @@ module Manifest =
         | DataTuple [ { Data = DataString text } ] -> Some text
         | _ -> None
 
-    /// What the `from` field `field` of an entry, `what` in messages, says, if it is one of the tags it may be.
-    let private readFrom (problems: Problems) (what: string) (field: DataField) : From option =
-        let invalid () =
-            problems.AddAbout DiagnosticCodes.InvalidManifestValue field.Value.Location "from" $"{what}'s `from` must be {fromRule}, not {DataValue.describe field.Value}"
-            None
+    /// What the `from` field `field` of an entry says, a `Source` of `nanyx/manifest`.
+    let private readFrom (field: DataField) : From option =
         match field.Value.Data with
-        | DataTag("path", Some payload) ->
-            match payloadText payload with
-            | Some directory -> Some(FromPath(directory, payload.Location))
-            | None -> invalid ()
-        | DataTag("version", Some payload) ->
-            match payloadText payload with
-            | Some written -> Some(FromVersion(written, payload.Location))
-            | None -> invalid ()
+        | DataTag("path", Some payload) -> payloadText payload |> Option.map (fun directory -> FromPath(directory, payload.Location))
+        | DataTag("version", Some payload) -> payloadText payload |> Option.map (fun written -> FromVersion(written, payload.Location))
         | DataTag("github", Some payload) ->
-            problems.Record "`#github`" [ "repo"; "commit" ] payload
-            |> Option.bind (fun fields ->
-                let text name =
-                    match DataValue.field name fields with
-                    | Some { DataField.Value = { DataValue.Data = DataString text } as value } -> Some(text, value.Location)
-                    | Some written ->
-                        problems.AddAbout DiagnosticCodes.InvalidManifestValue written.Value.Location name $"`#github`'s {name} must be a string, not {DataValue.describe written.Value}"
-                        None
-                    | None -> None
-                match text "repo" with
-                | Some (repo, span) -> Some(FromGitHub(repo, span, text "commit"))
-                | None when (DataValue.field "repo" fields).IsNone ->
-                    problems.AddAbout DiagnosticCodes.MissingManifestField payload.Location "repo" "`#github` has no repo: give the repository, `repo = \"acme/web\"`, or a file in one, `repo = \"acme/snippets/retry.nyx\"`"
-                    None
-                | None -> None)
-        | _ -> invalid ()
-
-    /// What a manifest writes in place of `field`, one of `fields`, an entry's field it no longer has: where a package
-    /// is found is its `from`, and a file from GitHub is listed in `modules`.
-    let private replacedField (fields: DataField list) (field: DataField) : string option =
-        let written name =
-            match DataValue.field name fields with
-            | Some { DataField.Value = { DataValue.Data = DataString text } } -> Some text
-            | _ -> None
-        let writtenOr name example = quotedString (defaultArg (written name) example)
-        let gitHubFrom () =
-            let commit = written "commit" |> Option.orElse (written "rev") |> Option.defaultValue "<SHA>"
-            $"""from = #github(repo = {writtenOr "github" "acme/web"}, commit = {quotedString commit})"""
-        match field.Name with
-        | "path" -> Some $"""where a package is found is its `from`: `from = #path({writtenOr "path" "../core"})`"""
-        | "version" -> Some $"""where a package is found is its `from`: `from = #version({writtenOr "version" "1.2"})`"""
-        | "github"
-        | "rev"
-        | "commit" -> Some $"where a package is found is its `from`: `{gitHubFrom ()}`, where `commit` is a full commit SHA"
-        | "module" ->
-            Some
-                $"""a file from GitHub is a module of the package, listed in the manifest's `modules`: `modules = [(name = {writtenOr "module" "retry"}, {gitHubFrom ()})]`"""
+            let text name =
+                match DataValue.field name (fieldsOf payload) with
+                | Some { DataField.Value = { DataValue.Data = DataString text } as value } -> Some(text, value.Location)
+                | _ -> None
+            text "repo" |> Option.map (fun (repo, span) -> FromGitHub(repo, span, text "commit"))
         | _ -> None
 
     /// The severities as a manifest writes them: `#error`, `#warning`, ...
@@ -392,13 +334,14 @@ module Manifest =
         match DataValue.field "from" fields with
         | None when shipped -> shippedVersion () |> Option.map (fun version -> entry None (Some version))
         | None ->
-            problems.Add
-                DiagnosticCodes.MissingManifestField
+            problems.AddAbout
+                DiagnosticCodes.InvalidManifestValue
                 value.Location
-                $"The linter '{name}' has no `from`: give the directory its package is in, `from = #path(\"../lint\")`, or the version to download, `from = #version(\"1.0\")`"
+                "from"
+                $"The compiler doesn't ship '{name}', so its entry needs a `from`: give the directory its package is in, `from = #path(\"../lint\")`, or the version to download, `from = #version(\"1.0\")`"
             None
         | Some from ->
-            match readFrom problems "a linter" from with
+            match readFrom from with
             | Some (FromVersion(written, span)) when shipped && written <> Toolchain.version ->
                 problems.Add
                     DiagnosticCodes.VersionNotShipped
@@ -412,6 +355,7 @@ module Manifest =
                     problems.Add DiagnosticCodes.InvalidManifestValue span $"""a linter's version "{written}" must be {VersionRequirement.rule}"""
                     None
             | Some (FromPath(directory, _)) -> Some(entry (Some(Path.GetFullPath(Path.Combine(root, directory)))) None)
+            // A manifest's type allows only those, but a script's `::linter` may name a place on GitHub.
             | Some (FromGitHub _) ->
                 problems.Add DiagnosticCodes.InvalidManifestValue from.Value.Location $"The linter '{name}' must be found by its path, `#path`, or from the package index, `#version`, not on GitHub"
                 None
@@ -422,17 +366,12 @@ module Manifest =
     /// (unusedBindings = #error))`.
     let private readLinters (problems: Problems) (root: string) (value: DataValue) : LinterEntry list =
         let read (value: DataValue) : LinterEntry option =
-            problems.RecordReplacing "a linter" entryFields replacedField value
-            |> Option.bind (fun fields ->
-                match problems.RequiredText "a linter" value.Location fields "package" namePattern nameRule with
-                | Some name -> readLinterPackage problems root name fields value
-                | None -> None)
+            let fields = fieldsOf value
+            problems.Text "a linter" fields "package" namePattern nameRule |> Option.bind (fun name -> readLinterPackage problems root name fields value)
         let packages =
             match value.Data with
             | DataList entries -> entries |> List.choose read
-            | _ ->
-                problems.Add DiagnosticCodes.InvalidManifestValue value.Location $"`linters` must be a list of linters, `[(package = ...)]`, not {DataValue.describe value}"
-                []
+            | _ -> []
         problems.Repeats
             (packages |> List.map (fun entry -> entry.Package, entry.Span))
             (fun name -> $"The linter '{name}' is listed twice, but a package lists each linter it runs once: remove one")
@@ -444,64 +383,49 @@ module Manifest =
     /// `Package`). Its `settings`, a record, are checked against those the host takes once the host is read (see
     /// `Package`).
     let private readHost (problems: Problems) (root: string) (value: DataValue) : HostEntry option =
-        problems.RecordReplacing "the host" hostFields replacedField value
-        |> Option.bind (fun fields ->
-            let settings =
-                match DataValue.field "settings" fields with
-                | Some { DataField.Value = { DataValue.Data = DataRecord settings } } -> settings
-                | Some field ->
-                    problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The host's `settings` must be a record, `(port = 3000)`, not {DataValue.describe field.Value}"
-                    []
-                | None -> []
-            let entry name path version : HostEntry = { Package = name; Path = path; Version = version; Span = value.Location; Settings = settings }
-            let from = DataValue.field "from" fields |> Option.map (fun field -> field, readFrom problems "the host" field)
-            match problems.RequiredText "the host" value.Location fields "package" namePattern nameRule, from with
-            | Some name, Some (_, Some (FromPath(directory, _))) -> Some(entry name (Some(Path.GetFullPath(Path.Combine(root, directory)))) None)
-            | Some name, (None | Some (_, Some (FromVersion _))) when (RenamedPackages.asHost name).IsSome ->
-                problems.AddAbout DiagnosticCodes.RenamedPackage (DataValue.field "package" fields).Value.Value.Location name (RenamedPackages.asHost name).Value
-                None
-            // A host the compiler ships needs no `from`, which means the compiler's version: the one it ships.
-            | Some name, None when List.contains name (ShippedPackages.names ()) -> shippedVersion () |> Option.map (Some >> entry name None)
-            | Some name, None ->
-                problems.AddAbout
-                    DiagnosticCodes.MissingManifestField
-                    value.Location
-                    "from"
-                    $"The host '{name}' has no `from`: give the directory its package is in, `from = #path(\"../server\")`, or the version to download, `from = #version(\"1.0.0\")`"
-                None
-            | Some name, Some (_, Some (FromVersion(written, _))) when versionPattern.IsMatch written ->
-                VersionRequirement.tryParse written |> Option.map (Some >> entry name None)
-            | Some _, Some (_, Some (FromVersion(written, span))) ->
-                problems.Add DiagnosticCodes.InvalidManifestValue span $"""The host's version "{written}" must be a semantic version, `1.2.0`"""
-                None
-            | Some name, Some (field, Some (FromGitHub _)) ->
-                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The host '{name}' must be found by its path, `#path`, or from the package index, `#version`, not on GitHub"
-                None
-            | _ -> None)
+        let fields = fieldsOf value
+        let settings =
+            match DataValue.field "settings" fields with
+            | Some { DataField.Value = { DataValue.Data = DataRecord settings } } -> settings
+            | Some field ->
+                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The host's `settings` must be a record, `(port = 3000)`, not {DataValue.describe field.Value}"
+                []
+            | None -> []
+        let entry name path version : HostEntry = { Package = name; Path = path; Version = version; Span = value.Location; Settings = settings }
+        let from = DataValue.field "from" fields |> Option.map (fun field -> field, readFrom field)
+        match problems.Text "the host" fields "package" namePattern nameRule, from with
+        | Some name, Some (_, Some (FromPath(directory, _))) -> Some(entry name (Some(Path.GetFullPath(Path.Combine(root, directory)))) None)
+        | Some name, (None | Some (_, Some (FromVersion _))) when (RenamedPackages.asHost name).IsSome ->
+            problems.AddAbout DiagnosticCodes.RenamedPackage (DataValue.field "package" fields).Value.Value.Location name (RenamedPackages.asHost name).Value
+            None
+        // A host the compiler ships needs no `from`, which means the compiler's version: the one it ships.
+        | Some name, None when List.contains name (ShippedPackages.names ()) -> shippedVersion () |> Option.map (Some >> entry name None)
+        | Some name, None ->
+            problems.AddAbout
+                DiagnosticCodes.InvalidManifestValue
+                value.Location
+                "from"
+                $"The compiler doesn't ship the host '{name}', so it needs a `from`: give the directory its package is in, `from = #path(\"../server\")`, or the version to download, `from = #version(\"1.0.0\")`"
+            None
+        | Some name, Some (_, Some (FromVersion(written, _))) when versionPattern.IsMatch written ->
+            VersionRequirement.tryParse written |> Option.map (Some >> entry name None)
+        | Some _, Some (_, Some (FromVersion(written, span))) ->
+            problems.Add DiagnosticCodes.InvalidManifestValue span $"""The host's version "{written}" must be a semantic version, `1.2.0`"""
+            None
+        // A manifest's type allows only a path or a version, but a script's `::host` may name a place on GitHub.
+        | Some name, Some (field, Some (FromGitHub _)) ->
+            problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The host '{name}' must be found by its path, `#path`, or from the package index, `#version`, not on GitHub"
+            None
+        | _ -> None
 
-    /// Checks the `host` field of the manifest's `package`, which declares the package a host: its root module, its
-    /// prelude and its component root, if it has them (see `HostPackages`).
+    /// Checks the `settings` of the `host` field of the manifest's `package`, which declares the package a host (see
+    /// `HostPackages`): the rest of it is checked by its type.
     let private checkHostDeclaration (problems: Problems) (value: DataValue) =
-        problems.Record "the package's host" [ HostPackages.rootField; HostPackages.preludeField; HostPackages.settingsField; HostPackages.componentField; HostPackages.filesInMemoryField ] value
-        |> Option.iter (fun fields ->
-            problems.RequiredText "the package's host" value.Location fields HostPackages.rootField anyText "" |> ignore
-            problems.Text "the package's host" fields HostPackages.preludeField anyText "" |> ignore
-            problems.Text "the package's host" fields HostPackages.filesInMemoryField anyText "" |> ignore
-            // Its component root, which a component is built from, the world it is written against, and the world a
-            // library component is built in, if it has one.
-            match DataValue.field HostPackages.componentField fields with
-            | Some field ->
-                problems.Record "the host's component" [ HostPackages.rootField; HostPackages.worldField; HostPackages.libraryField ] field.Value
-                |> Option.iter (fun built ->
-                    problems.RequiredText "the host's component" field.Value.Location built HostPackages.rootField anyText "" |> ignore
-                    problems.RequiredText "the host's component" field.Value.Location built HostPackages.worldField anyText "" |> ignore
-                    problems.Text "the host's component" built HostPackages.libraryField anyText "" |> ignore)
-            | None -> ()
-            match DataValue.field HostPackages.settingsField fields with
-            | Some { DataField.Value = { DataValue.Data = DataRecord _ } }
-            | None -> ()
-            | Some field ->
-                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"A host's `settings` must be a record of the settings it takes with their defaults, `(port = 3000)`, not {DataValue.describe field.Value}")
+        match DataValue.field HostPackages.settingsField (fieldsOf value) with
+        | Some { DataField.Value = { DataValue.Data = DataRecord _ } }
+        | None -> ()
+        | Some field ->
+            problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"A host's `settings` must be a record of the settings it takes with their defaults, `(port = 3000)`, not {DataValue.describe field.Value}"
 
     /// What a linter's name must be, the first part of its rules' codes: `acme` in `acme/noTodo`.
     let private linterNamePattern = Regex(@"^[a-z][A-Za-z0-9]*$")
@@ -509,54 +433,34 @@ module Manifest =
     /// What a rule's `id` must be, in camelCase: `noTodo`.
     let private ruleIdPattern = Regex(@"^[a-z][A-Za-z0-9]*$")
 
-    /// Checks the `linter` field of the manifest's `package`, which declares the package a linter: its root module, its
-    /// name and its rules (see `LinterPackages`).
+    /// Checks the `linter` field of the manifest's `package`, which declares the package a linter (see `LinterPackages`),
+    /// for what its type can't say: its name and its rules' ids are words in camelCase, the name isn't the linter host's,
+    /// and each rule's id is its own.
     let private checkLinterDeclaration (problems: Problems) (value: DataValue) =
         let what = "the package's linter"
-        problems.Record what [ LinterPackages.rootField; LinterPackages.nameField; LinterPackages.rulesField ] value
-        |> Option.iter (fun fields ->
-            problems.RequiredText what value.Location fields LinterPackages.rootField anyText "" |> ignore
-            match problems.RequiredText what value.Location fields LinterPackages.nameField linterNamePattern "a word in camelCase, the first part of its rules' codes, as `acme`" with
-            | Some name when name = Linters.host.Name ->
-                problems.Add
-                    DiagnosticCodes.InvalidManifestValue
-                    (DataValue.field LinterPackages.nameField fields).Value.Value.Location
-                    $"The linter host's own checks have the codes that start `{name}/`, as `{name}/unusedAllows`: give the linter another name"
-            | _ -> ()
-            let severityTags = LinterPackages.defaultSeverities |> List.map (fst >> sprintf "#%s") |> String.concat ", "
-            match DataValue.field LinterPackages.rulesField fields with
-            | Some { DataField.Value = { DataValue.Data = DataList rules } } ->
-                let ids =
-                    rules
-                    |> List.choose (fun rule ->
-                        problems.Record "a rule" LinterPackages.ruleFields rule
-                        |> Option.bind (fun ruleFields ->
-                            let id = problems.RequiredText "a rule" rule.Location ruleFields "id" ruleIdPattern "a word in camelCase, as `noTodo`"
-                            problems.RequiredText "a rule" rule.Location ruleFields "title" anyText "" |> ignore
-                            problems.Text "a rule" ruleFields "description" anyText "" |> ignore
-                            match DataValue.field "severity" ruleFields with
-                            | Some { DataField.Value = { DataValue.Data = DataTag(name, None) } } when LinterPackages.defaultSeverities |> List.exists (fst >> (=) name) -> ()
-                            | Some field ->
-                                problems.AddAbout DiagnosticCodes.InvalidManifestValue field.Value.Location "severity" $"A rule's severity must be {severityTags}, not {DataValue.describe field.Value}"
-                            | None -> problems.AddAbout DiagnosticCodes.MissingManifestField rule.Location "severity" "A rule has no severity, which it needs"
-                            match DataValue.field "unnecessary" ruleFields with
-                            | Some { DataField.Value = { DataValue.Data = DataBool _ } }
-                            | None -> ()
-                            | Some field ->
-                                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"A rule's `unnecessary` must be `true` or `false`, not {DataValue.describe field.Value}"
-                            match id with
-                            | Some id when id = Linters.failedRule.Id ->
-                                problems.Add
-                                    DiagnosticCodes.InvalidManifestValue
-                                    (DataValue.field "id" ruleFields).Value.Value.Location
-                                    $"Every linter has the rule '{id}', which the compiler reports when the linter fails: give the rule another id"
-                                None
-                            | Some id -> Some(id, (DataValue.field "id" ruleFields).Value.Value.Location)
-                            | None -> None))
-                problems.Repeats ids (fun id -> $"The rule '{id}' is declared twice, but each of a linter's rules has an id of its own: remove one")
-            | Some field ->
-                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"A linter's `rules` must be a list of its rules, `[(id = ..., title = ..., severity = #warning)]`, not {DataValue.describe field.Value}"
-            | None -> problems.AddAbout DiagnosticCodes.MissingManifestField value.Location LinterPackages.rulesField $"{what} has no rules, which it needs")
+        let fields = fieldsOf value
+        match problems.Text what fields LinterPackages.nameField linterNamePattern "a word in camelCase, the first part of its rules' codes, as `acme`" with
+        | Some name when name = Linters.host.Name ->
+            problems.Add
+                DiagnosticCodes.InvalidManifestValue
+                (DataValue.field LinterPackages.nameField fields).Value.Value.Location
+                $"The linter host's own checks have the codes that start `{name}/`, as `{name}/unusedAllows`: give the linter another name"
+        | _ -> ()
+        let rules = DataValue.field LinterPackages.rulesField fields |> Option.map (fun field -> match field.Value.Data with DataList rules -> rules | _ -> []) |> Option.defaultValue []
+        let ids =
+            rules
+            |> List.choose (fun rule ->
+                let ruleFields = fieldsOf rule
+                match problems.Text "a rule" ruleFields "id" ruleIdPattern "a word in camelCase, as `noTodo`" with
+                | Some id when id = Linters.failedRule.Id ->
+                    problems.Add
+                        DiagnosticCodes.InvalidManifestValue
+                        (DataValue.field "id" ruleFields).Value.Value.Location
+                        $"Every linter has the rule '{id}', which the compiler reports when the linter fails: give the rule another id"
+                    None
+                | Some id -> Some(id, (DataValue.field "id" ruleFields).Value.Value.Location)
+                | None -> None)
+        problems.Repeats ids (fun id -> $"The rule '{id}' is declared twice, but each of a linter's rules has an id of its own: remove one")
 
     /// Checks that the package `name`, whose manifest's `package` is `fields`, is named for a host exactly when it
     /// declares that it is one: a host's name ends in `Hosts.nameSuffix`, and a library's doesn't.
@@ -569,12 +473,6 @@ module Manifest =
                 else
                     $"The package '{name}' declares no `host`, so its name must not end in `{Hosts.nameSuffix}`, which only a host's does: rename it, or declare the host it is"
             problems.AddAbout DiagnosticCodes.HostNameConvention (DataValue.field "name" fields).Value.Value.Location name message
-
-    /// The fields of an entry of `dependencies`.
-    let private dependencyFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "dependencies" ])
-
-    /// The fields of an entry of `modules`.
-    let private moduleFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "modules" ])
 
     /// What a module name must be, as the name a manifest gives a file from GitHub.
     let private modulePattern = Regex(@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*$")
@@ -637,9 +535,9 @@ module Manifest =
     /// reference that is not pinned to one.
     let private readDependencies (problems: Problems) (pin: Pin) (root: string) (value: DataValue) : Dependency list =
         let readPackage (fields: DataField list) (value: DataValue) : Dependency option =
-            let name = problems.RequiredText "a dependency" value.Location fields "package" namePattern nameRule
+            let name = problems.Text "a dependency" fields "package" namePattern nameRule
             let nameSpan = DataValue.field "package" fields |> Option.map _.Value.Location |> Option.defaultValue value.Location
-            let from = DataValue.field "from" fields |> Option.map (fun field -> field, readFrom problems "a dependency" field)
+            let from = DataValue.field "from" fields |> Option.map (fun field -> field, readFrom field)
             let renamed = name |> Option.bind RenamedPackages.asDependency
             let dependency source (span: SourceSpan) = name |> Option.map (fun name -> { Name = name; Source = source; NameSpan = nameSpan; SourceSpan = span })
             match from with
@@ -652,11 +550,12 @@ module Manifest =
                 shippedVersion () |> Option.bind (fun requirement -> dependency (FromIndex requirement) nameSpan)
             | None ->
                 let example = name |> Option.map (fun name -> name.Substring(name.LastIndexOf '.' + 1)) |> Option.defaultValue "util"
+                let named = name |> Option.map (fun name -> $" '{name}'") |> Option.defaultValue ""
                 problems.AddAbout
-                    DiagnosticCodes.MissingManifestField
+                    DiagnosticCodes.InvalidManifestValue
                     value.Location
                     "from"
-                    $"A dependency has no `from`: give the directory the package is in, `from = #path(\"../{example}\")`, the version to download, `from = #version(\"1.2\")`, or the repository on GitHub, `from = #github(repo = \"acme/{example}\", commit = \"<SHA>\")`"
+                    $"The compiler doesn't ship the dependency{named}, so it needs a `from`: give the directory the package is in, `from = #path(\"../{example}\")`, the version to download, `from = #version(\"1.2\")`, or the repository on GitHub, `from = #github(repo = \"acme/{example}\", commit = \"<SHA>\")`"
                 None
             | Some (_, Some (FromPath(directory, span))) -> dependency (AtPath(Path.GetFullPath(Path.Combine(root, directory)))) span
             | Some (_, Some (FromVersion(written, span))) ->
@@ -671,10 +570,8 @@ module Manifest =
             | Some (_, None) -> None
         let dependencies =
             match value.Data with
-            | DataList entries -> entries |> List.choose (fun entry -> problems.RecordReplacing "a dependency" dependencyFields replacedField entry |> Option.bind (fun fields -> readPackage fields entry))
-            | _ ->
-                problems.Add DiagnosticCodes.InvalidManifestValue value.Location $"`dependencies` must be a list, `[(package = ..., from = ...)]`, not {DataValue.describe value}"
-                []
+            | DataList entries -> entries |> List.choose (fun entry -> readPackage (fieldsOf entry) entry)
+            | _ -> []
         problems.Repeats
             (dependencies |> List.map (fun dependency -> dependency.Name, dependency.NameSpan))
             (fun name -> $"The dependency '{name}' is listed twice, but a package lists each package it depends on once: remove one")
@@ -685,40 +582,24 @@ module Manifest =
     /// one that is not pinned to one.
     let private readModules (problems: Problems) (pin: Pin) (value: DataValue) : FileReference list =
         let read (value: DataValue) =
-            problems.Record "a module" moduleFields value
-            |> Option.bind (fun fields ->
-                let name = problems.RequiredText "a module" value.Location fields "name" modulePattern "a module name, `retry` or `acme.retry`"
-                match name, DataValue.field "from" fields with
-                | _, None ->
-                    problems.AddAbout
-                        DiagnosticCodes.MissingManifestField
-                        value.Location
-                        "from"
-                        "A module has no `from`: give the file on GitHub, `from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"<SHA>\")`"
-                    None
-                | name, Some field ->
-                    match readFrom problems "a module" field with
-                    | Some (FromGitHub(repo, repoSpan, commit)) ->
-                        match gitHubReference problems pin true repo repoSpan field.Value.Location commit, name with
-                        | Some reference, Some name -> Some { Module = name; Reference = reference; Span = value.Location; GitHubSpan = field.Value.Location }
-                        | _ -> None
-                    | Some _ ->
-                        problems.Add
-                            DiagnosticCodes.InvalidManifestValue
-                            field.Value.Location
-                            "A module is a file on GitHub, `from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"<SHA>\")`: a package in a directory or from the package index is a dependency"
-                        None
-                    | None -> None)
-        match value.Data with
-        | DataList entries ->
-            let files = entries |> List.choose read
-            problems.Repeats
-                (files |> List.map (fun file -> file.Module, file.Span))
-                (fun name -> $"The module '{name}' is listed twice, but a package gives each module name to one file: remove one")
-            files
-        | _ ->
-            problems.Add DiagnosticCodes.InvalidManifestValue value.Location $"`modules` must be a list, `[(name = ..., from = #github(...))]`, not {DataValue.describe value}"
-            []
+            let fields = fieldsOf value
+            let name = problems.Text "a module" fields "name" modulePattern "a module name, `retry` or `acme.retry`"
+            match name, DataValue.field "from" fields with
+            | Some name, Some field ->
+                match readFrom field with
+                | Some (FromGitHub(repo, repoSpan, commit)) ->
+                    gitHubReference problems pin true repo repoSpan field.Value.Location commit
+                    |> Option.map (fun reference -> { Module = name; Reference = reference; Span = value.Location; GitHubSpan = field.Value.Location })
+                | _ -> None
+            | _ -> None
+        let files =
+            match value.Data with
+            | DataList entries -> entries |> List.choose read
+            | _ -> []
+        problems.Repeats
+            (files |> List.map (fun file -> file.Module, file.Span))
+            (fun name -> $"The module '{name}' is listed twice, but a package gives each module name to one file: remove one")
+        files
 
     /// The host `value` names, written as a manifest's `host` is, with its `path` relative to `root`, or what is wrong
     /// with it, as `check` reports it: how a script's `::host` directive is read (see `Script`).
@@ -804,9 +685,7 @@ module Manifest =
             | None, _ ->
                 problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"""The package's `nanyx` "{written}" must be {CompilerRequirement.rule}"""
                 None
-        | _ ->
-            problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The package's `nanyx` must be a string, {CompilerRequirement.rule}, not {DataValue.describe field.Value}"
-            None
+        | _ -> None
 
     /// The manifest at `path`, whose text is `text`, or every problem with it, each at the field it is about. One in
     /// the old TOML form has the one error that says so. A GitHub reference that is not pinned to a commit has a fix
@@ -819,44 +698,33 @@ module Manifest =
             | Some error -> Result.Error [ error ]
             | None -> Result.Error(dataErrors errors)
         | Result.Ok manifest ->
+        // Its shape is checked as a literal of `nanyx/manifest`'s `Manifest` (see `ManifestTypes`); what a type can't
+        // say is checked here, of a manifest of that shape.
+        match ManifestTypes.check path text manifest with
+        | _ :: _ as typeErrors -> Result.Error typeErrors
+        | [] ->
             let problems = Problems()
-            let top = problems.Record "the manifest" fields manifest |> Option.defaultValue []
-            let field name = DataValue.field name top
+            let field name = DataValue.field name (fieldsOf manifest)
             let dependencies = field "dependencies" |> Option.map (fun field -> readDependencies problems pin (Path.GetDirectoryName path) field.Value)
             let modules = field "modules" |> Option.map (fun field -> readModules problems pin field.Value)
-            match field "formatter" with
-            | Some { DataField.Value = { DataValue.Data = DataRecord _ } }
-            | None -> ()
-            | Some { DataField.Value = value } -> problems.Record "formatter" [] value |> ignore
-            let package =
-                match field "package" with
-                | Some field -> problems.Record "package" packageFields field.Value |> Option.map (fun fields -> fields, field.Value.Location)
-                | None ->
-                    if manifest.Data.IsDataRecord then
-                        problems.AddAbout DiagnosticCodes.MissingManifestField manifest.Location "package" "The manifest has no `package`, which needs at least a name and a version"
-                    None
+            let package = field "package" |> Option.map (fun field -> fieldsOf field.Value, field.Value.Location)
             let name, version, sources, tests, repository, nanyx, description, license =
                 match package with
-                | Some (fields, span) ->
-                    let name = problems.RequiredText "package" span fields "name" namePattern nameRule
+                | Some (fields, _) ->
+                    let name = problems.Text "package" fields "name" namePattern nameRule
                     name |> Option.iter (checkHostName problems fields)
-                    let version = problems.RequiredText "package" span fields "version" versionPattern "a semantic version, `1.2.0`"
+                    let version = problems.Text "package" fields "version" versionPattern "a semantic version, `1.2.0`"
                     DataValue.field HostPackages.field fields |> Option.iter (fun field -> checkHostDeclaration problems field.Value)
                     DataValue.field LinterPackages.field fields |> Option.iter (fun field -> checkLinterDeclaration problems field.Value)
-                    match DataValue.field HostLibraries.field fields with
-                    | Some { DataField.Value = { DataValue.Data = DataBool _ } }
-                    | None -> ()
-                    | Some field ->
-                        problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"`{HostLibraries.field}` is `true` for a package hosts are written on, or `false`, not {DataValue.describe field.Value}"
                     let repository =
                         problems.Text "package" fields "repository" repositoryPattern "a GitHub repository, `owner/name`, as `acme/web`"
                         |> Option.map (fun text -> let found = repositoryPattern.Match text in { Owner = found.Groups["owner"].Value; Name = found.Groups["name"].Value })
                     let nanyx = DataValue.field "nanyx" fields |> Option.bind (readNanyx problems)
-                    let tests = problems.Strings "package" fields "tests" |> Option.map (List.map fst)
+                    let tests = problems.Strings fields "tests" |> Option.map (List.map fst)
                     let description = problems.TextWhere "package" fields "description" (not << String.IsNullOrWhiteSpace) "a sentence saying what the package is for"
                     let license =
                         problems.TextWhere "package" fields "license" SpdxExpression.isValid "an SPDX license expression, as `MIT` or `MIT OR Apache-2.0`"
-                    name, version, problems.Strings "package" fields "sources" |> Option.map (List.map fst), tests, repository, nanyx, description, license
+                    name, version, problems.Strings fields "sources" |> Option.map (List.map fst), tests, repository, nanyx, description, license
                 | None -> None, None, None, None, None, None, None, None
             let linters = field "linters" |> Option.map (fun field -> readLinters problems (Path.GetDirectoryName path) field.Value)
             let hostChecks = field "lint" |> Option.map (fun field -> hostChecksOf problems "`lint`" field.Value) |> Option.defaultValue []

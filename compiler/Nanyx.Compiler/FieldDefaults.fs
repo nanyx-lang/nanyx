@@ -497,11 +497,17 @@ let private fill (state: InferState) (origin: Expression) (node: NodeId) (info: 
             FilledDefaults = state.FilledDefaults |> Map.add node (calls |> List.map (fun (field, call, _) -> field, call))
             DefaultHints = state.DefaultHints |> Map.add origin.Span (calls |> List.map (fun (field, _, _) -> field) |> inOrderOf info.Underlying |> List.map (hint info.DefaultTexts)) }
 
+/// The definition of the type an alias names, `name`: the one in scope by that name, or else the one declared with
+/// that name, as a type another module's type is made of is named, though an import's alias may not bring it in by it.
+let private typeDefNamed (state: InferState) (name: string) : TypeDefInfo option =
+    TypeResolution.tryFindTypeDef name state
+    |> Option.orElseWith (fun () -> state.TypeDefs |> Map.tryPick (fun _ info -> if info.Name = name then Some info else None))
+
 /// The type with defaults the literal `expr` is expected to be, if it is one, with its fields.
 let private expectedWithDefaults (state: InferState) (expr: Expression) : (TypeDefInfo * Map<string, Ty>) option =
     match ExpectedLiterals.expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state) with
     | Some (TyAlias(name, _, body)) ->
-        match TypeResolution.tryFindTypeDef name state, recordFieldsOf body with
+        match typeDefNamed state name, recordFieldsOf body with
         | Some info, Some fields when not info.FieldDefaults.IsEmpty -> Some (info, fields)
         | _ -> None
     | _ -> None
@@ -513,8 +519,8 @@ let fillLiteral (state: InferState) (expr: Expression) (recordTy: Ty) : Ty * Inf
     // The named type it is expected to be, for completion to offer its fields.
     let state =
         match ExpectedLiterals.expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state) with
-        | Some (TyAlias(name, _, _)) when (TypeResolution.tryFindTypeDef name state).IsSome ->
-            let info = (TypeResolution.tryFindTypeDef name state).Value
+        | Some (TyAlias(name, _, _)) when (typeDefNamed state name).IsSome ->
+            let info = (typeDefNamed state name).Value
             let given = recordFieldsOf (Unifier.unalias (resolveSoFar state recordTy)) |> Option.map (fun fields -> fields.Keys |> Set.ofSeq) |> Option.defaultValue Set.empty
             let state = noteMissing state expr (namedFieldsOf info.Underlying) given (info.FieldDefaults.Keys |> Set.ofSeq) info.DefaultTexts
             { state with NamedLiterals = state.NamedLiterals |> Map.add expr.Id name }
@@ -589,7 +595,7 @@ let valueForOptional (state: InferState) (typedRecord: TypedExpr) (record: Expre
         | _ -> false
     match resolveSoFar state typedRecord.Type with
     | TyAlias(name, _, _) when not mayBeOption ->
-        match TypeResolution.tryFindTypeDef name state with
+        match typeDefNamed state name with
         | Some info when info.OptionalFields.Contains field ->
             let recordText = match record.Kind with IdentifierExpr written -> written | _ -> "..."
             let message =

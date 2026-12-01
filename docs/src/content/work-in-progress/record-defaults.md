@@ -199,21 +199,15 @@ The manifest gets there in two steps.
 ([Package dependencies](../tour/packages#package-dependencies)). Before, entries were told apart by which fields they
 had, which no record type can say.
 
-**Then the manifest is a literal of record types declared in Nanyx**
-([#3389](https://github.com/nanyx-lang/nanyx/issues/3389)), checked by the ordinary type checker. A misspelt or a
-missing field is then a type error like any other. What a type can't say stays a check after type checking: a package
-name's form, a semantic version, a commit SHA, a dependency listed twice, and a shipped package at the compiler's
-version. A manifest is still data only, read without running anything.
-
-- **The types are a standard library module, `nanyx/manifest`,** exporting `Package` and the types of its entries,
-  with doc comments, so the Packages reference is generated from them. A shipped package can't hold them: a manifest
-  names its dependencies, so it is read before any package is resolved. An optional field is `?`, so a manifest
-  writes `repository = "acme/web"`.
-- **Their defaults are constant data,** which a test checks, so reading a manifest runs nothing. `sources` is
-  `sources?: list(string)`, and what `#none` means, `[]` for a package with tests and `["**/*.nyx"]` otherwise, stays
-  a check after type checking.
-- **The manifest's own diagnostics go.** `UnknownManifestField`, `MissingManifestField` and `InvalidManifestValue`
-  become the type checker's errors, and only the checks a type can't make keep codes of their own.
+**Then the manifest is a literal of record types declared in Nanyx**, which is built
+([#3389](https://github.com/nanyx-lang/nanyx/issues/3389)): the standard library's
+[`nanyx/manifest`](../stdlib/manifest) declares them, with their defaults, `?` and doc comments, and the compiler
+checks a manifest as the value of a def annotated with its `Manifest` (`ManifestTypes.fs`). A misspelt or a missing
+field is a type error like any other, `NYX0201`. What a type can't say stays a check after type checking, as
+`NYX0023`: a package name's form, a semantic version, a commit SHA, a dependency listed twice, and an entry for a
+package the compiler doesn't ship that has no `from`. `MissingManifestField` is gone. Until settings have types of
+their own, a host's and a linter's `settings` are left out of the types and checked as before, as
+`UnknownManifestField`. The defaults are constant data, which a test checks, so reading a manifest runs nothing.
 
 ## Settings
 
