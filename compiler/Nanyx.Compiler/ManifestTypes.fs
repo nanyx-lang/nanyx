@@ -51,9 +51,9 @@ let private withoutSettings (text: string) (value: DataValue) : string =
     walk value
     String chars
 
-/// The type errors of the manifest at `path`, whose text is `text` and which reads as `value`: each a diagnostic at
-/// where the manifest writes what it is about. None when it is a `Manifest` as `nanyx/manifest` declares it.
-let check (path: string) (text: string) (value: DataValue) : Diagnostic list =
+/// The type errors of the manifest at `path`, whose text is `text` and which reads as `value`, as `check` gives them, by
+/// compiling it.
+let private typeCheck (path: string) (text: string) (value: DataValue) : Diagnostic list =
     let text = withoutSettings (text.Replace("\r\n", "\n").Replace("\r", "\n")) value
     let def = $"def __manifest: {alias}.Manifest = "
     // A manifest written as a record in brackets is the def's value as it is, the def written before its `(`. One
@@ -103,3 +103,37 @@ let check (path: string) (text: string) (value: DataValue) : Diagnostic list =
         match diagnostic.Span, span with
         | Some _, None -> Some { diagnostic with Span = Some value.Location; Related = related; Fixes = [] }
         | _ -> Some { diagnostic with Span = span; Related = related; Fixes = [] })
+
+/// What `typeCheck` gave each manifest, by its path and text, which are all it depends on. A compile reads the manifests
+/// of its host and of each package it reaches many times over, and the playground compiles a program each time its code
+/// changes, so each manifest is compiled once a process.
+let private checked = Collections.Concurrent.ConcurrentDictionary<struct (string * string), Diagnostic list>()
+
+/// How many manifests are kept in `checked` before it is emptied: an editor reads a manifest again each time it changes.
+let private kept = 256
+
+/// How many manifests `check` compiled, where `countingTypeChecks` asks for it.
+let private typeChecks = Threading.AsyncLocal<int ref option>()
+
+/// Runs `action`, giving what it gives and how many manifests it compiled to check them, on its own thread and those it
+/// starts: for the tests that check a manifest is compiled once.
+let countingTypeChecks (action: unit -> 'T) : 'T * int =
+    let count = ref 0
+    typeChecks.Value <- Some count
+    try
+        let result = action ()
+        result, count.Value
+    finally
+        typeChecks.Value <- None
+
+/// The type errors of the manifest at `path`, whose text is `text` and which reads as `value`: each a diagnostic at
+/// where the manifest writes what it is about. None when it is a `Manifest` as `nanyx/manifest` declares it.
+let check (path: string) (text: string) (value: DataValue) : Diagnostic list =
+    match checked.TryGetValue(struct (path, text)) with
+    | true, errors -> errors
+    | false, _ ->
+        typeChecks.Value |> Option.iter (fun count -> count.Value <- count.Value + 1)
+        let errors = typeCheck path text value
+        if checked.Count >= kept then checked.Clear()
+        checked[struct (path, text)] <- errors
+        errors
