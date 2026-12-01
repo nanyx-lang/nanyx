@@ -125,6 +125,10 @@ type OperatorPrinter(indentSize: int, source: string, sourceText: SourceText, pl
                 let at = match nameSpan with Some span when sourceText.Valid span -> span.Start | _ -> -1
                 let doc = cat [ text "\\"; text n; pipeArguments e (nameEnd nameSpan value.Span.End) args ]
                 collect value ((value, at, false, doc) :: steps)
+            // `\scan("{name}: {age:d}")` (see `ScanSyntax`), a step whose chain starts where its text does.
+            | ScanSyntax.Call(value, template, _) when sourceText.Valid value.Span && value.Span.Start = e.Span.Start ->
+                let doc = cat [ text $"\\{ScanSyntax.name}("; parts.Pattern template; text ")" ]
+                collect value ((value, template.Span.Start, false, doc) :: steps)
             | Match([ value ], arms) ->
                 match sourceText.PipedMatchAt e value with
                 | Some at ->

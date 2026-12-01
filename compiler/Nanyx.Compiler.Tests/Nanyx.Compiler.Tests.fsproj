@@ -234,6 +234,7 @@
     <Compile Include="Features\Matches\UnknownTagArmTests.fs" />
     <Compile Include="Features\Matches\IsExpressionTests.fs" />
     <Compile Include="Features\Matches\StringPatternTests.fs" />
+    <Compile Include="Features\Matches\ScanTests.fs" />
     <Compile Include="Features\Ordering\OrderingTests.fs" />
     <Compile Include="Features\Packages\GitHubReferenceTests.fs" />
     <Compile Include="Features\Packages\HostNameTests.fs" />

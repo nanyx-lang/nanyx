@@ -87,7 +87,7 @@ let private templateBinder (c: Cursor) : Pattern * TypeExpr option =
 
 /// `"{name}: {age:d}"`, a string with holes in a pattern (see `StringTemplatePattern`): its text decoded, and what each
 /// hole binds, with its type and spec where they are written.
-let private stringTemplatePattern (c: Cursor) =
+let stringTemplatePattern (c: Cursor) =
     let start = c.Start
     let parts = ResizeArray<TemplatePart>()
     // Each run of text that isn't empty is noted, as an expression's are.

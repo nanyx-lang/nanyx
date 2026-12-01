@@ -1,6 +1,6 @@
 ---
 title: "String patterns"
-description: "How a string pattern with holes is parsed, rewritten as a custom pattern, and read through Scan"
+description: "How a string pattern with holes and scan are parsed, rewritten, and read through Scan"
 order: 12.5
 ---
 
@@ -8,7 +8,7 @@ order: 12.5
 patterns](../work-in-progress/format-patterns) in Work in progress what is still open. This page says how the compiler
 builds them: the parser reads a string with holes in a pattern as a pattern of its own, a pass before type checking
 declares a [custom pattern](../advanced/custom-patterns) for each one, and prelude functions split the string and read
-each hole's text.
+each hole's text. `scan` reads its template the same way, and is rewritten as code that splits and reads it too.
 
 # Parsing
 
@@ -43,10 +43,11 @@ in the names their holes bind share a pattern. For `"{name}: {age:d}"`, the def 
 pattern string -> #Template__0(string, int) | _ = { __text ->
   match __scanSplit(__text, ["", ": ", ""], [-1, -1])
     | #some([__hole0, __hole1]) ->
-      match __scanHole(__hole1, "d")
-        | #some(__value1) -> #Template__0(__hole0, __value1)
-        | _ -> _
-    | _ -> _
+      match __scanHole(__text, __hole1, "d")
+        | #some(__value1) -> #Template__0(__hole0.text, __value1)
+        | #badScan(__bad) -> _
+    | #badScan(__bad) -> _
+    | _ -> crash("A template split into a count of holes it doesn't have")
 }
 ```
 
@@ -71,7 +72,8 @@ function.
 
 # Splitting the string
 
-`__scanSplit(text, texts, widths)` in `prelude-scan.nyx` gives the text of each hole, or `#none`. `texts` is the text
+`__scanSplit(text, texts, widths)` in `prelude-scan.nyx` gives each hole as a `ScanHole`, its text and the byte it
+starts at, or a `BadScan` that says where `text` stops matching the template. `texts` is the text
 before the first hole and then the text after each, and `widths` what each hole reads when another hole is straight
 after it: the width its spec writes, from `FormatSpecs.width`, or -1. The string must start with the first text. Each
 hole but the last runs to the first place after it where the text after it is, found with
@@ -80,6 +82,25 @@ must be there. Nothing is tried twice, so a split takes time in proportion to th
 
 Two holes with nothing between them where the first has no width are `NYX0328`, reported by the rewrite at the first.
 
+A hole that is read is read by `__scanHole(text, hole, spec)` or `__scanFromString(text, hole, expected)`, which give
+its value, or a `BadScan` at the hole's byte of the whole text: where `Scan`'s `tryScan` says the hole's text stops
+reading, or, for `FromString`, at the hole's start with `expected` naming the type written.
+
+# `scan`
+
+The parser reads `scan(text, "...")` and `text \scan("...")` only where the template is a string with holes and nothing
+follows it, so `list.scan`'s `xs \scan(0) { + }` is an ordinary call. It reads the template as a string pattern, with
+`stringTemplatePattern`, and writes the call as a match of the text against it whose one arm's body is `__scan`
+(`ScanSyntax`), so that the template's holes are a pattern's and every pass that walks patterns sees them.
+
+`StringPatterns.rewrite` replaces that match with code that binds the text, splits it, and reads each hole as a string
+pattern's code does (`StringPatterns.reader`), but gives `#some` of a record of the named holes' values where the
+pattern gives its tag, and `#badScan` of the `BadScan` where the pattern gives `_`. The result is bound with its type
+written, `#some((name: string, age: int)) | #badScan(BadScan)`, which is what types each hole's read, as a string
+pattern's signature does.
+
+The formatter writes the match back as the call or the pipe step it was written as (`ScanSyntax.Call` in `Formatter.fs`
+and `OperatorPrinter.pipeChain`).
 # Specs
 
 A spec in a string pattern's hole is checked once the module is typed, as an expression's is: `FormatSpecChecks` finds

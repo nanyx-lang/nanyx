@@ -138,6 +138,31 @@ Some specs lose something as they write: `.2f` rounds, and `.3` on a string cuts
 one reads the value its spec writes as the text, which may not be the one that was written: `{x:.2f}` reads `"3.14"`
 as `3.14`, though it was written from `3.14159`.
 
+# `scan`
+
+`scan` reads a string by a template written in the call, and gives back a record of its holes, named as they are, or
+`#badScan` with a [`BadScan`](../stdlib/prelude-scan) that says where the text stops matching and what the template has
+there:
+
+```nanyx
+match "Ann: 32" \scan("{name}: {age:d}")
+  | #some(person) -> println("{person.name} is {person.age}")
+  | #badScan(bad) -> println("at {bad.at}: {bad.expected}")
+
+match scan("Bob: old", "{name}: {age:d}")
+  | #some(person) -> println(person.name)
+  | #badScan(bad) -> println("at {bad.at}: {bad.expected}")
+
+-- Ann is 32
+-- at 5: a value of `int` written by `d`
+```
+
+Here `scan` gives `#some((name: string, age: int)) | #badScan(BadScan)`. A hole that is `_` has no field, and a
+template with no named holes gives `#some(())`. Its holes and their types are a string pattern's, and it reads the text
+by the same rules, so `"{name}: {age:d}"` writes `(name = "Ann", age = 32)` as `"Ann: 32"`, and `scan` reads that back.
+
+The template is written in the call, `scan(text, "...")` or `text \scan("...")`, so that its holes can be typed. A call
+of `scan` with anything else is an ordinary call: `[1, 2, 3] \scan(0) { + }` is [`list.scan`](../stdlib/prelude-lists).
 # The `Scan` context
 
 [`Scan`](../stdlib/prelude-scan) is [`Format`](../stdlib/prelude-format) the other way. Its one member,

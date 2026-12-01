@@ -421,21 +421,32 @@ export def bool.tryScan: string, string -> #some(bool) | #badScan(BadScan) = { t
     | #badScan(bad) -> #badScan(bad)
 }
 
--- String patterns
+-- String patterns and scan
 
---| What a hole with a spec in a string pattern calls, `"{n:05d}"` as `__scanHole(text, "05d")`:
-  the value `text` is by `spec`, read by [`Scan`].
-export def __scanHole: [Scan(a)] string, string -> #some(a) | #badScan(BadScan) = { text, spec ->
-  tryScan(text, spec)
-}
+--| The text a hole of a string pattern, or of a `scan`'s template, ran over, and the byte of the
+  whole text it starts at.
+export type ScanHole = (text: string, at: int)
 
---| What a hole with a type and no spec in a string pattern calls, `"{(id: TodoId)}"` as
-  `__scanFromString(text)`: the value `text` is by its type's [`FromString`], or `#none`.
-export def __scanFromString: [FromString(a)] string -> #some(a) | #none = { text ->
-  match fromString(text)
-    | #some(value) -> #some(value)
-    | _ -> #none
-}
+--| What a hole with a spec calls, `"{n:05d}"` as `__scanHole(whole, hole, "05d")`: the value the
+  hole's text is by `spec`, read by [`Scan`], or why not, at its byte of `whole`.
+export def __scanHole
+  : [Scan(a)] string, ScanHole, string -> #some(a) | #badScan(BadScan)
+  = { whole, hole, spec ->
+    match tryScan(hole.text, spec)
+      | #some(value) -> #some(value)
+      | #badScan(bad) -> scanBad(whole, hole.at + bad.at, bad.expected)
+  }
+
+--| What a hole with a type and no spec calls, `"{(id: TodoId)}"` as
+  `__scanFromString(whole, hole, "a value of `TodoId`")`: the value the hole's text is by its type's
+  [`FromString`], or `#badScan` at the hole, which could have been `expected`.
+export def __scanFromString
+  : [FromString(a)] string, ScanHole, string -> #some(a) | #badScan(BadScan)
+  = { whole, hole, expected ->
+    match fromString(hole.text)
+      | #some(value) -> #some(value)
+      | _ -> scanBad(whole, hole.at, expected)
+  }
 
 --| The byte at which the `count` characters of `text` from the byte `at` end, or -1 if it has
   fewer.
@@ -447,41 +458,52 @@ def scanCharsEnd: string, int, int -> int = { text, at, count ->
       else scanCharsEnd(text, at + fmtCharLength(__nanyx_string_byte_at(text, at)), count - 1)
 }
 
---| The text of each hole of a string pattern in `text` from the byte `at`, after `acc`, last first:
-  `texts` is the text after each hole, and `widths` the characters each reads, or -1 to read up to
-  the first place where the text after it is. A hole with a width reads exactly that many when no
-  text is after it, and the last hole reads up to the text that ends `text`.
-def scanHoles: string, int, list(string), list(int), list(string) -> #some(list(string)) | #none = {
-  | text, at, [after], [_], acc ->
-    def end = __nanyx_string_length(text) - __nanyx_string_length(after)
+--| Each hole of a template in `text` from the byte `at`, after `acc`, last first: `texts` is the
+  text after each hole, and `widths` the characters each reads, or -1 to read up to the first place
+  where the text after it is. A hole with a width reads exactly that many when no text is after it,
+  and the last hole reads up to the text that ends `text`.
+def scanHoles
+  : string,
+    int,
+    list(string),
+    list(int),
+    list(ScanHole)
+    -> #some(list(ScanHole)) | #badScan(BadScan)
+  = {
+    | text, at, [after], [_], acc ->
+      def size = __nanyx_string_length(text)
+      def end = size - __nanyx_string_length(after)
 
-    if end >= at and __nanyx_string_slice(text, end, __nanyx_string_length(after)) == after
-      then #some([__nanyx_string_slice(text, at, end - at), ...acc])
-      else #none
-  | text, at, [after, ...texts], [width, ...widths], acc ->
-    def length = __nanyx_string_length(after)
+      if end >= at and __nanyx_string_slice(text, end, __nanyx_string_length(after)) == after
+        then #some([ScanHole(text = __nanyx_string_slice(text, at, end - at), at = at), ...acc])
+        else scanBad(text, size, "`{after}` to end the text")
+    | text, at, [after, ...texts], [width, ...widths], acc ->
+      def length = __nanyx_string_length(after)
+      def counted = width >= 0 and length == 0
 
-    def end = if width >= 0 and length == 0
-      then scanCharsEnd(text, at, width)
-      else __nanyx_string_index_between(text, after, at, __nanyx_string_length(text))
+      def end = if counted
+        then scanCharsEnd(text, at, width)
+        else __nanyx_string_index_between(text, after, at, __nanyx_string_length(text))
 
-    if end < 0
-      then #none
-      else scanHoles(
-        text
-        end + length
-        texts
-        widths
-        [__nanyx_string_slice(text, at, end - at), ...acc]
-      )
-  | _, _, _, _, _ -> #none
-}
+      if end < 0 then
+        scanBad(
+          text
+          (if counted then __nanyx_string_length(text) else at)
+          if counted then "{width} characters for a hole" else "text with `{after}` after it"
+        )
+      else
+        def hole = ScanHole(text = __nanyx_string_slice(text, at, end - at), at = at)
+        scanHoles(text, end + length, texts, widths, [hole, ...acc])
+    | text, _, _, _, _ -> scanBad(text, 0, "a template with a hole")
+  }
 
---| What a string pattern calls on the string it matches: the text of each of its holes in `text`,
-  in order, or `#none` if `text` doesn't match. `texts` is the text before its first hole, then the
-  text after each; `widths` the characters each hole reads, or -1 (see the format patterns page).
+--| What a string pattern, or a `scan`, calls on the text it reads: each of its holes in `text`, in
+  order, or why `text` doesn't match. `texts` is the text before its first hole, then the text after
+  each; `widths` the characters each hole reads when another is straight after it, or -1. The
+  text must start with the first text, each hole but the last runs to the first place the text after
+  it is, and the last to the text that ends `text`.
 export def __scanSplit
-  : string, list(string), list(int) -> #some(list(string)) | #none
+  : string, list(string), list(int) -> #some(list(ScanHole)) | #badScan(BadScan)
   = { text, texts, widths ->
     match texts
       | [before, ...after] ->
@@ -489,6 +511,6 @@ export def __scanSplit
 
         if __nanyx_string_length(text) >= length and __nanyx_string_slice(text, 0, length) == before
           then mapSome(scanHoles(text, length, after, widths, []), list.reverse)
-          else #none
-      | [] -> #none
+          else scanBad(text, scanDiffer(before, text, 0), "`{before}`")
+      | [] -> scanBad(text, 0, "a template with a hole")
   }

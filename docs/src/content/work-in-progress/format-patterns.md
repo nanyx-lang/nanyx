@@ -6,7 +6,7 @@ order: 39
 
 > **Status: decided, being built.** The [decisions](#decisions) are at the end, with what is still open. It is built in
 > stages: string patterns and `Scan` (built in [#3494](https://github.com/nanyx-lang/nanyx/issues/3494)), `Scan` for
-> `Instant` and unit quantities ([#3499](https://github.com/nanyx-lang/nanyx/issues/3499)), `scan` ([#3495](https://github.com/nanyx-lang/nanyx/issues/3495)), `Request.segments`
+> `Instant` and unit quantities ([#3499](https://github.com/nanyx-lang/nanyx/issues/3499)), `scan` (built in [#3495](https://github.com/nanyx-lang/nanyx/issues/3495)), `Request.segments`
 > ([#3496](https://github.com/nanyx-lang/nanyx/issues/3496)), and the todo API routed through them
 > ([#3501](https://github.com/nanyx-lang/nanyx/issues/3501)). Code in plain
 > blocks is proposed syntax, which the compiler does not read.
@@ -23,32 +23,15 @@ come back as strings that are then read one by one.
 The format a program writes a line in already says everything needed to read it back: where each value is, what type
 it is, and how it was written. This page proposes letting the same template do both.
 
-# String patterns
+# String patterns and `scan`
 
 Built: see [String patterns](../advanced/string-patterns) for the language and its [Deep
 dive](../deep-dives/string-patterns) for how it is built. A string pattern, `"{name}: {age:d}"`, matches a string its
 text and holes could have written; a hole is a `string`, the type its spec gives, or a type written for it; and a hole
 with a spec reads through `Scan`, which has an instance for each number type, `string`, `char` and `bool`. `Scan` for an
 `Instant` and for a unit quantity is still to build
-([#3499](https://github.com/nanyx-lang/nanyx/issues/3499)).
-# `scan`
-
-`scan` reads a string by a template and gives back a record of the holes, named as they are:
-
-```
-match "Ann: 32" \scan("{name}: {age:d}")
-  | #some(person) -> println("{person.name} is {person.age}")
-  | #badScan(bad) -> println("at {bad.at}: {bad.expected}")
-```
-
-Here `scan` gives `#some((name: string, age: int)) | #badScan(BadScan)`, the same failure tag as `Scan`'s `tryScan`. Its template must be a string literal, as a
-hole's spec must, so that the compiler can work out the record's type and check each spec. `BadScan` says where the
-text stops matching and what the template has there, as `BadFormat` does for a spec. Where a hole's text doesn't read,
-`expected` names the hole's type. `BadScan` is a plain type, not one that carries a `FromString` failure.
-
-So `"{name}: {age:d}"` writes `(name = "Ann", age = 32)` as `"Ann: 32"`, and `scan` reads `"Ann: 32"` back as
-`(name = "Ann", age = 32)`.
-
+([#3499](https://github.com/nanyx-lang/nanyx/issues/3499)). `scan(text, "{name}: {age:d}")` reads a string into a record of the
+holes, or `#badScan`.
 # Which formats can be read back
 
 Two things can be asked of a template `F`: whether it can be read at all, and whether reading gives back what was
