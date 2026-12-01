@@ -462,7 +462,7 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
             Doc.group (IfBreak(expr full value, unbracketed))
         | _ -> expr full value
 
-    and pattern (p: Pattern) : Doc = PatternPrinter(source, sourceText, literalDoc, expr full).Pattern p
+    and pattern (p: Pattern) : Doc = PatternPrinter(source, sourceText, literalDoc, expr full, typeExpr).Pattern p
 
     /// The types in the module, with the expressions in them printed as `expr` prints them.
     and types () = TypePrinter(expr full, expr { full with Tail = false }, attributeDoc)

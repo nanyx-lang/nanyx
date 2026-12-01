@@ -2957,7 +2957,7 @@ To fix it, define the dimension's units closer in size, or, for a dimension stor
 
 # NYX0307: Format spec its value's type doesn't take
 
-A spec written in a string's hole, after a `:`, is one the type of the value it writes doesn't take: a precision for an
+A spec written in a string's hole, after a `:`, is one the type of the value it writes, or a [string pattern](../advanced/string-patterns)'s hole reads, doesn't take: a precision for an
 integer, a sign for text, a type letter the value has no form for, a unit, or a composite of units, that a unit quantity's dimension doesn't have in
 the module. The compiler reads the spec as the value's
 [`tryFormat`](../stdlib/prelude-format) would, and reports where in it the spec goes wrong and what could come there.
@@ -3123,6 +3123,21 @@ def label: Length(string) -> string = { l -> l.base }  -- error NYX0327: This ty
 To fix it, use an argument that has the context, such as `Length(int)`, or give the argument's type an instance of it
 ([Bounded types](../advanced/contexts#bounded-types)).
 
+# NYX0328: String pattern that can't be read
+
+A [string pattern](../advanced/string-patterns) has two holes with nothing between them, and the first has no width, so
+nothing says where it ends and the next starts:
+
+```nanyx
+def split = { (s: string) ->
+  match s
+    | "{first}{rest}" -> first  -- error NYX0328: `{first}` has another hole straight after it, so where it ends can't be told: ...
+    | _ -> ""
+}
+```
+
+To fix it, put text between the holes, `"{first} {rest}"`, or give the first a width in its spec, which it then reads
+exactly that many characters of: `"{year:04d}{month:02d}"` reads `"202611"`.
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

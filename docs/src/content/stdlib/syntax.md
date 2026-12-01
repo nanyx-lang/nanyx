@@ -95,7 +95,7 @@ What a top-level item is.
 ## `TypeDefinition`
 
 ```nanyx fragment
-type TypeDefinition = (name: string, modifiers: list(TypeModifier), parameters: list((string, #some(member12) | #none)), body: member12)
+type TypeDefinition = (name: string, modifiers: list(TypeModifier), parameters: list((string, #some(member13) | #none)), body: member13)
 ```
 
 A type definition: its name, its modifiers, its parameters, each with its constraint if it
@@ -112,7 +112,7 @@ A statement of a block.
 ## `StatementKind`
 
 ```nanyx fragment
-type StatementKind = #def(isExport: bool, name: string, annotation: #some(member12) | #none, value: member9) | #typeDef(member0) | #import(list(Import)) | #use(member9) | #expr(member9) | #attribute(name: string, argument: #some(member9) | #none)
+type StatementKind = #def(isExport: bool, name: string, annotation: #some(member13) | #none, value: member10) | #typeDef(member0) | #import(list(Import)) | #use(member10) | #expr(member10) | #attribute(name: string, argument: #some(member10) | #none)
 ```
 
 What a statement is.
@@ -120,7 +120,7 @@ What a statement is.
 ## `Expr`
 
 ```nanyx fragment
-type Expr = (id: NodeId, span: Span, kind: member8)
+type Expr = (id: NodeId, span: Span, kind: member9)
 ```
 
 An expression. The span of a `#call`, `#pipe` or `#member` is the whole expression's, and its
@@ -129,7 +129,7 @@ An expression. The span of a `#call`, `#pipe` or `#member` is the whole expressi
 ## `ExprKind`
 
 ```nanyx fragment
-type ExprKind = #literal(Literal) | #unit | #name(string) | #call(name: string, nameSpan: #some(Span) | #none, arguments: list(member9)) | #lambda(parameters: list((string, #some(member12) | #none)), body: member9, takesUnit: bool) | #contextNames(names: list((string, #some(member12) | #none, Span)), body: member9) | #binary(operator: string, operatorSpan: #some(Span) | #none, left: member9, right: member9) | #pipe(value: member9, name: string, nameSpan: #some(Span) | #none, arguments: list(member9)) | #block(list(member2)) | #match(values: list(member9), arms: list(member5)) | #except(value: member9, arms: list(member5)) | #tuple(list(member9)) | #record(list(member6)) | #list(list(member9)) | #tag(name: string, payload: #some(member9) | #none) | #if(condition: member9, whenTrue: member9, whenFalse: member9) | #member(target: member9, field: string, fieldSpan: #some(Span) | #none) | #contextMember(context: member12, member: string) | #contextCall(context: member12, member: string, arguments: list(member9)) | #typeValue(member12) | #useIn(value: member9, body: member9) | #bind(keyword: string, value: member9) | #return(member9) | #interpolated(list(member7))
+type ExprKind = #literal(Literal) | #unit | #name(string) | #call(name: string, nameSpan: #some(Span) | #none, arguments: list(member10)) | #lambda(parameters: list((string, #some(member13) | #none)), body: member10, takesUnit: bool) | #contextNames(names: list((string, #some(member13) | #none, Span)), body: member10) | #binary(operator: string, operatorSpan: #some(Span) | #none, left: member10, right: member10) | #pipe(value: member10, name: string, nameSpan: #some(Span) | #none, arguments: list(member10)) | #block(list(member2)) | #match(values: list(member10), arms: list(member6)) | #except(value: member10, arms: list(member6)) | #tuple(list(member10)) | #record(list(member7)) | #list(list(member10)) | #tag(name: string, payload: #some(member10) | #none) | #if(condition: member10, whenTrue: member10, whenFalse: member10) | #member(target: member10, field: string, fieldSpan: #some(Span) | #none) | #contextMember(context: member13, member: string) | #contextCall(context: member13, member: string, arguments: list(member10)) | #typeValue(member13) | #useIn(value: member10, body: member10) | #bind(keyword: string, value: member10) | #return(member10) | #interpolated(list(member8))
 ```
 
 What an expression is.
@@ -137,7 +137,7 @@ What an expression is.
 ## `MatchArm`
 
 ```nanyx fragment
-type MatchArm = (patterns: list(member4), body: member9)
+type MatchArm = (patterns: list(member5), body: member10)
 ```
 
 An arm of a `match`: its patterns, one for each value matched, and its body.
@@ -145,7 +145,7 @@ An arm of a `match`: its patterns, one for each value matched, and its body.
 ## `RecordField`
 
 ```nanyx fragment
-type RecordField = #named(string, member9) | #positional(member9)
+type RecordField = #named(string, member10) | #positional(member10)
 ```
 
 A field of a record literal: `name = value`, or a value by its position.
@@ -153,7 +153,7 @@ A field of a record literal: `name = value`, or a value by its position.
 ## `StringPart`
 
 ```nanyx fragment
-type StringPart = #text(string) | #expr(member9)
+type StringPart = #text(string) | #expr(member10)
 ```
 
 A part of an interpolated string: text as written, or an expression in braces.
@@ -161,7 +161,7 @@ A part of an interpolated string: text as written, or an expression in braces.
 ## `Pattern`
 
 ```nanyx fragment
-type Pattern = (id: NodeId, span: Span, kind: member3)
+type Pattern = (id: NodeId, span: Span, kind: member4)
 ```
 
 A pattern.
@@ -169,16 +169,25 @@ A pattern.
 ## `PatternKind`
 
 ```nanyx fragment
-type PatternKind = #literal(Literal) | #name(string) | #wildcard | #unit | #else | #tuple(items: list(member4), hasRest: bool) | #constructor(name: string, patterns: list(member4)) | #members(members: list((string, member4)), hasRest: bool) | #list(items: list(member4), rest: #some(member4) | #none) | #listMiddle(before: list(member4), after: list(member4)) | #range(from: member9, to: member9) | #guard(member9) | #tag(name: string, payload: #some(member4) | #none) | #argumentTag(name: string, arguments: member9, payload: #some(member4) | #none) | #and(list(member4))
+type PatternKind = #literal(Literal) | #name(string) | #wildcard | #unit | #else | #tuple(items: list(member5), hasRest: bool) | #constructor(name: string, patterns: list(member5)) | #members(members: list((string, member5)), hasRest: bool) | #list(items: list(member5), rest: #some(member5) | #none) | #listMiddle(before: list(member5), after: list(member5)) | #range(from: member10, to: member10) | #guard(member10) | #tag(name: string, payload: #some(member5) | #none) | #argumentTag(name: string, arguments: member10, payload: #some(member5) | #none) | #and(list(member5)) | #template(list(member3))
 ```
 
 What a pattern is. A list pattern's `rest` is the pattern after `...` at its end, and a
 `#listMiddle` has its `...` between the patterns before it and those after.
 
+## `TemplatePart`
+
+```nanyx fragment
+type TemplatePart = #text(string) | #hole(binder: member5, spec: #some(string) | #none)
+```
+
+A part of a string pattern, `"{name}: {age:d}"`: text, which matches itself, or a hole, with
+the pattern that binds what it reads and its spec, if it has one.
+
 ## `TypeExpr`
 
 ```nanyx fragment
-type TypeExpr = (id: NodeId, span: Span, kind: member11)
+type TypeExpr = (id: NodeId, span: Span, kind: member12)
 ```
 
 A type as written.
@@ -186,7 +195,7 @@ A type as written.
 ## `TypeExprKind`
 
 ```nanyx fragment
-type TypeExprKind = #name(string) | #variable(string) | #hole | #unit | #tuple(list(member12)) | #record(list(member10)) | #openRecord(fields: list(member10), rest: #some(string) | #none) | #apply(name: string, arguments: list(member12)) | #function(input: member12, output: member12) | #tag(name: string, payload: #some(member12) | #none) | #union(list(member12)) | #intersection(list(member12)) | #contexts(list(member12)) | #withContexts(contexts: list(member12), inner: member12) | #constraint(name: string, inner: member12, predicate: member9) | #where(inner: member12, predicate: member9) | #typeOf(member9) | #typeKeyword | #namedArgument(name: string, value: member12) | #associated(context: member12, name: string) | #typeArgument(member12) | #product(member12, member12) | #quotient(member12, member12)
+type TypeExprKind = #name(string) | #variable(string) | #hole | #unit | #tuple(list(member13)) | #record(list(member11)) | #openRecord(fields: list(member11), rest: #some(string) | #none) | #apply(name: string, arguments: list(member13)) | #function(input: member13, output: member13) | #tag(name: string, payload: #some(member13) | #none) | #union(list(member13)) | #intersection(list(member13)) | #contexts(list(member13)) | #withContexts(contexts: list(member13), inner: member13) | #constraint(name: string, inner: member13, predicate: member10) | #where(inner: member13, predicate: member10) | #typeOf(member10) | #typeKeyword | #namedArgument(name: string, value: member13) | #associated(context: member13, name: string) | #typeArgument(member13) | #product(member13, member13) | #quotient(member13, member13)
 ```
 
 What a written type is.
@@ -194,7 +203,7 @@ What a written type is.
 ## `TypeField`
 
 ```nanyx fragment
-type TypeField = #field(name: string, isMutable: bool, annotation: #some(member12) | #none, default: #some(member9) | #none) | #attribute(name: string, argument: #some(member9) | #none, span: Span)
+type TypeField = #field(name: string, isMutable: bool, annotation: #some(member13) | #none, default: #some(member10) | #none) | #attribute(name: string, argument: #some(member10) | #none, span: Span)
 ```
 
 A field of a record type: a named field, with whether it is `mut`, its type and its default

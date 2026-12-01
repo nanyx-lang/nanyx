@@ -20,6 +20,7 @@ module LambdaCaptures =
         | RecordMemberPattern(members, _) -> members |> List.collect (fun (name, p) -> name :: boundNamesPattern p)
         // A guard's predicate is inlined where the arm is tested, so what it binds is bound there.
         | GuardPattern predicate -> boundNames predicate
+        | StringTemplatePattern parts -> Pattern.templateBinders parts |> List.collect boundNamesPattern
         | TagPattern(_, None)
         | LiteralPattern _
         | RangePattern _

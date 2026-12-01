@@ -273,6 +273,8 @@ and private expressionsOfPattern (pattern: Pattern) =
     | GuardPattern predicate -> expressions predicate
     | TagPattern (_, payload) -> payload |> Option.toList |> List.collect expressionsOfPattern
     | ArgumentTagPattern (_, arguments, payload) -> expressions arguments @ (payload |> Option.toList |> List.collect expressionsOfPattern)
+    | StringTemplatePattern parts ->
+        parts |> List.collect (function TemplateHole(_, Some written, _) -> expressionsOfType written | _ -> [])
 
 and private expressionsOfType (typeExpr: TypeExpr) =
     match typeExpr.Kind with
@@ -331,6 +333,7 @@ let rec private patternsWithin (pattern: Pattern) : Pattern list =
         | ListSplatMiddle (before, after) -> (before @ after) |> List.collect patternsWithin
         | TagPattern (_, payload)
         | ArgumentTagPattern (_, _, payload) -> payload |> Option.toList |> List.collect patternsWithin
+        | StringTemplatePattern parts -> Pattern.templateBinders parts |> List.collect patternsWithin
         | LiteralPattern _
         | IdentifierPattern _
         | WildcardPattern

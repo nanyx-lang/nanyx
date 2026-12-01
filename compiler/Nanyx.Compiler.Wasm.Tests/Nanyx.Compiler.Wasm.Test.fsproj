@@ -187,6 +187,7 @@
     <Compile Include="Features\Matching\RunMatchingTests.fs" />
     <Compile Include="Features\Matching\RunAndPatternTests.fs" />
     <Compile Include="Features\Matching\RunCustomPatternTests.fs" />
+    <Compile Include="Features\Matching\RunStringPatternTests.fs" />
     <Compile Include="Features\Matching\RunListPatternTests.fs" />
     <Compile Include="Features\Matching\RunNestedTagPatternTests.fs" />
     <Compile Include="Features\Matching\RunRecordPatternTests.fs" />
@@ -311,6 +312,7 @@
     <Compile Include="Features\StdLib\RunKeyValueTests.fs" />
     <Compile Include="Features\StdLib\RunInstantTests.fs" />
     <Compile Include="Features\StdLib\RunFormatTests.fs" />
+    <Compile Include="Features\StdLib\RunScanTests.fs" />
     <Compile Include="Features\StdLib\RunRandomTests.fs" />
     <Compile Include="Features\StdLib\RunReduceTests.fs" />
     <Compile Include="Features\StdLib\RunFromSeqBuildTests.fs" />

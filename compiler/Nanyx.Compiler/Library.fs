@@ -312,8 +312,11 @@ module Compiler =
                             | StandardLibraryModule _ -> desugared, declared
                             | SourceFile _
                             | InMemory -> TaskScopes.wrap declared (fun call -> script |> Option.exists (fun (entry, _) -> entry.Call |> List.contains call.Id)) desugared
+                        // A string pattern is a custom pattern declared for it (see `StringPatterns`), whose types are
+                        // named as any others are.
+                        let desugared, templateErrors = StringPatterns.rewrite desugared
                         let desugared, nameErrors = BuiltinTypeNames.replace declared desugared
-                        let nameErrors = TypeNames.definitionErrors declared @ nameErrors
+                        let nameErrors = TypeNames.definitionErrors declared @ templateErrors @ nameErrors
                         let lowered = entries |> List.fold (fun acc entry -> Map.add entry.Attribute entry.Call acc) lowered
                         // The keywords it declares, read before `applyAttributes` takes a def's attribute away.
                         let ownKeywordKinds = Attributes.keywordKinds items

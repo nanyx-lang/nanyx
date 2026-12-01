@@ -147,3 +147,25 @@ module PatternSyntax =
         match definition with
         | ValueDef(_, name, Some (Signature signature), body) when (shapeOf name).IsSome -> Some (signature, body)
         | _ -> None
+
+/// A string pattern, `"{name}: {age:d}"` (see `StringTemplatePattern`), is a custom pattern the compiler declares for
+/// it, which runs these prelude functions (see `NyxCompiler.StringPatterns`).
+module StringPatternSyntax =
+    /// Splits the string at the pattern's text, giving the text of each hole.
+    let split = "__scanSplit"
+
+    /// Reads a hole's text by its spec, through `Scan`.
+    let hole = "__scanHole"
+
+    /// Reads the text of a hole with a type and no spec, through `FromString`.
+    let fromString = "__scanFromString"
+
+    /// The tag of the pattern made for the `index`th distinct string pattern of a module, which no code can write
+    /// without its `__`.
+    let tag (index: int) = $"Template__{index}"
+
+    /// `__scanHole(text, "spec")`: the text a hole read, and its spec, with the spec's span.
+    let (|HoleCall|_|) (kind: ExpressionKind) =
+        match kind with
+        | FunctionCall(name, _, [ text; { Kind = LiteralExpr (StringLit spec); Span = span } ]) when name = hole -> Some (text, spec, span)
+        | _ -> None
