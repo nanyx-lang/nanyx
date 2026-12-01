@@ -1,7 +1,7 @@
-/// Searching the standard library by name, by type, or both: `nanyx search` and the extension's *Search library by
-/// type*. A query is a name (`trim`), a type written as a def's annotation is (`bool -> string`), or a name and a type
-/// with a colon between them (`trim: string -> string`). See "Search by type" on the docs' Info view and library browser
-/// page for what matches and how matches are ranked.
+/// Searching the standard library, and the packages a build can use, by name, by type, or both: `nanyx search` and the
+/// extension's *Search library by type*. A query is a name (`trim`), a type written as a def's annotation is
+/// (`bool -> string`), or a name and a type with a colon between them (`trim: string -> string`). See "Searching the
+/// library" on the docs' VS Code extension page for what matches and how matches are ranked.
 module NyxCompiler.LibrarySearch
 
 open System
@@ -210,14 +210,20 @@ let private matchType (query: Ty) (exported: Ty) : (MatchRank * Substitution) op
             | _ -> None
         | _ -> None
 
-/// A name and type to search: an export the library has that is a value (a def, attached or not), or a member of one
-/// of its contexts, with the contexts it requires.
+/// Where the doc comments of a module's candidates are read: a module of the standard library, by its name, or a
+/// package's public module, from the compile of its first file.
+type private DocSource =
+    | LibraryModule of moduleName: string
+    | PackageModule of file: string * result: CompileResult
+
+/// A name and type to search: an export the library or a package has that is a value (a def, attached or not), or a
+/// member of one of its contexts, with the contexts it requires.
 type private Candidate =
     { Name: string
       Signature: string
-      /// The module whose doc comments document it, and the symbol whose doc comment is its own, if it has one: its doc
+      /// Where its module's doc comments are read, and the symbol whose doc comment is its own, if it has one: its doc
       /// is read only when it matches, since its links depend on who searches.
-      Documented: string * Symbol option
+      Documented: DocSource * Symbol option
       Import: string option
       Declaration: SourceSpan
       Type: Ty option
@@ -238,14 +244,15 @@ let private requiredContexts (declared: Ty list) (ty: Ty) =
         | _ -> None)
     |> List.distinctBy canonical
 
-/// The candidates a module's compiled exports give: each export, and each member of each context it exports.
-let private candidatesOf (compiled: LibraryCatalog.ModuleExports) : Candidate list =
+/// The candidates a module's compiled exports give, whose doc comments `documented` reads: each export, and each member
+/// of each context it exports.
+let private candidatesOf (documented: DocSource) (compiled: LibraryCatalog.ModuleExports) : Candidate list =
     compiled.Exports
     |> List.collect (fun (export, symbol) ->
         let asExport ty contexts =
             { Name = export.Name
               Signature = export.Signature
-              Documented = compiled.ModuleName, Some symbol
+              Documented = documented, Some symbol
               Import = export.Import
               Declaration = export.Declaration
               Type = ty
@@ -266,7 +273,7 @@ let private candidatesOf (compiled: LibraryCatalog.ModuleExports) : Candidate li
                             let memberSymbol = info.Members |> Map.tryFind memberName |> Option.bind compiled.Typed.Symbols.TryFind
                             { Name = $"{written}.{memberName}"
                               Signature = $"{memberName}: [{written}] {Unifier.tyToDisplayString Ascii memberType}"
-                              Documented = compiled.ModuleName, memberSymbol
+                              Documented = documented, memberSymbol
                               Import = export.Import
                               Declaration = memberSymbol |> Option.map _.Declaration |> Option.defaultValue export.Declaration
                               Type = Some memberType
@@ -316,40 +323,127 @@ let private fixedQueryVariables (subst: Substitution) (query: Ty) =
     |> List.filter (fun id -> match substitute subst (TyVar (TyVar.ordinary id None)) with TyVar _ -> false | _ -> true)
     |> List.length
 
-/// What in the standard library matches `query`, best first: by rank, then by how few of the query's variables the
-/// match fixes, then by how well the name matches, then shorter names first. Doc comments' links lead where `linkTo`
-/// says.
-/// What a search reads of the library: every candidate, the names the library exports, and the members of each context
-/// it has, by the context's name. Made by the first search, since none of it can change while the process runs.
-let private index =
-    lazy
-        (let modules = LibraryCatalog.moduleNames () |> List.map LibraryCatalog.moduleExports
-         let candidates = modules |> List.collect candidatesOf |> List.filter (fun candidate -> not (isReserved candidate.Name))
-         let exportedNames = modules |> Seq.collect (fun compiled -> compiled.Exports |> Seq.map (fun (export, _) -> export.Name)) |> Set.ofSeq
-         let contextMembers =
-             modules
-             |> Seq.collect (fun compiled -> compiled.Typed.TypeDefs |> Map.values)
-             |> Seq.filter _.IsContext
-             |> Seq.map (fun info ->
-                 info.Name,
-                 match Unifier.unalias info.Underlying with
-                 | TyRecord(fields, _) -> List.ofSeq fields.Keys
-                 | _ -> [])
-             |> Map.ofSeq
-         candidates, exportedNames, contextMembers)
+/// The shape of a type a search sorts its candidates by, so that a query is unified only with those that could match
+/// it: how many inputs a function takes (none for a value that is not a function), and what the type, or a function's
+/// result, is written by: its name, or what kind of structure it is. `None` in either stands for any, where the type
+/// has a variable there, which can be made any type.
+type private ShapeKey = { Inputs: int option; Head: string option }
 
-let search (linkTo: Func<SourceSpan, string>) (query: Query) : SearchMatch list =
-    let candidates, exportedNames, contextMembers = index.Value
+/// What `ty` is written by, as a shape has it: a named type's name, or the kind of structure it is. Two types whose
+/// heads differ never unify. `None` for a variable.
+let private headKey (ty: Ty) : string option =
+    match Unifier.unalias ty with
+    | TyVar _ -> None
+    | TyRecord _ -> Some "(record)"
+    | TyOpenRecord _ -> Some "(open record)"
+    | TyTag(name, _) -> Some $"#{name}"
+    | TyUnion _ -> Some "(union)"
+    | TyFunc _ -> Some "(function)"
+    | TyContexts _ -> Some "(contexts)"
+    | unaliased -> headOf unaliased |> Option.map fst
+
+/// The shape of `ty` (see `ShapeKey`).
+let private shapeKey (ty: Ty) : ShapeKey =
+    match Unifier.unalias ty with
+    | TyFunc(input, output, _) ->
+        { Inputs =
+            match Unifier.unalias input with
+            | TyVar _ -> None
+            | input -> Some (inputsOf input |> Option.map List.length |> Option.defaultValue 1)
+          Head = headKey output }
+    | TyVar _ -> { Inputs = None; Head = None }
+    | other -> { Inputs = Some 0; Head = headKey other }
+
+/// Whether a type of the shape `query` can match one of the shape `other`: where both say what they have, they agree.
+let private fits (query: ShapeKey) (other: ShapeKey) =
+    let agree (a: 'a option) (b: 'a option) = a.IsNone || b.IsNone || a = b
+    agree query.Inputs other.Inputs && agree query.Head other.Head
+
+/// What a search reads of a library or a package: its candidates with a type, by their shape, those without one, which
+/// only a query by name finds, the names it exports, and the members of each context it has, by the context's name.
+type private SearchIndex =
+    { ByShape: Map<ShapeKey, Candidate list>
+      Untyped: Candidate list
+      ExportedNames: Set<string>
+      ContextMembers: Map<string, string list> }
+
+/// The index of `modules`, each with where its doc comments are read.
+let private indexOf (modules: (DocSource * LibraryCatalog.ModuleExports) list) : SearchIndex =
+    let candidates =
+        modules
+        |> List.collect (fun (documented, compiled) -> candidatesOf documented compiled)
+        |> List.filter (fun candidate -> not (isReserved candidate.Name))
+    let typed, untyped = candidates |> List.partition _.Type.IsSome
+    { ByShape = typed |> List.groupBy (fun candidate -> shapeKey candidate.Type.Value) |> Map.ofList
+      Untyped = untyped
+      ExportedNames = modules |> Seq.collect (fun (_, compiled) -> compiled.Exports |> Seq.map (fun (export, _) -> export.Name)) |> Set.ofSeq
+      ContextMembers =
+        modules
+        |> Seq.collect (fun (_, compiled) -> compiled.Typed.TypeDefs |> Map.values)
+        |> Seq.filter _.IsContext
+        |> Seq.map (fun info ->
+            info.Name,
+            match Unifier.unalias info.Underlying with
+            | TyRecord(fields, _) -> List.ofSeq fields.Keys
+            | _ -> [])
+        |> Map.ofSeq }
+
+/// The standard library's index, made by the first search, since none of it can change while the process runs.
+let private libraryIndex =
+    lazy (LibraryCatalog.moduleNames () |> List.map (fun name -> LibraryModule name, LibraryCatalog.moduleExports name) |> indexOf)
+
+/// The index of each public module of a package, by its compile, which is made again when the module's file changes
+/// (see `PackageCatalog.moduleExportsOf`).
+let private packageIndexes = Runtime.CompilerServices.ConditionalWeakTable<CompileResult, SearchIndex>()
+
+/// The indexes a search of `packages` reads: the standard library's, then each public module's of each package.
+let private indexesFor (packages: PackageCatalog.LibraryPackage list) : SearchIndex list =
+    let ofPackages =
+        packages
+        |> List.collect (fun package -> package.Modules.PublicModules |> List.choose (PackageCatalog.moduleExportsOf package))
+        |> List.map (fun compiled ->
+            packageIndexes.GetValue(
+                compiled.Result,
+                fun _ -> indexOf [ PackageModule(compiled.File, compiled.Result), compiled.Exports ]))
+    libraryIndex.Value :: ofPackages
+
+/// The candidates of `indexes` a search for `query` tries: for a query with a type, those with a type of a shape that
+/// fits the query's (see `fits`), and for a query by name alone, all of them.
+let private candidatesFor (indexes: SearchIndex list) (query: Query) : Candidate list =
+    indexes
+    |> List.collect (fun index ->
+        match query.Type with
+        | Some wanted ->
+            let wantedShape = shapeKey wanted
+            index.ByShape |> Seq.filter (fun entry -> fits wantedShape entry.Key) |> Seq.collect _.Value |> List.ofSeq
+        | None -> (index.ByShape |> Seq.collect _.Value |> List.ofSeq) @ index.Untyped)
+
+/// How many candidates a search of the standard library and `packages` unifies `query` with: those whose shape fits
+/// it, of all the candidates with a type.
+let internal typeMatchesTried (packages: PackageCatalog.LibraryPackage list) (query: Query) : int =
+    candidatesFor (indexesFor packages) query |> List.length
+
+/// What in the standard library and `packages` matches `query`, best first: by rank, then by how few of the query's
+/// variables the match fixes, then by how well the name matches, then shorter names first. Doc comments' links lead
+/// where `linkTo` says.
+let search (linkTo: Func<SourceSpan, string>) (packages: PackageCatalog.LibraryPackage list) (query: Query) : SearchMatch list =
+    let indexes = indexesFor packages
+    let exportedNames = indexes |> List.map _.ExportedNames |> Set.unionMany
+    let contextMembers = indexes |> List.fold (fun members index -> Map.fold (fun acc name fields -> Map.add name fields acc) members index.ContextMembers) Map.empty
     // The doc comments of the matches, each module's read with one reader.
     let readers = Collections.Generic.Dictionary<string, Documentation.Reader>()
-    let docOf (moduleName: string, symbol: Symbol option) =
+    let docOf (documented: DocSource, symbol: Symbol option) =
         symbol
         |> Option.bind (fun symbol ->
-            match readers.TryGetValue moduleName with
+            let key, made =
+                match documented with
+                | LibraryModule moduleName -> moduleName, (fun () -> LibraryCatalog.readerOf moduleName linkTo)
+                | PackageModule(file, result) -> file, (fun () -> Documentation.Reader(file, result, 0, linkTo))
+            match readers.TryGetValue key with
             | true, reader -> reader.ForSymbol symbol
             | false, _ ->
-                let reader = LibraryCatalog.readerOf moduleName linkTo
-                readers.[moduleName] <- reader
+                let reader = made ()
+                readers.[key] <- reader
                 reader.ForSymbol symbol)
     let needsOf (subst: Substitution) (contexts: Ty list) =
         contexts
@@ -359,7 +453,7 @@ let search (linkTo: Func<SourceSpan, string>) (query: Query) : SearchMatch list 
                 let isSatisfied = args |> List.forall (variablesOf >> List.isEmpty) && hasInstance contextMembers exportedNames.Contains name args
                 if isSatisfied then None else Some (Unifier.tyToDisplayString Ascii instantiated)
             | _ -> None)
-    candidates
+    candidatesFor indexes query
     |> List.choose (fun candidate ->
         let score = query.Name |> Option.map (fun asked -> nameScore asked candidate.Name)
         match score with

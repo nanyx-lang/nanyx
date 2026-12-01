@@ -389,3 +389,28 @@ let ownContextInstances (typed: TypedModule) =
 /// Every instance the calls (and holes) in `typed`'s own module found, in the order they are written.
 let instancesOf (typed: TypedModule) =
     ownContextInstances typed |> Map.toList |> List.sortBy fst |> List.map snd |> List.concat |> List.choose id
+
+/// A package, `app`, whose file `app/main.nyx` declares `module main`, that depends by its path on `acme.util`, in
+/// `util/`, whose files are `utilFiles`, each a path in `util/` and its text.
+let appWithPathDependency (utilFiles: (string * string) list) =
+    new TempPackage(
+        [ "util/util.nyxp", """(package = (name = "acme.util", version = "0.2.0"))"""
+          "app/app.nyxp",
+          """(
+  package = (name = "app", version = "0.1.0")
+  dependencies = [(package = "acme.util", from = #path("../util"))]
+)
+"""
+          "app/main.nyx", "module main\n" ]
+        @ (utilFiles |> List.map (fun (path, text) -> $"util/{path}", text)))
+
+/// The packages the build of `app/main.nyx` of `package` depends on directly (see `appWithPathDependency`): those a
+/// library search for it reads.
+let dependenciesOfApp (package: TempPackage) =
+    let main = package.Path "app/main.nyx"
+    PackageCatalog.packages (PackageCatalog.buildOf (storeOf package) main (File.ReadAllText main))
+    |> List.filter (fun found -> found.Source = PackageCatalog.Dependency)
+
+/// A module of `count` exported defs, `add1` to `add<count>`, each an `int -> int`.
+let manyDefs (count: int) =
+    "export module many\n\n" + String.concat "\n" [ for i in 1..count -> $"export def add{i}: int -> int = {{ x -> x + {i} }}" ] + "\n"

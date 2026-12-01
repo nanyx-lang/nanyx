@@ -353,7 +353,8 @@ file imports the module already, and nothing while the file does not parse. It n
 ## Searching the library
 
 **Nanyx: Search library by type**, or the search button at the top of the **Library** view, searches the standard
-library as you type. Type a name (`trim`), a type written as a def's annotation is (`bool -> string`), or both, with
+library as you type, and the packages the build of the Nanyx file last active depends on, path dependencies and the
+libraries the compiler ships among them. Type a name (`trim`), a type written as a def's annotation is (`bool -> string`), or both, with
 a colon between them (`trim: string -> string`). A type finds the functions whose types can be made equal to it: its
 variables stand for any type, a function's inputs may come in any order, and a definition attached to a type takes
 that type as its first input. `bool -> string` finds `bool.toString` first, then `ToString(a).toString`. Each match
@@ -361,8 +362,8 @@ shows its signature, the import it needs and the contexts it still needs at the 
 `needs ToString(a)`. A context the matched type has an instance of is not needed, whether the instance is the
 compiler's own, made of definitions attached to the type, or derived from its parts as the compiler derives one:
 `list(int) -> string` finds `ToString(a).toString` needing nothing. The best matches come first. Choose one to insert its name at the cursor and add its import to
-the file. With no `.nyx` file open, it opens the match's declaration instead. `nanyx search` gives the same results
-on the command line. It needs a compiler newer than 0.28.0.
+the file, a dependency's import included. With no `.nyx` file open, it opens the match's declaration instead.
+`nanyx search` gives the same results on the command line, for the standard library. It needs a compiler newer than 0.28.0.
 
 # Running a file
 
