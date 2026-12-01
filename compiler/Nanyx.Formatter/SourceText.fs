@@ -59,6 +59,14 @@ type SourceText(source: string) =
             i <- i + 1
         if i >= 0 && i < source.Length then source[i] else '\000'
 
+    /// Whether a line break comes after `offset` before anything but spaces: whether the bracket before `offset` ends
+    /// its line.
+    member _.LineBreakAt offset =
+        let mutable i = offset
+        while i >= 0 && i < source.Length && (source[i] = ' ' || source[i] = '\t') do
+            i <- i + 1
+        i >= 0 && i < source.Length && (source[i] = '\n' || source[i] = '\r')
+
     /// The last character before `offset` that is not whitespace.
     member _.PreviousChar offset =
         let mutable i = offset - 1

@@ -564,9 +564,10 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
     ///     | #rectangle(width: float, height: float)
     ///
     /// A union written on one line that fits stays on it. The comments among a union's cases stay where they were written
-    /// (see `unionPerLine`). A record of more than three fields, or with a comment among
-    /// them, or too long for one line, has one field per line, named fields separated by newlines and positional ones
-    /// followed by commas (the parser takes nothing else after them):
+    /// (see `unionPerLine`). A record written with a line break right after its `(`, or with a comment among its fields,
+    /// or too long for one line, has one field per line, named fields separated by newlines and positional ones followed
+    /// by commas (the parser takes nothing else after them). One written with a field after its `(` that fits stays on
+    /// one line, however its fields were broken:
     ///
     ///   type Product = (
     ///     sku: string
@@ -583,7 +584,10 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         let hasAttribute fields = fields |> List.exists (function TypeFieldAttribute _ -> true | _ -> false)
         let afterEquals = cat [ for m in modifiers -> cat [ text " "; m ] ]
         match body.Kind with
-        | TypeRecord fields when fields.Length > 3 || hasAttribute fields || (sourceText.Valid body.Span && hasCommentsIn body.Span.Start body.Span.End) ->
+        | TypeRecord fields when
+            hasAttribute fields
+            || (sourceText.Valid body.Span && (sourceText.LineBreakAt(body.Span.Start + 1) || hasCommentsIn body.Span.Start body.Span.End))
+            ->
             cat [ afterEquals; text " "; recordPerLine body fields ]
         // Laying the record out one field per line places the comments up to the end of its line, so it is only offered
         // where the line has none.

@@ -146,8 +146,9 @@ def id: a -> a = { x -> x }
 def upTo: int -> seq(int) = { n -> 1..n }
 ```
 
-A type or context whose body is a record of more than three fields, or one too long for the line, puts each field on
-its own line:
+Where a type or context's body is a record, you choose its layout with the line break after its `(`, as Prettier does
+for objects. Written with a line break right after the `(`, the record keeps each field on its own line, without
+commas, and its `)` on a line of its own, even if it would fit on one line:
 
 ```nanyx
 type Product = (
@@ -157,6 +158,21 @@ type Product = (
   stock: int
 )
 ```
+
+Written with its first field on the `(`'s line, the record goes on one line if it fits, wherever else its fields were
+broken:
+
+```nanyx unformatted
+-- before
+type FileOptions = (mode: #read | #readwrite = #read,
+  encoding: #utf8 | #ascii | #binary = #utf8)
+
+-- after
+type FileOptions = (mode: #read | #readwrite = #read, encoding: #utf8 | #ascii | #binary = #utf8)
+```
+
+A record that doesn't fit on one line, or that has a comment or an attribute among its fields, has one field per line
+however it was written. A record inside a field's type stays on the field's line.
 
 A union written over more than one line, or too long for one, puts each case on its own line, starting with `|` and
 indented once. A union written on one line that fits stays on it:

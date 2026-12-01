@@ -78,6 +78,12 @@ construct are written once, as documents, and the printer decides where to break
   has no span of its own: `SourceText.WrittenStringText` finds it in the source after the opening quote or the hole before it,
   and keeps it if `StringEscapes.decode` gives back the parsed text.
 - Identifiers, operators and keywords are printed as written; the formatter never renames.
+- The tree doesn't keep where a record type's lines broke, so `Formatter.typeBody` reads from the source whether a
+  type or context definition's record has a line break straight after its `(` (`SourceText.LineBreakAt`). If it does,
+  or if a comment or an attribute sits among its fields, the record is printed one field per line by `recordPerLine`
+  every time. If not, it is a group that stays on one line where it fits. Both layouts print themselves again:
+  `recordPerLine` writes a line break after the `(`, and the one-line form writes none. A record inside a field's type
+  is printed by `TypePrinter` on the field's line, whatever its source.
 - A table literal is parsed as the list of records it stands for, so the formatter tells it from one by its source, a
   `[` whose next character but whitespace is a `|` (`TableSyntax.startsAt`, which the parser reads too), and prints
   it with `CallPrinter.tableDoc`. It prints the `[` and the `]` on lines of their own and each row indented between
