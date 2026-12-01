@@ -161,7 +161,7 @@ So a route matches the path's segments, already split and decoded, and a string 
 match Request.segments(request)
   | ["todos"] ->
     match request.method
-      | #get -> #some(answer(200, todos.all()))
+      | #get -> #some(answer(200, allTodos()))
       | #post -> create(request.body)
       | _ -> #some(notAllowed("GET, POST"))
   | ["todos", "{id:d}"] ->

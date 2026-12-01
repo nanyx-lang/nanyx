@@ -1,9 +1,8 @@
 module main
 
 import (
-  nanyx/keyvalue as keyvalue
   nanyx.json/json as json
-  todos as todos & (Todo)
+  todos as todos & (Todo, TodoStore)
 )
 
 --| A todo API that speaks JSON. A todo is an object, `{"id": 1, "title": "Ship it", "done": false}`, and
@@ -18,8 +17,15 @@ import (
 
   The HTTP host answers each request with a fresh instance of the program, so the todos are kept in the `KeyValue` it
   provides: under `nanyx run`, in the project's `.nanyx`, where a later request, and a restarted server, find them.
+  Only `main` knows that: it answers with `todos.keptInKeyValue`'s `TodoStore`, and the routes require only a
+  `TodoStore`, so the tests run them against a list in memory.
 @entry
 def main: [KeyValue] Request -> Response = { request ->
+  todos.keptInKeyValue { respond(request) }
+}
+
+--| Answers `request` from the todos in the store.
+def respond: [TodoStore] Request -> Response = { request ->
   route(request) \match
     | #some(response) -> response
     | #problem(status, message) -> answer(status, Problem(error = message))
@@ -29,9 +35,9 @@ def main: [KeyValue] Request -> Response = { request ->
 type Answer = #some(Response) | #problem(int, string)
 
 --| Answers `request` by its method and path.
-def route: [KeyValue] Request -> Answer = { request ->
+def route: [TodoStore] Request -> Answer = { request ->
   match request.method, Request.path(request) \string.split(on = "/")
-    | #get, ["", "todos"] -> #some(answer(200, todos.all()))
+    | #get, ["", "todos"] -> #some(answer(200, allTodos()))
     | #post, ["", "todos"] -> create(request.body)
     | _, ["", "todos"] -> #some(notAllowed("GET, POST"))
     | #get, ["", "todos", id] -> todoAt(id) \mapSome { t -> answer(200, t) }
@@ -51,7 +57,7 @@ type TodoChange = (title: #some(string) | #none, done: #some(bool) | #none)
 type Problem = (error: string)
 
 --| Adds the todo `body` describes, and answers 201 with it and where it is.
-def create: [KeyValue] string -> Answer = { body ->
+def create: [TodoStore] string -> Answer = { body ->
   proc {
     def asked = try read(type NewTodo, body)
     def t = todos.add(try titled(asked.title))
@@ -60,29 +66,29 @@ def create: [KeyValue] string -> Answer = { body ->
 }
 
 --| Changes the todo numbered `id` as `body` says, and answers with the changed todo.
-def change: [KeyValue] string, string -> Answer = { id, body ->
+def change: [TodoStore] string, string -> Answer = { id, body ->
   proc {
     def t = try todoAt(id)
     def asked = try read(type TodoChange, body)
     def changed = t with (title = try titled(asked.title ?? t.title), done = asked.done ?? t.done)
-    todos.update(changed)
+    updateTodo(changed)
     return answer(200, changed)
   }
 }
 
 --| Removes the todo numbered `id`, and answers 204.
-def remove: [KeyValue] string -> Answer = { id ->
+def remove: [TodoStore] string -> Answer = { id ->
   todoAt(id)
     \mapSome { t ->
-      todos.remove(t.id)
+      deleteTodo(t.id)
       Response(status = 204, headers = [], body = "")
     }
 }
 
 --| The todo numbered `id`, or a 404 if `id` isn't a number or no todo has it.
-def todoAt: [KeyValue] string -> #some(Todo) | #problem(int, string) = { id ->
+def todoAt: [TodoStore] string -> #some(Todo) | #problem(int, string) = { id ->
   int.fromString(id)
-    \bindSome { \todos.find }
+    \bindSome { \findTodo }
     \orElseSome { #problem(404, "There is no todo {id}") }
 }
 
@@ -117,14 +123,34 @@ def notAllowed: string -> Response = { methods ->
   answerWith(405, [("allow", methods)], Problem(error = "The path takes {methods}"))
 }
 
---| Sends `main` a request of `method` for `path`, with `body`.
-def send: [KeyValue] Method, string, string -> Response = { method, path, body ->
-  main(Request.of(method, "http://localhost{path}") with (body = body))
+--| Runs `block` with a `TodoStore` that keeps the todos in a list in memory, empty at first.
+def inMemory: [c] ([c, TodoStore] () -> a) -> a = { block ->
+  memory {
+    mut kept = []
+    mut next = 1
+
+    use TodoStore(
+      allTodos = { _ -> kept }
+      findTodo = { id -> kept \list.find { .id == id } }
+      nextId = { _ ->
+        next := next + 1
+        next - 1
+      }
+      addTodo = { t -> kept := kept ++ [t] }
+      updateTodo = { t -> kept := kept \list.map { k -> if k.id == t.id then t else k } }
+      deleteTodo = { id -> kept := kept \list.filter { .id != id } }
+    ) in block()
+  }
+}
+
+--| Asks for `method` at `path`, with `body`, and gives the answer.
+def send: [TodoStore] Method, string, string -> Response = { method, path, body ->
+  respond(Request.of(method, "http://localhost{path}") with (body = body))
 }
 
 @test
 def `adds a todo and lists it` = {
-  keyvalue.inMemory([]) { _ ->
+  inMemory {
     def created = send(#post, "/todos", '{"title": "  Ship it "}')
     assert(created.status == 201)
     assert(created.body == '{"id":1,"title":"Ship it","done":false}')
@@ -136,7 +162,7 @@ def `adds a todo and lists it` = {
 
 @test
 def `changes and removes a todo` = {
-  keyvalue.inMemory([]) { _ ->
+  inMemory {
     send(#post, "/todos", '{"title": "Ship it"}')
     def changed = send(#patch, "/todos/1", '{"done": true}')
     assert(changed.status == 200)
@@ -148,7 +174,7 @@ def `changes and removes a todo` = {
 
 @test
 def `answers a bad body with a 400 and why` = {
-  keyvalue.inMemory([]) { _ ->
+  inMemory {
     def blank = send(#post, "/todos", '{"title": " "}')
     assert(blank.status == 400)
     assert(blank.body == '{"error":"A todo needs a title"}')
@@ -159,7 +185,7 @@ def `answers a bad body with a 400 and why` = {
 
 @test
 def `answers other paths and methods with errors` = {
-  keyvalue.inMemory([]) { _ ->
+  inMemory {
     assert(send(#get, "/todos/9", "").status == 404)
     assert(send(#get, "/todos/x", "").body == '{"error":"There is no todo x"}')
     assert(send(#get, "/elsewhere", "").status == 404)

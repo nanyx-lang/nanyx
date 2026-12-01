@@ -8,86 +8,112 @@ import (
 --| Something to do, with the number it was given when it was added.
 export type Todo = (id: int, title: string, done: bool)
 
--- The todos are kept in `KeyValue`, each under `todo/<id>` as its JSON, `{"id":1,"title":"Ship it","done":false}`, and
--- the number the next one is given under `next`.
+--| Where the todos are kept. The routes require only this, so they run the same whatever keeps the todos: the
+  `KeyValue` the HTTP host provides, under `keptInKeyValue`, or a list in memory in the tests.
+export context TodoStore = (
+  allTodos: () -> list(Todo)
+  findTodo: int -> #some(Todo) | #notFound
+  nextId: () -> int
+  addTodo: Todo -> ()
+  updateTodo: Todo -> ()
+  deleteTodo: int -> ()
+)
+
+--| Adds a todo with `title`, numbered by the store's `nextId`, and gives it.
+export def add: [TodoStore] string -> Todo = { title ->
+  def todo = Todo(id = nextId(), title = title, done = false)
+  addTodo(todo)
+  todo
+}
+
+-- In `KeyValue`, each todo is kept under `todo/<id>` as its JSON, `{"id":1,"title":"Ship it","done":false}`, and the
+-- number the next one is given under `next`.
+
+--| Runs `block` with a `TodoStore` that keeps the todos in `KeyValue`. `nextId` gives one more than the last number it
+  gave, so a todo's number isn't given again when it is deleted; `allTodos` gives them in the order they were added.
+export def keptInKeyValue: [KeyValue, c] ([c, TodoStore] () -> a) -> a = { block ->
+  use TodoStore(
+    allTodos = { _ ->
+      keys()
+        \list.map { key ->
+          proc {
+            def id = try key \string.removePrefix("todo/") \int.fromString
+            return try kept(id)
+          }
+        }
+        \somes
+        \list.sortBy { .id }
+    }
+    findTodo = kept
+    nextId = { _ ->
+      def id = get("next") \bindSome { \int.fromString } ?? 1
+      set("next", "{id + 1}")
+      id
+    }
+    addTodo = keep
+    updateTodo = keep
+    deleteTodo = { id -> delete(keyOf(id)) }
+  ) in block()
+}
 
 --| The key the todo numbered `id` is kept under.
 def keyOf: int -> string = { id ->
   "todo/{id}"
 }
 
---| The todos, in the order they were added.
-export def all: [KeyValue] () -> list(Todo) = { _ ->
-  keys()
-    \list.map { key ->
-      proc {
-        def id = try key \string.removePrefix("todo/") \int.fromString
-        return try find(id)
-      }
-    }
-    \somes
-    \list.sortBy { .id }
-}
-
 --| The todo numbered `id`, or `#notFound` if there is none, or what is kept under its key isn't a todo.
-export def find: [KeyValue] int -> #some(Todo) | #notFound = { id ->
+def kept: [KeyValue] int -> #some(Todo) | #notFound = { id ->
   proc {
-    def kept = try get(keyOf(id))
-    return try json.decode(type Todo, kept) \orElseSome { #notFound }
+    def text = try get(keyOf(id))
+    return try json.decode(type Todo, text) \orElseSome { #notFound }
   }
 }
 
---| Adds a todo with `title`, numbered one more than the last todo added, and gives it.
-export def add: [KeyValue] string -> Todo = { title ->
-  def id = get("next") \bindSome { \int.fromString } ?? 1
-  def todo = Todo(id = id, title = title, done = false)
-  update(todo)
-  set("next", "{id + 1}")
-  todo
-}
-
---| Keeps `t` in place of the todo with its number.
-export def update: [KeyValue] Todo -> () = { t ->
+--| Keeps `t` under its number, in place of what was there.
+def keep: [KeyValue] Todo -> () = { t ->
   set(keyOf(t.id), t \json.encode \orCrash("a todo is written as JSON"))
-}
-
---| Removes the todo numbered `id`.
-export def remove: [KeyValue] int -> () = { id ->
-  delete(keyOf(id))
 }
 
 @test
 def `numbers each todo one more than the last added` = {
   keyvalue.inMemory([]) { _ ->
-    assert(add("Start").id == 1)
-    remove(1)
-    assert(add("Ship it").id == 2)
-    assert(all() \list.map { .title } == ["Ship it"])
+    keptInKeyValue {
+      assert(add("Start").id == 1)
+      deleteTodo(1)
+      assert(add("Ship it").id == 2)
+      assert(allTodos() \list.map { .title } == ["Ship it"])
+    }
   }
 }
 
 @test
 def `finds a todo by its number` = {
   keyvalue.inMemory([("todo/2", '{"id":2,"title":"Write a server","done":false}')]) { _ ->
-    assert(find(2) == #some(Todo(id = 2, title = "Write a server", done = false)))
-    assert(find(9) == #notFound)
+    keptInKeyValue {
+      assert(findTodo(2) == #some(Todo(id = 2, title = "Write a server", done = false)))
+      assert(findTodo(9) == #notFound)
+    }
   }
 }
 
 @test
 def `changes only the todo it is given` = {
   keyvalue.inMemory([]) { _ ->
-    add("Read the tour")
-    def server = add("Write a server")
-    update(server with (done = true))
-    assert(all() \list.map { .done } == [false, true])
+    keptInKeyValue {
+      add("Read the tour")
+      def server = add("Write a server")
+      updateTodo(server with (done = true))
+      assert(allTodos() \list.map { .done } == [false, true])
+    }
   }
 }
 
 @test
 def `lists the todos in the order they were added` = {
   keyvalue.inMemory([]) { _ ->
-    def added = list.init(10) { n -> add("Todo {n + 1}") }
-    assert(all() == added)
+    keptInKeyValue {
+      def added = list.init(10) { n -> add("Todo {n + 1}") }
+      assert(allTodos() == added)
+    }
   }
 }
