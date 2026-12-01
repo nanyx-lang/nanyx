@@ -361,6 +361,11 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             yield return make;
         }
 
+        foreach (var make in NamedParameter.at(options, document.FileName, document.Text, compiled, start, PackageFiles(document), RecompileFiles(uri, document)))
+        {
+            yield return make;
+        }
+
         // An unknown name's imports are its quick fixes already, so they are listed again only for a request for
         // refactorings alone, as the editor's Refactor menu makes.
         if (only is not null)

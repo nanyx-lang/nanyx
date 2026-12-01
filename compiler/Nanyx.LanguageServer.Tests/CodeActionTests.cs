@@ -322,6 +322,22 @@ public sealed class CodeActionTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task A_parameter_offers_to_make_it_named()
+    {
+        var uri = DocumentUri.Parse("untitled:Untitled-named-parameter");
+        const string text = "def add: int, int -> int = { n, by -> n + by }\n\ndef a = add(1, 2)\n";
+
+        Open(uri, text);
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var make = Assert.Single(await CodeActionsIn(uri, new Range(0, 32, 0, 32)), action => action.Title == "Make `by` named");
+        Assert.Equal(CodeActionKind.RefactorRewrite, make.Kind);
+        Assert.Equal(
+            "def add: (int, by: int) -> int = { n, by ->\n  n + by\n}\n\ndef a = add(1, by = 2)\n",
+            Applied(text, Assert.Single(make.Edit!.Changes![uri])));
+    }
+
+    [Fact]
     public async Task A_match_offers_to_convert_to_an_if()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-match-to-if");
