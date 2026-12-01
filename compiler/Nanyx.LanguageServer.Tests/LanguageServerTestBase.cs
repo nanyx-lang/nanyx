@@ -9,6 +9,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using OmniSharp.Extensions.LanguageServer.Protocol.Server.Capabilities;
+using OmniSharp.Extensions.LanguageServer.Protocol.Window;
 using Xunit;
 using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 using Linter = NyxCompiler.Linter;
@@ -69,6 +70,9 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
     protected readonly CancellationTokenSource _cancellation = new();
     protected readonly List<PublishDiagnosticsParams> _published = [];
     protected readonly SemaphoreSlim _publishedSignal = new(0);
+
+    /// <summary>What the server has logged to the client, for a request it fails to say why (see <see cref="WithServerLog"/>).</summary>
+    private readonly List<string> _serverLog = [];
 
     protected Task _serverTask = Task.CompletedTask;
     protected LanguageClient _client = null!;
@@ -166,6 +170,13 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
                     }
 
                     _publishedSignal.Release();
+                })
+                .OnLogMessage(message =>
+                {
+                    lock (_serverLog)
+                    {
+                        _serverLog.Add($"{message.Type}: {message.Message}");
+                    }
                 });
             configureClient?.Invoke(options);
         });
@@ -356,9 +367,31 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
     }
 
 
+    /// <summary>
+    /// What <paramref name="request"/> gives, or, where the server fails it with an internal error, which is all the
+    /// client is told, that error with what the server logged meanwhile, which says what threw (#3416).
+    /// </summary>
+    protected async Task<T> WithServerLog<T>(Task<T> request)
+    {
+        try
+        {
+            return await request;
+        }
+        catch (OmniSharp.Extensions.JsonRpc.Server.InternalErrorException ex)
+        {
+            string log;
+            lock (_serverLog)
+            {
+                log = string.Join("\n", _serverLog);
+            }
+
+            throw new InvalidOperationException($"The server failed the request with an internal error. Its log:\n{log}", ex);
+        }
+    }
+
     protected async Task<InfoViewResult> InfoViewAt(DocumentUri uri, int line, int character, int? width = null, Range? selection = null)
     {
-        var result = await _client
+        var result = await WithServerLog(_client
             .SendRequest(InfoViewHandler.Method, new InfoViewParams
             {
                 TextDocument = new TextDocumentIdentifier(uri),
@@ -366,7 +399,7 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
                 Selection = selection,
                 Width = width
             })
-            .Returning<InfoViewResult?>(_cancellation.Token);
+            .Returning<InfoViewResult?>(_cancellation.Token));
         Assert.NotNull(result);
         // The line's messages, if it has any, come first, and nowhere else.
         Assert.DoesNotContain(result.Scopes.Skip(1), scope => scope.Kind == "messages");
