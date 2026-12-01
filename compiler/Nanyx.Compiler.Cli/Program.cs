@@ -252,7 +252,7 @@ internal static partial class CliCommands
         [Consolo("host")] string? host = null,
         [Consolo("no-inline")] bool noInline = false,
         [Consolo("yield-at-every-wait")] bool yieldAtEveryWait = false,
-        [Consolo("allow-dir")] string? allowDir = null,
+        [Consolo("allow-dir")] string[]? allowDir = null,
         [Consolo("profile")] string? profile = null,
         [Consolo("dbg-to")] string? dbgTo = null,
         [Consolo("files-in-memory")] bool filesInMemory = false,
@@ -270,7 +270,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        return RunIn(Shell.Process, memoryCheck, path, timings, host, !noInline, allowDir is null ? [] : [allowDir], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null ? null : new RecordMode(record, replay), noTraces);
+        return RunIn(Shell.Process, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null ? null : new RecordMode(record, replay), noTraces);
     }
 
     /// <summary>

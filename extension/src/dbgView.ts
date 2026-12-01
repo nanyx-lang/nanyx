@@ -35,8 +35,14 @@ interface FileValues {
  */
 export class DbgView implements vscode.Disposable {
   private readonly files = new Map<string, FileValues>();
+  // In colours of their own, an inlay hint's unless a theme or the user says otherwise, so that values stand apart from
+  // comments, which a theme often draws in the same grey italics.
   private readonly fresh = vscode.window.createTextEditorDecorationType({
-    after: { color: new vscode.ThemeColor("editorCodeLens.foreground"), margin: "0 0 0 2em", fontStyle: "italic" },
+    after: {
+      color: new vscode.ThemeColor("nanyx.valueForeground"),
+      backgroundColor: new vscode.ThemeColor("nanyx.valueBackground"),
+      margin: "0 0 0 2em"
+    },
     rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
   });
   private readonly faded = vscode.window.createTextEditorDecorationType({

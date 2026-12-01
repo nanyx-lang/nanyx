@@ -7,7 +7,7 @@
 -- `FileSystem` is written on WASI's file functions. WASI reaches files only through the directories
 -- the runtime opened for the program before it started, its preopens: each one is a descriptor, from
 -- 3 up, with the name the program knows it by. `nanyx run` opens the current directory as `.` and by
--- its absolute path, and the directory `--allow-dir` names by its absolute path, each written with
+-- its absolute path, and each directory an `--allow-dir` names by its absolute path, each written with
 -- `/`. A relative path is found in `.`, and an absolute one in the preopen whose name it starts with;
 -- one in none is `#permissionDenied`, and so is a relative path that climbs out of `.`, which WASI
 -- refuses.

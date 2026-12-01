@@ -63,22 +63,18 @@ internal static partial class CliCommands
     /// directory, or by their names alone for a script, and found again on disk by the files its code is in, or else in
     /// <paramref name="debugFrom"/>, the package's directory or the script's. With <paramref name="record"/>, the run is
     /// recorded or replayed, as <see cref="RunRecorded"/> does, built with <paramref name="inlineCalls"/> and
-    /// <paramref name="yieldAtEveryWait"/>. A served program can't be debugged yet.
+    /// <paramref name="yieldAtEveryWait"/>. A served program can't be debugged yet: that is an error, which an editor
+    /// waiting on the port file is given too (see <see cref="Refuse"/>).
     /// </summary>
-    /// <summary>The source files of the package at <paramref name="packageRoot"/>, full paths, found from those of <paramref name="codeFiles"/>, the program's, that are in it.</summary>
-    private static IEnumerable<string> OwnSourceFiles(PackageStore store, string packageRoot, IEnumerable<string> codeFiles)
-    {
-        var root = Path.GetFullPath(packageRoot) + Path.DirectorySeparatorChar;
-        var own = codeFiles.Select(Path.GetFullPath).FirstOrDefault(file => file.StartsWith(root, StringComparison.Ordinal));
-        return own is not null && PackageModule.sourceFilesOf(store, own) is { } files ? files.Value : [];
-    }
-
     private static int Debug(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, string debugFrom, DebugMode? mode, TextWriter errors, RecordMode? record, bool inlineCalls, bool yieldAtEveryWait)
     {
         if (WasmServer.serves(wat))
         {
-            errors.WriteLine("error: --debug runs a program that runs once, and this one is served: debugging a served program isn't supported yet.");
-            return UsageError;
+            return Refuse(
+                shell,
+                mode,
+                errors,
+                "--debug runs a program that runs once, and this one is served: debugging a served program isn't supported yet. Replay one of its requests instead: click it in the editor's Traces view, or run `nanyx traces replay <trace>`.");
         }
 
         // A run recorded or replayed under the debugger, its calls marked with its steps (see `RecordedImports`).
@@ -147,10 +143,7 @@ internal static partial class CliCommands
         var chosen = ((IPEndPoint)listener.LocalEndpoint).Port;
         if (mode.PortFile is not null)
         {
-            // Whole or not at all, for an editor that reads it as soon as it is there.
-            var portFile = shell.FullPath(mode.PortFile);
-            File.WriteAllText(portFile + ".part", chosen.ToString());
-            File.Move(portFile + ".part", portFile, true);
+            WriteWhole(shell.FullPath(mode.PortFile), chosen.ToString());
         }
 
         errors.WriteLine($"The debugger is listening on 127.0.0.1:{chosen}.");
@@ -158,5 +151,36 @@ internal static partial class CliCommands
         listener.Stop();
         using var stream = client.GetStream();
         return DebugServer.serve(stream, stream, target);
+    }
+
+    /// <summary>The source files of the package at <paramref name="packageRoot"/>, full paths, found from those of <paramref name="codeFiles"/>, the program's, that are in it.</summary>
+    private static IEnumerable<string> OwnSourceFiles(PackageStore store, string packageRoot, IEnumerable<string> codeFiles)
+    {
+        var root = Path.GetFullPath(packageRoot) + Path.DirectorySeparatorChar;
+        var own = codeFiles.Select(Path.GetFullPath).FirstOrDefault(file => file.StartsWith(root, StringComparison.Ordinal));
+        return own is not null && PackageModule.sourceFilesOf(store, own) is { } files ? files.Value : [];
+    }
+
+    /// <summary>
+    /// Says why the debugger won't start, <paramref name="message"/>, as an error, and, where <paramref name="mode"/>
+    /// names a port file, writes it there too, after <c>error: </c>, in place of a port: an editor waiting for the port
+    /// then shows why, rather than only that the process ended.
+    /// </summary>
+    private static int Refuse(Shell shell, DebugMode? mode, TextWriter errors, string message)
+    {
+        errors.WriteLine($"error: {message}");
+        if (mode?.PortFile is not null)
+        {
+            WriteWhole(shell.FullPath(mode.PortFile), $"error: {message}");
+        }
+
+        return UsageError;
+    }
+
+    /// <summary>Writes <paramref name="text"/> to <paramref name="file"/> whole or not at all, for an editor that reads it as soon as it is there.</summary>
+    private static void WriteWhole(string file, string text)
+    {
+        File.WriteAllText(file + ".part", text);
+        File.Move(file + ".part", file, true);
     }
 }

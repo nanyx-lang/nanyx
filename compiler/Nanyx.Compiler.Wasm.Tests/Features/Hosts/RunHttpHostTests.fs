@@ -109,6 +109,23 @@ def main: Request -> Response = { request ->
     Assert.Contains("error: the program stopped while answering GET /divide", outcome.StandardError)
 
 [<Fact>]
+let ``Debugging a served program is refused, and an editor waiting on the port file is told why there`` () =
+    use directory = new TempDirectory()
+    writePackage directory.Path (freePort ()) """module main
+
+@entry
+def main: Request -> Response = { request -> Response.text(200, "ok") }
+"""
+    let portFile = Path.Combine(directory.Path, "debug.port")
+    // As the editor starts it: a process of its own, with the program last.
+    let outcome = nanyxProcess [ "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile; Path.Combine(directory.Path, "src", "main.nyx") ]
+    let refusal = "--debug runs a program that runs once, and this one is served: debugging a served program isn't supported yet."
+    Assert.Equal(2, outcome.ExitCode)
+    Assert.Contains($"error: {refusal}", outcome.StandardError)
+    // In place of a port, for the editor, which shows it rather than only that the process ended.
+    Assert.StartsWith($"error: {refusal} Replay one of its requests instead", File.ReadAllText portFile)
+
+[<Fact>]
 let ``A handler that crashes answers with a 500, and the server's log says where it crashed and why`` () =
     use directory = new TempDirectory()
     let port = freePort ()
