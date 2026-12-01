@@ -120,3 +120,16 @@ can't be told from the number's own digits: `"42000"` written by `0<5` is 42, an
 the number with that padding taken off, and, if that doesn't write the text back, with it left on. Text has the padding
 its spec's alignment puts on taken off (`scanText`). A sized number is read as an `int` and kept only within its type's
 range; a `U64` is read up to the largest `int`.
+
+# Routing on segments
+
+A web handler matches `Request.segments` in `nanyx.http` with a list of string patterns, `["todos", "{id:d}"]`, not
+the raw path with one, `"/todos/{id:d}"`. Matched against the raw path, the last hole would run to the end of the string,
+so `"/todos/{id}"` would match `/todos/1/comments` with `id` as `"1/comments"`; holes would read percent-encoded text,
+`%20`; and a `/` written `%2F` in a segment can only be told from one between segments before the path is decoded. So
+`Request.segments` splits the path at its `/`s first and decodes each segment after, and each string pattern reads one
+segment, which no hole can cross. `...rest` takes what is left, as Flask's `<path:rest>` and ASP.NET's `{*rest}` do.
+
+The todo API matches the path first and the method inside each path's arm, so a path whose hole doesn't read, as
+`/todos/abc`, is a 404, and a known path with a method it doesn't take is that arm's 405. Matching both at once,
+`_, ["todos", _]`, would answer `/todos/abc` with a 405, since `_` matches what `"{id:d}"` doesn't.

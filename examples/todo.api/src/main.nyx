@@ -51,16 +51,21 @@ def respond: [Async, TodoStore] Request -> Response = { request ->
 --| What a route answers: a response, or a `#problem` with the status and message of the error to answer with instead.
 type Answer = #some(Response) | #problem(int, string)
 
---| Answers `request` by its method and path.
+--| Answers `request` by its path, then its method: a path whose todo number isn't a number is a 404, and a method
+  the path doesn't take a 405.
 def route: [Async, TodoStore] Request -> Answer = { request ->
-  match request.method, Request.path(request) \string.split(on = "/")
-    | #get, ["", "todos"] -> #some(answer(200, allTodos()))
-    | #post, ["", "todos"] -> create(request.body)
-    | _, ["", "todos"] -> #some(notAllowed("GET, POST"))
-    | #get, ["", "todos", id] -> todoAt(id) \mapSome { t -> answer(200, t) }
-    | #patch, ["", "todos", id] -> change(id, request.body)
-    | #delete, ["", "todos", id] -> remove(id)
-    | _, ["", "todos", _] -> #some(notAllowed("GET, PATCH, DELETE"))
+  match Request.segments(request)
+    | ["todos"] ->
+      match request.method
+        | #get -> #some(answer(200, allTodos()))
+        | #post -> create(request.body)
+        | _ -> #some(notAllowed("GET, POST"))
+    | ["todos", "{id:d}"] ->
+      match request.method
+        | #get -> todoAt(id) \mapSome { t -> answer(200, t) }
+        | #patch -> change(id, request.body)
+        | #delete -> remove(id)
+        | _ -> #some(notAllowed("GET, PATCH, DELETE"))
     | _ -> #problem(404, "There is nothing at {Request.path(request)}")
 }
 
@@ -83,7 +88,7 @@ def create: [Async, TodoStore] string -> Answer = { body ->
 }
 
 --| Changes the todo numbered `id` as `body` says, and answers with the changed todo.
-def change: [Async, TodoStore] string, string -> Answer = { id, body ->
+def change: [Async, TodoStore] int, string -> Answer = { id, body ->
   proc {
     def t = try todoAt(id)
     def asked = try read(type TodoChange, body)
@@ -94,7 +99,7 @@ def change: [Async, TodoStore] string, string -> Answer = { id, body ->
 }
 
 --| Removes the todo numbered `id`, and answers 204.
-def remove: [Async, TodoStore] string -> Answer = { id ->
+def remove: [Async, TodoStore] int -> Answer = { id ->
   todoAt(id)
     \mapSome { t ->
       deleteTodo(t.id)
@@ -102,11 +107,11 @@ def remove: [Async, TodoStore] string -> Answer = { id ->
     }
 }
 
---| The todo numbered `id`, or a 404 if `id` isn't a number or no todo has it.
-def todoAt: [Async, TodoStore] string -> #some(Todo) | #problem(int, string) = { id ->
-  int.fromString(id)
-    \bindSome { \findTodo }
-    \orElseSome { #problem(404, "There is no todo {id}") }
+--| The todo numbered `id`, or a 404 if no todo has it.
+def todoAt: [Async, TodoStore] int -> #some(Todo) | #problem(int, string) = { id ->
+  match findTodo(id)
+    | #some(t) -> #some(t)
+    | #notFound -> #problem(404, "There is no todo {id}")
 }
 
 --| `body` read as JSON of type `t`, or a 400 saying why it isn't one.
@@ -203,11 +208,16 @@ def `answers a bad body with a 400 and why` = {
 @test
 def `answers other paths and methods with errors` = {
   inMemory {
-    assert(send(#get, "/todos/9", "").status == 404)
-    assert(send(#get, "/todos/x", "").body == '{"error":"There is no todo x"}')
+    assert(send(#get, "/todos/9", "").body == '{"error":"There is no todo 9"}')
+    assert(send(#get, "/todos/x", "").body == '{"error":"There is nothing at /todos/x"}')
+    assert(send(#delete, "/todos/x", "").status == 404)
     assert(send(#get, "/elsewhere", "").status == 404)
     def put = send(#put, "/todos", "")
     assert(put.status == 405)
     assert(Response.header(put, "Allow") == #some("GET, POST"))
+    send(#post, "/todos", '{"title": "Ship it"}')
+    def post = send(#post, "/todos/1", "")
+    assert(post.status == 405)
+    assert(Response.header(post, "Allow") == #some("GET, PATCH, DELETE"))
   }
 }
