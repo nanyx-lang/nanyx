@@ -78,12 +78,15 @@ function isRunning(pid: number): boolean {
 
 /**
  * Calls `rebuilt` once the folder holding `executable` has changed and then been quiet for a moment.
- * When `rebuilt` throws (the build may still hold a file open) it is tried again a few times.
+ * When `rebuilt` throws (the build may still hold a file open) it is tried again a few times. A change
+ * while `rebuilt` runs waits for it to finish, so two restarts never overlap.
  */
 export function watchBuild(executable: string, rebuilt: () => Promise<void>, log: (line: string) => void): vscode.Disposable {
   const folder = path.dirname(executable);
   let timer: NodeJS.Timeout | undefined;
   let retries = 0;
+  let running = false;
+  let changedWhileRunning = false;
 
   const schedule = (delay: number) => {
     if (timer) {
@@ -92,6 +95,11 @@ export function watchBuild(executable: string, rebuilt: () => Promise<void>, log
 
     timer = setTimeout(async () => {
       timer = undefined;
+      if (running) {
+        changedWhileRunning = true;
+        return;
+      }
+      running = true;
       try {
         await rebuilt();
         retries = 0;
@@ -103,6 +111,12 @@ export function watchBuild(executable: string, rebuilt: () => Promise<void>, log
           retries = 0;
           log(`Gave up copying the new build: ${error instanceof Error ? error.message : String(error)}`);
         }
+      } finally {
+        running = false;
+      }
+      if (changedWhileRunning) {
+        changedWhileRunning = false;
+        schedule(SETTLE_DELAY);
       }
     }, delay);
   };

@@ -23,7 +23,7 @@ type Item = { kind: "function"; traced: TracedFunction } | { kind: "trace"; trac
  * replays it through the code as it is now (`nanyx traces replay`), showing every value it binds at the end of its line
  * as live mode does, and fading every function of the project's own files it didn't enter (see `enteredView.ts`), and
  * again at every save while it is picked; a call the trace doesn't have, where the replay stopped, is marked at its line.
- * Unpicking it stops the fading. Pin and unpin are on each trace's row.
+ * Unpicking it clears its values and its mark and stops the fading. Pin and unpin are on each trace's row.
  */
 export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<Item | undefined>();
@@ -37,6 +37,8 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
   });
   private functions: TracedFunction[] = [];
   private picked: StoredTrace | undefined;
+  /** The run of the picked trace's latest replay, whose values unpicking clears. */
+  private replayRun: number | undefined;
   private stopped: Stopped | undefined;
 
   constructor(
@@ -128,6 +130,10 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
     this.stopped = undefined;
     this.renderStopped();
     this.entered.clear("trace");
+    if (this.replayRun !== undefined) {
+      this.dbg.forgetRun(this.replayRun);
+      this.replayRun = undefined;
+    }
     this.changed.fire(undefined);
   }
 
@@ -149,6 +155,7 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
     this.output.clear();
     this.output.appendLine(`▶ replaying ${trace.function}, ${traceLabel(trace)}`);
     const dbgRun = this.dbg.beginRun();
+    this.replayRun = dbgRun;
     this.stopped = undefined;
     const lines = new LineSplitter();
     let functions: FunctionsEvent["functions"] = [];
@@ -157,14 +164,12 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
       if (event?.type === "functions") {
         functions = event.functions;
       }
-      if (event?.type !== "test") {
+      // A replay shows its values only while it is the picked trace's latest: unpicking, or a replay since, replaces it.
+      if (event?.type !== "test" || this.replayRun !== dbgRun) {
         return;
       }
       this.dbg.add(dbgRun, testHits(root, event.dbg ?? []));
-      // A replay is still picked if this one is its: one picked since replaces it.
-      if (this.picked === trace) {
-        this.entered.show("trace", replayReport(root, functions, event.entered ?? []));
-      }
+      this.entered.show("trace", replayReport(root, functions, event.entered ?? []));
       this.stopped = stoppedAt(event, root, (file) => file.startsWith(root + path.sep) && fs.existsSync(file));
       // What it printed, with a request's response, then how it ended.
       this.output.append(event.output ?? "");

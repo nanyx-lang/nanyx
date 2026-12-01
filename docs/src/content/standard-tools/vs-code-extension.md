@@ -528,7 +528,7 @@ edit's effect on that call shows as you save. A replay that reaches a call the t
 file the traced call didn't, stops there, and its line is marked **not in the trace**, with the call; the values up to
 there are shown. A request's trace is replayed the same way, the request answered by the handler as it is now, and
 what the replay printed, with a request's response, is in the **Nanyx traces** output. The view's stop button unpicks
-the trace. A trace's pin button keeps it whatever newer ones come, and its unpin button lets it go. Needs compiler
+the trace, clearing its values, its **not in the trace** mark and its fading. A trace's pin button keeps it whatever newer ones come, and its unpin button lets it go. Needs compiler
 0.58.0 or later, and a request's trace compiler 0.66.0 or later.
 
 Every function of the project's own files that the replay never entered is faded, as the editor fades unused code, so
@@ -553,7 +553,7 @@ at the next replay, on save. Unpicking the trace stops it. Needs compiler 0.66.0
 | **Nanyx: Toggle showing every value** | Switches a live run between showing its `dbg`s' values and every value, `nanyx.live.show`. See [Live mode](#live-mode). |
 | **Nanyx: Show info view** | Shows and focuses the view that shows what the compiler knows at the cursor. See [Info view](#info-view). |
 | **Nanyx: Refresh traces** | Lists the workspace's traces again. See [Traces](#traces). |
-| **Nanyx: Stop replaying the trace** | Unpicks the trace the Traces view replays at each save. See [Traces](#traces). |
+| **Nanyx: Stop replaying the trace** | Unpicks the trace the Traces view replays at each save, and clears what its replay shows. See [Traces](#traces). |
 | **Nanyx: Search library by type** | Searches the standard library by name or type, and inserts the match you choose with its import. See [Searching the library](#searching-the-library). |
 | **Nanyx: Download the compiler** | Looks for the newest compiler release straight away and downloads it. |
 | **Nanyx: Restart the language server** | Stops the server and starts it again. |
