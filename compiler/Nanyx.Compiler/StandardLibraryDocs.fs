@@ -99,7 +99,12 @@ let private defSignature (typed: TypedModule) (symbol: Symbol) =
         | Some pattern -> pattern
         | None ->
             let contexts = contexts |> FunctionContexts.flatten |> Unifier.writtenContexts
-            $"def {writtenName symbol.Name}: {Signatures.typeWithContexts typed.TypeDefs Source ty contexts}"
+            // Its parameters' defaults and `?` as written (see `FieldDefaults.shownWithDefaults`).
+            let ty, spliced =
+                match typed.ParameterDefaults |> Map.tryFind symbol.Id with
+                | Some defaults -> FieldDefaults.shownWithDefaults defaults.Texts defaults.Optional None ty
+                | None -> ty, id
+            $"def {writtenName symbol.Name}: {spliced (Signatures.typeWithContexts typed.TypeDefs Source ty contexts)}"
     | None -> $"def {writtenName symbol.Name}"
 
 /// A type's definition, as hover writes it, but for a context's members: one to a line, in the order it declares them.
@@ -114,7 +119,10 @@ let private typeSignature (typed: TypedModule) (symbol: Symbol) (info: TypeDefIn
             let associated = info.AssociatedTypes |> List.map (fun name -> $"  {name}: type")
             let lines = associated @ List.map2 (fun (name, _) ty -> $"  {writtenName name}: {ty}") written types
             "(\n" + String.concat "\n" lines + "\n)"
-        | _ -> Unifier.tyToDisplayStringIn typeDefs Source shape
+        | _ ->
+            // Its fields' defaults and `?` as written (see `FieldDefaults.shownWithDefaults`).
+            let shape, spliced = FieldDefaults.shownWithDefaults info.DefaultTexts info.OptionalFields None shape
+            spliced (Unifier.tyToDisplayStringIn typeDefs Source shape)
     fst (Definition.writtenTypeDefinition writeShape symbol info true)
 
 /// The compile of the standard-library module `moduleName`, as an import of it checks it: from the checked library (see

@@ -689,6 +689,7 @@ let private readTypeDefBody (state: InferState) (name: Identifier) (modifiers: T
               Doc = ""
               FieldAttributes = Map.empty
               FieldDefaults = Map.empty
+              DefaultTexts = Map.empty
               OptionalFields = Set.empty
               IsDimension = false }
         let ty, next = typeExprToTy { state with TypeDefs = state.TypeDefs |> Map.add name self } body
@@ -822,6 +823,18 @@ let private fieldDefaultsOf (name: Identifier) (body: TypeExpr) : Map<string, st
         |> Map.ofList
     | _ -> Map.empty
 
+/// The source text of each default on a named field of `body`, a record type's definition, by the field's name, from
+/// `texts`, by the node of each default (see `InferState.DefaultTexts`).
+let private defaultTextsOf (body: TypeExpr) (texts: Map<NodeId, string>) : Map<string, string> =
+    match body.Kind with
+    | TypeRecord fields ->
+        fields
+        |> List.choose (function
+            | TypeField(fieldName, _, _, Some value) -> texts |> Map.tryFind value.Id |> Option.map (fun text -> fieldName, text)
+            | _ -> None)
+        |> Map.ofList
+    | _ -> Map.empty
+
 /// The named fields of `body`, a record type's definition, written `x?: T` (see `OptionalFieldSyntax`).
 let private optionalFieldsOf (body: TypeExpr) : Set<string> =
     match body.Kind with
@@ -925,6 +938,7 @@ let private setUpTypeDef (state: InferState) (name: Identifier) (modifiers: Type
           Doc = ""
           FieldAttributes = Map.empty
           FieldDefaults = Map.empty
+          DefaultTexts = Map.empty
           OptionalFields = Set.empty
           IsDimension = false }
     { Name = name
@@ -991,6 +1005,7 @@ let private finishTypeDef (originalTypeVars: Map<TypeVarKey, TyVar>) (setup: Typ
           Doc = ""
           FieldAttributes = if isContextDef modifiers then Map.empty else fieldAttributesOf body
           FieldDefaults = if isContextDef modifiers then Map.empty else fieldDefaultsOf name body
+          DefaultTexts = if isContextDef modifiers then Map.empty else defaultTextsOf body next.DefaultTexts
           OptionalFields = if isContextDef modifiers then Set.empty else optionalFieldsOf body
           IsDimension = false }
     // A name of the type in its own definition refers to it, as any other does.

@@ -464,6 +464,8 @@ type TypeDefInfo =
       /// The function that gives the default of each named field of a record type's definition that has one, by the
       /// field's name: its name where this module calls it (see `FieldDefaults`).
       FieldDefaults: Map<string, string>
+      /// The source text of each of those defaults, by the field's name, as a reader is shown it.
+      DefaultTexts: Map<string, string>
       /// The named fields of a record type's definition written `x?: T`, which a literal gives as `x = v` or `x? = o`
       /// (see `OptionalFieldSyntax`). Each has the default `#none` too.
       OptionalFields: Set<string>
@@ -482,6 +484,8 @@ module TypeDefInfo =
 /// (see `FieldDefaults`): the function that gives each default, by the parameter's name, where this module calls it.
 type NamedDefaults =
     { Defaults: Map<string, string>
+      /// The source text of each default, by the parameter's name, as a reader is shown it.
+      Texts: Map<string, string>
       Optional: Set<string> }
 /// A parameter of the lambda that is the value of a def without a signature, as its defaults make it (see
 /// `LambdaDefaultSyntax`): positional, named with a default, or named and marked optional with `?`, each with the type
@@ -733,6 +737,9 @@ type TypedModule =
       Scopes: Map<SymbolId, SourceSpan>
       ModuleNames: Map<string, SymbolId>
       ImportedTypes: Map<SymbolId, Ty>
+      /// The defaults and `?` of the parameters of each def and context's member that has some, the module's own and those it
+      /// imports, by its symbol (see `InferState.ParameterDefaults`).
+      ParameterDefaults: Map<SymbolId, NamedDefaults>
       ContextInstances: Map<NodeId, ContextInstance option list>
       ContextProviders: Map<NodeId, ProvidedContext list>
       UseContexts: Map<NodeId, TypeExpr>
