@@ -150,7 +150,8 @@ module WasmTester =
                     Probing.define linker table None
                     Probing.defineDbg linker (fun hit ->
                         lock output (fun () ->
-                            output.Append(string hit).Append('\n') |> ignore
+                            // A function's entry has no text to write.
+                            if hit.Kind <> FunctionEntered then output.Append(string hit).Append('\n') |> ignore
                             hits.Add hit)
                         true)
                     let reported = ref None

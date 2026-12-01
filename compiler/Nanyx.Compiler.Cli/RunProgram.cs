@@ -65,6 +65,12 @@ internal static partial class CliCommands
             return UsageError;
         }
 
+        // The functions it may enter, for an editor to fade those it didn't.
+        if (result.Typed is not null)
+        {
+            channel?.WriteFunctions(ShownFunctionsOf(options.ShowValuesIn, result.Typed.Value));
+        }
+
         var dbg = channel is null
             ? FuncConvert.FromFunc<DbgHit, bool>(Probing.leftToProgram)
             : FuncConvert.FromFunc<DbgHit, bool>(channel.Write);
@@ -121,7 +127,8 @@ internal static partial class CliCommands
 
     /// <summary>
     /// The files the code of <paramref name="result"/> is in, as its spans name them, that are <paramref name="program"/>'s
-    /// own: the script at that full path, or those in the package directory it names. None without one.
+    /// own: the script at that full path, or those in the package directory it names, but for the root a test build is
+    /// compiled as, which is no file of the package's. None without one.
     /// </summary>
     private static IEnumerable<string> OwnFiles(CompileResult result, string? program)
     {
@@ -134,7 +141,8 @@ internal static partial class CliCommands
         var full = Path.GetFullPath(program);
         var directory = Path.TrimEndingDirectorySeparator(full) + Path.DirectorySeparatorChar;
         return PackageModulesModule.codeFiles(result.Typed.Value.Module)
-            .Where(file => Path.IsPathRooted(file) && (file == full || file.StartsWith(directory, StringComparison.Ordinal)));
+            .Where(file => Path.IsPathRooted(file) && (file == full || file.StartsWith(directory, StringComparison.Ordinal)))
+            .Where(file => Path.GetFileName(file) != PackageModule.testRootFile);
     }
 
     /// <summary>The root a program names its files from (see <c>WasmOptions.SourceRoot</c>): none for a script.</summary>

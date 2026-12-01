@@ -101,6 +101,7 @@
     <Compile Include="Features\Dbg\RunDbgTests.fs" />
     <Compile Include="Features\Dbg\RunDbgChannelTests.fs" />
     <Compile Include="Features\Dbg\ShowValuesTests.fs" />
+    <Compile Include="Features\Dbg\EnteredFunctionsTests.fs" />
     <Compile Include="Features\Debugging\ProbeTests.fs" />
     <Compile Include="Features\Debugging\ValueTreeTests.fs" />
     <Compile Include="Features\Debugging\DebugSessionTests.fs" />

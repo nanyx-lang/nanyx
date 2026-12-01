@@ -10,8 +10,9 @@ using Transpiler.Wasm;
 /// <summary>
 /// <c>nanyx test --format json</c>: what the test run reports, as one JSON object on each line of standard output, for a
 /// tool such as an editor to read rather than the text a person reads. Each object has a <c>type</c>: a
-/// <c>diagnostic</c> for each error or warning the build reports, then <c>start</c>, a <c>test</c> for each test as it
-/// ends, and a <c>summary</c> last, which a build that fails or a package with no tests writes too. With <c>--list</c>,
+/// <c>diagnostic</c> for each error or warning the build reports, then <c>start</c>, for a replay the <c>functions</c> it
+/// may enter (see <see cref="WriteJsonFunctions"/>), a <c>test</c> for each test as it ends, and a <c>summary</c> last,
+/// which a build that fails or a package with no tests writes too. With <c>--list</c>,
 /// a <c>test</c> for each test the run would run, with no outcome, and a <c>summary</c>.
 /// </summary>
 internal static partial class CliCommands
@@ -86,7 +87,8 @@ internal static partial class CliCommands
     /// The <c>test</c> object for <paramref name="run"/>: its full name as the text report shows it, its module and own
     /// name, where it is written, whether it is <c>#io</c>, the crash it expects (<c>crashes</c>), its <c>outcome</c>
     /// (<c>passed</c>, <c>failed</c>, <c>timedOut</c>, <c>didNotCrash</c>, or <c>crashedOtherwise</c> with the text it
-    /// <c>expected</c>), what it printed (<c>output</c>) and wrote to its standard error (<c>errors</c>); and for one that
+    /// <c>expected</c>), what it printed (<c>output</c>) and wrote to its standard error (<c>errors</c>), each <c>dbg</c> it
+    /// reached and value it showed (<c>dbg</c>), and each function it entered (<c>entered</c>); and for one that
     /// failed or crashed otherwise, a <c>failure</c>: its <c>kind</c> (<c>crashed</c>, <c>trapped</c>, <c>outOfMemory</c>, <c>stackOverflow</c>,
     /// <c>arithmetic</c>, <c>exited</c> or <c>other</c>), its message, the place of the program's code it crashed in, its
     /// file, line and column, and its stack, innermost first.
@@ -125,7 +127,7 @@ internal static partial class CliCommands
             // Each dbg it reached, in order, its file named as a failure's place names it, for an editor to show where
             // it is written. The output has them too, as the text report shows them.
             json.WriteStartArray("dbg");
-            foreach (var hit in run.Dbg)
+            foreach (var hit in run.Dbg.Where(hit => !hit.Kind.IsFunctionEntered))
             {
                 json.WriteStartObject();
                 json.WriteString("file", hit.File);
@@ -133,7 +135,19 @@ internal static partial class CliCommands
                 json.WriteNumber("column", hit.Column);
                 json.WriteString("value", hit.Text);
                 // A value a replay shows (see `nanyx traces replay`), or a dbg the test writes.
-                json.WriteString("kind", hit.Shown ? "value" : "dbg");
+                json.WriteString("kind", HitKindName(hit.Kind));
+                json.WriteEndObject();
+            }
+
+            json.WriteEndArray();
+            // Each function a replay entered, where it is written, of those its `functions` object lists.
+            json.WriteStartArray("entered");
+            foreach (var hit in run.Dbg.Where(hit => hit.Kind.IsFunctionEntered))
+            {
+                json.WriteStartObject();
+                json.WriteString("file", hit.File);
+                json.WriteNumber("line", hit.Line);
+                json.WriteNumber("column", hit.Column);
                 json.WriteEndObject();
             }
 

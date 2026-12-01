@@ -11,12 +11,14 @@ open TranspilerWasmTestHelpers
 /// A line of the channel: its kind, its line, its column and its value.
 type private Shown = { Kind: string; Line: int; Column: int; Value: string }
 
-/// The lines written to the channel `hits.jsonl` in `directory`, in order, each with the file it names.
+/// The lines of values and `dbg`s written to the channel `hits.jsonl` in `directory`, in order, each with the file it
+/// names: the functions it lists and enters are tested in `EnteredFunctionsTests.fs`.
 let private shownIn (directory: string) =
     File.ReadAllLines(Path.Combine(directory, "hits.jsonl"))
     |> Array.filter (fun line -> line <> "")
-    |> Array.map (fun line ->
-        let json = JsonDocument.Parse(line).RootElement
+    |> Array.map (fun line -> JsonDocument.Parse(line).RootElement)
+    |> Array.filter (fun json -> json.TryGetProperty("value") |> fst)
+    |> Array.map (fun json ->
         json.GetProperty("file").GetString(),
         { Kind = json.GetProperty("kind").GetString()
           Line = json.GetProperty("line").GetInt32()

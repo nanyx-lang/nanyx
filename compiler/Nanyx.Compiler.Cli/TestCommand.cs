@@ -258,9 +258,15 @@ internal static partial class CliCommands
             return 0;
         }
 
+        // The functions a replay may enter, for an editor to fade those it didn't.
+        var shownFunctions = ShownFunctionsOf(options.ShowValuesIn, root.Value.Typed.Value).ToList();
         if (json)
         {
             WriteJsonStart(shell.Out, name, selected.Count, chosenSeed, HasErrors(diagnostics) ? diagnostics.Count(diagnostic => diagnostic.Severity.IsError) : 0);
+            if (replaying is not null)
+            {
+                WriteJsonFunctions(shell.Out, shownFunctions, packageRoot);
+            }
         }
         else
         {
@@ -274,6 +280,8 @@ internal static partial class CliCommands
         {
             return 1;
         }
+
+        channel?.WriteFunctions(shownFunctions);
 
         var recording = replaying is not null ? TestRecording.NewReplayedFrom(replaying.Entries) : traced ? TestRecording.Recorded : TestRecording.Unrecorded;
         var runs = WasmTester.run(

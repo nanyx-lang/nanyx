@@ -148,6 +148,10 @@ internal static partial class CliCommands
             return 1;
         }
 
+        // The functions it may enter, for an editor to fade those it didn't.
+        var functions = ShownFunctionsOf(options.ShowValuesIn, built.Typed.Value).ToList();
+        channel?.WriteFunctions(functions);
+
         var answered = WasmServer.replay(shell.Io, ListModule.OfSeq([replayed.Header.Function.Module]), Program.NewBinary(wasm), CodeGen.CheckedExports.start, replayed.Entries);
         if (answered.IsError)
         {
@@ -164,6 +168,7 @@ internal static partial class CliCommands
         if (format == JsonFormat)
         {
             WriteJsonStart(shell.Out, replayed.Header.Function.Module, 1, 0, 0);
+            WriteJsonFunctions(shell.Out, functions, packageRoot);
             WriteJsonTest(shell.Out, run);
             WriteJsonSummary(shell.Out, true, passed ? 1 : 0, passed ? 0 : 1, null);
         }
@@ -179,7 +184,8 @@ internal static partial class CliCommands
     private static TestRun RequestRun(TracedFunction function, TraceStart.Request request, WasmServer.ReplayedRequest answered)
     {
         var output = new System.Text.StringBuilder();
-        foreach (var hit in answered.Dbg)
+        // A function's entry has no text to write.
+        foreach (var hit in answered.Dbg.Where(hit => !hit.Kind.IsFunctionEntered))
         {
             output.Append(hit).Append('\n');
         }

@@ -35,7 +35,10 @@ let ``A replay runs the test through the code as it is now, with what the trace 
     Assert.Equal(0, (nanyxIn directory.Path [ "traces"; "replay"; trace; "--dbg-to"; channel ]).ExitCode)
     let values =
         File.ReadAllLines channel
-        |> Array.map (fun line -> use parsed = JsonDocument.Parse line in parsed.RootElement.GetProperty("line").GetInt32(), parsed.RootElement.GetProperty("value").GetString())
+        |> Array.map (fun line -> JsonDocument.Parse(line).RootElement)
+        // The functions it lists and enters have no value (see `EnteredFunctionsTests.fs`).
+        |> Array.filter (fun json -> json.TryGetProperty("value") |> fst)
+        |> Array.map (fun json -> json.GetProperty("line").GetInt32(), json.GetProperty("value").GetString())
     Assert.Contains((12, "#some(\"Ada\")"), values)
     Assert.Contains((13, "\"hi!\""), values)
     Assert.Equal(1, (TraceStore.list directory.Path None).Length)
