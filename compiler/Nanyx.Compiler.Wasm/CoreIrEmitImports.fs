@@ -48,3 +48,11 @@ let dbgImport = "__nanyx_dbg"
 /// `value`, which a module built with `--show-values` gives each value it shows to, from `nanyx:debug`, as it gives a
 /// `dbg` to `dbg` (see `ShownValues`).
 let valueImport = "__nanyx_value"
+/// `entered`, which a module built with `--show-values` tells where each function it enters is written, from
+/// `nanyx:debug` (see `ShownValues`).
+let enteredImport = "__nanyx_entered"
+
+/// The code that tells the runtime's `entered` that the function at `line` and `column` of the file whose name `file`
+/// puts on the stack is entered, and gives `()`.
+let enteredCall (file: string) (line: int) (column: int) =
+    String.concat "\n    " [ file; $"i32.const {line}"; $"i32.const {column}"; $"call ${enteredImport}"; "i32.const 0" ]

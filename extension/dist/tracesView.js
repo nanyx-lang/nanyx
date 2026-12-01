@@ -39,6 +39,7 @@ const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const dbgValues_1 = require("./dbgValues");
+const entered_1 = require("./entered");
 const tests_1 = require("./tests");
 const traces_1 = require("./traces");
 exports.COMMAND_PICK_TRACE = "nanyx.traces.pick";
@@ -49,13 +50,15 @@ exports.COMMAND_REFRESH_TRACES = "nanyx.traces.refresh";
 /**
  * The Traces view (#3199): the traces each workspace folder's project keeps, by function, newest first. Picking one
  * replays it through the code as it is now (`nanyx traces replay`), showing every value it binds at the end of its line
- * as live mode does, and again at every save while it is picked; a call the trace doesn't have, where the replay
- * stopped, is marked at its line. Pin and unpin are on each trace's row.
+ * as live mode does, and fading every function of the project's own files it didn't enter (see `enteredView.ts`), and
+ * again at every save while it is picked; a call the trace doesn't have, where the replay stopped, is marked at its line.
+ * Unpicking it stops the fading. Pin and unpin are on each trace's row.
  */
 class TracesView {
-    constructor(compiler, dbg) {
+    constructor(compiler, dbg, entered) {
         this.compiler = compiler;
         this.dbg = dbg;
+        this.entered = entered;
         this.changed = new vscode.EventEmitter();
         this.onDidChangeTreeData = this.changed.event;
         this.disposables = [];
@@ -126,6 +129,7 @@ class TracesView {
         this.picked = undefined;
         this.stopped = undefined;
         this.renderStopped();
+        this.entered.clear("trace");
         this.changed.fire(undefined);
     }
     /** Replays the picked trace again when a file of its project is saved. */
@@ -147,12 +151,20 @@ class TracesView {
         const dbgRun = this.dbg.beginRun();
         this.stopped = undefined;
         const lines = new tests_1.LineSplitter();
+        let functions = [];
         const handle = (line) => {
             const event = (0, tests_1.parseLine)(line);
+            if (event?.type === "functions") {
+                functions = event.functions;
+            }
             if (event?.type !== "test") {
                 return;
             }
             this.dbg.add(dbgRun, (0, dbgValues_1.testHits)(root, event.dbg ?? []));
+            // A replay is still picked if this one is its: one picked since replaces it.
+            if (this.picked === trace) {
+                this.entered.show("trace", (0, entered_1.replayReport)(root, functions, event.entered ?? []));
+            }
             this.stopped = (0, traces_1.stoppedAt)(event, root, (file) => file.startsWith(root + path.sep) && fs.existsSync(file));
             // What it printed, with a request's response, then how it ended.
             this.output.append(event.output ?? "");

@@ -273,12 +273,18 @@ and DbgSite =
     { File: string
       Line: int
       Column: int
-      /// Whether it is a value `--show-values` shows, which goes to the runtime's `value`, not a `dbg` the program
-      /// writes (see `ShownValues`).
-      Shown: bool }
+      Kind: DbgKind }
 
     /// What the program writes before the value: `[main.nyx:12] `, or `[12] ` for a file with no name.
     member this.Prefix = if this.File = "" then $"[{this.Line}] " else $"[{this.File}:{this.Line}] "
+
+/// What a `Dbg` is (see `ShownValues`): a `dbg` the program writes, which goes to the runtime's `dbg`; a value
+/// `--show-values` shows, which goes to its `value`; or the entry of a function `--show-values` reports entering, written
+/// where the function is, which goes to its `entered` with no text, and which the program never writes itself.
+and DbgKind =
+    | WrittenDbg
+    | ShownValue
+    | EnteredFunction
 
 and ProbeKind =
     /// The start of the function of this name, where the runtime pushes a frame onto its shadow stack.

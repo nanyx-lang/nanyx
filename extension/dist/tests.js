@@ -65,6 +65,8 @@ function parseLine(line) {
             case "diagnostic":
             case "test":
                 return parsed;
+            case "functions":
+                return Array.isArray(parsed.functions) ? parsed : undefined;
             default:
                 return undefined;
         }

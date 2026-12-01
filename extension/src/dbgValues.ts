@@ -36,8 +36,7 @@ export function parseHit(line: string): DbgHit | undefined {
       typeof parsed.line === "number" &&
       typeof parsed.column === "number" &&
       typeof parsed.value === "string"
-      ? { file: parsed.file, line: parsed.line, column: parsed.column, value: parsed.value, kind: parsed.kind === "value" ? "value" : "dbg" }
-      : undefined;
+      ? { file: parsed.file, line: parsed.line, column: parsed.column, value: parsed.value, kind: parsed.kind === "value" ? "value" : "dbg" }      : undefined;
   } catch {
     return undefined;
   }
@@ -55,6 +54,13 @@ export class HitReader {
 
   /** The hits written since the last read: none if the file isn't there yet. */
   read(): DbgHit[] {
+    return this.readLines()
+      .map(parseHit)
+      .filter((hit): hit is DbgHit => hit !== undefined);
+  }
+
+  /** The whole lines written since the last read, of any kind (see `entered.ts` for those that aren't hits). */
+  readLines(): string[] {
     let fd: number;
     try {
       fd = fs.openSync(this.file, "r");
@@ -71,7 +77,7 @@ export class HitReader {
       this.offset += read;
       const lines = (this.pending + buffer.subarray(0, read).toString("utf8")).split(/\r?\n/);
       this.pending = lines.pop() ?? "";
-      return lines.map(parseHit).filter((hit): hit is DbgHit => hit !== undefined);
+      return lines;
     } finally {
       fs.closeSync(fd);
     }

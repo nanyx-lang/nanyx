@@ -534,11 +534,20 @@ type private LoweredModule =
       ContextRequirements: Map<string, ContextMemberKey list>
       Lowered: CoreIrLowerInput.Lowered<unit> }
 
+/// The types of `typed`'s nodes, its own and those of the definitions inlined from its imports.
+let private allExprTypesOf (typed: TypedModule) =
+    typed.InlinedExprTypes |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.ExprTypes
+
+/// The functions of `files` that `typed`, built with them as `WasmOptions.ShowValuesIn`, reports entering (see
+/// `ShownValues`): every one it could, for a tool to tell those it entered from those it didn't.
+let shownFunctions (files: string list) (typed: TypedModule) : ShownValues.ShownFunction list =
+    ShownValues.functionsIn (Set.ofList files) (allExprTypesOf typed) (snd (foreignFunctions typed))
+
 /// `typed` lowered to the core IR, with the first thing that cannot be compiled reported where it is written.
 let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : LoweredModule =
     let contextInstances = typed.ContextInstances
     let checkedTypes = typed.ExprTypes
-    let allExprTypes = typed.InlinedExprTypes |> Map.fold (fun acc id ty -> acc |> Map.add id ty) checkedTypes
+    let allExprTypes = allExprTypesOf typed
     let externs, module' = foreignFunctions typed
     // The values the program's own code binds and gives, each made a `dbg` of it, when it shows them.
     let module', allExprTypes = ShownValues.wrap (Set.ofList options.ShowValuesIn) allExprTypes module'
@@ -1354,7 +1363,9 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
           if facts.UsesDbgHelpers && (options.Probes || options.DbgToEmbedder) then
               $"""  (import "{CoreIrEmitImports.probeModule}" "dbg" (func ${CoreIrEmitImports.dbgImport} (param i32 i32 i32 i32) (result i32)))"""
           if facts.UsesShownValues && (options.Probes || options.DbgToEmbedder) then
-              $"""  (import "{CoreIrEmitImports.probeModule}" "value" (func ${CoreIrEmitImports.valueImport} (param i32 i32 i32 i32) (result i32)))""" ]
+              $"""  (import "{CoreIrEmitImports.probeModule}" "value" (func ${CoreIrEmitImports.valueImport} (param i32 i32 i32 i32) (result i32)))"""
+          if facts.UsesEnteredFunctions && (options.Probes || options.DbgToEmbedder) then
+              $"""  (import "{CoreIrEmitImports.probeModule}" "entered" (func ${CoreIrEmitImports.enteredImport} (param i32 i32 i32)))""" ]
         |> String.concat "\n"
     let probeGlobal =
         [ if facts.UsesProbes then $"  (global ${CoreIrEmitImports.probing} (mut i32) (i32.const 0))"
