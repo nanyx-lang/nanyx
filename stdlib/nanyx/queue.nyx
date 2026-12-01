@@ -83,10 +83,18 @@ export def Queue.length: Queue(a) -> int = { queue ->
   queue.length
 }
 
---| The values in `queue`, the front one first, as a sequence. A queue is [`Iterable`] by it, so a
-  `for` loop walks one.
+--| The values in `queue`, the front one first, as a sequence.
 export def Queue.toSeq: Queue(a) -> seq(a) = { queue ->
   list.toSeq(Queue.toList(queue))
+}
+
+--| `f` called on each value in `queue`, the front one first, until it gives something other than
+  `#continue`, which is the result; `#done` when it reaches the back. A queue is [`Iterable`] by it,
+  so a `for` loop walks one.
+export def Queue.loop: [k] Queue(a), ([k] a -> #continue | r) -> #done | r = { queue, f ->
+  match list.loop(queue.front, f)
+    | #done -> list.loop(list.reverse(queue.back), f)
+    | stopped -> stopped
 }
 
 --| The values in `queue`, the front one first.

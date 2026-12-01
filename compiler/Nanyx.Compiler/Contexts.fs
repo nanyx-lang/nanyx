@@ -104,7 +104,7 @@ let internal extendEnvWithRecordFields (provider: ContextProvider) (state: Infer
 
 /// `tys` with each of their type variables but those in `keep` made a fresh one, the same one wherever it is. A fresh
 /// variable is never one being replaced, since `Unifier.apply` follows a variable to what it is replaced by.
-let private withFreshVars (keep: Set<int>) (state: InferState) (tys: Ty list) : Ty list * InferState =
+let internal withFreshVars (keep: Set<int>) (state: InferState) (tys: Ty list) : Ty list * InferState =
     let replaced = Set.difference (tys |> List.map TypeEnv.freeTyVars |> Set.unionMany) keep
     let rec fresh current =
         match freshVar current with

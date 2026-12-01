@@ -227,9 +227,17 @@ def writeBack: [Memory] list(a), MArray(a), int -> () = { cells, elements, index
 }
 
 --| The elements of `items` now, in order, as a sequence: adding to `items` later doesn't change
-  it. A mutable list is [`Iterable`] by it, so a `for` loop walks one.
+  it.
 export def MList.toSeq: [Memory] MList(a) -> seq(a) = { items ->
   list.toSeq(MList.toList(items))
+}
+
+--| `f` called on each element `items` holds now, in order, until it gives something other than
+  `#continue`, which is the result; `#done` when it reaches the end. Adding to `items` in `f`
+  doesn't change which elements it is called on. A mutable list is [`Iterable`] by it, so a `for`
+  loop walks one.
+export def MList.loop: [Memory, k] MList(a), ([k] a -> #continue | r) -> #done | r = { items, f ->
+  list.loop(MList.toList(items), f)
 }
 
 --| The elements of `items`, in order, as a list. When `items` isn't used afterwards, this takes no

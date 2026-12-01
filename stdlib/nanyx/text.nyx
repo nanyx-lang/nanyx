@@ -18,13 +18,12 @@
   position, so it works on a string of any length.
 export module text
 
--- Everything here is written over nine compiler intrinsics: `__nanyx_string_length`,
+-- Everything here is written over eight compiler intrinsics: `__nanyx_string_length`,
 -- `__nanyx_string_byte_at`, `__nanyx_string_slice`, `__nanyx_string_from_byte`,
 -- `__nanyx_string_from_bytes`, which copies an `Array(U8)`'s bytes into a string at once,
--- `__nanyx_string_join`, which copies each piece of its result once,
 -- `__nanyx_string_index_between`, which finds a string in another, and `__nanyx_string_new` and
 -- `__nanyx_string_write`, which make a string whose length is known first and copy each stretch of
--- it in once, as `repeat`, `padStart`, `padEnd`, `replace` and `reverse` do. `split` and `words`
+-- it in once, as `join`, `repeat`, `padStart`, `padEnd`, `replace` and `reverse` do. `split` and `words`
 -- also build their results with `__nanyx_list_cons`, last first, and reverse them with the
 -- prelude's `list.reverse`. `toUtf8` and `fromUtf8` also use the array intrinsics
 -- `__nanyx_array_new`, `__nanyx_array_write`, `__nanyx_array_get` and `__nanyx_array_length`, so
@@ -298,14 +297,15 @@ export def string.splitOnce: (string, on: string) -> #some(string, string) | #no
     )
 }
 
---| The `pieces` concatenated with `separator` between each pair. Each piece is copied once, so it
-  takes time in proportion to the length of the result.
-export def string.join: list(string), string -> string = { pieces, separator ->
-  __nanyx_string_join(pieces, separator)
+--| The `pieces` concatenated with `separator` between each pair, from any collection of strings: a
+  list, an array, a set or anything else [`Iterable`]. Each piece is copied once, so it takes time
+  in proportion to the length of the result.
+export def string.join: [Iterable(c, elem = string)] c, string -> string = { pieces, separator ->
+  __nanyx_string_join(list.fromIterable(pieces), separator)
 }
 
---| The `pieces` concatenated end to end.
-export def string.concat: list(string) -> string = { pieces ->
+--| The `pieces` concatenated end to end, from any collection of strings.
+export def string.concat: [Iterable(c, elem = string)] c -> string = { pieces ->
   string.join(pieces, "")
 }
 

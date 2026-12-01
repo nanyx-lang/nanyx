@@ -106,6 +106,24 @@ let private contextMemberTypes (state: InferState) (ctxName: Identifier) (argTys
         | _ -> None
     | _ -> None
 
+/// The members of the context `ctxName` with its parameters bound to `argTys`, as `contextMemberTypes` gives them, with
+/// each member's own type variables made fresh: `k` and `r` in `Iterable`'s `loop: ([k] c, ([k] elem -> #continue | r)
+/// -> #done | r)`. The context's definition made them in its own module, so their ids can be ones this module has
+/// already settled, and a definition's type is matched against the member's at each instance, as each call to a member
+/// instantiates them afresh.
+let private contextMemberTypesFresh (state: InferState) (ctxName: Identifier) (argTys: Ty list) : ((Identifier * Ty) list * InferState) option =
+    match state.TypeDefs |> Map.tryFind ctxName with
+    | Some info ->
+        // The parameters are made fresh with the rest, so that no fresh variable is one of them, and before they are
+        // bound, so that a variable of `argTys` with the same id is left as it is.
+        match withFreshVars Set.empty state (info.Underlying :: (info.Parameters |> List.map TyVar)) with
+        | underlying :: parameters, state ->
+            let parameters = parameters |> List.choose (function TyVar var -> Some var | _ -> None)
+            let fresh = { state with TypeDefs = state.TypeDefs |> Map.add ctxName { info with Underlying = underlying; Parameters = parameters } }
+            contextMemberTypes fresh ctxName argTys |> Option.map (fun members -> members, state)
+        | [], _ -> None
+    | None -> None
+
 /// The instance nearest in scope in `env` that `choose` gives something for, given its context's name and arguments
 /// resolved as far as the constraints so far tell, with what it gives.
 let private nearestInstance (env: TypeEnv) (state: InferState) (choose: Identifier -> Ty list -> 'a option) : (InstanceBinding * 'a) option =
@@ -585,8 +603,8 @@ let rec private synthesizeInstance (env: TypeEnv) (state: InferState) (calleeNam
     let ctxText = WrittenContexts.instanceText state ctxName argTys
     let requirer = InterpolationHoles.requirer calleeName argTys
     let fail message = Error [ Diagnostics.at DiagnosticCodes.MissingContextMembers span message |> Diagnostics.about ctxText ]
-    match argTys, contextMemberTypes state ctxName argTys with
-    | forType :: _, Some members ->
+    match argTys, contextMemberTypesFresh state ctxName argTys with
+    | forType :: _, Some (members, state) ->
         // The name a definition for the type is attached under: `Point`, `Money`, `int`.
         let attachTo = attachedTypeNames forType |> List.tryHead |> Option.defaultValue (Unifier.typeText state.TypeDefs forType)
         let definitionOf memberName =

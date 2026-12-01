@@ -929,6 +929,13 @@ export def map.toSeq: map(k, v) -> seq((k, v)) = { m ->
   list.toSeq(map.toList(m))
 }
 
+--| `f` called on each entry of `m`, in the order [`map.toList`] gives them, until it gives something
+  other than `#continue`, which is the result; `#done` when it reaches the end. A map is
+  [`Iterable`] by it.
+export def map.loop: [c] map(k, v), ([c] ((k, v)) -> #continue | r) -> #done | r = { m, f ->
+  list.loop(map.toList(m), f)
+}
+
 --| The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
 export def map.get: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound = { m, key ->
   findIn(__nanyx_map_store(m), key, hash(key), 0)
@@ -1182,6 +1189,13 @@ export def set.toList: set(a) -> list(a) = { s ->
 --| The elements of `s` as a sequence, in the order [`set.toList`] gives them.
 export def set.toSeq: set(a) -> seq(a) = { s ->
   list.toSeq(set.toList(s))
+}
+
+--| `f` called on each element of `s`, in the order [`set.toList`] gives them, until it gives
+  something other than `#continue`, which is the result; `#done` when it reaches the end. A set is
+  [`Iterable`] by it.
+export def set.loop: [k] set(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
+  list.loop(set.toList(s), f)
 }
 
 --| Whether `s` holds `x`.

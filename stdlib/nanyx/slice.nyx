@@ -122,8 +122,24 @@ def foldWhileFrom
       | #notFound -> #some(acc)
   }
 
---| The elements of `s`, in order, each read when the sequence is pulled. A slice is [`Iterable`] by
-  it, so a `for` loop walks one.
+--| `f` called on each element of `s`, in order, until it gives something other than `#continue`,
+  which is the result; `#done` when it reaches the end. A slice is [`Iterable`] by it, so a `for`
+  loop walks one.
+export def Slice.loop: [k] Slice(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
+  loopFrom(s, 0, f)
+}
+
+-- [`Slice.loop`] from `index` on.
+def loopFrom: [k] Slice(a), int, ([k] a -> #continue | r) -> #done | r = { s, index, f ->
+  match Slice.at(s, index)
+    | #some(element) ->
+      match f(element)
+        | #continue -> loopFrom(s, index + 1, f)
+        | stopped -> stopped
+    | #notFound -> #done
+}
+
+--| The elements of `s`, in order, each read when the sequence is pulled.
 export def Slice.toSeq: Slice(a) -> seq(a) = { s ->
   seq.unfold(
     0
