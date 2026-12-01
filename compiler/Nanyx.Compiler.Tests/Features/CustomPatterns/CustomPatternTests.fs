@@ -115,7 +115,7 @@ def parity = {{ n: int ->
     Assert.Empty((Compiler.compile source).Diagnostics)
 
 [<Fact>]
-let ``A pattern's tag inside another pattern is an error`` () =
+let ``A pattern's tag may go inside another pattern`` () =
     let source =
         $"""
 {evenOdd}
@@ -127,9 +127,38 @@ def f = {{ x ->
 }}
 """
             .ReplaceLineEndings "\n"
-    let code, _, text = onlyDiagnostic source
-    Assert.Equal(DiagnosticCodes.PatternInsidePattern.Code, code)
-    Assert.Equal("#Even", text)
+    Assert.Empty((Compiler.compile source).Diagnostics)
+
+[<Fact>]
+let ``An arm with a partial pattern inside another pattern doesn't make a match exhaustive`` () =
+    let source =
+        $"""
+{evenOdd}
+
+def f = {{ x ->
+  match x
+    | #some(#Even) -> 1
+    | #none -> 2
+}}
+"""
+            .ReplaceLineEndings "\n"
+    let code, _, _ = onlyDiagnostic source
+    Assert.Equal(DiagnosticCodes.NonExhaustiveMatch.Code, code)
+
+[<Fact>]
+let ``An arm with a total pattern inside another pattern counts as its outer pattern`` () =
+    let source =
+        """
+pattern int -> #Halved(int) = { n -> #Halved(n // 2) }
+
+def f = { x ->
+  match x
+    | #some(#Halved(h)) -> h
+    | #none -> 0
+}
+"""
+            .ReplaceLineEndings "\n"
+    Assert.Empty((Compiler.compile source).Diagnostics)
 
 [<Fact>]
 let ``A pattern whose body requires a context is an error`` () =

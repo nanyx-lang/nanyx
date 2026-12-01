@@ -54,12 +54,33 @@ A pattern's type requires no contexts: it can't print, read input, or read or ch
 block a local pattern is written in. A pattern that would is an error
 ([`NYX0262`](../standard-tools/errors#nyx0262)). A cell it makes in a `memory` block of its own is its own.
 
-So it never matters how often a pattern runs, and the compiler is free to share the work. A pattern without arguments
-runs at most once per match, however many arms use it. Arms are tried top to bottom, as in any match.
+So it never matters how often a pattern runs, and the compiler is free to share the work. A pattern without arguments at the
+top of the arms runs at most once per match, however many arms use it. Arms are tried top to bottom, as in any match.
 
-A match runs a pattern on one of the values it matches, so a pattern's tag goes at the top of an arm's pattern for
-that value, alone or as one part of an and-pattern there, as `#Even & n` is. A pattern's tag inside another pattern,
-such as `#some(#Even)`, is an error ([`NYX0261`](../standard-tools/errors#nyx0261)).
+A pattern's tag may go anywhere a pattern may: at the top of an arm's pattern for a value, as one part of an
+and-pattern there, as `#Even & n` is, or inside another pattern, as a tag's payload or a tuple's element. Inside
+another pattern it runs only once its arm is reached and the pattern around it has matched, on the part that pattern
+takes apart. If it doesn't return the arm's tag, matching goes on with the next arm, as if the whole arm had failed:
+
+```nanyx
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+def describe = { x ->
+  match x
+    | #some(#Even) -> "some even"
+    | #some(n) -> "some {n}"
+    | #none -> "none"
+}
+
+println(describe(#some(4)))
+println(describe(#some(3)))
+```
+
+So an arm whose pattern holds a partial pattern, or a tag of one with several, makes a match no more exhaustive than
+an arm with a guard does: it might not match. One that holds a pattern that always returns its one tag counts as the
+pattern around it.
+
+An `except` arm can use a pattern's tag too: `x except | #Odd -> 0` is `0` for an odd `x`, and `x` otherwise.
 
 # Total patterns
 
