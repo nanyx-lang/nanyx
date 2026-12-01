@@ -154,6 +154,8 @@ class TracesView {
             }
             this.dbg.add(dbgRun, (0, dbgValues_1.testHits)(root, event.dbg ?? []));
             this.stopped = (0, traces_1.stoppedAt)(event, root, (file) => file.startsWith(root + path.sep) && fs.existsSync(file));
+            // What it printed, with a request's response, then how it ended.
+            this.output.append(event.output ?? "");
             this.output.appendLine(event.outcome === "passed" ? "passed" : `${event.outcome}: ${event.failure?.message ?? ""}`);
         };
         await new Promise((resolve) => {

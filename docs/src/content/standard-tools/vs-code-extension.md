@@ -422,6 +422,8 @@ a type no `dbg` could write is shown by its type, `<value of MArray(int)>`, and 
 [`nanyx run --show-values`](./command-line#nanyx-run), and shows only the values of the script or the package's own
 files, not of the library's.
 
+The values, a live run's, a test's or a [replayed trace](#traces)'s, are drawn in the `nanyx.valueForeground` and`nanyx.valueBackground` theme colours, an inlay hint's unless your theme sets them, so that they stand apart from comments; change them under `workbench.colorCustomizations`. Values from before an edit to the file are faded.
+
 A save while a run is still going stops it and starts another, and a run that takes longer than `nanyx.live.timeLimit`
 seconds is stopped, so a program that never ends doesn't keep a process busy.
 
@@ -454,7 +456,9 @@ The program runs in a terminal of its own in the panel, so it reads what you typ
 does. The debugger listens on a port of 127.0.0.1 that the system chooses (`nanyx run --debug --dap-port 0`), and the
 session connects to it. With `"console": "debugConsole"`, what the program writes is in the Debug Console instead, and
 its input is empty. Where there is no terminal to run it in, as in VS Code for the web, it runs that way, and the Debug
-Console says so. If the debugger doesn't start, because the program doesn't compile, say, its terminal says why.
+Console says so. If the debugger doesn't start, because the program doesn't compile, say, its terminal says why. A served
+program, such as one under the HTTP host, can't be debugged yet: the session says so, and to replay one of its requests
+in the [Traces](#traces) view instead.
 
 A `launch.json` configuration of type `nanyx` names what to debug. Its snippets, **Nanyx: Debug the current file** and
 **Nanyx: Debug a package**, write one:
@@ -509,16 +513,19 @@ test the run would have run is marked errored, with the build's errors. Stopping
 
 The **Traces** view, in the Nanyx sidebar, lists the traces each workspace folder's project keeps of its functions'
 calls, as [`nanyx traces list`](./command-line#nanyx-traces) lists them: each function, then its traces, newest first,
-each by what made it, a test's run or a request, and when. Each test that runs keeps one, so the view fills as you run
-your tests; it is listed again as traces are made and deleted, and by its refresh button.
+each by what made it, a test's run or a request, and when. Each test that runs keeps one, and so does each request a
+program `nanyx run` serves answers, so the view fills as you run your tests and use your server; it is listed again as
+traces are made and deleted, and by its refresh button.
 
 Click a trace to pick it: it is replayed through the code as it is now (`nanyx traces replay`), with what the traced
 call read answered from the trace, and every value its code binds is shown at the end of its line, as live mode's
 "every value" shows them. While it is picked, it is replayed again each time a file of its project is saved, so an
 edit's effect on that call shows as you save. A replay that reaches a call the trace doesn't have, such as reading a
 file the traced call didn't, stops there, and its line is marked **not in the trace**, with the call; the values up to
-there are shown. The view's stop button unpicks the trace. A trace's pin button keeps it whatever newer ones come,
-and its unpin button lets it go. Needs compiler 0.58.0 or later.
+there are shown. A request's trace is replayed the same way, the request answered by the handler as it is now, and
+what the replay printed, with a request's response, is in the **Nanyx traces** output. The view's stop button unpicks
+the trace. A trace's pin button keeps it whatever newer ones come, and its unpin button lets it go. Needs compiler
+0.58.0 or later, and a request's trace compiler 0.66.0 or later.
 
 # Commands
 

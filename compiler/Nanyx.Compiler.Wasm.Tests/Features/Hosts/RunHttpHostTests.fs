@@ -109,6 +109,23 @@ def main: Request -> Response = { request ->
     Assert.Contains("error: the program stopped while answering GET /divide", outcome.StandardError)
 
 [<Fact>]
+let ``Debugging a served program is refused, and an editor waiting on the port file is told why there`` () =
+    use directory = new TempDirectory()
+    writePackage directory.Path (freePort ()) """module main
+
+@entry
+def main: Request -> Response = { request -> Response.text(200, "ok") }
+"""
+    let portFile = Path.Combine(directory.Path, "debug.port")
+    // As the editor starts it: a process of its own, with the program last.
+    let outcome = nanyxProcess [ "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile; Path.Combine(directory.Path, "src", "main.nyx") ]
+    let refusal = "--debug runs a program that runs once, and this one is served: debugging a served program isn't supported yet."
+    Assert.Equal(2, outcome.ExitCode)
+    Assert.Contains($"error: {refusal}", outcome.StandardError)
+    // In place of a port, for the editor, which shows it rather than only that the process ended.
+    Assert.StartsWith($"error: {refusal} Replay one of its requests instead", File.ReadAllText portFile)
+
+[<Fact>]
 let ``A handler that crashes answers with a 500, and the server's log says where it crashed and why`` () =
     use directory = new TempDirectory()
     let port = freePort ()
@@ -429,3 +446,62 @@ let ``A program nanyx build writes never traces: its start isn't exported, and t
     use built = Wasmtime.Module.FromBytes(engine, "built", File.ReadAllBytes wasm)
     Assert.DoesNotContain(Transpiler.Wasm.CodeGen.CheckedExports.start, built.Exports |> Seq.map _.Name)
     Assert.False(Directory.Exists(Nanyx.Runtime.Recording.TraceStore.directoryIn directory.Path))
+
+/// A handler that answers with `prefix`, the path and the time in milliseconds, with `extra` before it answers.
+let private stamped (prefix: string) (extra: string) =
+    $"module main\n\n@entry\ndef main: [Clock] Request -> Response = {{ request ->\n  def at = now() \\since(Instant.epoch) // 1ms\n{extra}  Response.text(200, \"{prefix}{{Request.path(request)}} {{at}}\")\n}}\n"
+
+[<Fact>]
+let ``A request's trace replays through the handler as it is now, with the request and the time it had`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port (stamped "" "")
+    let mutable body = ""
+    serving directory.Path port (fun client -> body <- snd (get client "/a")) |> ignore
+    let traced =
+        Nanyx.Runtime.Recording.TraceStore.list directory.Path None
+        |> List.find (fun trace -> trace.Header.Start = Nanyx.Runtime.Recording.Request("GET", "/a"))
+    // An edit that changes the answer: the replay answers the recorded request at the recorded time.
+    File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), stamped "hello " "")
+    let replayed = nanyxIn directory.Path [ "traces"; "replay"; traced.Path ]
+    Assert.Equal(0, replayed.ExitCode)
+    let output = replayed.StandardOutput.ReplaceLineEndings "\n"
+    Assert.Contains("PASS main.`GET /a`", output)
+    Assert.Contains("Response 200", output)
+    Assert.Contains($"hello {body}", output)
+    Assert.Contains("[src/main.nyx:5]", output)
+    // An edit that reads the clock again stops there, as a call the trace doesn't have.
+    File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), stamped "" "  def again = ticks()\n")
+    let diverged = nanyxIn directory.Path [ "traces"; "replay"; traced.Path; "--format"; "json" ]
+    Assert.Equal(1, diverged.ExitCode)
+    let test =
+        diverged.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        |> Array.map (fun line -> Text.Json.JsonDocument.Parse(line).RootElement)
+        |> Array.find (fun element -> element.GetProperty("type").GetString() = "test")
+    Assert.Equal("diverged", test.GetProperty("failure").GetProperty("kind").GetString())
+    let frames = test.GetProperty("failure").GetProperty("stack").EnumerateArray() |> Seq.map (fun frame -> frame.GetProperty("function").GetString()) |> List.ofSeq
+    Assert.Contains("main", frames)
+
+[<Fact>]
+let ``A request's replay reads the store from its trace, and keeps nothing in it`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writePackage directory.Path port keeping
+    servingWith [] [] directory.Path port (fun client ->
+        Assert.Equal((200, "kept"), send client "PUT" "/name" "Ada")
+        Assert.Equal((200, "Ada"), get client "/name"))
+    |> ignore
+    let traces = Nanyx.Runtime.Recording.TraceStore.list directory.Path None
+    let traceOf (start: Nanyx.Runtime.Recording.TraceStart) = (traces |> List.find (fun trace -> trace.Header.Start = start)).Path
+    // With the store gone, what the handler reads comes from the trace alone.
+    let store = Nanyx.Runtime.KeyValueImport.directoryIn directory.Path
+    Directory.Delete(store, true)
+    File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), keeping.Replace("""| #some(value) -> Response.text(200, value)""", """| #some(value) -> Response.text(200, "hello {value}")"""))
+    let got = nanyxIn directory.Path [ "traces"; "replay"; traceOf (Nanyx.Runtime.Recording.Request("GET", "/name")) ]
+    Assert.True(got.ExitCode = 0, got.StandardError + got.StandardOutput)
+    Assert.Contains("hello Ada", got.StandardOutput)
+    // What a replayed request keeps isn't kept.
+    let put = nanyxIn directory.Path [ "traces"; "replay"; traceOf (Nanyx.Runtime.Recording.Request("PUT", "/name")) ]
+    Assert.True(put.ExitCode = 0, put.StandardError + put.StandardOutput)
+    Assert.Contains("Response 200", put.StandardOutput)
+    Assert.False(Directory.Exists store)

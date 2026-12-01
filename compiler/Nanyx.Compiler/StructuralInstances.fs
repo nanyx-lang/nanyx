@@ -332,12 +332,8 @@ module internal StructuralInstances =
         | MeasuredText.IntUnits(names, scales, display, decimalNames, decimalScales, before, after) ->
             call MeasuredText.intFunction [
                 asInt.Value; texts names; integers scales; text display; texts decimalNames; integers decimalScales; text before; text after ]
-        | MeasuredText.FloatUnits(factor, names, scales, display, before, after) ->
-            let number =
-                match factor with
-                | Some factor -> expr (BinaryOp("*", None, asFloat.Value, expr (LiteralExpr (FloatLit factor))))
-                | None -> asFloat.Value
-            call MeasuredText.floatFunction [ number; texts names; floats scales; text display; text before; text after ]
+        | MeasuredText.FloatUnits(names, scales, display, before, after) ->
+            call MeasuredText.floatFunction [ asFloat.Value; texts names; floats scales; text display; text before; text after ]
         | MeasuredText.RatioUnits(name, numerator, denominator, before, after) ->
             call MeasuredText.ratioFunction [ asInt.Value; text name; integer numerator; integer denominator; text before; text after ]
         | MeasuredText.Framed(before, after) ->

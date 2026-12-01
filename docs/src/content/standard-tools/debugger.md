@@ -97,8 +97,7 @@ So a local the expression can't use is never used approximately. Those it can't 
 
 - a function, and a value no printer writes, `<value of …>`;
 - a mutable array, `MArray`, of which an expression would only get a copy;
-- a quantity stored as a float, which is written rounded to its display unit, `300.0ms`; one stored as an integer
-  is written exactly, and can be used;
+
 - a local of a frame further out whose value was cut short, `…`: stop in that frame to use it whole;
 - a value of a protected or private type, in a frame outside the module that declares it, which can't build one;
 - a local the frame has no value for at that line, though the source binds it, since the program's code doesn't keep

@@ -145,7 +145,7 @@ in progress.
   `#permissionDenied`, as is a relative path that climbs out of `.`, which WASI refuses (`ENOTCAPABLE`). WASI's error
   numbers map to `FsError`. `WasmRunner` (`Nanyx.Compiler.Runtime/Runner.fs`) takes the directories a program may
   reach, the current directory first: it preopens that one as `.` and by its absolute path, and each other by its
-  absolute path, written with `/`. `nanyx run` passes the shell's directory and the one `--allow-dir` names
+  absolute path, written with `/`. `nanyx run` passes the shell's directory and each one an `--allow-dir` names
   (`Program.RunIn`). `file.lines` reads 64 KB at a time through a member of its own, `readFileChunk(at, offset,
   length)`, which opens the file, reads the chunk with `fd_pread` and closes it again, so a sequence abandoned before
   its end holds no file, and pulling a sequence again reads the same lines again. The host's `readFileChunk` gives an

@@ -68,7 +68,7 @@ to the program as it is, a second `--` included. The program also sees the proce
 `variable`, and when it calls `exit(code)`, `run` exits with that code.
 
 Under the console host, the program reads and writes files through [`FileSystem`](../stdlib/filesystem), in the
-current directory and the directories in it, and nowhere else unless `--allow-dir` gives it another directory: a path
+current directory and the directories in it, and nowhere else unless `--allow-dir` gives it others: a path
 outside them is `#permissionDenied`, whichever user runs it.
 
 `run` is a debug build: a program with type or name errors still runs, and reports each error if it reaches it (see
@@ -93,7 +93,7 @@ program is answered with a 500, and the reason is written to standard error. See
 | Option | What it does |
 |--------|--------------|
 | `--host <host>` | Runs the package's `@entry` under another host, in place of its manifest's: a host package the compiler ships, `--host nanyx.cli.host`, or the directory of one, `--host ../acme.host`. A host the compiler doesn't ship, or a directory whose manifest doesn't declare a host, is an error. A script names its host with `::host`, so `--host` with a `.nyx` file is an error. |
-| `--allow-dir <directory>` | Lets the program read and write `<directory>`, and what is in it, as well as the current directory. The program reaches it by its absolute path: `nanyx run --allow-dir ../data tool.nyx`, run in `/home/ada/tool`, lets `tool.nyx` read `path.of("/home/ada/data/input.txt")`. A directory that isn't there is an error. |
+| `--allow-dir <directory>` | Lets the program read and write `<directory>`, and what is in it, as well as the current directory. The program reaches it by its absolute path: `nanyx run --allow-dir ../data tool.nyx`, run in `/home/ada/tool`, lets `tool.nyx` read `path.of("/home/ada/data/input.txt")`. Give it once for each directory: `--allow-dir ../data --allow-dir ../out`. A directory that isn't there is an error. |
 | `--check-memory` | Checks the program's memory as it runs: it stops with exit code 70 at a block freed twice or an object used after it was freed, and fails with exit code 1 if the program finishes with memory it never freed. |
 | `--memory` | Checks the program's memory as `--check-memory` does, and once the program stops, however it stops, writes a report to standard error (see below). |
 | `--files-in-memory` | Runs the program with its files in memory, over the real ones: it reads a real file until it writes, appends to or deletes it, and then what it left; a directory's listing has what it made and not what it deleted; and nothing it does reaches the disk (see [`filesystem.overlay`](../stdlib/filesystem)). The program is built from its host's root for this, the console host's `cli.host.memory` ([Writing a host](../advanced/hosts#writing-a-host)), and a program built without the flag is unchanged. A host with no such root is an error. The editor's live mode runs a program so. |
@@ -196,8 +196,8 @@ accepts the version locked), `nanyx build` and `nanyx run` choose versions again
 
 `nanyx test` runs the tests of a package, the defs marked [`@test`](../tour/attributes#test) beside its code and in the
 files its manifest's [`tests`](../tour/packages#test-files) selects, or of a script, whose top-level statements it
-doesn't run. Given a test file, one the manifest's `tests` selects, it runs that file's tests, in its package's test
-build. It builds them once, under the test host, and runs each test in a fresh instance of the build, so a test
+doesn't run. Given one file of a package, a source file or a test file, one the manifest's `tests` selects, it runs
+that file's tests, and only its, in its package's test build. It builds them once, under the test host, and runs each test in a fresh instance of the build, so a test
 that crashes fails alone, and reports each as it ends:
 
 ```text
@@ -285,9 +285,8 @@ The exit code is as with text.
 
 A project keeps traces of its functions' calls, each the call's values and what it read, to be shown and replayed in
 the editor. [`nanyx test`](#nanyx-test) keeps each test's run, and `nanyx run` each request a served program answers,
-under the program's entry. Replaying a request's trace is being built ([Debugging](../work-in-progress/debugging#plan)). They
-are in `.nanyx/traces` under the project's root, its manifest's directory, or the current directory for a script,
-which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
+under the program's entry. They are in `.nanyx/traces` under the project's root, its manifest's directory, or the
+current directory for a script, which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
 pinned.
 
 - **`nanyx traces list`** lists them by function, newest first, each with when it was made, what made it, a test or a
@@ -307,7 +306,12 @@ pinned.
   [`nanyx run --dbg-to`](#nanyx-run) writes them, for an editor to show where they are. With `--format json`, it
   reports as [`nanyx test --format json`](#json) does, the values among the test's `dbg` with the `kind` `value`, and a
   replay that stopped at a call the trace doesn't have with the failure `kind` `diverged`. A replay keeps no trace of
-  its own. Replaying a request's trace isn't supported yet.
+  its own. A request's trace is replayed as the program `nanyx run` would serve: the request is answered by one instance
+  of the program as it is now, the request and what the handler read answered from the trace, what it read from its
+  `KeyValue` store among them, and nothing it keeps there is kept. It is reported as a test named by the request,
+  `` main.`GET /a` ``, its output its values and then the response, its status, headers and body. It passes when the
+  handler gives a response, whatever its status; a call the trace doesn't have fails it with `NYX0321` and the
+  handler's stack, as it does a test's.
 - **`nanyx traces pin <trace>`** keeps the trace whatever newer ones come, and **`unpin`** lets it go again: one older
   than the function's newest 20 is deleted then. A file that isn't one of the project's traces exits with 1.
 

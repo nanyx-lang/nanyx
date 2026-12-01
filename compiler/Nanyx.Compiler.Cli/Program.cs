@@ -252,7 +252,7 @@ internal static partial class CliCommands
         [Consolo("host")] string? host = null,
         [Consolo("no-inline")] bool noInline = false,
         [Consolo("yield-at-every-wait")] bool yieldAtEveryWait = false,
-        [Consolo("allow-dir")] string? allowDir = null,
+        [Consolo("allow-dir")] string[]? allowDir = null,
         [Consolo("profile")] string? profile = null,
         [Consolo("dbg-to")] string? dbgTo = null,
         [Consolo("files-in-memory")] bool filesInMemory = false,
@@ -270,7 +270,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        return RunIn(Shell.Process, memoryCheck, path, timings, host, !noInline, allowDir is null ? [] : [allowDir], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null ? null : new RecordMode(record, replay), noTraces);
+        return RunIn(Shell.Process, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null ? null : new RecordMode(record, replay), noTraces);
     }
 
     /// <summary>
@@ -678,14 +678,6 @@ internal static partial class CliCommands
         && ManifestModule.tryFind(Path.GetDirectoryName(path)!) is { IsOk: true } found && found.ResultValue is { } manifest
             ? manifest.Value
             : null;
-
-    /// <summary>
-    /// The root of the package whose source file is at <paramref name="path"/>, a full path, the directory of its
-    /// manifest; null for a script. A file of a package builds as part of it, so it names its files from there, as the
-    /// package's program does, and keeps its traces there.
-    /// </summary>
-    private static string? PackageRootOf(Shell shell, string path) =>
-        ManifestOf(shell, path) is { } manifest ? Path.GetDirectoryName(manifest) : null;
 
     /// <summary>
     /// Downloads into the package cache the packages from the index that the script <paramref name="inputFile"/> pins
