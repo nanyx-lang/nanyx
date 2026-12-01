@@ -22,7 +22,12 @@ module internal ImportMerging =
           /// Kept apart and inlined last, so that where an explicit import defines the same name, its definition is kept.
           PreludeInlined: TopLevelItem list
           PreludeTypeNames: Set<string>
+          /// The types of the definitions in `Inlined`, by name: the first import's where two give one, as
+          /// `ModuleLinking.distinctDefinitions` keeps its definition. An import's types include those it inlined from
+          /// the prelude, which must not take the place of an earlier import's (#3461).
           InlinedTypes: Map<string, Ty>
+          /// The types of the definitions in `PreludeInlined`, which those of `InlinedTypes` replace.
+          PreludeInlinedTypes: Map<string, Ty>
           /// Where the calls in the imported modules' definitions, which are inlined, find their instances.
           InlinedInstances: Map<NodeId, ContextInstance option list>
           InlinedAssociatedArguments: Map<NodeId, Map<string, Ty>>
@@ -386,7 +391,16 @@ module internal ImportMerging =
             // must not take their place.
             PreludeInlined = if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then inlinedItems else merged.PreludeInlined
             PreludeTypeNames = preludeTypeNames
-            InlinedTypes = ModuleLinking.inlinedTypesForImport qualifies item imported |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.InlinedTypes
+            InlinedTypes =
+                if importedKey = preludeKey then merged.InlinedTypes
+                else
+                    let inlinedNames = inlinedItems |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+                    ModuleLinking.inlinedTypesForImport qualifies item imported
+                    |> Map.filter (fun name _ -> inlinedNames.Contains name || not (merged.PreludeInlinedTypes.ContainsKey name))
+                    |> Map.fold (fun acc name ty -> if acc |> Map.containsKey name then acc else acc |> Map.add name ty) merged.InlinedTypes
+            PreludeInlinedTypes =
+                if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then ModuleLinking.inlinedTypesForImport qualifies item imported
+                else merged.PreludeInlinedTypes
             InlinedInstances = ModuleLinking.inlinedInstancesForImport qualifies item imported |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances
             InlinedUseContexts = imported.Typed.UseContexts |> Map.fold (fun acc id context -> acc |> Map.add id context) merged.InlinedUseContexts
             InlinedAssociatedArguments = imported.Typed.AssociatedArguments |> Map.fold (fun acc id named -> acc |> Map.add id named) merged.InlinedAssociatedArguments
