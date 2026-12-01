@@ -340,6 +340,7 @@ module Compiler =
                   State =
                     { NyxCompiler.Infer.emptyState with
                         Declared = declared
+                        DeclaredParameterDefaults = FieldDefaults.parameterDefaultsOf desugared
                         ModuleBlocks = moduleBlocks
                         WorkflowMemberPlaces = memberPlaces
                         DelayCalls = delayCalls
@@ -712,7 +713,7 @@ module Compiler =
                     if moduleErrors.IsEmpty then fun expr -> expr, []
                     else DeferredErrors.deferErrors (DeferredErrors.sitesOf state mismatchErrors sourceRoot)
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
-                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.OptionalArguments state.FilledDefaults state.BuiltInProperties state.WorkflowBlocks resolvedItems
+                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
                 let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
                 // Each `assert` is written out with its message's source text and values (see `Asserts`).
                 let isFunction (node: NodeId) =
@@ -913,6 +914,7 @@ module Compiler =
                      ContextSignatures = state.ContextSignatures |> Map.filter (fun name _ -> exported.Contains name)
                      CheckedRests = state.CheckedRests
                      ParameterTypes = state.ParameterTypes
+                     ParameterDefaults = state.ParameterDefaults
                      AmbientContexts =
                         Contexts.ambientContexts state
                         |> Set.union state.CarriedAmbientContexts

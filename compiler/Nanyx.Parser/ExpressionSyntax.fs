@@ -113,6 +113,13 @@ module FieldDefaultSyntax =
     /// The name of the function that gives the default of `field`, a field of the type named `typeName`.
     let defName (typeName: Identifier) (field: Identifier) = $"{typeName}.__default_{field}"
 
+/// `on: string = " "`, a default on a named parameter of a def or a context's member (see the functions page): the
+/// compiler declares a private function of no arguments that gives the default, as it does for a type's field (see
+/// `FieldDefaultSyntax`), and a direct call that leaves the parameter out calls it.
+module ParameterDefaultSyntax =
+    /// The name of the function that gives the default of `parameter`, a parameter of the def or the context's member
+    /// `owner`, `Context.member`.
+    let defName (owner: Identifier) (parameter: Identifier) = $"""__default__{owner.Replace(".", "_")}__{parameter}"""
 /// `repository?: string`, a field of a type that may be absent (see the records page): shorthand for
 /// `repository: #some(string) | #none = #none`, which the parser reads it as, made up where `string` is written. A
 /// literal or call that fills it in gives `repository = v`, a `string` it wraps in `#some`, or `repository? = o`, an

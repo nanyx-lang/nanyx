@@ -45,6 +45,7 @@
     <Compile Include="Features\Calls\CallCheckTimeTests.fs" />
     <Compile Include="Features\Calls\FunctionFieldCallTests.fs" />
     <Compile Include="Features\Calls\BuiltInCallTests.fs" />
+    <Compile Include="Features\Calls\ParameterDefaultTests.fs" />
     <Compile Include="Features\Chars\CharLiteralTests.fs" />
     <Compile Include="Features\Units\UnitsFixture.fs" />
     <Compile Include="Features\Units\UnitLiteralTests.fs" />

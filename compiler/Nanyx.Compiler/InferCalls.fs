@@ -208,6 +208,15 @@ let rec internal inferCall
     | CollectionSyntax.Construct(typeName, _, _) when (TypeEnv.tryFind name env).IsNone ->
         Error [ CollectionLiterals.noFromArray calleeSpan typeName ]
     | _ ->
+    // A direct call of a def or a context's member whose parameters have defaults is read with them filled in, and with
+    // what it gives an optional parameter as the option it is (see `FieldDefaults.fillParameters`).
+    let args, state =
+        match TypeEnv.tryFind name env with
+        | Some { Symbol = Some symbol; Type = calleeTy } when state.ParameterDefaults.ContainsKey symbol ->
+            match Unifier.unalias calleeTy with
+            | TyFunc(input, _, _) -> FieldDefaults.fillParameters state expr state.ParameterDefaults.[symbol] input args
+            | _ -> args, state
+        | _ -> args, state
     // A call that gives its callee another number of arguments than it takes says so, and is checked no further: what
     // else it reports, such as a context the callee requires, would only be about the wrong call (see `ArgumentCount`).
     // One argument given for several is inferred to see whether it is a tuple of them, and what inferring it found is

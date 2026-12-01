@@ -54,9 +54,3 @@ let ``A field may be marked optional only where a default may be`` () =
     Assert.Equal(DiagnosticCodes.DefaultWithoutTypeName.Code, code)
     Assert.Contains("marked optional", message)
     Assert.Equal("int", at)
-
-[<Fact>]
-let ``A def's parameter can't be marked optional yet`` () =
-    let code, message, _ = onlyDiagnostic "def f: (x?: int) -> int = { x -> 1 }\n"
-    Assert.Equal(DiagnosticCodes.DefaultWithoutTypeName.Code, code)
-    Assert.Contains("A parameter can't be marked optional", message)
