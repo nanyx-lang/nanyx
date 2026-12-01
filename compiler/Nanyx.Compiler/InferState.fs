@@ -197,6 +197,10 @@ type InferState =
             /// named as a value carries those of them it was inferred to require in its type (see `Contexts.inferredAmbientContexts`).
             HostContexts: Set<Identifier>;
             ContextScope: ContextScope;
+            /// The def that writes no type a lambda inferred at the ambient contexts is written in, where the value the
+            /// lambda is given to carries what it requires (see Contexts.asCarriedArgument), as a sequence's step is:
+            /// a parameterised context the lambda requires of the def's own variables is the def's to require (#3093).
+            CarriedFrom: Identifier option;
             /// The ambient contexts each unannotated top-level def uses itself, by the def's name.
             InferredContexts: Map<Identifier, Set<Identifier>>;
             /// The module's unannotated top-level functions, by name, with their symbols.
@@ -550,6 +554,7 @@ let emptyState =
             UnprovidedContexts = Map.empty;
             HostContexts = Set.empty;
             ContextScope = AmbientScope;
+            CarriedFrom = None;
             InferredContexts = Map.empty;
             UnannotatedDefs = Map.empty;
             ScriptEntry = None;

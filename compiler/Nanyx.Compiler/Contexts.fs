@@ -581,14 +581,20 @@ let internal outsideValue (infer: InferState -> Result<'T * InferState, Diagnost
         infer { state with ContextScope = AmbientScope } |> Result.map (fun (typed, next) -> typed, { next with ContextScope = valueScope })
     | _ -> infer state
 
+/// `infer` run on `state`, in `scope`, at the ambient contexts, for a lambda whose value carries what it requires, and
+/// then back in `scope`. A def that writes no type is the one the lambda is carried from (see `InferState.CarriedFrom`).
+let private inferCarried (scope: ContextScope) (infer: InferState -> Result<'T * InferState, Diagnostic list>) (state: InferState) =
+    let carriedFrom = match scope with DefScope(defName, true) -> Some defName | _ -> state.CarriedFrom
+    infer { state with ContextScope = AmbientScope; CarriedFrom = carriedFrom }
+    |> Result.map (fun (typed, next) -> typed, { next with ContextScope = scope; CarriedFrom = state.CarriedFrom })
+
 /// `infer` run on `state` for a lambda given to a constructor as the field of type `fieldTy`, which the constructor does
 /// not run: outside a top-level value, as `outsideValue` does, and in a function's body too where the field's type
 /// requires contexts, as a field of a type generic in contexts does (`get: [k] () -> a`). Such a lambda requires what
 /// it uses where the field is called, and the value made carries it, not the function that makes it (#1676).
 let internal asConstructorField (fieldTy: Ty) (infer: InferState -> Result<'T * InferState, Diagnostic list>) (state: InferState) =
     match state.ContextScope, Unifier.unalias (resolveSoFar state fieldTy) with
-    | DefScope _ as defScope, TyFunc(_, _, _ :: _) ->
-        infer { state with ContextScope = AmbientScope } |> Result.map (fun (typed, next) -> typed, { next with ContextScope = defScope })
+    | DefScope _ as defScope, TyFunc(_, _, _ :: _) -> inferCarried defScope infer state
     | _ -> outsideValue infer state
 
 /// `infer` run on `state` for a lambda given to a call for the parameter of type `paramTy`, where the call's result is
@@ -606,7 +612,7 @@ let internal asCarriedArgument (ownContexts: Ty list) (resultTy: Ty) (paramTy: T
         | _ -> false
     match state.ContextScope, Unifier.unalias (resolveSoFar state paramTy) with
     | (DefScope _ | ValueScope _ | ScriptValueScope _ as scope), TyFunc(_, _, (_ :: _ as contexts)) when contexts |> List.forall isCarried ->
-        infer { state with ContextScope = AmbientScope } |> Result.map (fun (typed, next) -> typed, { next with ContextScope = scope })
+        inferCarried scope infer state
     | _ -> infer state
 
 /// `what` needs the ambient context `ctxName` where nothing nearer supplies it: fine at the top level, inferred for
