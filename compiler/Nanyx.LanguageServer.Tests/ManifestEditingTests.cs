@@ -58,7 +58,7 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
             """);
 
         var labels = (await CompletionsAt(uri, 0, 26)).Select(item => item.Label).ToList();
-        Assert.Equal(["version", "sources", "tests", "repository", "nanyx", "host", "hostLibrary", "linter"], labels);
+        Assert.Equal(["version", "sources", "tests", "description", "license", "repository", "nanyx", "host", "hostLibrary", "linter"], labels);
     }
 
     [Fact]

@@ -107,7 +107,10 @@ type private FakeGitHub(indexFiles: (string * string) list) =
 
 /// acme.util at `version`, in `util`, released on `acme/util`, whose module `strings` is `source`.
 let private util (directory: TempDirectory) (version: string) (source: string) =
-    directory.Write "util/util.nyxp" $"(package = (name = \"acme.util\", version = \"{version}\", repository = \"acme/util\", nanyx = \"0.1\"))\n"
+    directory.Write
+        "util/util.nyxp"
+        $"""(package = (name = "acme.util", version = "{version}", description = "Text utilities", license = "MIT", repository = "acme/util", nanyx = "0.1"))
+"""
     directory.Write "util/strings.nyx" source
     Path.Combine(directory.Path, "util")
 
@@ -398,6 +401,31 @@ let ``A version published already, a package with no repository or no nanyx, and
     util directory "1.1.0" (shout.Replace("def shout = ", "def shout =  ")) |> ignore
     let unformatted = nanyxWithGitHub store github.Client app [ "publish" ]
     Assert.Equal("error: strings.nyx isn't formatted: run `nanyx format --write` on the package\n", unformatted.StandardError.ReplaceLineEndings "\n")
+    Assert.Empty(github.Requests)
+
+[<Fact>]
+let ``A package with no description or no license is refused, naming each it lacks (#2264)`` () =
+    use directory = new TempDirectory()
+    let app = util directory "1.0.0" shout
+    let store = storeIn directory false
+    let github = FakeGitHub []
+    directory.Write "util/util.nyxp" """(package = (name = "acme.util", version = "1.0.0", repository = "acme/util", nanyx = "0.1"))
+"""
+    let neither = nanyxWithGitHub store github.Client app [ "publish" ]
+    Assert.Equal(1, neither.ExitCode)
+    Assert.Equal(
+        """error: acme.util has no `description`, which the package index shows: add `description = "<what it is for>"` to the `package` in util.nyxp
+error: acme.util has no `license`, the terms it may be used under: add `license = "MIT"`, or another SPDX license expression, to the `package` in util.nyxp
+""",
+        neither.StandardError.ReplaceLineEndings "\n"
+    )
+    directory.Write "util/util.nyxp" """(package = (name = "acme.util", version = "1.0.0", description = "Text utilities", repository = "acme/util", nanyx = "0.1"))
+"""
+    let noLicense = nanyxWithGitHub store github.Client app [ "publish" ]
+    Assert.Equal(
+        "error: acme.util has no `license`, the terms it may be used under: add `license = \"MIT\"`, or another SPDX license expression, to the `package` in util.nyxp\n",
+        noLicense.StandardError.ReplaceLineEndings "\n"
+    )
     Assert.Empty(github.Requests)
 
 /// The index file of acme.util, listing 1.0.0 and 1.1.0, the second unlisted already when `unlistedAs` gives the field

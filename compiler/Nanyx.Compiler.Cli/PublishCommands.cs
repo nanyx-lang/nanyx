@@ -11,7 +11,7 @@ using NyxCompiler;
 internal static partial class CliCommands
 {
     /// <summary>
-    /// Publish the version a package's manifest gives: check that it builds and is formatted, check that its version is a big enough bump from the newest published below it, pack it, create the release v&lt;version&gt; with the .nyxpkg on the GitHub repository its manifest's repository names, and, for its first version, open the pull request that registers it with the package index. Run it again to finish a publish that stopped after creating the release. Signs in to GitHub with GITHUB_TOKEN, or else the GitHub CLI's login (gh auth login).
+    /// Publish the version a package's manifest gives: check that its manifest gives a description and a license, and that it builds and is formatted, check that its version is a big enough bump from the newest published below it, pack it, create the release v&lt;version&gt; with the .nyxpkg on the GitHub repository its manifest's repository names, and, for its first version, open the pull request that registers it with the package index. Run it again to finish a publish that stopped after creating the release. Signs in to GitHub with GITHUB_TOKEN, or else the GitHub CLI's login (gh auth login).
     /// </summary>
     /// <param name="path">A package's directory or .nyxp manifest; none means the package the current directory is in.</param>
     [Consolo("publish")]
@@ -40,6 +40,25 @@ internal static partial class CliCommands
         if (manifest.Nanyx?.Value is null)
         {
             shell.Error.WriteLine($"error: {manifest.Name} doesn't say the oldest compiler it builds with, which the package index records so that an older one never chooses it: add `nanyx = \"{NewPackage.nanyxOf(Toolchain.version)}\"` to the `package` in {shell.DisplayPath(manifest.Path)}");
+            return 1;
+        }
+
+        // The index shows what a package is for and the terms it may be used under, so a package must say both.
+        var undescribed = false;
+        if (manifest.Description?.Value is null)
+        {
+            shell.Error.WriteLine($"error: {manifest.Name} has no `description`, which the package index shows: add `description = \"<what it is for>\"` to the `package` in {shell.DisplayPath(manifest.Path)}");
+            undescribed = true;
+        }
+
+        if (manifest.License?.Value is null)
+        {
+            shell.Error.WriteLine($"error: {manifest.Name} has no `license`, the terms it may be used under: add `license = \"MIT\"`, or another SPDX license expression, to the `package` in {shell.DisplayPath(manifest.Path)}");
+            undescribed = true;
+        }
+
+        if (undescribed)
+        {
             return 1;
         }
 

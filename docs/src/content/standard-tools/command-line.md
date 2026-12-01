@@ -475,7 +475,8 @@ nanyx pack                    # writes acme.util-0.3.0.nyxpkg beside the manifes
 nanyx pack --out dist ../util
 ```
 
-A `.nyxpkg` is a zip of the package's manifest, its source files and its `api.json`, which records what each module it
+A `.nyxpkg` is a zip of the package's manifest, its `README.md` and its licence, `LICENSE`, `LICENSE.md` or
+`LICENSE.txt`, if they are beside the manifest, its source files and its `api.json`, which records what each module it
 exports with `export module` exports, with its type, and each nominal type's parameters' variances, which its
 definition decides however it is written, so that the next version can be compared with it. The same files
 pack to the same bytes on every machine: each file is written as UTF-8 with LF line endings and no byte-order mark,
@@ -518,7 +519,8 @@ packages.
 at the first that fails:
 
 1. it checks that the manifest says the oldest compiler the package builds with, `nanyx`, which the package index
-   records, and that the package builds and that its files are formatted;
+   records, and what the package is for and the terms it may be used under, its `description` and `license`, naming
+   each it lacks, and that the package builds and that its files are formatted;
 2. it compares its API with the newest version published below it, as [`nanyx api-check`](#nanyx-api-check) does, and
    refuses a version published already or a bump too small for the changes, listing them;
 3. it packs the package, as [`nanyx pack`](#nanyx-pack) does;

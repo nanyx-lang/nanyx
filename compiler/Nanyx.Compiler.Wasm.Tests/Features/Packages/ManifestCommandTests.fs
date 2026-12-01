@@ -61,6 +61,30 @@ let ``The manifest is printed as JSON, a tag as a string`` () =
     )
 
 [<Fact>]
+let ``A package's description and license are printed with it (#2264)`` () =
+    let outcome =
+        withManifest
+            """(package = (name = "acme.demo", version = "0.1.0", sources = ["src/**/*.nyx"], license = "MIT", description = "A demo"))
+"""
+            [ "manifest"; "--json" ]
+    Assert.Equal("", outcome.StandardError)
+    Assert.Equal(
+        """{
+  "package": {
+    "name": "acme.demo",
+    "version": "0.1.0",
+    "sources": [
+      "src/**/*.nyx"
+    ],
+    "license": "MIT",
+    "description": "A demo"
+  }
+}
+""",
+        outcome.StandardOutput
+    )
+
+[<Fact>]
 let ``A manifest with errors prints them and no JSON`` () =
     let outcome = withManifest """(package = (name = "demo"))""" [ "manifest"; "--json"; "demo.nyxp" ]
     Assert.Equal(1, outcome.ExitCode)

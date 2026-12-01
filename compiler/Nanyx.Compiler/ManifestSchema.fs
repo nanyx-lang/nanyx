@@ -45,6 +45,8 @@ module ManifestSchema =
           field "version" "The package's version, a semantic version, as `1.2.0`." Plain
           field "sources" "Globs, relative to the manifest, that select the package's source files, each of which declares a named module: `**/*.nyx` if the manifest doesn't say." Plain
           field "tests" "Globs that select the package's test files, which are part of it in a test build alone. A manifest that gives `tests` and no `sources` is a test package's." Plain
+          field "description" "What the package is for, in a sentence, which the package index shows. A package to publish needs one." Plain
+          field "license" "The terms the package may be used under, an SPDX license expression, as `MIT` or `MIT OR Apache-2.0`. A package to publish needs one." Plain
           field "repository" "The GitHub repository whose releases are the package's versions, as `acme/web`, for a package to publish." Plain
           field "nanyx" "The oldest compiler the package builds with, as `0.65`, or the one compiler it builds with, as `=0.65.0`, as a host's is." Plain
           field
