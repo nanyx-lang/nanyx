@@ -223,8 +223,17 @@ module internal ModuleLinking =
                 | _ -> [])
             |> Set.ofList
         let contextMembers = membersOfContexts (fun _ -> true)
-        // The members of the contexts without parameters, which an import under an alias defines under it (`c.write`).
-        let plainContextMembers = membersOfContexts List.isEmpty
+        // The members of the contexts without parameters, each with the qualifier of its context's name, which an import
+        // under an alias defines it under (`c.write`, of `c.Console`): another module's definition of the member's name
+        // (`tcp.write`) isn't one.
+        let plainContextMembers =
+            inlined @ own
+            |> List.collect (function
+                | Kind (Def (TypeDef(name, modifiers, [], Kind (TypeRecord fields)))) when modifiers |> List.contains Context ->
+                    let qualifier = if name.Contains '.' then name.Substring(0, name.LastIndexOf '.') else ""
+                    fields |> List.choose (function TypeField(fieldName, _, _, _) -> Some (qualifier, fieldName) | TypeFieldAttribute _ -> None)
+                | _ -> [])
+            |> Set.ofList
         // A definition attached to a type (`int.zero`) is not one an import's alias qualifies, whatever its name.
         let typeNames = inlined @ own |> List.choose (function Kind (Def (TypeDef(name, _, _, _))) -> Some name | _ -> None) |> Set.ofList
         let isAttached (name: string) =
@@ -239,7 +248,9 @@ module internal ModuleLinking =
             referenced.Contains name
             || contextMembers.Contains name
             || (name.Contains "." && referenced.Contains (name.Substring(name.LastIndexOf '.')))
-            || (name.Contains "." && not (isAttached name) && plainContextMembers.Contains (name.Substring(name.LastIndexOf '.' + 1)))
+            || (name.Contains "."
+                && not (isAttached name)
+                && plainContextMembers.Contains (name.Substring(0, name.LastIndexOf '.'), name.Substring(name.LastIndexOf '.' + 1)))
         let rec reach (referenced: Set<string>) (reached: Set<string>) =
             let newlyReached =
                 bodies |> List.filter (fun (name, _) -> not (reached.Contains name) && isReferenced referenced name)

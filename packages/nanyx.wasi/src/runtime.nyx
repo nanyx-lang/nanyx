@@ -27,8 +27,10 @@ def httpForget: [HostRuntime] I32 -> ()
 @extern("nanyx:http", "receive")
 def httpReceive: [HostRuntime] I32 -> ()
 
+--| Blocks until something the program started through the runtime may have finished, or for the
+  milliseconds it is given, or for good with -1: the wait `waitOnHost` is given.
 @extern("nanyx:async", "wait")
-def runtimeWait: [HostRuntime] I32 -> ()
+export def runtimeWait: [HostRuntime] I32 -> ()
 
 -- A request is passed to `nanyx:http` written as `nanyx.http/wire` writes it, and its response comes
 -- back written the same way. `start` starts it and gives a handle to it, and `poll` gives -1 while it is
