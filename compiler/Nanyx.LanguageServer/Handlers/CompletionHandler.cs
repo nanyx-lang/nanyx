@@ -97,6 +97,8 @@ public sealed class CompletionHandler : CompletionHandlerBase
             && document.NearestInLastGood(wordStart) is { } offset
                 ? NamesInScope(lastGood, compiled, offset, lastGood.DocReader(request.TextDocument.Uri, offset, _standardLibrary))
                 : [];
+        // Where a named argument or field goes, those the call or literal doesn't give yet come first.
+        var namedArguments = NamedArguments(document, text, wordStart);
         // The words the language reserves are offered wherever a name is.
         var keywords = Parser.Program.Keywords.reserved.Select(keyword => new CompletionItem
         {
@@ -104,7 +106,36 @@ public sealed class CompletionHandler : CompletionHandlerBase
             Kind = CompletionItemKind.Keyword,
             SortText = $"3{keyword}"
         });
-        return new CompletionList(names.Concat(keywords));
+        return new CompletionList(namedArguments.Concat(names).Concat(keywords));
+    }
+
+    /// <summary>
+    /// Where a named argument or field goes, first in a call's brackets or a literal's of a named type, or after a comma
+    /// there (see <see cref="CompletionContext.NamedArgumentAt"/>): the named parameters or fields it doesn't give yet, as
+    /// <c>x = </c>, those with no default first, then those with one, then those marked optional, also as <c>x? = </c>
+    /// (see <see cref="NyxCompiler.SignatureHelp.namedArgumentsAt"/>). What is called, or the type the literal makes, is
+    /// read from the document's last compile that was typed. None elsewhere.
+    /// </summary>
+    private IEnumerable<CompletionItem> NamedArguments(OpenDocument document, string text, int wordStart)
+    {
+        if (CompletionContext.NamedArgumentAt(text, wordStart) is not { } call
+            || document.LastGood is not { Compiled: { } compiled }
+            || document.NearestInLastGood(call.Open) is not { } offset)
+        {
+            return [];
+        }
+
+        var callee = call.Callee.Length > 0 ? FSharpOption<string>.Some(call.Callee) : FSharpOption<string>.None;
+        return NyxCompiler.SignatureHelp.namedArgumentsAt(_settings.TypeNotation, compiled, offset, callee, offset, ListModule.OfSeq(call.Named))
+            .Select(item => new CompletionItem
+            {
+                Label = item.Item1,
+                InsertText = item.Item2,
+                Detail = item.Item3,
+                Kind = CompletionItemKind.Field,
+                // Before any name.
+                SortText = $"!{item.Item4}{item.Item1}"
+            });
     }
 
     /// <summary>

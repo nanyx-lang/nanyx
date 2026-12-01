@@ -57,6 +57,11 @@ writes it, with defaults and `?` (`FieldDefaults.shownWithDefaults`), and its pa
 between the commas outside any brackets. The note under it lists the named parameters still to give: those with no default,
 then those with one, then those marked optional.
 
+Completion uses the same reading where a named argument or field goes, first in a call's brackets or a record literal's, or
+after a comma there (`CompletionContext.NamedArgumentAt`): `SignatureHelp.namedArgumentsAt` offers those not given yet, before
+any name. A literal's fields are those of the named type it is expected to be, which inference notes for each literal
+(`TypedModule.NamedLiterals`), so a literal is offered them once the file has type-checked with it in it.
+
 # The info view and the library browser
 
 The info view (`NyxCompiler.InfoView`, `NyxCompiler.ContextFlow`, the server's `nanyx/infoView` request and

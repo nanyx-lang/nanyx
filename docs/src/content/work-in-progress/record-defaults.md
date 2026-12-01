@@ -21,7 +21,8 @@ order: 38
 >    the tools: hover, `api.json` and the generated reference write defaults and `?` as written, a def used as a value
 >    has its full type, a misspelt field's suggestion includes the defaulted ones, and the extension's opt-in inlay
 >    hints show what a literal or a call fills in, and signature help shows a call's defaults and the named parameters
->    still to give. Completion of a call's or a literal's named fields and the fill-in-fields actions are still to come.
+>    still to give, and completion offers a call's or a literal's named fields not given yet. The fill-in-fields actions are
+>    still to come.
 > 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389), then a host's
 >    and a linter's settings, [#2746](https://github.com/nanyx-lang/nanyx/issues/2746).
 >
