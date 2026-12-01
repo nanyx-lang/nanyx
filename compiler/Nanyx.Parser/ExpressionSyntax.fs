@@ -149,6 +149,41 @@ module OptionalFieldSyntax =
         | FunctionCall(name, _, [ value ]) when name = builtIn -> Some value
         | _ -> None
 
+/// `{ url, retries = 3, timeout? -> ... }`: a default, or `?`, on a parameter of a lambda (see the functions page). A def
+/// whose value the lambda is writes its defaults there when it has no signature, which makes those parameters named.
+/// The parser keeps one in the parameter's annotation, as a record of one field made up for it, `__default`, with the
+/// type written, or `_`, and the default; for `?`, with the type and default `x?: T` is read as (see
+/// `OptionalFieldSyntax`). The compiler takes it out before it checks the lambda.
+module LambdaDefaultSyntax =
+    let field = "__default"
+
+    /// The name the compiler gives the input of a def's lambda of one parameter with a default or `?`, whose field the
+    /// parameter is.
+    let input = "__defaults"
+
+    /// The annotation of a parameter written with `written` as its type, if any, and `value` as its default, or none for
+    /// one marked optional.
+    let parameterType (written: TypeExpr option) (value: Expression option) : TypeExpr =
+        let held = written |> Option.defaultWith (fun () -> TypeExpr.synthetic TypeHole)
+        let fieldType, defaultValue =
+            match value with
+            | Some value -> held, value
+            | None -> OptionalFieldSyntax.declared held
+        TypeExpr.synthetic (TypeRecord [ TypeField(field, false, Some fieldType, Some defaultValue) ])
+
+    /// What a parameter's annotation says when it is written with a default or `?`: the type written, if any, and the
+    /// default, or none for `?`.
+    let (|Defaulted|_|) (typeOpt: TypeExpr option) : (TypeExpr option * Expression option) option =
+        let written (held: TypeExpr) =
+            match held.Kind with
+            | TypeHole when SourceSpan.isNone held.Span -> None
+            | _ -> Some held
+        match typeOpt with
+        | Some { Kind = TypeRecord [ TypeField(name, false, Some fieldType, Some value) ]; Span = span } when name = field && SourceSpan.isNone span ->
+            match fieldType, Some value with
+            | OptionalFieldSyntax.Declared held -> Some (written held, None)
+            | _ -> Some (written fieldType, Some value)
+        | _ -> None
 /// `record with (f = v, ...)` (see the records page): a call to the built-in "__with" with the record and a record of the
 /// updated fields.
 module WithSyntax =

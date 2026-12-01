@@ -298,6 +298,10 @@ module DiagnosticCodes =
     let NotAnOptionalField = code 332 "Option given to a field that isn't optional" Severity.Error
     /// `p with (x = v)`, where `x` is a field marked optional with `?` and `v` isn't an option.
     let OptionalFieldInWith = code 333 "Optional field set in a with" Severity.Error
+    /// A default or `?` on a parameter of the lambda of a def that has a signature, which writes them instead.
+    let DefaultInAnnotatedLambda = code 334 "Default in the lambda of a def with a signature" Severity.Error
+    /// A default or `?` on a parameter of a lambda that isn't a def's value.
+    let DefaultInLambda = code 335 "Default in a lambda that isn't a def's" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -338,6 +342,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
+          DefaultInAnnotatedLambda; DefaultInLambda
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

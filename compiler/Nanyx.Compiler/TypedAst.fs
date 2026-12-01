@@ -483,6 +483,13 @@ module TypeDefInfo =
 type NamedDefaults =
     { Defaults: Map<string, string>
       Optional: Set<string> }
+/// A parameter of the lambda that is the value of a def without a signature, as its defaults make it (see
+/// `LambdaDefaultSyntax`): positional, named with a default, or named and marked optional with `?`, each with the type
+/// written for it, if any.
+type LambdaParameter =
+    | PositionalParameter of TypeExpr option
+    | DefaultedParameter of TypeExpr option * Expression
+    | OptionalParameter of TypeExpr option
 /// An attribute that marks a unit: `@storageUnit`, which sets its dimension's default storage unit by hand, or
 /// `@baseUnit`, which marks its default display unit (see `Units`).
 type UnitMark =

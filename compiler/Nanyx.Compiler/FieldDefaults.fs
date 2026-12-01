@@ -54,12 +54,41 @@ let private isTypeParameter (fieldType: TypeExpr) =
 
 /// The defaults of the parameters of the def `name` its annotation `annotation` writes. A type parameter's, `into:
 /// Type(a)`, is an error of its own (see `TypeArguments`).
-let private defDefaults (name: Identifier) (annotation: TypeExpr) : Default list =
+let private signatureDefaults (name: Identifier) (annotation: TypeExpr) : Default list =
     parametersOf annotation
     |> Option.map namedDefaults
     |> Option.defaultValue []
     |> List.filter (fun (_, fieldType, _) -> not (isTypeParameter fieldType))
     |> List.map (fun (field, fieldType, value) -> { Name = ParameterDefaultSyntax.defName name field; Field = field; Type = fieldType; Value = value })
+
+/// The lambda `value`, a def's value, is, under a `rec` if it is written with one, with its parameters.
+let private lambdaOf (value: Expression) : (Expression * (Identifier * TypeExpr option) list) option =
+    match value.Kind with
+    | Lambda(args, _, _) -> Some (value, args)
+    | FunctionCall(name, _, [ { Kind = Lambda(args, _, _) } as inner ]) when name = RecSyntax.builtIn -> Some (inner, args)
+    | _ -> None
+
+/// The defaults, and `?`, the parameters `args` of a lambda write (see `LambdaDefaultSyntax`), as those of the def `name`:
+/// one marked optional is `#some(T) | #none` with the default `#none`, and one whose type isn't written is of the type
+/// its default is.
+let private lambdaDefaults (name: Identifier) (args: (Identifier * TypeExpr option) list) : Default list =
+    args
+    |> List.choose (fun (parameter, typeOpt) ->
+        let defaultOf (fieldType: TypeExpr) (value: Expression) = Some { Name = ParameterDefaultSyntax.defName name parameter; Field = parameter; Type = fieldType; Value = value }
+        match typeOpt with
+        | LambdaDefaultSyntax.Defaulted(written, Some value) -> defaultOf (written |> Option.defaultWith (fun () -> TypeExpr.at value.Span TypeHole)) value
+        | LambdaDefaultSyntax.Defaulted(written, None) ->
+            let fieldType, none = OptionalFieldSyntax.declared (written |> Option.defaultWith (fun () -> TypeExpr.synthetic TypeHole))
+            defaultOf fieldType none
+        | _ -> None)
+
+/// The defaults of the parameters of the def `name`, whose value is `value`: those its signature writes, if it has one,
+/// or else those the lambda that is its value writes.
+let private defDefaults (name: Identifier) (annotation: TypeExpr option) (value: Expression) : Default list =
+    match annotation, lambdaOf value with
+    | Some annotation, _ -> signatureDefaults name annotation
+    | None, Some (_, args) -> lambdaDefaults name args
+    | None, None -> []
 
 /// The defaults of the parameters of each member of the context `name`, whose members `body` declares, with each
 /// member's name.
@@ -69,7 +98,7 @@ let private memberDefaults (name: Identifier) (body: TypeExpr) : (Identifier * D
         fields
         |> List.choose (function
             | TypeField(memberName, _, Some memberType, _) ->
-                match defDefaults $"{name}.{memberName}" memberType with
+                match signatureDefaults $"{name}.{memberName}" memberType with
                 | [] -> None
                 | defaults -> Some (memberName, defaults)
             | _ -> None)
@@ -79,17 +108,17 @@ let private memberDefaults (name: Identifier) (body: TypeExpr) : (Identifier * D
 let private typeDefaults (name: Identifier) (body: TypeExpr) : Default list =
     namedDefaults body |> List.map (fun (field, fieldType, value) -> { Name = FieldDefaultSyntax.defName name field; Field = field; Type = fieldType; Value = value })
 
-/// The defaults a top-level item declares itself: on the fields of a `type`, on the parameters of a def's annotation, or
-/// on the parameters of a context's members.
+/// The defaults a top-level item declares itself: on the fields of a `type`, on the parameters of a def, or on the
+/// parameters of a context's members.
 let private ownDefaults (item: TopLevelItem) : Default list =
     match item.Kind with
     | Def (TypeDef(name, modifiers, _, body)) when List.contains Context modifiers -> memberDefaults name body |> List.collect snd
     | Def (TypeDef(name, _, _, body)) -> typeDefaults name body
-    | Def (ValueDef(_, name, Some annotation, _)) -> defDefaults name annotation
+    | Def (ValueDef(_, name, annotation, value)) -> defDefaults name annotation value
     | _ -> []
 
-/// The local defs with annotations written in `item`'s expressions, each with its value.
-let private localDefs (item: TopLevelItem) : (Identifier * TypeExpr * Expression) list =
+/// The local defs written in `item`'s expressions, each with its annotation, if it has one, and its value.
+let private localDefs (item: TopLevelItem) : (Identifier * TypeExpr option * Expression) list =
     SyntaxTree.ofItem item
     |> List.collect SyntaxTree.expressionsWithin
     |> List.collect (fun expr ->
@@ -97,7 +126,7 @@ let private localDefs (item: TopLevelItem) : (Identifier * TypeExpr * Expression
         | Block statements ->
             statements |> List.choose (fun statement ->
                 match statement.Kind with
-                | DefStatement(_, name, Some annotation, value) -> Some (name, annotation, value)
+                | DefStatement(_, name, annotation, value) -> Some (name, annotation, value)
                 | _ -> None)
         | _ -> [])
 
@@ -114,7 +143,7 @@ let rec private allDefaults (items: Module) : Default list =
                 | Def (TypeDef(name, modifiers, _, body)) when not (List.contains Context modifiers) -> typeDefaults name body
                 | ModuleBlock _ -> allDefaults [ blockItem ]
                 | _ -> [])
-        | _ -> ownDefaults item @ (localDefs item |> List.collect (fun (name, annotation, _) -> defDefaults name annotation)))
+        | _ -> ownDefaults item @ (localDefs item |> List.collect (fun (name, annotation, value) -> defDefaults name annotation value)))
 
 /// The defaults of the parameters each def and context's member of `module'` declares, by the node of the def's value,
 /// or of the context's body and the member's name, for its symbol to take (see `InferState.DeclaredParameterDefaults`).
@@ -122,24 +151,19 @@ let parameterDefaultsOf (module': Module) : Map<NodeId * string, NamedDefaults> 
     let named (defaults: Default list) =
         { Defaults = defaults |> List.map (fun d -> d.Field, d.Name) |> Map.ofList
           Optional = defaults |> List.filter (fun d -> isOptional d.Type d.Value) |> List.map _.Field |> Set.ofList }
+    let ofDef (name: Identifier) (annotation: TypeExpr option) (value: Expression) =
+        match defDefaults name annotation value with
+        | [] -> None
+        | defaults -> Some ((value.Id, ""), named defaults)
     module'
     |> List.collect (fun item ->
         let own =
             match item.Kind with
             | Def (TypeDef(name, modifiers, _, body)) when List.contains Context modifiers ->
                 memberDefaults name body |> List.map (fun (memberName, defaults) -> (body.Id, memberName), named defaults)
-            | Def (ValueDef(_, name, Some annotation, value)) ->
-                match defDefaults name annotation with
-                | [] -> []
-                | defaults -> [ (value.Id, ""), named defaults ]
+            | Def (ValueDef(_, name, annotation, value)) -> ofDef name annotation value |> Option.toList
             | _ -> []
-        let local =
-            localDefs item
-            |> List.choose (fun (name, annotation, value) ->
-                match defDefaults name annotation with
-                | [] -> None
-                | defaults -> Some ((value.Id, ""), named defaults))
-        own @ local)
+        own @ (localDefs item |> List.choose (fun (name, annotation, value) -> ofDef name annotation value)))
     |> Map.ofList
 
 /// The function that gives the default `value`, named `name`, declared at `fieldType`.
@@ -155,8 +179,8 @@ let rec private withLocalDeclarations (expr: Expression) : Expression =
     | Block statements ->
         let declared (statement: Statement) =
             match statement.Kind with
-            | DefStatement(_, name, Some annotation, _) ->
-                defDefaults name annotation
+            | DefStatement(_, name, annotation, value) ->
+                defDefaults name annotation value
                 |> List.map (fun d ->
                     match declaration d with
                     | ValueDef(isExport, defName, signature, value) -> Statement.at d.Value.Span (DefStatement(isExport, defName, signature, value))
@@ -183,6 +207,151 @@ let rec private withDeclarations (topLevel: bool) (items: Module) : Module =
                 | _ -> item
             item :: (ownDefaults item |> List.map (fun d -> TopLevelItem.at d.Value.Span (Def (declaration d)))))
 
+/// The errors at the defaults and `?` written in lambdas where they can't be: in the lambda of a def that has a signature,
+/// which writes them instead, with a fix that moves each there; and in a lambda that isn't a def's value. `declared` says
+/// where each parameter's name is written, and `source` is the module's text.
+let private lambdaErrors (source: string) (declared: Map<NodeId * Declarer, (Identifier * SourceSpan) list>) (module': Module) : Diagnostic list =
+    let defLambdas =
+        module'
+        |> List.collect (fun item ->
+            let own =
+                match item.Kind with
+                | Def (ValueDef(_, _, annotation, value)) -> lambdaOf value |> Option.map (fun (lambda, _) -> lambda.Id, annotation) |> Option.toList
+                | _ -> []
+            own @ (localDefs item |> List.choose (fun (_, annotation, value) -> lambdaOf value |> Option.map (fun (lambda, _) -> lambda.Id, annotation))))
+        |> Map.ofList
+    let nameSpan (lambda: Expression) (parameter: Identifier) =
+        declared |> Map.tryFind (lambda.Id, LambdaParameters) |> Option.bind (List.tryFind (fst >> (=) parameter)) |> Option.map snd
+    // The fix that writes the default `value`, or `?`, of `parameter` in `signature`, and takes it out of the lambda.
+    let moveFix (lambda: Expression) (signature: TypeExpr) (parameter: Identifier) (value: Expression option) (at: SourceSpan) =
+        let field =
+            parametersOf signature
+            |> Option.bind (fun input ->
+                match input.Kind with
+                | TypeRecord fields -> fields |> List.tryPick (function TypeField(name, _, Some fieldType, None) when name = parameter -> Some fieldType | _ -> None)
+                | _ -> None)
+        match field, nameSpan lambda parameter with
+        | Some fieldType, Some name when not (SourceSpan.isNone fieldType.Span) ->
+            // An empty span at `offset`, on the line of `span`, which it is in.
+            let at' (span: SourceSpan) (offset: int) = { span with Start = offset; End = offset; StartColumn = span.StartColumn + (offset - span.Start) }
+            // From the end of the name to the end of the default, or past the `?` straight after the name.
+            let removalEnd = if value.IsSome then at.End else name.End + 1
+            let removal = { Span = { at' name name.End with End = removalEnd }; NewText = "" }
+            let insertion =
+                match value with
+                | Some value -> { Span = at' fieldType.Span fieldType.Span.End; NewText = $" = {SourceSpan.textIn source value.Span}" }
+                // `?` goes straight after the field's name, where its `:` is.
+                | None -> { Span = at' fieldType.Span (source.LastIndexOf(':', fieldType.Span.Start)); NewText = "?" }
+            [ { Title = "Write it in the signature"; Edits = [ insertion; removal ] } ]
+        | _ -> []
+    module'
+    |> List.collect SyntaxTree.ofItem
+    |> List.collect SyntaxTree.expressionsWithin
+    |> List.collect (fun expr ->
+        match expr.Kind with
+        | Lambda(args, _, _) ->
+            args
+            |> List.choose (fun (parameter, typeOpt) ->
+                match typeOpt with
+                | LambdaDefaultSyntax.Defaulted(_, value) ->
+                    let at = match value with Some value -> Some value.Span | None -> nameSpan expr parameter
+                    let at = at |> Option.defaultValue expr.Span
+                    let what = if value.IsSome then "a default" else "`?`"
+                    match defLambdas |> Map.tryFind expr.Id with
+                    | Some None -> None
+                    | Some (Some signature) ->
+                        let message = $"The def has a signature, which writes its parameters' defaults and `?`, so its lambda can't write {what}: write it in the signature"
+                        let diagnostic = Diagnostics.at DiagnosticCodes.DefaultInAnnotatedLambda at message |> Diagnostics.about parameter
+                        Some { diagnostic with Fixes = moveFix expr signature parameter value at }
+                    | None ->
+                        let message = $"Only the lambda that is a def's value can write {what} on a parameter, since what a call fills in belongs to the def's name: write the def with it, or give the value where the lambda is called"
+                        Some (Diagnostics.at DiagnosticCodes.DefaultInLambda at message |> Diagnostics.about parameter)
+                | _ -> None)
+        | _ -> [])
+
+/// `module'` with the defaults and `?` taken out of its lambdas' parameters, each parameter left with the type written
+/// for it, and how each lambda that is the value of a def without a signature takes its parameters, by its node (see
+/// `InferState.LambdaDefaults`).
+let withoutLambdaDefaults (module': Module) : Module * Map<NodeId, (Identifier * LambdaParameter) list> =
+    let forms = System.Collections.Generic.Dictionary<NodeId, (Identifier * LambdaParameter) list>()
+    let unannotated =
+        module'
+        |> List.collect (fun item ->
+            let own =
+                match item.Kind with
+                | Def (ValueDef(_, _, None, value)) -> lambdaOf value |> Option.map (fst >> _.Id) |> Option.toList
+                | _ -> []
+            own @ (localDefs item |> List.choose (fun (_, annotation, value) -> if annotation.IsNone then lambdaOf value |> Option.map (fst >> _.Id) else None)))
+        |> Set.ofList
+    let rec strip (expr: Expression) : Expression =
+        let expr = SyntaxTree.mapChildren strip expr
+        match expr.Kind with
+        | Lambda(args, body, takesUnit) when args |> List.exists (function _, LambdaDefaultSyntax.Defaulted _ -> true | _ -> false) ->
+            if unannotated.Contains expr.Id then
+                forms.[expr.Id] <-
+                    args
+                    |> List.map (fun (parameter, typeOpt) ->
+                        match typeOpt with
+                        | LambdaDefaultSyntax.Defaulted(written, Some value) -> parameter, DefaultedParameter(written, value)
+                        | LambdaDefaultSyntax.Defaulted(written, None) -> parameter, OptionalParameter written
+                        | written -> parameter, PositionalParameter written)
+            // A parameter marked optional is of the option `x?: T` is, for the `T` written.
+            let args =
+                args
+                |> List.map (function
+                    | parameter, LambdaDefaultSyntax.Defaulted(Some written, None) -> parameter, Some (fst (OptionalFieldSyntax.declared written))
+                    | parameter, LambdaDefaultSyntax.Defaulted(written, _) -> parameter, written
+                    | other -> other)
+            match args with
+            // A lambda of one parameter takes its whole input, which here is a record of that parameter: the parameter is
+            // its field.
+            | [ parameter, written ] when unannotated.Contains expr.Id ->
+                let input = Expression.from body (IdentifierExpr LambdaDefaultSyntax.input)
+                let field = Statement.from body (DefStatement(false, parameter, written, Expression.from body (MemberAccess(input, parameter, None))))
+                let body = Expression.from body (Block [ field; Statement.from body (ExprStatement body) ])
+                { expr with Kind = Lambda([ LambdaDefaultSyntax.input, None ], body, takesUnit) }
+            | _ -> { expr with Kind = Lambda(args, body, takesUnit) }
+        | _ -> expr
+    let rec items (module': Module) : Module =
+        module'
+        |> List.map (fun item ->
+            match item.Kind with
+            | Def (ValueDef(isExport, name, typeOpt, value)) -> { item with Kind = Def (ValueDef(isExport, name, typeOpt, strip value)) }
+            | Expr value -> { item with Kind = Expr (strip value) }
+            | ModuleBlock(name, blockItems) -> { item with Kind = ModuleBlock(name, items blockItems) }
+            | _ -> item)
+    let stripped = items module'
+    stripped, forms |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
+
+/// The input the lambda whose parameters are `parameters` is checked against, as the value of a def without a signature
+/// whose lambda writes defaults or `?` (see `withoutLambdaDefaults`): its positional parameters by position, and those with a
+/// default or `?` by name, each with a default of the type `infer` finds it is, and each marked optional an option.
+let lambdaInput (infer: InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>) (state: InferState) (parameters: (Identifier * LambdaParameter) list) : Ty * InferState =
+    // The default is inferred again, as a copy, apart from the function it is declared as, which says what is wrong with it.
+    let rec copy (expr: Expression) : Expression = { SyntaxTree.mapChildren copy expr with Id = NodeId.next () }
+    let fields, _, state =
+        parameters
+        |> List.fold (fun (fields, position, state) (parameter, form) ->
+            // The type written for a parameter, or else one to infer, or what `orElse` says it is.
+            let typeOf (written: TypeExpr option) (orElse: InferState -> Ty * InferState) =
+                match written with
+                | Some written -> TypeResolution.typeExprToTy state written
+                | None -> orElse state
+            match form with
+            | PositionalParameter written ->
+                let ty, state = typeOf written freshVar
+                fields @ [ TypeResolution.tupleFieldName position, ty ], position + 1, state
+            | DefaultedParameter(written, value) ->
+                let ty, state =
+                    typeOf written (fun state ->
+                        match infer state (copy value) with
+                        | Ok (typed, next) -> typed.Type, next
+                        | Error _ -> freshVar state)
+                fields @ [ parameter, ty ], position, state
+            | OptionalParameter written ->
+                let some, state = typeOf written freshVar
+                fields @ [ parameter, TyUnion [ TyTag("some", Some some); TyTag("none", None) ] ], position, state) ([], 0, state)
+    TyRecord(Map.ofList fields, FieldOrder.ofList fields), state
 /// Each type within `root`, `root` among them.
 let rec private typesWithin (root: TypeExpr) : TypeExpr list =
     root :: (TypeExpr.children root |> List.collect typesWithin)
@@ -212,7 +381,7 @@ let private misplaced (module': Module) : Diagnostic list =
                 let parameters = isParameters written typeExpr
                 fields
                 |> List.choose (function
-                    | TypeField(field, _, Some fieldType, Some value) when not (allowed.Contains value.Id) && not (parameters && isTypeParameter fieldType) ->
+                    | TypeField(field, _, Some fieldType, Some value) when not (allowed.Contains value.Id) && not (parameters && isTypeParameter fieldType) && field <> LambdaDefaultSyntax.field ->
                         let optional = isOptional fieldType value
                         let what = if optional then "be marked optional with `?`" else "have a default"
                         if isPositional field && not optional then
@@ -235,15 +404,15 @@ let private misplaced (module': Module) : Diagnostic list =
 
 /// `module'` with the function that gives each default on a field of a `type` and on a parameter of a def or a context's
 /// member declared (see `withDeclarations`), and the errors at the defaults written where nothing declares them.
-let declare (module': Module) : Module * Diagnostic list =
-    withDeclarations true module', misplaced module'
+let declare (source: string) (declared: Map<NodeId * Declarer, (Identifier * SourceSpan) list>) (module': Module) : Module * Diagnostic list =
+    withDeclarations true module', misplaced module' @ lambdaErrors source declared module'
 
 /// Where each default `items` declares is written.
-let private defaultSpans (items: Module) : SourceSpan list =
+let defaultSpans (items: Module) : SourceSpan list =
     allDefaults items |> List.map (fun d -> d.Value.Span)
-/// `diagnostics`, of `module'`, with each that says a default needs a context it can't have said so.
-let contextErrors (module': Module) (diagnostics: Diagnostic list) : Diagnostic list =
-    let defaults = if diagnostics.IsEmpty then [] else defaultSpans module'
+/// `diagnostics` with each that says a default needs a context it can't have said so, `defaults` being where each
+/// default is written (see `defaultSpans`).
+let contextErrors (defaults: SourceSpan list) (diagnostics: Diagnostic list) : Diagnostic list =
     if defaults.IsEmpty then
         diagnostics
     else

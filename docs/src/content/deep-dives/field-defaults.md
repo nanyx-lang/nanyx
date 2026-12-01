@@ -122,3 +122,21 @@ as its first parameter, as one given more arguments does (see `PipeLookups.misfi
 
 A def used as a value isn't called directly, so nothing fills its defaults in: it has its full type. A call whose
 arguments are a record with spreads, or one record value that is the callee's whole input, is left as it is.
+## Defaults in a lambda
+
+A def without a signature writes its defaults and `?` in the parameters of the lambda that is its value. The parser
+keeps each in the parameter's annotation (`LambdaDefaultSyntax`), as a record of one made-up field, `__default`, of the
+type written for the parameter, or `_`, with the default; for `?`, the type and default `x?: T` is read as. Lambda
+parameters have no other place for it, and `mut cell` is kept the same way (`CellPassingSyntax`).
+
+`FieldDefaults.declare` declares a function for each default as it does for a signature's, at the type written, or
+`_`, which the default's type fills in. It reports one in the lambda of a def that has a signature (`NYX0334`), with a fix
+that writes it in the signature and takes it out of the lambda, and one in a lambda that isn't a def's value
+(`NYX0335`).
+
+Before the module is checked, `FieldDefaults.withoutLambdaDefaults` takes the defaults out of every lambda's parameters,
+and notes how the lambda of each def without a signature takes them, in `InferState.LambdaDefaults`. That lambda is
+checked against a made-up input (`FieldDefaults.lambdaInput`): its plain parameters by position, and each with a default
+or `?` by name, of the type its default is, inferred again as a copy, or an option. It isn't a signature, so the def's
+contexts are still inferred. A lambda of one parameter takes its whole input, so one whose only parameter has a default
+is given its input under a made-up name, `__defaults`, and the parameter is defined as its field.

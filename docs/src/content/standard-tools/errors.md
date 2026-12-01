@@ -3202,6 +3202,29 @@ def named = rex with (nickname = "Rexy")  -- error NYX0333: 'nickname' is marked
 To fix it, give it an option, `rex with (nickname = #some("Rexy"))`, or make the record with the type's constructor and
 a spread, `Pet(...rex, nickname = "Rexy")`, which wraps the value.
 
+# NYX0334: Default in the lambda of a def with a signature
+
+The lambda that is the value of a def with a signature writes a default, or `?`, on a parameter. The signature says
+what the def's parameters are, defaults and `?` among them, so they are written there:
+
+```nanyx
+def scale: (int, by: int) -> int = { n, by = 2 -> n * by }  -- error NYX0334: The def has a signature, which writes its parameters' defaults and `?`, so its lambda can't write a default: ...
+```
+
+To fix it, write the default in the signature, `(int, by: int = 2) -> int`, and take it out of the lambda. The fix
+the editor offers does both.
+
+# NYX0335: Default in a lambda that isn't a def's
+
+A lambda that isn't a def's value writes a default, or `?`, on a parameter. What a call fills in belongs to the name it
+calls, and nothing calls this lambda by a name:
+
+```nanyx
+def doubled = [1, 2] \list.map { n = 0 -> n * 2 }  -- error NYX0335: Only the lambda that is a def's value can write a default on a parameter, ...
+```
+
+To fix it, leave the default out, or make the lambda a def's value and call the def.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

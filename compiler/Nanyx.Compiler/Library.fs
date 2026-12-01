@@ -319,7 +319,7 @@ module Compiler =
                         // named as any others are.
                         let desugared, templateErrors = StringPatterns.rewrite desugared
                         // Each default on a field of a type is a function declared for it (see `FieldDefaults`).
-                        let desugared, defaultErrors = FieldDefaults.declare desugared
+                        let desugared, defaultErrors = FieldDefaults.declare (normalizeSource source) declared desugared
                         let desugared, nameErrors = BuiltinTypeNames.replace declared desugared
                         let nameErrors = TypeNames.definitionErrors declared @ templateErrors @ defaultErrors @ nameErrors
                         let lowered = entries |> List.fold (fun acc entry -> Map.add entry.Attribute entry.Call acc) lowered
@@ -331,6 +331,10 @@ module Compiler =
         | Result.Error failure -> Error failure
         | Result.Ok ((ast, docComments), declared, moduleBlocks, desugared, (memberPlaces, delayCalls), lowered, entries, components, script, nameErrors, ownKeywordKinds) ->
             let imports = importsOf moduleBlocks desugared
+            // The defaults a def's lambda writes are its symbol's, and the lambda is checked without them (see `FieldDefaults`).
+            let parameterDefaults = FieldDefaults.parameterDefaultsOf desugared
+            let defaultSpans = FieldDefaults.defaultSpans desugared
+            let desugared, lambdaDefaults = FieldDefaults.withoutLambdaDefaults desugared
             let initial =
                 { Env =
                     match origin with
@@ -340,7 +344,8 @@ module Compiler =
                   State =
                     { NyxCompiler.Infer.emptyState with
                         Declared = declared
-                        DeclaredParameterDefaults = FieldDefaults.parameterDefaultsOf desugared
+                        DeclaredParameterDefaults = parameterDefaults
+                        LambdaDefaults = lambdaDefaults
                         ModuleBlocks = moduleBlocks
                         WorkflowMemberPlaces = memberPlaces
                         DelayCalls = delayCalls
@@ -701,7 +706,7 @@ module Compiler =
                         state.References
                         state.Symbols
                         desugared
-                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors desugared inferErrors) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans inferErrors) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
                 let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError

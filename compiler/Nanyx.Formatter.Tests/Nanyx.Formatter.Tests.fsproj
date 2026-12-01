@@ -32,6 +32,7 @@
     <Compile Include="Features\Imports\ImportTests.fs" />
     <Compile Include="Features\Lambdas\LambdaBodyTests.fs" />
     <Compile Include="Features\Lambdas\LambdaTests.fs" />
+    <Compile Include="Features\Lambdas\LambdaDefaultTests.fs" />
     <Compile Include="Features\Layout\BlankLineTests.fs" />
     <Compile Include="Features\Layout\LineWidthTests.fs" />
     <Compile Include="Features\Layout\StyleExampleTests.fs" />

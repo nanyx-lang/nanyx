@@ -378,6 +378,10 @@ type InferState =
             /// The calls of the functions that give parameters' defaults that a direct call fills in, each of the type
             /// expected of it (see `FieldDefaults.fillParameters`).
             DefaultCalls: Set<NodeId>;
+            /// The parameters of each lambda that is the value of a def without a signature and writes defaults or `?`, by
+            /// the lambda's node: it is checked against an input that names those parameters (see
+            /// `FieldDefaults.lambdaInput`).
+            LambdaDefaults: Map<NodeId, (Identifier * LambdaParameter) list>;
             /// The arguments each direct call that leaves out parameters with defaults is read with, by its node, which
             /// `FieldDefaults.writeFilled` writes it with.
             FilledArguments: Map<NodeId, Expression list>;
@@ -632,6 +636,7 @@ let emptyState =
             DeclaredParameterDefaults = Map.empty;
             ParameterDefaults = Map.empty;
             DefaultCalls = Set.empty;
+            LambdaDefaults = Map.empty;
             FilledArguments = Map.empty;
             Asserts = Set.empty;
             Inferred = Map.empty;

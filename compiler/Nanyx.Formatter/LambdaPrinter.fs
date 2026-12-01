@@ -139,6 +139,13 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
         // A parameter that takes a cell is written as it was: `mut cell`, or `mut cell: int` (see `CellPassingSyntax`).
         | None, CellPassingSyntax.CellParameter None -> text $"mut {Names.written n}"
         | None, CellPassingSyntax.CellParameter (Some held) -> cat [ text $"mut {Names.written n}: "; typeExpr held ]
+        // A default, `n = 3`, or `?`, `n?`, with the type written for the parameter, bracketed, if any (see
+        // `LambdaDefaultSyntax`).
+        | None, LambdaDefaultSyntax.Defaulted(None, Some value) -> cat [ text (Names.written n); text " = "; expr (Position.itemPosition false value) value ]
+        | None, LambdaDefaultSyntax.Defaulted(Some t, Some value) ->
+            cat [ text "("; text (Names.written n); text ": "; typeExpr t; text " = "; expr (Position.itemPosition true value) value; text ")" ]
+        | None, LambdaDefaultSyntax.Defaulted(None, None) -> text $"{Names.written n}?"
+        | None, LambdaDefaultSyntax.Defaulted(Some t, None) -> cat [ text $"({Names.written n}?: "; typeExpr t; text ")" ]
         | None, Some t -> cat [ text "("; text n; text ": "; typeExpr t; text ")" ]
         | None, None -> text n
 

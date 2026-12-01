@@ -344,6 +344,13 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             match ExpectedLiterals.lambdaTypeOf state expr with
             | Some (TyFunc(input, ret, _)) -> Some input, Some ret
             | _ -> None, None
+        // The value of a def without a signature whose lambda writes defaults or `?` takes those parameters by name.
+        let expectedInput, state =
+            match expectedInput, state.LambdaDefaults |> Map.tryFind expr.Id with
+            | None, Some parameters ->
+                let input, state = FieldDefaults.lambdaInput (inferExpr env) state parameters
+                Some input, state
+            | _ -> expectedInput, state
         // Checked against a function type, as a record field's or a lambda's result, it can use the contexts that type
         // requires, as a lambda argument can (see `Contexts.extendEnvForLambdaArgument`).
         let expected = ExpectedLiterals.functionOf state expr
