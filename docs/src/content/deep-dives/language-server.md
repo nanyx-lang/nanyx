@@ -45,6 +45,18 @@ fields are, and what each one is, is `ManifestSchema`, which `Manifest` reads it
 added in one place. A host's settings are read from the host the `host` record names, found as a build finds it
 (`Package.hostNamed`).
 
+# Signature help
+
+Signature help (`NyxCompiler.SignatureHelp` and `SignatureHelpHandler`) is asked for as a call's arguments are written,
+on `(` and `,`, when the text often doesn't parse either. `CompletionContext.CallAt` reads the call from the text: the
+name before the `(` the cursor is inside, whether a `\` pipes a value into it, how many positional arguments come before
+the one the cursor is in, and the named ones it writes, `name = ` or `name? = `, on either side of the cursor. What the
+name calls is found in the last compile that was typed, at the place nearest the `(`: a name in scope there, a def
+attached to a type by its whole name, or a type, whose constructor takes its fields. The signature is written as hover
+writes it, with defaults and `?` (`FieldDefaults.shownWithDefaults`), and its parameters are where its text writes them,
+between the commas outside any brackets. The note under it lists the named parameters still to give: those with no default,
+then those with one, then those marked optional.
+
 # The info view and the library browser
 
 The info view (`NyxCompiler.InfoView`, `NyxCompiler.ContextFlow`, the server's `nanyx/infoView` request and
