@@ -165,6 +165,29 @@ export def forLoop: Expr -> #some(ForLoop) | #none = { e ->
     | _ -> #none
 }
 
+--| The entries of the map literal an expression is, if it is one, each its key and its value: a
+  call of `__map` with a list of the entries, each a pair.
+export def mapEntries: Expr -> #some(list((Expr, Expr))) | #none = { e ->
+  def entry: Expr -> #some(Expr, Expr) | #skip = { item ->
+    match item.kind
+      | #tuple([key, value]) -> #some(key, value)
+      | _ -> #skip
+  }
+
+  match e.kind
+    | #call(c) ->
+      match (c.name, c.arguments)
+        | ("__map", [entries]) ->
+          match entries.kind
+            | #list(items) ->
+              def pairs = list.filterMap(items, entry)
+
+              if list.length(pairs) == list.length(items) then #some(pairs) else #none
+            | _ -> #none
+        | _ -> #none
+    | _ -> #none
+}
+
 --| An expression and every expression within it, each before those within it.
 export def exprsWithin: Expr -> list(Expr) = { e ->
   [e, ...list.flatMap(children(e), exprsWithin)]

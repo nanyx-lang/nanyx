@@ -4,7 +4,7 @@ module lint.results
 
 import (
   lint.edits as (removal)
-  lint.tree as (blocksWithin, forLoop, isUndefined, itemExprs, moduleExprs)
+  lint.tree as (blocksWithin, forLoop, isUndefined, itemExprs, mapEntries, moduleExprs)
   nanyx.analysis/analysis as (Analysis, Fix, Report, Ty)
   nanyx.analysis/syntax as (Expr, Module, NodeId, Statement)
 )
@@ -66,26 +66,16 @@ def isSpread: list(Expr) -> bool = {
   | _ -> false
 }
 
---| Whether an expression is a pair, as each entry of a map literal is.
-def isPair: Expr -> bool = { e ->
-  match e.kind
-    | #tuple(items) -> list.length(items) == 2
-    | _ -> false
-}
-
---| Whether the arguments of `__map` are those of a map literal: a list of its entries.
-def isMapLiteral: list(Expr) -> bool = {
-  | [entries] ->
-    match entries.kind
-      | #list(items) -> list.all(items, isPair)
-      | _ -> false
-  | _ -> false
-}
-
---| What a message calls a value that is a call of `name` with `arguments`: by the name written, but
-  syntax the parser makes a call of a built-in by what was written, never by the built-in's name.
-def calledAs: string, list(Expr) -> string = { name, arguments ->
+--| What a message calls a value that is a call of `name` with `arguments`, `e`: by the name
+  written, but syntax the parser makes a call of a built-in by what was written, never by the
+  built-in's name.
+def calledAs: Expr, string, list(Expr) -> string = { e, name, arguments ->
   def count = list.length(arguments)
+
+  def isMap =
+    match mapEntries(e)
+      | #some(_) -> true
+      | #none -> false
 
   if name == "__with" and count == 2 then
     "This `with` update"
@@ -93,7 +83,7 @@ def calledAs: string, list(Expr) -> string = { name, arguments ->
     "This record"
   else if name == "__range" and (count == 1 or count == 2) then
     "This range"
-  else if name == "__map" and isMapLiteral(arguments) then
+  else if isMap then
     "This map"
   else if string.startsWith(name, "__") then
     "This value"
@@ -104,7 +94,7 @@ def calledAs: string, list(Expr) -> string = { name, arguments ->
 --| What a message calls a value that is thrown away.
 def whatIsUnused: Expr -> string = { e ->
   match e.kind
-    | #call(c) -> calledAs(c.name, c.arguments)
+    | #call(c) -> calledAs(e, c.name, c.arguments)
     | #pipe(p) -> "The result of `{p.name}`"
     | #contextCall(c) -> "The result of `{c.member}`"
     | _ -> "This value"
