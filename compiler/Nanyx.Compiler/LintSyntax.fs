@@ -108,6 +108,12 @@ and private pattern (written: Pattern) : LintData =
         | ArgumentTagPattern(name, arguments, payload) ->
             DTag("argumentTag", DRecord [ "name", text name; "arguments", expr arguments; "payload", optional pattern payload ])
         | AndPattern items -> DTag("and", DList(List.map pattern items))
+        | StringTemplatePattern parts ->
+            let part each =
+                match each with
+                | TemplateText value -> DTag("text", text value)
+                | TemplateHole(binder, _, spec) -> DTag("hole", DRecord [ "binder", pattern binder; "spec", optional (fst >> text) spec ])
+            DTag("template", DList(List.map part parts))
     node written.Id written.Span kind
 
 and private statement (written: Statement) : LintData =

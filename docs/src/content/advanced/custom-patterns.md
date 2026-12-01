@@ -14,6 +14,9 @@ fix that writes it in lower case.
 The function body contains the logic for matching and extracting values, and returns one of the tags in the pattern's
 signature. As with tags elsewhere in the language, they can carry payloads, which are then bound in the match arm.
 
+A string with holes, `"{name}: {age:d}"`, is a pattern the language writes for you: see [String
+patterns](string-patterns).
+
 # Where a pattern is declared
 
 A pattern is declared wherever a `def` can be: at the top level of a file, in a module block, or in a function's

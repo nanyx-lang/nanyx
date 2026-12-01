@@ -45,18 +45,25 @@ module internal FormatSpecChecks =
     /// value's type from `typeOf`, resolved, and the names of a dimension's units the module sees, the largest first,
     /// from `unitsOf`. A value whose type failed to check is left to that error.
     let errors (typeDefs: Map<string, TypeDefInfo>) (unitsOf: Dimension -> string list) (typeOf: NodeId -> Ty option) (items: TopLevelItem list) : Diagnostic list =
+        let check (ty: Ty option) (spec: string) (specSpan: SourceSpan) =
+            ty
+            |> Option.filter (Unifier.holdsError >> not)
+            |> Option.bind (fun ty -> formatted unitsOf ty |> Option.map (fun kind -> ty, kind))
+            |> Option.bind (fun (ty, kind) ->
+                FormatSpecs.check kind spec
+                |> Option.map (fun bad ->
+                    Diagnostics.at DiagnosticCodes.BadFormatSpec (spanAt specSpan spec bad.At)
+                        $"'{spec}' is no format spec for a '{Unifier.typeText typeDefs ty}': at {bad.At}, it could have {bad.Expected}"))
+        // What a hole of a string pattern reads by its spec, `#some(a) | #badScan(BadScan)`, is a value of `a`.
+        let scanned (ty: Ty) =
+            match Unifier.unalias ty with
+            | TyUnion items -> items |> List.tryPick (function TyTag("some", Some value) -> Some value | _ -> None)
+            | _ -> None
         items
         |> List.collect SyntaxTree.ofItem
         |> List.collect SyntaxTree.expressionsWithin
         |> List.choose (fun expr ->
             match expr.Kind with
-            | FormatSyntax.Call(value, spec, specSpan) ->
-                typeOf value.Id
-                |> Option.filter (Unifier.holdsError >> not)
-                |> Option.bind (fun ty -> formatted unitsOf ty |> Option.map (fun kind -> ty, kind))
-                |> Option.bind (fun (ty, kind) ->
-                    FormatSpecs.check kind spec
-                    |> Option.map (fun bad ->
-                        Diagnostics.at DiagnosticCodes.BadFormatSpec (spanAt specSpan spec bad.At)
-                            $"'{spec}' is no format spec for a '{Unifier.typeText typeDefs ty}': at {bad.At}, it could have {bad.Expected}"))
+            | FormatSyntax.Call(value, spec, specSpan) -> check (typeOf value.Id) spec specSpan
+            | StringPatternSyntax.HoleCall(_, spec, specSpan) -> check (typeOf expr.Id |> Option.bind scanned) spec specSpan
             | _ -> None)

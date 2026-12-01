@@ -282,6 +282,11 @@ module DiagnosticCodes =
     /// made by its constructor (see `TypeBounds`).
     let TypeArgumentOutsideBound = code 327 "Type argument outside its type's bound" Severity.Error
 
+    // String patterns.
+    /// A string pattern, `"{a}{b}"`, whose holes can't be told apart: two with nothing between them, the first without
+    /// a width (see `StringPatterns`).
+    let UnreadableStringPattern = code 328 "String pattern that can't be read" Severity.Error
+
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
     /// A broken invariant of the backend: a bug in the compiler, not a feature it does not compile yet.
@@ -319,7 +324,7 @@ module DiagnosticCodes =
           NotATest; ReferenceToTest; TestContextNotProvided
           RecordingOfAnotherProgram; ReplayDiverged; UnreadableRecording; RunNotRecordable
           ValueNotEvaluable; EvaluationWithEffects
-          InvalidTypeBound; TypeArgumentOutsideBound
+          InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

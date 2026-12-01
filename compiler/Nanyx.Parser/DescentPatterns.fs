@@ -72,6 +72,51 @@ let private identifierPattern (c: Cursor) =
         let name, span = boundName c
         Pattern.at span (IdentifierPattern name)
 
+/// What a hole of a string pattern binds: a name, `_`, or a name with the type it reads, `(id: TodoId)`.
+let private templateBinder (c: Cursor) : Pattern * TypeExpr option =
+    if c.Is LeftParen then
+        c.Take() |> ignore
+        let name, span = boundName c
+        c.Expect Colon |> ignore
+        let typeExpr = DescentTypes.typeExpr c
+        c.Expect RightParen |> ignore
+        Pattern.at span (IdentifierPattern name), Some typeExpr
+    elif c.Is(Name, "_") then wildcardPattern c, None
+    elif nameNext c then identifierPattern c, None
+    else c.GiveUp "a hole in a string pattern that isn't a name, `_` or `(name: type)`"
+
+/// `"{name}: {age:d}"`, a string with holes in a pattern (see `StringTemplatePattern`): its text decoded, and what each
+/// hole binds, with its type and spec where they are written.
+let private stringTemplatePattern (c: Cursor) =
+    let start = c.Start
+    let parts = ResizeArray<TemplatePart>()
+    // Each run of text that isn't empty is noted, as an expression's are.
+    let addText (token: Token) =
+        let written = c.Text token
+        let text = written.Substring(1, written.Length - 2)
+        if text <> "" then
+            c.NoteStringText (token.Start + 1) (token.End - 1)
+            match StringEscapes.decode text with
+            | Some value -> parts.Add(TemplateText value)
+            | None -> reportBadEscape c (token.Start + 1) text
+    addText (c.Expect StringStart)
+    let mutable going = true
+    while going do
+        let binder, typeExpr = templateBinder c
+        let spec =
+            if c.Is FormatSpec then
+                // The spec is written after its `:`, on the same line.
+                let written = c.SpanOf(c.Take())
+                let span = { written with Start = written.Start + 1; StartColumn = written.StartColumn + 1 }
+                Some (SourceSpan.textIn c.Source span, span)
+            else None
+        parts.Add(TemplateHole(binder, typeExpr, spec))
+        if c.Is StringMiddle then addText (c.Take())
+        else
+            addText (c.Expect StringEnd)
+            going <- false
+    Pattern.at (c.SpanFrom start) (StringTemplatePattern(List.ofSeq parts))
+
 /// An integer and `..` and another, a range, or a literal alone. Only integers make ranges, so that `1.` is a float.
 let private literalOrRangePattern (c: Cursor) =
     let start = c.Start
@@ -85,7 +130,7 @@ let private literalOrRangePattern (c: Cursor) =
     match c.Attempt integerOrRange with
     | Some pattern -> pattern
     | None ->
-        if c.Is StringStart then c.GiveUp "a string with holes in a pattern"
+        if c.Is StringStart then stringTemplatePattern c else
         let literal, _ = literal c
         match literal with
         | UnitLit _ -> c.Report start "A number with a unit is not a pattern yet: compare the value in a guard instead, as in `| == 0ms ->`"
