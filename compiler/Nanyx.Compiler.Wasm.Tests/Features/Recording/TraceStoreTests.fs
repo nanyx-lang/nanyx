@@ -114,9 +114,9 @@ let ``The nanyx command line takes traces' options as the editor gives them, aft
     let listed = nanyxProcessIn directory.Path [ "traces"; "list"; "--format"; "json" ]
     Assert.True((listed.ExitCode = 0), listed.StandardError)
     Assert.Equal(saved, Text.Json.JsonDocument.Parse(listed.StandardOutput.Trim()).RootElement.GetProperty("path").GetString())
-    // A request's trace can't be replayed yet: that it says so shows its options were read.
+    // The directory has no program to answer the request: that the replay says so shows its options were read.
     for options in [ [ "--format"; "json" ]; [ "--dbg-to"; Path.Combine(directory.Path, "values.jsonl") ] ] do
         let replayed = nanyxProcessIn directory.Path ([ "traces"; "replay"; saved ] @ options)
         Assert.Equal(1, replayed.ExitCode)
-        Assert.Contains("Replaying a request's trace isn't supported yet", replayed.StandardError)
+        Assert.Contains("the program can't be built, so the request can't be replayed", replayed.StandardError)
     Assert.Equal(2, (nanyxProcessIn directory.Path [ "traces"; "list"; "--format"; "yaml" ]).ExitCode)

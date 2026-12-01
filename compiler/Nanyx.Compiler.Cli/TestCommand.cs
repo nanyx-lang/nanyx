@@ -17,7 +17,7 @@ internal static partial class CliCommands
     /// <summary>
     /// Run the tests of a package, the defs marked @test, beside its code and in the files its manifest's tests field selects, or of a script, whose top-level statements are not run.
     /// </summary>
-    /// <param name="path">A .nyx script, a test file its package's tests field selects, whose tests alone run, or a package's directory or .nyxp manifest; none means the package the current directory is in.</param>
+    /// <param name="path">A .nyx script, a source file or test file of a package, whose tests alone run, in its package's test build, or a package's directory or .nyxp manifest; none means the package the current directory is in.</param>
     /// <param name="filter">Run only the tests whose full name, as geometry.`adds points`, contains this text.</param>
     /// <param name="seed">The seed of each test's Random, as random.seeded takes one. Without it, a seed is chosen at random, and printed when a test fails, so that a run can be repeated.</param>
     /// <param name="timeout">How many seconds a test may run before it is stopped, and fails; 10 by default.</param>
@@ -93,9 +93,10 @@ internal static partial class CliCommands
         FSharpList<Diagnostic> diagnostics;
         bool deferred;
         FSharpOption<CompileResult> root;
-        // A test file of a package is no script: its tests run as part of its package's test build, and only they run.
+        // A source file or a test file of a package is no script: its tests run as part of its package's test build, where
+        // its module is imported by its name, and only they run.
         string? onlyFile = null;
-        if (single is not null && !IsPackagePath(shell, single) && PackageModule.testFileOf(shell.FullPath(single)) is { } tested)
+        if (single is not null && !IsPackagePath(shell, single) && PackageModule.fileOf(shell.FullPath(single)) is { } tested)
         {
             onlyFile = Path.GetRelativePath(tested.Value.Root, shell.FullPath(single)).Replace('\\', '/');
             single = tested.Value.Path;
@@ -206,8 +207,8 @@ internal static partial class CliCommands
         // that is turned off, or the run is CI's, which leaves the project's files alone. A test replayed from a trace
         // (see `nanyx traces replay`) keeps none, and shows each value its project's own code binds or gives.
         var traced = replaying is null && !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
-        // Under a package's root, a script's that is a file of a package too, or else beside the script.
-        var tracesIn = packageRoot ?? PackageRootOf(shell, shell.FullPath(single!)) ?? directory;
+        // Under a package's root, or else beside the script.
+        var tracesIn = packageRoot ?? directory;
         var shownFiles = replaying is null ? [] : OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!));
         var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles));
         var wasm = TestBuild.assemble(options, root.Value.Typed.Value);

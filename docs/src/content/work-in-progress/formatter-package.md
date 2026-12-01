@@ -1,8 +1,16 @@
 ---
 title: "Formatter: a Nanyx package"
-description: "Moving the formatter out of the compiler into a shipped package written in Nanyx"
+description: "Moving the formatter out of the compiler into a shipped package written in Nanyx: shelved for now"
 order: 30
 ---
+
+> **Status: shelved.** The formatter stays in F# for the moment: unlike the linter, which moved to Nanyx, rewriting it
+> isn't worth it yet. Its stages,
+> [#3190](https://github.com/nanyx-lang/nanyx/issues/3190), [#3191](https://github.com/nanyx-lang/nanyx/issues/3191),
+> [#3193](https://github.com/nanyx-lang/nanyx/issues/3193), [#3194](https://github.com/nanyx-lang/nanyx/issues/3194) and
+> [#3196](https://github.com/nanyx-lang/nanyx/issues/3196), and the question of whether the formatter becomes a configured
+> tool ([#2752](https://github.com/nanyx-lang/nanyx/issues/2752)), are closed as not planned. The design below is kept
+> for when that changes.
 
 How the formatter lays code out is described for users on [Formatter](../standard-tools/formatter), and how it is built
 on [Formatter](../deep-dives/formatter) in Deep dives. Today it is F#, in `compiler/Nanyx.Formatter`, about 3,200
