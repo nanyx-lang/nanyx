@@ -322,6 +322,41 @@ public sealed class CodeActionTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task A_fix_that_edits_another_file_is_offered_with_its_edit_there()
+    {
+        var other = TempPath("other.nyx");
+        File.WriteAllText(other, "def other = 1\n");
+        // A test linter that reports every def, with a fix that writes a comment at the start of the other file.
+        var everyDef = new Rule("everyDef", "Every def", Severity.Warning, false, "");
+        var linter = new Linter(
+            "test",
+            "test.lint",
+            ListModule.OfSeq([everyDef]),
+            FuncConvert.FromFunc<SemanticModel, FSharpList<Report>>(model => ListModule.OfSeq(
+                model.Syntax
+                    .Where(item => item.Kind.IsDef)
+                    .Select(item => new Report(
+                        "everyDef", item.Span, "a def",
+                        FSharpList<Tuple<Parser.Program.SourceSpan, string>>.Empty,
+                        ListModule.OfSeq([new Fix("Note it in other.nyx", ListModule.OfSeq([new NyxCompiler.TextEdit(new Parser.Program.SourceSpan(other, 0, 0, 0, 0), "-- noted\n")]))]),
+                        FSharpOption<string>.None)))));
+        await RestartWithAsync(TestSettings with
+        {
+            Linters = new LinterOptions(ListModule.OfSeq([linter]), MapModule.Empty<string, FSharpOption<Severity>>())
+        });
+        var uri = DocumentUri.FromFileSystemPath(TempPath("main.nyx"));
+        Open(uri, "def one = 1\n");
+        Assert.Single((await NextPublished(uri)).Diagnostics!);
+
+        var fix = Assert.Single(await CodeActionsIn(uri, new Range(0, 4, 0, 4)), action => action.Title == "Note it in other.nyx");
+        Assert.Equal(CodeActionKind.QuickFix, fix.Kind);
+        var (file, edits) = Assert.Single(fix.Edit!.Changes!);
+        Assert.Equal(DocumentUri.FromFileSystemPath(other), file);
+        var edit = Assert.Single(edits);
+        Assert.Equal((new Range(0, 0, 0, 0), "-- noted\n"), (edit.Range, edit.NewText));
+    }
+
+    [Fact]
     public async Task A_parameter_offers_to_make_it_named()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-named-parameter");

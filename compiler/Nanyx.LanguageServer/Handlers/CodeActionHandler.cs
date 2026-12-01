@@ -93,7 +93,6 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             .Where(_ => quickFixes)
             .Where(pair => pair.Span.File == document.FileName && Overlaps(pair.Span, start, end))
             .SelectMany(pair => pair.Origin.Fixes.Select((fix, index) => ToAction(uri, document, fix, pair.Published, isPreferred: index == 0)))
-            .OfType<CodeAction>()
             .ToList();
         actions.AddRange(NewestVersionActions(uri, document, published.Where(_ => quickFixes).Where(pair => pair.Span.File == document.FileName && Overlaps(pair.Span, start, end))));
         var refactorings = Offers(uri, document, compiled, start, end, only)
@@ -147,8 +146,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         return unversioned
             .SelectMany(pair => fixes
                 .Where(fix => fix.Item1.Start == pair.Span.Start && fix.Item1.End == pair.Span.End)
-                .Select(fix => ToAction(uri, document, fix.Item2, pair.Published, isPreferred: true)))
-            .OfType<CodeAction>();
+                .Select(fix => ToAction(uri, document, fix.Item2, pair.Published, isPreferred: true)));
     }
 
     /// <summary>
@@ -419,9 +417,31 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
     public const string RenameAtCommand = "nanyx.renameAt";
 
     /// <summary>
-    /// The action for <paramref name="offer"/>, which is decided. An edit of another file than the document, which a
-    /// refactoring across the package makes, is placed in that file's text: the editor's, if it is open.
+    /// <paramref name="edits"/> as a workspace edit, with an entry for each file they edit: an edit of the document, or
+    /// one that names no file, as source compiled directly does, in the document's text, and an edit of another file in
+    /// that file's text, the editor's if it is open. A refactoring across the package and a fix of another file make them.
     /// </summary>
+    internal static WorkspaceEdit EditOf(DocumentStore documents, DocumentUri uri, OpenDocument document, IEnumerable<NyxCompiler.TextEdit> edits) =>
+        new()
+        {
+            Changes = edits
+                .GroupBy(edit => edit.Span.File == document.FileName || edit.Span.File.Length == 0 ? document.FileName : edit.Span.File, DocumentStore.FilePaths)
+                .ToDictionary(
+                    file => file.Key == document.FileName ? uri : documents.TryGetFile(file.Key)?.Uri ?? DocumentUri.FromFileSystemPath(file.Key),
+                    file =>
+                    {
+                        var positions = file.Key == document.FileName
+                            ? document.Positions
+                            : new SourcePositions(documents.TryGetFile(file.Key)?.Document.Text ?? File.ReadAllText(file.Key));
+                        return (IEnumerable<TextEdit>)file.Select(edit => new TextEdit
+                        {
+                            Range = positions.ToRange(edit.Span.Start, edit.Span.End),
+                            NewText = edit.NewText
+                        }).ToList();
+                    })
+        };
+
+    /// <summary>The action for <paramref name="offer"/>, which is decided (see <see cref="EditOf"/>).</summary>
     private CodeAction ToAction(DocumentUri uri, OpenDocument document, Offer offer) =>
         offer switch
         {
@@ -429,24 +449,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             {
                 Title = refactoring.Title,
                 Kind = KindOf(refactoring.Kind),
-                Edit = new WorkspaceEdit
-                {
-                    Changes = refactoring.Edits
-                        .GroupBy(edit => edit.Span.File == document.FileName || edit.Span.File.Length == 0 ? document.FileName : edit.Span.File, DocumentStore.FilePaths)
-                        .ToDictionary(
-                            file => file.Key == document.FileName ? uri : _documents.TryGetFile(file.Key)?.Uri ?? DocumentUri.FromFileSystemPath(file.Key),
-                            file =>
-                            {
-                                var positions = file.Key == document.FileName
-                                    ? document.Positions
-                                    : new SourcePositions(_documents.TryGetFile(file.Key)?.Document.Text ?? File.ReadAllText(file.Key));
-                                return (IEnumerable<TextEdit>)file.Select(edit => new TextEdit
-                                {
-                                    Range = positions.ToRange(edit.Span.Start, edit.Span.End),
-                                    NewText = edit.NewText
-                                }).ToList();
-                            })
-                },
+                Edit = EditOf(_documents, uri, document, refactoring.Edits),
                 Command = refactoring.Rename?.Value is { } rename ? RenameAt(uri, document, refactoring, rename) : null
             },
             Offer.Refused refused => new CodeAction
@@ -491,42 +494,21 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
     private static bool Overlaps(Parser.Program.SourceSpan span, int start, int end) =>
         span.Start <= end && start <= span.End;
 
-    /// <summary>The quick fix for <paramref name="fix"/>, or <c>null</c> if it edits a file other than the document.</summary>
-    private static CodeAction? ToAction(
+    /// <summary>The quick fix for <paramref name="fix"/>, whose edits may be in other files than the document (see <see cref="EditOf"/>).</summary>
+    private CodeAction ToAction(
         DocumentUri uri,
         OpenDocument document,
         NyxCompiler.Fix fix,
         Diagnostic diagnostic,
         bool isPreferred) =>
-        FixEdit(uri, document, fix) is { } edit
-            ? new CodeAction
-            {
-                Title = fix.Title,
-                Kind = CodeActionKind.QuickFix,
-                Diagnostics = new Container<Diagnostic>(diagnostic),
-                IsPreferred = isPreferred,
-                Edit = edit
-            }
-            : null;
-
-    /// <summary>
-    /// The edit that makes <paramref name="fix"/> to the document, or <c>null</c> if it edits another file: what its
-    /// quick fix, and the info view's link to it, apply.
-    /// </summary>
-    internal static WorkspaceEdit? FixEdit(DocumentUri uri, OpenDocument document, NyxCompiler.Fix fix)
-    {
-        if (fix.Edits.Any(edit => edit.Span.File != document.FileName))
+        new()
         {
-            return null;
-        }
-
-        var edits = fix.Edits.Select(edit => new TextEdit
-        {
-            Range = document.Positions.ToRange(edit.Span.Start, edit.Span.End),
-            NewText = edit.NewText
-        });
-        return new WorkspaceEdit { Changes = new Dictionary<DocumentUri, IEnumerable<TextEdit>> { [uri] = edits.ToList() } };
-    }
+            Title = fix.Title,
+            Kind = CodeActionKind.QuickFix,
+            Diagnostics = new Container<Diagnostic>(diagnostic),
+            IsPreferred = isPreferred,
+            Edit = EditOf(_documents, uri, document, fix.Edits)
+        };
 
     protected override CodeActionRegistrationOptions CreateRegistrationOptions(
         CodeActionCapability capability,
