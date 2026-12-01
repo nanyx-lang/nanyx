@@ -212,11 +212,11 @@ runs to the end gives `#some(acc)`. `step` isn't called again after it stops.
 ## `map.reduce`
 
 ```nanyx fragment
-def map.reduce: [c] map(k, v), ([c] (v, v) -> v) -> #some(v) | #none
+def map.reduce: [c] map(k, v), ([c] (v, v) -> v) -> #some(v) | #empty
 ```
 
 The values of `m` combined with `f`, in the order of [`map.toList`](#maptolist), starting from the first: `["a" => 4, "b" => 5]
-\map.reduce { * }` is `#some(20)`, and an empty map, having no first value, gives `#none`. To
+\map.reduce { * }` is `#some(20)`, and an empty map, having no first value, gives `#empty`. To
 start from another value, use [`map.fold`](#mapfold).
 
 ## `map.map`
@@ -439,11 +439,11 @@ end gives `#some(acc)`. `step` isn't called again after it stops.
 ## `set.reduce`
 
 ```nanyx fragment
-def set.reduce: [c] set(a), ([c] (a, a) -> a) -> #some(a) | #none
+def set.reduce: [c] set(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `s` combined with `f`, in the order of [`set.toList`](#settolist), starting from the first: `set[1, 2, 3, 4, 5]
-\set.reduce { * }` is `#some(120)`, and an empty set, having no first element, gives `#none`. To
+\set.reduce { * }` is `#some(120)`, and an empty set, having no first element, gives `#empty`. To
 start from another value, use [`set.fold`](#setfold).
 
 ## `set.map`

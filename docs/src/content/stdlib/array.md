@@ -130,11 +130,11 @@ on to the last: `array.fold(xs, 0, { total, x -> total + x })` adds them up.
 ## `array.reduce`
 
 ```nanyx fragment
-def array.reduce: [c] array(a), ([c] (a, a) -> a) -> #some(a) | #none
+def array.reduce: [c] array(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `xs` combined with `f`, in order, starting from the first: `Array[1, 2, 3, 4, 5]
-\array.reduce { * }` is `#some(120)`, and an empty array, having no first element, gives `#none`.
+\array.reduce { * }` is `#some(120)`, and an empty array, having no first element, gives `#empty`.
 To start from another value, use [`array.fold`](#arrayfold).
 
 ## `array.foldBack`

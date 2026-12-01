@@ -13,7 +13,7 @@ def stack = Stack[2, 1] \push(3)
 
 match Stack.pop(stack)
   | #some(top, rest) -> println("{top} {Stack.toList(rest)}") -- 3 [2, 1]
-  | #none -> println("empty")
+  | #empty -> println("empty")
 ```
 # Reference
 
@@ -93,18 +93,18 @@ def Stack.push: Stack(a), a -> Stack(a)
 ## `Stack.pop`
 
 ```nanyx fragment
-def Stack.pop: Stack(a) -> #some(a, Stack(a)) | #none
+def Stack.pop: Stack(a) -> #some(a, Stack(a)) | #empty
 ```
 
-The value on top of `stack` and the stack below it, or `#none` when it is empty.
+The value on top of `stack` and the stack below it, or `#empty` when it is empty.
 
 ## `Stack.peek`
 
 ```nanyx fragment
-def Stack.peek: Stack(a) -> #some(a) | #none
+def Stack.peek: Stack(a) -> #some(a) | #empty
 ```
 
-The value on top of `stack`, or `#none` when it is empty.
+The value on top of `stack`, or `#empty` when it is empty.
 
 ## `Stack.isEmpty`
 
@@ -152,11 +152,11 @@ empty.
 ## `Stack.reduce`
 
 ```nanyx fragment
-def Stack.reduce: [c] Stack(a), ([c] (a, a) -> a) -> #some(a) | #none
+def Stack.reduce: [c] Stack(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `s`, from the top, combined with `f`, in order, starting from the first: a stack
 of `1` to `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first element,
-gives `#none`. To start from another value, use [`list.fold`](prelude-lists#listfold).
+gives `#empty`. To start from another value, use [`list.fold`](prelude-lists#listfold).
 
 <!-- End of the generated reference. -->

@@ -54,11 +54,11 @@ def list.fold: [c] list(a), b, ([c] (b, a) -> b) -> b
 ## `list.reduce`
 
 ```nanyx fragment
-def list.reduce: [c] list(a), ([c] (a, a) -> a) -> #some(a) | #none
+def list.reduce: [c] list(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `xs` combined with `f`, in order, starting from the first: `[1, 2, 3, 4, 5]
-\list.reduce { * }` is `#some(120)`, and an empty list, having no first element, gives `#none`.
+\list.reduce { * }` is `#some(120)`, and an empty list, having no first element, gives `#empty`.
 To start from another value, use [`list.fold`](#listfold); for a total, [`list.sum`](#listsum) or [`list.product`](#listproduct).
 
 ## `list.reverse`
@@ -113,18 +113,18 @@ The number of elements `test` holds for.
 ## `list.head`
 
 ```nanyx fragment
-def list.head: list(a) -> #some(a) | #emptyList
+def list.head: list(a) -> #some(a) | #empty
 ```
 
-The first element, or `#emptyList`.
+The first element, or `#empty`.
 
 ## `list.last`
 
 ```nanyx fragment
-def list.last: list(a) -> #some(a) | #emptyList
+def list.last: list(a) -> #some(a) | #empty
 ```
 
-The last element, or `#emptyList`.
+The last element, or `#empty`.
 
 ## `list.at`
 
@@ -489,36 +489,36 @@ The sort is stable. Stack-safe: it works on a list of any length.
 ## `list.min`
 
 ```nanyx fragment
-def list.min: [Ord(a)] list(a) -> #some(a) | #emptyList
+def list.min: [Ord(a)] list(a) -> #some(a) | #empty
 ```
 
-The least element, or `#emptyList`. Of several least elements, the first.
+The least element, or `#empty`. Of several least elements, the first.
 
 ## `list.max`
 
 ```nanyx fragment
-def list.max: [Ord(a)] list(a) -> #some(a) | #emptyList
+def list.max: [Ord(a)] list(a) -> #some(a) | #empty
 ```
 
-The greatest element, or `#emptyList`. Of several greatest elements, the first. Elements are
+The greatest element, or `#empty`. Of several greatest elements, the first. Elements are
 ordered by their `Ord`, so a list of records has none: use [`list.maxBy`](#listmaxby) with a key.
 
 ## `list.minBy`
 
 ```nanyx fragment
-def list.minBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #emptyList
+def list.minBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #empty
 ```
 
-The element with the least `key`, or `#emptyList`. Of several elements with the least key, the
+The element with the least `key`, or `#empty`. Of several elements with the least key, the
 first. `key` is called once for each element.
 
 ## `list.maxBy`
 
 ```nanyx fragment
-def list.maxBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #emptyList
+def list.maxBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #empty
 ```
 
-The element with the greatest `key`, or `#emptyList`. Of several elements with the greatest key,
+The element with the greatest `key`, or `#empty`. Of several elements with the greatest key,
 the first. `key` is called once for each element.
 
 ## `list.unfold`

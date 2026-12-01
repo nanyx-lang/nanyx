@@ -54,10 +54,10 @@ export def Queue.enqueue: Queue(a), a -> Queue(a) = { queue, value ->
     | _ -> Queue(front = queue.front, back = [value, ...queue.back], length = queue.length + 1)
 }
 
---| The value at the front of `queue` and the queue behind it, or `#none` when it is empty.
-export def Queue.dequeue: Queue(a) -> #some(a, Queue(a)) | #none = { queue ->
+--| The value at the front of `queue` and the queue behind it, or `#empty` when it is empty.
+export def Queue.dequeue: Queue(a) -> #some(a, Queue(a)) | #empty = { queue ->
   match queue.front
-    | [] -> #none
+    | [] -> #empty
     | [first, ...rest] ->
       def length = queue.length - 1
 
@@ -66,10 +66,10 @@ export def Queue.dequeue: Queue(a) -> #some(a, Queue(a)) | #none = { queue ->
         | _ -> #some(first, Queue(front = rest, back = queue.back, length = length))
 }
 
---| The value at the front of `queue`, or `#none` when it is empty.
-export def Queue.peek: Queue(a) -> #some(a) | #none = { queue ->
+--| The value at the front of `queue`, or `#empty` when it is empty.
+export def Queue.peek: Queue(a) -> #some(a) | #empty = { queue ->
   match queue.front
-    | [] -> #none
+    | [] -> #empty
     | [first, ..._] -> #some(first)
 }
 
@@ -96,8 +96,8 @@ export def Queue.toList: Queue(a) -> list(a) = { queue ->
 
 --| The elements of `q`, from the front, combined with `f`, in order, starting from the first: a
   queue of `1` to `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first
-  element, gives `#none`. To start from another value, use [`list.fold`].
-export def Queue.reduce: [c] Queue(a), ([c] a, a -> a) -> #some(a) | #none = { q, f ->
+  element, gives `#empty`. To start from another value, use [`list.fold`].
+export def Queue.reduce: [c] Queue(a), ([c] a, a -> a) -> #some(a) | #empty = { q, f ->
   list.reduce(Queue.toList(q), f)
 }
 

@@ -54,7 +54,7 @@ def fill: int, Queue(int) -> Queue(int) = { n, q ->
 def drain: Queue(int), int -> int = { q, acc ->
   match Queue.dequeue(q)
     | #some(value, rest) -> drain(rest, acc + value)
-    | #none -> acc
+    | #empty -> acc
 }
 
 def queued: int -> int = { n -> drain(fill(n, Queue.empty), 0) }

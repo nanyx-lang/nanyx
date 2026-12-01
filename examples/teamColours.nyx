@@ -64,7 +64,7 @@ def setsWon: OpenGame, TeamId -> int = { game, team ->
 
 -- What the latest point did to the game
 pattern OpenGame -> #SetInPlay | #SetWon | #GameWon = { game ->
-  def #some(currentSet) = game.score \last except #emptyList -> #some([])
+  def #some(currentSet) = game.score \last except #empty -> #some([])
 
   match setWinner(game.rules, game.teams, currentSet)
     | #none -> #SetInPlay
@@ -78,7 +78,7 @@ export def recordScore
   = { game, by, at ->
     def point = Score(by = by, at = at)
     def finishedSets = game.score \dropLast
-    def #some(currentSet) = game.score \last except #emptyList -> #some([])
+    def #some(currentSet) = game.score \last except #empty -> #some([])
     def updated = game with (score = [...finishedSets, [...currentSet, point]])
 
     match updated

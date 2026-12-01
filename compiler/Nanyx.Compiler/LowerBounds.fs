@@ -3,7 +3,7 @@
 /// given for one says what it is (see `Unifier.holdsBottom`). One that nothing else says the type of is `undefined`
 /// once the def it is in is generalised, as a number literal nothing settles takes its default type then (see
 /// `NumericLiterals.settle`), after the literals are, so a literal's own variable is not one: `list.head` of a
-/// `list(undefined)` gives a `#some(undefined) | #emptyList`, which is `#emptyList` (#3129).
+/// `list(undefined)` gives a `#some(undefined) | #empty`, which is `#empty` (#3129).
 module internal NyxCompiler.LowerBounds
 
 open NyxCompiler.InferState
@@ -58,7 +58,7 @@ let dropWritten (declared: Ty) (state: InferState) : InferState =
 
 /// `ty` as it will be once the def it is in is generalised, if nothing else says what the variables a lower bound met
 /// are (see `settle`): each that is still a variable of its own made `undefined`, so a tag whose payload is one has no
-/// values. A match on `list.head` of a `list(undefined)` is complete with an arm for `#emptyList` alone, though an arm
+/// values. A match on `list.head` of a `list(undefined)` is complete with an arm for `#empty` alone, though an arm
 /// for `#some(x)`, which can't be reached, still checks (see the official linter's `unreachableArm`).
 let asSettled (state: InferState) (ty: Ty) : Ty =
     if state.BottomGiven.IsEmpty then ty

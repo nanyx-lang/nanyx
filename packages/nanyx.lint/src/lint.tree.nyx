@@ -159,7 +159,7 @@ export def forLoop: Expr -> #some(ForLoop) | #none = { e ->
             match loop.kind
               | #lambda(l) -> #some(iterables = list.dropLast(c.arguments), body = l.body)
               | _ -> #none
-          | #emptyList -> #none
+          | #empty -> #none
       else
         #none
     | _ -> #none

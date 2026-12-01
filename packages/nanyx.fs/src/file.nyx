@@ -58,7 +58,7 @@ def piecesOf: string -> (list(string), string) = { text ->
 
   def last = match list.last(pieces)
     | #some(piece) -> piece
-    | #emptyList -> ""
+    | #empty -> ""
 
   (list.dropLast(pieces), last)
 }

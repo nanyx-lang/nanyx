@@ -114,10 +114,10 @@ def main = {
   println("{list.length(xs)} {list.length(ws)}")
   match list.last(xs)
     | #some(n) -> println("last {n}")
-    | #emptyList -> println("empty")
+    | #empty -> println("empty")
   match list.last(ws)
     | #some(w) -> println("last {w}")
-    | #emptyList -> println("empty")
+    | #empty -> println("empty")
 }
 """
     runSource source |> assertRan "1000001 200001\nlast 0\nlast end\n"
@@ -152,7 +152,7 @@ def main = {
     | #notFound -> println("not found")
   match first
     | #some(n) -> println("head {n}")
-    | #emptyList -> println("empty")
+    | #empty -> println("empty")
 }
 """
     runSource source
@@ -267,9 +267,9 @@ def describe: #some(int) | #notFound -> string = {
   | #some(n) -> "at {n}"
   | #notFound -> "not found"
 }
-def describeLast: #some(int) | #emptyList -> string = {
+def describeLast: #some(int) | #empty -> string = {
   | #some(n) -> "last {n}"
-  | #emptyList -> "no last"
+  | #empty -> "no last"
 }
 println(if list.contains(xs, 4) then "has 4" else "no 4")
 println(if xs \ contains(9) then "has 9" else "no 9")

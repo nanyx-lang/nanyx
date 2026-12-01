@@ -33,7 +33,7 @@ let ``Run - List.minBy, maxBy, distinctBy and findIndex work on 20,000 elements`
     let body = """
 println(show(list.distinctBy(xs, { x -> x % 10 })))
 def index = { found -> found \match | #some(i) -> i | #notFound -> -1 }
-def element = { found -> found \match | #some(x) -> x | #emptyList -> -1 }
+def element = { found -> found \match | #some(x) -> x | #empty -> -1 }
 println("{element(list.minBy(xs, { x -> 0 - x }))} {element(list.maxBy(xs, { x -> 0 - x }))}")
 println("{index(list.findIndex(xs, { x -> x == 20000 }))}")
 """

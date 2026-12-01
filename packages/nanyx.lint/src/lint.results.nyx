@@ -137,7 +137,7 @@ def lastEndsWith: list(Statement) -> list(((#some(Statement) | #none), Expr)) = 
             | #match(_) -> endsWith(value)
             | _ -> [(removable(last), value)]
         | _ -> []
-    | #emptyList -> []
+    | #empty -> []
 }
 
 --| The body of a `for` loop, if an expression is one.

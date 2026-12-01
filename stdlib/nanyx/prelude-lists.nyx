@@ -26,10 +26,10 @@ export def list.fold: [c] list(a), b, ([c] b, a -> b) -> b = {
 }
 
 --| The elements of `xs` combined with `f`, in order, starting from the first: `[1, 2, 3, 4, 5]
-  \list.reduce { * }` is `#some(120)`, and an empty list, having no first element, gives `#none`.
+  \list.reduce { * }` is `#some(120)`, and an empty list, having no first element, gives `#empty`.
   To start from another value, use [`list.fold`]; for a total, [`list.sum`] or [`list.product`].
-export def list.reduce: [c] list(a), ([c] a, a -> a) -> #some(a) | #none = {
-  | [], _ -> #none
+export def list.reduce: [c] list(a), ([c] a, a -> a) -> #some(a) | #empty = {
+  | [], _ -> #empty
   | [x, ...rest], f -> #some(list.fold(rest, x, f))
 }
 
@@ -65,15 +65,15 @@ export def list.count: [c] list(a), ([c] a -> bool) -> int = { xs, test ->
   list.fold(xs, 0, { count, x -> if test(x) then count + 1 else count })
 }
 
---| The first element, or `#emptyList`.
-export def list.head: list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+--| The first element, or `#empty`.
+export def list.head: list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x, ..._] -> #some(x)
 }
 
---| The last element, or `#emptyList`.
-export def list.last: list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+--| The last element, or `#empty`.
+export def list.last: list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x] -> #some(x)
   | [_, ...rest] -> list.last(rest)
 }
@@ -560,16 +560,16 @@ def greatestOf: [Ord(a)] list(a), a -> a = {
   | [x, ...rest], greatest -> greatestOf(rest, if x > greatest then x else greatest)
 }
 
---| The least element, or `#emptyList`. Of several least elements, the first.
-export def list.min: [Ord(a)] list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+--| The least element, or `#empty`. Of several least elements, the first.
+export def list.min: [Ord(a)] list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x, ...rest] -> #some(leastOf(rest, x))
 }
 
---| The greatest element, or `#emptyList`. Of several greatest elements, the first. Elements are
+--| The greatest element, or `#empty`. Of several greatest elements, the first. Elements are
   ordered by their `Ord`, so a list of records has none: use [`list.maxBy`] with a key.
-export def list.max: [Ord(a)] list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+export def list.max: [Ord(a)] list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x, ...rest] -> #some(greatestOf(rest, x))
 }
 
@@ -594,17 +594,17 @@ def greatestByOf: [Ord(b), c] list(a), ([c] a -> b), a, b -> a = {
       else greatestByOf(rest, key, greatest, greatestKey)
 }
 
---| The element with the least `key`, or `#emptyList`. Of several elements with the least key, the
+--| The element with the least `key`, or `#empty`. Of several elements with the least key, the
   first. `key` is called once for each element.
-export def list.minBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #emptyList = {
-  | [], _ -> #emptyList
+export def list.minBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #empty = {
+  | [], _ -> #empty
   | [x, ...rest], key -> #some(leastByOf(rest, key, x, key(x)))
 }
 
---| The element with the greatest `key`, or `#emptyList`. Of several elements with the greatest key,
+--| The element with the greatest `key`, or `#empty`. Of several elements with the greatest key,
   the first. `key` is called once for each element.
-export def list.maxBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #emptyList = {
-  | [], _ -> #emptyList
+export def list.maxBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #empty = {
+  | [], _ -> #empty
   | [x, ...rest], key -> #some(greatestByOf(rest, key, x, key(x)))
 }
 

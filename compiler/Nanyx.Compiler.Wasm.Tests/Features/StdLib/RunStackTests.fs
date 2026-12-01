@@ -15,7 +15,7 @@ def s = Stack.empty \push(1) \push(2) \push(3)
 
 match Stack.pop(s)
   | #some(top, rest) -> println("{top} {Stack.toList(rest)} {Stack.peek(rest)}")
-  | #none -> println("empty")
+  | #empty -> println("empty")
 println("{Stack.length(s)} {Stack.isEmpty(s)} {Stack.toList(s)}")
 println(Stack.toString(s))
 """
@@ -31,12 +31,12 @@ def s: Stack(int) = Stack.empty
 def popped =
   match Stack.pop(s)
     | #some(_, _) -> "popped"
-    | #none -> "none"
+    | #empty -> "none"
 
 println("{popped} {Stack.peek(s)} {Stack.isEmpty(s)} {Stack.length(s)}")
 println(Stack.toString(s))
 """
-    |> assertRan "none #none true 0\nStack[]\n"
+    |> assertRan "none #empty true 0\nStack[]\n"
 
 [<Fact>]
 let ``Run - a stack literal and fromList put the first value on top`` () =
@@ -63,7 +63,7 @@ def pushed = base \push(3)
 def popped =
   match Stack.pop(base)
     | #some(_, rest) -> rest
-    | #none -> Stack.empty
+    | #empty -> Stack.empty
 
 println("{Stack.toList(base)} {Stack.toList(pushed)} {Stack.toList(popped)}")
 """

@@ -92,17 +92,17 @@ def main = {{
     Assert.Equal("crash: no\n", withoutStack outcome.StandardError)
 
 [<Fact>]
-let ``Run - the head of a list of undefined is #emptyList, with or without an arm for #some (#3129)`` () =
+let ``Run - the head of a list of undefined is #empty, with or without an arm for #some (#3129)`` () =
     // `list.head` is compiled at an `a` of `undefined`, whose `#some(a)` no value has.
     let source =
         normalized """def items = []
 
 match items \head
-  | #emptyList -> println("empty")
+  | #empty -> println("empty")
 
 match items \head
   | #some(x) -> println("some")
-  | #emptyList -> println("empty again")
+  | #empty -> println("empty again")
 
 println(list.length(items))
 """

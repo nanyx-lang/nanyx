@@ -160,11 +160,11 @@ The rule (`unreachableArms`) reports an arm that the arms before it already matc
 def items = []
 
 def size = match items \head
-  | #emptyList -> 0
+  | #empty -> 0
   | #some(x) -> 1 -- Linter hint: this arm can never match: `#some` would hold a value of type `undefined`, of which there is none
 ```
 
-The rule (`undefinedPayloadArm`) reports an arm for a tag whose payload is [`undefined`](../tour/types#top-and-bottom-types). No value has such a tag, so the value's type leaves it out: the head of `items`, a `list(undefined)`, is only ever `#emptyList`, and the match needs no arm for `#some`. An arm for it is no mistake in the types, only code that can't run, as code after a `crash` is, so it checks, and this rule is a hint: the editor draws the arm faint and shows no warning, and its fix removes the arm. An arm for a tag the value's type has nowhere, such as `#none` on a list's head, is an error the type checker reports.
+The rule (`undefinedPayloadArm`) reports an arm for a tag whose payload is [`undefined`](../tour/types#top-and-bottom-types). No value has such a tag, so the value's type leaves it out: the head of `items`, a `list(undefined)`, is only ever `#empty`, and the match needs no arm for `#some`. An arm for it is no mistake in the types, only code that can't run, as code after a `crash` is, so it checks, and this rule is a hint: the editor draws the arm faint and shows no warning, and its fix removes the arm. An arm for a tag the value's type has nowhere, such as `#none` on a list's head, is an error the type checker reports.
 
 ## Comparison that is always false
 
