@@ -4,20 +4,54 @@ open Xunit
 open Nanyx.Formatter.Tests.TestHelpers
 
 [<Fact>]
-let ``A record type of more than three fields has one field per line`` () =
+let ``A record type written with a line break after its bracket has one field per line`` () =
     Assert.Equal(
         lines [ "type Product = ("; "  sku: string"; "  name: string"; "  price: int"; "  stock: int"; ")" ],
-        format "type Product = (sku: string, name: string, price: int, stock: int)")
+        format "type Product = (\n  sku: string, name: string, price: int, stock: int)")
+    unchanged (lines [ "type Point = ("; "  x: int"; "  y: int"; ")" ])
 
 [<Fact>]
-let ``A record type of three fields or fewer stays on one line`` () =
+let ``A record type written with a field after its bracket stays on one line where it fits`` () =
     unchanged "type Point = (x: int, y: int, z: int)\n"
+    unchanged "type Product = (sku: string, name: string, price: int, stock: int)\n"
+    Assert.Equal("type Point = (x: int, y: int)\n", format "type Point = (x: int,\n  y: int\n)")
+
+[<Fact>]
+let ``Field defaults and optional fields are laid out by the line break after the bracket`` () =
+    """type FileOptions = (mode: #read | #readwrite = #read,
+encoding: #utf8 | #ascii | #binary = #utf8)"""
+    |> formatsTo "type FileOptions = (mode: #read | #readwrite = #read, encoding: #utf8 | #ascii | #binary = #utf8)"
+    """type FileOptions = (
+  mode: #read | #readwrite = #read, encoding: #utf8 | #ascii | #binary = #utf8)"""
+    |> formatsTo
+        """type FileOptions = (
+  mode: #read | #readwrite = #read
+  encoding: #utf8 | #ascii | #binary = #utf8
+)"""
+    unchanged "type Query = (name?: string, limit: int = 10)\n"
+    "type Query = (\n  name?: string, limit: int = 10)"
+    |> formatsTo
+        """type Query = (
+  name?: string
+  limit: int = 10
+)"""
+
+[<Fact>]
+let ``A record type's line break after its bracket decides its own fields, not those of a record inside it`` () =
+    "type Request = (\n  url: string, retry: (count: int, delay: int))"
+    |> formatsTo
+        """type Request = (
+  url: string
+  retry: (count: int, delay: int)
+)"""
+    unchanged "type Request = (url: string, retry: (count: int, delay: int))\n"
 
 [<Fact>]
 let ``A context's members are laid out the same way`` () =
     Assert.Equal(
         lines [ "export context Console = ("; "  print: string -> ()"; "  println: string -> ()"; "  eprint: string -> ()"; "  flush: () -> ()"; ")" ],
-        format "export context Console = (print: string -> (), println: string -> (), eprint: string -> (), flush: () -> ())")
+        format "export context Console = (\n  print: string -> (), println: string -> (), eprint: string -> (), flush: () -> ())")
+    unchanged "context Clock = (now: () -> int, sleep: int -> ())\n"
 
 [<Fact>]
 let ``A scoped context is written export scoped context`` () =
@@ -34,6 +68,13 @@ let ``Mutable, defaulted and positional fields keep what they say`` () =
 [<Fact>]
 let ``A record type with a comment among its fields has one field per line`` () =
     unchanged (lines [ "type Point = ("; "  x: int -- across"; "  -- and then"; "  y: int"; ")" ])
+    // Even one written without a line break after its bracket, whose fields would otherwise be joined.
+    "type Point = (x: int, -- across\n  y: int)"
+    |> formatsTo
+        """type Point = (
+  x: int -- across
+  y: int
+)"""
 
 [<Fact>]
 let ``A protected or private type keeps its word after the =`` () =
