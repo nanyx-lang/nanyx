@@ -100,8 +100,13 @@ let internal typeKeyword (info: TypeDefInfo) =
 /// `context Name = ...` or `scoped context Name = ...`), with `protected` or `private` before the type a nominal one
 /// stands for, written by `writeShape`, after the scoped context whose scope it belongs to, if any (`[Memory] private
 /// box(a)`), and a note for a nominal type that says its kind and the module that declares it. `isHome` says whether it
-/// is read in that module: a private type's shape is left out anywhere else.
-let internal writtenTypeDefinition (writeShape: Ty -> string) (symbol: Symbol) (info: TypeDefInfo) (isHome: bool) : string * string option =
+/// is read in that module: a private type's shape is left out anywhere else. Its fields' defaults and `?` are written
+/// as its definition writes them, each default cut to `…` past `cutAt` characters if given (see
+/// `FieldDefaults.shownWithDefaults`).
+let internal writtenTypeDefinition (cutAt: int option) (writeShape: Ty -> string) (symbol: Symbol) (info: TypeDefInfo) (isHome: bool) : string * string option =
+    let writeShape (shape: Ty) =
+        let shape, spliced = FieldDefaults.shownWithDefaults info.DefaultTexts info.OptionalFields cutAt shape
+        spliced (writeShape shape)
     let keyword = typeKeyword info
     // A context's associated types are its last parameters, which it declares as members (see `AssociatedTypes`).
     let parameters =
@@ -151,7 +156,7 @@ let internal typeDefsBesides (info: TypeDefInfo) (typeDefs: Map<string, TypeDefI
 /// The definition of the type `symbol` names, `info`, in the compiled root module, compiled as `file`, as hover writes it
 /// (see `writtenTypeDefinition`), with made-up type variables named by `names`, and the note after it.
 let internal typeDefinitionWritten (names: TypeNotation) (file: string) (typed: TypedModule) (symbol: Symbol) (info: TypeDefInfo) : string * string option =
-    writtenTypeDefinition (Unifier.tyToDisplayStringIn (typeDefsBesides info typed.TypeDefs) names) symbol info (symbol.Declaration.File = file)
+    writtenTypeDefinition (Some Hover.defaultCut) (Unifier.tyToDisplayStringIn (typeDefsBesides info typed.TypeDefs) names) symbol info (symbol.Declaration.File = file)
 
 /// What hovering a type's name shows: its definition, as `writtenTypeDefinition` writes it, with made-up type
 /// variables named by `names`, over the span of the name. The name can be in an annotation, a type definition (its

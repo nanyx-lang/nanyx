@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.61",
+  "version": "0.9.62",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -393,6 +393,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show an inlay hint with the inferred type of each variable a pattern binds. Turning it off passes `--no-pattern-variable-type-hints` to `nanyx lsp`, which needs a compiler that has it."
+        },
+        "nanyx.inlayHints.defaults": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show an inlay hint after each record literal and call that leaves out fields or parameters with defaults, with what fills them in: `connect(url) timeout = 30`. Turning it on passes `--default-hints` to `nanyx lsp`, which needs a compiler that has it."
         },
         "nanyx.formattingHints": {
           "type": "boolean",

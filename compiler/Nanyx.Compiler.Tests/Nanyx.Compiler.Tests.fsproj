@@ -291,6 +291,7 @@
     <Compile Include="Features\Tooling\DocumentationTests.fs" />
     <Compile Include="Features\Tooling\EvaluationTests.fs" />
     <Compile Include="Features\Tooling\HoverTests.fs" />
+    <Compile Include="Features\Tooling\DefaultHoverTests.fs" />
     <Compile Include="Features\Tooling\LibrarySearchTests.fs" />
     <Compile Include="Features\Tooling\LibrarySearchTimeTests.fs" />
     <Compile Include="Features\Tooling\OutlineTests.fs" />

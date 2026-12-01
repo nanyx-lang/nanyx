@@ -267,20 +267,28 @@ let internal typeWrittenAt (names: TypeNotation) (rename: Ty -> Ty) (typed: Type
         | None -> ty, []
     Signatures.typeWithContexts typed.TypeDefs names (rename ty) (List.map rename contexts)
 
+/// How many characters of a default hover writes before it cuts it to `…`.
+let defaultCut = 24
+
 /// `ty`, the type `symbol` has where it is hovered, as hover writes it: after the contexts it requires there (see
-/// `withContextsAt`) and the name (see `declared`).
-let private writtenAt (names: TypeNotation) (typed: TypedModule) (symbol: Symbol option) (ty: Ty) =
-    let typeWritten = typeWrittenAt names id typed symbol ty
+/// `withContextsAt`) and the name (see `declared`). A def's parameters' defaults and `?` are written in it, but where the
+/// def is a value (`asValue`), which nothing fills in (see `FieldDefaults.shownWithDefaults`).
+let private writtenAt (names: TypeNotation) (typed: TypedModule) (symbol: Symbol option) (asValue: bool) (ty: Ty) =
+    let ty, spliced =
+        match symbol |> Option.bind (fun symbol -> typed.ParameterDefaults |> Map.tryFind symbol.Id) with
+        | Some defaults when not asValue -> FieldDefaults.shownWithDefaults defaults.Texts defaults.Optional (Some defaultCut) ty
+        | _ -> ty, id
+    let typeWritten = spliced (typeWrittenAt names id typed symbol ty)
     symbol |> Option.map (fun symbol -> declared symbol typeWritten) |> Option.defaultValue typeWritten
 
-/// The hover for what `hoveredAt` found (see `typeAt`). A measured value's says what units make values of its
-/// dimension (see `DimensionHover`).
-let private hoverOf (names: TypeNotation) (typed: TypedModule) (ty: Ty, symbol: Symbol option, span: SourceSpan) : HoverInfo =
+/// The hover for what `hoveredAt` found (see `typeAt`), a name used as a value if `asValue`. A measured value's says what
+/// units make values of its dimension (see `DimensionHover`).
+let private hoverOf (names: TypeNotation) (typed: TypedModule) (asValue: bool) (ty: Ty, symbol: Symbol option, span: SourceSpan) : HoverInfo =
     let note =
         match Unifier.unalias ty with
         | TyMeasure(dimension, _) -> DimensionHover.unitsNote typed dimension
         | _ -> None
-    { Type = writtenAt names typed symbol ty; Span = span; Note = note }
+    { Type = writtenAt names typed symbol asValue ty; Span = span; Note = note }
 
 /// The hover for the expression at `offset` in the compiled root module: the type of the narrowest expression
 /// there that has one, or of the function itself on a call's function name or an operator, where it is
@@ -297,7 +305,12 @@ let typeAt (names: TypeNotation) (result: CompileResult) (offset: int) : HoverIn
     // A type is written a level at a time, and can nest thousands deep, as checking it does (#3119).
     Nanyx.LargeStack.run <| fun () ->
     match result.Syntax, result.Typed with
-    | Some syntax, Some typed -> hoveredAt syntax typed offset |> Option.map (hoverOf names typed)
+    | Some syntax, Some typed ->
+        hoveredAt syntax typed offset
+        |> Option.map (fun ((_, _, span) as hovered) ->
+            // A name written alone, not called, is the def as a value.
+            let asValue = expressionsAt offset syntax |> List.exists (fun expr -> expr.Span = span && (match expr.Kind with IdentifierExpr _ -> true | _ -> false))
+            hoverOf names typed asValue hovered)
     | _ -> None
 
 /// The hover on a unit or a dimension at `offset` in the compiled root module (see `DimensionHover`): the unit of a number

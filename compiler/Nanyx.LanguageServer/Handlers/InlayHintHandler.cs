@@ -41,13 +41,35 @@ public sealed class InlayHintHandler : InlayHintsHandlerBase
             return null;
         }
 
+        var typeHints = TypeHints.inlayHintsWithTopLevel(_settings.TypeNotation, document.FileName, compiled)
+            .Where(hint => _settings.ShowsInlayHintFor(hint.Kind))
+            .Select(hint => ToInlayHint(document, hint));
+        var defaultHints = _settings.DefaultHints ? DefaultHints(document, compiled) : [];
         return new InlayHintContainer(
-            TypeHints.inlayHintsWithTopLevel(_settings.TypeNotation, document.FileName, compiled)
-                .Where(hint => _settings.ShowsInlayHintFor(hint.Kind))
-                .Select(hint => ToInlayHint(document, hint))
+            typeHints.Concat(defaultHints)
                 .OfType<InlayHint>()
                 .Where(hint => Contains(request.Range, hint.Position)));
     }
+
+    /// <summary>
+    /// A hint after each record literal and direct call in the document that leaves out fields or parameters with
+    /// defaults, with what fills them in: <c>connect(url) timeout = 30</c>. None after one edited since the last good
+    /// compile.
+    /// </summary>
+    private static IEnumerable<InlayHint?> DefaultHints(OpenDocument document, CompileResult compiled) =>
+        compiled.Typed?.Value is not { } typed
+            ? []
+            : typed.DefaultHints
+                .Where(entry => entry.Key.File == document.FileName || string.IsNullOrEmpty(entry.Key.File))
+                .Select(entry => document.FromLastGood(entry.Key.Start, entry.Key.End) is { } span
+                    ? new InlayHint
+                    {
+                        Position = document.Positions.ToPosition(span.End),
+                        Label = new StringOrInlayHintLabelParts(string.Join(", ", entry.Value)),
+                        PaddingLeft = true,
+                        Kind = InlayHintKind.Parameter
+                    }
+                    : null);
 
     /// <summary>
     /// The inlay hint for <paramref name="hint"/>: <c>: type</c> after the name, or, where the declaration writes only

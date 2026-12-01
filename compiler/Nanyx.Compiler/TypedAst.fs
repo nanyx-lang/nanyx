@@ -740,6 +740,9 @@ type TypedModule =
       /// The defaults and `?` of the parameters of each def and context's member that has some, the module's own and those it
       /// imports, by its symbol (see `InferState.ParameterDefaults`).
       ParameterDefaults: Map<SymbolId, NamedDefaults>
+      /// What each literal or direct call that leaves out fields or parameters with defaults fills in, by where it is
+      /// written, each as `x = default` (see `InferState.DefaultHints`).
+      DefaultHints: Map<SourceSpan, string list>
       ContextInstances: Map<NodeId, ContextInstance option list>
       ContextProviders: Map<NodeId, ProvidedContext list>
       UseContexts: Map<NodeId, TypeExpr>

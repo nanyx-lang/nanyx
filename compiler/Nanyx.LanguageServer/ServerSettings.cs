@@ -37,6 +37,10 @@ namespace Nanyx.LanguageServer;
 /// Whether to show where a document differs from its formatted text, as Hint diagnostics with quick fixes (see
 /// <see cref="Nanyx.LanguageServer.FormattingHints"/>).
 /// </param>
+/// <param name="DefaultHints">
+/// Whether to show an inlay hint after each record literal and direct call that leaves out fields or parameters with
+/// defaults, with what fills them in: <c>connect(url) timeout = 30</c>. Off unless asked for.
+/// </param>
 /// <param name="LintRunner">
 /// What runs the lint builds of the linter packages a document's manifest names, which the server doesn't reference:
 /// <c>nanyx lsp</c> gives the CLI's. When <c>null</c>, no linter runs.
@@ -54,7 +58,8 @@ public sealed record ServerSettings(
     bool Timings = false,
     bool FormattingHints = true,
     Func<PackageStore>? Packages = null,
-    LintRunner? LintRunner = null)
+    LintRunner? LintRunner = null,
+    bool DefaultHints = false)
 {
     /// <summary>The packages a script's directives are read against (see <see cref="Packages"/>).</summary>
     public PackageStore PackageStore() => Packages?.Invoke() ?? SeededPackages.user();

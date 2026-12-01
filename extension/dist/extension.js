@@ -333,6 +333,9 @@ async function restartClient(context, executable) {
     if (!config.get("inlayHints.patternVariables", true)) {
         args.push("--no-pattern-variable-type-hints");
     }
+    if (config.get("inlayHints.defaults", false)) {
+        args.push("--default-hints");
+    }
     if (!config.get("formattingHints", true)) {
         args.push("--no-format-hints");
     }

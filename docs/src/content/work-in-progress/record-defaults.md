@@ -17,8 +17,11 @@ order: 38
 > 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514): built
 >    ([Defaults](../tour/functions#defaults)).
 > 4. The tools, [#3515](https://github.com/nanyx-lang/nanyx/issues/3515), and `nanyx bump`,
->    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516), which is built ([Versions](../tour/packages#versions)): `api.json`,
->    and the generated reference, write defaults and `?` as written.
+>    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516), which is built ([Versions](../tour/packages#versions)). Built of
+>    the tools: hover, `api.json` and the generated reference write defaults and `?` as written, a def used as a value
+>    has its full type, a misspelt field's suggestion includes the defaulted ones, and the extension's opt-in inlay
+>    hints show what a literal or a call fills in. Signature help, completion of a call's or a literal's named fields
+>    and the fill-in-fields actions are still to come.
 > 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389), then a host's
 >    and a linter's settings, [#2746](https://github.com/nanyx-lang/nanyx/issues/2746).
 >

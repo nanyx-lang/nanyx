@@ -413,7 +413,7 @@ let declare (source: string) (declared: Map<NodeId * Declarer, (Identifier * Sou
 /// none.
 let defaultTexts (source: string) (module': Module) : Map<NodeId, string> =
     allDefaults module'
-    |> List.filter (fun d -> not (SourceSpan.isNone d.Value.Span) && d.Value.Span.End <= source.Length)
+    |> List.filter (fun d -> not (SourceSpan.isNone d.Value.Span) && d.Value.Span.End <= source.Length && not (isOptional d.Type d.Value))
     |> List.map (fun d -> d.Value.Id, System.Text.RegularExpressions.Regex.Replace(SourceSpan.textIn source d.Value.Span, @"\s+", " "))
     |> Map.ofList
 
@@ -437,15 +437,31 @@ let contextErrors (defaults: SourceSpan list) (diagnostics: Diagnostic list) : D
                 diagnostic.Subject |> Option.fold (fun found context -> found |> Diagnostics.about context) found
             | _ -> diagnostic)
 
+/// The fields or parameters left out, `missing`, that each of `unknown`, given though the type or the callee has no field
+/// or parameter of its name, most likely means: those a default isn't filled in for, so that the one given is reported
+/// as that one misspelled (see `MisspelledFields`).
+let private mostLikelyMeant (missing: string seq) (unknown: string seq) : Set<string> =
+    unknown |> Seq.collect (NameSuggestions.closest missing) |> Set.ofSeq
+/// `names`, fields of the record `recordTy` is, in the order it writes them.
+let private inOrderOf (recordTy: Ty) (names: string list) =
+    match Unifier.unalias recordTy with
+    | TyRecord(_, order) -> names |> List.sortBy (fun name -> List.tryFindIndex ((=) name) order.Names |> Option.defaultValue System.Int32.MaxValue)
+    | _ -> names
+/// What an editor shows a literal or a call fills `field` in with, its default being written as `texts` says: `x =` and
+/// its default, or `#none`, for one marked optional.
+let private hint (texts: Map<string, string>) (field: Identifier) =
+    $"""{field} = {texts |> Map.tryFind field |> Option.defaultValue "#none"}"""
 /// The fields of the type `info` that a literal or a call of its constructor that gives `fields` leaves out, filled in
 /// at their types in `declared`: the record type with them after the others, and `state` with a call of the function
 /// that gives each default noted for the backend at `node`, its types recorded as a call's are. As it is when it leaves
 /// none out.
 let private fill (state: InferState) (origin: Expression) (node: NodeId) (info: TypeDefInfo) (declared: Map<string, Ty>) (fields: Map<string, Ty>) (order: FieldOrder) (recordTy: Ty) : Ty * InferState =
+    let missing = info.FieldDefaults |> Map.filter (fun field _ -> not (fields.ContainsKey field))
+    let misspelt = mostLikelyMeant (Map.keys missing) (fields.Keys |> Seq.filter (fun field -> not (declared.ContainsKey field)))
     let filled =
-        info.FieldDefaults
+        missing
         |> Map.toList
-        |> List.filter (fun (field, _) -> not (fields.ContainsKey field))
+        |> List.filter (fun (field, _) -> not (misspelt.Contains field))
         |> List.choose (fun (field, defName) -> declared |> Map.tryFind field |> Option.map (fun ty -> field, defName, ty))
     if filled.IsEmpty then
         recordTy, state
@@ -459,7 +475,9 @@ let private fill (state: InferState) (origin: Expression) (node: NodeId) (info: 
                     CalleeTypes = state.CalleeTypes |> Map.add call.Id (TyFunc(TypeResolution.inputTypeFromArgs [], ty, [])) }) state
         let fields = calls |> List.fold (fun acc (field, _, ty) -> acc |> Map.add field ty) fields
         TyRecord(fields, FieldOrder(order.Names @ (calls |> List.map (fun (field, _, _) -> field)))),
-        { state with FilledDefaults = state.FilledDefaults |> Map.add node (calls |> List.map (fun (field, call, _) -> field, call)) }
+        { state with
+            FilledDefaults = state.FilledDefaults |> Map.add node (calls |> List.map (fun (field, call, _) -> field, call))
+            DefaultHints = state.DefaultHints |> Map.add origin.Span (calls |> List.map (fun (field, _, _) -> field) |> inOrderOf info.Underlying |> List.map (hint info.DefaultTexts)) }
 
 /// The type with defaults the literal `expr` is expected to be, if it is one, with its fields.
 let private expectedWithDefaults (state: InferState) (expr: Expression) : (TypeDefInfo * Map<string, Ty>) option =
@@ -567,11 +585,14 @@ let fillParameters (state: InferState) (expr: Expression) (defaults: NamedDefaul
         | [ single ] when takesPositional -> Some [ PositionalField single ]
         | [ _ ] -> None
         | items -> Some (items |> List.map PositionalField)
+    let parameters = recordFieldsOf (Unifier.unalias input) |> Option.defaultValue Map.empty
     match written with
     | None -> args, state
     | Some fields ->
         let given = fields |> List.choose (function NamedField(name, _) -> Some name | PositionalField _ -> None) |> Set.ofList
-        let missing = defaults.Defaults |> Map.toList |> List.filter (fun (parameter, _) -> not (given.Contains parameter))
+        let missing = defaults.Defaults |> Map.filter (fun parameter _ -> not (given.Contains parameter))
+        let misspelt = mostLikelyMeant (Map.keys missing) (given |> Seq.filter (fun name -> not (parameters.ContainsKey name)))
+        let missing = missing |> Map.toList |> List.filter (fun (parameter, _) -> not (misspelt.Contains parameter))
         let optioned, state = optionalArguments state defaults.Optional fields
         if missing.IsEmpty && optioned = fields then
             args, state
@@ -583,7 +604,10 @@ let fillParameters (state: InferState) (expr: Expression) (defaults: NamedDefaul
             [ inferred ],
             { state with
                 DefaultCalls = calls |> List.fold (fun acc (_, call) -> acc |> Set.add call.Id) state.DefaultCalls
-                FilledArguments = state.FilledArguments |> Map.add expr.Id [ written ] }
+                FilledArguments = state.FilledArguments |> Map.add expr.Id [ written ]
+                DefaultHints =
+                    if calls.IsEmpty then state.DefaultHints
+                    else state.DefaultHints |> Map.add expr.Span (calls |> List.map fst |> inOrderOf input |> List.map (hint defaults.Texts)) }
 
 /// The type of `call`, a call of a function that gives a parameter's default (see `fillParameters`): the type expected
 /// of it, which is its parameter's, and `state` with its callee's type recorded as a call's is.
