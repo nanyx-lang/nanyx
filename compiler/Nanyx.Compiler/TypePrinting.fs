@@ -242,6 +242,10 @@ module TypePrinting =
             | [ arg ], [] -> $"{name}({soleArgument arg})"
             | _ -> $"""{name}({String.concat ", " (List.map grouped own @ named)})"""
         // An alias is written by name, as the user wrote it: `Customer`, `Validator(int)`.
+        // A context renamed where another of its name takes its place is written qualified by its module,
+        // `nanyx/clock.Clock` (see `ShadowedContextNames`).
+        | TyAlias(name, args, underlying) when ShadowedContextNames.isRenamed name ->
+            printTy p signature (TyAlias(ShadowedContextNames.written name, args, underlying))
         | TyAlias(name, [], _) -> name
         | TyAlias(name, [ arg ], _) -> $"{name}({soleArgument arg})"
         | TyAlias(name, args, _) -> $"{name}({items args})"
@@ -313,6 +317,8 @@ module TypePrinting =
         // A type the checker never learns, a field's in a type's description, is written by its name, without the
         // number that makes it its own: `b` for `b#12` (see `TypeDescriptions.skolem`).
         | TyApply(name, []) when name.Contains '#' -> name.Substring(0, name.IndexOf '#')
+        | TyApply(name, args) when ShadowedContextNames.isRenamed name ->
+            printTy p signature (TyApply(ShadowedContextNames.written name, args))
         // A context with no arguments is written by its name: `Console`, and `Memory` without its scope.
         | FunctionContexts.PlainContext name -> name
         // A cell's type is written as it is in an annotation, without its scope: `mut int`.

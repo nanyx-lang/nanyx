@@ -4,7 +4,9 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { testHits } from "./dbgValues";
 import { DbgView } from "./dbgView";
-import { LineSplitter, parseLine } from "./tests";
+import { replayReport } from "./entered";
+import { EnteredView } from "./enteredView";
+import { FunctionsEvent, LineSplitter, parseLine } from "./tests";
 import { listArguments, pinArguments, projectOf, replayArguments, StoredTrace, stoppedAt, Stopped, traceLabel, TracedFunction, tracedFunctions } from "./traces";
 
 export const COMMAND_PICK_TRACE = "nanyx.traces.pick";
@@ -19,8 +21,9 @@ type Item = { kind: "function"; traced: TracedFunction } | { kind: "trace"; trac
 /**
  * The Traces view (#3199): the traces each workspace folder's project keeps, by function, newest first. Picking one
  * replays it through the code as it is now (`nanyx traces replay`), showing every value it binds at the end of its line
- * as live mode does, and again at every save while it is picked; a call the trace doesn't have, where the replay
- * stopped, is marked at its line. Pin and unpin are on each trace's row.
+ * as live mode does, and fading every function of the project's own files it didn't enter (see `enteredView.ts`), and
+ * again at every save while it is picked; a call the trace doesn't have, where the replay stopped, is marked at its line.
+ * Unpicking it stops the fading. Pin and unpin are on each trace's row.
  */
 export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<Item | undefined>();
@@ -36,7 +39,11 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
   private picked: StoredTrace | undefined;
   private stopped: Stopped | undefined;
 
-  constructor(private readonly compiler: () => string | undefined, private readonly dbg: DbgView) {
+  constructor(
+    private readonly compiler: () => string | undefined,
+    private readonly dbg: DbgView,
+    private readonly entered: EnteredView
+  ) {
     const watcher = vscode.workspace.createFileSystemWatcher("**/.nanyx/traces/**/*.nyxtrace");
     this.disposables.push(
       this.changed,
@@ -120,6 +127,7 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
     this.picked = undefined;
     this.stopped = undefined;
     this.renderStopped();
+    this.entered.clear("trace");
     this.changed.fire(undefined);
   }
 
@@ -143,12 +151,20 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
     const dbgRun = this.dbg.beginRun();
     this.stopped = undefined;
     const lines = new LineSplitter();
+    let functions: FunctionsEvent["functions"] = [];
     const handle = (line: string) => {
       const event = parseLine(line);
+      if (event?.type === "functions") {
+        functions = event.functions;
+      }
       if (event?.type !== "test") {
         return;
       }
       this.dbg.add(dbgRun, testHits(root, event.dbg ?? []));
+      // A replay is still picked if this one is its: one picked since replaces it.
+      if (this.picked === trace) {
+        this.entered.show("trace", replayReport(root, functions, event.entered ?? []));
+      }
       this.stopped = stoppedAt(event, root, (file) => file.startsWith(root + path.sep) && fs.existsSync(file));
       // What it printed, with a request's response, then how it ended.
       this.output.append(event.output ?? "");

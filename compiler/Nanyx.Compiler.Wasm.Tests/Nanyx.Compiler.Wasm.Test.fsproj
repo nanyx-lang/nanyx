@@ -101,6 +101,7 @@
     <Compile Include="Features\Dbg\RunDbgTests.fs" />
     <Compile Include="Features\Dbg\RunDbgChannelTests.fs" />
     <Compile Include="Features\Dbg\ShowValuesTests.fs" />
+    <Compile Include="Features\Dbg\EnteredFunctionsTests.fs" />
     <Compile Include="Features\Debugging\ProbeTests.fs" />
     <Compile Include="Features\Debugging\ValueTreeTests.fs" />
     <Compile Include="Features\Debugging\DebugSessionTests.fs" />
@@ -151,6 +152,7 @@
     <Compile Include="Features\Functions\RunUnitFunctionValueTests.fs" />
     <Compile Include="Features\Hashing\RunHashTests.fs" />
     <Compile Include="Features\Hosts\RunConsoleHostTests.fs" />
+    <Compile Include="Features\Hosts\RunShadowedHostContextTests.fs" />
     <Compile Include="Features\Hosts\RunEnvTests.fs" />
     <Compile Include="Features\Hosts\RunExternTests.fs" />
     <Compile Include="Features\Hosts\RunFileSystemTests.fs" />

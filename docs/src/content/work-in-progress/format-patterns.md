@@ -47,8 +47,7 @@ if line is "{key}={value}" then println("{key} is set to {value}")
   ([NYX0307](../standard-tools/errors#nyx0307)).
 - **A string pattern is partial**, so a match that uses one needs a `_` arm, as one that uses a partial custom pattern
   does ([NYX0203](../standard-tools/errors#nyx0203)).
-- **It may be nested**, as in `#some("{a}-{b}")`. The compiler writes it and it is pure, so the reason a custom
-  pattern's tag may not be nested ([NYX0261](../standard-tools/errors#nyx0261)) doesn't apply.
+- **It may be nested**, as in `#some("{a}-{b}")`, as a custom pattern's tag may.
 
 # `scan`
 

@@ -11,6 +11,8 @@
     <Compile Include="Ast.fs" />
     <Compile Include="ExpressionSyntax.fs" />
     <Compile Include="PatternSyntax.fs" />
+    <Compile Include="MemorySyntax.fs" />
+    <Compile Include="DeclarationSyntax.fs" />
     <Compile Include="IsSyntax.fs" />
     <Compile Include="TestRootSyntax.fs" />
     <Compile Include="TableSyntax.fs" />

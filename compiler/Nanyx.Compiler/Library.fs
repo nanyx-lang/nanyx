@@ -349,6 +349,7 @@ module Compiler =
                   InlinedUseContexts = Map.empty
                   InlinedAssociatedArguments = Map.empty
                   ImportedContextTypes = Map.empty
+                  ContextHomes = Map.empty
                   ProvidesContexts = providesContexts host hostModules
                   HostImport = host |> Option.map _.Import
                   CarriedAmbientMembers = []
@@ -409,6 +410,16 @@ module Compiler =
                                 mergeWritten preludeKey [] owner item ownerModule merged
                         | _ -> merged) merged
             let merged = { merged with Errors = merged.Errors @ ModuleLinking.reExportClashes desugared merged.ReExports }
+            // A context the imported definitions' types name that the module gives the name of to another context, one
+            // of its own or one it imports, is renamed in them: the host's `Clock` beside the module's own (#3415).
+            let merged =
+                let own =
+                    SyntaxTree.typeDefinitions desugared
+                    |> List.choose (function TypeDef(name, _, _, _) when not (name.Contains '.') -> Some name | _ -> None)
+                    |> Set.ofList
+                let env, state, importedContextTypes =
+                    ShadowedContexts.ofImports merged.ContextHomes origin own merged.Env merged.State merged.ImportedContextTypes
+                { merged with Env = env; State = state; ImportedContextTypes = importedContextTypes }
             let env = merged.Env
             // A name two imports bring in is an error only where it is used, and only if nothing nearer binds it.
             let ambiguousImports =
@@ -618,6 +629,8 @@ module Compiler =
                     | Some _ when not runtimeErrors.IsEmpty || not state.EscapedContexts.IsEmpty || not taskErrors.IsEmpty ->
                         mismatchErrors |> List.filter (fun diagnostic -> not (diagnostic.Code = DiagnosticCodes.ContextsNotAllowed.Code && diagnostic.Span.IsNone))
                     | _ -> mismatchErrors
+                // A renamed context is named as a reader knows it (see `ShadowedContexts`).
+                let mismatchErrors = mismatchErrors |> List.map ShadowedContexts.writtenIn
                 // What the file gives from its own blocks by re-exporting them, and what those blocks re-export of other
                 // files' modules, which is a re-export of each of those that selects what the block gives of it.
                 let blockReExports = ModuleLinking.blockReExports state desugared
@@ -679,6 +692,7 @@ module Compiler =
                         state.Symbols
                         desugared
                 let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors inferErrors @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError
                 // A message the program writes names a file as a crash's place does: from the package's root, or by its
@@ -1290,6 +1304,10 @@ module Compiler =
                         |> List.filter (fun (name, _) -> not (checkedModule.Typed.TypeDefs.ContainsKey name))
                         |> List.distinctBy fst
                         |> Map.ofList }
+                // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
+                |> ShadowedContexts.ofInlined
+                    (imported |> List.choose (fun read -> match read.Value with Result.Ok m -> Some m | Result.Error _ -> None))
+                    checkedModule.Own.Length
             // Callers that stop at errors (`nanyx run`, say) look at the diagnostics, and the typed module is still
             // there for the editor's features. The linters only look at a module that type-checked; a rule
             // configured as an error fails the compile as a compiler error does.

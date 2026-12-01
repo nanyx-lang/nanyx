@@ -41,6 +41,7 @@ const os = __importStar(require("os"));
 const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const dbgValues_1 = require("./dbgValues");
+const entered_1 = require("./entered");
 const live_1 = require("./live");
 /** The command that starts live mode for the active file's script or package. */
 exports.COMMAND_START_LIVE = "nanyx.startLiveMode";
@@ -65,14 +66,16 @@ const readEvery = 200;
  * still going. A save while a run is still going stops it and starts another, and a run past `nanyx.live.timeLimit`
  * seconds is stopped. With
  * `nanyx.live.show` set to `every`, which the view's row and **Nanyx: Toggle showing every value** switch, a run shows
- * every value its code binds or gives.
+ * every value its code binds or gives, and once it ends fades every function of its own files it didn't enter (see
+ * `enteredView.ts`), until live mode stops or a run shows only `dbg`s.
  */
 class LiveMode {
-    constructor(state, compiler, client, dbg, tests) {
+    constructor(state, compiler, client, dbg, entered, tests) {
         this.state = state;
         this.compiler = compiler;
         this.client = client;
         this.dbg = dbg;
+        this.entered = entered;
         this.tests = tests;
         this.output = vscode.window.createOutputChannel("Nanyx Live");
         this.changed = new vscode.EventEmitter();
@@ -212,6 +215,7 @@ class LiveMode {
         await this.state.update(settingsKey, {});
         this.running.forEach((run) => run.process.kill());
         this.testRuns.forEach((cancel) => cancel.cancel());
+        this.entered.clear("live");
         this.changed.fire();
         const stopped = running > 0 ? `, and ${running} run${running === 1 ? "" : "s"} still going stopped` : "";
         void vscode.window.showInformationMessage(wasOn + running === 0 ? "Live mode wasn't on anywhere." : `Live mode is off for ${wasOn === 1 ? "the 1 script or package" : `all ${wasOn} scripts and packages`} it was on for${stopped}.`);
@@ -290,10 +294,21 @@ class LiveMode {
         const process = (0, child_process_1.spawn)(executable, (0, live_1.liveArguments)(target.target, channel, this.show()), { cwd: target.directory, stdio: ["ignore", "pipe", "pipe"] });
         const dbgRun = this.dbg.beginRun();
         const reader = new dbgValues_1.HitReader(channel);
+        // What a run that shows every value says of the functions it may enter and those it entered.
+        const report = { functions: [], entered: [] };
         const read = () => {
-            const hits = reader.read();
+            const lines = reader.readLines();
+            const hits = lines.map(dbgValues_1.parseHit).filter((hit) => hit !== undefined);
             if (hits.length > 0) {
                 this.dbg.add(dbgRun, hits);
+            }
+            for (const line of lines.map(entered_1.parseChannelLine)) {
+                if (line?.kind === "function") {
+                    report.functions.push(line.function);
+                }
+                else if (line?.kind === "entered") {
+                    report.entered.push(line.entered);
+                }
             }
         };
         const reading = setInterval(read, readEvery);
@@ -312,6 +327,13 @@ class LiveMode {
                 clearTimeout(timer);
                 read();
                 fs.rmSync(channel, { force: true });
+                // Once it has ended, what it didn't enter fades; a run that shows only `dbg`s lists no functions, and fades none.
+                if (report.functions.length > 0) {
+                    this.entered.show("live", report);
+                }
+                else {
+                    this.entered.clear("live");
+                }
                 if (this.running.get(target.key)?.process === process) {
                     this.running.delete(target.key);
                 }

@@ -63,20 +63,25 @@ module Attributes =
     /// (`Hosts.testContexts`), it runs the module's test at the index it is given, in the order they are written. No other build has it.
     let testDispatcher = "__tests"
 
-    /// `export def __tests = { index -> if index == 0 then t0() else if index == 1 then t1() else () }` for the tests
-    /// `tests`, each with where it is written, which is where its part of the def is (see `testDispatcher`). Its type,
-    /// and the contexts it requires, which are its tests', are inferred, as a def's written without a type are.
+    /// `export def __tests = { index -> if index < 1 then (if index == 0 then t0() else ()) else ... }` for the tests
+    /// `tests`, each with where it is written, which is where its part of the def is (see `testDispatcher`): the tests
+    /// halved at each `if`, so that the body is only as deep as the logarithm of their number, and lowering it doesn't
+    /// recurse once for each test (#3317). Its type, and the contexts it requires, which are its tests', are inferred, as
+    /// a def's written without a type are.
     let private dispatcherOf (tests: (string * SourceSpan) list) : TopLevelItem =
         let index = "index"
         let span = snd tests.Head
-        let body =
-            List.foldBack
-                (fun (position, (test, at)) otherwise ->
-                    let expr kind = Expression.at at kind
-                    let isPosition = expr (BinaryOp("==", None, expr (IdentifierExpr index), expr (LiteralExpr(IntLit(bigint (position: int))))))
-                    expr (IfExpr(isPosition, expr (FunctionCall(test, None, [])), otherwise)))
-                (List.indexed tests)
-                (Expression.at span UnitExpr)
+        let compared (at: SourceSpan) (operator: string) (position: int) =
+            let expr kind = Expression.at at kind
+            expr (BinaryOp(operator, None, expr (IdentifierExpr index), expr (LiteralExpr(IntLit(bigint position)))))
+        let rec dispatch (tests: (int * (string * SourceSpan)) list) =
+            match tests with
+            | [ position, (test, at) ] -> Expression.at at (IfExpr(compared at "==" position, Expression.at at (FunctionCall(test, None, [])), Expression.at at UnitExpr))
+            | _ ->
+                let lower, upper = List.splitAt (tests.Length / 2) tests
+                let first, (_, at) = upper.Head
+                Expression.at at (IfExpr(compared at "<" first, dispatch lower, dispatch upper))
+        let body = dispatch (List.indexed tests)
         TopLevelItem.at span (Def (ValueDef(true, testDispatcher, None, Expression.at span (Lambda([ index, None ], body, false)))))
 
     /// `declared`, the names `module'` declares as the parser found them, with those of the `testDispatcher` a test build

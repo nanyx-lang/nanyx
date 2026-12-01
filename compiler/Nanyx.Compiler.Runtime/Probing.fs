@@ -23,15 +23,20 @@ type IProbeListener =
     /// The program crashed with `message` and is about to trap, its frames still on the stack (see `CrashImport`).
     abstract Crashed: message: string -> unit
 
+/// What gave a `DbgHit`: a `dbg` the program writes, a value `nanyx run --show-values` shows, or a function it entered.
+type HitKind =
+    | DbgWritten
+    | ValueShown
+    | FunctionEntered
+
 /// A `dbg` a debug build reached: where it is written, its line and column counted from 1, the value's text, as
-/// `dbg`'s printer wrote it, and whether it is a value `nanyx run --show-values` shows rather than a `dbg` the program
-/// writes.
+/// `dbg`'s printer wrote it, and what gave it. A function's entry is where the function is written, with no text.
 type DbgHit =
     { File: string
       Line: int
       Column: int
       Text: string
-      Shown: bool }
+      Kind: HitKind }
 
     /// `[main.nyx:12] 84`, as a program writes it itself (see `Transpiler.Wasm.CoreIr.DbgSite`).
     override this.ToString() =
@@ -119,12 +124,22 @@ module Probing =
     /// runtime runs, without the import, does. The console runner leaves it to the program, so that it keeps its place
     /// among what else the program writes there; the HTTP server writes it to its log, with the request it came from.
     /// It defines `value` too, which a program built to show its values (see `Transpiler.Wasm.ShownValues`) calls as it
-    /// does `dbg` at each value it shows.
+    /// does `dbg` at each value it shows, and `entered`, which it calls with where a function is written as it enters
+    /// it: `handle` is given the first entry of each function, and none after, since a loop enters one millions of times.
     let defineDbg (linker: Linker) (handle: DbgHit -> bool) =
-        let hit (shown: bool) =
+        let hit (kind: HitKind) =
             CallerFunc<int, int, int, int, int>(fun caller file line column text ->
                 let memory = caller.GetMemory "memory"
-                let hit = { File = stringAt memory file; Line = line; Column = column; Text = stringAt memory text; Shown = shown }
+                let hit = { File = stringAt memory file; Line = line; Column = column; Text = stringAt memory text; Kind = kind }
                 if handle hit then 1 else 0)
-        linker.DefineFunction(moduleName, "dbg", hit false)
-        linker.DefineFunction(moduleName, "value", hit true)
+        linker.DefineFunction(moduleName, "dbg", hit DbgWritten)
+        linker.DefineFunction(moduleName, "value", hit ValueShown)
+        let entered = Collections.Generic.HashSet<struct (int * int * int)>()
+        linker.DefineFunction(
+            moduleName,
+            "entered",
+            CallerAction<int, int, int>(fun caller file line column ->
+                // A file's name is the address of a constant, the same at every entry of a function.
+                if lock entered (fun () -> entered.Add(struct (file, line, column))) then
+                    let memory = caller.GetMemory "memory"
+                    handle { File = stringAt memory file; Line = line; Column = column; Text = ""; Kind = FunctionEntered } |> ignore))

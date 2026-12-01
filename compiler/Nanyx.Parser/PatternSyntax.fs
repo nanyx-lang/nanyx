@@ -135,6 +135,9 @@ module PatternSyntax =
     let private resultPrefix = "__patternResult_"
     let resultName (matchId: NodeId) (column: int) = $"{resultPrefix}{matchId}_{column}"
 
+    /// The value a pattern's tag inside another pattern runs on, bound in its arm, made up from the inner pattern's node.
+    let nestedName (patternId: NodeId) = $"__patternNested_{patternId}"
+
     /// Whether `name` is what a pattern returns, bound for a match (see `resultName`).
     let isResultName (name: Identifier) = name.StartsWith resultPrefix
 

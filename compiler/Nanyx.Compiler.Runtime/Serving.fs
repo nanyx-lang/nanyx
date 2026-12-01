@@ -168,7 +168,7 @@ module WasmServer =
         let answering = match tracing with Some tracing -> Traced tracing.Start | None -> Untraced
         // What the handler's `dbg` prints goes to the server's log, with the request, and never into the response.
         let dbg (hit: DbgHit) =
-            report $"dbg ({what}): {hit}"
+            if hit.Kind <> FunctionEntered then report $"dbg ({what}): {hit}"
             true
         let outcome, response, calls = answerRequest engine module' table io arguments keyValue gate answering dbg (incoming context)
         // The request's trace, however it ended.

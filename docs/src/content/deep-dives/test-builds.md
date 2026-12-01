@@ -67,11 +67,15 @@ A test beside its code is private to its module, so no other module can name it.
 
 ```nanyx fragment
 export def __tests = { index ->
-  if index == 0 then `adds points`() else if index == 1 then `scales points`() else ()
+  if index < 1
+    then (if index == 0 then `adds points`() else ())
+    else if index == 1 then `scales points`() else ()
 }
 ```
 
-Its type, and the contexts it requires, which are its tests', are inferred, as a def's written without a type are. Its
+Each `if` halves the tests, so the body is only as deep as the logarithm of their number: lowering and emitting walk it
+one level at a time, and a module of 1,000 tests, as an `if` inside the one before for each, overflowed the stack
+([#3317](https://github.com/nanyx-lang/nanyx/issues/3317)). Its type, and the contexts it requires, which are its tests', are inferred, as a def's written without a type are. Its
 name and its parameter are declared, as the parser declares a written def's (`Attributes.withDispatcherDeclared`):
 inference finds a def's symbol, and an unannotated one's contexts, by where it is declared, and a def that isn't
 declared loses the contexts it requires. A program file's `@entry` is an ordinary def in a test build: the build runs
