@@ -305,10 +305,17 @@ manifest:
 - **Major:** an export removed or renamed, a def's type changed other than made more general, a new context it
   requires, a field or a tag added to or removed from an exported type, a type's parameters changed, a type made
   protected or private, or a nominal type's parameter made stricter in what it takes, as one it only gave out made one
-  it also takes in ([Top and bottom types](./types#top-and-bottom-types)).
-- **Minor:** a new export or module, a def's type made more general, a context it no longer requires, or a nominal
-  type's parameter made looser in what it takes.
-- **Patch:** no change to the public API.
+  it also takes in ([Top and bottom types](./types#top-and-bottom-types)). A field or parameter added is major even with
+  a [default](./records#fields-with-defaults): a literal or a call still compiles, but a pattern that names every field,
+  a record built without the type's name, or a def used as a value may not. So is a default taken away, and a field or
+  parameter marked optional with `?`, or no longer, including `x: #some(T) | #none = #none` made `x?: T`.
+- **Minor:** a new export or module, a def's type made more general, a context it no longer requires, a nominal
+  type's parameter made looser in what it takes, or a default added to a field or parameter that had none.
+- **Patch:** no change to the public API, or only a default's value changed, which changes what is filled in and
+  nothing a build sees.
+
+`api.json` writes each def's and type's defaults and `?` as its source writes them:
+`(list(string), sep: string = ", ") -> string`.
 
 Below `1.0.0`, a breaking change needs a minor bump, `0.3.1` to `0.4.0`, and any other a patch. A dependant that asks
 for `1.2` gets any `1.x` version from `1.2.0` on, so a change the version doesn't announce would break its build. An

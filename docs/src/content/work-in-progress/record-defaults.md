@@ -17,7 +17,8 @@ order: 38
 > 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514): built
 >    ([Defaults](../tour/functions#defaults)).
 > 4. The tools, [#3515](https://github.com/nanyx-lang/nanyx/issues/3515), and `nanyx bump`,
->    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516).
+>    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516), which is built ([Versions](../tour/packages#versions)): `api.json`,
+>    and the generated reference, write defaults and `?` as written.
 > 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389), then a host's
 >    and a linter's settings, [#2746](https://github.com/nanyx-lang/nanyx/issues/2746).
 >

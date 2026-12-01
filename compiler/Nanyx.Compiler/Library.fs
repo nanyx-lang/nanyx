@@ -332,7 +332,8 @@ module Compiler =
         | Result.Ok ((ast, docComments), declared, moduleBlocks, desugared, (memberPlaces, delayCalls), lowered, entries, components, script, nameErrors, ownKeywordKinds) ->
             let imports = importsOf moduleBlocks desugared
             // The defaults a def's lambda writes are its symbol's, and the lambda is checked without them (see `FieldDefaults`).
-            let parameterDefaults = FieldDefaults.parameterDefaultsOf desugared
+            let defaultTexts = FieldDefaults.defaultTexts (normalizeSource source) desugared
+            let parameterDefaults = FieldDefaults.parameterDefaultsOf defaultTexts desugared
             let defaultSpans = FieldDefaults.defaultSpans desugared
             let desugared, lambdaDefaults = FieldDefaults.withoutLambdaDefaults desugared
             let initial =
@@ -345,6 +346,7 @@ module Compiler =
                     { NyxCompiler.Infer.emptyState with
                         Declared = declared
                         DeclaredParameterDefaults = parameterDefaults
+                        DefaultTexts = defaultTexts
                         LambdaDefaults = lambdaDefaults
                         ModuleBlocks = moduleBlocks
                         WorkflowMemberPlaces = memberPlaces
@@ -829,6 +831,7 @@ module Compiler =
                           Scopes = scopes
                           ModuleNames = moduleNames
                           ImportedTypes = imported |> List.map (fun (_, id, ty) -> id, ty) |> Map.ofList
+                          ParameterDefaults = state.ParameterDefaults
                           ContextInstances = state.ContextInstances |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances
                           ContextProviders = state.ContextProviders
                           UseContexts = ContextInstances.settledUseContexts state subst |> Map.fold (fun acc id context -> acc |> Map.add id context) merged.InlinedUseContexts

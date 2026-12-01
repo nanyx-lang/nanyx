@@ -147,9 +147,10 @@ let rec private allDefaults (items: Module) : Default list =
 
 /// The defaults of the parameters each def and context's member of `module'` declares, by the node of the def's value,
 /// or of the context's body and the member's name, for its symbol to take (see `InferState.DeclaredParameterDefaults`).
-let parameterDefaultsOf (module': Module) : Map<NodeId * string, NamedDefaults> =
+let parameterDefaultsOf (texts: Map<NodeId, string>) (module': Module) : Map<NodeId * string, NamedDefaults> =
     let named (defaults: Default list) =
         { Defaults = defaults |> List.map (fun d -> d.Field, d.Name) |> Map.ofList
+          Texts = defaults |> List.choose (fun d -> texts |> Map.tryFind d.Value.Id |> Option.map (fun text -> d.Field, text)) |> Map.ofList
           Optional = defaults |> List.filter (fun d -> isOptional d.Type d.Value) |> List.map _.Field |> Set.ofList }
     let ofDef (name: Identifier) (annotation: TypeExpr option) (value: Expression) =
         match defDefaults name annotation value with
@@ -407,6 +408,15 @@ let private misplaced (module': Module) : Diagnostic list =
 let declare (source: string) (declared: Map<NodeId * Declarer, (Identifier * SourceSpan) list>) (module': Module) : Module * Diagnostic list =
     withDeclarations true module', misplaced module' @ lambdaErrors source declared module'
 
+/// The source text of each default `module'` declares, its source being `source`, by the node of the default, on one
+/// line: what a reader is shown of it (see `shownWithDefaults`). One marked optional, `#none`, is written nowhere, and has
+/// none.
+let defaultTexts (source: string) (module': Module) : Map<NodeId, string> =
+    allDefaults module'
+    |> List.filter (fun d -> not (SourceSpan.isNone d.Value.Span) && d.Value.Span.End <= source.Length)
+    |> List.map (fun d -> d.Value.Id, System.Text.RegularExpressions.Regex.Replace(SourceSpan.textIn source d.Value.Span, @"\s+", " "))
+    |> Map.ofList
+
 /// Where each default `items` declares is written.
 let defaultSpans (items: Module) : SourceSpan list =
     allDefaults items |> List.map (fun d -> d.Value.Span)
@@ -627,3 +637,45 @@ let writeFilled (optional: Map<NodeId, NodeId option>) (filled: Map<NodeId, (Ide
                     { current with Kind = FunctionCall(callee, span, args) }
                 | _ -> current
         walk expr
+/// `ty`, a record type's shape or a def's type, made to be written for a reader with the defaults (`texts`, by field or
+/// parameter) and the fields or parameters marked optional (`optional`) of its record, or its function's input: each
+/// marked optional is named `x?` and of the type it wraps, and each default is a made-up field after its own, which the
+/// function given back writes in the text written as ` = ` and the default, cut to `…` past `cutAt` characters if given.
+let shownWithDefaults (texts: Map<string, string>) (optional: Set<string>) (cutAt: int option) (ty: Ty) : Ty * (string -> string) =
+    let marker (index: int) = $"\u0002{index}"
+    let markerType = TyPrimitive "\u0003"
+    let shown (fields: Map<string, Ty>) (order: FieldOrder) =
+        let names =
+            order.Names @ (fields |> Map.keys |> Seq.filter (fun name -> not (List.contains name order.Names)) |> Seq.sort |> List.ofSeq)
+            |> List.filter fields.ContainsKey
+        let written, splices =
+            names
+            |> List.fold (fun (written, splices) name ->
+                let fieldTy = fields.[name]
+                let payload =
+                    match Unifier.unalias fieldTy with
+                    | TyUnion members when optional.Contains name -> members |> List.tryPick (function TyTag("some", Some payload) -> Some payload | _ -> None)
+                    | _ -> None
+                match payload, texts |> Map.tryFind name with
+                | Some payload, _ -> written @ [ $"{name}?", payload ], splices
+                | None, Some text ->
+                    let index = List.length splices
+                    let text = match cutAt with Some cut when text.Length > cut -> "…" | _ -> text
+                    written @ [ name, fieldTy; marker index, markerType ], splices @ [ index, text ]
+                | None, None -> written @ [ name, fieldTy ], splices) ([], [])
+        TyRecord(Map.ofList written, FieldOrder.ofList written), splices
+    let splice (splices: (int * string) list) (text: string) =
+        splices
+        |> List.fold (fun (text: string) (index, defaultText) ->
+            System.Text.RegularExpressions.Regex.Replace(text, $@",\s*{marker index}: \u0003", (fun _ -> $" = {defaultText}"))) text
+    if texts.IsEmpty && optional.IsEmpty then
+        ty, id
+    else
+        match ty with
+        | TyRecord(fields, order) ->
+            let record, splices = shown fields order
+            record, splice splices
+        | TyFunc(TyRecord(fields, order), result, contexts) ->
+            let record, splices = shown fields order
+            TyFunc(record, result, contexts), splice splices
+        | _ -> ty, id

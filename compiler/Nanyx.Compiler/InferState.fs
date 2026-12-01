@@ -372,6 +372,9 @@ type InferState =
             /// the node of the context's body and the member's name, as the module's annotations write them (see
             /// `FieldDefaults.parameterDefaultsOf`). A def's or a member's symbol takes them when it is declared.
             DeclaredParameterDefaults: Map<NodeId * string, NamedDefaults>;
+            /// The source text of each default the module writes, on a type's field or a parameter, by the node of the default,
+            /// as a reader is shown it (see `FieldDefaults.defaultTexts`).
+            DefaultTexts: Map<NodeId, string>;
             /// The defaults of the parameters of each def and context's member that has some, by its symbol: those of the
             /// module's own, and of those it imports (see `FieldDefaults.fillParameters`).
             ParameterDefaults: Map<SymbolId, NamedDefaults>;
@@ -634,6 +637,7 @@ let emptyState =
             FilledDefaults = Map.empty;
             OptionalArguments = Map.empty;
             DeclaredParameterDefaults = Map.empty;
+            DefaultTexts = Map.empty;
             ParameterDefaults = Map.empty;
             DefaultCalls = Set.empty;
             LambdaDefaults = Map.empty;
