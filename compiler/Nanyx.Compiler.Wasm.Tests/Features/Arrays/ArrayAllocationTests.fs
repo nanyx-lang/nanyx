@@ -40,10 +40,11 @@ let ``Arrays - init and create make one block`` () =
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]
-let ``Arrays - map makes one block for the array it gives`` () =
+let ``Arrays - map of an array nothing else refers to makes no block of its own`` () =
     use program = instantiateWasm program []
     let liveBefore = program.LiveBlocks
-    Assert.Equal((2, 999000), allocationsOf program "mapped" 1000)
+    // The array `init` made, which the map writes into (see `ArrayInPlaceTests`).
+    Assert.Equal((1, 999000), allocationsOf program "mapped" 1000)
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]

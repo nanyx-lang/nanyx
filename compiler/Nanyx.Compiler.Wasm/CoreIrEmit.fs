@@ -1101,6 +1101,10 @@ type private FunctionEmitter(context: EmitContext) =
             join "\n    " [ atoms [ list ]; $"call ${CoreIrArrays.ofListName (arrayElement ty)}" ]
         | [ array ] when name = Intrinsics.arrayToList ->
             join "\n    " [ arrayAt array; $"call ${CoreIrArrays.toListName (arrayElement (arrayTy array))}" ]
+        | _ when CoreIrEmitArraysInPlace.intrinsics.Contains name ->
+            let tools: CoreIrEmitArraysInPlace.Tools =
+                { Touching = touching; FreshLocal = freshLocal; Helper = helper; DropValue = dropValue }
+            CoreIrEmitArraysInPlace.emit tools atoms name args
         | _ -> internalError $"the array intrinsic '{name}' with {args.Length} arguments"
 
     /// The code that copies a spread array's elements, in `source`, into a new one, in `target`, from the index `at`: a loop

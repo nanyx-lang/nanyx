@@ -83,6 +83,7 @@
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
     <Compile Include="CoreIrEmitReads.fs" />
+    <Compile Include="CoreIrEmitArraysInPlace.fs" />
     <Compile Include="CoreIrEmit.fs" />
     <Compile Include="CoreIrCachedValues.fs" />
     <Compile Include="ComponentValues.fs" />

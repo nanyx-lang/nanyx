@@ -471,6 +471,19 @@ allocation `reusing` a token.
   builds a list front to back, in cells nothing else sees yet (`MList.add`). `__nanyx_list_set_head` changes a
   cell's element the same way, which is how `MList.set` changes an element of its own cells without copying them.
   All three are written out where they are used (`CoreIrEmit.fs`), with no helper.
+- **Arrays in place.** `array.map`, `filter`, `reverse` and the sorts write into the array's own block when nothing
+  else refers to it ([#2188](https://github.com/nanyx-lang/nanyx/issues/2188)). `__nanyx_array_exclusive` takes the
+  array over, as `__nanyx_is_exclusive` does, and gives it back if its count was 1, or else a copy, each element with a
+  reference of the copy's own, giving up its reference to the original; what it gives back is then written into.
+  `__nanyx_array_set` changes an element, giving up the one it held, and `__nanyx_array_truncate` gives up the elements
+  from an index on and makes that the length, which is how `filter` shortens the block it moved the kept elements to
+  the front of: the allocator frees a block by its own size word, not by the array's length. `map` writes each `f(x)`
+  over `x` only where the two take the same room, which `__nanyx_array_fits` reads from the types (an `int` for an
+  `int`, a pointer for a pointer); `__nanyx_array_take` takes an element out with its slot's reference,
+  `__nanyx_array_replace` writes the result there, and `__nanyx_array_retyped` gives the block back as an array of
+  the results. Where the room differs, `map` makes a new array, and the in-place code compiled for those types is
+  `unreachable`. The sorts merge in place, with rotations, so they make no scratch array (Go's `sort.Stable`). All of
+  them are written out where they are used (`CoreIrEmitArraysInPlace.fs`).
 - **`[a, ...rest]`** is `[a] ++ rest` to the parser. It is lowered to a cell for `a` in front of `rest`, rather than
   a one-element list whose cell `++` copies, so that it allocates one cell, and can reuse one.
 
