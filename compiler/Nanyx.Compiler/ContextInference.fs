@@ -326,6 +326,40 @@ module internal ContextInference =
             && pending.ArgTys |> List.exists (fun ty -> not (Set.intersect scheme.Quantified (TypeEnv.freeTyVars (resolveSoFar state ty))).IsEmpty)
         { state with PendingContextInstances = state.PendingContextInstances |> List.filter (onOwnVariables >> not) }
 
+    /// How many of the arguments of the context `ctxName` are its own parameters, before its associated types (see
+    /// `AssociatedTypes`).
+    let private writtenCount (state: InferState) (ctxName: Identifier) =
+        TypeResolution.tryFindTypeDef ctxName state
+        |> Option.map (fun info -> info.Parameters.Length - info.AssociatedTypes.Length)
+        |> Option.defaultValue System.Int32.MaxValue
+
+    /// The name an annotation writes each associated type among the arguments of the contexts `required` by, where it
+    /// is a variable `isOwn` picks out, which the def's type doesn't name: the context's name for it, as a signature
+    /// writes it, `elem` in `[Iterable(a), ToString(elem)] a -> ()`.
+    let private associatedNamesOf (state: InferState) (isOwn: int -> bool) (required: (Identifier * Ty list) list) : Map<int, string> =
+        required
+        |> List.collect (fun (ctxName, args) ->
+            let associated = TypeResolution.tryFindTypeDef ctxName state |> Option.map _.AssociatedTypes |> Option.defaultValue []
+            List.skip (min (writtenCount state ctxName) args.Length) args
+            |> List.mapi (fun index arg -> arg, List.tryItem index associated)
+            |> List.choose (function TyVar v, Some associatedName when isOwn v.Id -> Some (v.Id, associatedName) | _ -> None))
+        |> List.distinctBy fst
+        |> Map.ofList
+
+    /// `state` with each of `ids`, variables of the contexts `required` that `defTy` doesn't name, made one with a variable
+    /// of the name the annotation gives it: an associated type the def's type doesn't name is a variable of its body
+    /// alone, which the backend finds by that name, as it does a written signature's (see `TypedModule.AssociatedArguments`).
+    let private nameAssociated (associatedNames: Map<int, string>) (ids: Set<int>) (defTy: Ty) (required: (Identifier * Ty list) list) (state: InferState) : InferState =
+        let names = annotationNames associatedNames defTy required
+        ids
+        |> Seq.choose (fun id -> names |> Map.tryFind id |> Option.map (fun varName -> id, varName))
+        |> Seq.fold (fun (next: InferState) (id, varName) ->
+            let namedVar = TyVar.ordinary next.NextId (Some varName)
+            let var = required |> List.collect (snd >> List.collect varsInOrder) |> List.find (fun v -> v.Id = id)
+            { next with
+                NextId = next.NextId + 1
+                Constraints = (TyVar var, TyVar namedVar, Equal, SourceSpan.none) :: next.Constraints }) state
+
     /// Finds the instances the calls in the unannotated top-level def `name` (declared as `symbol`) left to be found
     /// once it was inferred, now that it is generalised as `scheme`. A call whose arguments turned out to be variables
     /// of the def's own type finds the instance the def then requires itself; one whose arguments turned out to be
@@ -346,11 +380,7 @@ module internal ContextInference =
         let state = checkRestsAtCalls name symbol scheme state.PendingContextInstances state
         let pending, others = state.PendingContextInstances |> List.partition (fun p -> p.Def = name)
         let state = { state with PendingContextInstances = others }
-        // How many of a context's arguments are its own parameters, before its associated types (see `AssociatedTypes`).
-        let writtenOf (ctxName: Identifier) =
-            TypeResolution.tryFindTypeDef ctxName state
-            |> Option.map (fun info -> info.Parameters.Length - info.AssociatedTypes.Length)
-            |> Option.defaultValue System.Int32.MaxValue
+        let writtenOf = writtenCount state
         let key (ctxName: Identifier, args: Ty list) =
             ctxName, args |> List.truncate (writtenOf ctxName) |> List.map (function TyVar v -> v.Id | _ -> -1)
         // A call's arguments, if those its context is chosen by are each a variable of the def's own type, with the types
@@ -412,18 +442,7 @@ module internal ContextInference =
                 | Some vars -> [ p.Context, vars ]
                 | None -> reduced p argTys)
             |> List.distinctBy key
-        // An associated type the def's type doesn't name is written by the context's name for it, as a signature
-        // writes it: `[Iterable(a), ToString(elem)] a -> ()`.
-        let associatedNames =
-            let own = Set.difference quantified scheme.Quantified
-            required
-            |> List.collect (fun (ctxName, args) ->
-                let associated = TypeResolution.tryFindTypeDef ctxName state |> Option.map _.AssociatedTypes |> Option.defaultValue []
-                associatedOf ctxName args
-                |> List.mapi (fun index arg -> arg, List.tryItem index associated)
-                |> List.choose (function TyVar v, Some associatedName when own.Contains v.Id -> Some (v.Id, associatedName) | _ -> None))
-            |> List.distinctBy fst
-            |> Map.ofList
+        let associatedNames = associatedNamesOf state (Set.difference quantified scheme.Quantified).Contains required
         let written = if required.IsEmpty then None else annotationWith associatedNames scheme.Type required
         let ownInstance (ctxName: Identifier) (var: TyVar) =
             match written, required |> List.tryFindIndex (fun required -> key required = (ctxName, [ var.Id ])) with
@@ -454,19 +473,7 @@ module internal ContextInference =
             match written with
             | Some (contexts, signature) ->
                 let contextTys = required |> List.map TyApply
-                // An associated type the def's type doesn't name is a variable of its body alone, which the backend
-                // finds by the name the annotation gives it, as it does a written signature's (see
-                // `TypedModule.AssociatedArguments`): it is named so.
-                let names = annotationNames associatedNames scheme.Type required
-                let current =
-                    Set.difference quantified scheme.Quantified
-                    |> Seq.choose (fun id -> names |> Map.tryFind id |> Option.map (fun varName -> id, varName))
-                    |> Seq.fold (fun (next: InferState) (id, varName) ->
-                        let namedVar = TyVar.ordinary next.NextId (Some varName)
-                        let var = required |> List.collect (snd >> List.collect varsInOrder) |> List.find (fun v -> v.Id = id)
-                        { next with
-                            NextId = next.NextId + 1
-                            Constraints = (TyVar var, TyVar namedVar, Equal, SourceSpan.none) :: next.Constraints }) current
+                let current = nameAssociated associatedNames (Set.difference quantified scheme.Quantified) scheme.Type required current
                 let registered = registerContextRequirement current name contexts (Some signature)
                 Some (TypeExpr.synthetic (TypeWithContext(contexts, signature))),
                 match symbol with
@@ -529,9 +536,16 @@ module internal ContextInference =
         if candidates.IsEmpty || scheme.Quantified.IsEmpty then state
         else
             let subst = fst (Solving.solve state.Constraints)
+            // A call whose context is chosen by the def's own variables, with the types its context's associated types
+            // are at, which need not be the def's own: `Num`'s `fraction` for `v * v` (#3427).
             let ownVars (p: PendingContextInstance) =
-                let vars = p.ArgTys |> List.map (Unifier.applySolved subst >> function TyVar v when scheme.Quantified.Contains v.Id -> Some v | _ -> None)
-                if vars |> List.forall Option.isSome then Some (p, vars |> List.map Option.get) else None
+                let args = p.ArgTys |> List.map (Unifier.applySolved subst)
+                let written = writtenCount state p.Context
+                let own =
+                    args
+                    |> List.indexed
+                    |> List.forall (fun (index, ty) -> index >= written || (match ty with TyVar v -> scheme.Quantified.Contains v.Id | _ -> false))
+                if own then Some (p, args) else None
             let taken = candidates |> List.rev |> List.choose ownVars
             // An operator on a structure of the def's own variables, as `[a] == [b]`, is left to the def around it,
             // which derives the structure's instance from those of the variables (see `InferState.LocalStructureInstances`):
@@ -548,10 +562,20 @@ module internal ContextInference =
                     |> List.collect (Unifier.applySolved subst >> WellKnownContexts.comparedVars)
                     |> List.filter (fun v -> scheme.Quantified.Contains v.Id)
                     |> List.map (fun v -> p.Context, [ v ]))
-            let key (ctxName: Identifier, vars: TyVar list) = ctxName, vars |> List.map _.Id
-            let required = (taken |> List.map (fun (p, vars) -> p.Context, vars)) @ structures |> List.distinctBy key
-            match annotation scheme.Type required with
+            let key (ctxName: Identifier, args: Ty list) =
+                ctxName, args |> List.truncate (writtenCount state ctxName) |> List.map (function TyVar v -> v.Id | _ -> -1)
+            let required = (taken |> List.map (fun (p, args) -> p.Context, args)) @ (structures |> List.map (fun (ctxName, vars) -> ctxName, List.map TyVar vars)) |> List.distinctBy key
+            // The associated types' variables, which the def's type doesn't name.
+            let associated =
+                required
+                |> List.collect (fun (ctxName, args) -> List.skip (min (writtenCount state ctxName) args.Length) args |> List.collect varsInOrder)
+                |> List.map _.Id
+                |> List.filter (scheme.Quantified.Contains >> not)
+                |> Set.ofList
+            let associatedNames = associatedNamesOf state associated.Contains required
+            match annotationWith associatedNames scheme.Type required with
             | Some (contexts, signature) when not required.IsEmpty ->
+                let state = nameAssociated associatedNames associated scheme.Type required state
                 let instances =
                     taken
                     |> List.fold (fun instances (p, vars) ->
@@ -580,15 +604,15 @@ module internal ContextInference =
                     |> OrderingOperators.callHelpers inputOf (operators |> List.filter OrderingOperators.isPending)
                 let registered =
                     structures
-                    |> List.distinctBy key
+                    |> List.distinctBy (fun (ctxName, vars) -> key (ctxName, List.map TyVar vars))
                     |> List.fold (fun (current: InferState) (ctxName, vars) ->
-                        let context = contexts.[required |> List.findIndex (fun required -> key required = key (ctxName, vars))]
+                        let context = contexts.[required |> List.findIndex (fun required -> key required = key (ctxName, List.map TyVar vars))]
                         let v = List.head vars
                         let byContext = current.LocalStructureInstances |> Map.tryFind v.Id |> Option.defaultValue Map.empty
                         { current with LocalStructureInstances = current.LocalStructureInstances |> Map.add v.Id (byContext |> Map.add ctxName context) }) registered
                 match symbol with
                 | Some symbol ->
-                    let contextTys = required |> List.map (fun (ctxName, vars) -> TyApply(ctxName, vars |> List.map TyVar))
+                    let contextTys = required |> List.map TyApply
                     { registered with InferredContextTypes = registered.InferredContextTypes |> Map.add symbol contextTys }
                 | None -> registered
             | _ -> state

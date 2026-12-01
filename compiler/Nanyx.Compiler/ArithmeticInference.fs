@@ -91,26 +91,10 @@ module internal ArithmeticInference =
                 let stays =
                     match generalising with
                     | LocalDef -> fun (_: PendingArithmetic) (ty: Ty) -> not (isOwn ty)
-                    // One on a variable the def is not generic in is the def around it's to settle. A local def requires
-                    // no context with associated types, such as `Num`'s `fraction`, which `ContextInference.resolveLocal`
-                    // can't write yet: the operators on a variable that would need one are on numbers (#3427).
+                    // One on a variable the def is not generic in is the def around it's to settle.
                     | InferredLocalDef ->
                         let requires = required (fun () -> false)
-                        let needsAssociated =
-                            resolved
-                            |> List.filter (fun (pending, ty) -> isOwn ty && requires pending)
-                            |> List.groupBy snd
-                            |> List.filter (fun (_, operators) ->
-                                operators
-                                |> List.map (fun (pending, _) -> pending.MemberName)
-                                |> List.distinct
-                                |> OperatorContexts.covering state
-                                |> Option.defaultValue []
-                                |> List.exists (fun context ->
-                                    TypeResolution.tryFindTypeDef context state |> Option.exists (fun info -> not info.AssociatedTypes.IsEmpty)))
-                            |> List.map fst
-                            |> Set.ofList
-                        fun pending ty -> not (isOwn ty) || (requires pending && not (needsAssociated.Contains ty))
+                        fun pending ty -> not (isOwn ty) || requires pending
                     // A def with a type error requires nothing, since the error may be what left the variable unsolved:
                     // its callers did nothing wrong, and its error is reported once (#3361).
                     | TopLevelDef(_, span) ->
