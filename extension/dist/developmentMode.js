@@ -108,26 +108,18 @@ function isRunning(pid) {
 }
 /**
  * Calls `rebuilt` once the folder holding `executable` has changed and then been quiet for a moment.
- * When `rebuilt` throws (the build may still hold a file open) it is tried again a few times. A change
- * while `rebuilt` runs waits for it to finish, so two restarts never overlap.
+ * When `rebuilt` throws (the build may still hold a file open) it is tried again a few times.
  */
 function watchBuild(executable, rebuilt, log) {
     const folder = path.dirname(executable);
     let timer;
     let retries = 0;
-    let running = false;
-    let changedWhileRunning = false;
     const schedule = (delay) => {
         if (timer) {
             clearTimeout(timer);
         }
         timer = setTimeout(async () => {
             timer = undefined;
-            if (running) {
-                changedWhileRunning = true;
-                return;
-            }
-            running = true;
             try {
                 await rebuilt();
                 retries = 0;
@@ -141,13 +133,6 @@ function watchBuild(executable, rebuilt, log) {
                     retries = 0;
                     log(`Gave up copying the new build: ${error instanceof Error ? error.message : String(error)}`);
                 }
-            }
-            finally {
-                running = false;
-            }
-            if (changedWhileRunning) {
-                changedWhileRunning = false;
-                schedule(SETTLE_DELAY);
             }
         }, delay);
     };

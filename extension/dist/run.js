@@ -34,15 +34,13 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteDbgChannels = deleteDbgChannels;
-exports.watchPackageFiles = watchPackageFiles;
-exports.run = run;
+exports.runFile = runFile;
 const crypto_1 = require("crypto");
 const fs = __importStar(require("fs"));
 const os = __importStar(require("os"));
 const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const dbgValues_1 = require("./dbgValues");
-const runTarget_1 = require("./runTarget");
 /** The files runs still going write their `dbg`s to, which are deleted when the run ends or the extension stops. */
 const channels = new Set();
 /** Deletes the files of the runs still going, as the extension stops. */
@@ -52,36 +50,24 @@ function deleteDbgChannels() {
 }
 /** How often a run's `dbg` file is read for what it has written since. */
 const readEvery = 200;
-/** The context key listing the visible `.nyx` files that are in a package, whose editors show the button that runs it. */
-const contextPackageFiles = "nanyx.packageFiles";
-/** Keeps `nanyx.packageFiles` up to date as editors open and close and manifests are made and deleted. */
-function watchPackageFiles() {
-    const update = () => {
-        const files = vscode.window.visibleTextEditors
-            .map((editor) => editor.document.uri)
-            .filter((uri) => uri.scheme === "file" && uri.fsPath.endsWith(".nyx"))
-            .map((uri) => uri.fsPath);
-        void vscode.commands.executeCommand("setContext", contextPackageFiles, (0, runTarget_1.filesInPackages)([...new Set(files)]));
-    };
-    const manifests = vscode.workspace.createFileSystemWatcher("**/*.nyxp", false, true, false);
-    update();
-    return [manifests, manifests.onDidCreate(update), manifests.onDidDelete(update), vscode.window.onDidChangeVisibleTextEditors(update)];
-}
 /**
- * Runs a saved `.nyx` file, or a package by its directory, with `nanyx run`, as a task: the program gets a terminal of
- * its own in the panel, so it can read from stdin and be stopped with Ctrl+C, and running it again reuses it.
+ * Runs a saved `.nyx` file with `nanyx run`, as a task: the program gets a terminal of its own in the
+ * panel, so it can read from stdin and be stopped with Ctrl+C, and running the file again reuses it.
  * In development mode it runs with `--timings`, so the terminal shows how long each module took to check.
  * Its `dbg`s go to a file of their own (`--dbg-to`), which is read as the program runs, and `dbg` shows their values
  * in the editor, not in the terminal.
  */
-async function run(executable, target, dbg) {
-    const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(target.target));
+async function runFile(executable, file, dbg) {
+    const folder = vscode.workspace.getWorkspaceFolder(file);
+    const name = path.basename(file.fsPath);
     const channel = path.join(os.tmpdir(), `nanyx-dbg-${(0, crypto_1.randomUUID)()}.jsonl`);
-    const timings = vscode.workspace.getConfiguration("nanyx").get("developmentMode", false);
-    const args = (0, runTarget_1.runArguments)(target, channel, timings);
-    const task = new vscode.Task((0, runTarget_1.runTaskDefinition)(target), folder ?? vscode.TaskScope.Global, `run ${target.name}`, "nanyx", 
+    const args = ["run", "--dbg-to", channel, file.fsPath];
+    if (vscode.workspace.getConfiguration("nanyx").get("developmentMode", false)) {
+        args.push("--timings");
+    }
+    const task = new vscode.Task({ type: "nanyx", command: "run", file: file.fsPath }, folder ?? vscode.TaskScope.Global, `run ${name}`, "nanyx", 
     // A process, not a shell command line, so a path with spaces or quotes in it needs no escaping.
-    new vscode.ProcessExecution(executable, args, { cwd: (0, runTarget_1.runDirectory)(target, folder?.uri.fsPath) }), 
+    new vscode.ProcessExecution(executable, args, { cwd: folder?.uri.fsPath ?? path.dirname(file.fsPath) }), 
     // No problem matcher: the language server already reports the file's errors in the editor.
     []);
     task.presentationOptions = {
