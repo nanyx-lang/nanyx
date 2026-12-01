@@ -294,6 +294,10 @@ module DiagnosticCodes =
     let PositionalFieldDefault = code 330 "Default on a positional field" Severity.Error
     /// A default on a field of a type no `type` declares, as an annotation's, or of one declared in a block.
     let DefaultWithoutTypeName = code 331 "Default without a type's name" Severity.Error
+    /// `x? = o`, which gives an option as it is, for a field that isn't marked optional with `?`.
+    let NotAnOptionalField = code 332 "Option given to a field that isn't optional" Severity.Error
+    /// `p with (x = v)`, where `x` is a field marked optional with `?` and `v` isn't an option.
+    let OptionalFieldInWith = code 333 "Optional field set in a with" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -333,7 +337,7 @@ module DiagnosticCodes =
           RecordingOfAnotherProgram; ReplayDiverged; UnreadableRecording; RunNotRecordable
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
-          FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName
+          FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

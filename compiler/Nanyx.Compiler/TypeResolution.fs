@@ -689,6 +689,7 @@ let private readTypeDefBody (state: InferState) (name: Identifier) (modifiers: T
               Doc = ""
               FieldAttributes = Map.empty
               FieldDefaults = Map.empty
+              OptionalFields = Set.empty
               IsDimension = false }
         let ty, next = typeExprToTy { state with TypeDefs = state.TypeDefs |> Map.add name self } body
         match RecursiveAliases.selfReferences ty with
@@ -821,6 +822,20 @@ let private fieldDefaultsOf (name: Identifier) (body: TypeExpr) : Map<string, st
         |> Map.ofList
     | _ -> Map.empty
 
+/// The named fields of `body`, a record type's definition, written `x?: T` (see `OptionalFieldSyntax`).
+let private optionalFieldsOf (body: TypeExpr) : Set<string> =
+    match body.Kind with
+    | TypeRecord fields ->
+        fields
+        |> List.choose (function
+            | TypeField(fieldName, _, Some fieldType, defaultValue) ->
+                match fieldType, defaultValue with
+                | OptionalFieldSyntax.Declared _ -> Some fieldName
+                | _ -> None
+            | _ -> None)
+        |> Set.ofList
+    | _ -> Set.empty
+
 /// The attributes written before the fields of `body`, a record type's definition, by each field's name.
 let private fieldAttributesOf (body: TypeExpr) : Map<string, FieldAttribute list> =
     match body.Kind with
@@ -910,6 +925,7 @@ let private setUpTypeDef (state: InferState) (name: Identifier) (modifiers: Type
           Doc = ""
           FieldAttributes = Map.empty
           FieldDefaults = Map.empty
+          OptionalFields = Set.empty
           IsDimension = false }
     { Name = name
       Modifiers = modifiers
@@ -975,6 +991,7 @@ let private finishTypeDef (originalTypeVars: Map<TypeVarKey, TyVar>) (setup: Typ
           Doc = ""
           FieldAttributes = if isContextDef modifiers then Map.empty else fieldAttributesOf body
           FieldDefaults = if isContextDef modifiers then Map.empty else fieldDefaultsOf name body
+          OptionalFields = if isContextDef modifiers then Set.empty else optionalFieldsOf body
           IsDimension = false }
     // A name of the type in its own definition refers to it, as any other does.
     let next = selfReferences |> List.fold (fun state typeExpr -> recordTypeReference typeExpr info state) next

@@ -306,7 +306,19 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             | Some (Ok qualified) -> inferExpr env (AttachedContextDefs.record expr.Id qualified state) { expr with Kind = IdentifierExpr qualified }
             | Some (Error errors) -> Error errors
             | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
+    // `x? = o` that no optional field of a type expected here takes (see `FieldDefaults.optionalArguments`).
+    | OptionalFieldSyntax.Given _ ->
+        let message =
+            "`x? = ...` gives an option as it is to a field of a type marked optional with `?`, and this isn't one: write `x = ...` to give a value of the field's type"
+        Error [ Diagnostics.at DiagnosticCodes.NotAnOptionalField expr.Span message ]
     | SpreadSyntax.Call parts ->
+        let parts, state =
+            match FieldDefaults.expectedWithOptionals state expr with
+            | Some info ->
+                let fields = parts |> List.map (function SpreadRecord record -> PositionalField record | SpreadField(name, value) -> NamedField(name, value))
+                let fields, state = FieldDefaults.optionalArguments state info fields
+                fields |> List.map (function PositionalField record -> SpreadRecord record | NamedField(name, value) -> SpreadField(name, value)), state
+            | None -> parts, state
         RecordSpread.infer inferExpr env state expr parts
         |> Result.map (fun (typed, next) ->
             let recordTy, next = FieldDefaults.fillLiteral next expr typed.Type
@@ -397,6 +409,11 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             let recordTy, current = FieldDefaults.fillLiteral current expr (tupleRecordType (itemExprs |> List.map _.Type))
             mkTypedExpr expr recordTy None None None, current)
     | RecordExpr fields ->
+        // What it gives an optional field of the type expected of it is the option it is (see `FieldDefaults`).
+        let fields, state =
+            match FieldDefaults.expectedWithOptionals state expr with
+            | Some info -> FieldDefaults.optionalArguments state info fields
+            | None -> fields, state
         let state = ExpectedLiterals.intoRecordFields state expr fields
         // The positional fields are inferred first, then the named ones, each in the order they are written.
         let positional = fields |> List.choose (function PositionalField value -> Some value | NamedField _ -> None)

@@ -113,6 +113,35 @@ module FieldDefaultSyntax =
     /// The name of the function that gives the default of `field`, a field of the type named `typeName`.
     let defName (typeName: Identifier) (field: Identifier) = $"{typeName}.__default_{field}"
 
+/// `repository?: string`, a field of a type that may be absent (see the records page): shorthand for
+/// `repository: #some(string) | #none = #none`, which the parser reads it as, made up where `string` is written. A
+/// literal or call that fills it in gives `repository = v`, a `string` it wraps in `#some`, or `repository? = o`, an
+/// option it passes as it is, which the parser reads as a call to the built-in "__optional" with `o`.
+module OptionalFieldSyntax =
+    let builtIn = "__optional"
+
+    /// The type and the default that `x?: T` is read as, for `T` written as `written`.
+    let declared (written: TypeExpr) : TypeExpr * Expression =
+        let at kind = TypeExpr.at written.Span kind
+        at (TypeUnion [ at (TypeTag("some", Some written)); at (TypeTag("none", None)) ]), Expression.at written.Span (TagExpr("none", None))
+
+    /// `T`, where a field's type and default are what `x?: T` is read as (see `declared`).
+    let (|Declared|_|) (fieldType: TypeExpr, defaultValue: Expression option) : TypeExpr option =
+        match fieldType.Kind, defaultValue with
+        | TypeUnion [ { Kind = TypeTag("some", Some written) } as some; { Kind = TypeTag("none", None) } as none ], Some { Kind = TagExpr("none", None); Span = span } when
+            written.Span = fieldType.Span && some.Span = fieldType.Span && none.Span = fieldType.Span && span = fieldType.Span ->
+            Some written
+        | _ -> None
+
+    /// The value `x? = o` gives, for `o` written as `value`.
+    let given (value: Expression) = Expression.at value.Span (FunctionCall(builtIn, None, [ value ]))
+
+    /// The option `x? = o` gives as it is.
+    let (|Given|_|) (kind: ExpressionKind) =
+        match kind with
+        | FunctionCall(name, _, [ value ]) when name = builtIn -> Some value
+        | _ -> None
+
 /// `record with (f = v, ...)` (see the records page): a call to the built-in "__with" with the record and a record of the
 /// updated fields.
 module WithSyntax =

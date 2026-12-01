@@ -5,12 +5,14 @@ order: 38
 ---
 
 > **Status: decided; being built.** The manifest's `from` tags
-> ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)) and defaults on a type's fields
-> ([#3387](https://github.com/nanyx-lang/nanyx/issues/3387), [Fields with defaults](../tour/records#fields-with-defaults)
-> and [its Deep dive](../deep-dives/field-defaults)) are built. The rest is filed in stages:
+> ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)), defaults on a type's fields
+> ([#3387](https://github.com/nanyx-lang/nanyx/issues/3387), [Fields with defaults](../tour/records#fields-with-defaults))
+> and optional fields ([#3513](https://github.com/nanyx-lang/nanyx/issues/3513),
+> [Fields that may be absent](../tour/records#fields-that-may-be-absent)) are built, with
+> [a Deep dive](../deep-dives/field-defaults). The rest is filed in stages:
 >
 > 1. Defaults on a type's fields, [#3387](https://github.com/nanyx-lang/nanyx/issues/3387): built.
-> 2. Optional fields, `x?: T`, [#3513](https://github.com/nanyx-lang/nanyx/issues/3513).
+> 2. Optional fields, `x?: T`, [#3513](https://github.com/nanyx-lang/nanyx/issues/3513): built.
 > 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514).
 > 4. The tools, [#3515](https://github.com/nanyx-lang/nanyx/issues/3515), and `nanyx bump`,
 >    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516).

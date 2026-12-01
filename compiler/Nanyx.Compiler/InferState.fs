@@ -364,6 +364,10 @@ type InferState =
             /// The fields a literal or a constructor call leaves out that its type's defaults fill in, by the node of the literal
             /// or call, each with the call of the function that gives its default (see `FieldDefaults`).
             FilledDefaults: Map<NodeId, (Identifier * Expression) list>;
+            /// The values a literal or a constructor call gives its type's optional fields, by node: one written `x = v`,
+            /// wrapped in the `#some` at the node given, and one written `x? = o`, given as it is, with none (see
+            /// `FieldDefaults.optionalArguments`).
+            OptionalArguments: Map<NodeId, NodeId option>;
             /// The calls of the built-in `assert`, by node, which the compiler writes out with what their message needs
             /// once the module is typed (see `Asserts`).
             Asserts: Set<NodeId>;
@@ -611,6 +615,7 @@ let emptyState =
             OperatorInstances = Map.empty;
             ReadAs = Map.empty;
             FilledDefaults = Map.empty;
+            OptionalArguments = Map.empty;
             Asserts = Set.empty;
             Inferred = Map.empty;
             BuiltInProperties = Map.empty;

@@ -3173,6 +3173,35 @@ type Server = (name: string, limits: (requests: int = 100, bytes: int))  -- erro
 To fix it, declare a type with the field, `type Limits = (requests: int = 100, bytes: int)`, write the default there,
 and use the type: `limits: Limits`.
 
+# NYX0332: Option given to a field that isn't optional
+
+`x? = o` gives an option to a [field marked optional](../tour/records#fields-that-may-be-absent) with `?` as it is, and
+the field it names isn't one, or the record has no type that says which fields are:
+
+```nanyx
+type Pet = (name: string, nickname?: string)
+
+def rex = Pet(name? = #some("Rex"))  -- error NYX0332: `x? = ...` gives an option as it is to a field of a type marked optional with `?`, and this isn't one: ...
+```
+
+To fix it, give the field a value of its type, `name = "Rex"`.
+
+# NYX0333: Optional field set in a with
+
+`with` sets an optional field to a value that isn't an option. `with` sets a field to what it is given as it is, since
+the record it updates may not carry its type's name, so it doesn't wrap the value in `#some` as a literal of the type
+does:
+
+```nanyx
+type Pet = (name: string, nickname?: string)
+
+def rex = Pet(name = "Rex")
+def named = rex with (nickname = "Rexy")  -- error NYX0333: 'nickname' is marked optional with `?`, so it holds `#some(...)` or `#none`, ...
+```
+
+To fix it, give it an option, `rex with (nickname = #some("Rexy"))`, or make the record with the type's constructor and
+a spread, `Pet(...rex, nickname = "Rexy")`, which wraps the value.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

@@ -1,10 +1,11 @@
 ---
 title: "Field defaults"
-description: "How a default on a type's field is declared as a function, filled in by the type checker, and called by the backend"
+description: "How a default on a type's field, and a field marked optional, are declared, filled in by the type checker, and given to the backend"
 order: 12.6
 ---
 
-[Fields with defaults](../tour/records#fields-with-defaults) describes the language, and
+[Fields with defaults](../tour/records#fields-with-defaults) and [Fields that may be
+absent](../tour/records#fields-that-may-be-absent) describe the language, and
 [Defaults](../work-in-progress/record-defaults) in Work in progress the stages still to come. This page says how the
 compiler builds them: a pass before type checking declares a function for each default, the type checker gives each
 field a literal or a constructor call leaves out the type it is declared at, and the backend is given a call of the
@@ -76,3 +77,23 @@ node of the literal or call. When the module is turned back into syntax for the 
 literal's fields, or the constructor call's, which become a record if they were none, a tuple or a spread. The backend
 then compiles the call as it does any other, at the type recorded for it, so a generic type's default is compiled at
 the type the record is made at.
+
+# Optional fields
+
+The parser reads `x?: T` as what it is shorthand for, `x: #some(T) | #none = #none`: the union and the default are made
+up where `T` is written, which is how `OptionalFieldSyntax.Declared` tells one apart from that union written out, so
+that the formatter writes it back as `x?: T`. Its default is declared and filled in as any other's.
+`TypeDefInfo.OptionalFields` names the fields written so. A `?` after a field's name in a literal or a call's arguments,
+`x? = o`, is read as `o` passed to the built-in `__optional` (`OptionalFieldSyntax.given`).
+
+`FieldDefaults.optionalArguments` is given the fields of a literal whose expected type is a type with optional fields,
+or of a call of its constructor, before they are inferred. It replaces each value given an optional field by the
+option it is: `x = v` by `#some(v)`, a node made up for it, and `x? = o` by `o`. The fields are inferred as replaced,
+and `OptionalArguments` notes, by the node of each value as written, the node of the `#some` it is wrapped in, or none,
+for `writeFilled` to write the same in the syntax the backend reads. An `__optional` that no optional field took is left
+to inference, which reports it (`NYX0332`). Which form is meant is decided by how the field is written, never by the
+value's type.
+
+`with` is structural, so it gives no field a default and wraps no value. Where the record it updates is of a type whose
+field is optional, and the value set is of a type that can't be an option, it reports `NYX0333`
+(`FieldDefaults.valueForOptional`), which says to write `#some(...)` or to use the constructor with a spread.

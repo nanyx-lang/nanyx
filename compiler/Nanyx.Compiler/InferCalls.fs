@@ -158,7 +158,10 @@ let rec internal inferCall
                                 errors <- errors @ [ NameSuggestions.unknown DiagnosticCodes.UnknownMember nameSpan $"The record has no member '{fieldName}' to update" fields.Keys fieldName ]
                             | Some fieldTy ->
                                 match inferExpr env current valueExpr with
-                                | Ok (typedValue, next) -> current <- addConstraintAt valueExpr.Span typedValue.Type fieldTy next
+                                | Ok (typedValue, next) ->
+                                    match FieldDefaults.valueForOptional next typedBase baseExpr fieldName valueExpr typedValue with
+                                    | Some error -> errors <- errors @ [ error ]
+                                    | None -> current <- addConstraintAt valueExpr.Span typedValue.Type fieldTy next
                                 | Error err -> errors <- errors @ err
                         | PositionalField valueExpr -> errors <- errors @ [ Diagnostics.at DiagnosticCodes.InvalidRecordUpdate valueExpr.Span "This field has no name, and `with` updates fields by name: write `name = value`" ]
                     if errors.IsEmpty then Ok (mkTypedExpr expr typedBase.Type None None None, current)
@@ -477,6 +480,9 @@ let rec internal inferCall
                 // What a bounded type's constructor makes must be within its bound, once its arguments are known.
                 if not info.Bound.IsEmpty then
                     current <- { current with PendingBounds = (expr.Span, info, madeTy) :: current.PendingBounds }
+                // What the call gives an optional field is the option it is (see `FieldDefaults`).
+                let args, optioned = FieldDefaults.optionalCallArguments current info args
+                current <- optioned
                 let argResults =
                     args
                     |> List.map (fun arg ->
