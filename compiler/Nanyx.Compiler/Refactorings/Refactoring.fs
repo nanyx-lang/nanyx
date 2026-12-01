@@ -16,6 +16,8 @@ type RefactoringKind =
     | Inline
     /// `source.organizeImports`: organise imports.
     | OrganiseImports
+    /// `refactor.move`: move a def to another module.
+    | Move
 
 /// A refactoring that can be made at a selection: its title, as an editor's menu shows it, and the edits that make it.
 /// `Rename` is where, in the text the edits make, a name the refactoring made up starts, for an editor to start
