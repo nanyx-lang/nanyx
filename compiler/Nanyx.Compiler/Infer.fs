@@ -948,7 +948,15 @@ and private inferLambdaAfterTypeOfs (env: TypeEnv) (state: InferState) (lambda: 
             match expectedInputOpt with
             | Some expectedInput -> expectedInput
             | None -> inputTypeFromArgs argTys
-        Ok (mkTypedExpr lambda (TyFunc(inputTy, bodyExpr.Type, used)) (Some bodyExpr) None None, withReturnConstraint)
+        // A body that failed to check gives back a variable that takes the error type only where nothing else says what
+        // it is: the constraint is older than the one the call it is passed to adds, which is solved first, so the
+        // lambda is of the function type the callee calls it at, and its trap is reached through that call (#3462).
+        let resultTy, withReturnConstraint =
+            if Unifier.isError bodyExpr.Type then
+                let result, next = freshVar withReturnConstraint
+                result, addConstraintAt body.Span result Unifier.errorType next
+            else bodyExpr.Type, withReturnConstraint
+        Ok (mkTypedExpr lambda (TyFunc(inputTy, resultTy, used)) (Some bodyExpr) None None, withReturnConstraint)
         // Called directly for a lambda whose input is known, not only through `inferExpr`.
         |> recordExprType
     | Error err -> Error err
