@@ -6,7 +6,9 @@ order: 12
 
 The parser (`compiler/Nanyx.Parser`) reads a file in three steps: a lexer turns the text into tokens, a layout pass
 makes the block structure that indentation gives them explicit, and a hand-written recursive-descent parser reads the
-tokens into the syntax tree (`Ast.fs`). What is still open is in issues:
+tokens into the syntax tree (`Ast.fs`). The names the parser desugars syntax into, and the active patterns that read
+them back, are the `...Syntax` modules in the files compiled after it, by topic: `ExpressionSyntax.fs`,
+`PatternSyntax.fs`, `MemorySyntax.fs`, `DeclarationSyntax.fs` and `IsSyntax.fs`. What is still open is in issues:
 recovering inside an item ([#2729](https://github.com/nanyx-lang/nanyx/issues/2729)) and whether a concrete syntax
 tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
 
