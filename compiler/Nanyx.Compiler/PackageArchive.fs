@@ -5,8 +5,9 @@ open System.IO
 open System.IO.Compression
 open System.Security.Cryptography
 
-/// The `.nyxpkg` format, a package as it is published and downloaded: a zip of its manifest, at the zip's root, and the
-/// source files its `sources` select, at their paths relative to it. Packing is deterministic, whatever machine packs:
+/// The `.nyxpkg` format, a package as it is published and downloaded: a zip of its manifest, at the zip's root, its
+/// readme and licence if it has them (see `documents`), and the source files its `sources` select, at their paths
+/// relative to it. Packing is deterministic, whatever machine packs:
 /// each file is written as UTF-8 with LF line endings and no byte-order mark, the entries are in order of their paths,
 /// stored rather than compressed, and they all have the same time, permissions and platform, so the same commit packs to
 /// the same bytes, and the same SHA-256, from a Windows checkout with CRLF line endings as from a Linux one. Stored,
@@ -68,12 +69,18 @@ module PackageArchive =
             entry <- entry + 46 + uint16At (entry + 28) + uint16At (entry + 30) + uint16At (entry + 32)
         zip
 
-    /// The bytes of `package`'s manifest and each of its source files, each at its path relative to the manifest, as a
-    /// packed package holds them (see `normalizedText`); or an error at each that isn't UTF-8.
+    /// The files beside a package's manifest that are packed with it if they are there: its readme, and its licence,
+    /// by any of the names a licence is usually given.
+    let documents = [ "README.md"; "LICENSE"; "LICENSE.md"; "LICENSE.txt" ]
+
+    /// The bytes of `package`'s manifest, each of its `documents` that is there, and each of its source files, each at
+    /// its path relative to the manifest, as a packed package holds them (see `normalizedText`); or an error at each that
+    /// isn't UTF-8.
     let private packedFiles (package: Package) : Result<(string * byte array) list, Diagnostic list> =
         let root = package.Manifest.Root
+        let present = documents |> List.map (fun name -> Path.Combine(root, name)) |> List.filter File.Exists
         let files =
-            package.Manifest.Path :: package.Sources
+            package.Manifest.Path :: present @ package.Sources
             |> List.map (fun file -> PackageModules.relativePath root file, normalizedText (File.ReadAllBytes file))
         match files |> List.filter (snd >> Option.isNone) with
         | [] -> Result.Ok(files |> List.map (fun (name, bytes) -> name, bytes.Value))
@@ -107,7 +114,7 @@ module PackageArchive =
                 )
                 madeOnUnix (stream.ToArray()))
 
-    /// `package`, packed with nothing but its manifest and its source files (see `packWith`).
+    /// `package`, packed with nothing but its manifest, its readme and licence, and its source files (see `packWith`).
     let pack (package: Package) : Result<byte array, Diagnostic list> = packWith [] package
 
     /// Unpacks `bytes`, a packed package, into `directory`, which must not exist yet: its manifest is at the zip's root,
