@@ -76,12 +76,16 @@ the `nanyx/libraryPackages` request: the document's build (`PackageCatalog.build
 a package's from `Package.modulesFor`), whose direct dependencies are listed, then the libraries the compiler ships
 (`StandardLibraryDocs.shippedLibraries`, the shipped packages that are neither hosts nor host libraries). A package's
 module is browsed with `nanyx/libraryModule` given the document too, which finds the package again from its build; its
-exports are read from a compile of the module's file in its package, kept until the file changes. A search reads every
-module of the standard library, the ones the public modules re-export included, and gives each match the same import;
-it doesn't read the packages yet. A match's context is satisfied where the matched type has an instance of it: the
+exports are read from a compile of the module's file in its package, kept until the file changes
+(`PackageCatalog.moduleExportsOf`). A search reads every module of the standard library, the ones the public modules
+re-export included, and gives each match the same import, and each public module of the packages the document's build
+depends on (`nanyx search` has no document, and reads only the library), each indexed once per compile of it. The
+shipped libraries the browser lists but the build doesn't depend on aren't read: compiling them all would make the
+first search take seconds. A match's context is satisfied where the matched type has an instance of it: the
 compiler's own, one of definitions attached to the type, or one derived from its parts, which
-`StructuralInstances.derivedFor` says from the same shapes the checker derives them by. Each search query is unified against every export; searching the packages too, and
-keying the index by a type's shape for bigger libraries, is [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
+`StructuralInstances.derivedFor` says from the same shapes the checker derives them by. An index keeps its exports by the shape of their type,
+how many inputs a function takes and what its result is written by (`LibrarySearch.shapeKey`), and a query is unified
+only with those whose shape fits its own, a variable fitting anything (`LibrarySearch.typeMatchesTried` counts them).
 
 Doc comments are kept in the compile, as types are: each module records those of its files when it is checked
 (`TypedModule.Docs`, a `DocTable` built by `DocTables.ofModule`, for a module split across files from each of its
