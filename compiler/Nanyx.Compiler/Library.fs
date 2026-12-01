@@ -318,8 +318,10 @@ module Compiler =
                         // A string pattern is a custom pattern declared for it (see `StringPatterns`), whose types are
                         // named as any others are.
                         let desugared, templateErrors = StringPatterns.rewrite desugared
+                        // Each default on a field of a type is a function declared for it (see `FieldDefaults`).
+                        let desugared, defaultErrors = FieldDefaults.declare desugared
                         let desugared, nameErrors = BuiltinTypeNames.replace declared desugared
-                        let nameErrors = TypeNames.definitionErrors declared @ templateErrors @ nameErrors
+                        let nameErrors = TypeNames.definitionErrors declared @ templateErrors @ defaultErrors @ nameErrors
                         let lowered = entries |> List.fold (fun acc entry -> Map.add entry.Attribute entry.Call acc) lowered
                         // The keywords it declares, read before `applyAttributes` takes a def's attribute away.
                         let ownKeywordKinds = Attributes.keywordKinds items
@@ -698,7 +700,7 @@ module Compiler =
                         state.References
                         state.Symbols
                         desugared
-                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors inferErrors @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors desugared inferErrors) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
                 let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError
@@ -710,7 +712,7 @@ module Compiler =
                     if moduleErrors.IsEmpty then fun expr -> expr, []
                     else DeferredErrors.deferErrors (DeferredErrors.sitesOf state mismatchErrors sourceRoot)
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
-                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.BuiltInProperties state.WorkflowBlocks resolvedItems
+                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.FilledDefaults state.BuiltInProperties state.WorkflowBlocks resolvedItems
                 let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
                 // Each `assert` is written out with its message's source text and values (see `Asserts`).
                 let isFunction (node: NodeId) =

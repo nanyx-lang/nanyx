@@ -287,6 +287,14 @@ module DiagnosticCodes =
     /// a width (see `StringPatterns`).
     let UnreadableStringPattern = code 328 "String pattern that can't be read" Severity.Error
 
+    // Field defaults.
+    /// A default on a field of a type, `timeout: Time = 30.s`, whose value needs a context (see `FieldDefaults`).
+    let FieldDefaultNeedsContext = code 329 "Default that needs a context" Severity.Error
+    /// A default on a positional field, as in `(int = 0, label: string)`.
+    let PositionalFieldDefault = code 330 "Default on a positional field" Severity.Error
+    /// A default on a field of a type no `type` declares, as an annotation's, or of one declared in a block.
+    let DefaultWithoutTypeName = code 331 "Default without a type's name" Severity.Error
+
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
     /// A broken invariant of the backend: a bug in the compiler, not a feature it does not compile yet.
@@ -325,6 +333,7 @@ module DiagnosticCodes =
           RecordingOfAnotherProgram; ReplayDiverged; UnreadableRecording; RunNotRecordable
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
+          FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

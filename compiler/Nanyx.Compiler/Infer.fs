@@ -306,7 +306,11 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             | Some (Ok qualified) -> inferExpr env (AttachedContextDefs.record expr.Id qualified state) { expr with Kind = IdentifierExpr qualified }
             | Some (Error errors) -> Error errors
             | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
-    | SpreadSyntax.Call parts -> RecordSpread.infer inferExpr env state expr parts
+    | SpreadSyntax.Call parts ->
+        RecordSpread.infer inferExpr env state expr parts
+        |> Result.map (fun (typed, next) ->
+            let recordTy, next = FieldDefaults.fillLiteral next expr typed.Type
+            { typed with Type = recordTy }, next)
     // A loop over a map or a set run by a builder's `for`, which takes a list (see `WorkflowMembers.loopOverStore`).
     | FunctionCall(name, spanOpt, (iterable :: others as args)) when name = WorkflowSyntax.forMember && state.WorkflowMemberPlaces.ContainsKey expr.Id ->
         WorkflowMembers.loopOverStore inferExpr env state expr iterable others
@@ -389,7 +393,9 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
     | TupleExpr items ->
         let state = ExpectedLiterals.intoRecordFields state expr (items |> List.map PositionalField)
         inferAll env state items
-        |> Result.map (fun (itemExprs, current) -> mkTypedExpr expr (tupleRecordType (itemExprs |> List.map _.Type)) None None None, current)
+        |> Result.map (fun (itemExprs, current) ->
+            let recordTy, current = FieldDefaults.fillLiteral current expr (tupleRecordType (itemExprs |> List.map _.Type))
+            mkTypedExpr expr recordTy None None None, current)
     | RecordExpr fields ->
         let state = ExpectedLiterals.intoRecordFields state expr fields
         // The positional fields are inferred first, then the named ones, each in the order they are written.
@@ -411,6 +417,8 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
                     let reported = lazy (LambdaArguments.reportedSpan current expr.Span (List.map fst items) (List.map snd items) recordTy expectedTy)
                     { current with ArgumentSpans = current.ArgumentSpans |> Map.add expr.Span reported }
                 | None -> current
+            // The fields the defaults of the type expected of it fill in are of the types it declares them at.
+            let recordTy, current = FieldDefaults.fillLiteral current expr recordTy
             mkTypedExpr expr recordTy None None None, current)
     | ListExpr items ->
         // Checked against a `list(a)`, the items are checked against `a`, and the list is one (see `ExpectedLiterals`).

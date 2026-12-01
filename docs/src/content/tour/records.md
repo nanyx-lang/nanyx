@@ -73,6 +73,50 @@ def p = Point(x = 3, y = 4)
 
 The arguments follow exactly the same rule as any other call: positional fields are passed positionally and named fields are passed by name. Since `Point` has named fields, `Point(3, 4)` is an error. For a type with positional fields, such as `type Pair = (int, int)`, the constructor is called positionally: `Pair(3, 4)`.
 
+# Fields with defaults
+
+A named field of a type may have a default, written after its type. A record of the type that leaves the field out
+gets the default:
+
+```nanyx
+type Options = (url: string, timeout: int = 30, tags: list(string) = [])
+
+def o = Options(url = "https://example.com")
+println("{o.timeout} {o.tags}") -- 30 []
+```
+
+A default is filled in wherever a record is written where the type is expected: in a call of its constructor, in a def
+annotated with it, and in a record nested in one of those, as a field's value, an item of a list or a tag's payload:
+
+```nanyx fragment
+def p: Options = (url = "https://example.com", timeout = 5)
+
+type Config = (main: Options, mirrors: list(Options))
+
+def c: Config = (main = (url = "a"), mirrors = [(url = "b"), (url = "c", timeout = 1)])
+```
+
+A record that already exists is never filled in: given `def x = (url = "a")`, `def o: Options = x` is an error, as
+`x` has no `timeout`. To make a record of the type from one with some of its fields, spread it in the constructor.
+What the spread gives is kept, and the defaults fill in the rest:
+
+```nanyx fragment
+def partial = (url = "a")
+def o = Options(...partial, timeout = 5)  -- tags = []
+```
+
+A default belongs to the type's name, not to its shape: `Options` is still the record of all three fields, and another
+name for the same shape has defaults of its own, or none. A pattern never fills in a default either: one that leaves a
+field out ends in `...`.
+
+A default can be any expression of the field's type that needs no context. It is evaluated each time it is filled in,
+so two records never share one, and its names are those of the module the type is declared in, so it can call a
+private def there, even when a module in another package fills it in. It can't read the record's other fields.
+
+Only a named field of a type a `type` declares at the top level of its module has a default. A default on a positional
+field ([NYX0330](../standard-tools/errors#nyx0330)), or on a field of a record type no `type` names, such as a field's
+own type, `(limits: (requests: int = 100))` ([NYX0331](../standard-tools/errors#nyx0331)), is an error.
+
 # Structural typing
 
 Record types are structural, meaning compatibility is based on shape rather than explicit inheritance. If two types have compatible fields, they can be used interchangeably where appropriate.

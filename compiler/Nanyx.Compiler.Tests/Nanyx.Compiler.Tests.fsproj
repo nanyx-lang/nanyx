@@ -330,6 +330,7 @@
     <Compile Include="Features\Types\UnknownTypeNameTests.fs" />
     <Compile Include="Features\Types\UnionsTests.fs" />
     <Compile Include="Features\Types\UnionAliasNamesTests.fs" />
+    <Compile Include="Features\Types\FieldDefaultTests.fs" />
     <Compile Include="Features\Workflows\LoweredTests.fs" />
     <Compile Include="Features\Workflows\WorkflowTests.fs" />
     <Compile Include="Features\Workflows\WorkflowLoopTests.fs" />

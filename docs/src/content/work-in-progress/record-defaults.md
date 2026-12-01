@@ -4,10 +4,12 @@ description: "Fields and parameters that a literal or a call may leave out, and 
 order: 38
 ---
 
-> **Status: decided; not built.** The manifest's `from` tags
-> ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)) are built. The rest is filed in stages:
+> **Status: decided; being built.** The manifest's `from` tags
+> ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)) and defaults on a type's fields
+> ([#3387](https://github.com/nanyx-lang/nanyx/issues/3387), [Fields with defaults](../tour/records#fields-with-defaults)
+> and [its Deep dive](../deep-dives/field-defaults)) are built. The rest is filed in stages:
 >
-> 1. Defaults on a type's fields, [#3387](https://github.com/nanyx-lang/nanyx/issues/3387).
+> 1. Defaults on a type's fields, [#3387](https://github.com/nanyx-lang/nanyx/issues/3387): built.
 > 2. Optional fields, `x?: T`, [#3513](https://github.com/nanyx-lang/nanyx/issues/3513).
 > 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514).
 > 4. The tools, [#3515](https://github.com/nanyx-lang/nanyx/issues/3515), and `nanyx bump`,
@@ -63,7 +65,8 @@ A default needs a name to belong to, so it is written only where a name declares
   fills in the same values whichever instance it reaches.
 
 Anywhere else a default is an error at it: an anonymous record type, a function type, a lambda that isn't a def's
-value. A tag is structural, so its payload has no defaults of its own, but a payload whose expected type is a named
+value. So far a `type` declared in a block can't have one either: its default would need a function declared in the
+block, which the first stage doesn't do. A tag is structural, so its payload has no defaults of its own, but a payload whose expected type is a named
 record type is filled in as any nested literal is.
 
 **Only a named field or parameter has a default.** A positional argument is always passed, so the positional part of a

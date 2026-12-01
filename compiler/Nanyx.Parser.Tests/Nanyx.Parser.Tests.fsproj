@@ -73,6 +73,7 @@
     <Compile Include="Features\Records\RecordTests.fs" />
     <Compile Include="Features\Records\FieldNameSpanTests.fs" />
     <Compile Include="Features\Records\RecordSpreadTests.fs" />
+    <Compile Include="Features\Records\FieldDefaultTests.fs" />
     <Compile Include="Features\Samples\SampleTests.fs" />
     <Compile Include="Features\Spans\SpanTests.fs" />
     <Compile Include="Features\Tags\TagTests.fs" />

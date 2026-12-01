@@ -688,6 +688,7 @@ let private readTypeDefBody (state: InferState) (name: Identifier) (modifiers: T
               Members = Map.empty
               Doc = ""
               FieldAttributes = Map.empty
+              FieldDefaults = Map.empty
               IsDimension = false }
         let ty, next = typeExprToTy { state with TypeDefs = state.TypeDefs |> Map.add name self } body
         match RecursiveAliases.selfReferences ty with
@@ -808,6 +809,18 @@ let internal fieldAttributeArguments (argument: Expression option) : (string * s
     | Some { Kind = TupleExpr items } -> all (items |> List.mapi (fun index item -> string index, item))
     | Some value -> all [ "0", value ]
 
+/// The function that gives the default of each named field of `body`, the record type the type `name` defines, that
+/// has one, by the field's name (see `FieldDefaultSyntax`). A default on a positional field is an error, which gives none.
+let private fieldDefaultsOf (name: Identifier) (body: TypeExpr) : Map<string, string> =
+    match body.Kind with
+    | TypeRecord fields ->
+        fields
+        |> List.choose (function
+            | TypeField(fieldName, _, _, Some _) when not (Seq.forall System.Char.IsDigit fieldName) -> Some (fieldName, FieldDefaultSyntax.defName name fieldName)
+            | _ -> None)
+        |> Map.ofList
+    | _ -> Map.empty
+
 /// The attributes written before the fields of `body`, a record type's definition, by each field's name.
 let private fieldAttributesOf (body: TypeExpr) : Map<string, FieldAttribute list> =
     match body.Kind with
@@ -896,6 +909,7 @@ let private setUpTypeDef (state: InferState) (name: Identifier) (modifiers: Type
           Members = Map.empty
           Doc = ""
           FieldAttributes = Map.empty
+          FieldDefaults = Map.empty
           IsDimension = false }
     { Name = name
       Modifiers = modifiers
@@ -960,6 +974,7 @@ let private finishTypeDef (originalTypeVars: Map<TypeVarKey, TyVar>) (setup: Typ
           Members = members
           Doc = ""
           FieldAttributes = if isContextDef modifiers then Map.empty else fieldAttributesOf body
+          FieldDefaults = if isContextDef modifiers then Map.empty else fieldDefaultsOf name body
           IsDimension = false }
     // A name of the type in its own definition refers to it, as any other does.
     let next = selfReferences |> List.fold (fun state typeExpr -> recordTypeReference typeExpr info state) next

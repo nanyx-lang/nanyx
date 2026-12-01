@@ -61,8 +61,8 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
   `nanyx search` reads a query's type with, reads a type alone (`DescentTypes.readTypeSignature`).
   Going back throws away what the alternative read, so where an alternative would read what a later one then reads
   again, it is tried only when a look ahead shows it may match, or the reading is shared: a type's arguments are read
-  once, named or not (`typeApply`), brackets and a tag's payload are read as a record only when a named field may be in
-  them (`mayHoldField`), and a capitalised call as `C(T).member` only when a `.` is straight after its `)`
+  once, named or not (`typeApply`), brackets and a tag's payload are read as a record only when a named field or a field's
+  default may be in them (`mayHoldField`), and a capitalised call as `C(T).member` only when a `.` is straight after its `)`
   (`DescentCursor.closingParen`). Each level of a nested type, `list(list(int))`, is read once: read twice, it doubled
   the time with each level.
 - **Its errors.** A mistake the parser has a message of its own for is reported with that message where it is
