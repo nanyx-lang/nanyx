@@ -100,3 +100,15 @@ def main = {
 }
 """
     |> ran "[2, 4]\n"
+
+[<Fact>]
+let ``Run - an unannotated def that loops over its parameter in a seq block walks a list and a sequence`` () =
+    """def again = { s -> seq { for s | x -> yield x } }
+
+@entry
+def main = {
+  println(again([1, 2]) \list.fromSeq)
+  println(again(seq.fromList([3])) \list.fromSeq)
+}
+"""
+    |> ran "[1, 2]\n[3]\n"

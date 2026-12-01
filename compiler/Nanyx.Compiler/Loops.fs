@@ -9,8 +9,8 @@ open NyxCompiler.TypeResolution
 
 /// Whether a `for` loop reads an iterable of `var`, a type nothing has settled yet, through its `Iterable`: where a
 /// signature around the loop requires `Iterable` of it, and in the body of a def that writes no type, which then
-/// requires it (see `ContextInference.resolvePending`). Nothing else can require it, so anywhere else, such as the
-/// top level or a sequence's step, which is checked outside the def it is written in, the loop reads it as before.
+/// requires it (see `ContextInference.resolvePending`), a sequence's step in one included (see `InferState.CarriedFrom`,
+/// #3093). Nothing else can require it, so anywhere else, such as the top level, the loop reads it as before.
 let private readsThroughIterable (env: TypeEnv) (current: InferState) (var: TyVar) =
     let inScope =
         env.Instances
@@ -18,7 +18,11 @@ let private readsThroughIterable (env: TypeEnv) (current: InferState) (var: TyVa
             match resolveSoFar current instance.Context with
             | TyApply(ctxName, TyVar forVar :: _) -> ctxName = Seqs.iterable && forVar.Id = var.Id
             | _ -> false)
-    inScope || (match current.ContextScope with DefScope(_, true) -> true | _ -> false)
+    inScope
+    || (match current.ContextScope with
+        | DefScope(_, true) -> true
+        | AmbientScope -> current.CarriedFrom.IsSome
+        | _ -> false)
 
 /// `for xs, ys | arms`, at `expr`: the parser passes the iterables and a lambda of one element of each. Each iterable
 /// is anything `Iterable`, and the loop is unit. A `list(a)`, an `Array(a)`, a `seq(a)`, a `map(k, v)` and a `set(a)` are walked as

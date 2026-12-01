@@ -134,9 +134,10 @@ holds when called.
   `elem` too (`ContextInference.resolvePending`). An associated type the body fixes is written in the context:
   `{ xs -> for xs | x -> x + 1 }` requires `Iterable(c, elem = int)`. The backend finds an associated type in a def's
   body by the name its signature gives it (`TypedModule.AssociatedArguments`), so an inferred one is named after the
-  context's own name for it, `elem`, as `[Iterable(c), ToString(elem)]` writes it. Where nothing can require
-  `Iterable`, at the top level or in a sequence's step, which is checked outside the def it is written in, a type
-  nothing has settled is still a list, or in a sequence's block the sequence itself (`Loops.readsThroughIterable`).
+  context's own name for it, `elem`, as `[Iterable(c), ToString(elem)]` writes it. A sequence's step, checked outside the def it is written in,
+  is carried from an unannotated def around it (`InferState.CarriedFrom`), which requires `Iterable` for it too. Where
+  nothing can require `Iterable`, at the top level, a type nothing has settled is still a list, or in a sequence's block
+  the sequence itself (`Loops.readsThroughIterable`).
   A loop over a list, an array, a sequence, a map or a set whose type is known where the loop is written still walks it directly;
   one whose type is settled only after the loop goes through `__toSeq`.
 
@@ -188,9 +189,9 @@ as the `yield` it was, which passes each element on through one sequence rather 
 plain `for` loop's are: the checker reads `__toSeq(items)` as `__seqItself(items)`, the sequence as it is with whatever
 its steps need, when the items are a sequence or a type nothing has settled (`Loops.walksAsSequence`), and through
 their `Iterable` otherwise, so a list, an array, a set or a map is walked by its `toSeq`. A step is checked outside the
-def it is written in, so it can't add `Iterable` to what an unannotated def requires: a def that loops over its
-parameter in a sequence's block takes a sequence, unless its signature requires `Iterable` of it
-([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)). `seq` is an ordinary prelude
+def it is written in, but a parameterised context it requires of an unannotated def's own variables is the def's, so
+`def again = { s -> seq { for s | x -> yield x } }` is `[Iterable(c, elem = e)] c -> seq(e)` and walks a list as well as a
+sequence ([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)). `seq` is an ordinary prelude
 function, `seq.delay` by another name. Where the branches of an `if` join, a pure `seq.empty()` joins a branch whose sequence prints: the whole
 carries what any branch's sequence does. There is no `yield` in a `while` loop: a `while` needs a cell, and a sequence
 that reads one can't leave its `memory` block anyway.
