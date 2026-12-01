@@ -203,7 +203,7 @@ let ``An unknown field is an error at its name`` () =
     Assert.Equal<string list>([ DiagnosticCodes.UnknownManifestField.Code; DiagnosticCodes.UnknownManifestField.Code ], errors |> List.map _.Code)
     Assert.Equal<string list>(
         [ "The manifest has no field 'extras': its fields are 'package', 'dependencies', 'modules', 'linters', 'lint', 'host', 'formatter'"
-          "Package has no field 'colour': its fields are 'name', 'version', 'sources', 'tests', 'repository', 'nanyx', 'host', 'hostLibrary', 'linter'" ],
+          "Package has no field 'colour': its fields are 'name', 'version', 'sources', 'tests', 'description', 'license', 'repository', 'nanyx', 'host', 'hostLibrary', 'linter'" ],
         errors |> List.map _.Message
     )
     let extras = errors.[0].Span.Value
