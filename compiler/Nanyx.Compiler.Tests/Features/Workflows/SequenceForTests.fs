@@ -19,7 +19,7 @@ let ``A for loop in a seq block over a list checks`` () =
     Assert.Equal("list(int) -> list(int)", typeIn (compileClean source) "plusOne")
 
 [<Fact>]
-let ``A for loop in a seq block over a type nothing settles walks a sequence`` () =
+let ``A for loop in a seq block over an unannotated def's parameter requires Iterable of it`` () =
     let source =
         normalized """def again = { s ->
   seq {
@@ -27,7 +27,8 @@ let ``A for loop in a seq block over a type nothing settles walks a sequence`` (
   }
 }
 """
-    Assert.Matches(@"^seq\(t\d+\) -> seq\(t\d+\)$", typeIn (compileClean source) "again")
+    compileClean source |> ignore
+    Assert.Equal(Some "def again: [Iterable(α, elem = β)] α -> seq(β)", hoverType source "again =")
 
 [<Fact>]
 let ``A for loop in a seq block over something that is not Iterable is a type mismatch at it`` () =

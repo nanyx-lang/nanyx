@@ -65,12 +65,6 @@ def iter = { xs, f -> for xs | x -> f(x) }
     Assert.Equal(Some "def iter: [Iterable(α, elem = β), κ] α, ([κ] β -> γ) -> ()", hoverType source "iter =")
 
 [<Fact>]
-let ``an unannotated def that loops over its parameter in a sequence's block requires Iterable of it`` () =
-    let source = "def again = { s -> seq { for s | x -> yield x } }\n"
-    compileClean source |> ignore
-    Assert.Equal(Some "def again: [Iterable(α, elem = β)] α -> seq(β)", hoverType source "again =")
-
-[<Fact>]
 let ``an unannotated def that loops over its parameter is called with a list and with a user's type`` () =
     let types =
         definedTypes (
