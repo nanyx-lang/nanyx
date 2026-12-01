@@ -384,6 +384,15 @@ module internal ImportMerging =
                     imported.CheckedRests
                     |> Map.filter (fun symbol _ -> exportedSymbols.ContainsKey symbol)
                     |> Map.fold (fun acc symbol checkedRests -> acc |> Map.add symbol checkedRests) state.CheckedRests
+                // A direct call of an imported function fills in its parameters' defaults, each given by a private
+                // function of its module, called by the name it is inlined under (see `FieldDefaults`).
+                ParameterDefaults =
+                    let own = imported.Own |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+                    imported.ParameterDefaults
+                    |> Map.filter (fun symbol _ -> exportedSymbols.ContainsKey symbol || exportedTypeSymbols.ContainsKey symbol)
+                    |> Map.fold (fun acc symbol defaults ->
+                        let renamed = defaults.Defaults |> Map.map (fun _ defName -> if own.Contains defName then inlinedName defName else defName)
+                        acc |> Map.add symbol { defaults with Defaults = renamed }) state.ParameterDefaults
                 // A call to an imported function points back at the types it writes for its parameters, in its file.
                 ParameterTypes =
                     imported.ParameterTypes

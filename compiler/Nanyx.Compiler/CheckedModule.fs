@@ -86,6 +86,9 @@ type internal CheckedModule =
       /// Where each of the module's defs writes the types of its parameters, by the def's symbol (see
       /// `InferState.ParameterTypes`): a call from a module that imports it points back at them (#3109).
       ParameterTypes: Map<SymbolId, SourceSpan option list>
+      /// The defaults of the parameters of each of the module's defs and contexts' members that has some, by its symbol
+      /// (see `InferState.ParameterDefaults`): a direct call from a module that imports it fills them in.
+      ParameterDefaults: Map<SymbolId, NamedDefaults>
       /// The ambient contexts (the runtime's, as `Console`) by the names the module knows them by, with their
       /// definitions: an importer that cannot name one still needs it where it calls a function that requires it.
       AmbientContexts: Map<string, TypeDefInfo>

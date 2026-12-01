@@ -1,6 +1,6 @@
 ---
 title: "Field defaults"
-description: "How a default on a type's field, and a field marked optional, are declared, filled in by the type checker, and given to the backend"
+description: "How defaults on a type's fields and a def's parameters, and those marked optional, are declared, filled in by the type checker, and given to the backend"
 order: 12.6
 ---
 
@@ -97,3 +97,28 @@ value's type.
 `with` is structural, so it gives no field a default and wraps no value. Where the record it updates is of a type whose
 field is optional, and the value set is of a type that can't be an option, it reports `NYX0333`
 (`FieldDefaults.valueForOptional`), which says to write `#some(...)` or to use the constructor with a spread.
+# Parameters
+
+A def's signature writes its named parameters' defaults and `?` as a record type writes its fields', in the record its
+function type takes, so the parser reads them already. `FieldDefaults.declare` declares a function for each, named by
+`ParameterDefaultSyntax.defName`: after a top-level def or a context, whose members' function types are read the same
+way, and before a local def, in its block, where the same names are in scope. A def in a `module` block has none yet
+(`NYX0331`).
+
+`FieldDefaults.parameterDefaultsOf` reads the same defaults from the module, by the node of each def's value, and of
+each context's body and member's name, into `InferState.DeclaredParameterDefaults`. When `declareSymbol` declares the
+def's or the member's symbol, the symbol takes them, in `ParameterDefaults`. A `CheckedModule` carries those of its
+exported defs, and an import takes them with each function renamed to the name it is inlined under, as it does a type's.
+A call through an import's alias reaches the same symbol, so it fills them in too.
+
+A direct call, in `InferCalls`, looks its callee's symbol up first. `FieldDefaults.fillParameters` reads the call's
+arguments as fields, gives an optional parameter what it is given as an option (`optionalArguments`), and adds a call
+of the function for each defaulted parameter left out, as one record. Such a call is typed as what is expected of it,
+its parameter's type (`defaultCallType`), with no name to look up, so it is typed the same in a module that imports
+the def, where the function is private. The call is then checked with those arguments, and `FilledArguments` keeps
+them, as written, for `writeFilled` to give the backend. A pipe is checked as the call it is read as, which keeps the
+pipe's node, so it is filled in the same way, and is written as that call. A callee with defaults takes a piped value
+as its first parameter, as one given more arguments does (see `PipeLookups.misfit`).
+
+A def used as a value isn't called directly, so nothing fills its defaults in: it has its full type. A call whose
+arguments are a record with spreads, or one record value that is the callee's whole input, is left as it is.

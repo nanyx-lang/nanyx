@@ -79,7 +79,7 @@ module internal TypedItems =
     /// each read of a built-in property as a call (`properties`), each builder block that uses no keyword as its block
     /// (`workflowBlocks`), and without import statements. `defer` compiles the module's errors to traps first, for a
     /// debug build, and gives the diagnostics it placed, which are returned with the module.
-    let internal moduleFromTypedItems (defer: Expression -> Expression * Diagnostic list) (pipeTargets: Map<NodeId, Identifier>) (operatorCalls: Map<NodeId, Identifier>) (operatorInstances: Map<NodeId, TypeExpr>) (readAs: Map<NodeId, Expression>) (optionalArguments: Map<NodeId, NodeId option>) (filledDefaults: Map<NodeId, (Identifier * Expression) list>) (properties: Map<NodeId, BuiltInProperty>) (workflowBlocks: Set<NodeId>) (items: TypedTopLevelItem list) : Module * Diagnostic list =
+    let internal moduleFromTypedItems (defer: Expression -> Expression * Diagnostic list) (pipeTargets: Map<NodeId, Identifier>) (operatorCalls: Map<NodeId, Identifier>) (operatorInstances: Map<NodeId, TypeExpr>) (readAs: Map<NodeId, Expression>) (optionalArguments: Map<NodeId, NodeId option>) (filledDefaults: Map<NodeId, (Identifier * Expression) list>) (filledArguments: Map<NodeId, Expression list>) (properties: Map<NodeId, BuiltInProperty>) (workflowBlocks: Set<NodeId>) (items: TypedTopLevelItem list) : Module * Diagnostic list =
         let lower (expr: Expression) =
             let deferred, placed = defer expr
             // An expression an error made a trap stays one, though inference read it as another, as it does a unit
@@ -92,7 +92,7 @@ module internal TypedItems =
                         |> List.choose (fun within -> match within.Kind with CrashSyntax.Call _ -> Some within.Id | _ -> None)
                         |> Set.ofList
                     readAs |> Map.filter (fun node _ -> not (trapped.Contains node))
-            deferred |> FieldDefaults.writeFilled optionalArguments filledDefaults |> retargetPipes pipeTargets |> callOperators operatorCalls operatorInstances |> writeAsRead readAs |> callBuiltInProperties properties |> inlineWorkflowBlocks workflowBlocks, placed
+            deferred |> FieldDefaults.writeFilled optionalArguments filledDefaults filledArguments |> retargetPipes pipeTargets |> callOperators operatorCalls operatorInstances |> writeAsRead readAs |> callBuiltInProperties properties |> inlineWorkflowBlocks workflowBlocks, placed
         let lowered =
             items
             |> List.choose (function

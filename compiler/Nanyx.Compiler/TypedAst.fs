@@ -478,6 +478,11 @@ module TypeDefInfo =
     /// What a nominal type `info` defines holds besides its identity (see `NominalFacts`).
     let facts (info: TypeDefInfo) : NominalFacts = { IsPrivate = info.IsPrivate; Variances = info.Variances }
 
+/// The defaults of the named parameters of a def or a context's member, and those of them marked optional with `?`
+/// (see `FieldDefaults`): the function that gives each default, by the parameter's name, where this module calls it.
+type NamedDefaults =
+    { Defaults: Map<string, string>
+      Optional: Set<string> }
 /// An attribute that marks a unit: `@storageUnit`, which sets its dimension's default storage unit by hand, or
 /// `@baseUnit`, which marks its default display unit (see `Units`).
 type UnitMark =

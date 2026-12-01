@@ -368,6 +368,19 @@ type InferState =
             /// wrapped in the `#some` at the node given, and one written `x? = o`, given as it is, with none (see
             /// `FieldDefaults.optionalArguments`).
             OptionalArguments: Map<NodeId, NodeId option>;
+            /// The defaults of the parameters each def declares, by the node of its value, and of each context's member, by
+            /// the node of the context's body and the member's name, as the module's annotations write them (see
+            /// `FieldDefaults.parameterDefaultsOf`). A def's or a member's symbol takes them when it is declared.
+            DeclaredParameterDefaults: Map<NodeId * string, NamedDefaults>;
+            /// The defaults of the parameters of each def and context's member that has some, by its symbol: those of the
+            /// module's own, and of those it imports (see `FieldDefaults.fillParameters`).
+            ParameterDefaults: Map<SymbolId, NamedDefaults>;
+            /// The calls of the functions that give parameters' defaults that a direct call fills in, each of the type
+            /// expected of it (see `FieldDefaults.fillParameters`).
+            DefaultCalls: Set<NodeId>;
+            /// The arguments each direct call that leaves out parameters with defaults is read with, by its node, which
+            /// `FieldDefaults.writeFilled` writes it with.
+            FilledArguments: Map<NodeId, Expression list>;
             /// The calls of the built-in `assert`, by node, which the compiler writes out with what their message needs
             /// once the module is typed (see `Asserts`).
             Asserts: Set<NodeId>;
@@ -616,6 +629,10 @@ let emptyState =
             ReadAs = Map.empty;
             FilledDefaults = Map.empty;
             OptionalArguments = Map.empty;
+            DeclaredParameterDefaults = Map.empty;
+            ParameterDefaults = Map.empty;
+            DefaultCalls = Set.empty;
+            FilledArguments = Map.empty;
             Asserts = Set.empty;
             Inferred = Map.empty;
             BuiltInProperties = Map.empty;
@@ -729,11 +746,21 @@ let internal declareSymbol (declarer: Declarer) (holder: NodeId) (name: string) 
                 match scopeEnd with
                 | Some scopeEnd -> Scope.until scopeEnd span
                 | None -> Scope.wholeModule span.File
+            // A def's or a context member's parameters' defaults are its symbol's (see `DeclaredParameterDefaults`).
+            let parameterDefaults =
+                match declarer with
+                | DefValue -> state.DeclaredParameterDefaults |> Map.tryFind (holder, "")
+                | RecordTypeFields -> state.DeclaredParameterDefaults |> Map.tryFind (holder, name)
+                | _ -> None
             Some symbol.Id,
             { state with
                 DeclarationSymbols = state.DeclarationSymbols |> Map.add key symbol.Id
                 Symbols = state.Symbols |> Map.add symbol.Id symbol
-                Scopes = state.Scopes |> Map.add symbol.Id scope }
+                Scopes = state.Scopes |> Map.add symbol.Id scope
+                ParameterDefaults =
+                    match parameterDefaults with
+                    | Some defaults -> state.ParameterDefaults |> Map.add symbol.Id defaults
+                    | None -> state.ParameterDefaults }
 
 /// Records that the function `name` requires `contexts`, and the type it declares without them, if it writes one.
 let internal registerContextRequirement (state: InferState) (name: Identifier) (contexts: TypeExpr list) (signature: TypeExpr option) =

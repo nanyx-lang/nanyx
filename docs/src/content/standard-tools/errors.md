@@ -3145,7 +3145,7 @@ A [field's default](../tour/records#fields-with-defaults) calls something that n
 the field out would then do something it doesn't write, such as print or read the clock:
 
 ```nanyx
-type Job = (name: string, started: () = println("started"))  -- error NYX0329: A default can't need a context, since a literal that leaves its field out would then do what it doesn't write, and this one needs 'Console': ...
+type Job = (name: string, started: () = println("started"))  -- error NYX0329: A default can't need a context, since a literal or a call that leaves it out would then do what it doesn't write, and this one needs 'Console': ...
 ```
 
 To fix it, make the value where the record is made, and pass it.
@@ -3155,7 +3155,7 @@ To fix it, make the value where the record is made, and pass it.
 A positional field has a default. A positional field is always given, so its default would never be used:
 
 ```nanyx
-type Labelled = (int = 0, label: string)  -- error NYX0330: Only a named field can have a default: ...
+type Labelled = (int = 0, label: string)  -- error NYX0330: Only a named field or parameter can have a default: ...
 ```
 
 To fix it, give the field a name, `(count: int = 0, label: string)`, or leave its default out.
@@ -3167,7 +3167,7 @@ annotation writes, or in a type declared in a block. A default belongs to the na
 only the fields of a top-level `type` have them:
 
 ```nanyx
-type Server = (name: string, limits: (requests: int = 100, bytes: int))  -- error NYX0331: Only a field of a type that a `type` declares can have a default, ...
+type Server = (name: string, limits: (requests: int = 100, bytes: int))  -- error NYX0331: Only a field of a type that a `type` declares, or a def's parameter, can have a default, ...
 ```
 
 To fix it, declare a type with the field, `type Limits = (requests: int = 100, bytes: int)`, write the default there,
@@ -3181,7 +3181,7 @@ the field it names isn't one, or the record has no type that says which fields a
 ```nanyx
 type Pet = (name: string, nickname?: string)
 
-def rex = Pet(name? = #some("Rex"))  -- error NYX0332: `x? = ...` gives an option as it is to a field of a type marked optional with `?`, and this isn't one: ...
+def rex = Pet(name? = #some("Rex"))  -- error NYX0332: `x? = ...` gives an option as it is to a field or a parameter marked optional with `?`, and this isn't one: ...
 ```
 
 To fix it, give the field a value of its type, `name = "Rex"`.
