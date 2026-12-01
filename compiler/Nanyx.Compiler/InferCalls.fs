@@ -36,17 +36,33 @@ let private inferLookup
 /// bounds' type, which needs its `Enumerable` (see `Seqs`). A range of `int`s is read instead as the call of the prelude's
 /// counting function, which is passed no instances. The bounds are inferred once, and each call is checked with them
 /// by name (see `RangeSyntax.bound`): inferred again inside the call to the counting function, a range in a range's
-/// bound was inferred twice at each level it was nested (#2307).
+/// bound was inferred twice at each level it was nested (#2307). A bound that is a string literal is a `char` where the
+/// range is expected to be a `seq(char)`, or where the other bound is a `char` (see `CharLiterals`, #3420).
 let private inferRange
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
     (env: TypeEnv) (state: InferState) (expr: Expression) (bounds: Expression list) : Result<TypedExpr * InferState, Diagnostic list> =
     let callee, intCallee = if bounds.Length = 1 then Seqs.fromFunction, Seqs.intFromFunction else Seqs.rangeFunction, Seqs.intRangeFunction
+    let charsExpected = ExpectedLiterals.expectsChars state expr
+    let anyChar (current: InferState) (typedBounds: TypedExpr list) = typedBounds |> List.exists (fun typed -> CharLiterals.isChar current typed.Type)
     let inferBounds =
         bounds
         |> List.fold (fun result bound ->
             result |> Result.bind (fun (typedBounds, current) ->
+                let current = if charsExpected || anyChar current typedBounds then ExpectedLiterals.expect Chars.ty current bound else current
                 inferExpr env current bound |> Result.map (fun (typed, next) -> typedBounds @ [ typed ], next))) (Ok ([], state))
-    match inferBounds with
+    // A literal bound before a `char` is read again as one, a literal's type taking no constraint, as the left operand of
+    // `==` is (see `Infer.inferOperator`).
+    let charsBefore (typedBounds: TypedExpr list, current: InferState) =
+        if not (anyChar current typedBounds) then Ok (typedBounds, current)
+        else
+            List.foldBack2 (fun (bound: Expression) (typed: TypedExpr) result ->
+                result |> Result.bind (fun (rest, current: InferState) ->
+                    match bound.Kind with
+                    | LiteralExpr(StringLit text) when not (CharLiterals.isChar current typed.Type) ->
+                        CharLiterals.typeOf bound.Span text
+                        |> Result.map (fun ty -> { typed with Type = ty } :: rest, { current with ExprTypes = current.ExprTypes |> Map.add bound.Id ty })
+                    | _ -> Ok (typed :: rest, current))) bounds typedBounds (Ok ([], current))
+    match inferBounds |> Result.bind charsBefore with
     | Error err -> Error err
     | Ok (typedBounds, afterBounds) ->
         let names = typedBounds |> List.mapi (fun index typed -> RangeSyntax.bound index, typed.Type)
