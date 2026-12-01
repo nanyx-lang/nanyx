@@ -361,6 +361,9 @@ type InferState =
             /// as: `0` in `x + 0`, where `x` is of a type variable `a` of a function that requires `Add(a)`, is `zero`,
             /// and `x ** n` is `__pow(x, n)` (see `ArithmeticOperators`).
             ReadAs: Map<NodeId, Expression>;
+            /// The fields a literal or a constructor call leaves out that its type's defaults fill in, by the node of the literal
+            /// or call, each with the call of the function that gives its default (see `FieldDefaults`).
+            FilledDefaults: Map<NodeId, (Identifier * Expression) list>;
             /// The calls of the built-in `assert`, by node, which the compiler writes out with what their message needs
             /// once the module is typed (see `Asserts`).
             Asserts: Set<NodeId>;
@@ -607,6 +610,7 @@ let emptyState =
             OperatorCalls = Map.empty;
             OperatorInstances = Map.empty;
             ReadAs = Map.empty;
+            FilledDefaults = Map.empty;
             Asserts = Set.empty;
             Inferred = Map.empty;
             BuiltInProperties = Map.empty;

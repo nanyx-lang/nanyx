@@ -3138,6 +3138,41 @@ def split = { (s: string) ->
 
 To fix it, put text between the holes, `"{first} {rest}"`, or give the first a width in its spec, which it then reads
 exactly that many characters of: `"{year:04d}{month:02d}"` reads `"202611"`.
+
+# NYX0329: Default that needs a context
+
+A [field's default](../tour/records#fields-with-defaults) calls something that needs a context. A literal that leaves
+the field out would then do something it doesn't write, such as print or read the clock:
+
+```nanyx
+type Job = (name: string, started: () = println("started"))  -- error NYX0329: A default can't need a context, since a literal that leaves its field out would then do what it doesn't write, and this one needs 'Console': ...
+```
+
+To fix it, make the value where the record is made, and pass it.
+
+# NYX0330: Default on a positional field
+
+A positional field has a default. A positional field is always given, so its default would never be used:
+
+```nanyx
+type Labelled = (int = 0, label: string)  -- error NYX0330: Only a named field can have a default: ...
+```
+
+To fix it, give the field a name, `(count: int = 0, label: string)`, or leave its default out.
+
+# NYX0331: Default without a type's name
+
+A default is written on a field of a record type that no `type` declares: in a field's own type, in a record type an
+annotation writes, or in a type declared in a block. A default belongs to the name of the type that declares it, so
+only the fields of a top-level `type` have them:
+
+```nanyx
+type Server = (name: string, limits: (requests: int = 100, bytes: int))  -- error NYX0331: Only a field of a type that a `type` declares can have a default, ...
+```
+
+To fix it, declare a type with the field, `type Limits = (requests: int = 100, bytes: int)`, write the default there,
+and use the type: `limits: Limits`.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

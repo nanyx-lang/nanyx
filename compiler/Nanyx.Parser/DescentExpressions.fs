@@ -205,8 +205,10 @@ and internal unbracketedFields (c: Cursor) : RecordField list * SourceSpan =
     fields, c.SpanFrom start
 
 /// `(args)`, as a call's arguments: none, one, a tuple of them, or a record, and the lambda after them on the line,
-/// a trailing one, if there is one.
+/// a trailing one, if there is one. Arguments that start with a spread, `T(...t, x = 1)`, are a record with spreads
+/// (see `SpreadSyntax`), as they are in brackets alone.
 and private callArguments (c: Cursor) : Expression list =
+    if c.Is LeftParen && c.IsAt(1, Ellipsis) then [ bracketed c ] else
     let fields =
         if c.Is LeftParen && (match c.At 1 with Code next -> next.Kind = RightParen | _ -> false) then
             c.Take() |> ignore

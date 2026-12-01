@@ -106,6 +106,13 @@ module CallResultSyntax =
             Some (callee, call)
         | _ -> None
 
+/// `timeout: Time = 30.s`, a default on a field of a `type` (see the records page): the compiler declares a private
+/// function attached to the type, of no arguments, that gives the default, and a literal of the type that leaves the
+/// field out calls it.
+module FieldDefaultSyntax =
+    /// The name of the function that gives the default of `field`, a field of the type named `typeName`.
+    let defName (typeName: Identifier) (field: Identifier) = $"{typeName}.__default_{field}"
+
 /// `record with (f = v, ...)` (see the records page): a call to the built-in "__with" with the record and a record of the
 /// updated fields.
 module WithSyntax =

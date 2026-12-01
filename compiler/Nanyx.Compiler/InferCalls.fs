@@ -522,6 +522,7 @@ let rec internal inferCall
                     | None ->
                     let argTys = typedArgs |> List.map (fun typedExpr -> typedExpr.Type)
                     let inputTy, fitted = UseDischarge.fit env current expr underlying args (inputTypeFromArgs argTys)
+                    let inputTy, fitted = FieldDefaults.fillCall fitted expr info underlying args inputTy
                     ScopedTypes.requireContext env (addAssignableConstraint inputTy underlying fitted) expr name info calleeSpan
                     |> Result.map (fun next -> mkTypedExpr expr madeTy None None None, next)
                 else

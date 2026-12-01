@@ -1,0 +1,78 @@
+---
+title: "Field defaults"
+description: "How a default on a type's field is declared as a function, filled in by the type checker, and called by the backend"
+order: 12.6
+---
+
+[Fields with defaults](../tour/records#fields-with-defaults) describes the language, and
+[Defaults](../work-in-progress/record-defaults) in Work in progress the stages still to come. This page says how the
+compiler builds them: a pass before type checking declares a function for each default, the type checker gives each
+field a literal or a constructor call leaves out the type it is declared at, and the backend is given a call of the
+function in its place.
+
+# Reading a default
+
+The parser reads `= expr` after a field's type in any record type, named or positional, and keeps it in the field's
+`TypeField`. It reads one on a positional field too, `(int = 0, label: string)`, so that the compiler can report it
+with a code of its own rather than as a syntax error. A record type with a default on its last positional field, `(string, int = 0)`,
+is read as a record type, not a tuple type: `mayHoldField`, which decides whether brackets may hold a record, counts an
+`=` outside any inner brackets as a field's.
+
+A constructor's arguments that start with a spread, `Options(...o, timeout = 5)`, are read as one record with
+spreads, a call of `__spread` (see `SpreadSyntax`), as `(...o, timeout = 5)` alone is. The backend makes the record of
+the constructor's type from its parts, as it does any record with spreads.
+
+# A function for each default
+
+`FieldDefaults.declare` runs on each module before type checking, beside the pass that declares string patterns. For
+each field of a top-level `type` that has a default, in module blocks too, it declares a private function attached to
+the type, of no arguments, whose value is the default, after the type:
+
+```
+type Options = (url: string, timeout: int = 30)
+
+-- declared for it:
+def Options.__default_timeout: () -> int = { -> 30 }
+```
+
+Its name is `FieldDefaultSyntax.defName`. Being a def of the type's module, its names resolve where the default is
+written, so a default can call a private def of its module. Its signature gives it the field's declared type, so a
+default of another type is the mismatch any def's value would be, at the default. A default that calls something that
+needs a context breaks the signature's lack of contexts; `FieldDefaults.contextErrors` turns that error, `NYX0211`, into
+`NYX0329` when it is within a default. Being a function, the default is evaluated each time it is called, so two records
+never share one value. The function has no symbol, so the editor and the linters never show it.
+
+The same pass reports the defaults it doesn't declare: one on a positional field (`NYX0330`), and one on a field of a
+record type no `type` at the top of a module names, such as a field's type, a record an annotation writes, or a type
+declared in a block (`NYX0331`). A context's declaration is left alone, since its members' defaults are its associated
+types', and so are a def's parameters, the input of the function type its annotation writes, whose defaults are a
+stage still to come.
+
+`TypeResolution` records the function of each defaulted field in the type's `TypeDefInfo.FieldDefaults`, by the field's
+name. An import that brings the type in renames each one to the name the importer inlines the function under,
+`<module>.Options.__default_timeout`, as it does any private def of the module (see `ImportMerging`), so a module in
+another package calls it by the name the backend knows it by.
+
+# Filling a default in
+
+Two places fill defaults in, both in `FieldDefaults`:
+
+- `fillLiteral` is given a record literal, a tuple literal or a record with spreads once it is typed. When the type
+  expected of it, `ExpectedLiterals.expectedOrBlockResultOf`, is an alias whose `TypeDefInfo` has defaults, each field
+  the literal doesn't have is added to its type, at the type the alias declares it. Expected types reach a literal in a
+  def's value, an argument, a field's value, a list's items and a tag's payload, so all of those are filled in.
+- `fillCall` is given a call of a type's constructor, in `InferCalls`, once its arguments are typed. The fields the
+  arguments give are those of their record type, or none for `Options()`; a lone argument that is a record value,
+  `Options(o)`, is a record that exists already, which is never filled in. The input type the call is checked against
+  then has the missing fields too.
+
+Only the alias's own name counts: a literal expected to be another alias of the same shape, or a record that exists
+already, has no defaults filled in, and the missing field is the mismatch it always was.
+
+For each field it fills in, the type checker makes the call of the field's function, `Options.__default_timeout()`, as
+a node of its own, records the call's type and its callee's, as a call's are, and notes it in `FilledDefaults`, by the
+node of the literal or call. When the module is turned back into syntax for the backend
+(`TypedItems.moduleFromTypedItems`), `FieldDefaults.writeFilled` adds each noted call as a named field: after the
+literal's fields, or the constructor call's, which become a record if they were none, a tuple or a spread. The backend
+then compiles the call as it does any other, at the type recorded for it, so a generic type's default is compiled at
+the type the record is made at.

@@ -461,6 +461,9 @@ type TypeDefInfo =
       Doc: string
       /// The attributes written before each field of a record type's definition, by the field's name.
       FieldAttributes: Map<string, FieldAttribute list>
+      /// The function that gives the default of each named field of a record type's definition that has one, by the
+      /// field's name: its name where this module calls it (see `FieldDefaults`).
+      FieldDefaults: Map<string, string>
       /// Declared `dimension Time` or `dimension Bytes(int)`: a kind of quantity, a private nominal type generic in the
       /// number that stores it unless constrained to one (see `Units`).
       IsDimension: bool }

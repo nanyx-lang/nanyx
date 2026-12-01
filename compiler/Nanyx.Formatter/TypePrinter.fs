@@ -193,7 +193,10 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
 
     and recordTypeField (field: TypeRecordField) : Doc =
         match field with
-        | TypeField(n, false, Some t, None) when n.Length > 0 && Seq.forall Char.IsDigit n -> typeExpr t
+        | TypeField(n, false, Some t, defaultValue) when n.Length > 0 && Seq.forall Char.IsDigit n ->
+            match defaultValue with
+            | Some value -> cat [ typeExpr t; text " = "; expressionFollowed value ]
+            | None -> typeExpr t
         | TypeField(n, isMutable, typeOpt, defaultValue) ->
             cat [
                 (if isMutable then text "mut " else Doc.empty)

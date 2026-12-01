@@ -142,6 +142,9 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         | FunctionCall(n, _, [ Kind (RecordExpr fields) ]) when n = SpreadSyntax.builtIn -> recordFieldsDoc true e.Span.Start e.Span.End fields
         | AssignSyntax.Call(target, value) -> cat [ expr operandPosition target; text " := "; expr { full with Tail = position.Tail } value ]
         | CellPassingSyntax.Argument cell -> cat [ text "mut "; expr full cell ]
+        // `Options(...o, timeout = 5)`: arguments that start with a spread are a record with spreads, in the call's brackets.
+        | FunctionCall(n, _, [ { Kind = FunctionCall(spread, _, [ Kind (RecordExpr fields) ]) } as record ]) when spread = SpreadSyntax.builtIn ->
+            cat [ text (Names.written n); recordFieldsDoc true record.Span.Start record.Span.End fields ]
         | FunctionCall(n, nameSpan, args) ->
             let written = Names.written n
             cat [ text written; callArguments e (nameEnd nameSpan (e.Span.Start + written.Length)) args ]
@@ -634,7 +637,7 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
     and recordPerLine (body: TypeExpr) (fields: TypeRecordField list) : Doc =
         let isPositional field =
             match field with
-            | TypeField(n, false, Some _, None) -> n.Length > 0 && Seq.forall Char.IsDigit n
+            | TypeField(n, false, Some _, _) -> n.Length > 0 && Seq.forall Char.IsDigit n
             | _ -> false
         // A field's own text is not kept; its type's span stands in for where it is.
         let spanOf field =

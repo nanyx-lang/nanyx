@@ -171,8 +171,16 @@ module internal ImportMerging =
         let exportedValueTypes =
             hostMembers
             |> List.fold (fun acc (name, ty, _) -> acc |> Map.add name ty) (ModuleLinking.withBlockReExports imported (ModuleLinking.ownTypes imported) |> Map.filter (fun name _ -> exportedValues.Contains name))
+        // A default of a type's field is given by a private function of the type's module, which the importer calls by
+        // the name the function is inlined under (see `FieldDefaults`).
         let exportedTypeDefs =
-            ModuleLinking.withBlockReExports imported imported.Typed.TypeDefs |> Map.filter (fun name _ -> exportedTypes.Contains name)
+            let inlinedName = ModuleLinking.inlinedNames qualifies item imported
+            let own = imported.Own |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+            ModuleLinking.withBlockReExports imported imported.Typed.TypeDefs
+            |> Map.filter (fun name _ -> exportedTypes.Contains name)
+            |> Map.map (fun _ info ->
+                if info.FieldDefaults.IsEmpty then info
+                else { info with FieldDefaults = info.FieldDefaults |> Map.map (fun _ defName -> if own.Contains defName then inlinedName defName else defName) })
         let exports = hostMembers |> List.fold (fun acc (name, _, symbol) -> acc |> Map.add name symbol) (ModuleLinking.withBlockReExports imported imported.Exports)
         // The exported definitions, declared in the imported module's file.
         let exportedSymbols =
