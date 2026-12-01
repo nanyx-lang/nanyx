@@ -504,3 +504,105 @@ println(describe(5))
 a small even number
 something else
 """
+
+[<Fact>]
+let ``Run - a pattern inside a tag's payload matches, or falls through to the next arms`` () =
+    """
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+def describe = { x ->
+  match x
+    | #some(#Even) -> "some even"
+    | #some(n) -> "some {n}"
+    | #none -> "none"
+}
+
+println(describe(#some(4)))
+println(describe(#some(3)))
+println(describe(#none))
+"""
+    |> printsAs """
+some even
+some 3
+none
+"""
+
+[<Fact>]
+let ``Run - a pattern inside a tuple sits beside a binding`` () =
+    """
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+def pairs = { p ->
+  match p
+    | (#Even, y) -> "even beside {y}"
+    | (x, y) -> "{x} and {y}"
+}
+
+println(pairs((2, "a")))
+println(pairs((3, "b")))
+"""
+    |> printsAs """
+even beside a
+3 and b
+"""
+
+[<Fact>]
+let ``Run - a pattern inside a pattern inside another pattern`` () =
+    """
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+pattern int -> #Small(int) | _ = { n -> if n < 10 then #Small(n) else _ }
+
+def deep = { x ->
+  match x
+    | #some(#Small(#Even)) -> "small even"
+    | #some(#Small(n)) -> "small {n}"
+    | _ -> "other"
+}
+
+println(deep(#some(8)))
+println(deep(#some(7)))
+println(deep(#some(12)))
+"""
+    |> printsAs """
+small even
+small 7
+other
+"""
+
+[<Fact>]
+let ``Run - a pattern inside another pattern runs only once its arm is reached`` () =
+    """
+pattern int -> #Small(int) | _ = { n ->
+  if n == 99 then crash("the pattern ran") else if n < 10 then #Small(n) else _
+}
+
+def f = { x ->
+  match x
+    | #some(99) -> "ninety-nine"
+    | #some(#Small(n)) -> "small {n}"
+    | _ -> "other"
+}
+
+println(f(#some(99)))
+println(f(#some(3)))
+"""
+    |> printsAs """
+ninety-nine
+small 3
+"""
+
+[<Fact>]
+let ``Run - an except arm uses a pattern's tag`` () =
+    """
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+def evens = { x: int -> x except | #Odd -> 0 }
+
+println(evens(3))
+println(evens(4))
+"""
+    |> printsAs """
+0
+4
+"""
