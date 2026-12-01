@@ -59,7 +59,7 @@ public sealed class DefaultsTests : LanguageServerTestBase
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
         var hints = (await InlayHintsIn(uri, new Range(0, 0, 5, 0))).Where(hint => hint.Label.String?.Contains(" = ") == true);
         Assert.Equal(
-            [(new Position(2, 26), "timeout = 30, repository = #none"), (new Position(3, 19), "sep = \", \"")],
+            [(new Position(2, 26), "timeout = 30, repository? = #none"), (new Position(3, 19), "sep = \", \"")],
             hints.Select(hint => (hint.Position, hint.Label.String)));
     }
 }

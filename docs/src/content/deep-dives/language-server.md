@@ -62,6 +62,12 @@ after a comma there (`CompletionContext.NamedArgumentAt`): `SignatureHelp.namedA
 any name. A literal's fields are those of the named type it is expected to be, which inference notes for each literal
 (`TypedModule.NamedLiterals`), so a literal is offered them once the file has type-checked with it in it.
 
+Inference notes, too, what each literal or call of a named type, or direct call of a def, leaves out
+(`TypedModule.MissingFields`): the named fields or parameters it must give, and the others' defaults. Where it must give
+some, the mismatch it is reported as carries the fixes that write them, **Fill in the fields** and **Fill in the fields,
+with their defaults** (`FieldDefaults.withFillFixes`); where it leaves out only defaults, the file type-checks, and the
+refactoring **Write out the defaults** writes them (`Refactorings.WriteDefaults`).
+
 # The info view and the library browser
 
 The info view (`NyxCompiler.InfoView`, `NyxCompiler.ContextFlow`, the server's `nanyx/infoView` request and

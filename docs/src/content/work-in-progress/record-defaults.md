@@ -9,7 +9,8 @@ order: 38
 > ([#3387](https://github.com/nanyx-lang/nanyx/issues/3387), [Fields with defaults](../tour/records#fields-with-defaults)),
 > optional fields ([#3513](https://github.com/nanyx-lang/nanyx/issues/3513),
 > [Fields that may be absent](../tour/records#fields-that-may-be-absent)) and defaults on a def's parameters
-> ([#3514](https://github.com/nanyx-lang/nanyx/issues/3514), [Defaults](../tour/functions#defaults)) are built, with
+> ([#3514](https://github.com/nanyx-lang/nanyx/issues/3514), [Defaults](../tour/functions#defaults)), and the tools and
+> `nanyx bump` are built, with
 > [a Deep dive](../deep-dives/field-defaults). The rest is filed in stages:
 >
 > 1. Defaults on a type's fields, [#3387](https://github.com/nanyx-lang/nanyx/issues/3387): built.
@@ -17,12 +18,9 @@ order: 38
 > 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514): built
 >    ([Defaults](../tour/functions#defaults)).
 > 4. The tools, [#3515](https://github.com/nanyx-lang/nanyx/issues/3515), and `nanyx bump`,
->    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516), which is built ([Versions](../tour/packages#versions)). Built of
->    the tools: hover, `api.json` and the generated reference write defaults and `?` as written, a def used as a value
->    has its full type, a misspelt field's suggestion includes the defaulted ones, and the extension's opt-in inlay
->    hints show what a literal or a call fills in, and signature help shows a call's defaults and the named parameters
->    still to give, and completion offers a call's or a literal's named fields not given yet. The fill-in-fields actions are
->    still to come.
+>    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516): built. Hover, signature help, completion, the fill-in-fields
+>    fixes and **Write out the defaults**, the opt-in inlay hints, `api.json` and the generated reference show defaults and
+>    `?` ([VS Code extension](../standard-tools/vs-code-extension), [Versions](../tour/packages#versions)).
 > 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389), then a host's
 >    and a linter's settings, [#2746](https://github.com/nanyx-lang/nanyx/issues/2746).
 >

@@ -447,10 +447,28 @@ let private inOrderOf (recordTy: Ty) (names: string list) =
     match Unifier.unalias recordTy with
     | TyRecord(_, order) -> names |> List.sortBy (fun name -> List.tryFindIndex ((=) name) order.Names |> Option.defaultValue System.Int32.MaxValue)
     | _ -> names
-/// What an editor shows a literal or a call fills `field` in with, its default being written as `texts` says: `x =` and
-/// its default, or `#none`, for one marked optional.
+/// What a literal or a call fills `field` in with, its default being written as `texts` says, as it would write it:
+/// `x = ` and its default, or `x? = #none` for one marked optional, which `texts` has no default of.
 let private hint (texts: Map<string, string>) (field: Identifier) =
-    $"""{field} = {texts |> Map.tryFind field |> Option.defaultValue "#none"}"""
+    match texts |> Map.tryFind field with
+    | Some text -> $"{field} = {text}"
+    | None -> $"{field}? = #none"
+/// `state` with what the literal or call `origin` leaves out noted for the fixes that fill them in (see
+/// `InferState.MissingFields`): of the named fields or parameters `declared`, in the order `inOrder` puts them, those not
+/// in `given`, without a default if `defaulted` doesn't have them, or with the one `texts` writes, `#none` for one marked
+/// optional.
+let private noteMissing (state: InferState) (origin: Expression) (declared: string list) (given: Set<string>) (defaulted: Set<string>) (texts: Map<string, string>) : InferState =
+    let missing = declared |> List.filter (fun name -> not (given.Contains name) && not (Seq.forall System.Char.IsDigit name))
+    let required = missing |> List.filter (fun name -> not (defaulted.Contains name))
+    let withDefaults = missing |> List.filter defaulted.Contains |> List.map (hint texts)
+    if required.IsEmpty && withDefaults.IsEmpty then state
+    else { state with MissingFields = state.MissingFields |> Map.add origin.Span (required, withDefaults) }
+
+/// The named fields of the record `recordTy`, in the order it writes them.
+let private namedFieldsOf (recordTy: Ty) : string list =
+    match Unifier.unalias recordTy with
+    | TyRecord(fields, _) -> fields.Keys |> List.ofSeq |> inOrderOf recordTy
+    | _ -> []
 /// The fields of the type `info` that a literal or a call of its constructor that gives `fields` leaves out, filled in
 /// at their types in `declared`: the record type with them after the others, and `state` with a call of the function
 /// that gives each default noted for the backend at `node`, its types recorded as a call's are. As it is when it leaves
@@ -495,7 +513,11 @@ let fillLiteral (state: InferState) (expr: Expression) (recordTy: Ty) : Ty * Inf
     // The named type it is expected to be, for completion to offer its fields.
     let state =
         match ExpectedLiterals.expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state) with
-        | Some (TyAlias(name, _, _)) when (TypeResolution.tryFindTypeDef name state).IsSome -> { state with NamedLiterals = state.NamedLiterals |> Map.add expr.Id name }
+        | Some (TyAlias(name, _, _)) when (TypeResolution.tryFindTypeDef name state).IsSome ->
+            let info = (TypeResolution.tryFindTypeDef name state).Value
+            let given = recordFieldsOf (Unifier.unalias (resolveSoFar state recordTy)) |> Option.map (fun fields -> fields.Keys |> Set.ofSeq) |> Option.defaultValue Set.empty
+            let state = noteMissing state expr (namedFieldsOf info.Underlying) given (info.FieldDefaults.Keys |> Set.ofSeq) info.DefaultTexts
+            { state with NamedLiterals = state.NamedLiterals |> Map.add expr.Id name }
         | _ -> state
     match expectedWithDefaults state expr, Unifier.unalias (resolveSoFar state recordTy) with
     | Some (info, declared), TyRecord(fields, order) -> fill state expr expr.Id info declared fields order recordTy
@@ -507,7 +529,6 @@ let fillLiteral (state: InferState) (expr: Expression) (recordTy: Ty) : Ty * Inf
 let fillCall (state: InferState) (expr: Expression) (info: TypeDefInfo) (underlying: Ty) (args: Expression list) (inputTy: Ty) : Ty * InferState =
     let given =
         match args, Unifier.unalias (resolveSoFar state inputTy) with
-        | _ when info.FieldDefaults.IsEmpty -> None
         | [], _ -> Some (Map.empty, FieldOrder.none)
         | [ { Kind = RecordExpr _ | TupleExpr _ | SpreadSyntax.Call _ } ], TyRecord(fields, order) -> Some (fields, order)
         | [ _ ], (TyRecord _ | TyOpenRecord _) -> None
@@ -515,7 +536,9 @@ let fillCall (state: InferState) (expr: Expression) (info: TypeDefInfo) (underly
         | _, TyRecord(fields, order) -> Some (fields, order)
         | _ -> None
     match given, recordFieldsOf underlying with
-    | Some (fields, order), Some declared -> fill state expr expr.Id info declared fields order inputTy
+    | Some (fields, order), Some declared ->
+        let state = noteMissing state expr (namedFieldsOf underlying) (fields.Keys |> Set.ofSeq) (info.FieldDefaults.Keys |> Set.ofSeq) info.DefaultTexts
+        if info.FieldDefaults.IsEmpty then inputTy, state else fill state expr expr.Id info declared fields order inputTy
     | _ -> inputTy, state
 
 /// The type with optional fields the record literal `expr` is expected to be, if it is one.
@@ -595,6 +618,7 @@ let fillParameters (state: InferState) (expr: Expression) (defaults: NamedDefaul
     | None -> args, state
     | Some fields ->
         let given = fields |> List.choose (function NamedField(name, _) -> Some name | PositionalField _ -> None) |> Set.ofList
+        let state = noteMissing state expr (namedFieldsOf input) given (defaults.Defaults.Keys |> Set.ofSeq) defaults.Texts
         let missing = defaults.Defaults |> Map.filter (fun parameter _ -> not (given.Contains parameter))
         let misspelt = mostLikelyMeant (Map.keys missing) (given |> Seq.filter (fun name -> not (parameters.ContainsKey name)))
         let missing = missing |> Map.toList |> List.filter (fun (parameter, _) -> not (misspelt.Contains parameter))
@@ -708,3 +732,32 @@ let shownWithDefaults (texts: Map<string, string>) (optional: Set<string>) (cutA
             let record, splices = shown fields order
             TyFunc(record, result, contexts), splice splices
         | _ -> ty, id
+/// The edit that writes `items` after the fields or arguments of the literal or call written at `span` in `source`, before
+/// its closing bracket, after a comma if it has any already.
+let fillEdit (source: string) (span: SourceSpan) (items: string list) : TextEdit =
+    let close = span.End - 1
+    let mutable before = close
+    while before > span.Start && System.Char.IsWhiteSpace source.[before - 1] do
+        before <- before - 1
+    let separator = if before > span.Start && source.[before - 1] = '(' then "" else ", "
+    let column = close - (source.LastIndexOf('\n', max 0 (close - 1)) + 1)
+    { Span = { span with Start = close; End = close; StartLine = span.StartLine + (source.Substring(span.Start, close - span.Start) |> Seq.filter ((=) '\n') |> Seq.length); StartColumn = column }
+      NewText = separator + String.concat ", " items }
+
+/// `diagnostics` with the fixes that fill in what a literal or a call leaves out (`missing`, by where each is written)
+/// on the mismatch each is reported as where it leaves out a field or parameter it must give: one that writes those, each
+/// as `x = ???`, and one that writes the defaults of the others too. `source` is the module's text.
+let withFillFixes (source: string) (missing: Map<SourceSpan, string list * string list>) (diagnostics: Diagnostic list) : Diagnostic list =
+    if missing.IsEmpty then
+        diagnostics
+    else
+        diagnostics
+        |> List.map (fun diagnostic ->
+            match diagnostic.Span |> Option.bind (fun span -> missing |> Map.tryFind span) with
+            | Some (required, withDefaults) when diagnostic.Code = DiagnosticCodes.TypeMismatch.Code && not required.IsEmpty && diagnostic.Span.Value.End <= source.Length ->
+                let span = diagnostic.Span.Value
+                let required = required |> List.map (fun name -> $"{name} = ???")
+                let fill = { Title = "Fill in the fields"; Edits = [ fillEdit source span required ] }
+                let withAll = { Title = "Fill in the fields, with their defaults"; Edits = [ fillEdit source span (required @ withDefaults) ] }
+                { diagnostic with Fixes = diagnostic.Fixes @ (if withDefaults.IsEmpty then [ fill ] else [ fill; withAll ]) }
+            | _ -> diagnostic)
