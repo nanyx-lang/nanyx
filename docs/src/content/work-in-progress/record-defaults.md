@@ -62,7 +62,7 @@ How other languages compare:
 - **TypeScript's `x?: T`** makes the field absent at runtime, and a record without it a subtype of one with it.
   Nanyx's records are closed and their layout fixed, so that would change both.
 - **F# and Elm** have no optional fields. They copy a value of defaults and change some fields,
-  `{ defaults with port = 9000 }`, which Nanyx writes `defaults with port = 9000` or `(...defaults, port = 9000)`.
+  `{ defaults with port = 9000 }`, which Nanyx writes `defaults with (port = 9000)` or `(...defaults, port = 9000)`.
   That still works; record defaults save naming the defaults value at every literal.
 
 # The manifest

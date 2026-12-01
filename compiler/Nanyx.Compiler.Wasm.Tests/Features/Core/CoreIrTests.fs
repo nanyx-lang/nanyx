@@ -117,7 +117,7 @@ type Money = private int
 
 def make = { n -> Person(name = "Ada", age = n) }
 
-def older: Person -> Person = { p -> p with age = p.age + 1 }
+def older: Person -> Person = { p -> p with (age = p.age + 1) }
 
 def swapped: (int, int) -> (int, int) = { t ->
   match t

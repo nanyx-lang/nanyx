@@ -63,7 +63,7 @@ def exists: (#some(Todo) | #notFound) -> #some(Todo) | #todoDoesNotExist = {
 def toggle: [TodoStore] TodoId -> UpdateResult = { id ->
   match proc {
     def existing = try exists(find(id))
-    return try update(existing with completed = not existing.completed)
+    return try update(existing with (completed = not existing.completed))
   }
     | #some(todo) -> #updated(todo)
     | #todoDoesNotExist -> #updateError(#todoDoesNotExist)
@@ -134,7 +134,7 @@ def main = {
       findAll = { todos \map.values \sortBy { todo -> todo.id } }
       find = { id -> todos(id) }
       insert = { todo ->
-        def saved = todo with id = nextId
+        def saved = todo with (id = nextId)
         todos := todos \map.insert(saved.id, saved)
         nextId := nextId + 1
         #some(saved)

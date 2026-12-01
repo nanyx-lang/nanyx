@@ -191,7 +191,7 @@ and ExprKind =
     | MakeRecord of (string * Atom) list
     /// Reads the field stored in this slot of a record.
     | Field of Atom * int
-    /// Copies a record, and replaces the fields in these slots: `record with f = v`.
+    /// Copies a record, and replaces the fields in these slots: `record with (f = v)`.
     | UpdateRecord of Atom * (int * Atom) list
     /// Gives the cell this local is (see `CellSyntax`) the atom's value, dropping the value it held, and is unit.
     | Assign of Var * Atom

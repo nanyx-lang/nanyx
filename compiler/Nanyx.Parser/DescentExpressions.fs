@@ -555,28 +555,17 @@ and private accessed (c: Cursor) : Operand =
         else going <- false
     if c.IsKeyword "with" && c.OnSameLine then withUpdates c (expr, text) else expr, text
 
-/// `record with x = 1, y = 2`, or with the updates in brackets, `record with (x = 1)`: a call to the built-in "__with"
-/// with the record and a record of the updates (see `WithSyntax`).
+/// `record with (x = 1, y = 2)`: a call to the built-in "__with" with the record and a record of the updates (see
+/// `WithSyntax`). The updates are always in brackets, so a `with` in a call's arguments or a list ends where they do.
 and private withUpdates (c: Cursor) ((expr: Expression), (text: SourceSpan)) : Operand =
-    c.Take() |> ignore
+    let withToken = c.Take()
     across c (fun c -> c.Token.IsSome) |> ignore
     let updatesStart = c.Start
-    let updates =
-        if c.Is LeftParen then
-            c.Take() |> ignore
-            let fields = byCommaOrLine c (fun () -> recordField c)
-            c.Expect RightParen |> ignore
-            fields
-        else
-            let update () =
-                let field, fieldSpan = name c
-                if not c.OnSameLine then raise NoMatch
-                c.Expect Equals |> ignore
-                across c (fun c -> c.Token.IsSome) |> ignore
-                let value = expression Crossing c
-                c.Declare NamedFieldValue value.Id [ field, fieldSpan ]
-                NamedField(field, value)
-            sepBy1If c update (fun () -> c.OnSameLine && c.Expects Comma) (fun () -> (if not c.OnSameLine then raise NoMatch); c.Expect Comma |> ignore; across c (fun c -> c.Token.IsSome) |> ignore)
+    if not (c.Is LeftParen) then
+        c.ReportBetween withToken.Start withToken.End "A `with` takes the fields it updates in brackets: write `record with (x = 1, y = 2)`"
+    c.Take() |> ignore
+    let updates = byCommaOrLine c (fun () -> recordField c)
+    c.Expect RightParen |> ignore
     let updatesSpan = c.SpanFrom updatesStart
     let updated = Expression.at updatesSpan (RecordExpr updates)
     let span = SourceSpan.between text updatesSpan

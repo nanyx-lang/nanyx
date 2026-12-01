@@ -61,7 +61,7 @@ def sameHash: [Hash(a)] a, a -> bool = { x, y -> hash(x) == hash(y) }
 def main = {
   def c: Colour = (r = 255, g = 0, b = 128, depth = -32_768, wide = -1)
   println("{c.r} {c.g} {c.b} {c.depth} {c.wide}")
-  def brighter = c with b = 7, depth = 32_767
+  def brighter = c with (b = 7, depth = 32_767)
   println("{brighter.b} {brighter.depth} {c == brighter} {c == c} {sameHash(c, c)}")
   def bytes: list(I8) = [-128, -1, 0, 127]
   println(list.map(bytes ++ [5], widen) \list.fold("", { acc, n -> acc ++ "{n} " }))

@@ -138,8 +138,7 @@ public sealed class CompletionContextTests
     }
 
     [Theory]
-    [InlineData("def b = a with |", "a")]
-    [InlineData("def b = a with x|", "a")]
+    [InlineData("def b = a with (x|", "a")]
     [InlineData("def b = p.inner with (|", "p.inner")]
     [InlineData("def b = a with (x = f(1, 2), y|", "a")]
     [InlineData("def b = a with (\n  x = 1,\n  y|", "a")]
@@ -147,6 +146,8 @@ public sealed class CompletionContextTests
         Assert.Equal(path, UpdatedPathAt(marked));
 
     [Theory]
+    [InlineData("def b = a with |")]
+    [InlineData("def b = a with x|")]
     [InlineData("def b = a with x = |")]
     [InlineData("def b = a with (x = |")]
     [InlineData("def b = a with (x = f(1, |")]

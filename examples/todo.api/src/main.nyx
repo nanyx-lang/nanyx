@@ -66,8 +66,8 @@ def change: [KeyValue] Todo, string -> Response = { t, body ->
           | #none -> t.done
 
       match asked.title
-        | #some(title) -> titled(title, { kept -> changed(t with title = kept, done = done) })
-        | #none -> changed(t with done = done)
+        | #some(title) -> titled(title, { kept -> changed(t with (title = kept, done = done)) })
+        | #none -> changed(t with (done = done))
     | failure -> problem(400, json.describe(failure))
 }
 
@@ -124,7 +124,7 @@ def notAllowed: string -> Response = { methods ->
 
 --| Sends `main` a request of `method` for `path`, with `body`.
 def send: [KeyValue] Method, string, string -> Response = { method, path, body ->
-  main(Request.of(method, "http://localhost{path}") with body = body)
+  main(Request.of(method, "http://localhost{path}") with (body = body))
 }
 
 @test

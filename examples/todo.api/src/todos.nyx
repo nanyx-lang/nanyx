@@ -100,7 +100,7 @@ def `changes only the todo it is given` = {
     { _ ->
       add("Read the tour")
       def server = add("Write a server")
-      update(server with done = true)
+      update(server with (done = true))
       assert(list.map(all(), { t -> t.done }) == [false, true])
     }
   )

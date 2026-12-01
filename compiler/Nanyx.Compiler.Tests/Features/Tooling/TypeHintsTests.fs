@@ -235,7 +235,7 @@ def getCustomer = { name -> match name
   | _ -> #some(Customer(name = name)) }
 type Box(a) = (value: a)
 def unbox: Box(int) -> int = { b -> b.value }
-def rename: Customer -> Customer = { c -> c with name = "x" }
+def rename: Customer -> Customer = { c -> c with (name = "x") }
 def firstName = { c -> rename(c).name }
 """
     Assert.Equal<(string * string * int) list>(

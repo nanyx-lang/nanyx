@@ -7,14 +7,14 @@ open ParserTestHelpers
 
 [<Fact>]
 let ``record update with is a call to __with on the record and the updated fields`` () =
-    match parseModule "def older = alice with age = 31, name = \"Al\"" with
+    match parseModule """def older = alice with (age = 31, name = "Al")""" with
     | Result.Ok [ Kind (Def (ValueDef (_, "older", _, Kind (FunctionCall ("__with", None, [ Kind (IdentifierExpr "alice"); Kind (RecordExpr [ NamedField ("age", Kind (LiteralExpr (IntLit64 31L))); NamedField ("name", Kind (LiteralExpr (StringLit "Al"))) ]) ]))))) ] -> ()
     | Result.Ok other -> failwith $"Unexpected parse: %A{other}"
     | Result.Error err -> failwith $"Parse failed: {err}"
 
 [<Fact>]
 let ``with applies to a member access and does not swallow identifiers starting with with`` () =
-    match parseModule "def p = team.lead with age = 1\ndef q = without" with
+    match parseModule "def p = team.lead with (age = 1)\ndef q = without" with
     | Result.Ok [ Kind (Def (ValueDef (_, "p", _, Kind (FunctionCall ("__with", None, [ Kind (MemberAccess (Kind (IdentifierExpr "team"), "lead", _)); Kind (RecordExpr [ _ ]) ])))))
                   Kind (Def (ValueDef (_, "q", _, Kind (IdentifierExpr "without")))) ] -> ()
     | Result.Ok other -> failwith $"Unexpected parse: %A{other}"
@@ -30,8 +30,6 @@ let private parsesLike (expected: string) (source: string) =
 
 [<Fact>]
 let ``with takes its updates in parentheses, separated by commas or one per line`` () =
-    """def older = user with (age = 31, name = "Al")"""
-    |> parsesLike """def older = user with age = 31, name = "Al" """
     let block =
         """
 def older = user with (
@@ -40,7 +38,18 @@ def older = user with (
 )
 """
     block.ReplaceLineEndings "\n"
-    |> parsesLike """def older = user with age = 31, name = "Al" """
+    |> parsesLike """def older = user with (age = 31, name = "Al")"""
+
+[<Fact>]
+let ``a with without brackets around its fields is a syntax error at the with`` () =
+    let message, at = parseErrorAt """def older = user with age = 31"""
+    Assert.Equal("A `with` takes the fields it updates in brackets: write `record with (x = 1, y = 2)`", message)
+    Assert.Equal("with", at)
+
+[<Fact>]
+let ``a with in a call's arguments or a list ends at its brackets`` () =
+    "def r = f(p with (x = 1), y)" |> parsesLike "def r = f((p with (x = 1)), y)"
+    "def r = [p with (x = 1), q]" |> parsesLike "def r = [(p with (x = 1)), q]"
 
 [<Fact>]
 let ``with in parentheses nests, as the records tour writes it`` () =
@@ -55,7 +64,7 @@ def updatedLine = line with (
 )
 """
     source.ReplaceLineEndings "\n"
-    |> parsesLike "def updatedLine = line with range = (line.range with start = (line.range.start with character = 4))"
+    |> parsesLike "def updatedLine = line with (range = line.range with (start = line.range.start with (character = 4)))"
 
 [<Fact>]
 let ``record fields can be written one per line without commas`` () =

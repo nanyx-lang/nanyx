@@ -373,7 +373,7 @@ println(took() >= 0ns)
 -- true
 ```
 
-An HTTP request's `timeout` is a `Time(int)` too: `Request.of(#get, url) with timeout = 5s` (see
+An HTTP request's `timeout` is a `Time(int)` too: `Request.of(#get, url) with (timeout = 5s)` (see
 [request](../stdlib/request)).
 
 # Instant

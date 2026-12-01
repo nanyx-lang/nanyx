@@ -332,7 +332,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             | Stripped -> rest
         | AssertSyntax.Checked(condition, header, values) -> this.Assert scope condition header values k
         | WithSyntax.Call(record, Kind (RecordExpr updates)) ->
-            // `record with f = v, ...`: a copy of the record with those fields replaced.
+            // `record with (f = v, ...)`: a copy of the record with those fields replaced.
             let ty = tyOf expr
             let fields =
                 match tyOf record with
