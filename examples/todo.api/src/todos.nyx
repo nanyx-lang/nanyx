@@ -1,119 +1,154 @@
 module todos
 
 import (
-  nanyx/keyvalue as keyvalue
   nanyx.json/json as json
+  nanyx.redis/fake as fake
+  nanyx.redis/redis as redis & (Client, RedisError)
 )
 
 --| Something to do, with the number it was given when it was added.
 export type Todo = (id: int, title: string, done: bool)
 
---| Where the todos are kept. The routes require only this, so they run the same whatever keeps the todos: the
-  `KeyValue` the HTTP host provides, under `keptInKeyValue`, or a list in memory in the tests.
+--| Where the todos are kept. The routes require only this, so they run the same whatever keeps the todos: Redis, under
+  `keptInRedis`, or a list in memory in the tests. Each member requires `Async`, since a store such as Redis waits for
+  its answers.
 export context TodoStore = (
-  allTodos: () -> list(Todo)
-  findTodo: int -> #some(Todo) | #notFound
-  nextId: () -> int
-  addTodo: Todo -> ()
-  updateTodo: Todo -> ()
-  deleteTodo: int -> ()
+  allTodos: [Async] () -> list(Todo)
+  findTodo: [Async] int -> #some(Todo) | #notFound
+  nextId: [Async] () -> int
+  addTodo: [Async] Todo -> ()
+  updateTodo: [Async] Todo -> ()
+  deleteTodo: [Async] int -> ()
 )
 
 --| Adds a todo with `title`, numbered by the store's `nextId`, and gives it.
-export def add: [TodoStore] string -> Todo = { title ->
+export def add: [Async, TodoStore] string -> Todo = { title ->
   def todo = Todo(id = nextId(), title = title, done = false)
   addTodo(todo)
   todo
 }
 
--- In `KeyValue`, each todo is kept under `todo/<id>` as its JSON, `{"id":1,"title":"Ship it","done":false}`, and the
--- number the next one is given under `next`.
+-- In Redis, each todo is kept under `todo:<id>` as its JSON, `{"id":1,"title":"Ship it","done":false}`, and the number
+-- the last one was given under `todo:last`.
 
---| Runs `block` with a `TodoStore` that keeps the todos in `KeyValue`. `nextId` gives one more than the last number it
-  gave, so a todo's number isn't given again when it is deleted; `allTodos` gives them in the order they were added.
-export def keptInKeyValue: [KeyValue, c] ([c, TodoStore] () -> a) -> a = { block ->
+--| The key the number the last todo was given is kept under.
+def lastKey: string = "todo:last"
+
+--| Runs `block` with a `TodoStore` that keeps the todos in Redis, through `client`. `nextId` raises the last number given
+  with `INCR`, so two requests at once are never given the same one, and a todo's number isn't given again when it is
+  deleted. `allTodos` asks for every number given so far in one round trip, and gives the todos still there in the order
+  they were added. A command Redis doesn't answer stops the program, which the HTTP host answers with a 500.
+export def keptInRedis: [Async, Tcp, c] Client, ([c, TodoStore] () -> a) -> a = { client, block ->
   use TodoStore(
     allTodos = { _ ->
-      keys()
-        \list.map { key ->
-          proc {
-            def id = try key \string.removePrefix("todo/") \int.fromString
-            return try kept(id)
+      def last = match redis.get(client, lastKey)
+        | #some(text) -> int.fromString(text) ?? 0
+        | #notFound -> 0
+        | e -> failed(e)
+
+      if last == 0 then [] else
+        redis.pipeline(client, list.init(last) { n -> ["GET", keyOf(n + 1)] })
+          \answered
+          \list.map { reply ->
+            match reply
+              | #bulk(bytes) -> string.fromUtf8(bytes) \bindSome { \decoded }
+              | _ -> #notFound
           }
-        }
-        \somes
-        \list.sortBy { .id }
+          \somes
     }
-    findTodo = kept
-    nextId = { _ ->
-      def id = get("next") \bindSome { \int.fromString } ?? 1
-      set("next", "{id + 1}")
-      id
+    findTodo = { id ->
+      match redis.get(client, keyOf(id))
+        | #some(text) -> decoded(text)
+        | #notFound -> #notFound
+        | e -> failed(e)
     }
-    addTodo = keep
-    updateTodo = keep
-    deleteTodo = { id -> delete(keyOf(id)) }
+    nextId = { _ -> redis.incr(client, lastKey) \answered }
+    addTodo = { t -> keep(client, t) }
+    updateTodo = { t -> keep(client, t) }
+    deleteTodo = { id -> redis.delete(client, [keyOf(id)]) \answered \ignore }
   ) in block()
 }
 
 --| The key the todo numbered `id` is kept under.
 def keyOf: int -> string = { id ->
-  "todo/{id}"
+  "todo:{id}"
 }
 
---| The todo numbered `id`, or `#notFound` if there is none, or what is kept under its key isn't a todo.
-def kept: [KeyValue] int -> #some(Todo) | #notFound = { id ->
-  proc {
-    def text = try get(keyOf(id))
-    return try json.decode(type Todo, text) \orElseSome { #notFound }
-  }
+--| The todo `text` is the JSON of, or `#notFound` if it isn't one.
+def decoded: string -> #some(Todo) | #notFound = { text ->
+  json.decode(type Todo, text) \orElseSome { #notFound }
 }
 
 --| Keeps `t` under its number, in place of what was there.
-def keep: [KeyValue] Todo -> () = { t ->
-  set(keyOf(t.id), t \json.encode \orCrash("a todo is written as JSON"))
+def keep: [Async, Tcp] Client, Todo -> () = { client, t ->
+  match redis.set(client, keyOf(t.id), t \json.encode \orCrash("a todo is written as JSON"))
+    | #ok -> ()
+    | e -> failed(e)
+}
+
+--| What Redis answered, or, when it gave no answer, a stop saying why.
+def answered: (#some(a) | RedisError) -> a = {
+  | #some(value) -> value
+  | e -> failed(e)
+}
+
+--| Stops the program, saying why Redis gave no answer.
+def failed: RedisError -> undefined = { e ->
+  crash("Redis gave no answer: {e}")
+}
+
+--| Runs `block` with a `TodoStore` kept in `fake.serve`'s Redis, which is in memory and starts empty.
+def inFakeRedis: [Async, c] ([Async, c, TodoStore, Tcp] () -> a) -> a = { block ->
+  fake.serve {
+    def client = redis.connect("127.0.0.1", 6379) \orCrash("the fake Redis answers")
+    keptInRedis(client, block)
+  }
 }
 
 @test
 def `numbers each todo one more than the last added` = {
-  keyvalue.inMemory([]) { _ ->
-    keptInKeyValue {
-      assert(add("Start").id == 1)
-      deleteTodo(1)
-      assert(add("Ship it").id == 2)
-      assert(allTodos() \list.map { .title } == ["Ship it"])
-    }
+  inFakeRedis {
+    assert(add("Start").id == 1)
+    deleteTodo(1)
+    assert(add("Ship it").id == 2)
+    assert(allTodos() \list.map { .title } == ["Ship it"])
   }
 }
 
 @test
 def `finds a todo by its number` = {
-  keyvalue.inMemory([("todo/2", '{"id":2,"title":"Write a server","done":false}')]) { _ ->
-    keptInKeyValue {
-      assert(findTodo(2) == #some(Todo(id = 2, title = "Write a server", done = false)))
-      assert(findTodo(9) == #notFound)
-    }
+  inFakeRedis {
+    add("Read the tour")
+    def server = add("Write a server")
+    assert(findTodo(2) == #some(server))
+    assert(findTodo(9) == #notFound)
   }
 }
 
 @test
 def `changes only the todo it is given` = {
-  keyvalue.inMemory([]) { _ ->
-    keptInKeyValue {
-      add("Read the tour")
-      def server = add("Write a server")
-      updateTodo(server with (done = true))
-      assert(allTodos() \list.map { .done } == [false, true])
-    }
+  inFakeRedis {
+    add("Read the tour")
+    def server = add("Write a server")
+    updateTodo(server with (done = true))
+    assert(allTodos() \list.map { .done } == [false, true])
   }
 }
 
 @test
 def `lists the todos in the order they were added` = {
-  keyvalue.inMemory([]) { _ ->
-    keptInKeyValue {
-      def added = list.init(10) { n -> add("Todo {n + 1}") }
-      assert(allTodos() == added)
-    }
+  inFakeRedis {
+    def added = list.init(10) { n -> add("Todo {n + 1}") }
+    assert(allTodos() == added)
+  }
+}
+
+@test
+def `keeps each todo as JSON under its number` = {
+  fake.serve {
+    def client = redis.connect("127.0.0.1", 6379) \orCrash("the fake Redis answers")
+    keptInRedis(client) { add("Ship it") }
+    assert(redis.get(client, "todo:1") == #some('{"id":1,"title":"Ship it","done":false}'))
+    assert(redis.get(client, "todo:last") == #some("1"))
   }
 }

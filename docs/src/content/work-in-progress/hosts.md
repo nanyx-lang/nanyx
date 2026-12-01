@@ -200,7 +200,9 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 3. **The rest of [Serving HTTP](#serving-http).** The HTTP host's component root, exporting `wasi:http/handler`, is
    built ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)).
 4. **`nanyx.redis` ([#3429](https://github.com/nanyx-lang/nanyx/issues/3429))**, on the `Tcp` context the hosts provide,
-   as [What a host doesn't build in](#what-a-host-doesnt-build-in) plans; then TLS and Postgres.
+   as [What a host doesn't build in](#what-a-host-doesnt-build-in) plans: built, and
+   [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) keeps its todos with it
+   ([Connecting over TCP](../advanced/hosts#connecting-over-tcp)). Next, TLS and Postgres.
 
 # Open questions
 
