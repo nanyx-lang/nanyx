@@ -176,22 +176,23 @@ internal static partial class CliCommands
     }
 
     /// <summary>
-    /// Make a new package: a .nyxp manifest and src/main.nyx, whose @entry prints a greeting.
+    /// Make a new package: a .nyxp manifest and src/main.nyx, whose @entry prints a greeting, or with --host nanyx.http.host answers a request.
     /// </summary>
     /// <param name="name">The package's name: lower case, with words separated by dots, as in acme.web.</param>
+    /// <param name="host">The host the package runs under: nanyx.cli.host, the console host, which is the default, or nanyx.http.host, the HTTP host.</param>
     /// <param name="directory">Where to make it, which must be new or empty; the default is the name's last segment.</param>
     [Consolo("new")]
-    public static int New(string name, params string[] directory) => NewIn(Shell.Process, name, directory);
+    public static int New(string name, [Consolo("host")] string? host = null, params string[] directory) => NewIn(Shell.Process, name, directory, host);
 
     /// <summary>What <c>nanyx new</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int NewIn(Shell shell, string name, string[] directory)
+    internal static int NewIn(Shell shell, string name, string[] directory, string? host = null)
     {
         if (!TrySinglePath(shell, directory, out var single))
         {
             return UsageError;
         }
 
-        var created = NewPackage.create(name, Toolchain.version, shell.FullPath(single ?? NewPackage.defaultDirectory(name)));
+        var created = NewPackage.create(name, host ?? Hosts.consolePackage, Toolchain.version, shell.FullPath(single ?? NewPackage.defaultDirectory(name)));
         if (created.IsError)
         {
             shell.Error.WriteLine(created.ErrorValue);

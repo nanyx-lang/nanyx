@@ -14,7 +14,7 @@ nanyx build [--out <path>] [--release] [--core] [--wat] [--locked] [--timings] [
 nanyx wasm <file.nyx> [--out <path>] [--release] [--wat]
 nanyx format [--check | --write] [<files or directories>]
 nanyx format [--check] --stdin
-nanyx new <name> [<directory>]
+nanyx new <name> [--host <host>] [<directory>]
 nanyx migrate [<file.nyx | directory>] [--name <name>]
 nanyx pull [<package> | <file.nyx>]
 nanyx install <package> [--path <directory> | --version <version>]
@@ -410,6 +410,13 @@ See [Formatter](./formatter) for the style, the settings and what happens to a f
 unless you give another: `nanyx new acme.demo tools/demo`. The directory must be new or empty. The package has a
 manifest, `acme.demo.nyxp`, with the official linter on and the console host, neither naming a version, so each is the copy whichever compiler builds it ships, the
 compiler's minor version as the oldest the package builds with, `nanyx = "0.70"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
+
+`--host` names another host the compiler ships to make the package on. `nanyx new my_server --host nanyx.http.host`
+makes a web server: its manifest names the [HTTP host](../cookbook/http-server), serving on port 3000,
+`host = (package = "nanyx.http.host", settings = (port = 3000))`, and its `@entry` is a `Request -> Response` that
+answers `/` and `/hello/<name>`. `--host nanyx.cli.host` is the console program it makes without one. Any other host is
+refused, since `nanyx new` doesn't know what its `@entry` takes: make the package on one of these, then name the host
+in the manifest's `host` ([Choosing a host](../advanced/hosts#choosing-a-host)).
 
 ## `nanyx migrate`
 

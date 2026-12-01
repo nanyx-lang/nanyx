@@ -17,7 +17,7 @@ package = (name = "acme.tool", version = "0.1.0", sources = ["src/**/*.nyx"])
 host = (package = "nanyx.cli.host")
 ```
 
-Any other host is found by its directory, relative to the manifest, as a dependency is, and has no version: `host = (package = "acme.server", from = #path("../server"))`. `nanyx new` writes the console host into a new package's manifest.
+Any other host is found by its directory, relative to the manifest, as a dependency is, and has no version: `host = (package = "acme.server", from = #path("../server"))`. `nanyx new` writes the console host into a new package's manifest, or the HTTP host with `--host nanyx.http.host` ([`nanyx new`](../standard-tools/command-line#nanyx-new)).
 
 A package whose manifest names no host is a **library**. It can't be run, and an `@entry` in it is an error (`NYX0031`). See [Packages and projects](../tour/packages#entrypoints).
 
