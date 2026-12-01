@@ -316,13 +316,20 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 let valueTy = unconstrainedAsUnit (substitute subst input.ExprTypes.[expr.Id])
                 let printer = printerTools.PrinterOf (if name = DbgSyntax.shown then CoreIrLowerDbg.ShowingAny valueTy else CoreIrLowerDbg.Showing valueTy)
                 // Where `dbg` is written, which for `\dbg` at the end of a pipeline is not where the call starts.
-                let site = CoreIrLowerDbg.site (name = DbgSyntax.shown) root (nameSpan |> Option.defaultValue expr.Span)
+                let kind = if name = DbgSyntax.shown then ShownValue else WrittenDbg
+                let site = CoreIrLowerDbg.site kind root (nameSpan |> Option.defaultValue expr.Span)
                 this.Complex scope value (fun lowered ->
                     let held = newVar (uniqueName "__dbg_value") Local lowered.Type
                     let text = newTemp IrString
                     let rest = k (Expr.make (Atom(AVar held)) held.Type)
                     let printed = Expr.make (Let(text, Expr.make (Call(printer, [ AVar held ])) IrString, Expr.make (Dbg(site, AVar text)) IrUnit)) IrUnit
                     Expr.make (Let(held, lowered, Expr.make (Do(printed, rest)) rest.Type)) rest.Type)
+        // A function's body, told to the runtime as the function is entered, where the function is written (see `ShownValues`).
+        | FunctionCall(name, Some functionSpan, [ body ]) when name = DbgSyntax.entered ->
+            let rest = this.Complex scope body k
+            match input.Dbg with
+            | PrintedFrom root -> CoreIrLowerDbg.entered root functionSpan rest
+            | Stripped -> rest
         | AssertSyntax.Checked(condition, header, values) -> this.Assert scope condition header values k
         | WithSyntax.Call(record, Kind (RecordExpr updates)) ->
             // `record with f = v, ...`: a copy of the record with those fields replaced.

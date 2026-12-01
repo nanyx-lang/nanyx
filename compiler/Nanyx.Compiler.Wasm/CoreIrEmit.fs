@@ -959,6 +959,9 @@ type private FunctionEmitter(context: EmitContext) =
                 | Owning -> join "\n    " [ touching "i32.load"; "i32.const 1"; "i32.add" ]
             join "\n    " [ read; atomsAfter true args; read; slot; $"{call}_indirect (type ${indirectTypeName parameters result})" ]
         | Interpolate parts -> this.Interpolation parts
+        // Told to the runtime alone, which a module built without it never is (see `ShownValues`).
+        | Dbg({ Kind = EnteredFunction } as site, _) ->
+            if context.DbgToRuntime then enteredCall (this.Atom deferred onStack (AString site.File)) site.Line site.Column else "i32.const 0"
         | Dbg(site, text) ->
             let prefix = this.Atom deferred onStack (AString site.Prefix)
             if context.DbgToRuntime then
@@ -970,7 +973,7 @@ type private FunctionEmitter(context: EmitContext) =
                       $"i32.const {site.Column}"
                       atomsAfter true [ text ]
                       $"local.tee ${held}"
-                      $"call ${(if site.Shown then valueImport else dbgImport)}"
+                      $"call ${(if site.Kind = ShownValue then valueImport else dbgImport)}"
                       "i32.eqz"
                       "if"
                       prefix

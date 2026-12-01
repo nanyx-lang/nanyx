@@ -8,6 +8,7 @@ open System.IO
 open Xunit
 open NyxCompiler
 open Nanyx.Runtime
+open Parser.Program
 open TranspilerWasmTestHelpers
 
 let private geometry =
@@ -88,3 +89,37 @@ let ``A file both sources and tests select is an error in the manifest`` () =
     match Package.ofManifestFrom (testStore ()) (Path.Combine(directory.Path, "tested.nyxp")) with
     | Ok _ -> Assert.Fail "no error"
     | Error problems -> Assert.Contains(problems, fun problem -> problem.Contains "with both `sources` and `tests`")
+
+/// A file of `count` tests, each one that holds.
+let private manyTests (count: int) =
+    "export module cases\n\nexport def three: int = 3\n\n" + String.concat "" [ for i in 1..count -> $"@test\ndef `case {i}` = {{\n  assert(list.length([1, 2, {i}]) == 3)\n}}\n\n" ]
+
+[<Fact>]
+let ``A test build of 1,000 tests lists and runs each of them (#3317)`` () =
+    // Their runner was an `if` for each test inside the one before, which lowering walked one level a test, and overflowed
+    // the stack.
+    let wasm, tests = testBuild "" [ "src/cases.nyx", manyTests 1000 ]
+    Assert.Equal(1000, tests.Length)
+    let runs = runTestsOf wasm 0L WasmTester.defaultTimeout
+    Assert.Equal(1000, runs.Count)
+    Assert.All(runs.Values, fun run -> Assert.Equal(Passed, run.Outcome))
+
+[<Fact>]
+let ``The runner of a test build is only as deep as the logarithm of its number of tests (#3317)`` () =
+    // Lowering walks the runner's body one level at a time, so its depth is what the stack holds of it.
+    let rec depth (expr: Expression) =
+        match expr.Kind with
+        | IfExpr(_, whenTrue, whenFalse) -> 1 + max (depth whenTrue) (depth whenFalse)
+        | Lambda(_, body, _) -> depth body
+        | _ -> 0
+    let runnerDepth (count: int) =
+        use directory = testedPackage "" [ "src/cases.nyx", manyTests count ]
+        let store = testStore ()
+        let found = Package.ofManifestFrom store (Path.Combine(directory.Path, "tested.nyxp")) |> Result.defaultWith (failwith << sprintf "%A")
+        let typed = (Package.testResult (Package.testBuild store false found |> Result.defaultWith failwith)).Value.Typed.Value
+        typed.Module
+        |> List.pick (function
+            | Kind (Def (ValueDef(_, name, _, value))) when name.EndsWith Attributes.testDispatcher -> Some (depth value)
+            | _ -> None)
+    // An `if` for each halving, and one for the test the halvings leave.
+    Assert.Equal<int list>([ 1; 3; 8; 11 ], [ 1; 4; 100; 1000 ] |> List.map runnerDepth)
