@@ -41,7 +41,7 @@ type CallSource =
 
 /// What kind of scope around the position a `Scope` is.
 type ScopeKind =
-    /// A lambda that is not a def's value, nor a `memory` block, which is part of the scope it is in.
+    /// A lambda that is not a def's value, a `for` loop's or a `memory` block's among them.
     | LambdaScope
     /// A def, top-level or local, with the lambda that is its value if it is one.
     | FunctionScope
@@ -56,7 +56,7 @@ type Heading = { Label: string option; Code: string }
 
 /// A scope around the position. `Heading` names it: a lambda by its parameters (`{ message -> … }`), or as it is
 /// written where its parameters are made up, as a shorthand lambda's are (`{ * 2 }`); a `for` loop's lambda as the
-/// loop is written (`for xs | x -> …`); a def by its name (`def greet`), a custom pattern by its tags
+/// loop is written (`for xs | x -> …`); a `memory` block by the `Memory` it names (`memory { context m -> … }`); a def by its name (`def greet`), a custom pattern by its tags
 /// (`pattern #Even | #Odd`), the module by its declared name (`module library.lending`). `Span` is what the heading
 /// links to: the lambda, the `for` loop, the def's name, or the module's declaration (none if it has none). `Type` is a lambda's type, with the
 /// contexts it carries, or a def's signature, as hover writes them; `Symbol` is the def's, whose doc comment the info view shows. `Names` are the parameters, locals and pattern variables it declares, nearest the position first, and for
@@ -177,22 +177,13 @@ let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : (Ty
     fromUses @ fromDefs @ fromRuntime
 
 /// The lambdas around `offset` that are scopes of their own, innermost first: not a def's value, which is the def's
-/// scope, nor a `memory` block, which is part of the scope it is in. A lambda the parser made has no span, and is left
-/// out.
+/// scope. A lambda the parser made has no span, and is left out.
 let private lambdasAround (syntax: Module) (offset: int) : Expression list =
-    let around = Hover.expressionsAt offset syntax
     let defValues = Completion.defsAround syntax offset |> List.map (fun (_, _, _, value) -> value.Id) |> Set.ofList
-    let memoryBlocks =
-        around
-        |> List.choose (fun expr ->
-            match expr.Kind with
-            | FunctionCall(name, _, [ block ]) when name = MemoryCells.memoryFunction -> Some block.Id
-            | _ -> None)
-        |> Set.ofList
-    around
+    Hover.expressionsAt offset syntax
     |> List.filter (fun expr ->
         match expr.Kind with
-        | Lambda _ -> not (SourceSpan.isNone expr.Span) && not (defValues.Contains expr.Id) && not (memoryBlocks.Contains expr.Id)
+        | Lambda _ -> not (SourceSpan.isNone expr.Span) && not (defValues.Contains expr.Id)
         | _ -> false)
 
 /// The heading of a `for` loop, `call`, written in `source`, whose lambda is `loop` and its body `body`: the loop as
@@ -213,9 +204,10 @@ let private isMadeUp (index: int) (name: Identifier) =
     name = implicitArgument || name = implicitSecondArgument || name = patternArgument (index + 1)
 
 /// The heading of the scope of `lambda`, written in `source`, and the span it links to. The lambda of a `for` loop
-/// among `around` is headed as the loop is written (see `forHeading`) and links to the loop. Any other is a lambda:
-/// written as it is where the parser made up a parameter, `{ * 2 }`, and else by its parameters, `{ message -> … }`,
-/// or `{ … }` if it has none.
+/// among `around` is headed as the loop is written (see `forHeading`) and links to the loop. A `memory` block's is
+/// headed `memory`, and links to the block, by the `Memory` it names, `{ context m -> … }`, or `{ … }`. Any other is a
+/// lambda: written as it is where the parser made up a parameter, `{ * 2 }`, and else by its parameters,
+/// `{ message -> … }`, or `{ … }` if it has none.
 let private lambdaHeading (source: string) (around: Expression list) (lambda: Expression) : Heading * SourceSpan =
     let loop =
         around
@@ -223,9 +215,23 @@ let private lambdaHeading (source: string) (around: Expression list) (lambda: Ex
             match expr.Kind with
             | ForSyntax.Call(_, loop, _, body) when loop.Id = lambda.Id -> Some (expr, body)
             | _ -> None)
+    let isMemoryBlock =
+        around
+        |> List.exists (fun expr ->
+            match expr.Kind with
+            | FunctionCall(name, _, [ block ]) -> name = MemoryCells.memoryFunction && block.Id = lambda.Id
+            | _ -> false)
     let asLambda code = { Label = Some "lambda"; Code = code }, lambda.Span
     match loop, lambda.Kind with
     | Some (call, body), _ -> { Label = None; Code = forHeading source call lambda body }, call.Span
+    | None, Lambda(_, body, _) when isMemoryBlock ->
+        let named =
+            match body.Kind with
+            | ContextNames(names, _) -> names |> List.map (fun (name, _, _) -> $"context {name}")
+            | _ -> []
+        { Label = Some MemoryCells.memoryFunction
+          Code = if named.IsEmpty then "{ … }" else $"""{{ {String.concat ", " named} -> … }}""" },
+        lambda.Span
     | None, Lambda(parameters, _, _) when parameters |> List.indexed |> List.exists (fun (index, (name, _)) -> isMadeUp index name) ->
         asLambda (headingCode false (SourceSpan.textIn source lambda.Span))
     | None, Lambda(parameters, _, _) when not parameters.IsEmpty -> asLambda $"""{{ {parameters |> List.map fst |> String.concat ", "} -> … }}"""
