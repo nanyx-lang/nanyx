@@ -223,7 +223,7 @@ shape. A body is an expression with a type on every node:
 | `makeTag(tag, atom)` | allocates the cell of a tag with a payload |
 | `makeRecord(f1 = atom, ...)` | allocates a record, its fields in the order they are stored |
 | `field(atom, slot)` | reads the field stored in a slot of a record |
-| `updateRecord(atom, slot = atom, ...)` | a record with some fields replaced (`record with f = v`): the same one, updated in place, when it is held once, and a copy otherwise |
+| `updateRecord(atom, slot = atom, ...)` | a record with some fields replaced (`record with (f = v)`): the same one, updated in place, when it is held once, and a copy otherwise |
 | `x := atom` | gives a local cell a new value, dropping the one it held (see [Memory](../advanced/memory)) |
 | `x[slot] := atom` | writes a field of a box a lambda shares, dropping the value it held: how a captured cell changes |
 | `makeList(atoms)` | builds a list |

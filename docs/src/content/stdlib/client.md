@@ -43,9 +43,9 @@ match client.post("https://example.com/notes", "Buy milk")
 `client.send` takes a whole [`Request`](./request), for another method, headers or a timeout of its own:
 
 ```nanyx fragment
-def request = Request.of(#put, "https://example.com/notes/1") with headers = [("Content-Type", "text/plain")]
+def request = Request.of(#put, "https://example.com/notes/1") with (headers = [("Content-Type", "text/plain")])
 
-match client.send(request with body = "Buy eggs")
+match client.send(request with (body = "Buy eggs"))
   | #some(response) -> println(response.status)
   | _ -> println("The request failed")
 ```

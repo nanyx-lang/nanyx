@@ -182,9 +182,8 @@ public static class CompletionContext
 
     /// <summary>
     /// The names of the record a <c>with</c> updates, and where they start, if the word at <paramref name="wordStart"/>
-    /// is where the name of a field to update goes: just after the <c>with</c> (<c>p with x</c>), or first in its
-    /// brackets or after a comma there (<c>p with (x = 1, y</c>). <c>null</c> elsewhere, or if what is updated is not
-    /// a name or a dotted name.
+    /// is where the name of a field to update goes: first in its brackets or after a comma there
+    /// (<c>p with (x = 1, y</c>). <c>null</c> elsewhere, or if what is updated is not a name or a dotted name.
     /// </summary>
     public static (IReadOnlyList<string> Path, int Start)? UpdatedPath(string text, int wordStart)
     {
@@ -194,18 +193,15 @@ public static class CompletionContext
         }
 
         var before = SpaceBefore(text, wordStart);
+        if (before == 0 || text[before - 1] is not ('(' or ',') || OpenBracketBefore(text, before) is not { } open || text[open] != '(')
+        {
+            return null;
+        }
+
+        before = SpaceBefore(text, open);
         if (!EndsWithWord(text[..before], "with"))
         {
-            if (before == 0 || text[before - 1] is not ('(' or ',') || OpenBracketBefore(text, before) is not { } open || text[open] != '(')
-            {
-                return null;
-            }
-
-            before = SpaceBefore(text, open);
-            if (!EndsWithWord(text[..before], "with"))
-            {
-                return null;
-            }
+            return null;
         }
 
         var end = SpaceBefore(text, before - "with".Length);

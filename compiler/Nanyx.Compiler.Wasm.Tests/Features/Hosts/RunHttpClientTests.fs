@@ -63,9 +63,9 @@ match client.post("{server.Url}/echo", "the body")
   | #some(response) -> println("{{response.status}} {{response.body}}")
   | _ -> println("error")
 
-def request = Request.of(#put, "{server.Url}/echo") with headers = [("X-Sent", "yes")]
+def request = Request.of(#put, "{server.Url}/echo") with (headers = [("X-Sent", "yes")])
 
-match client.send(request with body = "é")
+match client.send(request with (body = "é"))
   | #some(response) -> println(response.body)
   | _ -> println("error")
 
@@ -93,7 +93,7 @@ let ``A request with no answer in its timeout is #timeout`` () =
             200, [], "late")
     let outcome =
         try
-            run $"""match client.send(Request.of(#get, "{server.Url}/slow") with timeout = 200ms)
+            run $"""match client.send(Request.of(#get, "{server.Url}/slow") with (timeout = 200ms))
   | #some(_) -> println("answered")
   | #timeout -> println("timed out")
   | _ -> println("another error")
@@ -105,12 +105,12 @@ let ``A request with no answer in its timeout is #timeout`` () =
 [<Fact>]
 let ``A request's timeout is a time, and a plain number is not one`` () =
     use server = new TestServer(echo)
-    run $"""match client.send(Request.of(#get, "{server.Url}/hello") with timeout = 1min)
+    run $"""match client.send(Request.of(#get, "{server.Url}/hello") with (timeout = 1min))
   | #some(response) -> println(response.body)
   | _ -> println("no answer")
 """
     |> assertPrinted "Hello!\n"
-    let outcome = run $"""def request = Request.of(#get, "{server.Url}/hello") with timeout = 2000
+    let outcome = run $"""def request = Request.of(#get, "{server.Url}/hello") with (timeout = 2000)
 """
     Assert.Contains("NYX0201", outcome.StandardError)
 

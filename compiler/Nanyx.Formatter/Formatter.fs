@@ -74,7 +74,7 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         // A pipe binds tighter than every binary operator, but not than a prefix one: `-(x \abs)` keeps its brackets, as `-x \abs` is `(-x) \abs`.
         | Pipe _ -> position.Prec >= prefixPrecedence
         // `(r with (x = 1)).x`: nothing follows a `with` but an operator, though its updates are bracketed.
-        | WithSyntax.Call(_, updates) when sourceText.StartsWith updates.Span "(" -> position.Prec >= prefixPrecedence
+        | WithSyntax.Call _ -> position.Prec >= prefixPrecedence
         // A test binds as `is` does, and one with an `and` chain after it as `and` does.
         | IsSyntax.Test(_, _, None) -> isOperator.Precedence < position.Prec
         | IsSyntax.Test(_, _, Some _) -> precedence "and" < position.Prec
@@ -90,7 +90,6 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         | UseIn _
         | WorkflowBindExpr _
         | WorkflowReturnExpr _ -> true
-        | WithSyntax.Call _ -> true
         | ForSyntax.Call _
         | WhileSyntax.Call _
         | AssignSyntax.Call _ -> true
@@ -132,17 +131,8 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         | RangeSyntax.Call(a, Some b) ->
             cat [ expr { position with Tail = false; Prec = rangePrecedence + 1 } a; text ".."; expr { position with Prec = rangePrecedence + 1 } b ]
         | RangeSyntax.Call(a, None) -> cat [ expr { position with Tail = false; Prec = rangePrecedence + 1 } a; text ".." ]
-        // Updates written in parentheses, `record with (x = 1, y = 2)`, stay there, laid out as a record's fields are.
-        | WithSyntax.Call(record, updates) when sourceText.StartsWith updates.Span "(" ->
-            cat [ expr operandPosition record; text " with "; exprBare full updates ]
-        | WithSyntax.Call(record, updates) when (match updates.Kind with RecordExpr fields -> fields |> List.forall (function NamedField _ -> true | _ -> false) | _ -> false) ->
-            let fields = match updates.Kind with RecordExpr fields -> fields | _ -> []
-            let count = fields.Length
-            let update index field =
-                match field with
-                | NamedField(n, value) -> cat [ text (Names.written n); text " = "; expr (itemPosition (index = count - 1) value) value ]
-                | PositionalField value -> expr full value
-            cat [ expr operandPosition record; text " with "; commaJoin (List.mapi update fields) ]
+        // The updates, `record with (x = 1, y = 2)`, laid out as a record's fields are.
+        | WithSyntax.Call(record, updates) -> cat [ expr operandPosition record; text " with "; exprBare full updates ]
         | ForSyntax.Call(iterables, loop, parameters, _) when parameters = List.init iterables.Length (fun index -> (ForSyntax.element (index + 1), None)) ->
             forDoc iterables loop
         | WhileSyntax.Call(condition, body) -> cat [ text "while "; expr { full with Tail = false } condition; armBody true body ]

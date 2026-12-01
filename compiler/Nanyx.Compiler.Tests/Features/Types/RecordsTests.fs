@@ -100,13 +100,13 @@ def result = area((width = 2, height = 3, colour = "red"))"""
 [<Fact>]
 let ``Typecheck gives a record update the record's type and checks the updated fields`` () =
     let ok = Compiler.compile (normalized """def alice = (name = "Alice", age = 30)
-def older = alice with age = 31
+def older = alice with (age = 31)
 def n: int = older.age""")
     Assert.True(ok.Diagnostics.IsEmpty, sprintf "%A" ok.Diagnostics)
-    let wrongType = Compiler.compile "def alice = (name = \"Alice\", age = 30)\ndef older = alice with age = \"old\""
+    let wrongType = Compiler.compile "def alice = (name = \"Alice\", age = 30)\ndef older = alice with (age = \"old\")"
     Assert.False(wrongType.Diagnostics.IsEmpty, "updating age with a string should not type-check")
     let unknownField = Compiler.compile (normalized """def alice = (name = "Alice", age = 30)
-def older = alice with height = 1""")
+def older = alice with (height = 1)""")
     Assert.False(unknownField.Diagnostics.IsEmpty, "updating a field the record lacks should not type-check")
 
 [<Fact>]
@@ -118,7 +118,7 @@ def find: string -> #some(Item) | #notFound = { name -> #some(Item(price = 1, co
 def left: int = match find("x")
   | #notFound -> 0
   | #some(item) ->
-    def after = item with count = item.count - 1
+    def after = item with (count = item.count - 1)
     after.count
 """
     let result = Compiler.compile source

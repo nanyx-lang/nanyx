@@ -268,7 +268,7 @@ let private points =
 type Size = (x: int)
 def origin: Point = (x = 0, y = 0)
 def unit: Size = (x = 1)
-def right = { (p: Point) -> p with x = p.x + 1 }
+def right = { (p: Point) -> p with (x = p.x + 1) }
 def onAxis = { (p: Point) -> match p
   | (x = 0, y = _) -> true
   | _ -> false }
@@ -282,7 +282,7 @@ let ``A record's field is renamed in its type, constructions, reads, updates and
 type Size = (x: int)
 def origin: Point = (across = 0, y = 0)
 def unit: Size = (x = 1)
-def right = { (p: Point) -> p with across = p.across + 1 }
+def right = { (p: Point) -> p with (across = p.across + 1) }
 def onAxis = { (p: Point) -> match p
   | (across = 0, y = _) -> true
   | _ -> false }

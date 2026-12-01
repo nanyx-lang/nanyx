@@ -514,7 +514,7 @@ let ``nodes made up for for-arms, record updates, tag payloads and multi-branch 
         normalized """def a = for xs
   | 1 -> f(1)
   | _ -> g()
-def b = alice with age = 31
+def b = alice with (age = 31)
 def c = #pair( 1, 2)
 def d = if
   | p -> 1
@@ -524,7 +524,7 @@ def d = if
     checkAllSpans "t.nyx" source |> should be (greaterThan 10)
     let module' = parse source
     match (valueOf "b" module').Kind with
-    | FunctionCall ("__with", None, [ _; updates ]) -> textOf source updates.Span |> should equal "age = 31"
+    | FunctionCall ("__with", None, [ _; updates ]) -> textOf source updates.Span |> should equal "(age = 31)"
     | other -> failwith $"Expected a record update, got %A{other}"
     match (valueOf "d" module').Kind with
     | IfExpr (_, _, nested) -> textOf source nested.Span |> should equal "| q -> 2\n  | else -> 3"

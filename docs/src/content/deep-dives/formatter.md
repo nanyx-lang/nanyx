@@ -63,7 +63,7 @@ construct are written once, as documents, and the printer decides where to break
   precedence needs them, and nowhere else. A record of plain named fields that is a type application's only argument
   or a tag's payload shares its brackets: `list(price: int)`, not `list((price: int))`
   ([#1628](https://github.com/nanyx-lang/nanyx/issues/1628)). A construct that takes everything after it, such as an
-  `if`, a `match` or a `with` (`Formatter.isOpenEnded`), is bracketed unless nothing follows it (`Position.Tail`). A
+  `if` or a `match` (`Formatter.isOpenEnded`), is bracketed unless nothing follows it (`Position.Tail`). A
   workflow keyword applied to a value, `try x`, `yield x` or `return x`, that is an item in brackets (an argument, a
   field, an element or an entry) is not, since the parser ends it at the item's `,` or line break
   (`Position.endsWithItsItem`, [#2411](https://github.com/nanyx-lang/nanyx/issues/2411)).

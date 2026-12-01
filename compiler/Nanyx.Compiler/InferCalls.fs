@@ -123,7 +123,7 @@ let rec internal inferCall
                 |> Result.map (fun (resultTy, negated) -> mkTypedExpr expr resultTy None None None, negated))
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "Negation, `-`, takes one operand" ]
     elif name = WithSyntax.builtIn then
-        // `record with f = v, ...`: the parser represents a record update as a call to "__with" with the
+        // `record with (f = v, ...)`: the parser represents a record update as a call to "__with" with the
         // record and a record of the updated fields. The result has the record's type; every updated
         // field must exist on it, at the field's type.
         match args with

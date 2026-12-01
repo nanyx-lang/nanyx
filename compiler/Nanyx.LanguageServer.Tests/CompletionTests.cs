@@ -112,7 +112,7 @@ public sealed class CompletionTests : LanguageServerTestBase
 
         Open(uri, """
             def a = (x = "x", y = "y")
-            def b = a with x = "z"
+            def b = a with (x = "z")
 
             """.ReplaceLineEndings("\n"));
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
@@ -125,7 +125,7 @@ public sealed class CompletionTests : LanguageServerTestBase
             """.ReplaceLineEndings("\n"));
         Assert.NotEmpty((await NextPublished(uri)).Diagnostics!);
         Assert.Equal(["x", "y"], (await CompletionsAt(uri, 1, 25)).Select(item => item.Label));
-        Assert.Equal(["x", "y"], (await CompletionsAt(uri, 1, 15)).Select(item => item.Label));
+        Assert.Equal(["x", "y"], (await CompletionsAt(uri, 1, 16)).Select(item => item.Label));
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class CompletionTests : LanguageServerTestBase
 
         Assert.Empty(await CompletionsAt(uri, 0, 19));
         Assert.Empty(await CompletionsAt(uri, 1, 11));
-        Assert.Contains(await CompletionsAt(uri, 1, 15), item => item.Label == "a");
+        Assert.Contains(await CompletionsAt(uri, 1, 16), item => item.Label == "a");
         Assert.Equal(["x", "y"], (await CompletionsAt(uri, 3, 11)).Select(item => item.Label));
     }
 

@@ -70,7 +70,7 @@ type Reading = (ready: list(string), carried: string, offset: int)
 --| The next line of the file at `at`, and what is left of it after that.
 def nextLine: [Async, FileSystem] Path, Reading -> #some(string, Reading) | #done = { at, reading ->
   match reading.ready
-    | [line, ...rest] -> #some(withoutReturn(line), reading with ready = rest)
+    | [line, ...rest] -> #some(withoutReturn(line), reading with (ready = rest))
     | [] ->
       if reading.offset >= 0
         then afterChunk(at, reading, readFileChunk(at, reading.offset, chunkSize))
@@ -98,7 +98,7 @@ def afterChunk
   = { at, reading, chunk ->
     match chunk
       | #some(text) ->
-        if text == "" then nextLine(at, reading with offset = -1) else
+        if text == "" then nextLine(at, reading with (offset = -1)) else
           def (whole, rest) = piecesOf(reading.carried ++ text)
 
           nextLine(
