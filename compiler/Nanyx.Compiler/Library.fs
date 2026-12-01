@@ -351,6 +351,7 @@ module Compiler =
                   PreludeInlined = []
                   PreludeTypeNames = Set.empty
                   InlinedTypes = Map.empty
+                  PreludeInlinedTypes = Map.empty
                   InlinedInstances = Map.empty
                   InlinedUseContexts = Map.empty
                   InlinedAssociatedArguments = Map.empty
@@ -804,7 +805,9 @@ module Compiler =
                           // names the backend knows them by.
                           Types =
                             resolvedTypes
-                            |> Map.fold (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty) merged.InlinedTypes
+                            |> Map.fold
+                                (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty)
+                                (merged.InlinedTypes |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.PreludeInlinedTypes)
                           TypeDefs = withDocs origin docComments resolvedTypeDefs
                           Items = lazy resolvedItems
                           // Filled in for the root module only, by `compileChecked`.
