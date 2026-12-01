@@ -151,6 +151,7 @@
     <Compile Include="Features\Functions\RunUnitFunctionValueTests.fs" />
     <Compile Include="Features\Hashing\RunHashTests.fs" />
     <Compile Include="Features\Hosts\RunConsoleHostTests.fs" />
+    <Compile Include="Features\Hosts\RunShadowedHostContextTests.fs" />
     <Compile Include="Features\Hosts\RunEnvTests.fs" />
     <Compile Include="Features\Hosts\RunExternTests.fs" />
     <Compile Include="Features\Hosts\RunFileSystemTests.fs" />
