@@ -4,8 +4,11 @@ description: "Reading a string back through a format: string patterns with typed
 order: 39
 ---
 
-> **Status: proposed, not decided.** No issue tracks it yet. Code in plain blocks is proposed syntax, which the
-> compiler does not read. The [open questions](#open-questions) are at the end.
+> **Status: decided, not built.** The [decisions](#decisions) are at the end, with what is still open. It is built in
+> stages: string patterns and `Scan` ([#3494](https://github.com/nanyx-lang/nanyx/issues/3494)), templates as pattern
+> bodies, `scan` ([#3495](https://github.com/nanyx-lang/nanyx/issues/3495)), `Request.segments`
+> ([#3496](https://github.com/nanyx-lang/nanyx/issues/3496)), and the todo API routed through them. Code in plain
+> blocks is proposed syntax, which the compiler does not read.
 
 # Why
 
@@ -39,12 +42,14 @@ if line is "{key}={value}" then println("{key} is set to {value}")
 - **A hole is a name, or `_`,** with a spec after a `:` as in an expression's hole. Text outside the holes matches
   exactly, and `\{` and `\}` are braces, as they are in an expression.
 - **A hole's type** is the one its spec fixes: `d`, `b`, `o`, `x` and `X` give an `int`, `e`, `f`, `g` and `%` a
-  `float`, and `s` a `string`. A hole without a spec is a `string`, unless it is written with a type, `{(id: TodoId)}`
-  (see [open questions](#open-questions)).
+  `float`, and `s` a `string`. A hole without a spec is a `string`, unless it is written with a type, `{(id: TodoId)}`.
+  Its type is never inferred from how the arm uses the name, since then which strings match would change when the
+  arm's body does. A `:` inside brackets in a hole is part of the hole's name and type, not a spec.
 - **A hole without a spec reads through `FromString`**, as a hole without a spec in an expression writes through
   `ToString`. **A hole with a spec reads through `Scan`** (see [below](#the-scan-context)), as one in an expression
   writes through `Format`. The compiler checks a spec against the hole's type, as it does an expression hole's
-  ([NYX0307](../standard-tools/errors#nyx0307)).
+  ([NYX0307](../standard-tools/errors#nyx0307)). When a hole's text doesn't read, the arm doesn't match;
+  `FromString`'s own failure value is dropped.
 - **A string pattern is partial**, so a match that uses one needs a `_` arm, as one that uses a partial custom pattern
   does ([NYX0203](../standard-tools/errors#nyx0203)).
 - **It may be nested**, as in `#some("{a}-{b}")`, as a custom pattern's tag may.
@@ -56,12 +61,13 @@ if line is "{key}={value}" then println("{key} is set to {value}")
 ```
 match "Ann: 32" \scan("{name}: {age:d}")
   | #some(person) -> println("{person.name} is {person.age}")
-  | #noMatch(bad) -> println("at {bad.at}: {bad.expected}")
+  | #badScan(bad) -> println("at {bad.at}: {bad.expected}")
 ```
 
-Here `scan` gives `#some((name: string, age: int)) | #noMatch(BadScan)`. Its template must be a string literal, as a
+Here `scan` gives `#some((name: string, age: int)) | #badScan(BadScan)`, the same failure tag as `Scan`'s `tryScan`. Its template must be a string literal, as a
 hole's spec must, so that the compiler can work out the record's type and check each spec. `BadScan` says where the
-text stops matching and what the template has there, as `BadFormat` does for a spec.
+text stops matching and what the template has there, as `BadFormat` does for a spec. Where a hole's text doesn't read,
+`expected` names the hole's type. `BadScan` is a plain type, not one that carries a `FromString` failure.
 
 So `"{name}: {age:d}"` writes `(name = "Ann", age = 32)` as `"Ann: 32"`, and `scan` reads `"Ann: 32"` back as
 `(name = "Ann", age = 32)`.
@@ -82,7 +88,8 @@ unless the first hole's spec has a width. The width is then read as exactly that
 
 **A hole reads only text that its spec could write.** `{n:05d}` doesn't match `"7"`, `{n:,}` needs its commas where
 `format` puts them, and `{x:.2f}` needs two digits after the point. That way two arms with different specs match
-different strings. Reading input that a person typed may want to accept more (see [open questions](#open-questions)).
+different strings. Reading is strict only, for now: whether text a person typed should be read more leniently is
+still [open](#still-open).
 
 # The `Scan` context
 
@@ -195,7 +202,7 @@ one doesn't read.
 `"/todos/{id:d}"` reads better than `["todos", "{id:d}"]`. It could be sugar: a string pattern matched against a
 `list(string)` is split at its `/`s into a list pattern, and `{...rest}` is `...rest`. It would be defined entirely by
 that translation, but it builds `/` into the language for every list of strings, so it waits until the list form has
-been used for a while (see [open questions](#open-questions)).
+been used for a while (see [still open](#still-open)).
 
 ## Links from routes
 
@@ -215,7 +222,9 @@ pattern string -> #Person(name: string, age: int) | _ = "{name}: {age:d}"
 
 and since the compiler would write that pattern, it could write its inverse too, so `#Person(name = "Ann", age = 32)`
 as a value would be `"Ann: 32"`. That is GHC's bidirectional pattern synonyms, or Scala's `apply` and `unapply`. It
-isn't part of the first version.
+is part of the first version, built right after string patterns, because it is what makes links come from routes.
+Its own questions, such as how the value is built and whether such a pattern takes arguments, are being settled
+(see [still open](#still-open)).
 
 **Regular expressions.** A regular expression says which characters match and gives strings; a template says which
 values are where, and gives them typed. The two combine with `&`, `"{n:d}" & #Matches('^\d{3}$')`. Because a template
@@ -237,19 +246,25 @@ for each type's text. Nothing here rules that out.
 - **GHC's bidirectional pattern synonyms and Scala's extractors** are the model for a pattern that is also a
   constructor.
 
-# Open questions
+# Decisions
 
-1. **A hole without a spec.** Should it be a `string`, or should its type be inferred from how its name is used? With
-   inference, `"{id}" -> findTodo(id)` would read `id` through `FromString(TodoId)` if `findTodo` takes a `TodoId`.
-   That is convenient, but which strings match would change when the arm's body changes, which is a lot to hide in a
-   route. The proposal is that a hole without a spec is a `string`, and a type is written as an annotation,
-   `"{(id: TodoId)}"`, read through `FromString`. A `:` inside brackets in a hole is already part of the value, not a
-   spec.
-2. **Strict or lenient reading.** Holes read only what their spec writes. Should there be a way to accept more,
-   `"1234"` for `{n:,}` or `"7"` for `{n:05d}`, for text a person typed, and if so, is it a spec flag or a second
-   function beside `scan`?
-3. **The context's name.** `Scan`, `Unformat` or `Parse`.
-4. **Templates as custom pattern bodies,** in both directions: in the first version, or later? Routing is the case for
-   sooner (see [Links from routes](#links-from-routes)).
-5. **Paths as one string.** Should `"/todos/{id:d}"` against a `list(string)` be sugar for `["todos", "{id:d}"]` (see
-   [A path as one string, later](#a-path-as-one-string-later))?
+1. **A hole without a spec is a `string`.** Another type is written as an annotation, `"{(id: TodoId)}"`, and read
+   through `FromString`. It is never inferred from how the name is used.
+2. **Reading is strict.** A hole reads only what its spec writes. A lenient mode is still open.
+3. **The context is `Scan`.**
+4. **Templates as custom pattern bodies, in both directions, are in the first version.** They are built right after
+   string patterns, before `scan`.
+5. **A path stays a list of segments.** Whether `"/todos/{id:d}"` should be sugar for `["todos", "{id:d}"]` is still
+   open.
+6. **`scan` and `tryScan` both fail with `#badScan(BadScan)`.**
+7. **A hole that doesn't read fails the arm.** `FromString`'s own failure is dropped, `BadScan`'s `expected` names
+   the hole's type, and `BadScan` is a plain type.
+
+## Still open
+
+- **Lenient reading.** Whether `"1234"` should read for `{n:,}`, or `"7"` for `{n:05d}`, for text a person typed, and
+  if so, whether by a spec flag or a second function beside `scan`.
+- **A path as one string** (see [A path as one string, later](#a-path-as-one-string-later)).
+- **Templates as pattern bodies:** how the signature is written, how a value is built from the tag, what a body may
+  be (a string template only, or any pattern that runs backwards, such as `["todos", "{id:d}"]`), whether building can
+  fail, whether such a pattern takes arguments, and whether it may have more than one tag.
