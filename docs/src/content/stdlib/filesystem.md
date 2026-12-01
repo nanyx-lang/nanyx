@@ -30,8 +30,8 @@ println(colour())
 -- blue
 ```
 
-Under `nanyx run`, a program reaches the current directory and what is in it, and the one directory
-[`--allow-dir`](../standard-tools/command-line#nanyx-run) names. A path anywhere else, whether relative, as
+Under `nanyx run`, a program reaches the current directory and what is in it, and each directory an
+[`--allow-dir`](../standard-tools/command-line#nanyx-run) names, which may be given more than once. A path anywhere else, whether relative, as
 `../secret.txt`, or absolute, is `#permissionDenied`.
 
 # Reference

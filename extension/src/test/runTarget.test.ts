@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
+import * as fs from "fs";
 import * as path from "path";
 import { targetOf } from "../live";
-import { filesInPackages, runArguments, runDirectory } from "../runTarget";
+import { filesInPackages, runArguments, runDirectory, runTaskDefinition } from "../runTarget";
 
 const app = path.join("/work", "app");
 const geometry = path.join(app, "src", "geometry.nyx");
@@ -26,4 +27,18 @@ test("a package runs in its own directory, and a file in its workspace folder, o
 
 test("only a file in a package shows the button that runs the package", () => {
   assert.deepEqual(filesInPackages([geometry, tool], packageOf), [geometry]);
+});
+
+test("the task that runs a file is of a task type the extension declares, with each of its keys", () => {
+  // Without the declaration, VS Code logs "there is no registered task type 'nanyx'" each time a file runs.
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8"));
+  const definition = runTaskDefinition(targetOf(geometry, undefined));
+  const declared = manifest.contributes.taskDefinitions.find((declared: { type: string }) => declared.type === definition.type);
+  assert.ok(declared, `package.json declares no task type '${definition.type}'`);
+  for (const key of Object.keys(definition).filter((key) => key !== "type")) {
+    assert.ok(key in declared.properties, `the task type '${definition.type}' declares no '${key}'`);
+  }
+  for (const required of declared.required) {
+    assert.ok(required in definition, `the task has no '${required}', which its type requires`);
+  }
 });

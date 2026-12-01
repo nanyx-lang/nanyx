@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { HitReader } from "./dbgValues";
 import { DbgView } from "./dbgView";
 import { LiveTarget } from "./live";
-import { filesInPackages, runArguments, runDirectory } from "./runTarget";
+import { filesInPackages, runArguments, runDirectory, runTaskDefinition } from "./runTarget";
 
 /** The files runs still going write their `dbg`s to, which are deleted when the run ends or the extension stops. */
 const channels = new Set<string>();
@@ -51,7 +51,7 @@ export async function run(executable: string, target: LiveTarget, dbg: DbgView):
   const args = runArguments(target, channel, timings);
 
   const task = new vscode.Task(
-    { type: "nanyx", command: "run", file: target.target },
+    runTaskDefinition(target),
     folder ?? vscode.TaskScope.Global,
     `run ${target.name}`,
     "nanyx",

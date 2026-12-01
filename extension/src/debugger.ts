@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { consoleOf, debugArguments, NanyxLaunch, portIn, resolvedLaunch, workingDirectory } from "./debug";
+import { consoleOf, debugArguments, NanyxLaunch, portIn, refusalIn, resolvedLaunch, workingDirectory } from "./debug";
 
 /** The command that debugs the active Nanyx file. */
 export const COMMAND_DEBUG_FILE = "nanyx.debugFile";
@@ -17,21 +17,32 @@ function activeNanyxFile(): string | undefined {
   return document && document.languageId === "nanyx" && document.uri.scheme === "file" ? document.fileName : undefined;
 }
 
-/** The port `nanyx` writes to `file`, once it has, or none if it doesn't within `within` milliseconds or `ended` says it stopped. */
-async function portWritten(file: string, within: number, ended: () => boolean): Promise<number | undefined> {
-  const until = Date.now() + within;
-  while (Date.now() < until && !ended()) {
+/**
+ * What `nanyx` writes to `file`, once it has: the port it listens on, or why it won't (see `refusalIn`). None if it
+ * writes neither within `within` milliseconds, or `ended` says it stopped first. The file is read once more after it
+ * stops, since `nanyx` writes why just before it does.
+ */
+async function portWritten(file: string, within: number, ended: () => boolean): Promise<{ port: number } | { refused: string } | undefined> {
+  const read = () => {
     try {
-      const port = portIn(fs.readFileSync(file, "utf8"));
-      if (port !== undefined) {
-        return port;
-      }
+      const text = fs.readFileSync(file, "utf8");
+      const port = portIn(text);
+      const refused = refusalIn(text);
+      return port !== undefined ? { port } : refused !== undefined ? { refused } : undefined;
     } catch {
       // Not written yet.
+      return undefined;
+    }
+  };
+  const until = Date.now() + within;
+  while (Date.now() < until && !ended()) {
+    const written = read();
+    if (written) {
+      return written;
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  return undefined;
+  return read();
 }
 
 /**
@@ -83,13 +94,17 @@ export function registerDebugger(compiler: () => string | undefined): vscode.Dis
           });
           terminal.show(true);
           // It has ended once its process has, which leaves the terminal open with why, or once the terminal is closed.
-          const port = await portWritten(portFile, listenWithin, () => ended || terminal!.exitStatus !== undefined);
+          const written = await portWritten(portFile, listenWithin, () => ended || terminal!.exitStatus !== undefined);
           closing.dispose();
           fs.rmSync(portFile, { force: true });
-          if (port === undefined) {
+          if (written === undefined) {
             throw new Error(`Nanyx: the debugger didn't start: the terminal "${name}" says why.`);
           }
-          return new vscode.DebugAdapterServer(port, "127.0.0.1");
+          if ("refused" in written) {
+            // What can't be debugged yet, such as a served program, says why, and what to do instead.
+            throw new Error(`Nanyx: ${written.refused}`);
+          }
+          return new vscode.DebugAdapterServer(written.port, "127.0.0.1");
         }
       } else if (where.note) {
         notes.set(session.id, where.note);

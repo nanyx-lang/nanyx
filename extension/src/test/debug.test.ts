@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
 import * as path from "path";
-import { consoleOf, debugArguments, portIn, resolvedLaunch, workingDirectory } from "../debug";
+import { consoleOf, debugArguments, portIn, refusalIn, resolvedLaunch, workingDirectory } from "../debug";
 
 test("a launch with no program debugs the active file, and one with none to debug starts no session", () => {
   assert.deepEqual(resolvedLaunch({}, "/work/tool.nyx"), {
@@ -81,4 +81,14 @@ test("a port file holds a port, and anything else is none", () => {
   assert.equal(portIn(""), undefined);
   assert.equal(portIn("0"), undefined);
   assert.equal(portIn("70000"), undefined);
+});
+
+test("a port file that says why the debugger won't start gives the reason, and a port gives none", () => {
+  assert.equal(
+    refusalIn("error: --debug runs a program that runs once, and this one is served: debugging a served program isn't supported yet.\n"),
+    "--debug runs a program that runs once, and this one is served: debugging a served program isn't supported yet."
+  );
+  assert.equal(refusalIn("51234\n"), undefined);
+  assert.equal(refusalIn(""), undefined);
+  assert.equal(portIn("error: no"), undefined);
 });

@@ -5,6 +5,14 @@ import { LiveTarget, packageDirectoryOf } from "./live";
  * and where the program runs.
  */
 
+/**
+ * The definition of the task that runs `target`: of the `nanyx` task type, which the extension's `package.json` declares
+ * in `taskDefinitions`, with each of these keys.
+ */
+export function runTaskDefinition(target: LiveTarget): { type: "nanyx"; command: "run"; file: string } {
+  return { type: "nanyx", command: "run", file: target.target };
+}
+
 /** The arguments of `nanyx run` for `target`, its `dbg`s written to `dbgTo`, with `--timings` in development mode. */
 export function runArguments(target: LiveTarget, dbgTo: string, timings: boolean): string[] {
   return ["run", "--dbg-to", dbgTo, ...(timings ? ["--timings"] : []), target.target];

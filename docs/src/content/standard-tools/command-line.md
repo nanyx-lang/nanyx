@@ -68,7 +68,7 @@ to the program as it is, a second `--` included. The program also sees the proce
 `variable`, and when it calls `exit(code)`, `run` exits with that code.
 
 Under the console host, the program reads and writes files through [`FileSystem`](../stdlib/filesystem), in the
-current directory and the directories in it, and nowhere else unless `--allow-dir` gives it another directory: a path
+current directory and the directories in it, and nowhere else unless `--allow-dir` gives it others: a path
 outside them is `#permissionDenied`, whichever user runs it.
 
 `run` is a debug build: a program with type or name errors still runs, and reports each error if it reaches it (see
@@ -93,7 +93,7 @@ program is answered with a 500, and the reason is written to standard error. See
 | Option | What it does |
 |--------|--------------|
 | `--host <host>` | Runs the package's `@entry` under another host, in place of its manifest's: a host package the compiler ships, `--host nanyx.cli.host`, or the directory of one, `--host ../acme.host`. A host the compiler doesn't ship, or a directory whose manifest doesn't declare a host, is an error. A script names its host with `::host`, so `--host` with a `.nyx` file is an error. |
-| `--allow-dir <directory>` | Lets the program read and write `<directory>`, and what is in it, as well as the current directory. The program reaches it by its absolute path: `nanyx run --allow-dir ../data tool.nyx`, run in `/home/ada/tool`, lets `tool.nyx` read `path.of("/home/ada/data/input.txt")`. A directory that isn't there is an error. |
+| `--allow-dir <directory>` | Lets the program read and write `<directory>`, and what is in it, as well as the current directory. The program reaches it by its absolute path: `nanyx run --allow-dir ../data tool.nyx`, run in `/home/ada/tool`, lets `tool.nyx` read `path.of("/home/ada/data/input.txt")`. Give it once for each directory: `--allow-dir ../data --allow-dir ../out`. A directory that isn't there is an error. |
 | `--check-memory` | Checks the program's memory as it runs: it stops with exit code 70 at a block freed twice or an object used after it was freed, and fails with exit code 1 if the program finishes with memory it never freed. |
 | `--memory` | Checks the program's memory as `--check-memory` does, and once the program stops, however it stops, writes a report to standard error (see below). |
 | `--files-in-memory` | Runs the program with its files in memory, over the real ones: it reads a real file until it writes, appends to or deletes it, and then what it left; a directory's listing has what it made and not what it deleted; and nothing it does reaches the disk (see [`filesystem.overlay`](../stdlib/filesystem)). The program is built from its host's root for this, the console host's `cli.host.memory` ([Writing a host](../advanced/hosts#writing-a-host)), and a program built without the flag is unchanged. A host with no such root is an error. The editor's live mode runs a program so. |
