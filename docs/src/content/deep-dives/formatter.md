@@ -39,7 +39,9 @@ attaches each comment to a node:
   A comment after the `=` of a union written over lines stays at the end of that line, and those among its cases stay
   beside or above the case they were written with (`Formatter.unionPerLine`).
 - A comment on a line of its own before an `if`'s `else` stays on its own line before the `else`, at its indent, and
-  one after the `else` on its line stays there (`BranchPrinter.commentsAroundElse`).
+  one after the `else` on its line stays there (`BranchPrinter.commentsAroundElse`). One after the `then`, before the
+  first statement of a `then` block, stays there as one after a match arm's `->` does: at the end of the `then`'s
+  line, or on a line of its own at the block's indent (`BranchPrinter.commentsBefore`).
 - A comment on a line of its own is a *leading* comment of the next node that starts after it, and is printed on its
   own line, at that node's indent, before it.
 - A comment with no following node in its block (the end of a file, a match or a lambda body) is printed at the end

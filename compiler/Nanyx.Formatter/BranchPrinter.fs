@@ -26,6 +26,21 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
     let block = parts.Block
     let pattern = parts.Pattern
 
+    /// Where the code of `body` starts: its first statement, for a block, whose span may start before the comments
+    /// above that statement.
+    let bodyStartOf (body: Expression) =
+        match body.Kind with
+        | Block (first :: _) when sourceText.Valid first.Span -> first.Span.Start
+        | _ -> body.Span.Start
+
+    /// The comments not yet placed between `after`, where what comes before `body` ends, and `body`'s code, placed as
+    /// `CommentPlacement.PlaceAfter` places them: one on the line `after` is on stays at its end, and any other goes on
+    /// a line of its own.
+    let commentsBefore (after: int) (body: Expression) : Doc list =
+        let bodyStart = bodyStartOf body
+        if sourceText.Valid body.Span && after < bodyStart && placement.HasCommentsIn(after, bodyStart) then placement.PlaceAfter after bodyStart
+        else []
+
     /// Match arms one per line. Arms that share one body are the alternatives of an or-pattern, `| a | b -> body`.
     let rec armsInSequence (start: int) (finish: int) (arms: MatchArm list) : Doc =
         let groups =
@@ -56,13 +71,8 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
     /// the body, which stays there, as a lambda's does (`LambdaPrinter`): one at the end of the `->`'s line stays at its
     /// end, and one on a line of its own stays on it, at the body's indent; the body goes on the line after them (#3247).
     and armBodyAfter (patternsEnd: int option) (isLast: bool) (body: Expression) : Doc =
-        let bodyStart =
-            match body.Kind with
-            | Block (first :: _) when sourceText.Valid first.Span -> first.Span.Start
-            | _ -> body.Span.Start
-        match patternsEnd with
-        | Some after when sourceText.Valid body.Span && after < bodyStart && placement.HasCommentsIn(after, bodyStart) ->
-            let comments = placement.PlaceAfter after bodyStart
+        match patternsEnd |> Option.map (fun after -> commentsBefore after body) with
+        | Some (_ :: _ as comments) ->
             let bodyDoc = if isWrittenBlock body then block body else expr { statementPosition with Tail = isLast } body
             cat [ text " ->"; nest (cat (comments @ [ hard; bodyDoc ])) ]
         | _ -> armBody isLast body
@@ -187,8 +197,14 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
                     | None -> Doc.empty
                 Doc.group (cat [ text "if "; ifHead head; text " then"; branchDoc thenBranch elseBranch.IsNone; elsePart ])
             else
+                // A comment between the head and the `then` branch's first statement stays at the start of the branch,
+                // or at the end of the `then`'s line, as a match arm's does (#3474).
+                let headEnd =
+                    match head with
+                    | Condition condition -> condition.Span.End
+                    | Binding(_, p) -> p.Span.End
                 let thenDoc =
-                    if isBlock thenBranch then cat [ text " then"; nest (cat [ hard; block thenBranch ]) ]
+                    if isBlock thenBranch then cat [ text " then"; nest (cat (commentsBefore headEnd thenBranch @ [ hard; block thenBranch ])) ]
                     else cat [ text " then "; expr { full with Tail = elseBranch.IsNone } thenBranch ]
                 let elseDoc =
                     match elseBranch with
