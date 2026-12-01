@@ -358,7 +358,9 @@ a colon between them (`trim: string -> string`). A type finds the functions whos
 variables stand for any type, a function's inputs may come in any order, and a definition attached to a type takes
 that type as its first input. `bool -> string` finds `bool.toString` first, then `ToString(a).toString`. Each match
 shows its signature, the import it needs and the contexts it still needs at the types it matched, such as
-`needs ToString(a)`; the best matches come first. Choose one to insert its name at the cursor and add its import to
+`needs ToString(a)`. A context the matched type has an instance of is not needed, whether the instance is the
+compiler's own, made of definitions attached to the type, or derived from its parts as the compiler derives one:
+`list(int) -> string` finds `ToString(a).toString` needing nothing. The best matches come first. Choose one to insert its name at the cursor and add its import to
 the file. With no `.nyx` file open, it opens the match's declaration instead. `nanyx search` gives the same results
 on the command line. It needs a compiler newer than 0.28.0.
 
