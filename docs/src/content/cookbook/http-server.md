@@ -88,7 +88,8 @@ The todo API in [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/m
 example. Its routes require a `TodoStore`, a [context](../advanced/contexts) of its own with members such as
 `allTodos`, `addTodo` and `deleteTodo`, and know nothing of how the todos are kept: its `@entry` alone requires
 `Tcp`, connects to Redis on `127.0.0.1:6379` with [nanyx.redis](https://github.com/nanyx-lang/redis), and runs them
-under an instance that keeps each todo there as its JSON, numbered with Redis's `INCR`, while its tests run them under
+under an instance that keeps each todo there as its JSON, numbered with Redis's `INCR`, with a set of the numbers of
+the todos still there, so listing them reads only those, while its tests run them under
 one that keeps a list in memory ([Connecting over TCP](../advanced/hosts#connecting-over-tcp)). It speaks JSON with `nanyx.json` ([Parse JSON Data](json-parsing)): it
 decodes a request's body into a record type with `json.decode`, answers a body that doesn't fit with a 400 and an error
 object saying why, and writes its answers with `json.encode`, with an `application/json` content type and the status
