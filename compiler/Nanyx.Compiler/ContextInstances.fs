@@ -20,6 +20,13 @@ open NyxCompiler.Contexts
 let private isContextName (state: InferState) (name: Identifier) =
     state.ContextDefs.ContainsKey name || (state.TypeDefs |> Map.tryFind name |> Option.exists _.IsContext)
 
+/// The def that writes no type a lambda inferred at the ambient contexts, in `state`, is carried from (see
+/// `InferState.CarriedFrom`).
+let private (|CarriedFromDef|_|) (state: InferState) (scope: ContextScope) =
+    match scope with
+    | AmbientScope -> state.CarriedFrom
+    | _ -> None
+
 /// Whether `ctx` names a parameterised context: `Sum(a)`, `Show(int)`.
 let internal isParameterizedContext (state: InferState) (ctx: TypeExpr) =
     match ctx.Kind with
@@ -799,8 +806,9 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                         match available, current.ContextScope with
                         | Ok next, _ -> Ok (found @ [ None ], next)
                         // In an unannotated def, a type the call leaves open may be settled by the rest of the body,
-                        // or be one of the def's own variables, which the def then requires the context at.
-                        | Error errors, DefScope(defName, true) when argTys |> List.exists (TypeEnv.freeTyVars >> Set.isEmpty >> not) ->
+                        // or be one of the def's own variables, which the def then requires the context at; so too in a
+                        // lambda carried from one, such as a sequence's step (see `InferState.CarriedFrom`).
+                        | Error errors, (DefScope(defName, true) | CarriedFromDef current defName) when argTys |> List.exists (TypeEnv.freeTyVars >> Set.isEmpty >> not) ->
                             let pending =
                                 { Def = defName; Call = call.Id; Callee = name; Index = found.Length; Count = contexts.Length
                                   Context = ctxName; ArgTys = argTysAsRead; Span = calleeSpan; Errors = errors; ChecksOnly = false }
