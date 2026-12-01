@@ -206,6 +206,7 @@
     <Compile Include="Features\Linters\RedundantTypeNameTests.fs" />
     <Compile Include="Features\Linters\UndefinedPayloadArmTests.fs" />
     <Compile Include="Features\Linters\UnconstructibleTypeTests.fs" />
+    <Compile Include="Features\Linters\DuplicateItemsTests.fs" />
     <Compile Include="Features\Linters\AllowTests.fs" />
     <Compile Include="Features\Loops\ForLoopTests.fs" />
     <Compile Include="Features\Loops\WhileLoopTests.fs" />

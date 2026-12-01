@@ -6,9 +6,10 @@ order: 8
 
 What maps and sets do is described on [maps and sets](../stdlib/prelude-maps) and in
 [Collections](../tour/collections). This page says how the compiler builds them. What is still open is in issues: tag
-keys of different names in a chain of inserts ([#2757](https://github.com/nanyx-lang/nanyx/issues/2757)), a linter
-rule for a key written twice in a literal ([#2760](https://github.com/nanyx-lang/nanyx/issues/2760)), and whether a
-map can be passed where its lookup's function type is wanted ([#2763](https://github.com/nanyx-lang/nanyx/issues/2763)).
+keys of different names in a chain of inserts ([#2757](https://github.com/nanyx-lang/nanyx/issues/2757)), and whether
+a map can be passed where its lookup's function type is wanted
+([#2763](https://github.com/nanyx-lang/nanyx/issues/2763)). A key or an item written twice in a literal is reported by
+the official linter's [`duplicateItems`](../standard-tools/official-linter#item-written-twice-in-a-set-or-map).
 
 # How it works
 

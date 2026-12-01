@@ -1,0 +1,208 @@
+--| The rule about square-bracket literals: `duplicateItems`.
+module lint.duplicates
+
+import (
+  lint.edits as (spanBetween)
+  lint.tree as (between, mapEntries, moduleExprs)
+  nanyx.analysis/analysis as (Analysis, Fix, Report, Ty)
+  nanyx.analysis/syntax as (Expr, Literal, Module, Span)
+)
+
+--| What a square-bracket literal builds, by its type: a set, a map, or anything else, whose items
+  may repeat.
+type Collection = #set | #map | #other
+
+--| An item of a literal: what is compared, its value or its key, and where the whole item is
+  written, which a fix removes.
+type Item = (compared: Expr, span: Span)
+
+--| What a value of `ty` is, a set, a map or something else, looking through the aliases it is.
+def collectionOf: [Analysis] Ty -> Collection = { ty ->
+  def named: string -> Collection = { name ->
+    if name == "set" then
+      #set
+    else if name == "map" then
+      #map
+    else
+      #other
+  }
+
+  match ty
+    | #applied(a) -> named(a.name)
+    | #named(n) ->
+      match named(n.name)
+        | #other ->
+          if n.isNominal then
+            #other
+          else
+            match unfold(ty)
+              | #some(underlying) -> collectionOf(underlying)
+              | #none -> #other
+        | found -> found
+    | _ -> #other
+}
+
+--| What a literal is, as it is compared: each kind of literal and tag says what it is, and a string
+  its length, so that no two different constants are written the same.
+def literalKey: Literal -> string = {
+  | #string(s) -> "s{string.length(s)}:{s}"
+  | #int(n) -> "i{n}"
+  | #float(x) -> "f{x}"
+  | #bool(b) -> (if b then "true" else "false")
+  | #measure(m) -> "m{m.number} {m.unit}"
+}
+
+--| What `e` is, as it is compared, if it is a constant: a literal, or a tag whose payload, if it has
+  one, is a constant.
+def constantOf: Expr -> #some(string) | #none = { e ->
+  match e.kind
+    | #literal(value) -> #some(literalKey(value))
+    | #tag(t) ->
+      match t.payload
+        | #none -> #some("#{t.name}")
+        | #some(payload) ->
+          match constantOf(payload)
+            | #some(inner) -> #some("#{t.name}({inner})")
+            | #none -> #none
+    | _ -> #none
+}
+
+--| The items of a set literal: its elements, those of each run of them between its spreads among
+  them, `[a, ...xs, b]` being `[a] ++ xs ++ [b]`.
+def setItems: Expr -> list(Item) = { e ->
+  match e.kind
+    | #list(items) -> list.map(items, { item -> (compared = item, span = item.span) })
+    | #binary(b) ->
+      match b.operatorSpan
+        | #none -> (if b.operator == "++" then [...setItems(b.left), ...setItems(b.right)] else [])
+        | #some(_) -> []
+    | _ -> []
+}
+
+--| The items of a square-bracket literal whose items can't repeat: a set's elements, compared by
+  their values, and a map's entries, compared by their keys.
+def itemsOf: [Analysis] Expr -> (Collection, list(Item)) = { e ->
+  def built =
+    match typeOf(e.id)
+      | #some(ty) -> collectionOf(ty)
+      | #unknown -> #other
+
+  match (built, mapEntries(e))
+    | (#map, #some(entries)) -> (
+      #map
+      list.map(
+        entries
+        { entry -> (compared = entry.0, span = between(entry.0.span, entry.1.span)) }
+      )
+    )
+    | (#set, #none) -> (#set, setItems(e))
+    | _ -> (#other, [])
+}
+
+--| The text `span` covers.
+def written: string, Span -> string = { text, span ->
+  string.substring(text, start = span.start, length = span.end - span.start)
+}
+
+--| Whether the character of `text` at `at` separates items: a comma or white space.
+def isSeparator: string, int -> bool = { text, at ->
+  def c = string.substring(text, start = at, length = 1)
+  c == "," or c == " " or c == "\t" or c == "\n"
+}
+
+--| The offset `at` moved back over the separators before it in `text`.
+def backOverSeparators: string, int -> int = { text, at ->
+  if at > 0 and isSeparator(text, at - 1) then backOverSeparators(text, at - 1) else at
+}
+
+--| The offset `at` moved on over the separators after it in `text`.
+def onOverSeparators: string, int -> int = { text, at ->
+  if at < string.length(text) and isSeparator(text, at) then onOverSeparators(text, at + 1) else at
+}
+
+--| The fix that removes `item`, with the separators before it, or with those after it if it is the
+  first item of its literal, the separators before it going back to the literal's `[`.
+def removing: string, Item, string -> Fix = { text, item, title ->
+  def start = backOverSeparators(text, item.span.start)
+
+  def span =
+    if start > 0 and string.substring(text, start = start - 1, length = 1) == "[" then
+      spanBetween(text, item.span.start, onOverSeparators(text, item.span.end))
+    else
+      spanBetween(text, start, item.span.end)
+
+  (title = title, edits = [(span = span, newText = "")])
+}
+
+--| The report for `item` of a literal of `collection`, equal to `first`, written before it.
+def reportFor: string, Collection, Item, Item -> Report = { text, collection, first, item ->
+  def shown = written(text, item.compared.span)
+
+  match collection
+    | #map -> (
+      rule = "duplicateItems"
+      span = item.compared.span
+      message = "The key `{shown}` is in this map already: this entry replaces the one before it"
+      subject = #some(shown)
+      related = [(first.compared.span, "The entry it replaces")]
+      fixes = [removing(text, first, "Remove the entry `{shown}` replaces")]
+    )
+    | _ -> (
+      rule = "duplicateItems"
+      span = item.compared.span
+      message = "`{shown}` is in this set already, and a set holds it once"
+      subject = #some(shown)
+      related = [(first.compared.span, "Written here first")]
+      fixes = [removing(text, item, "Remove the second `{shown}`")]
+    )
+}
+
+--| The reports for a literal of `collection` with `items`: each item equal to one before it, against
+  the latest such one.
+def duplicatesIn: string, Collection, list(Item) -> list(Report) = { text, collection, items ->
+  def keyed =
+    list.mapIndexed(items, { index, item -> (index, item, constantOf(item.compared)) })
+
+  list.filterMap(
+    keyed
+    { entry ->
+      match entry
+        | (index, item, #some(key)) ->
+          def earlier =
+            list.filter(
+              list.take(keyed, index)
+              { other ->
+                match other.2
+                  | #some(otherKey) -> otherKey == key
+                  | #none -> false
+              }
+            )
+
+          match list.last(earlier)
+            | #some(found) -> #some(reportFor(text, collection, found.1, item))
+            | #empty -> #skip
+        | _ -> #skip
+    }
+  )
+}
+
+--| `duplicateItems`: two equal constants in a set literal, `[#read, #read]`, or two equal constant
+  keys in a map literal, `["a" => 1, "a" => 2]`. A literal is a set's or a map's by its type, so
+  `[#read, #read]` where a list is expected is left alone. Items that aren't constants are never
+  compared, even where they are the same name. A set's fix removes the later item; a map's removes
+  the earlier entry, whose value the later one replaces.
+export def duplicateItems: [Analysis] Module -> list(Report) = { m ->
+  def text = source()
+
+  def reports =
+    list.flatMap(
+      moduleExprs(m)
+      { e ->
+        match itemsOf(e)
+          | (#other, _) -> []
+          | (collection, items) -> duplicatesIn(text, collection, items)
+      }
+    )
+
+  list.sortBy(list.distinctBy(reports, { r -> r.span.start }), { r -> r.span.start })
+}
