@@ -42,3 +42,53 @@ export def Request.path: Request -> string = { request ->
     | #some(path, _) -> path
     | #notFound -> withoutQuery
 }
+
+--| The segments of the path `request`'s URL names (see [`Request.path`]): the path split at each
+  `/`, without the empty segment before the first, and each segment percent-decoded after the split,
+  so a `/` written `%2F` stays in its segment. `["todos", "17"]` for
+  `http://localhost:3000/todos/17?full=yes`, `["a b", "c/d"]` for `/a%20b/c%2Fd`, and `[]` for `/`. A
+  `/` at the path's end leaves an empty segment after it: `["todos", ""]` for `/todos/`.
+
+  A handler routes by matching the segments with string patterns, path first, then method:
+  `["todos", "{id:d}"]` matches `/todos/17` with `id` the `int` 17, and not `/todos/abc`.
+export def Request.segments: Request -> list(string) = { request ->
+  match string.split(Request.path(request), on = "/")
+    | ["", ""] -> []
+    | ["", ...segments] -> list.map(segments, percentDecoded)
+    | segments -> list.map(segments, percentDecoded)
+}
+
+--| `segment` with each `%` and two hexadecimal digits the byte they stand for, read as UTF-8: `a b`
+  for `a%20b`. A `%` without two such digits after it is left as it is, as is a segment whose
+  bytes, decoded, aren't UTF-8.
+def percentDecoded: string -> string = { segment ->
+  if not string.contains(segment, "%") then segment else
+    def bytes = list.map(array.toList(string.toUtf8(segment)), U8.toInt)
+
+    match string.fromUtf8(array.fromList(list.map(decodedBytes(bytes, []), U8.fromInt)))
+      | #some(text) -> text
+      | #invalidUtf8 -> segment
+}
+
+--| `bytes` with each `%` and two hexadecimal digits the byte they stand for, after `acc`, which
+  holds the bytes before them last first.
+def decodedBytes: list(int), list(int) -> list(int) = { bytes, acc ->
+  match bytes
+    | [37, high, low, ...rest] ->
+      def value = hexValue(high) * 16 + hexValue(low)
+
+      if hexValue(high) >= 0 and hexValue(low) >= 0
+        then decodedBytes(rest, [value, ...acc])
+        else decodedBytes([high, low, ...rest], [37, ...acc])
+    | [byte, ...rest] -> decodedBytes(rest, [byte, ...acc])
+    | [] -> list.reverse(acc)
+}
+
+--| The value of the hexadecimal digit whose byte is `byte`, or -1 if it is none.
+def hexValue: int -> int = { byte ->
+  if byte >= 48 and byte <= 57
+    then byte - 48
+    else if byte >= 97 and byte <= 102
+      then byte - 87
+      else if byte >= 65 and byte <= 70 then byte - 55 else -1
+}

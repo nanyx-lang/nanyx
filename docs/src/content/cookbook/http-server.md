@@ -29,16 +29,16 @@ module main
 
 @entry
 def main: Request -> Response = { request ->
-  match string.split(Request.path(request), on = "/")
-    | ["", ""] -> Response.text(200, "Welcome to Nanyx!")
-    | ["", "hello", name] -> Response.text(200, "Hello, {name}!")
+  match Request.segments(request)
+    | [] -> Response.text(200, "Welcome to Nanyx!")
+    | ["hello", name] -> Response.text(200, "Hello, {name}!")
     | _ -> Response.text(404, "Not Found")
 }
 ```
 
 The entry point is the handler itself, a `Request -> Response` function: the host owns the server, listens on the
-port, and calls the handler for each request. `Request.path` is the path of the request's URL, without its query, so
-`/hello/Ada` splits into `""`, `"hello"` and `"Ada"`.
+port, and calls the handler for each request. `Request.segments` is the path of the request's URL, without its query,
+split at its `/`s and each part decoded, so `/hello/Ada` is `["hello", "Ada"]` and `/` is `[]`.
 
 # Run it
 
@@ -63,11 +63,11 @@ requires it gets it: here `POST /notes` keeps the request's body as a note, and 
 ```nanyx fragment
 @entry
 def main: [KeyValue] Request -> Response = { request ->
-  match request.method, string.split(Request.path(request), on = "/")
-    | #post, ["", "notes"] ->
+  match request.method, Request.segments(request)
+    | #post, ["notes"] ->
       set("notes", notes() ++ request.body ++ "\n")
       Response.text(201, "Noted")
-    | #get, ["", "notes"] -> Response.text(200, notes())
+    | #get, ["notes"] -> Response.text(200, notes())
     | _ -> Response.text(404, "Not Found")
 }
 
@@ -103,4 +103,6 @@ doesn't take.
 - **Each request runs on its own.** Every request is answered by a fresh instance of the program, so no memory is
   shared between requests, and one whose handler crashes is answered with a 500 while the others carry on. What
   outlasts a request is in `KeyValue`.
-- **Pattern matching on routes**, with list patterns over the path's parts: readable routing without a framework.
+- **Pattern matching on routes**, with list patterns over the path's segments, and [string
+  patterns](../advanced/string-patterns) that read a segment as a value, `["todos", "{id:d}"]`: readable routing without a
+  framework.
