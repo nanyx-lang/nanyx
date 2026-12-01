@@ -170,7 +170,8 @@ export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode
       case "export": {
         const exported = node.export;
         const item = new vscode.TreeItem(exported.name, vscode.TreeItemCollapsibleState.None);
-        item.description = exported.signature.replace(/\s+/g, " ");
+        // A nominal type is marked before its definition, which leaves a private one's shape out.
+        item.description = (exported.nominal ? `${exported.nominal} · ` : "") + exported.signature.replace(/\s+/g, " ");
         item.tooltip = tooltipOf(exported);
         item.iconPath = new vscode.ThemeIcon(iconOf(exported.kind));
         // Only an export with an import to add has the button.

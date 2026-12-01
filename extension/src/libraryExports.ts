@@ -5,6 +5,8 @@ export interface LibraryExportItem {
   name: string;
   kind: "function" | "value" | "type" | "context" | "attached";
   attachedTo?: string;
+  /** `protected` or `private` for a nominal type or context. */
+  nominal?: "protected" | "private";
   signature: string;
   documentation?: string;
   import?: string;

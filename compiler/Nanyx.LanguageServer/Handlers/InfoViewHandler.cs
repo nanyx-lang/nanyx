@@ -466,6 +466,14 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                 kind = "module";
                 documentation = docs?.ForModule(fileName!)?.Value;
                 Add("names", "Definitions and imports", names);
+                Add("types", "Types", scope.Types.Select(type => new InfoViewItem
+                {
+                    Text = type.Name,
+                    Name = new InfoViewName(0, type.Name.Length),
+                    Detail = type.Kind,
+                    Location = Locate(type.Declaration),
+                    Documentation = DocOf(type.Symbol)
+                }).ToList());
                 Add("contexts", "Contexts", contexts);
             }
 

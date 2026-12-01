@@ -468,6 +468,30 @@ public sealed class InfoViewTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Info_view_lists_the_modules_types_with_their_kinds()
+    {
+        var uri = DocumentUri.Parse("untitled:InfoView-ModuleTypes");
+
+        Open(uri, """
+            --| A point on the plane.
+            type Point = (x: int, y: int)
+            type Email = protected string
+            type Secret = private string
+            context Log = (log: string -> ())
+            def main = { () -> () }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var view = await InfoViewAt(uri, 5, 15);
+        var types = Section(view, "module", "types");
+        Assert.Equal(
+            [("Point", "type"), ("Email", "protected type"), ("Secret", "private type"), ("Log", "context")],
+            types.Select(item => (item.Text, item.Detail)));
+        Assert.Equal((new Range(1, 5, 1, 10), "A point on the plane."), (types[0].Location?.Range, types[0].Documentation));
+    }
+
+    [Fact]
     public async Task Info_view_shows_a_memory_block_as_a_scope_with_the_Memory_it_names()
     {
         var uri = DocumentUri.Parse("untitled:InfoView-MemoryScope");
