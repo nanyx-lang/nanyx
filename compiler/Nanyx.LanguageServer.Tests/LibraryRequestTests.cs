@@ -61,6 +61,18 @@ public sealed class LibraryRequestTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task A_nominal_type_or_context_is_marked_protected_or_private()
+    {
+        var prelude = await Exports("nanyx/prelude");
+
+        Assert.Equal(
+            [("Memory", "protected"), ("Instant", "private"), ("NotIso", null)],
+            new[] { "Memory", "Instant", "NotIso" }.Select(name => (name, Assert.Single(prelude!, export => export.Name == name).Nominal)));
+        Assert.Equal("private", Assert.Single(await Exports("nanyx/collections.mutable") ?? [], export => export.Name == "MArray").Nominal);
+        Assert.All(prelude!.Where(export => export.Kind is "function" or "value"), export => Assert.Null(export.Nominal));
+    }
+
+    [Fact]
     public async Task A_module_a_public_one_re_exports_is_not_listed_on_its_own()
     {
         Assert.Null(await Exports("nanyx/marray"));    }

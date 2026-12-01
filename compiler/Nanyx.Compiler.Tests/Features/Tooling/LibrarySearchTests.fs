@@ -84,6 +84,17 @@ let ``A context is satisfied by an instance at the matched type, or shown as sti
     Assert.Equal<string list>([ "ToString(a)" ], atAny.Needs)
 
 [<Fact>]
+let ``A context is satisfied by an instance derived from the type's parts`` () =
+    let _, atList = find "list(int) -> string" "ToString(a).toString"
+    Assert.Equal(Instantiated, atList.Rank)
+    Assert.Empty(atList.Needs)
+    let _, atNested = find "list((int, #some(string) | #none)) -> string" "ToString(a).toString"
+    Assert.Empty(atNested.Needs)
+    // A part with no instance of its own, a function, leaves the context needed.
+    let _, atFunctions = find "list(int -> int) -> string" "ToString(a).toString"
+    Assert.Equal<string list>([ "ToString(list(int -> int))" ], atFunctions.Needs)
+
+[<Fact>]
 let ``An attached definition is found by the type it attaches to, as its first input`` () =
     let _, lines = find "string -> list(string)" "string.lines"
     Assert.Equal(Equal, lines.Rank)

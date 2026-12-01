@@ -366,6 +366,7 @@ module SyntaxTree =
         | RecordPattern(_, patterns) -> patterns |> List.collect referencedNamesInPattern
         | RecordMemberPattern(members, _) -> members |> List.collect (snd >> referencedNamesInPattern)
         | TagPattern(_, None)
+        | StringTemplatePattern _
         | LiteralPattern _
         | IdentifierPattern _
         | WildcardPattern

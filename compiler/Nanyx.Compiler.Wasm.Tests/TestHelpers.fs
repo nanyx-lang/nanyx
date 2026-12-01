@@ -129,8 +129,8 @@ let private inProcessWith (store: NyxCompiler.PackageStore option) (github: NyxC
 
 /// The packages from the index that the tests' programs and the docs' examples use, so that no test needs the network:
 /// the packages the compiler ships, seeded into the store (see `SeededPackages`), and, though the compiler doesn't ship
-/// them, `nanyx.json` 0.1.0, 0.2.0, 0.4.2, 0.5.0 and 0.5.1, and `nanyx.regex` 0.1.4, the `.nyxpkg`s their releases on nanyx-lang/json
-/// and nanyx-lang/regex carry (`Packages/<package>-<version>.nyxpkg`, downloaded from the
+/// them, `nanyx.json` 0.1.0, 0.2.0, 0.4.2, 0.5.0 and 0.5.1, `nanyx.regex` 0.1.4 and `nanyx.redis` 0.1.0 and 0.1.1, the `.nyxpkg`s their
+/// releases on nanyx-lang/json, nanyx-lang/regex and nanyx-lang/redis carry (`Packages/<package>-<version>.nyxpkg`, downloaded from the
 /// releases, whose SHA-256s the index records). They are listed in an index on disk, in a directory of its own, and
 /// downloaded into the store's cache once, before any test reads them, so that tests run in parallel never unpack one at
 /// the same time.
@@ -144,7 +144,7 @@ let private packagesForTests =
          Directory.CreateDirectory(Path.Combine(store.Index, "artifacts")) |> ignore
          Directory.CreateDirectory(Path.Combine(store.Index, "index", "nanyx")) |> ignore
          File.WriteAllText(Path.Combine(store.Index, "config.json"), """{ "format": 1, "index": "index/" }""")
-         for name, versions in [ "nanyx.json", [ "0.1.0"; "0.2.0"; "0.4.2"; "0.5.0"; "0.5.1" ]; "nanyx.regex", [ "0.1.4" ] ] do
+         for name, versions in [ "nanyx.json", [ "0.1.0"; "0.2.0"; "0.4.2"; "0.5.0"; "0.5.1" ]; "nanyx.regex", [ "0.1.4" ]; "nanyx.redis", [ "0.1.0"; "0.1.1" ] ] do
              let versions =
                  versions
                  |> List.map (fun version ->

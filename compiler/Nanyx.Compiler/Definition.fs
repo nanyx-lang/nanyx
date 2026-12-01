@@ -72,16 +72,37 @@ let symbolAt (file: string) (result: CompileResult) (offset: int) : Symbol optio
 let internal typeDefinitionOf (typed: TypedModule) (symbol: Symbol) : TypeDefInfo option =
     typed.TypeDefs |> Map.tryPick (fun _ info -> if info.Symbol = Some symbol.Id then Some info else None)
 
+/// Which kind of nominal type, or context, a type is: declared with `protected` or with `private` after its `=`.
+type NominalKind =
+    | ProtectedType
+    | PrivateType
+
+module NominalKind =
+    /// The word that declares it: `protected` or `private`.
+    let keyword (kind: NominalKind) =
+        match kind with
+        | ProtectedType -> "protected"
+        | PrivateType -> "private"
+
+/// Which kind of nominal type `info` is, if it is one.
+let internal nominalKindOf (info: TypeDefInfo) : NominalKind option =
+    if info.IsPrivate then Some PrivateType
+    elif info.IsNominal then Some ProtectedType
+    else None
+
+/// The keyword that declares the type `info`: `type`, `context` or `scoped context`.
+let internal typeKeyword (info: TypeDefInfo) =
+    if info.IsScoped then "scoped context"
+    elif info.IsContext then "context"
+    else "type"
+
 /// The definition of the type `symbol` names, `info`, as `type Name(params) = <the type it stands for>` (or
 /// `context Name = ...` or `scoped context Name = ...`), with `protected` or `private` before the type a nominal one
 /// stands for, written by `writeShape`, after the scoped context whose scope it belongs to, if any (`[Memory] private
 /// box(a)`), and a note for a nominal type that says its kind and the module that declares it. `isHome` says whether it
 /// is read in that module: a private type's shape is left out anywhere else.
 let internal writtenTypeDefinition (writeShape: Ty -> string) (symbol: Symbol) (info: TypeDefInfo) (isHome: bool) : string * string option =
-    let keyword =
-        if info.IsScoped then "scoped context"
-        elif info.IsContext then "context"
-        else "type"
+    let keyword = typeKeyword info
     // A context's associated types are its last parameters, which it declares as members (see `AssociatedTypes`).
     let parameters =
         match info.Parameters |> List.truncate (info.Parameters.Length - info.AssociatedTypes.Length) |> List.choose (fun var -> var.Name) with
@@ -94,10 +115,7 @@ let internal writtenTypeDefinition (writeShape: Ty -> string) (symbol: Symbol) (
             let fields = associated |> List.fold (fun acc name -> acc |> Map.add name (TyPrimitive "type")) fields
             { info with Underlying = TyRecord(fields, FieldOrder(associated @ order)) }
         | _ -> info
-    let kind =
-        if info.IsPrivate then "private"
-        elif info.IsNominal then "protected"
-        else ""
+    let kind = nominalKindOf info |> Option.map NominalKind.keyword |> Option.defaultValue ""
     let scopedKind =
         match info.ScopedBy, info.ContextVariable |> Option.bind _.Name with
         | Some scope, _ -> $"[{scope}] {kind}"

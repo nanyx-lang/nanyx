@@ -52,7 +52,8 @@ public sealed record LibraryPackageItem
 /// <summary>
 /// A name a standard-library module exports. <see cref="Kind"/> is one of <c>function</c>, <c>value</c>, <c>type</c>,
 /// <c>context</c> and <c>attached</c>, a def attached to the type <see cref="AttachedTo"/> (<c>string.trim</c> to
-/// <c>string</c>). <see cref="Signature"/> is its declaration as hover writes it, <see cref="Documentation"/> its doc
+/// <c>string</c>). <see cref="Nominal"/> is <c>protected</c> or <c>private</c> for a nominal type or context, and else none.
+/// <see cref="Signature"/> is its declaration as hover writes it, <see cref="Documentation"/> its doc
 /// comment as Markdown, <see cref="Import"/> the import that brings it in (none for the prelude's), and
 /// <see cref="Location"/> where it is declared, in the copy of the library's source <see cref="StandardLibrarySource"/>
 /// writes.
@@ -62,6 +63,7 @@ public sealed record LibraryExportItem
     public required string Name { get; init; }
     public required string Kind { get; init; }
     public string? AttachedTo { get; init; }
+    public string? Nominal { get; init; }
     public required string Signature { get; init; }
     public string? Documentation { get; init; }
     public string? Import { get; init; }
@@ -160,6 +162,7 @@ public sealed class LibraryModuleHandler : IJsonRpcRequestHandler<LibraryModuleP
                     Name = export.Name,
                     Kind = KindOf(export.Kind),
                     AttachedTo = export.Kind is LibraryCatalog.ExportKind.Attached attached ? attached.attachedTo : null,
+                    Nominal = export.Nominal?.Value is { } nominal ? NyxCompiler.Definition.NominalKindModule.keyword(nominal) : null,
                     Signature = export.Signature,
                     Documentation = export.Doc?.Value,
                     Import = export.Import?.Value,

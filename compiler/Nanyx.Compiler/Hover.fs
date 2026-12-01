@@ -155,6 +155,62 @@ let private patternUseAt (syntax: Module) (typed: TypedModule) (offset: int) : (
         |> Seq.sortBy (fun (_, scope) -> scope.End - scope.Start)
         |> Seq.tryPick (fun (symbol, _) -> declaredType typed symbol |> Option.map (fun (ty, _) -> ty, symbol, span)))
 
+/// The tag written at `offset` in the compiled root module, without its `#`, with the type of the value it makes or is
+/// matched against where that is known: `circle` in `#circle(2.0)`, in a match arm's `#circle(r)`, or in a type. The
+/// type is a tag value's, or a match's value's for a tag a whole arm's pattern starts with; `None` for any other.
+let tagAt (result: CompileResult) (offset: int) : (Identifier * Ty option) option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let written (span: SourceSpan) (tag: Identifier) = contains offset { span with End = span.Start + 1 + tag.Length }
+        let typeOf (expr: Expression) = typed.ExprTypes |> Map.tryFind expr.Id
+        let inPattern (matched: Ty option) (pattern: Pattern) =
+            Pattern.within pattern
+            |> List.tryPick (fun part ->
+                match part.Kind with
+                | TagPattern(tag, _)
+                | ArgumentTagPattern(tag, _, _) when written part.Span tag ->
+                    Some (tag, if obj.ReferenceEquals(part, pattern) then matched else None)
+                | _ -> None)
+        let inExpression () =
+            expressionsAt offset syntax
+            |> List.tryPick (fun expr ->
+                match expr.Kind with
+                | TagExpr(tag, _) when written expr.Span tag -> Some (tag, typeOf expr)
+                | Match(values, arms) ->
+                    let matched = match values with [ value ] -> typeOf value | _ -> None
+                    arms |> List.tryPick (fst >> List.tryPick (inPattern matched))
+                | Except(_, arms) -> arms |> List.tryPick (fst >> List.tryPick (inPattern None))
+                | _ -> None)
+        let inType () =
+            typeExprsAt offset syntax
+            |> List.tryPick (fun typeExpr ->
+                match typeExpr.Kind with
+                | TypeTag(tag, _) when written typeExpr.Span tag -> Some (tag, None)
+                | _ -> None)
+        inExpression () |> Option.orElseWith inType
+    | _ -> None
+
+/// The field named at `offset` in the compiled root module, with the type of the record it is of where that is known:
+/// `x` in `p.x`, with `p`'s type, or a field's name where a record type declares it.
+let fieldAt (result: CompileResult) (offset: int) : (Identifier * Ty option) option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let read () =
+            expressionsAt offset syntax
+            |> List.tryPick (fun expr ->
+                match expr.Kind with
+                | MemberAccess(target, name, Some span) when contains offset span -> Some (name, typed.ExprTypes |> Map.tryFind target.Id)
+                | _ -> None)
+        let declared () =
+            typed.Declared
+            |> Map.toSeq
+            |> Seq.tryPick (fun ((_, declarer), names) ->
+                match declarer with
+                | RecordTypeFields -> names |> List.tryFind (snd >> contains offset) |> Option.map (fun (name, _) -> name, None)
+                | _ -> None)
+        read () |> Option.orElseWith declared
+    | _ -> None
+
 /// What hover describes at `offset` in the compiled root module, as `typeAt` finds it: its type there, the symbol of
 /// the name it is, if it is one, and its span.
 let internal hoveredAt (syntax: Module) (typed: TypedModule) (offset: int) : (Ty * Symbol option * SourceSpan) option =

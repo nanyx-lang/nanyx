@@ -54,13 +54,6 @@ module Compiler =
         | [] -> Ok (parsed, syntax)
         | oldForms -> Error (syntax @ oldForms)
 
-    /// The source of the file at `filePath` parsed, or the errors it has (see `parseWithDocs`).
-    let private parseWithDiagnostics (filePath: string) (source: string) : Result<Module * DeclaredNames * (ModuleName * SourceSpan) list, Diagnostic list> =
-        match parseWithDocs filePath source with
-        | Ok ((parsed, _), []) -> Ok parsed
-        | Ok (_, errors)
-        | Error errors -> Error errors
-
     /// The modules one compilation has checked, by `originKey`, so that a module imported along several paths is
     /// checked once and every importer sees the same symbols; with the package whose files' imports are resolved
     /// through its module table, if the compilation is of a package's file; with the standard-library file open in
@@ -267,6 +260,16 @@ module Compiler =
             imports
             |> List.choose (fun item -> match importModule item with Ok (_, imported) -> Some imported.KeywordKinds | Error _ -> None)
             |> List.fold (fun kinds imported -> Attributes.withKeywordKinds imported kinds) Map.empty
+        // The doc comments of the module's other files, if it is split across files, by the file, noted as each file is
+        // parsed, or the errors it has (see `parseWithDocs`).
+        let fragmentDocs = ResizeArray<string * Lazy<FileDocComments>>()
+        let parseFragment (path: string) (text: string) : Result<ParsedFile, Diagnostic list> =
+            match parseWithDocs path text with
+            | Ok ((parsed, docs), []) ->
+                fragmentDocs.Add((path, docs))
+                Ok parsed
+            | Ok (_, errors)
+            | Error errors -> Error errors
         let resolved =
             // A module with syntax errors is checked with the items that read, for the editor's features, and the errors
             // are its own: it cannot be run or imported.
@@ -274,7 +277,7 @@ module Compiler =
             // A module split across files is checked as one: its other files' items join this one's.
             |> Result.bind (fun ((parsed, docComments), syntaxDiagnostics) ->
                 let packages = Option.toList checkedModules.Package @ Option.toList hostModules
-                PartialModules.assemble parseWithDiagnostics (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
+                PartialModules.assemble parseFragment (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
                 |> Result.map (fun assembled -> (let ast, _, _ = parsed in ast), docComments, assembled, syntaxDiagnostics)
                 |> Result.mapError (fun diagnostics -> syntaxDiagnostics @ diagnostics))
             |> Result.mapError (fun diagnostics -> Parsed, diagnostics)
@@ -312,8 +315,11 @@ module Compiler =
                             | StandardLibraryModule _ -> desugared, declared
                             | SourceFile _
                             | InMemory -> TaskScopes.wrap declared (fun call -> script |> Option.exists (fun (entry, _) -> entry.Call |> List.contains call.Id)) desugared
+                        // A string pattern is a custom pattern declared for it (see `StringPatterns`), whose types are
+                        // named as any others are.
+                        let desugared, templateErrors = StringPatterns.rewrite desugared
                         let desugared, nameErrors = BuiltinTypeNames.replace declared desugared
-                        let nameErrors = TypeNames.definitionErrors declared @ nameErrors
+                        let nameErrors = TypeNames.definitionErrors declared @ templateErrors @ nameErrors
                         let lowered = entries |> List.fold (fun acc entry -> Map.add entry.Attribute entry.Call acc) lowered
                         // The keywords it declares, read before `applyAttributes` takes a def's attribute away.
                         let ownKeywordKinds = Attributes.keywordKinds items
@@ -345,6 +351,7 @@ module Compiler =
                   PreludeInlined = []
                   PreludeTypeNames = Set.empty
                   InlinedTypes = Map.empty
+                  PreludeInlinedTypes = Map.empty
                   InlinedInstances = Map.empty
                   InlinedUseContexts = Map.empty
                   InlinedAssociatedArguments = Map.empty
@@ -798,7 +805,9 @@ module Compiler =
                           // names the backend knows them by.
                           Types =
                             resolvedTypes
-                            |> Map.fold (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty) merged.InlinedTypes
+                            |> Map.fold
+                                (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty)
+                                (merged.InlinedTypes |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.PreludeInlinedTypes)
                           TypeDefs = withDocs origin docComments resolvedTypeDefs
                           Items = lazy resolvedItems
                           // Filled in for the root module only, by `compileChecked`.
@@ -861,6 +870,10 @@ module Compiler =
                           ScriptEntryValues = state.ScriptEntryValues
                           Units = state.Units
                           Declared = state.Declared
+                          Docs =
+                            lazy
+                                (let files = (checkedModules.FileName origin, docComments.Value) :: [ for file, docs in fragmentDocs -> file, docs.Value ]
+                                 DocTables.ofModule files desugared state.Declared state.Symbols)
                           WrittenNames =
                             own
                             |> List.fold (fun acc item ->
@@ -1137,7 +1150,12 @@ module Compiler =
                 let text = checkedModules.ReadFile file
                 read.Add((file, text))
                 text
-            let own = CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
+            // A package checked to write its checked file is checked in one compilation, so that each of its modules is
+            // checked once, however many of the others import it: what one inlines from another then has the types the file
+            // keeps for that one, not those of a second check of it, which the file doesn't keep.
+            let own =
+                if writing then checkedModules
+                else CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
             let checkedModule = typecheckModuleAs true own origin (reading path) visited
             let imports = own.Imported
             for importKey, imported in imports do
@@ -1303,7 +1321,14 @@ module Compiler =
                             | Result.Error _ -> [])
                         |> List.filter (fun (name, _) -> not (checkedModule.Typed.TypeDefs.ContainsKey name))
                         |> List.distinctBy fst
-                        |> Map.ofList }
+                        |> Map.ofList
+                    // With the doc comments of every module the compile checked, which its names may be declared in.
+                    Docs =
+                        lazy
+                            (imported
+                             |> List.fold
+                                 (fun table read -> match read.Value with Result.Ok m -> DocTable.union table m.Typed.Docs.Value | Result.Error _ -> table)
+                                 checkedModule.Typed.Docs.Value) }
                 // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
                 |> ShadowedContexts.ofInlined
                     (imported |> List.choose (fun read -> match read.Value with Result.Ok m -> Some m | Result.Error _ -> None))

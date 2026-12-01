@@ -60,8 +60,11 @@ cursor are `TypeScopes.declarationsAround`, which `InfoView.at` makes scopes of,
 writes it (`Definition.typeDefinitionWritten`, `DimensionHover`), its parameters and the definitions attached to it.
 Every scope's heading, the expression's included, comes from `InfoView` as an `InfoView.Heading`: its code, and a label
 where the code doesn't say what it is (`expression`, `type`, `lambda`), so neither the handler nor the extension
-writes one; a `for` loop's lambda is found through `ForSyntax` and headed as the loop is written.
-`InfoViewHandler.WithoutRepeats` is the one place that drops an item a scope further out repeats.
+writes one; a `for` loop's lambda is found through `ForSyntax` and headed as the loop is written, and a `memory`
+block's (the lambda `MemoryCells.memoryFunction` is called with) is headed `memory`, by the `context` names it gives.
+`InfoViewHandler.WithoutRepeats` is the one place that drops an item a scope further out repeats. The module's scope
+lists the types and contexts the file declares (`InfoView.moduleTypes`), each with its kind; a nominal one's is
+`Definition.nominalKindOf`, which hover's note and the browser's `LibraryExport.Nominal` read too.
 The library browser and search
 by type (`NyxCompiler.LibraryCatalog`, `NyxCompiler.LibrarySearch`, and the `nanyx/libraryModules`,
 `nanyx/libraryModule`, `nanyx/librarySearch` and `nanyx/addImport` requests) read the exports of the checked standard
@@ -75,8 +78,19 @@ a package's from `Package.modulesFor`), whose direct dependencies are listed, th
 module is browsed with `nanyx/libraryModule` given the document too, which finds the package again from its build; its
 exports are read from a compile of the module's file in its package, kept until the file changes. A search reads every
 module of the standard library, the ones the public modules re-export included, and gives each match the same import;
-it doesn't read the packages yet. Each search query is unified against every export; searching the packages too, and
+it doesn't read the packages yet. A match's context is satisfied where the matched type has an instance of it: the
+compiler's own, one of definitions attached to the type, or one derived from its parts, which
+`StructuralInstances.derivedFor` says from the same shapes the checker derives them by. Each search query is unified against every export; searching the packages too, and
 keying the index by a type's shape for bigger libraries, is [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
 
-Doc comments are read by `Documentation.Reader`, which parses the file a symbol is declared in for them. Recording them
-by symbol in `TypedModule` instead is [#2776](https://github.com/nanyx-lang/nanyx/issues/2776).
+Doc comments are kept in the compile, as types are: each module records those of its files when it is checked
+(`TypedModule.Docs`, a `DocTable` built by `DocTables.ofModule`, for a module split across files from each of its
+files), and a compile's root module has those of every module the compile checked too (`compileChecked`), so the
+checked library carries the standard library's. A symbol's is kept by the symbol; a record's field's and a union's
+tag's, which have no symbols, by the symbol of the type whose definition declares them and their names; a module's, and
+the top-level names its file declares, which a link in one of its doc comments is looked for among, by its file.
+`Documentation.Reader` reads them there for hover, completion, the info view and the library browser, and writes their
+links; it reads no file. A field's or a tag's is found from the type it is read or made at (`Hover.fieldAt`,
+`Hover.tagAt`, `Completion.Member.Record`): the definition of the innermost type the type is written as that documents
+it (`DocTables.namedTypes`), or else the only doc comment any type gives a field or tag of that name. A module's import
+path being completed has not been checked, so its doc comment is still read from its file (`Documentation.ofModule`).

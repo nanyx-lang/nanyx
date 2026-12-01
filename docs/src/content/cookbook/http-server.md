@@ -29,16 +29,16 @@ module main
 
 @entry
 def main: Request -> Response = { request ->
-  match string.split(Request.path(request), on = "/")
-    | ["", ""] -> Response.text(200, "Welcome to Nanyx!")
-    | ["", "hello", name] -> Response.text(200, "Hello, {name}!")
+  match Request.segments(request)
+    | [] -> Response.text(200, "Welcome to Nanyx!")
+    | ["hello", name] -> Response.text(200, "Hello, {name}!")
     | _ -> Response.text(404, "Not Found")
 }
 ```
 
 The entry point is the handler itself, a `Request -> Response` function: the host owns the server, listens on the
-port, and calls the handler for each request. `Request.path` is the path of the request's URL, without its query, so
-`/hello/Ada` splits into `""`, `"hello"` and `"Ada"`.
+port, and calls the handler for each request. `Request.segments` is the path of the request's URL, without its query,
+split at its `/`s and each part decoded, so `/hello/Ada` is `["hello", "Ada"]` and `/` is `[]`.
 
 # Run it
 
@@ -63,11 +63,11 @@ requires it gets it: here `POST /notes` keeps the request's body as a note, and 
 ```nanyx fragment
 @entry
 def main: [KeyValue] Request -> Response = { request ->
-  match request.method, string.split(Request.path(request), on = "/")
-    | #post, ["", "notes"] ->
+  match request.method, Request.segments(request)
+    | #post, ["notes"] ->
       set("notes", notes() ++ request.body ++ "\n")
       Response.text(201, "Noted")
-    | #get, ["", "notes"] -> Response.text(200, notes())
+    | #get, ["notes"] -> Response.text(200, notes())
     | _ -> Response.text(404, "Not Found")
 }
 
@@ -87,8 +87,10 @@ the server restarts. A test gives the handler a store of its own, kept in memory
 The todo API in [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) is a larger
 example. Its routes require a `TodoStore`, a [context](../advanced/contexts) of its own with members such as
 `allTodos`, `addTodo` and `deleteTodo`, and know nothing of how the todos are kept: its `@entry` alone requires
-`KeyValue`, and runs them under an instance that keeps each todo there as its JSON, while its tests run them under one
-that keeps a list in memory. It speaks JSON with `nanyx.json` ([Parse JSON Data](json-parsing)): it
+`Tcp`, connects to Redis on `127.0.0.1:6379` with [nanyx.redis](https://github.com/nanyx-lang/redis), and runs them
+under an instance that keeps each todo there as its JSON, numbered with Redis's `INCR`, with a set of the numbers of
+the todos still there, so listing them reads only those, while its tests run them under
+one that keeps a list in memory ([Connecting over TCP](../advanced/hosts#connecting-over-tcp)). It speaks JSON with `nanyx.json` ([Parse JSON Data](json-parsing)): it
 decodes a request's body into a record type with `json.decode`, answers a body that doesn't fit with a 400 and an error
 object saying why, and writes its answers with `json.encode`, with an `application/json` content type and the status
 code each route calls for, 201 and a `location` for a todo it adds, 204 for one it removes, 405 for a method a path
@@ -102,4 +104,6 @@ doesn't take.
 - **Each request runs on its own.** Every request is answered by a fresh instance of the program, so no memory is
   shared between requests, and one whose handler crashes is answered with a 500 while the others carry on. What
   outlasts a request is in `KeyValue`.
-- **Pattern matching on routes**, with list patterns over the path's parts: readable routing without a framework.
+- **Pattern matching on routes**, with list patterns over the path's segments, and [string
+  patterns](../advanced/string-patterns) that read a segment as a value, `["todos", "{id:d}"]`: readable routing without a
+  framework.

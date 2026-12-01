@@ -155,6 +155,7 @@
     <Compile Include="Linters.fs" />
     <Compile Include="ImportFixes.fs" />
     <Compile Include="ExpressionRewrites.fs" />
+    <Compile Include="StringPatterns.fs" />
     <Compile Include="CustomPatterns.fs" />
     <Compile Include="BuiltinTypeNames.fs" />
     <Compile Include="TypeNames.fs" />
@@ -188,6 +189,7 @@
     <Compile Include="ImportMerging.fs" />
     <Compile Include="TestChecks.fs" />
     <Compile Include="TypedItems.fs" />
+    <Compile Include="DocTables.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="LiveMode.fs" />
     <Compile Include="Downloads.fs" />

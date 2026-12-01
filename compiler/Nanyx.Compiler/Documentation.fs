@@ -71,13 +71,15 @@ let ofModule (moduleFile: string) (linkTo: Func<SourceSpan, string>) : string op
             |> Option.map snd
         moduleComment docs |> Option.map (render declarationOf linkTo))
 
-/// Reads the doc comments of the names in one compile of a document (`result`, of the file `file`, whose doc comments
-/// are `own`), for a request at `offset`. A link in a doc comment, `` [`name`] ``, is written as a Markdown link to
-/// where `name` is declared, with the target `linkTo` gives for that span, or as plain code when the name is not
-/// found or `linkTo` gives `null`. A name is looked up among the names in scope where the comment is (in the document)
-/// or at `offset` (in another file), and among the top-level names of the comment's own file, the nearer first.
-type Reader(file: string, own: FileDocComments, result: CompileResult, offset: int, linkTo: Func<SourceSpan, string>) =
+/// Reads the doc comments of the names in one compile of a document (`result`, of the file `file`), for a request at
+/// `offset`, from those the compile recorded (see `DocTable`): no file is read. A link in a doc comment, `` [`name`] ``,
+/// is written as a Markdown link to where `name` is declared, with the target `linkTo` gives for that span, or as plain
+/// code when the name is not found or `linkTo` gives `null`. A name is looked up among the names in scope where the
+/// comment is (in the document) or at `offset` (in another file), and among the top-level names of the comment's own
+/// file, the nearer first.
+type Reader(file: string, result: CompileResult, offset: int, linkTo: Func<SourceSpan, string>) =
     let scopes = ConcurrentDictionary<int, Map<string, SourceSpan>>()
+    let table = lazy (result.Typed |> Option.map _.Docs.Value |> Option.defaultValue DocTable.empty)
 
     /// The names in scope at `at`, unqualified and qualified (`m.foo`, `string.trim`), with where they are declared.
     let inScopeAt (at: int) =
@@ -92,52 +94,56 @@ type Reader(file: string, own: FileDocComments, result: CompileResult, offset: i
             let unqualified = Completion.namesInScope result at |> List.map (fun symbol -> symbol.Name, symbol.Declaration)
             qualified @ unqualified |> Map.ofList)
 
-    let declarationOf (comment: DocComment) (docs: FileDocComments) (name: string) =
-        let ownFile = docs.TopLevel |> List.tryFind (fun (declared, _) -> declared = name) |> Option.map snd
+    let declarationOf (comment: DocComment) (name: string) =
+        let ownFile =
+            table.Value.TopLevel
+            |> Map.tryFind comment.Span.File
+            |> Option.bind (List.tryFind (fun (declared, _) -> declared = name))
+            |> Option.map snd
         let inScope () = inScopeAt (if comment.Span.File = file then comment.Span.End else offset) |> Map.tryFind name
         let found = if comment.Span.File = file then inScope () |> Option.orElse ownFile else ownFile |> Option.orElseWith inScope
         found |> Option.filter (fun declaration -> not (ReservedNames.isHiddenName name declaration))
 
-    let render (comment: DocComment) (docs: FileDocComments) = render (declarationOf comment docs) linkTo comment
-
-    /// The doc comments of the file `docFile`: the document's own, or another file's (see `ofOtherFile`).
-    let docsOf (docFile: string) = if docFile = file then Some own else ofOtherFile docFile
+    let render (comment: DocComment) = render (declarationOf comment) linkTo comment
 
     /// Where the name is declared that the link at `at` in a doc comment of the document links to, given the
     /// document's text, `source`. `None` when `at` is not in a link, or the name is not found.
     member _.LinkTargetAt(source: string, at: int) : SourceSpan option =
         let source = source.Replace("\r\n", "\n").Replace("\r", "\n")
-        own.Comments
+        result.DocComments.Value.Comments
         |> List.tryFind (fun comment -> comment.Span.Start <= at && at < comment.Span.End && comment.Span.End <= source.Length)
         |> Option.bind (fun comment ->
             linkPattern.Matches(source.Substring(comment.Span.Start, comment.Span.End - comment.Span.Start))
             |> Seq.tryFind (fun found -> comment.Span.Start + found.Index <= at && at < comment.Span.Start + found.Index + found.Length)
-            |> Option.bind (fun found -> declarationOf comment own found.Groups[1].Value))
+            |> Option.bind (fun found -> declarationOf comment found.Groups[1].Value))
 
-    /// The doc comment of the module in the file `moduleFile`, the document or another file, as its spans name it (see
-    /// `Hover.moduleAt`), as Markdown with its links written out. `None` when it has none.
+    /// The doc comment of the module in the file `moduleFile`, the document or another file the compile checked, as its
+    /// spans name it (see `Hover.moduleAt`), as Markdown with its links written out. `None` when it has none.
     member _.ForModule(moduleFile: string) : string option =
-        docsOf moduleFile |> Option.bind (fun docs -> moduleComment docs |> Option.map (fun comment -> render comment docs))
+        table.Value.Modules |> Map.tryFind moduleFile |> Option.map render
 
     /// The doc comment of `symbol`, as Markdown with its links written out: for an import, that of the module it
     /// brings in. `None` when it has none.
     member this.ForSymbol(symbol: Symbol) : string option =
-        let declaration = symbol.Declaration
         match symbol.Kind with
         | ImportedModule ->
             result.Typed
             |> Option.bind (fun typed -> typed.ImportedFiles |> Map.tryFind symbol.Id)
             |> Option.bind (fun imported -> this.ForModule imported.File)
-        | _ -> this.ForDeclaration declaration
+        | _ -> table.Value.Symbols |> Map.tryFind symbol.Id |> Option.map render
 
-    /// The doc comment of the name declared at `declaration`, as Markdown with its links written out: a name with no
-    /// symbol of its own, such as a unit, is found by it too. `None` when it has none.
-    member _.ForDeclaration(declaration: SourceSpan) : string option =
-        docsOf declaration.File
-        |> Option.bind (fun docs ->
-            docs.Comments
-            |> List.tryFind (fun comment ->
-                match comment.Target with
-                | DocumentsDeclaration span -> span.Start = declaration.Start && span.End = declaration.End
-                | _ -> false)
-            |> Option.map (fun comment -> render comment docs))
+    /// The doc comment of the field or tag (without its `#`) `name` of a record or union of type `ty`, as Markdown with
+    /// its links written out: the one the definition of a type `ty` is written as gives it, the innermost first (see
+    /// `DocTables.namedTypes`), or else, where `ty` is not known or names none that documents it, the one doc comment
+    /// the compile's types give a field or tag of that name. `None` when there is none, or several.
+    member _.ForPart(name: Identifier, ty: Ty option) : string option =
+        let parts = table.Value.Parts
+        let ofType () =
+            match result.Typed, ty with
+            | Some typed, Some ty -> DocTables.namedTypes typed ty |> List.tryPick (fun typeSymbol -> parts |> Map.tryFind (typeSymbol, name))
+            | _ -> None
+        let only () =
+            match parts |> Map.toList |> List.filter (fun ((_, part), _) -> part = name) |> List.map snd |> List.distinctBy _.Text with
+            | [ comment ] -> Some comment
+            | _ -> None
+        ofType () |> Option.orElseWith only |> Option.map render

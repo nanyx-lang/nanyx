@@ -197,6 +197,7 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
         NyxCompiler.ContextFlow.Flow? flow = null;
         NyxCompiler.ContextFlow.Highlights? highlights = null;
         NyxCompiler.Documentation.Reader? docs = null;
+        string? partDoc = null;
         string? fileName = null;
         if (document.LastGood is { Compiled: { } compiled } lastGood && document.NearestInLastGood(offset) is { } nearest)
         {
@@ -215,6 +216,12 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
             flow = contexts.Flow?.Value;
             highlights = contexts.Highlights;
             docs = lastGood.DocReader(uri, nearest, _standardLibrary);
+            // A field read, `p.x`, or a tag, `#circle(r)`, has the doc comment its type's definition gives it.
+            if (expression is { Symbol: null }
+                && (NyxCompiler.Hover.fieldAt(compiled, expression.Span.End - 1) ?? NyxCompiler.Hover.tagAt(compiled, expression.Span.Start))?.Value is { } part)
+            {
+                partDoc = docs.ForPart(part.Item1, part.Item2)?.Value;
+            }
         }
 
         Location? Locate(Parser.Program.SourceSpan span) => LocationOf(uri, document, span);
@@ -343,7 +350,7 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                             {
                                 Text = Signature(expression.Name, expression.Type),
                                 Location = Locate(expression.Span),
-                                Documentation = expression.Symbol?.Value is { } symbol ? DocOf(symbol) : null
+                                Documentation = expression.Symbol?.Value is { } symbol ? DocOf(symbol) : partDoc
                             }, null) with { Name = null }
                         ]
                     }
@@ -459,6 +466,14 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                 kind = "module";
                 documentation = docs?.ForModule(fileName!)?.Value;
                 Add("names", "Definitions and imports", names);
+                Add("types", "Types", scope.Types.Select(type => new InfoViewItem
+                {
+                    Text = type.Name,
+                    Name = new InfoViewName(0, type.Name.Length),
+                    Detail = type.Kind,
+                    Location = Locate(type.Declaration),
+                    Documentation = DocOf(type.Symbol)
+                }).ToList());
                 Add("contexts", "Contexts", contexts);
             }
 

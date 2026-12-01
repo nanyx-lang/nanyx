@@ -227,6 +227,29 @@ public sealed class CompletionTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Completion_of_a_records_fields_shows_the_doc_comment_its_types_definition_gives_each()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-field-docs.nyx"));
+
+        Open(uri, """
+            type Point = (
+              --| How far across, from [`origin`].
+              x: int
+              y: int
+            )
+            def origin = Point(x = 0, y = 0)
+            def across = { p: Point -> p.x }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var items = await CompletionsAt(uri, 6, 29);
+        Assert.Equal(
+            [("x", $"How far across, from [`origin`]({uri}#L6,5)."), ("y", null)],
+            items.Select(item => (item.Label, item.Documentation?.MarkupContent?.Value)));
+    }
+
+    [Fact]
     public async Task Completion_after_a_dot_on_a_string_offers_its_length_and_nothing_attached()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-6");
