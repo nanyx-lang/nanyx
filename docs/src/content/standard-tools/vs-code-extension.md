@@ -337,14 +337,14 @@ versions its lockfile locks, or the packages a script's `::install` lines name. 
 ships that the build doesn't depend on, marked **shipped**, such as `nanyx.fs`, which any package can add to its
 dependencies and any script can install. Only a build's direct dependencies are listed, since those are the ones its
 files can import. With no `.nyx` file open, or one in no package, only the shipped libraries are listed. The list
-follows the active file, and is read again when a manifest is saved. Listing packages needs a compiler newer than
-0.65.0.
+follows the active file, and is read again when a manifest is saved. Listing packages needs compiler 0.66.0 or
+later.
 
 Click an export to open its declaration in its source, as go to definition does: a re-exported name's is in the file of
 the module that declares it, such as `nanyx/stack.nyx`, and a package's is in the package's own file. The **+** button
 beside an export that needs an import adds it to the active `.nyx` file, where the quick fix for a missing import would put it. It adds nothing if the
 file imports the module already, and nothing while the file does not parse. It needs a compiler newer than 0.28.0, and
-one newer than 0.65.0 to list the public modules and what they re-export.
+0.66.0 or later to list the public modules and what they re-export.
 
 ## Searching the library
 

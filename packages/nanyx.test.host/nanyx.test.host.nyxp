@@ -1,14 +1,14 @@
 package = (
   name = "nanyx.test.host"
-  version = "0.65.0"
+  version = "0.66.0"
   repository = "nanyx-lang/nanyx"
-  nanyx = "=0.65.0"
+  nanyx = "=0.66.0"
   sources = ["src/**/*.nyx"]
   host = (root = "test.host", prelude = "test.prelude", filesInMemory = "test.host.memory")
 )
 
 dependencies = [
-  (package = "nanyx.cli", from = #version("0.65.0"))
-  (package = "nanyx.fs", from = #version("0.65.0"))
-  (package = "nanyx.wasi", from = #version("0.65.0"))
+  (package = "nanyx.cli", from = #version("0.66.0"))
+  (package = "nanyx.fs", from = #version("0.66.0"))
+  (package = "nanyx.wasi", from = #version("0.66.0"))
 ]

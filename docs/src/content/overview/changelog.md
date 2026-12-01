@@ -8,6 +8,69 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.66.0
+
+*1 December 2026*
+
+Traces of a running server can be replayed, the HTTP host keeps state between requests, and the editor gets refactorings
+that change several files. Two changes break code: a `with`'s fields are always in brackets, and a manifest says where
+each package comes from with one `from` tag.
+
+**Language**
+
+- A `with`'s fields are always in brackets, `user with (age = 31)`. Without them a `with` took every comma-separated
+  item after it, so `record with x = 1` is now an error ([Records](../tour/records)).
+- A custom pattern can be used inside other patterns, and in an `except` arm ([Custom patterns](../advanced/custom-patterns)).
+- A range of chars works: `"a".."z"`, where a `seq(char)` is expected, counts through the letters, as a `char` has a
+  successor ([Ranges](../tour/ranges)).
+- A local def that doesn't write its type infers the arithmetic contexts its body uses, and an unannotated def that
+  loops over its parameter in a `seq` block requires `Iterable` of it.
+- A program's own context, or an imported type, named like one its host provides is its own, beside the host's.
+- A deferred error is reported where the program reaches it: a lambda's when it is called, one in a formatted value
+  when that value is made, and a generic def's at each type a use reaches it, rather than before the program starts.
+
+**Standard library**
+
+- The HTTP host provides `KeyValue`, a store that keeps state between requests: under `nanyx run`, in the project's
+  `.nanyx`, so a later request and a restarted server find it ([Hosts](../advanced/hosts)).
+- `fromSome` gives the value of an option that can only be `#some`.
+- `MList`, `MArray`, `MStack` and `MSlice` get the read-only core functions, and sort, reverse and fill in place.
+- A float quantity is written as the shortest text that reads back as it.
+
+**Tools**
+
+- A manifest says where each dependency, linter and host comes from in one `from` tag: `#version("0.5")`,
+  `#path("../lib")` or `#github(repo = "acme/web", commit = "…")`, and a GitHub dependency's files are listed in a
+  top-level `modules` list. The old fields are errors that say what replaces them ([Packages](../tour/packages)).
+- A manifest gives its package's `description` and `license`, and `nanyx pack` packs its readme and licence. The editor
+  gives hover and completion in a `.nyxp` manifest.
+- `nanyx traces replay` replays a request's trace through the handler as it is now, and a trace replay, or live mode,
+  fades the functions the run never entered ([nanyx traces](../standard-tools/command-line#nanyx-traces),
+  [VS Code extension](../standard-tools/vs-code-extension#traces)). `nanyx traces` takes `--format` and `--dbg-to`.
+- New refactorings: move a def or a type to another module of its package, and make a parameter named or positional,
+  updating every call. A quick fix can now edit another file ([VS Code extension](../standard-tools/vs-code-extension)).
+- The Library view lists a file's packages, and the public modules and what they re-export.
+- `nanyx run` of a file in a package runs it as its package, with traces under the package's root and its host's port.
+  `nanyx test` of a package's file runs its tests in its package's test build. `nanyx run --allow-dir` can be given
+  more than once ([Command line](../standard-tools/command-line)).
+- Debugging a served program says why it can't be debugged yet, rather than failing to start.
+
+**Performance**
+
+- An array that nothing else holds is mapped, filtered, reversed and sorted in its own block, with no copy.
+
+**Fixes**
+
+- A test build with 1,000 tests no longer overflows the stack.
+- A program compiles to the same WebAssembly each time.
+- The formatter keeps a comment at the start of an `if`'s `then` branch in the branch.
+- `nanyx run` of a script with no program and no tests says it has nothing to run.
+- A def with a type error no longer requires contexts of its own type variables, and a positional pattern on a named
+  tag payload is reported at the pattern.
+- A selection of only spaces no longer fails the editor's code actions, and an attribute before an item with a syntax
+  error isn't reported as misplaced.
+- A component build whose host has no WIT says so; seeding a shipped package no longer leaves a half-unpacked copy.
+
 # 0.65.0
 
 *30 November 2026*
