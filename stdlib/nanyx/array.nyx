@@ -465,12 +465,25 @@ def mergePairs
 def symMerge
   : [c] array(a), int, int, int, ([c] a, a -> #less | #equal | #greater) -> ()
   = { ys, a, m, b, order ->
-    -- One element to place among the second run: after each element that goes before it.
-    -- One element to place among the first run: before the first it goes before.
+    mergeFrom(ys, a, m, b, [], order)
+  }
+
+-- Merges the runs of `ys` from `a` up to `m` and from `m` up to `b`, then each pair in `pending`,
+-- given the same way. A run of one element goes where it belongs among the other run's: after
+-- each element that goes before it, or before the first it goes before. Otherwise the part of the
+-- first run that goes after part of the second is rotated past it, which leaves a smaller pair to
+-- merge on either side: one is merged next, and the other waits in `pending` rather than on the
+-- stack.
+def mergeFrom
+  : [c]
+    array(a), int, int, int, list((int, int, int)), ([c] a, a -> #less | #equal | #greater) -> ()
+  = { ys, a, m, b, pending, order ->
     if m - a == 1 then
       swapsUp(ys, a, pastBefore(ys, m, b, a, order) - 1)
+      mergePending(ys, pending, order)
     else if b - m == 1 then
       swapsDown(ys, m, firstAfter(ys, a, m, m, order))
+      mergePending(ys, pending, order)
     else
       def middle = (a + b) // 2
       def n = middle + m
@@ -479,8 +492,25 @@ def symMerge
       def start = split(ys, low, high, n - 1, order)
       def end = n - start
       if start < m and m < end then rotate(ys, start, m, end) else ()
-      if a < start and start < middle then symMerge(ys, a, start, middle, order) else ()
-      if middle < end and end < b then symMerge(ys, middle, end, b, order) else ()
+      def left = a < start and start < middle
+      def right = middle < end and end < b
+
+      if left and right
+        then mergeFrom(ys, a, start, middle, [(middle, end, b), ...pending], order)
+        else if left
+          then mergeFrom(ys, a, start, middle, pending, order)
+          else if right
+            then mergeFrom(ys, middle, end, b, pending, order)
+            else mergePending(ys, pending, order)
+  }
+
+-- Merges each pair of runs of `ys` in `pending`, as `mergeFrom` does.
+def mergePending
+  : [c] array(a), list((int, int, int)), ([c] a, a -> #less | #equal | #greater) -> ()
+  = { ys, pending, order ->
+    match pending
+      | [] -> ()
+      | [(a, m, b), ...rest] -> mergeFrom(ys, a, m, b, rest, order)
   }
 
 -- The searches `symMerge` makes, each by halving, from `low` up to `high`, among elements in order.
