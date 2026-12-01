@@ -9,8 +9,7 @@ What sequences do is described in [Sequences and queries](../advanced/sequences-
 [prelude: sequences](../stdlib/prelude-sequences). This page gives the design behind them and says how the compiler
 builds them. What is still open is in issues: inferring `Iterable` for a def that loops over its parameter in a
 sequence's block ([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)), a shorter way to write such a parameter
-([#2775](https://github.com/nanyx-lang/nanyx/issues/2775)), `seq.cache`
-([#2705](https://github.com/nanyx-lang/nanyx/issues/2705)), a range of chars
+([#2775](https://github.com/nanyx-lang/nanyx/issues/2775)), a range of chars
 ([#2731](https://github.com/nanyx-lang/nanyx/issues/2731)), a `for` over only unbounded ranges
 ([#2777](https://github.com/nanyx-lang/nanyx/issues/2777)) and fusing chains of `map` and `filter`
 ([#2773](https://github.com/nanyx-lang/nanyx/issues/2773)). Compiling `seq { }` on async's state machines is on
@@ -245,7 +244,10 @@ from `InferCalls` before the lambda is inferred against its parameter, #2571).
 # What a step costs
 
 A sequence is persistent: pulling a step gives the element and a new sequence for the rest, and the step that was pulled
-can be pulled again. So each step is made on the heap, and the allocator counts it (`nanyx run --memory`). Pulling one
+can be pulled again, doing its work again: a sequence walked twice runs its steps, and their effects, twice. There is
+no `seq.cache` to store them, since a cache would need either `Memory` in the sequence's type or mutation hidden in a pure
+one ([#2705](https://github.com/nanyx-lang/nanyx/issues/2705)); a finite sequence that is walked more than once is
+`seq.toList`ed first. Each step is made on the heap, and the allocator counts it (`nanyx run --memory`). Pulling one
 element of `1..n` makes four blocks: the `Sequence` record, the closure its `next` holds (capturing where the range is
 and where it ends), and the `#next(x, rest)` it gives, a tag box and its payload tuple. Each stage of `seq.map` or
 `seq.filter` makes two more per element, its own `Sequence` record and closure for the rest. The `#next` it gives costs

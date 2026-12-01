@@ -93,23 +93,15 @@ The `Trie` column stands for `StringTrie` too, which has the same functions. The
 
 One issue per type, or per group of functions. `Array` and `Slice` have their core and ordered functions now
 ([#2187](https://github.com/nanyx-lang/nanyx/issues/2187), [#2189](https://github.com/nanyx-lang/nanyx/issues/2189)),
-and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues/2192)); what is left:
+and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues/2192)). `array.map`, `filter`,
+`reverse` and the sorts write into an array's own block when nothing else refers to it
+([#2188](https://github.com/nanyx-lang/nanyx/issues/2188); see
+[Memory management](../deep-dives/memory-management)). What is left:
 
 | Issue | What | Stage |
 |---|---|---|
-| [#2188](https://github.com/nanyx-lang/nanyx/issues/2188) | `Array` functional but in place: `map`, `filter`, `reverse` and the sorts reuse an exclusive array's block | Ready |
 | [#2193](https://github.com/nanyx-lang/nanyx/issues/2193) | Which core functions `Stack`, `Queue` and the tries get | Planning |
 | [#2194](https://github.com/nanyx-lang/nanyx/issues/2194) | `map`'s `contains`, `at` and `select`, `find` on a set or map, and `list.count` | Planning |
-
-## Functional but in place for `Array`
-
-An `Array` is one block, and every element sits in a slot of the same size, so a function that makes a new array from
-an old one can write into the old one's block when nothing else refers to it, and copy it otherwise, as Lean 4's
-`Array` does. That is what [Principles](../meta/principles#functional-but-in-place) promises. The standard library
-checks this at run time with the `__nanyx_is_exclusive` intrinsic, for `MList.toList`
-([#1671](https://github.com/nanyx-lang/nanyx/issues/1671)); [#2188](https://github.com/nanyx-lang/nanyx/issues/2188)
-uses it for `array.map`, `filter`, `reverse` and the sorts. It never changes what a program means, only what it
-allocates.
 
 # Open questions
 
@@ -123,5 +115,5 @@ allocates.
   elements pass?
 - **`list.count` and `seq.count`** ([#2194](https://github.com/nanyx-lang/nanyx/issues/2194)). They count the elements
   a test holds for. `count` is not a size anywhere; do these go too, for `xs \filter(test) \length`?
-- **Is `MArray` still needed?** Once arrays update in place when they are exclusive, much of what `MArray` is for can
-  be written with `Array`. Lean has no mutable array at all. This isn't decided here.
+- **Is `MArray` still needed?** Now that arrays update in place when they are exclusive, much of what `MArray` is for
+  can be written with `Array`. Lean has no mutable array at all. This isn't decided here.

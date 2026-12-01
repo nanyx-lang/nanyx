@@ -129,6 +129,22 @@ module Intrinsics =
     /// range.
     let arrayNew = prefix + "array_new"
     let arrayWrite = prefix + "array_write"
+    /// What the standard library writes an array into in place when nothing else refers to it ("Functional but in
+    /// place"). `arrayExclusive` takes the array over and gives it back if that was the only reference to it, and
+    /// otherwise a copy, giving up its reference to the original. `arraySet` changes an element of an array so given,
+    /// giving up the one it held, as `marraySet` does. `arrayTruncate` gives up the elements from an index on and makes
+    /// that the array's length. The standard library checks each index is in range.
+    let arrayExclusive = prefix + "array_exclusive"
+    let arraySet = prefix + "array_set"
+    let arrayTruncate = prefix + "array_truncate"
+    /// How `array.map` writes into the array it maps, given by `arrayExclusive`: `arrayFits` says whether a function's
+    /// results take as much room as an array's elements do, so they fit in its slots; `arrayTake` takes an element out of
+    /// the array, leaving its slot to be written, `arrayReplace` writes another type's value there, and `arrayRetyped`
+    /// takes the array over and gives it back as an array of what was written.
+    let arrayFits = prefix + "array_fits"
+    let arrayTake = prefix + "array_take"
+    let arrayReplace = prefix + "array_replace"
+    let arrayRetyped = prefix + "array_retyped"
     /// A new box holding a value (see `Boxes`), the value a box holds, and a box changed to hold another value, which
     /// gives up the one it held.
     let boxNew = prefix + "box_new"
@@ -317,6 +333,17 @@ module Intrinsics =
           marrayWrite, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ MutableArrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
           arrayNew, { Quantified = set [ elementVar.Id ]; Type = TyFunc(intTy, Arrays.ofType element, []); Symbol = None; ProvidedBy = None }
           arrayWrite, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
+          arrayExclusive, { Quantified = set [ elementVar.Id ]; Type = TyFunc(Arrays.ofType element, Arrays.ofType element, []); Symbol = None; ProvidedBy = None }
+          arraySet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
+          arrayTruncate, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy ], unitTy, []); Symbol = None; ProvidedBy = None }
+          arrayFits,
+          { Quantified = set [ elementVar.Id; valueVar.Id; contextsVar.Id ]
+            Type = TyFunc(tuple [ Arrays.ofType element; TyFunc(element, TyVar valueVar, [ TyVar contextsVar ]) ], TyPrimitive "bool", [])
+            Symbol = None
+            ProvidedBy = None }
+          arrayTake, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy ], element, []); Symbol = None; ProvidedBy = None }
+          arrayReplace, { Quantified = set [ elementVar.Id; valueVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy; TyVar valueVar ], unitTy, []); Symbol = None; ProvidedBy = None }
+          arrayRetyped, { Quantified = set [ elementVar.Id; valueVar.Id ]; Type = TyFunc(Arrays.ofType element, Arrays.ofType (TyVar valueVar), []); Symbol = None; ProvidedBy = None }
           regionEnter, TypeEnv.mono (TyFunc(unitTy, unitTy, []))
           taskStart, { Quantified = set [ contextsVar.Id; elementVar.Id ]; Type = TyFunc(TyFunc(unitTy, unitTy, [ TyVar contextsVar ]), taskCell, []); Symbol = None; ProvidedBy = None }
           taskFinish, { Quantified = set [ elementVar.Id ]; Type = TyFunc(TyFunc(unitTy, element, []), unitTy, []); Symbol = None; ProvidedBy = None }

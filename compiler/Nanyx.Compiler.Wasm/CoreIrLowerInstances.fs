@@ -106,7 +106,9 @@ let aliases (keys: ContextMemberKey list) (written: (ContextMemberKey * 'a) list
 /// Whether a function of the type `fnTy` (`subst` applied) is never called: a parameter of it is of a type variable
 /// nothing constrains, and no value of such a type is ever made (see `toIrType`). Named as a value there, as in
 /// `dbg(twice)` for `twice: [Show(a)] a -> string`, it needs no instance of a context at that variable: none of its
-/// members ever runs, so a stand-in is passed for each (see `standInFunction`).
+/// members ever runs, so a stand-in is passed for each (see `standInFunction`). Nor is one with a parameter of the error
+/// type: the argument given for it is a deferred error, which stops the program before the call, so `format(nope, "x")`
+/// reports `nope` where the program reaches it (#3463).
 let neverCalled (fnTy: Ty) : bool =
     match Unifier.unalias fnTy with
     | TyFunc(input, _, _) ->
@@ -114,7 +116,7 @@ let neverCalled (fnTy: Ty) : bool =
             match Unifier.unalias input with
             | TyRecord(fields, _) when fields.Keys |> Seq.forall (fun name -> fst (System.Int32.TryParse name)) -> List.ofSeq fields.Values
             | single -> [ single ]
-        parameters |> List.exists (function TyVar _ -> true | _ -> false)
+        parameters |> List.exists (function TyVar _ -> true | ty -> Unifier.isError ty)
     | _ -> false
 
 /// How many parameters the function a stand-in for a context member of the type `ty` is a closure over takes (see
