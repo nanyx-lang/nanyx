@@ -75,13 +75,13 @@ def Trie.remove: [Eq(k), Hash(k)] Trie(k, v), list(k) -> Trie(k, v)
 `trie` without `key`, and without the nodes that leaves with no value and nothing below them.
 The same trie when it has no `key`.
 
-## `Trie.get`
+## `Trie.at`
 
 ```nanyx fragment
-def Trie.get: [Eq(k), Hash(k)] Trie(k, v), list(k) -> #some(v) | #none
+def Trie.at: [Eq(k), Hash(k)] Trie(k, v), list(k) -> #some(v) | #notFound
 ```
 
-The value `trie` maps `key` to, or `#none` when it has no `key`.
+The value `trie` maps `key` to, or `#notFound` when it has no `key`.
 
 ## `Trie.containsKey`
 
@@ -219,13 +219,13 @@ def StringTrie.remove: StringTrie(v), string -> StringTrie(v)
 
 `trie` without `key`, and without the nodes that leaves with no value and nothing below them.
 
-## `StringTrie.get`
+## `StringTrie.at`
 
 ```nanyx fragment
-def StringTrie.get: StringTrie(v), string -> #some(v) | #none
+def StringTrie.at: StringTrie(v), string -> #some(v) | #notFound
 ```
 
-The value `trie` maps `key` to, or `#none` when it has no `key`.
+The value `trie` maps `key` to, or `#notFound` when it has no `key`.
 
 ## `StringTrie.containsKey`
 

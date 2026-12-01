@@ -32,7 +32,7 @@ export def inMemory: [c] list((string, string)), ([c, KeyValue] () -> a) -> a = 
     mut kept = map.fromList(entries)
 
     use KeyValue(
-      get = { key -> map.get(kept, key) }
+      get = { key -> map.at(kept, key) }
       set = { key, value -> kept := map.insert(kept, key, value) }
       delete = { key -> kept := map.remove(kept, key) }
       keys = { _ -> list.sort(map.keys(kept)) }

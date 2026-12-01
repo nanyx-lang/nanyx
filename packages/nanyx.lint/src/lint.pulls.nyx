@@ -262,7 +262,7 @@ def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
         | #name(_) ->
           match symbolOf(e.id)
             | #some(held) ->
-              match map.get(madeFrom, held.id)
+              match map.at(madeFrom, held.id)
                 | #some(from) -> from
                 | #notFound -> holds(held)
             | #none -> set.empty
@@ -288,7 +288,7 @@ def andThen: Pulls, Pulls -> Pulls = { first, second ->
     first
     { acc, held, pulls ->
       def before =
-        match map.get(acc, held)
+        match map.at(acc, held)
           | #some(found) -> found
           | #notFound -> []
 
@@ -303,7 +303,7 @@ def either: Pulls, Pulls -> Pulls = { one, other ->
     other
     one
     { acc, held, pulls ->
-      match map.get(acc, held)
+      match map.at(acc, held)
         | #some(found) ->
           if list.length(found) >= list.length(pulls) then acc else map.insert(acc, held, pulls)
         | #notFound -> map.insert(acc, held, pulls)

@@ -1054,7 +1054,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        var matches = LibrarySearch.search(_ => "", parsed.ResultValue);
+        var matches = LibrarySearch.search(_ => "", ListModule.Empty<PackageCatalog.LibraryPackage>(), parsed.ResultValue);
         if (matches.IsEmpty)
         {
             shell.Out.WriteLine("Nothing in the standard library matches.");

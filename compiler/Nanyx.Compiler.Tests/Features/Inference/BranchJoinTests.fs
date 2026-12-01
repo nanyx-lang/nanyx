@@ -95,7 +95,7 @@ type J = #num(int) | #null | #obj(map(string, J))
 
 def pick: map(string, J), list(string) -> int = { o, cases ->
   def payload =
-    match map.get(o, "value")
+    match map.at(o, "value")
       | #some(v) -> v
       | _ -> #null
   list.fold(cases, 0, { found, c -> found })

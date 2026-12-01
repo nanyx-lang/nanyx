@@ -17,8 +17,8 @@ and what it is missing, and the gaps are [filed as issues](#the-work). A few nam
 
 `length` is the name for how many elements a collection holds, on every collection: `list`, `Array`, `Slice`, `set`,
 `map` (its entries), `MList`, `MArray`, `MStack`, `Stack`, `Queue`, the tries, and `seq` where it ends. There is no
-`count` alias. `list.count` and `seq.count` count the elements a test holds for, which is a different function; whether
-they stay is an [open question](#open-questions).
+`count` alias. `list.count` and `seq.count` count the elements a test holds for, which is a different function, and
+they stay ([#2194](https://github.com/nanyx-lang/nanyx/issues/2194)).
 
 ## The core set, and which types get which
 
@@ -28,7 +28,11 @@ they stay is an [open question](#open-questions).
   `skip`, `zip` and `scan`. `seq` leaves out `reverse` and the sorts, which would have to read and keep the whole
   sequence before giving anything ([#2020](https://github.com/nanyx-lang/nanyx/issues/2020)); `list` has them.
 - **`set` and `map`** get only the ones that don't depend on order. A map's functions take the key and the value as two
-  arguments, as `map.filter` and `map.fold` do.
+  arguments, as `map.filter` and `map.fold` do, but for `select` and `selectOne`, which take an entry as a key-value
+  pair. `find` and `selectOne` are theirs too, giving some element (for a map, an entry) that passes, as
+  `#some(x) | #notFound`: which, when several pass, is unspecified. `select` gives back the kind of collection it was
+  given: `map.select` a `map` of the `(k, v)` pairs each entry emits, as `set.select` gives a `set`. A map has no
+  `contains`: its key test is `containsKey`, as on `Trie` and `StringTrie`.
 - **The mutable types,** `MList`, `MArray`, `MStack` and `MSlice`, get the ones that only read, plus in-place `sort`,
   `reverse` and `fill`. "Only read" is taken to mean the core functions that give a value, not a new collection:
   `fold`, `find`, `findIndex`, `selectOne`, `any`, `all`, `contains`, `length`, `isEmpty` and `toList`, with `fromList`
@@ -44,8 +48,10 @@ those three fit is [open](#open-questions).
 
 ## `at` is the indexed read, and `#notFound` its missing case
 
-The indexed read is `at` on every collection, giving `#some(a) | #notFound`, the missing tag `map.get` uses, for a
-negative index and one past the end. Calling an array, `xs(i)`, is `array.at`, so it gives `#notFound` too.
+The indexed read is `at` on every collection, giving `#some(a) | #notFound`, for a negative index and one past the
+end. Calling an array, `xs(i)`, is `array.at`, so it gives `#notFound` too. A map's keyed read is `at` as well, and
+so are `Trie`'s and `StringTrie`'s, each giving `#notFound` for a missing key; calling a map, `m(k)`, is `map.at`.
+There is no `get`.
 
 # Which type has which function
 
@@ -63,19 +69,19 @@ updated as [the work](#the-work) lands:
 | `filter` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
 | `filterMap` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
 | `fold` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
-| `select` | ✓ | ✓ | ✓ | ✓ | ✓ | ? | – | – | – | – | ? | ? | ? |
-| `selectOne` | ✓ | ✓ | ✓ | ✓ | ? | ? | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
-| `find` | ✓ | ✓ | ✓ | ✓ | ? | ? | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `select` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
+| `selectOne` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `find` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `findIndex` | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `any` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `all` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
-| `contains` | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `contains` | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `length` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `isEmpty` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `toList` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `fromList` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `fromArray` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `at` | ✓ | ✓ | ✓ | ✓ | – | ? | ✓ | ✓ | ✓ | ? | ? | ? | ? |
+| `at` | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? | ✓ |
 | `reverse` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `sort` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `sortBy` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
@@ -101,19 +107,12 @@ and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues
 | Issue | What | Stage |
 |---|---|---|
 | [#2193](https://github.com/nanyx-lang/nanyx/issues/2193) | Which core functions `Stack`, `Queue` and the tries get | Planning |
-| [#2194](https://github.com/nanyx-lang/nanyx/issues/2194) | `map`'s `contains`, `at` and `select`, `find` on a set or map, and `list.count` | Planning |
 
 # Open questions
 
 - **`Stack`, `Queue` and the tries** ([#2193](https://github.com/nanyx-lang/nanyx/issues/2193)). They are immutable, so
   the mutable group doesn't fit them. Are `Stack` and `Queue` ordered collections that get the core set, and `at`? Are
-  the tries keyed collections that get what `map` gets? Should `Trie.get` give `#notFound`, as `map.get` does? Does
+  the tries keyed collections that get what `map` gets? Does
   `MStack` have `at`, when a stack is read from its top?
-- **`map` and `set`'s remaining names** ([#2194](https://github.com/nanyx-lang/nanyx/issues/2194)). Is `map.contains`
-  a key test (renaming `containsKey`), an entry test, or left out? Is `map.get` renamed `map.at`? What does
-  `map.select` give? Do a set and a map have `find` and `selectOne`, whose answer depends on the order when several
-  elements pass?
-- **`list.count` and `seq.count`** ([#2194](https://github.com/nanyx-lang/nanyx/issues/2194)). They count the elements
-  a test holds for. `count` is not a size anywhere; do these go too, for `xs \filter(test) \length`?
 - **Is `MArray` still needed?** Now that arrays update in place when they are exclusive, much of what `MArray` is for
   can be written with `Array`. Lean has no mutable array at all. This isn't decided here.

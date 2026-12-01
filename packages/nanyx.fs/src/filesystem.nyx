@@ -164,7 +164,7 @@ def implicitDirectory: Path -> bool = { at ->
   would be in is a file.
 def entryIn: map(string, Held), Path -> #file(string) | #directory | FsError = { held, at ->
   if implicitDirectory(at) then #directory else
-    match map.get(held, Path.toString(at))
+    match map.at(held, Path.toString(at))
       | #some(#file(text)) -> #file(text)
       | #some(#directory) -> #directory
       | #notFound ->
@@ -318,7 +318,7 @@ type Layer = #file(string) | #directory | #deleted
 def layered
   : map(string, Layer), Path -> #file(string) | #isDirectory | #notFound | #real
   = { layers, at ->
-    match map.get(layers, Path.toString(at))
+    match map.at(layers, Path.toString(at))
       | #some(#file(text)) -> #file(text)
       | #some(#directory) -> #isDirectory
       | #some(#deleted) -> #notFound
@@ -329,7 +329,7 @@ def layered
 def deletedAbove: map(string, Layer), Path -> bool = { layers, at ->
   match path.parent(at)
     | #some(up) ->
-      match map.get(layers, Path.toString(up))
+      match map.at(layers, Path.toString(up))
         | #some(#deleted) -> true
         | _ -> deletedAbove(layers, up)
     | #none -> false
@@ -422,7 +422,7 @@ def listingOf
     match real
       | #some(names) ->
         def kept = names \filter(
-          { name -> map.get(layers, Path.toString(path.join(at, name))) != #some(#deleted) }
+          { name -> map.at(layers, Path.toString(path.join(at, name))) != #some(#deleted) }
         )
 
         def made = layers \map.toList \filterMap(

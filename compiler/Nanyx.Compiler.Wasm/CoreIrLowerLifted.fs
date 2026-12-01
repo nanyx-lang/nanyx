@@ -170,7 +170,7 @@ let wrapperCalling (tools: LiftedTools) (wrapped: string) (instanceTy: Ty) (capt
 /// a continuation that requires no contexts is passed to a function that calls it with its members. An argument or
 /// a result boxed where the other type has the value, or the other way round, is converted (see
 /// `CoreIrLowerBoxes`): a box of unit is passed where the value takes one and the adapter is given nothing, and none
-/// where the adapter is given one and the value takes nothing.
+/// where the adapter is given one and the value takes nothing. A value that never returns is called at its own result.
 let private adapting (tools: LiftedTools) (functionName: string) (fromMember: ContextMemberKey option) (givenTy: IrType) (expectedTy: IrType) : Function =
     let givenInput, givenOutput, given, result, wanted =
         match givenTy, expectedTy with
@@ -192,7 +192,10 @@ let private adapting (tools: LiftedTools) (functionName: string) (fromMember: Co
             let arguments = values |> List.map AVar
             let call arguments =
                 let called = Expr.make (CallClosure(adapted, arguments @ List.rev members, Borrowing)) givenOutput
-                if CoreIrLowerBoxes.needsConversion givenOutput result || CoreIrLowerMembers.differInContexts givenOutput result then
+                // A value that never returns is called at its own result, and what follows, never reached, is the
+                // result wanted (#3482).
+                if givenOutput = IrTags [] && result <> givenOutput then Expr.make (Do(called, Expr.make (Crash([], false)) result)) result
+                elif CoreIrLowerBoxes.needsConversion givenOutput result || CoreIrLowerMembers.differInContexts givenOutput result then
                     tools.BindTemp called (fun value -> tools.Coerce scope value result (fun atom -> Expr.make (Atom atom) result))
                 else { called with Type = result }
             match givenValueTys, valueTys with
