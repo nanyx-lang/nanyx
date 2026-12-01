@@ -8,6 +8,18 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.68.0
+
+*1 December 2026*
+
+A fix that lets programs use packages from the index whose modules inline from each other, such as nanyx.redis.
+
+**Fixes**
+
+- A package from the index whose modules call each other's functions compiles. Its cached, checked copy kept the types
+  of only one of the two times a module was checked, so a program that reached such a function through another module,
+  as one using [nanyx.redis](https://github.com/nanyx-lang/redis) 0.1.0 does, failed with NYX0301.
+
 # 0.67.0
 
 *1 December 2026*
