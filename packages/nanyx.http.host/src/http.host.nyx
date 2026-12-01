@@ -11,7 +11,8 @@
   `nanyx:http`, `Async`, so that the handler can wait on them, [`Random`], which draws from the
   operating system's random source, [`Clock`], which reads its clocks, and [`KeyValue`], a store
   on the runtime's `nanyx:keyvalue`, which `nanyx run` keeps in the project's `.nanyx`: what a
-  request keeps there, a later one reads. It provides nothing else: no `Console` and no `FileSystem`.
+  request keeps there, a later one reads, and [`Tcp`], connections over TCP on the runtime's
+  `nanyx:tcp`. It provides nothing else: no `Console` and no `FileSystem`.
 export module http.host
 
 import (
@@ -20,6 +21,7 @@ import (
   nanyx/host
   nanyx/keyvalue as (KeyValue)
   nanyx/random as (Random)
+  nanyx/tcp as (Tcp)
   nanyx.http/client as (Http)
   nanyx.http/request as (Request)
   nanyx.http/response as (Response)
@@ -27,6 +29,7 @@ import (
   nanyx.wasi/keyvalue as (getOnRuntime, setOnRuntime, deleteOnRuntime, keysOnRuntime)
   nanyx.wasi/preview1 as (timeOn, systemBits)
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
+  nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, closeOnRuntime)
 )
 
 @extern("nanyx:serve", "requestLength")
@@ -57,12 +60,21 @@ def answer: [HostRuntime] Response -> () = { response ->
 
 --| Answers the request this instance was started for with `handle`, the program's entry point, in
   an `Http` that makes requests through the runtime and a `Random` that draws from the operating
-  system, a `Clock` that reads its clocks, and a `KeyValue` on the runtime's store. A request the
+  system, a `Clock` that reads its clocks, a `KeyValue` on the runtime's store, and a `Tcp` that connects
+  through the runtime. A request the
   runtime wrote wrongly is answered with a 400.
 export def run
-  : [HostRuntime, Async] ([Async, Clock, Http, KeyValue, Random] Request -> Response) -> ()
+  : [HostRuntime, Async] ([Async, Clock, Http, KeyValue, Random, Tcp] Request -> Response) -> ()
   = { handle ->
     use Http(sendRequest = { request -> sendThroughRuntime(request) })
+
+    use Tcp(
+      openConnection = { host, port -> connectOnRuntime(host, port) }
+      writeBytes = { connection, bytes -> writeOnRuntime(connection, bytes) }
+      readBytes = { connection, max -> readOnRuntime(connection, max) }
+      closeConnection = { connection -> closeOnRuntime(connection) }
+    )
+
     use Random(bits = { _ -> systemBits() })
 
     use KeyValue(

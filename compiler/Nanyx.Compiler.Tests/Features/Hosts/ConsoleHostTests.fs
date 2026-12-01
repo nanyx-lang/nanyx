@@ -19,7 +19,7 @@ def main = { name: string -> println("Hello, {name}!") }
     Assert.Equal(DiagnosticCodes.EntryDoesNotFitHost.Code, code)
     Assert.Equal(
         """It doesn't fit the host 'nanyx.cli.host/cli.host'
-  expected: [Async, Clock, Console, Env, FileSystem, Http, Random] () -> a
+  expected: [Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a
   found:    [Console] string -> ()""".ReplaceLineEndings "\n",
         message)
     Assert.Equal("@entry", text)

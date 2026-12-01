@@ -1,0 +1,165 @@
+---
+title: tcp
+description: Connections over TCP, from the Tcp context a host provides, on which a client for a network protocol is written
+order: 12.8
+---
+
+A function that talks to a server over TCP, such as a client for a database's protocol, requires `Tcp`. The console
+and HTTP hosts provide it under `nanyx run`, and their preludes bring `Tcp` into every module of a program
+([Connecting over TCP](../advanced/hosts#connecting-over-tcp)), so a client is an ordinary package that runs under any
+host that provides it.
+
+`tcp.connect(host, port)` opens a connection; `tcp.write(connection, bytes)` sends bytes; `tcp.read(connection, max)`
+gives up to `max` bytes of what has arrived, waiting until something has, and no bytes once the other end has closed
+the connection; and `tcp.close(connection)` closes it. A connection carries bytes, an `Array(U8)`, one byte to an
+element. Text goes through `string.toUtf8` and `string.fromUtf8`, and what arrives comes in pieces of any size, so a
+client keeps what it has read and not yet used, and joins it with what it reads next: `Array[...kept, ...more]` copies
+each into one new array.
+
+`tcp.fake` runs a function under a `Tcp` whose connections are answered by a function of what is written to them, so a
+client's test needs no server:
+
+```nanyx
+import nanyx/tcp as tcp
+
+def textOf: Array(U8) -> string = { bytes ->
+  match string.fromUtf8(bytes)
+    | #some(text) -> text
+    | #invalidUtf8 -> "?"
+}
+
+def ask: [Async, Tcp] string -> string = { question ->
+  match tcp.connect("localhost", 7000)
+    | #some(connection) ->
+      ignore(tcp.write(connection, string.toUtf8(question)))
+
+      def reply = match tcp.read(connection, 1024)
+        | #some(bytes) -> textOf(bytes)
+        | _ -> "no reply"
+
+      tcp.close(connection)
+      reply
+    | _ -> "no connection"
+}
+
+def shout: Array(U8) -> Array(U8) = { bytes ->
+  string.toUtf8(string.uppercase(textOf(bytes)))
+}
+
+@entry
+def main = {
+  println(tcp.fake(shout, { _ -> ask("hello") }))
+}
+```
+
+```text
+HELLO
+```
+
+# Reference
+
+<!-- The reference below is generated from the doc comments in stdlib/ and packages/ by `nanyx stdlib-docs`: edit those, not this. -->
+
+TCP connections: a client for a network protocol, such as a database's, requires [`Tcp`](#tcp), and
+connects, writes and reads through it, so it can be an ordinary package that runs under any host
+that provides `Tcp`.
+
+A connection carries bytes, `Array(U8)`, in both directions: [`write`](#write) sends them, and [`read`](#read)
+gives up to as many as it is asked for of what has arrived, waiting until something has, and no
+bytes once the other end has closed the connection. A text protocol turns its text into bytes with
+`string.toUtf8`, and bytes back into text with `string.fromUtf8`. What arrives comes in pieces of
+any size, so a client keeps what it has read and not yet used, joined with what it reads next:
+`Array[...kept, ...more]`.
+
+The console host and the HTTP host provide `Tcp` to the program's entry point under `nanyx run`.
+[`fake`](#fake) runs a function under a `Tcp` whose connections are answered by a function, for a test;
+a `use` of `Tcp(openConnection = ..., writeBytes = ..., readBytes = ..., closeConnection = ...)` makes any
+other. Import the module as `import nanyx/tcp as tcp` to call `tcp.connect`, `tcp.write`,
+`tcp.read` and `tcp.close`.
+
+## `Connection`
+
+```nanyx fragment
+type Connection = (id: int)
+```
+
+A connection [`connect`](#connect) opened, by the number its `Tcp` gave it.
+
+## `TcpError`
+
+```nanyx fragment
+type TcpError = #connectionFailed(string) | #cancelled | #other(string)
+```
+
+Why a connection couldn't be opened or used: it couldn't be made (with what the system said), the
+task it was waited on in was cancelled, as a task `race` lost is, or it failed once made, as when
+the other end resets it, described.
+
+## `Tcp`
+
+```nanyx fragment
+context Tcp = (
+  openConnection: [Async] string, int -> #some(Connection) | TcpError
+  writeBytes: [Async] Connection, array(U8) -> #ok | TcpError
+  readBytes: [Async] Connection, int -> #some(array(U8)) | TcpError
+  closeConnection: Connection -> ()
+)
+```
+
+Connections over TCP, which a host supplies. Its members are what a host implements; code calls
+[`connect`](#connect), [`write`](#write), [`read`](#read) and [`close`](#close), which are written on them.
+
+- `openConnection`: Opens a connection to `port` on `host`, waiting until it is open.
+- `writeBytes`: Writes `bytes` to `connection`, waiting until they are sent.
+- `readBytes`: Up to `max` bytes of what has arrived on `connection`, waiting until something has: none once
+  the other end has closed it.
+- `closeConnection`: Closes `connection`.
+
+## `connect`
+
+```nanyx fragment
+def connect: [Async, Tcp] string, int -> #some(Connection) | TcpError
+```
+
+Opens a connection to `port` on `host`, such as `tcp.connect("localhost", 6379)`, and gives it
+once it is open, or why it couldn't be.
+
+## `write`
+
+```nanyx fragment
+def write: [Async, Tcp] Connection, array(U8) -> #ok | TcpError
+```
+
+Writes `bytes` to `connection`, and gives `#ok` once they are sent.
+
+## `read`
+
+```nanyx fragment
+def read: [Async, Tcp] Connection, int -> #some(array(U8)) | TcpError
+```
+
+Up to `max` bytes of what has arrived on `connection`, once something has: no bytes once the
+other end has closed it. What arrives comes in pieces of any size, so a reply may take more than
+one read.
+
+## `close`
+
+```nanyx fragment
+def close: [Tcp] Connection -> ()
+```
+
+Closes `connection`. A read or a write on it afterwards fails.
+
+## `fake`
+
+```nanyx fragment
+def fake: [c] ([c] array(U8) -> array(U8)), ([c, Tcp] () -> a) -> a
+```
+
+Runs `body` under a `Tcp` whose connections are answered by `answer`, with no network: a test
+gives the code it tests a server with no host. Each connection is opened at once, to any host and
+port, and each write on it is passed to `answer`, whose bytes the reads that follow give, up to as
+many as each read asks for. A read with nothing left to give gives no bytes, as when the other end
+has closed the connection.
+
+<!-- End of the generated reference. -->

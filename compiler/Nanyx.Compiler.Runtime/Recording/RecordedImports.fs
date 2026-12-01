@@ -42,8 +42,8 @@ module RecordingWatch =
     let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore; Echoes = (fun () -> true); WritesUnchecked = false }
 
 /// The program's calls of what is outside it recorded and replayed at the WebAssembly import boundary: each import the
-/// program has of WASI preview 1, and of the runtime's own HTTP client, wait and key-value store (`HttpImport`,
-/// `AsyncImport`, `KeyValueImport`), is defined as a wrapper. Recording, the wrapper makes the call, through a trampoline module that imports the program's
+/// program has of WASI preview 1, and of the runtime's own HTTP client, wait, key-value store and TCP connections
+/// (`HttpImport`, `AsyncImport`, `KeyValueImport`, `TcpImport`), is defined as a wrapper. Recording, the wrapper makes the call, through a trampoline module that imports the program's
 /// memory and exports it as its own, since WASI writes into the memory of the instance that calls it, and writes down the
 /// call's arguments, the bytes it read from memory, its results and the bytes it wrote. Replaying, it checks the arguments
 /// and the bytes read against the recording's, and writes the recorded bytes and results without making the call: so a
@@ -147,25 +147,45 @@ module RecordedImports =
           "path_unlink_file", call [ 1 ] (sized 1 2) []
           "proc_exit", { call [] none [] with Replayed = fun _ -> true } ]
 
+    /// A call that, once it has an answer, writes its kind at the argument numbered `kind` and gives its length, which
+    /// `kept` keeps for the `receive` after it (see `receiving`).
+    let private answering (kept: int ref) (pointers: int list) (reads: Ranges) (kind: int) =
+        let answered (results: int64 list) = match results with [ length ] when length >= 0L -> Some (int length) | _ -> None
+        { Pointers = set pointers
+          Reads = reads
+          Writes = [ { Ranges = (fun _ args results -> if (answered results).IsSome then [ int args.[kind], 4 ] else []); MovedWith = None } ]
+          After = fun _ _ results -> answered results |> Option.iter (fun length -> kept.Value <- length)
+          Replayed = fun _ -> false
+          Echoed = false }
+
+    /// A `receive`, which writes as many bytes as `kept` says to the address it is given.
+    let private receiving (kept: int ref) =
+        { call [ 0 ] none [] with Writes = [ { Ranges = (fun _ args _ -> [ int args.[0], kept.Value ]); MovedWith = None } ] }
+
     /// The calls of the runtime's HTTP client (see `HttpImport`), for one run: `poll`, once a request is answered, and
     /// `send` write the kind of answer and give its length, which `receive` then writes. A request's answer is recorded
     /// where the program first found it answered, so a replay finds it there, and waits for nothing.
     let private httpCalls () : (string * RecordedCall) list =
-        let mutable kept = 0
-        // The kind written at the argument numbered `kind`, once there is an answer, whose length `receive` writes.
-        let answered (results: int64 list) = match results with [ length ] when length >= 0L -> Some (int length) | _ -> None
-        let keep (pointers: int list) (reads: Ranges) (kind: int) =
-            { Pointers = set pointers
-              Reads = reads
-              Writes = [ { Ranges = (fun _ args results -> if (answered results).IsSome then [ int args.[kind], 4 ] else []); MovedWith = None } ]
-              After = fun _ _ results -> answered results |> Option.iter (fun length -> kept <- length)
-              Replayed = fun _ -> false
-              Echoed = false }
+        let kept = ref 0
         [ "start", { call [ 0 ] (sized 0 1) [] with Writes = [] }
-          "poll", keep [ 1 ] none 1
+          "poll", answering kept [ 1 ] none 1
           "forget", { call [] none [] with Writes = [] }
-          "send", keep [ 0; 2 ] (sized 0 1) 2
-          "receive", { call [ 0 ] none [] with Writes = [ { Ranges = (fun _ args _ -> [ int args.[0], kept ]); MovedWith = None } ] } ]
+          "send", answering kept [ 0; 2 ] (sized 0 1) 2
+          "receive", receiving kept ]
+
+    /// The calls of the runtime's TCP connections (see `TcpImport`), for one run: `poll`, once an operation is done,
+    /// writes the kind of answer and gives its length, which `receive` then writes, so a request's trace holds what each
+    /// connection read, and a replay is given it with no server. What `connect` and `write` send is recorded, and checked
+    /// on a replay; none of them is made on a replay.
+    let private tcpCalls () : (string * RecordedCall) list =
+        let kept = ref 0
+        [ "connect", { call [ 0 ] (sized 0 1) [] with Writes = [] }
+          "write", { call [ 1 ] (sized 1 2) [] with Writes = [] }
+          "read", { call [] none [] with Writes = [] }
+          "poll", answering kept [ 1 ] none 1
+          "forget", { call [] none [] with Writes = [] }
+          "close", { call [] none [] with Writes = [] }
+          "receive", receiving kept ]
 
     /// The calls of the runtime's key-value store (see `KeyValueImport`), for one run: `get` and `keys` give the length
     /// of what they keep, which `receive` then writes, so a request's trace holds what it read from the store, and a replay
@@ -195,12 +215,13 @@ module RecordedImports =
           HttpImport.moduleName, httpCalls ()
           AsyncImport.moduleName, [ "wait", { call [] none [] with Writes = [] } ]
           KeyValueImport.moduleName, keyValueCalls ()
+          TcpImport.moduleName, tcpCalls ()
           serveModule, serveCalls () ]
         |> List.collect (fun (moduleName, calls) -> calls |> List.map (fun (name, call) -> (moduleName, name), call))
         |> Map.ofList
 
     /// The modules whose imports a recording holds: their calls are in `calls`.
-    let private recordedModules = set [ wasiModule; HttpImport.moduleName; AsyncImport.moduleName; KeyValueImport.moduleName; serveModule ]
+    let private recordedModules = set [ wasiModule; HttpImport.moduleName; AsyncImport.moduleName; KeyValueImport.moduleName; TcpImport.moduleName; serveModule ]
 
     /// Whether `linker` gets wrappers for the imports of `moduleName` in a recorded or replayed run, rather than the
     /// runtime's own definitions.
@@ -446,8 +467,16 @@ module RecordedImports =
     /// Connects `session` to the real calls, WASI and the runtime's own, defined in `store`, through a trampoline that
     /// writes into the memory of `instance`, the program's, which imports each call `module'` does; those of a module
     /// only the caller defines, a served program's `nanyx:serve` and `nanyx:keyvalue`, `defineOwn` defines in the
-    /// trampoline's linker.
-    let connect (engine: Engine) (store: Store) (module': Module) (instance: Instance) (defineOwn: Linker -> unit) (session: Session) =
+    /// trampoline's linker. The run's TCP connections are `connections`.
+    let connect
+        (engine: Engine)
+        (store: Store)
+        (module': Module)
+        (instance: Instance)
+        (connections: TcpImport.Connections)
+        (defineOwn: Linker -> unit)
+        (session: Session)
+        =
         let imported =
             module'.Imports
             |> Seq.choose (fun import ->
@@ -461,6 +490,7 @@ module RecordedImports =
         let waits = AsyncImport.Waits()
         AsyncImport.define linker waits
         HttpImport.define linker waits
+        TcpImport.define linker waits connections
         defineOwn linker
         linker.Define("program", "memory", instance.GetMemory "memory")
         use trampolineModule = Module.FromText(engine, trampolineModuleName, trampoline imported)

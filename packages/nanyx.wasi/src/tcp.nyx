@@ -1,0 +1,151 @@
+--| The `nanyx` runtime's own `nanyx:tcp`, on which the console host and the HTTP host's core roots
+  provide `Tcp` under `nanyx run`, since WASI preview 1 has no networking. A connect, a write or a
+  read waits for the runtime while the program's other tasks run.
+export module tcp
+
+import (
+  nanyx/async as (Async)
+  nanyx/host as (cancelled, waitOnHost)
+  nanyx/host
+  nanyx/tcp as (Connection, TcpError)
+  files as (bytesAt)
+  runtime as (runtimeWait)
+)
+
+@extern("nanyx:tcp", "connect")
+def tcpConnect: [HostRuntime] I32, I32, I32 -> I32
+
+@extern("nanyx:tcp", "write")
+def tcpWrite: [HostRuntime] I32, I32, I32 -> I32
+
+@extern("nanyx:tcp", "read")
+def tcpRead: [HostRuntime] I32, I32 -> I32
+
+@extern("nanyx:tcp", "poll")
+def tcpPoll: [HostRuntime] I32, I32 -> I32
+
+@extern("nanyx:tcp", "forget")
+def tcpForget: [HostRuntime] I32 -> ()
+
+@extern("nanyx:tcp", "close")
+def tcpClose: [HostRuntime] I32 -> ()
+
+@extern("nanyx:tcp", "receive")
+def tcpReceive: [HostRuntime] I32 -> ()
+
+-- `connect`, `write` and `read` each start an operation and give a handle to it, and `poll` gives -1
+-- while it is pending, and once it is done, the length of its answer, writing what kind of answer it
+-- is at the address it is given: 0 when it was done, 1 when the connection couldn't be made, and 2
+-- for another failure, whose answer is a message. A connection's answer is its number, an `i32`; a
+-- write's is empty; a read's is the bytes it read.
+
+--| The answer to the operation of `handle`, once the runtime has done it, while the program's other
+  tasks run: its kind and its bytes, or `#cancelled`, without waiting for it, once the task is
+  cancelled.
+def answerOf: [Async, HostRuntime] I32 -> #some(I32, Array(U8)) | #cancelled = { handle ->
+  def kind = allocate(4)
+  def length = lengthOf(handle, kind)
+
+  if length < 0 then
+    tcpForget(handle)
+    free(kind)
+    #cancelled
+  else
+    def answerKind = readI32(kind)
+    free(kind)
+    def buffer = allocate(length + 1)
+    tcpReceive(buffer)
+    def bytes = bytesAt(buffer, length)
+    free(buffer)
+    #some(answerKind, bytes)
+}
+
+--| The length of the answer to the operation of `handle`, with its kind at `kind`, once it is done;
+  or -1 once the task is cancelled.
+def lengthOf: [Async, HostRuntime] I32, I32 -> I32 = { handle, kind ->
+  def length = tcpPoll(handle, kind)
+
+  if length >= 0 or cancelled() then length else
+    waitOnHost(runtimeWait, -1)
+    lengthOf(handle, kind)
+}
+
+--| The failure an answer of `kind` and `bytes` stands for.
+def failure: I32, Array(U8) -> TcpError = { kind, bytes ->
+  def message = match string.fromUtf8(bytes)
+    | #some(text) -> text
+    | #invalidUtf8 -> "the runtime's message was malformed"
+
+  if kind == 1 then #connectionFailed(message) else #other(message)
+}
+
+--| The `I32` written in the four bytes of `bytes`, little-endian.
+def numberIn: Array(U8) -> int = { bytes ->
+  array.foldBack(bytes, 0, { number, byte -> number * 256 + U8.toInt(byte) })
+}
+
+--| Opens a connection to `port` on `host` through `nanyx:tcp`, and gives it once it is open.
+export def connectOnRuntime
+  : [Async, HostRuntime] string, int -> #some(Connection) | TcpError
+  = { host, port ->
+    if cancelled() then #cancelled else
+      match int.toI32(port)
+        | #outOfRange -> #connectionFailed("{port} isn't a port")
+        | #some(at) ->
+          def handle = tcpConnect(addressOf(host), byteLength(host), at)
+          keepAlive(host)
+
+          match answerOf(handle)
+            | #some(0, bytes) -> #some(Connection(id = numberIn(bytes)))
+            | #some(kind, bytes) -> failure(kind, bytes)
+            | #cancelled -> #cancelled
+  }
+
+--| Writes `bytes` to `connection` through `nanyx:tcp`, and gives `#ok` once they are sent.
+export def writeOnRuntime
+  : [Async, HostRuntime] Connection, Array(U8) -> #ok | TcpError
+  = { connection, bytes ->
+    if cancelled() then #cancelled else
+      def count = array.length(bytes)
+      def buffer = allocate(I32.fromInt(count + 1))
+
+      ignore(
+        array.fold(
+          bytes
+          buffer
+          { at, byte ->
+            writeByte(at, U8.toI32(byte))
+            at + 1
+          }
+        )
+      )
+
+      def handle = tcpWrite(I32.fromInt(connection.id), buffer, I32.fromInt(count))
+      free(buffer)
+
+      match answerOf(handle)
+        | #some(0, _) -> #ok
+        | #some(kind, message) -> failure(kind, message)
+        | #cancelled -> #cancelled
+  }
+
+--| Up to `max` bytes of what has arrived on `connection`, through `nanyx:tcp`, once something has:
+  none once the other end has closed it.
+export def readOnRuntime
+  : [Async, HostRuntime] Connection, int -> #some(Array(U8)) | TcpError
+  = { connection, max ->
+    if cancelled() then #cancelled else
+      def most = match int.toI32(max)
+        | #some(n) -> n
+        | #outOfRange -> 1_000_000
+
+      match answerOf(tcpRead(I32.fromInt(connection.id), most))
+        | #some(0, bytes) -> #some(bytes)
+        | #some(kind, message) -> failure(kind, message)
+        | #cancelled -> #cancelled
+  }
+
+--| Closes `connection` through `nanyx:tcp`.
+export def closeOnRuntime: [HostRuntime] Connection -> () = { connection ->
+  tcpClose(I32.fromInt(connection.id))
+}

@@ -31,11 +31,11 @@ A single `.nyx` file runs under the console host unless a `::host` directive at 
 
 ## The entry point fits the host
 
-The entry point is passed to the host's `run` function, so it must have the type `run` takes. Under the console host that is a function with no parameters, which may require `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http` and `Random`. An entry point of another shape is an error at its `@entry` that names the host and both types:
+The entry point is passed to the host's `run` function, so it must have the type `run` takes. Under the console host that is a function with no parameters, which may require `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http`, `Random` and `Tcp`. An entry point of another shape is an error at its `@entry` that names the host and both types:
 
 ```text
 main.nyx:3:1: error NYX0237: The entry point 'main' doesn't fit the host 'nanyx.cli.host/cli.host'
-  expected: [Async, Clock, Console, Env, FileSystem, Http, Random] () -> a
+  expected: [Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a
   found:    int -> int
 ```
 
@@ -43,7 +43,7 @@ A script's statements are its entry point, and run under its host in the same wa
 
 # The console host
 
-The console host, `nanyx.cli.host`, runs command-line programs. It provides seven contexts:
+The console host, `nanyx.cli.host`, runs command-line programs. It provides eight contexts:
 
 - [`Console`](../stdlib/console) reads standard input and writes standard output and standard error.
 - [`Env`](../stdlib/env) gives the program's command-line arguments (`args`) and environment variables (`variable`), and ends it with an exit code (`exit`).
@@ -52,8 +52,9 @@ The console host, `nanyx.cli.host`, runs command-line programs. It provides seve
 - [`Async`](../stdlib/async) lets a function wait. The calls of `nanyx.fs` and `nanyx.http` wait, so they require it, and so does every function that calls them.
 - [`Random`](../stdlib/random) gives random numbers, drawn from the operating system's random source, through the functions of `nanyx/random`. `random.seeded` gives the same numbers on every run instead.
 - [`Clock`](../stdlib/clock) gives the time of day, `now()`, an `Instant`, and `ticks()`, a `Time(int)` that never goes backwards, for timing.
+- [`Tcp`](../stdlib/tcp) opens connections over TCP, which read and write bytes, through the functions of `nanyx/tcp`: see [Connecting over TCP](#connecting-over-tcp).
 
-The host has a _prelude_: a module whose exports every module of the program sees without importing them. The console host's brings in `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http`, `Random`, `print`, `println`, `eprint` and `eprintln`, so a program uses them with no import:
+The host has a _prelude_: a module whose exports every module of the program sees without importing them. The console host's brings in `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http`, `Random`, `Tcp`, `print`, `println`, `eprint` and `eprintln`, so a program uses them with no import:
 
 ```nanyx
 match args()
@@ -98,12 +99,15 @@ does, on WASI 0.3. Its world is `nanyx:console/command`, which is `wasi:cli/comm
 - One that does imports `wasi:http/client` too: `wasmtime run -S http out/greet.wasm` provides it.
 - A component reaches only the directories the runtime that runs it opens for it: `wasmtime run --dir . out/greet.wasm`
   opens the current directory, where a relative path is found.
+- The component root doesn't provide `Tcp` yet, so a program that requires it is an error at its entry point in a
+  component build ([`NYX0237`](../standard-tools/errors#nyx0237)), and runs under `nanyx run` only
+  ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
 
 # The HTTP host
 
 The HTTP host, `nanyx.http.host`, serves a program whose entry point is a request handler, a `Request -> Response`
 function. It provides `Http`, for requests the handler makes itself, with `Async`, so that the handler can wait on
-them, `Random`, `Clock` and `KeyValue`, a store that keeps state from one request to the next, and neither `Console`
+them, `Random`, `Clock`, `KeyValue`, a store that keeps state from one request to the next, and `Tcp`, and neither `Console`
 nor `FileSystem`. While one handler waits, the host answers other requests. Each request is answered by a fresh
 instance of the program, so no memory is shared between requests, and a handler that stops the program ends only its
 own request, which is answered with a 500.
@@ -196,10 +200,11 @@ module, as before.
 
 A component is built from the host's component root, `http.host.wasi`, which provides `Http`, `Async`, `Random` and
 `Clock` on WASI 0.3, as the core root does. Neither root provides `Env`: the world has no environment to read. The
-component root doesn't provide `KeyValue` yet, so a program that requires it is an error at its entry point in a
-component build ([`NYX0237`](../standard-tools/errors#nyx0237)), and is served by `nanyx run` only: no runtime of the
-world yet keeps a `wasi:keyvalue` store between requests that it could be built on
-([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)).
+component root doesn't provide `KeyValue` or `Tcp` yet, so a program that requires either is an error at its entry point
+in a component build ([`NYX0237`](../standard-tools/errors#nyx0237)), and is served by `nanyx run` only: no runtime of
+the world yet keeps a `wasi:keyvalue` store between requests that it could be built on
+([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)), and `Tcp` waits for `wasi:sockets`
+([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
 
 - **The runtime may reuse an instance.** `wasmtime serve` gives an instance of the component up to 128 requests, one
   after another, and the program runs afresh for each, so nothing the program computes is kept from one request to the
@@ -209,6 +214,45 @@ world yet keeps a `wasi:keyvalue` store between requests that it could be built 
   first's response, and starts other instances for requests that come in meanwhile.
 - **A request whose method `Request` has no case for,** such as `CONNECT` or `TRACE`, is answered with a 400, without
   calling the handler.
+
+# Connecting over TCP
+
+The console host and the HTTP host provide [`Tcp`](../stdlib/tcp), connections over TCP, so that a client for a network
+protocol, such as Redis's or Postgres's, is an ordinary package written in Nanyx rather than something a host builds
+in. A client requires `[Tcp]`, and so does everything that calls it, up to the entry point: a host that doesn't provide
+`Tcp` keeps every such client out.
+
+A connection reads and writes bytes, `Array(U8)`, through `nanyx/tcp`'s functions: `tcp.connect(host, port)`,
+`tcp.write(connection, bytes)`, `tcp.read(connection, max)`, which gives up to `max` bytes of what has arrived, and none
+once the other end has closed the connection, and `tcp.close(connection)`. A connect, a write and a read each wait while
+the program's other tasks run, so they require `Async`:
+
+```nanyx fragment
+import nanyx/tcp as tcp
+
+@entry
+def main: [Async, Tcp] Request -> Response = { _ ->
+  match tcp.connect("localhost", 6379)
+    | #some(connection) ->
+      ignore(tcp.write(connection, string.toUtf8("PING\r\n")))
+
+      def reply = match tcp.read(connection, 512)
+        | #some(bytes) ->
+          match string.fromUtf8(bytes)
+            | #some(text) -> text
+            | #invalidUtf8 -> "?"
+        | _ -> "no reply"
+
+      tcp.close(connection)
+      Response.text(200, reply)
+    | _ -> Response.text(503, "Redis isn't running")
+}
+```
+
+`nanyx run` connects on the program's behalf, and a request's trace holds what each connection read, so a request
+replays with no server running; a replay whose program writes something else to a connection than the request did stops
+there. A connection the program leaves open is closed when its run, or under the HTTP host its request, ends. A
+component doesn't provide `Tcp` yet ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
 
 # The playground host
 
@@ -446,7 +490,7 @@ The compiler ships the packages every program needs beside itself, in a `package
 - `nanyx.fs`, the interface package of the file system, which declares `FileSystem`, `Path` and the functions on them;
 - `nanyx.http`, the interface package of HTTP, which declares `Http`, `Request`, `Response` and the functions on them;
 - `nanyx.http.host`, the HTTP host;
-- `nanyx.wasi`, the [host library](#host-libraries) the console and HTTP hosts are written on: the console's `Console`, `Env` and `FileSystem` on WASI preview 1, WASI's random source and clocks, the runtime's `nanyx:http` and `nanyx:keyvalue`, and the component model's canonical ABI and WASI 0.3 interfaces their component roots use;
+- `nanyx.wasi`, the [host library](#host-libraries) the console and HTTP hosts are written on: the console's `Console`, `Env` and `FileSystem` on WASI preview 1, WASI's random source and clocks, the runtime's `nanyx:http`, `nanyx:keyvalue` and `nanyx:tcp`, and the component model's canonical ABI and WASI 0.3 interfaces their component roots use;
 - `nanyx.playground.host`, the playground host, which runs a console program in a web page;
 - `nanyx.test.host`, the test host, which runs one test of a program's in a test build.
 

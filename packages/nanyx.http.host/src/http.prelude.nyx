@@ -1,12 +1,14 @@
 --| What every module of a program the HTTP host serves sees without importing it: `Request`,
   `Method` and `Response`; outbound HTTP, `Http`, with `HttpError`; `Async`, which the calls that
-  wait require, with `start` and `await`, attached to it, which start a task and wait for it; `Random`, the source of random numbers; `Clock`, the time; and `KeyValue`, the store that keeps state from one request to the next.
+  wait require, with `start` and `await`, attached to it, which start a task and wait for it; `Random`, the source of random numbers; `Clock`, the time; `KeyValue`, the store that keeps state from one request to the next; and `Tcp`, connections over TCP, whose
+  functions are `nanyx/tcp`'s.
 export module http.prelude
 
 export nanyx/async (Async)
 export nanyx/random (Random)
 export nanyx/clock (Clock)
 export nanyx/keyvalue (KeyValue)
+export nanyx/tcp (Tcp)
 export nanyx.http/client (Http, HttpError)
 export nanyx.http/request (Request, Method)
 export nanyx.http/response (Response)

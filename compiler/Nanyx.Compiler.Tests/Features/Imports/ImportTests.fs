@@ -161,6 +161,15 @@ def x = string.contains("abc", "b")""")
     Assert.DoesNotContain("string.words", names)
 
 [<Fact>]
+let ``A definition named like a member of another module's context isn't inlined unless the program reaches it`` () =
+    // `nanyx/tcp`'s `write` shares its name with `Console`'s member, which the host's prelude makes ambient: only a
+    // member under the alias of its own context's import (`c.write`, of `c.Console`) is kept without being named.
+    let result = Compiler.compile (normalized """import nanyx/tcp as tcp
+def f = { x -> x + 1 }""")
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    Assert.DoesNotContain("tcp.write", valueDefinitionNames result)
+
+[<Fact>]
 let ``Definitions reached through an aliased import are inlined`` () =
     let modules = [ "mod.nyx", "module mod\nexport def a = { 1 }\nexport def unused = { 5 }" ]
     let result = compileImportingAll modules "module main\nimport mod as m\ndef x = m.a()"

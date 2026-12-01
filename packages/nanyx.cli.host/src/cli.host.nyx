@@ -4,14 +4,14 @@
   host provides, as a component's exports that require contexts are:
   [`Console`], which reads and writes the standard streams, [`Env`], [`FileSystem`], which reads
   and writes files, [`Http`], which makes HTTP requests, [`Random`], which draws from the operating
-  system's random source, [`Clock`], which reads its clocks, and `Async`, which the calls that wait
-  require. `Console`, `Env`, `FileSystem`, `Random` and `Clock` are written on WASI's
-  functions, and `Http` on the `nanyx` runtime's own `nanyx:http`, since WASI preview 1 has no
-  networking. They are written in the host library `nanyx.wasi`, which declares WASI's functions
+  system's random source, [`Clock`], which reads its clocks, [`Tcp`], which opens connections over
+  TCP, and `Async`, which the calls that wait require. `Console`, `Env`, `FileSystem`, `Random` and `Clock` are written on WASI's
+  functions, and `Http` and `Tcp` on the `nanyx` runtime's own `nanyx:http` and `nanyx:tcp`, since
+  WASI preview 1 has no networking. They are written in the host library `nanyx.wasi`, which declares WASI's functions
   with `@extern` and calls them with the [`HostRuntime`] the toolchain provides to it, passing their
   buffers in memory with `nanyx/host.memory`: `Console`, `Env` and `FileSystem` in its
   `preview1.system`, which the test host's `@test(#io)` tests run with too, and the random source,
-  the clocks and `nanyx:http`, which the HTTP host shares.
+  the clocks, `nanyx:http` and `nanyx:tcp`, which the HTTP host shares.
 export module cli.host
 
 import (
@@ -20,6 +20,7 @@ import (
   nanyx/host as (cancelled)
   nanyx/host
   nanyx/random as (Random)
+  nanyx/tcp as (Tcp)
   nanyx.cli/console as (Console)
   nanyx.cli/env as (Env)
   nanyx.fs/filesystem as (FileSystem)
@@ -29,16 +30,17 @@ import (
   nanyx.wasi/preview1.system as wasiSystem
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
   nanyx.wasi/stdin as wasiStdin
+  nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, closeOnRuntime)
 )
 
 --| Calls `f` with a `Console` that reads and writes the standard streams, an `Env` that reads what
   the program was started with, a `Clock` that reads the operating system's clocks, a `FileSystem`
   that reads and writes the directories the runtime opened for it, an `Http` that makes requests
-  through the runtime, a `Random` that draws from the operating system, and `Async`, so that it may
-  wait, and gives back what `f` returns. A component's export that requires contexts is called
+  through the runtime, a `Random` that draws from the operating system, a `Tcp` that connects
+  through the runtime, and `Async`, so that it may wait, and gives back what `f` returns. A component's export that requires contexts is called
   through it.
 export def provide
-  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random] () -> a) -> a
+  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a) -> a
   = { f ->
     -- As `nanyx.wasi`'s `preview1.system.provide` loads them, written here so that a crash's stack has no
     -- frame for a function that loads them.
@@ -95,6 +97,14 @@ export def provide
     )
 
     use Http(sendRequest = { request -> sendThroughRuntime(request) })
+
+    use Tcp(
+      openConnection = { host, port -> connectOnRuntime(host, port) }
+      writeBytes = { connection, bytes -> writeOnRuntime(connection, bytes) }
+      readBytes = { connection, max -> readOnRuntime(connection, max) }
+      closeConnection = { connection -> closeOnRuntime(connection) }
+    )
+
     use Random(bits = { _ -> systemBits() })
 
     use Clock(
@@ -109,7 +119,7 @@ export def provide
 --| Runs `entry`, the program's entry point, in the contexts [`provide`] provides. What `entry`
   returns is ignored.
 export def run
-  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random] () -> a) -> ()
+  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a) -> ()
   = { entry ->
     ignore(provide(entry))
   }

@@ -11,6 +11,7 @@ import (
   nanyx/clock as (Clock)
   nanyx/host
   nanyx/random as (Random)
+  nanyx/tcp as (Tcp)
   nanyx.cli.host/cli.host as host
   nanyx.cli/console as (Console)
   nanyx.cli/env as (Env)
@@ -22,7 +23,7 @@ import (
 --| Runs `entry`, the program's entry point, in the contexts `cli.host`'s `provide` provides, with its
   `FileSystem` in memory over the real one. What `entry` returns is ignored.
 export def run
-  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random] () -> a) -> ()
+  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a) -> ()
   = { entry ->
     ignore(host.provide({ filesystem.overlay(entry) }))
   }
