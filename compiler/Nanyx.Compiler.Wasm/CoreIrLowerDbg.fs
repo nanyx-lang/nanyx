@@ -20,6 +20,11 @@ open Transpiler.Wasm.CoreIrLowerTypes
 let site (kind: DbgKind) (root: string option) (span: Parser.Program.SourceSpan) : DbgSite =
     { File = PackageModules.shownFile root span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; Kind = kind }
 
+/// `body`, the lowered body of the function written at `span`, after telling the runtime the function is entered (see
+/// `ShownValues`): the body stays in tail position.
+let entered (root: string option) (span: Parser.Program.SourceSpan) (body: Expr) : Expr =
+    Expr.make (Do(Expr.make (Dbg(site EnteredFunction root span, AUnit)) IrUnit, body)) body.Type
+
 /// A function that writes values as text.
 type Printer =
     /// Writes a value of the type.

@@ -326,11 +326,10 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                     Expr.make (Let(held, lowered, Expr.make (Do(printed, rest)) rest.Type)) rest.Type)
         // A function's body, told to the runtime as the function is entered, where the function is written (see `ShownValues`).
         | FunctionCall(name, Some functionSpan, [ body ]) when name = DbgSyntax.entered ->
+            let rest = this.Complex scope body k
             match input.Dbg with
-            | Stripped -> this.Complex scope body k
-            | PrintedFrom root ->
-                let rest = this.Complex scope body k
-                Expr.make (Do(Expr.make (Dbg(CoreIrLowerDbg.site EnteredFunction root functionSpan, AUnit)) IrUnit, rest)) rest.Type
+            | PrintedFrom root -> CoreIrLowerDbg.entered root functionSpan rest
+            | Stripped -> rest
         | AssertSyntax.Checked(condition, header, values) -> this.Assert scope condition header values k
         | WithSyntax.Call(record, Kind (RecordExpr updates)) ->
             // `record with f = v, ...`: a copy of the record with those fields replaced.

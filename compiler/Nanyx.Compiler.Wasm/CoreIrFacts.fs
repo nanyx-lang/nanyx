@@ -129,15 +129,15 @@ let collect (functions: Function list) : ModuleFacts =
         // leaves it to the program (see `CoreIrEmit`).
         | Dbg(site, text) ->
             strings.Add site.File
+            // The program never writes an entry itself, so it needs neither the prefix nor `$dbg_str`.
+            if site.Kind <> EnteredFunction then strings.Add site.Prefix
             atom text
             match site.Kind with
-            // The program never writes an entry itself, so it needs neither the prefix nor `$dbg_str`.
             | EnteredFunction -> usesEnteredFunctions.Value <- true
-            | WrittenDbg
+            | WrittenDbg -> usesDbgHelpers.Value <- true
             | ShownValue ->
-                strings.Add site.Prefix
                 usesDbgHelpers.Value <- true
-                if site.Kind = ShownValue then usesShownValues.Value <- true
+                usesShownValues.Value <- true
         | Crash(messages, _) ->
             strings.AddRange messages
             // What `Helpers.crashed` is given: the messages as one.

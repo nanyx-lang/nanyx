@@ -961,9 +961,7 @@ type private FunctionEmitter(context: EmitContext) =
         | Interpolate parts -> this.Interpolation parts
         // Told to the runtime alone, which a module built without it never is (see `ShownValues`).
         | Dbg({ Kind = EnteredFunction } as site, _) ->
-            if context.DbgToRuntime then
-                join "\n    " [ this.Atom deferred onStack (AString site.File); $"i32.const {site.Line}"; $"i32.const {site.Column}"; $"call ${enteredImport}"; "i32.const 0" ]
-            else "i32.const 0"
+            if context.DbgToRuntime then enteredCall (this.Atom deferred onStack (AString site.File)) site.Line site.Column else "i32.const 0"
         | Dbg(site, text) ->
             let prefix = this.Atom deferred onStack (AString site.Prefix)
             if context.DbgToRuntime then
