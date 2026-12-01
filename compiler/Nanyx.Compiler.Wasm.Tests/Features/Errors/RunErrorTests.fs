@@ -317,7 +317,7 @@ def main = {
     Assert.Contains(":5:11: error NYX0101: Unknown identifier 'nope': 'nope' is not in scope (deferred from compile time)", outcome.StandardError)
 
 [<Fact>]
-let ``Run - piping a value of no known type that did not stop the program stops it there`` () =
+let ``Run - a def whose then branch failed is of its else branch's type, so piping its value is checked (#2771)`` () =
     let source =
         normalized """import nanyx/text
 
@@ -334,7 +334,7 @@ def main = {
     let outcome = runSource source
     Assert.Equal(1, outcome.ExitCode)
     Assert.Equal("before\n", outcome.StandardOutput)
-    Assert.Contains(":9:11: error: the value used here has no known type, because of an error deferred from compile time", outcome.StandardError)
+    Assert.Contains(":9:14: error NYX0102: Unknown function 'contains': 'int' has no attached 'contains'", outcome.StandardError)
 
 [<Fact>]
 let ``Run - an unknown name given where an annotation's variable is expected stops the program there`` () =
@@ -404,18 +404,18 @@ println("dist = {a \dist}")
     Assert.Contains(":7:25: error NYX0102: Unknown function 'pythagoras': 'pythagoras' is not in scope (deferred from compile time)", outcome.StandardError)
 
 [<Fact>]
-let ``Run - interpolating a value of no known type that does not stop the program stops it there`` () =
+let ``Run - a def whose then branch failed gives its else branch's value where the error isn't reached (#2771)`` () =
     let source =
         normalized """def g = { x -> if x == 0 then nope else x }
 
 println("start")
 println("g = {g(5)}")
-println("never")
+println("after")
 """
     let outcome = runSource source
-    Assert.Equal(1, outcome.ExitCode)
-    Assert.Equal("start\n", outcome.StandardOutput)
-    Assert.Contains(":4:15: error: the value interpolated here has no known type, because of an error deferred from compile time", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("start\ng = 5\nafter\n", outcome.StandardOutput)
+    Assert.Contains("Running with 1 deferred error", outcome.StandardError)
 
 [<Fact>]
 let ``Run - a non-exhaustive match runs the cases it handles and traps on the rest`` () =
@@ -497,7 +497,7 @@ dbg(pick(2))
     Assert.Contains("Non-exhaustive match '0': Missing int values, such as 0 (deferred from compile time)", outcome.StandardError)
 
 [<Fact>]
-let ``Run - matching on a value of no known type that did not stop the program stops it there`` () =
+let ``Run - a def whose then branch failed is of its else branch's type, so a match on its value is checked (#2771)`` () =
     let source =
         normalized """def g = { x -> if x == 0 then nope else x }
 
@@ -510,7 +510,7 @@ println("never")
     let outcome = runSource source
     Assert.Equal(1, outcome.ExitCode)
     Assert.Equal("start\n", outcome.StandardOutput)
-    Assert.Contains(":4:15: error: the value matched here has no known type, because of an error deferred from compile time", outcome.StandardError)
+    Assert.Contains(":4:9: error NYX0201: Type mismatch: 'int' vs '#a | …' (deferred from compile time)", outcome.StandardError)
 
 [<Fact>]
 let ``Run - a deferred error names its file from the package's root, as a crash's place does`` () =
