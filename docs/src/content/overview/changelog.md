@@ -8,6 +8,26 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.67.0
+
+*1 December 2026*
+
+Programs can talk to a TCP server, so a client for Redis, Postgres or SMTP can be an ordinary package written in Nanyx.
+
+**Standard library**
+
+- `nanyx/tcp` declares `Tcp`, which the console host and the HTTP host provide under `nanyx run`:
+  `tcp.connect(host, port)`, `tcp.write(connection, bytes)`, `tcp.read(connection, max)` and `tcp.close`, on bytes,
+  `Array(U8)`, with text through `string.toUtf8` and `string.fromUtf8`. Other tasks run while a connect or a read waits,
+  a request's trace records what each connection read so it replays with no server, and `tcp.fake` answers a client's
+  tests ([Connecting over TCP](../advanced/hosts#connecting-over-tcp), [tcp](../stdlib/tcp)). A component build of a
+  program that requires `Tcp` is an error for now (NYX0237).
+
+**Fixes**
+
+- A definition named like a member of another context, such as `tcp.write` beside `Console`'s `write`, is no longer
+  built into every program.
+
 # 0.66.0
 
 *1 December 2026*
