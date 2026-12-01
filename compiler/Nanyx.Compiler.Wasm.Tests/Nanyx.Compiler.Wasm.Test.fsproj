@@ -211,6 +211,7 @@
     <Compile Include="Features\Memory\MListSetTests.fs" />
     <Compile Include="Features\Memory\MListAddTests.fs" />
     <Compile Include="Features\Memory\RunMArrayTests.fs" />
+    <Compile Include="Features\Memory\ArrayInPlaceTests.fs" />
     <Compile Include="Features\Memory\MutableCollectionCoreTests.fs" />
     <Compile Include="Features\Memory\StaticClosureTests.fs" />
     <Compile Include="Features\Memory\ClosureEntryTests.fs" />
