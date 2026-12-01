@@ -155,6 +155,19 @@ let ``A page's program uses the packages the compiler ships with nothing packed 
     Assert.False(System.IO.Directory.Exists(directory.Path "cache"))
 
 [<Fact>]
+let ``A page's program compiled again compiles no manifest again, since the playground compiles each change of its code`` () =
+    // Each compile reads the manifests of the host and the packages it reaches many times over; compiling each with the
+    // type checker every time made a compile in the browser take minutes (#3547).
+    use directory = new TempPackage([])
+    let store = SeededPackages.inMemory (directory.Path "cache") (directory.Path "index") GitHub.unsupported
+    let compile source = Script.compileUnder Hosts.playgroundPackage (makeLinter store) store (directory.Path "main.nyx") source
+    let first, _ = ManifestTypes.countingTypeChecks (fun () -> compile "println(\"hi\")\n")
+    Assert.Empty(first.Diagnostics)
+    let second, typeChecks = ManifestTypes.countingTypeChecks (fun () -> compile "println(\"hello\")\n")
+    Assert.Empty(second.Diagnostics)
+    Assert.Equal(0, typeChecks)
+
+[<Fact>]
 let ``A page's program that turns on nanyx.lint is linted with the lint build the compiler ships`` () =
     use directory = new TempPackage([])
     let store = SeededPackages.inMemory (directory.Path "cache") (directory.Path "index") GitHub.unsupported
