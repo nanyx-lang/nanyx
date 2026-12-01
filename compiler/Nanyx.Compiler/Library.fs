@@ -1137,7 +1137,12 @@ module Compiler =
                 let text = checkedModules.ReadFile file
                 read.Add((file, text))
                 text
-            let own = CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
+            // A package checked to write its checked file is checked in one compilation, so that each of its modules is
+            // checked once, however many of the others import it: what one inlines from another then has the types the file
+            // keeps for that one, not those of a second check of it, which the file doesn't keep.
+            let own =
+                if writing then checkedModules
+                else CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
             let checkedModule = typecheckModuleAs true own origin (reading path) visited
             let imports = own.Imported
             for importKey, imported in imports do
