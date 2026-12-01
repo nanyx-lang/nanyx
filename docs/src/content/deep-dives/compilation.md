@@ -148,6 +148,15 @@ pass is `DeferredErrors.deferErrors`, and the backend lowers what it leaves to a
   `apply { v -> v + 10 }`, `apply` taking a `string -> int`, is a `string -> int`. The backend lowers it at the
   signature the callee calls it at, so the call reaches its trap ([#3462](https://github.com/nanyx-lang/nanyx/issues/3462)).
   Where nothing else says, its result is the error type.
+- **A branch that failed leaves the type to the others.** Where an `if`'s or a `match`'s branches are joined
+  (`BranchJoin.joinBranchTypes`), one of the error type is neither the type the others are made, nor made it: `{ x, flag
+  -> if flag then x else missing(x) }` is an `(a, bool) -> a`, so each use of it is of a known type, and only one that
+  takes the failing branch stops there. A generic def with an error is lowered at each type it is used at, as any is,
+  each with the trap ([#2771](https://github.com/nanyx-lang/nanyx/issues/2771)).
+- **A call given a value of the error type is never made.** The value is a deferred error, which stops the program
+  before the call, so a context the callee requires at that type, which the type checker found no instance of, is
+  passed a stand-in (`CoreIrLowerInstances.neverCalled`): `format(nope, "x")` reports `nope` where the program reaches
+  it ([#3463](https://github.com/nanyx-lang/nanyx/issues/3463)).
 - **Conflicts among constraints.** Once the module is checked, its constraints are solved past each failure: the
   constraints from where it failed are set aside and the rest solved again, until they agree. The variables of a
   failed constraint's expected side that nothing else fixes are bound to the error type, solved after everything else
@@ -164,9 +173,8 @@ pass is `DeferredErrors.deferErrors`, and the backend lowers what it leaves to a
   as it did when the importer failed with them.
 
 What is still open is in issues: whether to defer errors in type definitions, imports that can't be found, and syntax
-([#2766](https://github.com/nanyx-lang/nanyx/issues/2766)), whether blame should follow annotations
-([#2768](https://github.com/nanyx-lang/nanyx/issues/2768)), and tests of a generic def with a deferred error used at
-several types ([#2771](https://github.com/nanyx-lang/nanyx/issues/2771)).
+([#2766](https://github.com/nanyx-lang/nanyx/issues/2766)), and whether blame should follow annotations
+([#2768](https://github.com/nanyx-lang/nanyx/issues/2768)).
 
 # The binary format
 
