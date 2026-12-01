@@ -280,15 +280,19 @@ let private candidatesOf (compiled: LibraryCatalog.ModuleExports) : Candidate li
             | None -> [ asExport None [] ])
 
 /// Whether a context named `context` with the members `members` has an instance at `args`, which have no variables
-/// left: the compiler's own `ToString`, or one it builds from a definition attached to the type for each member
-/// (`int.compare` for `Compare(int)`), which `hasAttached` says whether the library has.
-let private hasInstance (members: Map<string, string list>) (hasAttached: string -> bool) (context: string) (args: Ty list) =
+/// left: the compiler's own `ToString`, one it builds from a definition attached to the type for each member
+/// (`int.compare` for `Compare(int)`), which `hasAttached` says whether the library has, or one it derives from the
+/// type's parts, each of which has an instance (`ToString(list(int))` from `ToString(int)`, see
+/// `StructuralInstances.derivedFor`).
+let rec private hasInstance (members: Map<string, string list>) (hasAttached: string -> bool) (context: string) (args: Ty list) =
     match args with
     | [ ty ] when context = InterpolationHoles.context && InterpolationHoles.hasBuiltInInstance ty -> true
     | [ ty ] ->
-        match headOf ty, members |> Map.tryFind context with
-        | Some (typeName, _), Some (_ :: _ as memberNames) -> memberNames |> List.forall (fun memberName -> hasAttached $"{typeName}.{memberName}")
-        | _ -> false
+        let attached =
+            match headOf ty, members |> Map.tryFind context with
+            | Some (typeName, _), Some (_ :: _ as memberNames) -> memberNames |> List.forall (fun memberName -> hasAttached $"{typeName}.{memberName}")
+            | _ -> false
+        attached || StructuralInstances.derivedFor context (fun part -> hasInstance members hasAttached context [ part ]) ty
     | _ -> false
 
 /// Whether `name` is reserved: one of its parts starts with `__`.

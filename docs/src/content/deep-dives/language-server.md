@@ -78,7 +78,9 @@ a package's from `Package.modulesFor`), whose direct dependencies are listed, th
 module is browsed with `nanyx/libraryModule` given the document too, which finds the package again from its build; its
 exports are read from a compile of the module's file in its package, kept until the file changes. A search reads every
 module of the standard library, the ones the public modules re-export included, and gives each match the same import;
-it doesn't read the packages yet. Each search query is unified against every export; searching the packages too, and
+it doesn't read the packages yet. A match's context is satisfied where the matched type has an instance of it: the
+compiler's own, one of definitions attached to the type, or one derived from its parts, which
+`StructuralInstances.derivedFor` says from the same shapes the checker derives them by. Each search query is unified against every export; searching the packages too, and
 keying the index by a type's shape for bigger libraries, is [#2782](https://github.com/nanyx-lang/nanyx/issues/2782).
 
 Doc comments are kept in the compile, as types are: each module records those of its files when it is checked
