@@ -129,3 +129,25 @@ println((0..) \seq.take(2) \seq.toList)
     // The `for` loop counts: only `sumTo`'s range is made.
     Assert.Equal(1, countOccurrences "call $__intRange" (functionText "sumTo" wat))
     Assert.Equal(0, countOccurrences "call $__intRange" (functionText "count" wat))
+
+[<Fact>]
+let ``A range of string literals expected to be chars is a range of chars`` () =
+    let source = """
+def letters: seq(char) = "a".."e"
+
+for letters | c -> println(c)
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRan "a\nb\nc\nd\ne\n"
+
+[<Fact>]
+let ``A string literal bound beside a char bound is a char`` () =
+    let source = """
+def a: char = "a"
+def z: char = "z"
+
+for a.."c" | c -> println(c)
+for "x"..z | c -> println(c)
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRan "a\nb\nc\nx\ny\nz\n"
