@@ -216,6 +216,103 @@ public static class CompletionContext
         return isName ? (path, start) : null;
     }
 
+    /// <summary>
+    /// The call whose arguments the cursor at <paramref name="cursor"/> is in, read from the text: the name it calls,
+    /// where the <c>(</c> that opens its arguments is, how many positional arguments come before the one the cursor is
+    /// in, the names of the named arguments it writes, before the cursor or after, the name of the one the cursor is in, if
+    /// it is one (<c>sep = </c>, or <c>sep? = </c>), and whether a pipe gives it its first argument (<c>xs \join(</c>).
+    /// <c>null</c> outside a call's brackets, where what is called is not a name or a dotted name, or outside code.
+    /// </summary>
+    public static CallArguments? CallAt(string text, int cursor)
+    {
+        if (!IsCode(text, cursor) || OpenBracketBefore(text, cursor) is not { } open || text[open] != '(')
+        {
+            return null;
+        }
+
+        var start = open;
+        while (start > 0 && (IsNameCharacter(text[start - 1]) || text[start - 1] == '.'))
+        {
+            start--;
+        }
+
+        var callee = text[start..open];
+        if (callee.Length == 0 || char.IsDigit(callee[0]) || callee.Split('.').Any(segment => segment.Length == 0) || (start > 0 && text[start - 1] == '#'))
+        {
+            return null;
+        }
+
+        var pipe = SpaceBefore(text, start);
+        var piped = pipe > 0 && text[pipe - 1] == '\\';
+        // The arguments: what lies between the commas outside any brackets, up to the `)` that closes the call, or the end.
+        var arguments = new List<(int Start, int End)>();
+        var depth = 0;
+        var from = open + 1;
+        var index = open + 1;
+        for (; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (character is '(' or '[' or '{')
+            {
+                depth++;
+            }
+            else if (character is ')' or ']' or '}')
+            {
+                if (depth == 0)
+                {
+                    break;
+                }
+
+                depth--;
+            }
+            else if (character == '"')
+            {
+                var close = text.IndexOf('"', index + 1);
+                index = close < 0 ? text.Length - 1 : close;
+            }
+            else if (character == ',' && depth == 0)
+            {
+                arguments.Add((from, index));
+                from = index + 1;
+            }
+        }
+
+        arguments.Add((from, index));
+        var current = arguments.FindIndex(argument => argument.Start <= cursor && cursor <= argument.End);
+        var named = arguments.Select(argument => NameOf(text[argument.Start..argument.End])).ToList();
+        var positional = Enumerable.Range(0, Math.Max(current, 0)).Count(position => named[position] is null);
+        return new CallArguments(
+            callee,
+            open,
+            positional,
+            named.Where((name, position) => name is not null && position != current).Select(name => name!).ToList(),
+            current >= 0 ? named[current] : null,
+            piped);
+    }
+
+    /// <summary>The name an argument written as <c>name = value</c> or <c>name? = value</c> gives, or <c>null</c>.</summary>
+    private static string? NameOf(string argument)
+    {
+        var trimmed = argument.TrimStart();
+        var end = 0;
+        while (end < trimmed.Length && IsNameCharacter(trimmed[end]))
+        {
+            end++;
+        }
+
+        if (end == 0 || char.IsDigit(trimmed[0]))
+        {
+            return null;
+        }
+
+        var rest = trimmed[end..].TrimStart();
+        if (rest.StartsWith('?'))
+        {
+            rest = rest[1..].TrimStart();
+        }
+
+        return rest.StartsWith('=') && !rest.StartsWith("==", StringComparison.Ordinal) ? trimmed[..end] : null;
+    }
     /// <summary>Where the white space that ends just before <paramref name="offset"/> starts.</summary>
     private static int SpaceBefore(string text, int offset)
     {
@@ -418,3 +515,6 @@ public static class CompletionContext
         return -1;
     }
 }
+
+/// <summary>The call the cursor is in (see <see cref="CompletionContext.CallAt"/>).</summary>
+public sealed record CallArguments(string Callee, int Open, int Positional, IReadOnlyList<string> Named, string? Current, bool Piped);

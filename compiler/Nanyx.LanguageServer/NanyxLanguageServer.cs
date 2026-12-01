@@ -73,6 +73,7 @@ public static class NanyxLanguageServer
             .WithHandler<TextDocumentSyncHandler>()
             .WithHandler<WatchedFilesHandler>()
             .WithHandler<HoverHandler>()
+            .WithHandler<SignatureHelpHandler>()
             .WithHandler<DefinitionHandler>()
             .WithHandler<ReferencesHandler>()
             .WithHandler<DocumentSymbolHandler>()

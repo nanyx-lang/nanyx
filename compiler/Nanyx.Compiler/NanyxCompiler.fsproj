@@ -226,6 +226,7 @@
     <Compile Include="SemanticTokens.fs" />
     <Compile Include="TypeHints.fs" />
     <Compile Include="Completion.fs" />
+    <Compile Include="SignatureHelp.fs" />
     <Compile Include="SelectedExpression.fs" />
     <Compile Include="TypeScopes.fs" />
     <Compile Include="InfoView.fs" />
