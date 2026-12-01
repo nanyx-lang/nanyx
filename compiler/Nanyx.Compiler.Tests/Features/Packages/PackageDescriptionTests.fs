@@ -31,9 +31,9 @@ let ``A license that isn't an SPDX expression is an error at the field`` () =
 
 [<Fact>]
 let ``A description that is blank, or not a string, is an error`` () =
-    for description in [ "\"  \""; "1" ] do
+    for description, code in [ "\"  \"", DiagnosticCodes.InvalidManifestValue.Code; "1", DiagnosticCodes.TypeMismatch.Code ] do
         match check $"""(package = (name = "acme.demo", version = "0.1.0", description = {description}))""" with
-        | Result.Error [ error ] -> Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
+        | Result.Error [ error ] -> Assert.Equal(code, error.Code)
         | other -> failwith $"%A{other}"
 
 [<Theory>]

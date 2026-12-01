@@ -85,7 +85,6 @@ module DiagnosticCodes =
     let UnknownKeywordKind = code 19 "Unknown keyword kind" Severity.Error
     let CodeInManifest = code 20 "Code in a manifest" Severity.Error
     let UnknownManifestField = code 21 "Unknown manifest field" Severity.Error
-    let MissingManifestField = code 22 "Missing manifest field" Severity.Error
     let InvalidManifestValue = code 23 "Invalid manifest value" Severity.Error
     let UnsupportedManifestField = code 24 "Manifest field not supported yet" Severity.Error
     let ModuleNotPublic = code 25 "Module not public" Severity.Error
@@ -314,7 +313,7 @@ module DiagnosticCodes =
           InvalidStandardLibraryModule; UnknownAttribute; MisplacedAttribute; InvalidDirective; DirectiveInPackage
           CodeInModuleBlock; UnexpectedAttributeArgument; PathImportWithoutAlias
           NamedModuleImportedByPath; EntrypointImported; ScriptInPackage; DuplicateModule; UnknownKeywordKind
-          CodeInManifest; UnknownManifestField; MissingManifestField; InvalidManifestValue; UnsupportedManifestField
+          CodeInManifest; UnknownManifestField; InvalidManifestValue; UnsupportedManifestField
           ModuleNotPublic; IndirectDependency; PackageCycle; PackageReachedTwice; VersionNotShipped; DefinitionWithoutValue; EntryInLibrary; ContextsJoined
           LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackageReplaced; ShippedPackagesNotSeeded; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
           UnknownAttachedType; UnknownContext; UnknownType; OutsideModuleBlock; NotImplemented

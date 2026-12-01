@@ -41,9 +41,9 @@ sort first in the same way.
 A `.nyxp` manifest is data, not a module, so it has no compile to read. Its hover and completion
 (`NyxCompiler.ManifestEditing`) read its tokens instead: the brackets open before the cursor, and the field names before
 them, say which record or list the cursor is in, so they work in a manifest that doesn't read yet. What a manifest's
-fields are, and what each one is, is `ManifestSchema`, which `Manifest` reads its field lists from too, so a new field is
-added in one place. A host's settings are read from the host the `host` record names, found as a build finds it
-(`Package.hostNamed`).
+fields are, and what each one is, is `ManifestSchema`. Reading a manifest checks it against the types of
+[`nanyx/manifest`](../stdlib/manifest) instead (`ManifestTypes`), so a new field is added to both. A host's settings
+are read from the host the `host` record names, found as a build finds it (`Package.hostNamed`).
 
 # Signature help
 

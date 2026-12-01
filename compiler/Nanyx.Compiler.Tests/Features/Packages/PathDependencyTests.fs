@@ -74,7 +74,7 @@ let ``A version is read as the versions it accepts, found through the lockfile``
 let ``A dependency without a path is an error`` () =
     let manifest = """(package = (name = "app", version = "0.1.0"), dependencies = [(package = "acme.util")])"""
     match Manifest.check "app.nyxp" manifest with
-    | Result.Error [ error ] -> Assert.Equal(DiagnosticCodes.MissingManifestField.Code, error.Code)
+    | Result.Error [ error ] -> Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
     | other -> failwith $"Unexpected: %A{other}"
 
 [<Fact>]

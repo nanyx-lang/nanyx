@@ -72,7 +72,7 @@ let ``A setting for a host that takes none is an error at the setting`` () =
 let ``A host without a package is an error`` () =
     let outcome = onPackage $"""host = (from = #version("{Toolchain.version}"))""" main [ "run" ]
     Assert.Equal(1, outcome.ExitCode)
-    Assert.Contains("error NYX0022: The host has no package, which it needs", outcome.StandardError)
+    Assert.Contains("app.nyxp:3:10: error NYX0201: Record field mismatch", outcome.StandardError)
 [<Theory>]
 [<InlineData("run")>]
 [<InlineData("build")>]

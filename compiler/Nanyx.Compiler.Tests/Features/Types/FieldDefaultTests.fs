@@ -97,3 +97,14 @@ export type Options = (url: string, timeout: int = bump(5))
 """
     let result = compileImporting moduleSource "import \"./mod\" as m\n\ndef o: m.Options = (url = \"x\")\n"
     Assert.Empty(result.Diagnostics)
+
+[<Fact>]
+let ``A literal of a type an imported type is made of has its defaults and optional fields filled in`` () =
+    // `Inner` is named in `Outer` by its own name, which the import's alias doesn't bring into scope.
+    let moduleSource =
+        """export type Inner = (a: int, b: int = 2, c?: string)
+
+export type Outer = (inner: Inner, d: list(Inner) = [])
+"""
+    let result = compileImporting moduleSource "import \"./mod\" as m\n\ndef o: m.Outer = (inner = (a = 1), d = [(a = 3, c = \"x\")])\n"
+    Assert.Empty(result.Diagnostics)

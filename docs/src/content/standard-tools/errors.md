@@ -372,41 +372,31 @@ To fix it, write the value itself: `lineWidth = 100`.
 
 # NYX0021: Unknown manifest field
 
-A record in the manifest has a field it doesn't take: the manifest itself, its `package`, a linter or host entry, a
-linter's `settings`, or its `rules`. The message lists the fields it takes.
+A linter's or a host's `settings` in the manifest names something it doesn't take: a rule the linter doesn't have, or a
+setting the host doesn't take. The message lists those it does. The rest of a manifest is checked by its type, so a
+field it doesn't have anywhere else is a type error, `NYX0201`.
 
 ```nanyx
 -- file: demo.nyxp
-package = (name = "demo", version = "0.1.0", src = ["*.nyx"])  -- error NYX0021: Package has no field 'src': its fields are 'name', 'version', 'sources', 'tests', 'description', 'license', 'repository', 'nanyx', 'host', 'hostLibrary'
+package = (name = "demo", version = "0.1.0")
+linters = [(package = "nanyx.lint", settings = (rules = (unusedBindngs = #error)))]  -- error NYX0021
 ```
 
-To fix it, correct the field's name, or remove it.
-
-# NYX0022: Missing manifest field
-
-The manifest has no `package`, its `package` has no `name` or `version`, or a linter or host entry has no `package`
-or `version`.
-
-```nanyx
--- file: demo.nyxp
-package = (name = "demo")  -- error NYX0022: Package has no version, which it needs
-```
-
-To fix it, add the field: `version = "0.1.0"`.
+To fix it, correct the name, or remove it.
 
 # NYX0023: Invalid manifest value
 
-A field of the manifest has a value of the wrong kind, such as a string where a list is expected, or a value its rule
-does not allow: a package name that isn't lower case with words separated by dots, a version that isn't a semantic
-version, a severity that isn't `#error`, `#warning`, `#info`, `#hint` or `#off`, or a linter or host package the
-compiler doesn't have. A package listed twice in `dependencies` is one too, at the repeat.
+A field of the manifest is of the right type but has a value that can't be used: a package name that isn't lower case
+with words separated by dots, a version that isn't a semantic version, a repository that isn't `owner/name`, or an
+entry for a package the compiler doesn't ship that has no `from`. A package listed twice in `dependencies` is one too,
+at the repeat. A value of the wrong type, such as a string where a list goes, is a type error, `NYX0201`.
 
 ```nanyx
 -- file: demo.nyxp
-package = (name = "demo", version = "0.1.0", sources = "*.nyx")  -- error NYX0023: Package's sources must be a list of strings, not the string "*.nyx"
+package = (name = "Demo", version = "0.1.0")  -- error NYX0023: Package's name "Demo" must be lower case, with words separated by dots, as `acme.web`
 ```
 
-To fix it, write the value the message asks for: `sources = ["*.nyx"]`.
+To fix it, write the value the message asks for: `name = "demo"`.
 
 # NYX0024: Manifest field not supported yet
 

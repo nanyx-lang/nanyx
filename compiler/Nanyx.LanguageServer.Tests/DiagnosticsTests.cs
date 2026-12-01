@@ -127,7 +127,7 @@ public sealed class DiagnosticsTests : LanguageServerTestBase
     }
 
     [Fact]
-    public async Task A_manifest_is_checked_not_compiled_and_its_problems_are_published_at_the_field()
+    public async Task A_manifest_is_checked_against_its_types_and_its_problems_are_published_at_the_field()
     {
         var uri = DocumentUri.FromFileSystemPath(TempPath("demo.nyxp"));
 
@@ -139,7 +139,7 @@ public sealed class DiagnosticsTests : LanguageServerTestBase
             """.ReplaceLineEndings("\n"));
 
         var diagnostic = Assert.Single((await NextPublished(uri)).Diagnostics!);
-        Assert.Equal("NYX0021", diagnostic.Code?.String);
+        Assert.Equal("NYX0201", diagnostic.Code?.String);
         Assert.Equal(new Range(2, 2, 2, 8), diagnostic.Range);
     }
 

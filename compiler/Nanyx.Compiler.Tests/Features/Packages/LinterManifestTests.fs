@@ -48,12 +48,17 @@ let ``A linter package declares its root, its name and its rules`` () =
     )
 
 [<Fact>]
-let ``A linter's declaration with a rule missing what it needs, of the wrong kind, or repeated is an error`` () =
+let ``A linter's declaration missing what it needs, or with a rule of the wrong severity, is a type error`` () =
+    let noName = errorsOf """(package = (name = "acme.lint", version = "1.0.0", linter = (root = "acme.lint", rules = [])))"""
+    Assert.Equal<string list>([ DiagnosticCodes.TypeMismatch.Code ], noName |> List.map fst)
+    Assert.EndsWith("where only the second has 'name'", snd noName.Head)
+    let off = errorsOf """(package = (name = "acme.lint", version = "1.0.0", linter = (root = "acme.lint", name = "acme", rules = [(id = "noTodo", title = "TODO", severity = #off)])))"""
+    Assert.Equal<string list>([ DiagnosticCodes.TypeMismatch.Code ], off |> List.map fst)
+
+[<Fact>]
+let ``A linter's declaration with a rule id that is reserved or repeated is an error`` () =
     Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code, "The package's linter has no name, which it needs"
-          DiagnosticCodes.MissingManifestField.Code, "A rule has no title, which it needs"
-          DiagnosticCodes.InvalidManifestValue.Code, "A rule's severity must be #error, #warning, #info, #hint, not #off"
-          DiagnosticCodes.InvalidManifestValue.Code, "Every linter has the rule 'linterFailed', which the compiler reports when the linter fails: give the rule another id"
+        [ DiagnosticCodes.InvalidManifestValue.Code, "Every linter has the rule 'linterFailed', which the compiler reports when the linter fails: give the rule another id"
           DiagnosticCodes.InvalidManifestValue.Code, "The rule 'noTodo' is declared twice, but each of a linter's rules has an id of its own: remove one" ],
         errorsOf
             """
@@ -63,8 +68,9 @@ let ``A linter's declaration with a rule missing what it needs, of the wrong kin
     version = "1.0.0"
     linter = (
       root = "acme.lint"
+      name = "acme"
       rules = [
-        (id = "noTodo", severity = #off)
+        (id = "noTodo", title = "TODO comment", severity = #warning)
         (id = "linterFailed", title = "Failed", severity = #warning)
         (id = "noTodo", title = "TODO comment", severity = #info)
       ]
@@ -103,8 +109,8 @@ let ``A linters entry names a linter package by its path or version`` () =
 [<Fact>]
 let ``A linter package's entry with no from is an error, unless the compiler ships it`` () =
     Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code,
-          "The linter 'acme.lint' has no `from`: give the directory its package is in, `from = #path(\"../lint\")`, or the version to download, `from = #version(\"1.0\")`" ],
+        [ DiagnosticCodes.InvalidManifestValue.Code,
+          "The compiler doesn't ship 'acme.lint', so its entry needs a `from`: give the directory its package is in, `from = #path(\"../lint\")`, or the version to download, `from = #version(\"1.0\")`" ],
         errorsOf
             """
 (
