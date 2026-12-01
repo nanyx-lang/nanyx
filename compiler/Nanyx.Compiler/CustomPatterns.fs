@@ -458,31 +458,122 @@ module internal CustomPatterns =
             let bindings = (subjects |> Map.toList |> List.collect (snd >> snd)) @ (results |> List.map fst)
             let rewritten = made (Match(scrutinees' @ (results |> List.map snd), arms'))
             Some (Block(bindings @ [ Statement.from matchExpr (ExprStatement rewritten) ])), errors
-    /// The pattern tags of `pattern`, an arm's pattern for one value, that are inside another pattern, where a match
-    /// can't use them, each with where it is written.
-    let private nestedUses (scope: Scope) (pattern: Pattern) : (Identifier * SourceSpan) list =
-        let isPattern tag = PatternSyntax.isPatternTag tag && (match resolve scope tag with Found _ -> true | _ -> false)
-        let parts = match pattern.Kind with AndPattern parts -> parts | _ -> [ pattern ]
-        parts
-        |> List.collect (fun part ->
-            let inner =
-                match part.Kind with
-                | TagPattern(tag, payload)
-                | ArgumentTagPattern(tag, _, payload) when isPattern tag -> Option.toList payload
-                | _ -> [ part ]
-            inner
-            |> List.collect Pattern.within
-            |> List.choose (fun within ->
-                match within.Kind with
-                | TagPattern(tag, _)
-                | ArgumentTagPattern(tag, _, _) when isPattern tag -> Some (tag, within.Span)
-                | _ -> None))
 
-    let private nestedPattern (tag: Identifier, span: SourceSpan) =
-        Diagnostics.at
-            DiagnosticCodes.PatternInsidePattern
-            span
-            $"`#{tag}` is a custom pattern, which a match runs on one of the values it matches, so it goes at the top of an arm's pattern for a value, or of an and-pattern there, not inside another pattern"
+    /// `pattern` with `f` applied to each pattern directly inside it.
+    let private mapPatternChildren (f: Pattern -> Pattern) (pattern: Pattern) : Pattern =
+        let kind =
+            match pattern.Kind with
+            | TuplePattern(patterns, hasRest) -> TuplePattern(List.map f patterns, hasRest)
+            | AndPattern patterns -> AndPattern(List.map f patterns)
+            | RecordPattern(name, patterns) -> RecordPattern(name, List.map f patterns)
+            | RecordMemberPattern(members, hasRest) -> RecordMemberPattern(members |> List.map (fun (name, p) -> name, f p), hasRest)
+            | ListPattern(patterns, rest) -> ListPattern(List.map f patterns, Option.map f rest)
+            | ListSplatMiddle(before, after) -> ListSplatMiddle(List.map f before, List.map f after)
+            | TagPattern(name, payload) -> TagPattern(name, Option.map f payload)
+            | ArgumentTagPattern(name, arguments, payload) -> ArgumentTagPattern(name, arguments, Option.map f payload)
+            | LiteralPattern _
+            | IdentifierPattern _
+            | WildcardPattern
+            | UnitPattern
+            | ElsePattern
+            | RangePattern _
+            | GuardPattern _ -> pattern.Kind
+        { pattern with Kind = kind }
+
+    /// The pattern `tag`, written in `pattern`, names in `scope`, if it is a pattern's tag; and whether what follows it in
+    /// brackets is its payload, to take apart, rather than the arguments it is given (`#DivisibleBy(3)`).
+    let private patternOf (scope: Scope) (pattern: Pattern) : (InScope * bool) option =
+        match pattern.Kind with
+        | TagPattern(tag, _) when PatternSyntax.isPatternTag tag ->
+            match resolve scope tag with
+            | Found found -> Some (found, not found.Shape.TakesArguments)
+            | _ -> None
+        | ArgumentTagPattern(tag, _, _) when PatternSyntax.isPatternTag tag ->
+            match resolve scope tag with
+            | Found found -> Some (found, true)
+            | _ -> None
+        | _ -> None
+
+    /// `pattern` with `f` applied to its payload, if it is a pattern's tag with one to take apart.
+    let private mapPayload (f: Pattern -> Pattern) (pattern: Pattern) : Pattern =
+        match pattern.Kind with
+        | TagPattern(tag, Some payload) -> { pattern with Kind = TagPattern(tag, Some (f payload)) }
+        | ArgumentTagPattern(tag, arguments, Some payload) -> { pattern with Kind = ArgumentTagPattern(tag, arguments, Some (f payload)) }
+        | _ -> pattern
+
+    /// The names `pattern`, a pattern's tag inside another pattern, binds: none in the arguments it is given.
+    let private boundByNested (scope: Scope) (pattern: Pattern) : Identifier list =
+        match patternOf scope pattern, pattern.Kind with
+        | Some (_, true), (TagPattern(_, Some payload) | ArgumentTagPattern(_, _, Some payload)) -> Pattern.boundNames payload
+        | _ -> []
+
+    /// A copy of `pattern`, a pattern's tag inside another pattern, that binds no names, as a guard runs it.
+    let private unbound (scope: Scope) (pattern: Pattern) : Pattern =
+        let rec fresh (p: Pattern) =
+            let copied = mapPatternChildren fresh p
+            { copied with Id = NodeId.next (); Kind = (match copied.Kind with IdentifierPattern _ -> WildcardPattern | kind -> kind) }
+        let copied = match patternOf scope pattern with Some (_, true) -> mapPayload fresh pattern | _ -> pattern
+        { copied with Id = NodeId.next () }
+
+    /// `arms` with each pattern's tag that is inside another pattern taken out of it (#1750), and the made-up matches that
+    /// run it, which `rewriteMatch` rewrites in turn, in the arm instead. Where the tag is, its arm binds the value it runs
+    /// on, and matches only if a guard that runs the pattern on that value finds the tag; an arm whose tag binds names
+    /// matches the value against it again in its body, to bind them:
+    ///
+    ///   | #some(#Parsed(n)) -> n     =>     | #some(__patternNested_9 & { v -> match v | #Parsed(_) -> true | _ -> false }) ->
+    ///                                           match __patternNested_9
+    ///                                             | #Parsed(n) -> n
+    ///                                             | _ -> crash(...)
+    ///
+    /// So the pattern runs only once its arm is reached, and a match that fails falls through to the next arms. A pattern
+    /// that always returns the one tag the arm takes, with a payload that takes anything, needs no guard, and the arm
+    /// counts for exhaustiveness as its outer pattern does; a guard counts as matching nothing for sure.
+    let private nestArms (scope: Scope) (madeMatch: Expression list -> MatchArm list -> Expression) (origin: Expression) (arms: MatchArm list) : MatchArm list =
+        let made kind = Expression.from origin kind
+        let lowerNested (nested: Pattern) (body: Expression) : Pattern * Expression =
+            let found, _ = (patternOf scope nested).Value
+            let shape = found.Shape
+            let name = PatternSyntax.nestedName nested.Id
+            let binds = not (boundByNested scope nested).IsEmpty
+            let payload = match nested.Kind with TagPattern(_, payload) | ArgumentTagPattern(_, _, payload) -> payload | _ -> None
+            let takesPayload = match patternOf scope nested with Some (_, true) -> true | _ -> false
+            let total =
+                not shape.IsPartial && not shape.ReturnsBool && shape.Tags.Length = 1
+                && (not takesPayload || payload |> Option.forall PatternSpace.isCatchAll)
+            let named = Pattern.at nested.Span (IdentifierPattern name)
+            let rematch (fallback: MatchArm list) =
+                madeMatch [ made (IdentifierExpr name) ] ([ [ nested ], body ] @ fallback)
+            if total then
+                (if binds then named, rematch [] else Pattern.at nested.Span WildcardPattern, body)
+            else
+                let checked = madeMatch [ made (IdentifierExpr name) ] [ [ unbound scope nested ], made (LiteralExpr(BoolLit true)); [ Pattern.at nested.Span WildcardPattern ], made (LiteralExpr(BoolLit false)) ]
+                let guard = Pattern.at nested.Span (GuardPattern(made (Lambda([ name, None ], checked, false))))
+                if binds then
+                    let unreachable = made (FunctionCall("crash", None, [ made (LiteralExpr(StringLit $"#{found.Shape.Tags.Head}: a nested pattern matched once and not again")) ]))
+                    Pattern.at nested.Span (AndPattern [ named; guard ]), rematch [ [ Pattern.at nested.Span WildcardPattern ], unreachable ]
+                else guard, body
+        // Each pattern's tag inside another pattern, outermost first, replaced in turn; the top of an arm's pattern for a
+        // value, a part of an and-pattern there, and a pattern's tag there are not inside one, but its payload is.
+        let nestOne (pattern: Pattern) (body: Expression) : Pattern * Expression =
+            let mutable body = body
+            let rec inner (p: Pattern) =
+                match patternOf scope p with
+                | Some _ ->
+                    let replaced, wrapped = lowerNested p body
+                    body <- wrapped
+                    replaced
+                | None -> mapPatternChildren inner p
+            let rec top (p: Pattern) =
+                match p.Kind, patternOf scope p with
+                | AndPattern parts, _ -> { p with Kind = AndPattern(List.map top parts) }
+                | _, Some (_, true) -> mapPayload inner p
+                | _, Some (_, false) -> p
+                | _, None -> inner p
+            let rewritten = top pattern
+            rewritten, body
+        arms
+        |> List.map (fun (patterns, body) ->
+            List.foldBack (fun pattern (rewritten, body) -> let pattern, body = nestOne pattern body in pattern :: rewritten, body) patterns ([], body))
 
     /// The def of a pattern the module declares, `written` its type and `body` its body, as one the type checker can
     /// check: the pattern's function. A partial pattern returns `PatternSyntax.noMatchTag` for `_`, among its tags and
@@ -538,14 +629,20 @@ module internal CustomPatterns =
                     let lineSpan = { span with Start = lineStart; End = lineStart; StartColumn = 0 }
                     [ { Title = $"Bind it with `def {name}`"
                         Edits = [ { Span = lineSpan; NewText = $"{indent}def {name} = {text}\n" }; { Span = value.Span; NewText = name } ] } ]
+        // A match the arms of a match are given in place of a pattern's tag inside another pattern is rewritten as that
+        // match is, its arms already rewritten.
+        let rec rewriteAt (current: Expression) (scrutinees: Expression list) (arms: MatchArm list) : ExpressionKind =
+            let scope = at scope current.Span
+            let madeMatch scrutinees arms =
+                let made = Expression.from current (Match(scrutinees, arms))
+                { made with Kind = rewriteAt made scrutinees arms }
+            let arms = nestArms scope madeMatch current arms
+            let rewritten, argumentErrors = rewriteMatch (bindBefore current) scope current scrutinees arms
+            errors.AddRange argumentErrors
+            rewritten |> Option.defaultValue (Match(scrutinees, arms))
         let visit (current: Expression) (kind: ExpressionKind) =
             match kind with
-            | Match(scrutinees, arms) ->
-                let scope = at scope current.Span
-                arms |> List.collect fst |> List.collect (nestedUses scope) |> List.map nestedPattern |> errors.AddRange
-                let rewritten, argumentErrors = rewriteMatch (bindBefore current) scope current scrutinees arms
-                errors.AddRange argumentErrors
-                rewritten |> Option.defaultValue kind
+            | Match(scrutinees, arms) -> rewriteAt current scrutinees arms
             | IdentifierExpr name when name = PatternSyntax.noMatch ->
                 errors.Add (noMatchOutsidePattern current.Span)
                 kind
@@ -564,7 +661,14 @@ module internal CustomPatterns =
                         | _ -> statement)
                     |> Block
                 | other -> other)
-        let inValue value = ExpressionRewrites.mapExpressionKinds visit (lowerLocal value)
+        // An `except` whose arms use a pattern's tag is the match it stands for (see `Except`), rewritten as any match is.
+        let exceptsAsMatches =
+            ExpressionRewrites.mapExpressionKinds (fun current kind ->
+                match kind with
+                | Except(value, arms) when arms |> List.collect fst |> List.collect Pattern.within |> List.exists (patternOf (at scope current.Span) >> Option.isSome) ->
+                    Except.asMatch current value arms
+                | other -> other)
+        let inValue value = ExpressionRewrites.mapExpressionKinds visit (exceptsAsMatches (lowerLocal value))
         let rec inItem (item: TopLevelItem) =
             match item.Kind with
             | Def(ValueDef(isExport, name, Some written, value)) when (PatternSyntax.shapeOf name).IsSome ->
