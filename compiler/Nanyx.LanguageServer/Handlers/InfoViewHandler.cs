@@ -484,7 +484,7 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
         }
 
         // The line's messages come first, and only when it has any.
-        var messages = Messages(uri, document, request.Position.Line);
+        var messages = Messages(_documents, uri, document, request.Position.Line);
         IEnumerable<InfoViewScope> messagesScope = messages.Count == 0
             ? []
             : [new InfoViewScope { Kind = "messages", Heading = "Messages", Sections = [], Messages = messages }];
@@ -611,22 +611,22 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
     /// The messages on <paramref name="line"/> of the document, each in full (see <see cref="InfoViewMessage"/>): those
     /// published on it, from this text's own compile, whose range takes in the line.
     /// </summary>
-    private static IReadOnlyList<InfoViewMessage> Messages(DocumentUri uri, OpenDocument document, int line)
+    private static IReadOnlyList<InfoViewMessage> Messages(DocumentStore documents, DocumentUri uri, OpenDocument document, int line)
     {
         var converted = document.ConvertedDiagnostics(uri);
         return converted.Own
             .Zip(converted.Origins)
             .Where(pair => pair.First.Range.Start.Line <= line && line <= pair.First.Range.End.Line)
-            .Select(pair => Message(uri, document, pair.First, pair.Second))
+            .Select(pair => Message(documents, uri, document, pair.First, pair.Second))
             .ToList();
     }
 
     /// <summary>
     /// <paramref name="published"/> in full: the headline and the body are the published message's first line and the
     /// rest, and <paramref name="origin"/>, the compiler's diagnostic it was made from, if any, gives the suggestions
-    /// and the fixes. A fix that edits another file is left out, as its quick fix is.
+    /// and the fixes, each with the edit its quick fix makes, in other files too (see <see cref="CodeActionHandler.EditOf"/>).
     /// </summary>
-    private static InfoViewMessage Message(DocumentUri uri, OpenDocument document, Diagnostic published, NyxCompiler.Diagnostic? origin)
+    private static InfoViewMessage Message(DocumentStore documents, DocumentUri uri, OpenDocument document, Diagnostic published, NyxCompiler.Diagnostic? origin)
     {
         var text = (published.Message.String ?? "").ReplaceLineEndings("\n");
         var lineEnd = text.IndexOf('\n');
@@ -648,8 +648,7 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                 .Select(related => new InfoViewItem { Text = related.Message, Detail = Place(uri, related.Location), Location = related.Location })
                 .ToList() ?? [],
             Fixes = origin?.Fixes
-                .Select(fix => CodeActionHandler.FixEdit(uri, document, fix) is { } edit ? new InfoViewFix { Title = fix.Title, Edit = edit } : null)
-                .OfType<InfoViewFix>()
+                .Select(fix => new InfoViewFix { Title = fix.Title, Edit = CodeActionHandler.EditOf(documents, uri, document, fix.Edits) })
                 .ToList() ?? []
         };
     }

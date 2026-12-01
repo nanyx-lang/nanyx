@@ -149,7 +149,8 @@ export type TextEdit = (span: Span, newText: string)
 
 A report is the rule that found it, by its `id`; where; the message; the one name a headline shows after the rule's
 title (`subject`, the binding an `unusedBindings` report is about); related places, each with what it is; and its fixes,
-each a list of text edits, which the editor offers as quick fixes. A linter doesn't choose a severity or a code:
+each a list of text edits, which the editor offers as quick fixes; an edit may be in another file, which the quick fix
+edits too. A linter doesn't choose a severity or a code:
 the host makes the report a diagnostic with the rule's code, `<name>/<rule>`, and the severity the project sets, or the
 rule's default.
 
