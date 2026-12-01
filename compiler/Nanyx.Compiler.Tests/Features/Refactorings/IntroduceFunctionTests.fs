@@ -227,3 +227,7 @@ let ``A selection inside a def that is not a whole expression is refused`` () =
 [<Fact>]
 let ``Nothing is offered outside any def`` () =
     Assert.Empty(snd (offersAt "[[import nanyx/math]]\n\ndef area = 1\n"))
+
+[<Fact>]
+let ``A selection of only spaces offers nothing`` () =
+    Assert.Empty(snd (offersAt """def keep: list(int) -> int = { xs ->[[   ]]0 }"""))
