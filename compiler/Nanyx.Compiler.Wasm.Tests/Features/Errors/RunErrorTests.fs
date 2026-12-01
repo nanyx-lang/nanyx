@@ -197,6 +197,31 @@ dbg(m \map.update("a", { v -> v + 10 }))
     Assert.Contains("(deferred from compile time)", outcome.StandardError)
     Assert.DoesNotContain("Runtime error", outcome.StandardError)
 
+/// A program that prints "before", then reaches `nope`, an unknown name, on line 3, where `line` is what it writes.
+let private reachesFormattedError (definitions: string) (line: string) =
+    let outcome = runSource (String.concat "\n" [ definitions; """println("before")"""; line; "" ])
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Equal("before\n", outcome.StandardOutput)
+    Assert.Matches(@"\.nyx:3:\d+: error NYX0101", outcome.StandardError)
+    Assert.Contains("error NYX0101: Unknown identifier 'nope': 'nope' is not in scope (deferred from compile time)", outcome.StandardError)
+    Assert.DoesNotContain("Runtime error", outcome.StandardError)
+
+[<Fact>]
+let ``Run - a deferred error in a value given to format is reported where the program reaches it (#3463)`` () =
+    reachesFormattedError "" """dbg(format(nope, "x"))"""
+
+[<Fact>]
+let ``Run - a deferred error in an interpolation hole with a spec is reported where the program reaches it (#3463)`` () =
+    reachesFormattedError "" """dbg("{nope:d}")"""
+
+[<Fact>]
+let ``Run - a deferred error in a hole with a spec in a string passed to println is reported where the program reaches it (#3463)`` () =
+    reachesFormattedError "" """println("x {nope:d}")"""
+
+[<Fact>]
+let ``Run - a deferred error given to a function that requires Format is reported where the program reaches it (#3463)`` () =
+    reachesFormattedError """def show: [Format(a)] a -> string = { x -> format(x, "") }""" """dbg(show(nope))"""
+
 [<Fact>]
 let ``Run - a lambda with a deferred error that is passed but never called lets the program run to its end (#3462)`` () =
     let source =
