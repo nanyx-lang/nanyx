@@ -675,14 +675,22 @@ module internal StructuralInstances =
                 match state.DerivedInstances |> Map.tryFind (ctxName, written) with
                 | Some name -> name, vars, state
                 | None ->
-                    // No two modules of a program write a definition of the same name.
+                    // Numbered by how many the module has derived, so that one program's names are the same however it
+                    // is compiled, and whatever was compiled before it (#3291). No two modules of a program write a
+                    // definition of the same name: an imported module's are named after it where they are inlined, but
+                    // the standard library's, which keep their names, so its own are named after its module here.
+                    let ordinal =
+                        match state.Home with
+                        | StandardLibraryModule moduleName -> $"{moduleName.Replace('.', '_')}_{state.DerivedInstances.Count + 1}"
+                        | SourceFile _
+                        | InMemory -> string (state.DerivedInstances.Count + 1)
                     let prefix =
                         if ctxName = EqualityOperators.context then EqualityOperators.builtInFunction
                         elif ctxName = WellKnownContexts.hashing.Context then WellKnownContexts.hashing.BuiltInFunction
                         elif ctxName = WellKnownContexts.ordering.Context then WellKnownContexts.ordering.BuiltInFunction
                         elif ctxName = formatting then "__tryFormat"
                         else "__toString"
-                    let name = $"{prefix}_{NodeId.next ()}"
+                    let name = $"{prefix}_{ordinal}"
                     let item = definition span ctxName name written (vars |> List.map (fun var -> names.[var.Id])) shape
                     name, vars,
                     { state with

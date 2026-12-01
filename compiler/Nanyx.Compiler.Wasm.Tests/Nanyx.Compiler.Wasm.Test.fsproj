@@ -26,6 +26,7 @@
     <Compile Include="..\FormatSpecTable.fs" Link="FormatSpecTable.fs" />
     <Compile Include="TestHelpers.fs" />
     <Compile Include="Features\Core\FunctionAndLocalsTests.fs" />
+    <Compile Include="Features\Core\ReproducibleOutputTests.fs" />
     <Compile Include="Features\Core\AllocatorTests.fs" />
     <Compile Include="Features\Core\CoreIrTests.fs" />
     <Compile Include="Features\Core\InliningTests.fs" />

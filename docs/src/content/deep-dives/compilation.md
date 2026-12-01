@@ -48,6 +48,11 @@ text to the binary format for `nanyx build` and `nanyx wasm` (below).
   (`main.ignore`, `CheckedModule.OwnRenames`), and its references to it are written so: the library's definition is
   kept, so the library's code, and the host's, which calls `ignore(provide(entry))`, still reach it. Its importers read
   the module by the names it writes.
+- A definition the compiler derives for a type, as a record's `toString` or a union's `==`, is numbered by how many its
+  module has derived before it, `__toString_2`, and a standard library module's after the module too,
+  `__toString_prelude_2`, since those keep their names where they are inlined (`StructuralInstances.derive`). So one
+  program compiles to the same WebAssembly however many times it is compiled, and whether its packages were read from
+  their source or from the package cache ([#3291](https://github.com/nanyx-lang/nanyx/issues/3291)).
 - Types are inlined under their own names, and so is a context, which the backend knows by its name. A context an
   imported module names that the program gives its name to another context, its own or one it imports, is renamed
   where the program meets it ([#3415](https://github.com/nanyx-lang/nanyx/issues/3415)): the host's `Clock`, beside a
