@@ -910,8 +910,8 @@ package cache and locked as any package from the index is, with the SHA-256 of i
 packs to another SHA-256 than the one the package index records for the same version, the copy its release attached:
 
 ```text
-warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.67.0'
-  = This compiler's nanyx.cli 0.67.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
+warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.68.0'
+  = This compiler's nanyx.cli 0.68.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
 ```
 
 The compiler builds with its own copy, which a lockfile it writes locks, so another machine that downloads the version
@@ -924,8 +924,8 @@ A warning, not an error: the build goes on. The package cache held a copy of a p
 compiler's version, that wasn't this compiler's, and the compiler replaced it with its own:
 
 ```text
-warning NYX0308: Stale copy of a shipped package replaced 'nanyx.cli.host 0.67.0'
-  = The package cache held a copy of nanyx.cli.host 0.67.0, in '…/.nanyx/packages/nanyx.cli.host/0.67.0', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. …
+warning NYX0308: Stale copy of a shipped package replaced 'nanyx.cli.host 0.68.0'
+  = The package cache held a copy of nanyx.cli.host 0.68.0, in '…/.nanyx/packages/nanyx.cli.host/0.68.0', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. …
 ```
 
 A compiler of the same version built from other sources leaves such a copy behind: one built from source whose
@@ -948,7 +948,7 @@ write to.
 # NYX0052: Package that needs another compiler
 
 The package's manifest says, with `nanyx` in its `package`, that it builds with a compiler newer than the one running,
-or with one compiler only, as `nanyx = "=0.67.0"`, which isn't the one running. The message names both versions:
+or with one compiler only, as `nanyx = "=0.68.0"`, which isn't the one running. The message names both versions:
 
 ```nanyx
 -- file: demo.nyxp
@@ -983,7 +983,7 @@ the new one. `nanyx.http` is the library's name now, so it is an error only wher
 ```nanyx
 -- file: demo.nyxp
 package = (name = "demo", version = "0.1.0")
-dependencies = [(package = "nanyx.console.core", from = #version("0.67.0"))]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
+dependencies = [(package = "nanyx.console.core", from = #version("0.68.0"))]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
 ```
 
 To fix it, write the new name, and change the imports of its modules to match: `nanyx.console.core/console` is
