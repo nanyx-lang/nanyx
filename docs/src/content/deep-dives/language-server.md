@@ -134,3 +134,10 @@ links; it reads no file. A field's or a tag's is found from the type it is read 
 `Hover.tagAt`, `Completion.Member.Record`): the definition of the innermost type the type is written as that documents
 it (`DocTables.namedTypes`), or else the only doc comment any type gives a field or tag of that name. A module's import
 path being completed has not been checked, so its doc comment is still read from its file (`Documentation.ofModule`).
+
+The names a def's lambda gives its parameters are kept the same way (`TypedModule.ParameterNames`, built by
+`ParameterNames.ofModule`, with a root module's merged from every module the compile checked), since a function's type
+numbers its positional parameters rather than naming them. The parameter-name inlay hints read them
+(`ParameterHints.at`, shown with `--parameter-name-hints`): before each argument of a direct call or a pipe that is a
+literal, a tag without a payload or `()`, the name of its parameter, unless it is a single letter or made up by the
+parser, the def takes one parameter, or the argument is the value piped.

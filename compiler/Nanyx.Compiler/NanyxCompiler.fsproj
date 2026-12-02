@@ -191,6 +191,7 @@
     <Compile Include="TestChecks.fs" />
     <Compile Include="TypedItems.fs" />
     <Compile Include="DocTables.fs" />
+    <Compile Include="ParameterNames.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="LiveMode.fs" />
     <Compile Include="Downloads.fs" />
@@ -226,6 +227,7 @@
     <Compile Include="NominalNames.fs" />
     <Compile Include="SemanticTokens.fs" />
     <Compile Include="TypeHints.fs" />
+    <Compile Include="ParameterHints.fs" />
     <Compile Include="Completion.fs" />
     <Compile Include="SignatureHelp.fs" />
     <Compile Include="SelectedExpression.fs" />
