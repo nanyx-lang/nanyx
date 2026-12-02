@@ -11,7 +11,8 @@ Every field a [package manifest](../tour/packages#package-manifests) may have, a
 The types a package's `.nyxp` manifest is a literal of: a [`Manifest`](#manifest), whose fields each type
 below describes. The compiler checks a manifest against them, as it checks any literal of a type,
 so a field misspelt, missing or of the wrong type is an ordinary type error. Their defaults are
-constant data, so reading a manifest runs nothing.
+constant data, so reading a manifest runs nothing. An editor's hover and completion in a manifest
+read them too, and their fields' doc comments.
 
 What a type can't say is checked after: a package name's form, a semantic version, a version
 requirement, an `owner/repo`, a commit SHA, and a dependency listed twice. A host's and a
