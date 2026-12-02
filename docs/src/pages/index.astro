@@ -1,6 +1,6 @@
 ---
 import { Code } from "astro:components";
-import { ArrowRight, Play } from "lucide-react";
+import { ArrowRight, Ban, Construction, History, Layers, Lock, Recycle, Regex, Ruler, Play } from "lucide-react";
 import Base from "@/layouts/Base.astro";
 import { getNav } from "@/lib/nav";
 import { sectionIcon } from "@/lib/icons";
@@ -14,7 +14,7 @@ const themes = { light: paperWhite as any, dark: inkNight as any };
 
 // The examples, the .nyx files in src/home, in this order. `RunDocExampleTests.fs` runs each, and checks it prints
 // what its last comments say; the playground link opens it as it is.
-const order = ["contexts", "patterns", "pipes"];
+const order = ["contexts", "patterns", "strings", "units", "pipes"];
 const sources = import.meta.glob<string>("../home/*.nyx", { query: "?raw", import: "default", eager: true });
 const examples = Object.entries(sources)
   .map(([path, code]) => {
@@ -34,6 +34,62 @@ const defaultOs: InstallOs = "linux";
 const steps = installSteps();
 
 const gettingStarted = nav.find((s) => s.dir === "getting-started")?.pages[0]?.path ?? "/docs";
+
+// What sets Nanyx apart, each linking to the page that explains it. Say what each lets you do, and claim only what is
+// built: anything planned belongs in Work in progress, not here.
+// A feature's text, with each `code` span set as code.
+const withCode = (text: string) => text.replace(/`([^`]+)`/g, "<code>$1</code>");
+
+const features = [
+  {
+    icon: Layers,
+    title: "Contexts",
+    text: "A function's type lists what it needs, such as a console, a clock, a database or an ordering on its elements, and its caller supplies it. Effects, dependency injection and typeclasses are one idea, and a test can pass a fake.",
+    href: "/docs/advanced/contexts",
+  },
+  {
+    icon: Construction,
+    title: "Deferred errors",
+    text: "A type error doesn't stop `nanyx run`. The program runs until it reaches the broken code, so you can try half a refactor, and `???` holds the place of code you haven't written. A release build refuses every error.",
+    href: "/docs/tour/error-handling#deferred-errors",
+  },
+  {
+    icon: Lock,
+    title: "Lifetimes in the types",
+    text: "A mutable cell, or anything a scoped context provides, can't escape the scope that made it. The type checker enforces it, with no borrow checker to fight.",
+    href: "/docs/advanced/memory",
+  },
+  {
+    icon: Recycle,
+    title: "Immutable, without the copying",
+    text: "Values never change under you. Memory is freed as soon as nothing refers to it, and reused in place when nothing else can see it, with no garbage collector.",
+    href: "/docs/deep-dives/reference-counting",
+  },
+  {
+    icon: Ruler,
+    title: "Units of measure",
+    text: "`1min + 30s` is `90s`, and adding a length to a time doesn't compile. Declare your own dimensions and units in a line each.",
+    href: "/docs/advanced/units-of-measure",
+  },
+  {
+    icon: Regex,
+    title: "Patterns that read text",
+    text: "The template that formats a string reads it back too: `\"{name}: {age:d}\"` as a pattern gives a string and an int, or tries the next arm.",
+    href: "/docs/advanced/string-patterns",
+  },
+  {
+    icon: History,
+    title: "Record, replay, debug",
+    text: "Record a run and replay it exactly. Every test and every request a server answers keeps a trace you can replay against changed code, and the debugger steps through a run line by line.",
+    href: "/docs/standard-tools/recording",
+  },
+  {
+    icon: Ban,
+    title: "No null, no exceptions, no warnings",
+    text: "Missing values and ordinary failures are tags you match exhaustively. The compiler reports only errors; style belongs to the linters you choose.",
+    href: "/docs/meta/principles",
+  },
+];
 ---
 
 <Base title="Nanyx docs">
@@ -47,10 +103,13 @@ const gettingStarted = nav.find((s) => s.dir === "getting-started")?.pages[0]?.p
           </div>
           <h1 class="text-4xl md:text-5xl font-bold tracking-tight">Nanyx</h1>
         </div>
+        <p class="text-2xl md:text-3xl font-semibold tracking-tight max-w-3xl mx-auto mb-4">
+          Ambitious types. Approachable code.
+        </p>
         <p class="text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto mb-10 leading-relaxed">
-          <span class="md:block">A type-safe, expressive language for building reliable software.</span>
-          {" "}
-          <span>Simple to learn. Powerful to use.</span>
+          Nanyx is a functional language that takes ideas from type-system research, such as effects in types, lifetimes
+          the compiler checks and units of measure, and makes them practical: inferred, readable, and runnable before
+          your program is finished.
         </p>
         <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-3 max-w-xs sm:max-w-none mx-auto">
           <a
@@ -194,7 +253,28 @@ const gettingStarted = nav.find((s) => s.dir === "getting-started")?.pages[0]?.p
       })();
     </script>
 
+    <section class="max-w-5xl mx-auto px-4 sm:px-6 pb-20">
+      <h2 class="text-2xl md:text-3xl font-bold tracking-tight mb-2 text-center">What makes Nanyx different</h2>
+      <p class="text-muted-foreground max-w-2xl mx-auto mb-10 text-center">
+        Safety you'd expect from a research language, in code that reads like a scripting language.
+      </p>
+      <div class="grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+        {
+          features.map((feature) => (
+            <a href={feature.href} class="group block">
+              <div class="h-10 w-10 rounded-lg bg-accent flex items-center justify-center mb-3">
+                <feature.icon className="h-5 w-5 text-primary" />
+              </div>
+              <h3 class="font-semibold mb-1.5 group-hover:text-primary transition-colors">{feature.title}</h3>
+              <p class="feature-text text-sm text-muted-foreground leading-relaxed" set:html={withCode(feature.text)} />
+            </a>
+          ))
+        }
+      </div>
+    </section>
+
     <section class="max-w-5xl mx-auto px-4 sm:px-6 pb-24">
+      <h2 class="text-xl font-semibold mb-6">Explore the docs</h2>
       <div class="grid gap-4 md:grid-cols-2">
         {
           nav.map((section) => {
@@ -271,7 +351,8 @@ const gettingStarted = nav.find((s) => s.dir === "getting-started")?.pages[0]?.p
   .install-steps a:hover {
     text-decoration: underline;
   }
-  .install-steps code:not(pre code) {
+  .install-steps code:not(pre code),
+  .feature-text code {
     font-size: 0.8125rem;
     padding: 0.1rem 0.3rem;
     border-radius: 0.25rem;
