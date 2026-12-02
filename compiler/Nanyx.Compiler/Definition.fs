@@ -177,6 +177,43 @@ let typeDefinitionAt (names: TypeNotation) (file: string) (result: CompileResult
             { Type = definition; Span = span; Note = note })
     | _ -> None
 
+/// The types and contexts `ty` names, each once, in the order it writes them: a nominal type's or an alias's name, then
+/// those in its arguments, but not in what it stands for.
+let rec private namedIn (ty: Ty) : Choice<NominalId, string> list =
+    let within = List.collect namedIn
+    match ty with
+    | TyNominal(id, args, _, _) -> Choice1Of2 id :: within args
+    | TyAlias(name, args, _)
+    | TyApply(name, args) -> Choice2Of2 name :: within args
+    | _ -> within (Ty.children ty)
+
+/// The symbol of the definition of each type the value at `offset` in the compiled root module has, as Go to Type
+/// Definition goes to it: of a value's name (a def, a parameter, a pattern variable), the type it is declared with, and
+/// anywhere else, the type of the innermost expression there, such as a field access. A type with arguments gives each
+/// type it names that has a definition, in the order it writes them (`list(Point)` gives `Point`; `list` has none). Empty
+/// when no value is at `offset`, or the module did not type-check.
+let typeDefinitionsAt (file: string) (result: CompileResult) (offset: int) : Symbol list =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let ofSymbol =
+            symbolAt file result offset
+            |> Option.filter (fun symbol -> symbol.Kind <> TypeDefinition && symbol.Kind <> ContextMember && symbol.Kind <> ImportedModule)
+            |> Option.bind (fun symbol ->
+                typed.SymbolTypes |> Map.tryFind symbol.Id |> Option.orElse (typed.ImportedTypes |> Map.tryFind symbol.Id))
+        let ty =
+            ofSymbol
+            |> Option.orElseWith (fun () -> Hover.expressionsAt offset syntax |> List.tryPick (fun expr -> typed.ExprTypes |> Map.tryFind expr.Id))
+        let definitionOf (named: Choice<NominalId, string>) =
+            match named with
+            | Choice1Of2 id -> typed.TypeDefs |> Map.tryPick (fun _ info -> if info.IsNominal && TypeDefInfo.nominalId info = id then Some info else None)
+            | Choice2Of2 name -> typed.TypeDefs |> Map.tryFind name
+            |> Option.bind (fun info -> info.Symbol)
+            |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id)
+        ty
+        |> Option.map (namedIn >> List.distinct >> List.choose definitionOf >> List.distinctBy _.Id)
+        |> Option.defaultValue []
+    | _ -> []
+
 /// Every name in the compiled root module that refers to a symbol, with the symbol, in the order they are written: a
 /// call's or pipe's function name, an operator, an identifier or qualified name, a qualified context member's name, or
 /// a type name. Empty when the module did not type-check.

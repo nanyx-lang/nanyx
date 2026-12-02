@@ -68,6 +68,22 @@ some, the mismatch it is reported as carries the fixes that write them, **Fill i
 with their defaults** (`FieldDefaults.withFillFixes`); where it leaves out only defaults, the file type-checks, and the
 refactoring **Write out the defaults** writes them (`Refactorings.WriteDefaults`).
 
+# Implementations and type definitions
+
+Go to Implementations (`NyxCompiler.Implementations` and `ImplementationHandler`) starts from the symbol under the cursor,
+as go to definition finds it. A context is given by a type that attaches a definition for each of its members, as the
+type checker builds an instance from them (`ContextInstances.synthesizeInstance`), and by a `use`. So for a context, it
+groups the attached definitions each compile can name (`TypedModule.ModuleNames`, `Point.compare` under `Point`), keeps
+the types that have every member, and adds each `use` whose value's type is the context. For a member, it finds the
+context declared before it in its file and keeps those types' definitions of that member. In a package it reads every
+file's compile, as find references does (`DocumentStore.CompilePackage`). A definition in the standard library counts only
+for a context of the standard library's, so a package's own context isn't given by `int.compare`.
+
+Go to Type Definition (`Definition.typeDefinitionsAt` and `TypeDefinitionHandler`) reads the type of the value's symbol
+(`TypedModule.SymbolTypes`, or `ImportedTypes` for an imported def) or, off a name, of the innermost expression there, and
+goes to the definition of each nominal type, alias or context the type names, outside what those stand for: `list(Point)`
+gives `Point`, as `list` has no definition.
+
 # References and highlights
 
 Find References (`ReferencesHandler`) finds the symbol at the cursor with `Definition.symbolAt` and the names that refer

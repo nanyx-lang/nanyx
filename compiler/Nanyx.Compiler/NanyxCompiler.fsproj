@@ -224,6 +224,7 @@
     <Compile Include="LambdaCaptureHover.fs" />
     <Compile Include="Evaluation.fs" />
     <Compile Include="Definition.fs" />
+    <Compile Include="Implementations.fs" />
     <Compile Include="NominalNames.fs" />
     <Compile Include="SemanticTokens.fs" />
     <Compile Include="TypeHints.fs" />
