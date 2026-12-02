@@ -406,7 +406,7 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                     // The def's number literals that nothing has settled are of their default types before its
                     // annotation is checked against its value (see `NumericLiterals`).
                     let finalState =
-                        Fractions.settleLiterals (fun _ -> true) finalState
+                        OperatorResults.settleLiterals (fun _ -> true) finalState
                         |> (match expectedDeclaredOpt with Some declared -> LowerBounds.dropWritten declared | None -> id)
                         |> LowerBounds.settle (fun _ -> true)
                     state <-
@@ -671,8 +671,8 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
         items <- items |> List.map (fun (index, item) -> index, withInferredAmbientContexts required item)
 
     // Each number literal is checked against its type, now that every type is known (see `NumericLiterals`), and each
-    // `/` on a type that settles gives its fraction (see `Fractions`).
-    state <- Fractions.settle (Fractions.settleLiterals (fun _ -> true) state |> LowerBounds.settle (fun _ -> true))
+    // `/` on a type that settles gives its fraction (see `OperatorResults`).
+    state <- OperatorResults.settle (OperatorResults.settleLiterals (fun _ -> true) state |> LowerBounds.settle (fun _ -> true))
     let checkedLiterals, literalErrors = NumericLiterals.check state
     state <- checkedLiterals
     errors <- errors @ literalErrors
