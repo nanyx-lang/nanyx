@@ -17,7 +17,9 @@ export type BadScan = (text: string, at: int, expected: string)
   `#some(3.14)`. Its one member gives `#badScan` for text the spec doesn't write.
 
   A spec reads only what it writes: `"7"` doesn't read by `05d`, which writes `"00007"`, and
-  `"1234"` doesn't read by `,d`, which writes `"1,234"`. What a spec writes may lose something, so
+  `"1234"` doesn't read by `,d`, which writes `"1,234"`. What a spec doesn't say isn't checked:
+  `f`, `e` and `%` with no precision read any number of digits after the point, so `"5"`, `"5.5"`
+  and `"5.000"` all read by `f`, and `"5.00"` only by `.2f`. What a spec writes may lose something, so
   what it reads is the value it writes as the text: `"3.14"` reads by `.2f` as `3.14`, which may
   not be the float that was written.
 
@@ -50,11 +52,40 @@ def scanWritten
   = { value, text, spec, of ->
     match tryFormat(value, spec)
       | #some(written) ->
-        if written == text
+        if written == text or scanAnyPlaces(value, text, spec)
           then #some(value)
           else scanBad(text, scanDiffer(written, text, 0), scanExpected(of, spec))
       | #badFormat(_) -> scanBad(text, 0, scanExpected(of, spec))
   }
+
+--| How many digits follow the first point in `text`, from the byte `at`: 0 if it has none.
+def scanPlaces: string, int -> int = { text, at ->
+  if at >= __nanyx_string_length(text)
+    then 0
+    else if __nanyx_string_byte_at(text, at) == 46
+      then fmtDigitsEnd(text, at + 1) - (at + 1)
+      else scanPlaces(text, at + 1)
+}
+
+--| Whether `spec` writes `value` as `text` with the digits after the point that `text` has, for a
+  spec that writes a float with a fixed point, `f`, `e` or `%`, and says no precision: such a spec
+  reads any number of digits after the point, so `"5"`, `"5.5"` and `"5.000"` all read by `f`.
+def scanAnyPlaces: [Format(a)] a, string, string -> bool = { value, text, spec ->
+  match fmtSpec(spec, "float")
+    | #badFormat(_) -> false
+    | #some(parsed) ->
+      def kind = parsed.kind
+      def fixedPoint = kind == "f" or kind == "F" or kind == "e" or kind == "E" or kind == "%"
+      def places = scanPlaces(text, 0)
+
+      if parsed.precision >= 0 or not fixedPoint or places > 9 then false else
+        def withPlaces = __nanyx_string_slice(spec, 0, parsed.kindAt) ++ ".{places}" ++
+          scanDrop(spec, parsed.kindAt)
+
+        match tryFormat(value, withPlaces)
+          | #some(written) -> written == text
+          | #badFormat(_) -> false
+}
 
 --| `s` without each `fill` at its start.
 def scanTrimStart: string, string -> string = { s, fill ->

@@ -1,0 +1,14 @@
+-- A string pattern reads text back into typed values.
+def describe = { (line: string) ->
+  match line
+    | "{name}: {age:d}" -> "{name} is {age + 1} next year"
+    | "# {_}" -> "a comment"
+    | _ -> "not a line I know"
+}
+
+println(describe("Ann: 32"))
+println(describe("Bob: old"))
+println(describe("# to do"))
+-- Ann is 33 next year
+-- not a line I know
+-- a comment

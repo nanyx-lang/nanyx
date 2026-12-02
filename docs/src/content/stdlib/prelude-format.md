@@ -92,7 +92,8 @@ gives `#badFormat` for a spec the type doesn't take; [`format`](#format-1) write
 program with the reason.
 
 The prelude has an instance for `int`, `float`, the sized numbers, `string`, `char`, `bool` and
-`Instant`, and the compiler makes one for each unit quantity. The numbers, strings, chars and bools take Python's format-spec mini-language: `[[fill]
+`Instant`, and the compiler makes one for each unit quantity. The numbers, strings, chars and
+bools take a format-spec mini-language after Python's, `[[fill]
 align][sign][z][#][0][width][grouping][.precision][type]`, where
 
 - `align` is `<` (left), `>` (right), `^` (centred) or `=` (padded after the sign), with the
@@ -107,7 +108,11 @@ align][sign][z][#][0][width][grouping][.precision][type]`, where
 - `grouping` is `,` or `_`, written between each three digits of a number's whole part, or `_`
   between each four of a binary, octal or hexadecimal one;
 - `precision` is a float's digits after its point (`f`, `e`, `%`) or its significant digits
-  (`g`), or the most characters of a string, which is cut to them;
+  (`g`, 6 if none is written), or the most characters of a string, which is cut to them. With
+  none, `f`, `e` and `%` write as many digits after the point as the value needs to be read back
+  exactly, and no point if it needs none: `format(5.0, "f")` is `"5"`, `format(5.5, "f")` is
+  `"5.5"`, and `format(0.25, "%")` is `"25%"`. This is where it parts from Python's, whose
+  default is 6;
 - `type` is how a number is written: `d` in decimal, `b` in binary, `o` in octal, `x` and `X` in
   hexadecimal, `e` and `E` with an exponent, `f` and `F` with a fixed point, `g` and `G` the
   shorter of those two, `%` as a percentage. An integer takes them all, and is written as a float

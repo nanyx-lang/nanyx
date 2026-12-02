@@ -39,7 +39,9 @@ law a prism keeps (`preview p (review p a) == Just a`). Some specs throw informa
 | `%y` | the century |
 | `%A`, `%a` | nothing, but the day of the week must agree with the date |
 
-These still read, and only the other way round holds: `format(scan(s, F), F)` is `s`. The compiler reports no
+These still read, and only the other way round holds: `format(scan(s, F), F)` is `s`. A spec that names no precision is
+the reverse case: `f`, `e` and `%` then write as many digits as the value needs and read any number, so `scan(format(F,
+v), F)` holds but `"5.000"` read by `{n:f}` is written back as `"5"`. The compiler reports no
 warnings, so this isn't one; a default-linter rule could say so later, if it turns out to matter. The law can fail
 because of the values too: a `name` with `": "` in it, written by `"{name}: {age:d}"`, doesn't read back.
 
@@ -118,7 +120,10 @@ template could be compiled as Python's `parse` compiles one, with a regular expr
 
 1. **A hole without a spec is a `string`.** Another type is written as an annotation, `"{(id: TodoId)}"`, and read
    through `FromString`. It is never inferred from how the name is used.
-2. **Reading is strict.** A hole reads only what its spec writes. A lenient mode is [still open](#lenient-reading).
+2. **Reading is strict where the spec says something.** A hole reads only what its spec writes, and only what the spec
+   writes out is checked: `f`, `e` and `%` with no precision write as many digits as a value needs, so they read any
+   number of digits after the point (decided 2026-12-02, when Python's default of six places was dropped). A lenient
+   mode for what a spec does say is [still open](#lenient-reading).
 3. **The context is `Scan`.**
 4. **Templates as custom pattern bodies are left for later** ([above](#templates-as-pattern-bodies-and-links-from-routes)).
 5. **A path stays a list of segments.** Whether a path should be one string is [still open](#a-path-as-one-string).

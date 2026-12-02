@@ -45,7 +45,9 @@ How a value of type `a` is read back from text by a format spec, as `Format` wri
 `#some(3.14)`. Its one member gives `#badScan` for text the spec doesn't write.
 
 A spec reads only what it writes: `"7"` doesn't read by `05d`, which writes `"00007"`, and
-`"1234"` doesn't read by `,d`, which writes `"1,234"`. What a spec writes may lose something, so
+`"1234"` doesn't read by `,d`, which writes `"1,234"`. What a spec doesn't say isn't checked:
+`f`, `e` and `%` with no precision read any number of digits after the point, so `"5"`, `"5.5"`
+and `"5.000"` all read by `f`, and `"5.00"` only by `.2f`. What a spec writes may lose something, so
 what it reads is the value it writes as the text: `"3.14"` reads by `.2f` as `3.14`, which may
 not be the float that was written.
 

@@ -1,4 +1,4 @@
-/// Every piece of Nanyx in the repository: each `.nyx` file, each `nanyx` code block in the docs, and each source
+/// Every piece of Nanyx in the repository: each `.nyx` file, each `nanyx` code block in the docs and README, and each source
 /// the compiler's tests write in a triple-quoted string. The parser's rewrite is checked against all of it (see the
 /// Work in progress page "The parser").
 module Nanyx.Parser.Corpus
@@ -54,11 +54,12 @@ let files =
 
 let private codeBlock = Regex(@"^([ \t]*)```nanyx([^\n]*)\n(.*?)^[ \t]*```", RegexOptions.Singleline ||| RegexOptions.Multiline)
 
-/// Each ```` ```nanyx ```` block in the docs, named by its file and the line of its fence. A block indented in a list
-/// loses its fence's indent.
+/// Each ```` ```nanyx ```` block in the docs and the repository's README, named by its file and the line of its fence. A
+/// block indented in a list loses its fence's indent.
 let docBlocks =
     lazy
         filesNamed "*.md" (Path.Combine(repositoryRoot, "docs", "src", "content"))
+        |> Seq.append [ Path.Combine(repositoryRoot, "README.md") ]
         |> Seq.collect (fun path ->
             let text = (File.ReadAllText path).ReplaceLineEndings "\n"
             codeBlock.Matches text
