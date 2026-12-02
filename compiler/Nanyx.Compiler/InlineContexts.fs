@@ -31,15 +31,33 @@ module internal InlineContexts =
         | TyTag(_, Some g), TyTag(_, Some s) -> bindingOf parameter g s
         | _ -> None
 
-    /// The one parameter of the prelude's context `context` and the type of its member `memberName`. Its associated
-    /// types, as `Num`'s `fraction`, are parameters after it (see `AssociatedTypes`).
-    let private declaredMember (state: InferState) (context: Identifier) (memberName: Identifier) : (TyVar * Ty) option =
+    /// The member `memberName` of one of the prelude's contexts as it is declared: the context's one parameter, its
+    /// associated types, as `Num`'s `fraction`, which are parameters after it (see `AssociatedTypes`), each with its name,
+    /// and the member's type.
+    type private Declared =
+        { Parameter: TyVar
+          Associated: (Identifier * TyVar) list
+          MemberTy: Ty }
+
+    /// The member `memberName` of the prelude's context `context` as it is declared.
+    let private declaredMember (state: InferState) (context: Identifier) (memberName: Identifier) : Declared option =
         match state.TypeDefs |> Map.tryFind context with
-        | Some ({ Parameters = parameter :: _ } as info) when info.Parameters.Length - info.AssociatedTypes.Length = 1 ->
+        | Some ({ Parameters = parameter :: associated } as info) when info.Parameters.Length - info.AssociatedTypes.Length = 1 ->
             match Unifier.unalias info.Underlying with
-            | TyRecord(fields, _) -> fields |> Map.tryFind memberName |> Option.map (fun memberTy -> parameter, memberTy)
+            | TyRecord(fields, _) ->
+                fields
+                |> Map.tryFind memberName
+                |> Option.map (fun memberTy -> { Parameter = parameter; Associated = List.zip info.AssociatedTypes associated; MemberTy = memberTy })
             | _ -> None
         | _ -> None
+
+    /// The type of the member `declared` at the type `forTy`, with those of its context's associated types `associated`
+    /// names, as `delta` of `Sub`, the types given for them.
+    let private declaredAt (declared: Declared) (forTy: Ty) (associated: (Identifier * Ty) list) : Ty =
+        let given =
+            declared.Associated
+            |> List.choose (fun (name, parameter) -> associated |> List.tryFind (fst >> (=) name) |> Option.map (fun (_, ty) -> parameter, ty))
+        Unifier.applyToParameters (declared.Parameter :: List.map fst given) (forTy :: List.map snd given) declared.MemberTy
 
     /// What to write in place of requiring `memberName`, which no operator reads or no context of the prelude has.
     let private advice (state: InferState) (memberName: Identifier) =
@@ -51,11 +69,13 @@ module internal InlineContexts =
             $": it is 'not' of '{EqualityOperators.equals}', so require [{EqualityOperators.context}(a)]"
         | None -> ""
 
-    /// A member a def's type requires, as it is read: the type it is required at, and where it is written.
+    /// A member a def's type requires, as it is read: the type it is required at, the types its type gives its
+    /// context's associated types, by name, and where it is written.
     type private Required =
         { Operator: Identifier
           WrittenTy: Ty
           ForTy: Ty
+          Associated: (Identifier * Ty) list
           At: SourceSpan }
 
     /// The member the item `ctx` requires, `memberName` at the type `memberType`, as it is read (`toTy` reads a type).
@@ -67,30 +87,45 @@ module internal InlineContexts =
         else
             match OperatorContexts.smallest state memberName |> Option.bind (fun context -> declaredMember state context memberName |> Option.map (fun found -> context, found)) with
             | None -> Error [ Diagnostics.at DiagnosticCodes.OperatorRequiredByMember ctx.Span $"No context in the prelude has a member '{written}'{advice state memberName}" ]
-            | Some (context, (parameter, declaredTy)) ->
+            | Some (context, declared) ->
                 let writtenTy, next = toTy state memberType
-                match bindingOf parameter declaredTy writtenTy with
-                | Some forTy when Unifier.applyToParameters [ parameter ] [ forTy ] declaredTy = writtenTy ->
-                    Ok ({ Operator = memberName; WrittenTy = writtenTy; ForTy = forTy; At = ctx.Span }, next)
+                let associated =
+                    declared.Associated
+                    |> List.choose (fun (name, parameter) -> bindingOf parameter declared.MemberTy writtenTy |> Option.map (fun ty -> name, ty))
+                match bindingOf declared.Parameter declared.MemberTy writtenTy with
+                | Some forTy when declaredAt declared forTy associated = writtenTy ->
+                    Ok ({ Operator = memberName; WrittenTy = writtenTy; ForTy = forTy; Associated = associated; At = ctx.Span }, next)
                 | _ ->
-                    let declared = Unifier.tyToDisplayString Ascii declaredTy
+                    let declared, parameter = Unifier.tyToDisplayString Ascii declared.MemberTy, declared.Parameter
                     let parameterText = Unifier.tyToDisplayString Ascii (TyVar parameter)
                     Error [ Diagnostics.at DiagnosticCodes.OperatorRequiredByMember memberType.Span $"'{written}' is '{declared}' in {context}({parameterText}), which '{Unifier.tyToDisplayString Ascii writtenTy}' is not for any '{parameterText}'" ]
 
     /// The prelude's contexts that the members `required`, all of the type `forTy`, are read through, each written as a
-    /// def's type writes it: `Add(a)`. Each member must have the type it is written with in the context it is read through.
+    /// def's type writes it: `Add(a)`, or with the associated types the members' types give, `Sub(a, delta = a)`. Each
+    /// member must have the type it is written with in the context it is read through.
     let private contextsFor (state: InferState) (forTy: Ty) (required: Required list) : Result<string list, Diagnostic list> =
         let span = required.Head.At
         match OperatorContexts.covering state (required |> List.map _.Operator |> List.distinct) with
         | Some contexts when (forTy |> function TyVar v -> v.Name.IsSome | _ -> false) ->
+            let through (r: Required) =
+                OperatorContexts.having state contexts r.Operator
+                |> Option.bind (fun context -> declaredMember state context r.Operator |> Option.map (fun declared -> context, declared))
             let mismatched =
+                required |> List.filter (fun r -> through r |> Option.forall (fun (_, declared) -> declaredAt declared forTy r.Associated <> r.WrittenTy))
+            // The associated types the members read through `context` give, as the context's arguments write them.
+            let associatedOf (context: Identifier) =
                 required
-                |> List.filter (fun r ->
-                    OperatorContexts.having state contexts r.Operator
-                    |> Option.bind (fun context -> declaredMember state context r.Operator)
-                    |> Option.forall (fun (parameter, declaredTy) -> Unifier.applyToParameters [ parameter ] [ forTy ] declaredTy <> r.WrittenTy))
+                |> List.choose (fun r ->
+                    match through r with
+                    | Some (readThrough, declared) when readThrough = context ->
+                        Some (r.Associated |> List.filter (fun (name, _) -> declared.Associated |> List.exists (fst >> (=) name)))
+                    | _ -> None)
+                |> List.concat
+                |> List.distinctBy fst
+                |> List.map (fun (name, ty) -> $", {name} = {Unifier.tyToDisplayString Source ty}")
+                |> String.concat ""
             match mismatched with
-            | [] -> Ok (contexts |> List.map (fun context -> $"{context}({Unifier.tyToDisplayString Source forTy})"))
+            | [] -> Ok (contexts |> List.map (fun context -> $"{context}({Unifier.tyToDisplayString Source forTy}{associatedOf context})"))
             | _ ->
                 mismatched
                 |> List.map (fun r ->

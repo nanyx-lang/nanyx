@@ -8,8 +8,9 @@ open NyxCompiler.InferState
 /// prefix `-` reads `negate`, through the prelude's smallest context that has it (see `OperatorContexts`): `+` through
 /// `Add`, whose members are `zero` and `` `+` ``, `-` through `Sub`, whose member is `` `-` ``, prefix `-` through
 /// `Negate`, whose member is `negate`, and `*`, `/`, `//` and `%` through `Num`, which has `Add`'s, `Sub`'s and
-/// `Negate`'s members and those four, and `fromInt`. Each gives
-/// a value of its operands' type, but `/`, which gives their `fraction` (see `OperatorResults`). On a type that attaches the member, or a type variable of a function that
+/// `Negate`'s members and those four, and `fromInt`. Each gives a value of its operands' type, but `/`, which gives
+/// their `fraction`, and `-`, which gives their `delta` (see `OperatorResults`). On a type that attaches the member, or a
+/// type variable of a function that
 /// requires the context of it, the operator calls the member (see `OperatorCalls`). The compiler's own instances for
 /// `int` and `float` are the members the prelude attaches to them, which are what generic code is passed.
 ///
@@ -112,9 +113,11 @@ module internal ArithmeticOperators =
         | _ -> Ok (addConstraint leftTy numberTy state)
 
     /// The type of `expr`, the built-in arithmetic operator `op` on operands of the type `operandTy`, and `state` with it
-    /// recorded: that type, or its `fraction` for `/` (see `OperatorResults`).
+    /// recorded: that type, or its `fraction` for `/` and its `delta` for `-` (see `OperatorResults`).
     let resultOf (state: InferState) (expr: Expression) (op: string) (operandTy: Ty) : Ty * InferState =
-        if op = divide then OperatorResults.resultOf state expr.Span operandTy else operandTy, state
+        match OperatorResults.ofOperator op with
+        | Some result -> OperatorResults.resultOf result state expr.Span operandTy
+        | None -> operandTy, state
 
     /// What a literal operand of an arithmetic operator or a comparison is, where it is not the literal it would be
     /// elsewhere.

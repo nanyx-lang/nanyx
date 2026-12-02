@@ -36,7 +36,7 @@ let ``Adding and negating values of a type variable calls the members of the Add
     let source =
         normalized """def double: [Add(a)] a -> a = { x -> x + x }
 def orZero: [Add(a)] a -> a = { x -> x + 0 }
-def flip: [Add(a), Sub(a), Negate(a)] a -> a = { x -> 0 - x + -x }
+def flip: [Add(a), Sub(a, delta = a), Negate(a)] a -> a = { x -> 0 - x + -x }
 def total = [1.5, 2.5] \list.sum
 """
     let result = Compiler.compile source

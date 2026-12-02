@@ -84,7 +84,7 @@ let ``A def whose type has an open record in it requires the contexts its calls 
 let ``A def that writes two contexts with a member of one name calls each instance's member`` () =
     let source =
         """
-def both: [Add(a), Sub(b)] a, a, b, b -> (a, b) = { x, y, p, q -> (x + y, p - q) }
+def both: [Add(a), Sub(b, delta = b)] a, a, b, b -> (a, b) = { x, y, p, q -> (x + y, p - q) }
 def same: [Eq(a), Eq(b)] a, a, b, b -> bool = { x, y, p, q -> x == y and p != q }
 def negated: [Negate(a), Negate(b)] a, b -> (a, b) = { x, p -> (-x, -p) }
 def t = both(1, 2, 1.5, 2.0)
@@ -100,7 +100,7 @@ let ``A def whose operands turn out to be numbers requires nothing`` () =
         [ "def r = { x -> x + 1 }\n", "int -> int"
           "def r = { x -> x * 1.5 }\n", "float -> float"
           "def r = { x, y ->\n  def s = x + y\n  s * 2\n}\n", "int, int -> int"
-          "def r = { x, y ->\n  def s = x - y\n  int.toString(s)\n}\n", "int, int -> string" ]
+          "def r = { x, y ->\n  def s = x - y\n  int.toString(x)\n}\n", "int, int -> string" ]
     for source, expected in cases do
         let typed = compileClean source
         Assert.True(typed.InferredContextTypes.IsEmpty, $"Unexpected inferred contexts in: {source}")

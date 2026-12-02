@@ -54,13 +54,21 @@ export def int.toFloat: int -> float = { n ->
   one by attaching the two members, `def Money.zero = ...` and `` def Money.`+` = ... ``.
 export context Add(a) = (zero: a, `+`: (a, a) -> a)
 
---| The values of type `a` that subtract. `x - y` is read through it. A type gets one by attaching
-  `` def Money.`-` = ... ``.
-export context Sub(a) = (`-`: (a, a) -> a)
+--| The values of type `a` that subtract. `x - y` is read through it, and gives their `delta`, the
+  type's associated type: the type itself for numbers and measured values, and a `Time` for two
+  `Instant`s. A type gets one by attaching `` def Money.`-` = ... ``. A function that subtracts
+  what a subtraction gives requires the two to be one type, as in `[Sub(a, delta = a)]`.
+export context Sub(a) = (delta: type, `-`: (a, a) -> delta)
 
 --| The values of type `a` that have an opposite. `-x` is read through it. A type gets one by
   attaching `def Money.negate = ...`.
 export context Negate(a) = (negate: a -> a)
+
+--| The values of type `a` that a difference moves: `offset(x, d)` is `x` moved by `d`, a `delta`,
+  and `scale(d, n)` is `d` taken `n` times. A number is moved by a number and an `Instant` by a
+  `Time`, so an interval of either can be counted through in steps. A type gets one by attaching
+  the two members, `def Day.offset = ...` and `def Day.scale = ...`.
+export context Offset(a) = (delta: type, offset: (a, delta) -> a, scale: (delta, int) -> delta)
 
 --| The numbers of type `a`: [`Add`]'s, [`Sub`]'s and [`Negate`]'s members, and `x * y`, `x / y`,
   `x // y` and `x % y`. In a function whose type requires it, any other integer literal beside a
@@ -113,6 +121,16 @@ export def int.`-`: int, int -> int = { x, y ->
 --| `n` with its sign changed.
 export def int.negate: int -> int = { n ->
   -n
+}
+
+--| `n` moved by `d`: `n + d`. `int`'s [`Offset`].
+export def int.offset: int, int -> int = { n, d ->
+  n + d
+}
+
+--| `d` taken `times` times: `d * times`.
+export def int.scale: int, int -> int = { d, times ->
+  d * times
 }
 
 --| `x` times `y`.
@@ -203,6 +221,16 @@ export def float.`-`: float, float -> float = { x, y ->
 --| `x` with its sign changed: `float.negate(0.0)` is negative zero.
 export def float.negate: float -> float = { x ->
   -x
+}
+
+--| `x` moved by `d`: `x + d`. `float`'s [`Offset`].
+export def float.offset: float, float -> float = { x, d ->
+  x + d
+}
+
+--| `d` taken `times` times: `d * times`, so a step taken ten times is ten steps, with one rounding.
+export def float.scale: float, int -> float = { d, times ->
+  d * int.toFloat(times)
 }
 
 --| `x` times `y`.
