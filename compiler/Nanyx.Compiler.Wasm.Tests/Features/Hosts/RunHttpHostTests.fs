@@ -77,7 +77,7 @@ def main: Request -> Response = { request -> Response.text(200, "ok") }
     let start = Diagnostics.ProcessStartInfo(host, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = directory.Path)
     for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile; Path.Combine(directory.Path, "src", "main.nyx") ] do
         start.ArgumentList.Add argument
-    use program = Diagnostics.Process.Start start
+    use program = startChild start
     let errors = Text.StringBuilder()
     program.ErrorDataReceived.Add(fun line -> if not (isNull line.Data) then lock errors (fun () -> errors.AppendLine line.Data |> ignore))
     program.BeginErrorReadLine()
