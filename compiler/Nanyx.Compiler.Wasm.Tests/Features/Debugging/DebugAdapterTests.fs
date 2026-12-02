@@ -357,12 +357,15 @@ let private terminalSession (directory: string) (options: string list) (input: s
     let start = Diagnostics.ProcessStartInfo(host, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, WorkingDirectory = directory)
     for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile ] @ options @ [ "main.nyx" ] do
         start.ArgumentList.Add argument
-    let program = Diagnostics.Process.Start start
+    let program = startChild start
     program.StandardInput.Write(input: string)
     program.StandardInput.Close()
     let deadline = DateTime.UtcNow.AddSeconds 60.0
     while not (File.Exists portFile) && DateTime.UtcNow < deadline && not program.HasExited do
         Thread.Sleep 50
+    if not (File.Exists portFile) then
+        program.Dispose()
+        failwith "nanyx run --debug wrote no port"
     let port = int (File.ReadAllText portFile)
     let client = new Net.Sockets.TcpClient("127.0.0.1", port)
     program, client

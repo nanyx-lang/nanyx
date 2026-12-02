@@ -39,13 +39,13 @@ let private debugSession (directory: string) (options: string list) =
     let start = Diagnostics.ProcessStartInfo(host, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = directory)
     for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "test"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile; "--format"; "json" ] @ options @ [ directory ] do
         start.ArgumentList.Add argument
-    let program = Diagnostics.Process.Start start
+    let program = startChild start
     let deadline = DateTime.UtcNow.AddSeconds 120.0
     while not (File.Exists portFile) && DateTime.UtcNow < deadline && not program.HasExited do
         Thread.Sleep 50
     if not (File.Exists portFile) then
-        program.Kill()
-        failwith $"nanyx test --debug wrote no port: {program.StandardError.ReadToEnd()}"
+        program.Dispose()
+        failwith "nanyx test --debug wrote no port"
     program, new Net.Sockets.TcpClient("127.0.0.1", int (File.ReadAllText portFile))
 
 [<Fact>]

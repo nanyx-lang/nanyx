@@ -450,6 +450,25 @@ type TempDirectory() =
     interface IDisposable with
         member _.Dispose() = try Directory.Delete(path, true) with _ -> ()
 
+/// A process a test starts, which disposing kills with everything it started, if it is still running: when a test fails
+/// before its child exits, a child left running keeps the test host's output pipe open, which it inherited, and
+/// `dotnet test` never finishes.
+type ChildProcess() =
+    inherit Process()
+
+    override this.Dispose(disposing: bool) =
+        if disposing then
+            try
+                if not this.HasExited then this.Kill true
+            with _ -> ()
+        base.Dispose disposing
+
+/// Starts a process as `start` says, as a `ChildProcess`.
+let startChild (start: ProcessStartInfo) : ChildProcess =
+    let child = new ChildProcess(StartInfo = start)
+    child.Start() |> ignore
+    child
+
 /// `nanyx run --memory` with `options` on a script of `source`, which writes its memory report to stderr after the
 /// program's own.
 let runWithMemoryReportUsing (options: string list) (source: string) : RunOutcome =
