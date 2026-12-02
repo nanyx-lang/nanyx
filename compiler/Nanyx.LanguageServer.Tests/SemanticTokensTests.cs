@@ -311,6 +311,67 @@ public sealed class SemanticTokensTests : LanguageServerTestBase
                 .Select(token => (token.Line, token.Character, token.Text, token.Type, token.Modifiers)));
     }
 
+    [Fact]
+    public async Task A_patterns_declaration_has_tokens_only_for_its_tags_and_what_it_names()
+    {
+        // A pattern's def has a made-up name, which its declaration doesn't write; it once took a token over the end of
+        // the declaration's signature, `at -> float) | _`, which covered the colours the grammar gives it.
+        var uri = DocumentUri.FromFileSystemPath(TempPath("patterns.nyx"));
+        var source = """
+            pattern string -> #Even | #Odd = { s -> if s.length % 2 == 0 then #Even else #Odd }
+
+            def polishFunctional = { input ->
+              type Err = #invalidToken(string) | #malformed
+              type State = #some(list(float)) | Err
+
+              pattern string -> #Op(float, float -> float) | _ = {
+                | "+" -> #Op({ + })
+                | _ -> _
+              }
+
+              pattern string -> #Num(float) | _ = { s ->
+                match s \float.fromString
+                  | #some(f) -> #Num(f)
+                  | _ -> _
+              }
+              input
+            }
+            """.ReplaceLineEndings("\n") + "\n";
+        Open(uri, source);
+        await NextPublished(uri);
+        Assert.Equal(
+            [
+                (0, "#Even", "enumMember", ""),
+                (0, "#Odd", "enumMember", ""),
+                (0, "s", "parameter", "declaration"),
+                (0, "s", "parameter", ""),
+                (0, "length", "property", ""),
+                (0, "#Even", "enumMember", ""),
+                (0, "#Odd", "enumMember", ""),
+                (2,"polishFunctional", "function", "declaration"),
+                (2, "input", "parameter", "declaration"),
+                (3, "Err", "type", "declaration"),
+                (3, "#invalidToken", "enumMember", ""),
+                (3, "#malformed", "enumMember", ""),
+                (4, "State", "type", "declaration"),
+                (4, "#some", "enumMember", ""),
+                (4, "Err", "type", ""),
+                (6, "#Op", "enumMember", ""),
+                (7, "#Op", "enumMember", ""),
+                (11, "#Num", "enumMember", ""),
+                (11, "s", "parameter", "declaration"),
+                (12, "s", "parameter", ""),
+                (12, "float", "type", ""),
+                (12, "fromString", "function", "defaultLibrary"),
+                (13, "#some", "enumMember", ""),
+                (13, "f", "variable", "declaration readonly"),
+                (13, "#Num", "enumMember", ""),
+                (13, "f", "variable", "readonly"),
+                (16, "input", "parameter", "")
+            ],
+            (await TokensIn(uri, source)).Select(token => (token.Line, token.Text, token.Type, token.Modifiers)));
+    }
+
     /// <summary>The document's tokens, decoded: each one's line, character, text and modifiers.</summary>
     private async Task<List<(int Line, int Character, string Text, string Type, string Modifiers)>> TokensIn(DocumentUri uri, string source)
     {
