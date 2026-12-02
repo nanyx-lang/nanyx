@@ -1,4 +1,5 @@
--- greet needs a Log; its caller says what logging is.
+-- greet needs a Log; its caller says what logging is,
+-- so a test can pass one that stays quiet.
 context Log = (log: string -> ())
 
 def greet: [Log] string -> () = { name ->
