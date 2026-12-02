@@ -14,7 +14,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// language's keywords, what fits the type expected at the cursor first (see <see cref="FitRank"/>); after a dot, the fields
 /// of a record or the names under a prefix (an import's alias, a type's attached definitions); where a <c>with</c>
 /// names the fields it updates, the fields of the record (see <see cref="CompletionContext.UpdatedPath"/>); and in an import, the
-/// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>); and on a script's
+/// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>); after a <c>#</c>, the tags
+/// the code there expects (see <see cref="Tags"/>); and on a script's
 /// <c>::install</c> or <c>::host</c> line, the versions of its package the index lists (see <see cref="Versions"/>). Completion is asked
 /// for while the user types, when the text often does not parse, so these come from the document's last compile that
 /// was typed, at the place there nearest the cursor (see <see cref="OpenDocument.NearestInLastGood"/>): a name
@@ -88,6 +89,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
             return Members(request.TextDocument.Uri, document, updated.Path, updated.Start, fieldsOnly: true);
         }
 
+        if (CompletionContext.TagAt(text, wordStart) is { } tag)
+        {
+            return Tags(request.TextDocument.Uri, document, tag.Hash, tag.InPattern, cursor);
+        }
+
         if (!CompletionContext.OffersNames(text, wordStart))
         {
             return new CompletionList();
@@ -136,6 +142,37 @@ public sealed class CompletionHandler : CompletionHandlerBase
                 // Before any name.
                 SortText = $"!{item.Item4}{item.Item1}"
             });
+    }
+
+    /// <summary>
+    /// After a <c>#</c> at <paramref name="hash"/>, the tags the code there expects (see <see cref="TagCompletion.at"/>),
+    /// read from the document's last compile that was typed, at the place there nearest the <c>#</c>: in a match arm's
+    /// pattern, the tags of the value matched that no earlier arm matches; where a value goes, the tags of the type
+    /// expected; else every tag the module writes or its types declare. Each replaces the tag written so far, its payload
+    /// a snippet, and has the union it is one of as its detail, its payload's type beside its name, and its doc comment.
+    /// </summary>
+    private CompletionList Tags(DocumentUri uri, OpenDocument document, int hash, bool inPattern, int cursor)
+    {
+        if (document.LastGood is not { Compiled: { } compiled } lastGood || document.NearestInLastGood(hash) is not { } offset)
+        {
+            return new CompletionList();
+        }
+
+        var docs = lastGood.DocReader(uri, offset, _standardLibrary);
+        return new CompletionList(TagCompletion.at(_settings.TypeNotation, compiled, offset, inPattern)
+            .Select((tag, index) => new CompletionItem
+            {
+                Label = $"#{tag.Name}",
+                Kind = CompletionItemKind.EnumMember,
+                Detail = tag.Union?.Value,
+                LabelDetails = tag.Payload?.Value is { } payload ? new CompletionItemLabelDetails { Detail = $"({payload})" } : null,
+                Documentation = tag.UnionType is null ? null : Markdown(docs.ForPart(tag.Name, tag.UnionType)?.Value),
+                InsertTextFormat = InsertTextFormat.Snippet,
+                FilterText = $"#{tag.Name}",
+                // In the order the union, or the module, writes them.
+                SortText = index.ToString("D4"),
+                TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = document.Positions.ToRange(hash, cursor), NewText = tag.Snippet })
+            }));
     }
 
     /// <summary>
@@ -378,6 +415,6 @@ public sealed class CompletionHandler : CompletionHandlerBase
             // Members are offered as soon as the dot is typed, what a pipe can call as soon as its `\` is, and the
             // next part of an import path as soon as its `/` or opening quote is; names as soon as a name is started,
             // by the editor.
-            TriggerCharacters = new Container<string>(".", "\\", "/", "\"")
+            TriggerCharacters = new Container<string>(".", "\\", "/", "\"", "#")
         };
 }

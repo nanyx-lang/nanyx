@@ -38,6 +38,14 @@ fits is `TypedHoles.fits`, the test **Fill in** uses, in which a variable of a t
 type and any other variable only for itself. After a dot, the fields that fit the type expected of the whole path
 sort first in the same way.
 
+After a `#` (`CompletionContext.TagAt`), the tags come from `TagCompletion.at`. In a match arm's pattern, one whose `|` is the
+last thing before the `#` on its line, they are the tags of the value matched, as its type writes them, less those an
+earlier arm matches whatever their payload; none after an arm that matches anything. The match is the innermost around
+the place in the last good compile, or, for an arm added after the last, the match that ends last before it. Where a
+value goes they are the tags of the type `TypedHoles.expectedAt` expects of a tag written there. Anywhere else they
+are every tag the module writes or its types declare. A tag's payload is written as a snippet, a field's name for each
+field of a record; its doc comment is its union's definition's (`Documentation.Reader.ForPart`).
+
 A `.nyxp` manifest is data, not a module, so it has no compile to read. Its hover and completion
 (`NyxCompiler.ManifestEditing`) read its tokens instead: the brackets open before the cursor, and the field names before
 them, say which record or list the cursor is in, so they work in a manifest that doesn't read yet. What a manifest's
