@@ -54,15 +54,19 @@ export def int.toFloat: int -> float = { n ->
   one by attaching the two members, `def Money.zero = ...` and `` def Money.`+` = ... ``.
 export context Add(a) = (zero: a, `+`: (a, a) -> a)
 
---| The values of type `a` that subtract. `x - y` and `-x` are read through it. A type gets one by
-  attaching the two members, `` def Money.`-` = ... `` and `def Money.negate = ...`.
-export context Sub(a) = (`-`: (a, a) -> a, negate: a -> a)
+--| The values of type `a` that subtract. `x - y` is read through it. A type gets one by attaching
+  `` def Money.`-` = ... ``.
+export context Sub(a) = (`-`: (a, a) -> a)
 
---| The numbers of type `a`: [`Add`]'s and [`Sub`]'s members, and `x * y`, `x / y`, `x // y` and
-  `x % y`. In a function whose type requires it, any other integer literal beside a value of type
-  `a` is `fromInt` of it, so `def square: [Num(a)] a -> a = { x -> x * x }` and `{ x -> x * 2 }`
-  work at `int` and `float`. A function that requires `Num(a)` can call one that requires `Add(a)`
-  or `Sub(a)`: a `Num` has every member they have.
+--| The values of type `a` that have an opposite. `-x` is read through it. A type gets one by
+  attaching `def Money.negate = ...`.
+export context Negate(a) = (negate: a -> a)
+
+--| The numbers of type `a`: [`Add`]'s, [`Sub`]'s and [`Negate`]'s members, and `x * y`, `x / y`,
+  `x // y` and `x % y`. In a function whose type requires it, any other integer literal beside a
+  value of type `a` is `fromInt` of it, so `def square: [Num(a)] a -> a = { x -> x * x }` and
+  `{ x -> x * 2 }` work at `int` and `float`. A function that requires `Num(a)` can call one that
+  requires `Add(a)`, `Sub(a)` or `Negate(a)`: a `Num` has every member they have.
 
   `x / y` divides with a fraction, and gives a `fraction`, the type's associated type: `float` for
   `int`, the sized integers and `float`, and `F32` for `F32`, so `7 / 2` is 3.5. `x // y` divides
@@ -83,9 +87,9 @@ export context Num(a) = (
   isInteger: bool
 )
 
--- The compiler's own `Add`, `Sub` and `Num` of `int` and `float`: the members attached to `int`
--- and `float`, which are what a function that requires one is passed. `+` on an `int` or a `float`
--- is the built-in operator, not a call.
+-- The compiler's own `Add`, `Sub`, `Negate` and `Num` of `int` and `float`: the members attached
+-- to `int` and `float`, which are what a function that requires one is passed. `+` on an `int` or
+-- a `float` is the built-in operator, not a call.
 
 --| The `int` that adds nothing.
 export def int.zero: int = 0

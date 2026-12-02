@@ -196,7 +196,7 @@ println(1s > 999ms)
 -- true
 ```
 
-A dimension has `Add` and `Sub` instances, so generic code such as `list.sum` sums times. It has no `Num` instance:
+A dimension has `Add`, `Sub` and `Negate` instances, so generic code such as `list.sum` sums times. It has no `Num` instance:
 `Num`'s `*` takes two values of one type, and a `Time` times a `Time` is no `Time` but a `Time * Time` (see [Derived
 dimensions](#derived-dimensions)). Two dimensions, or a number with no unit, in a sum are errors:
 
