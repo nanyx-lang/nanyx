@@ -42,9 +42,11 @@ def notifyShipped: [Mailer] list(string) -> () = { customers ->
 }
 
 use Mailer(send = { m -> println("Sending to {m.to}") }) in notifyShipped(["ann@example.com"])
-use Mailer(send = { m -> println("A test would check {m.to}") }) in notifyShipped(["bo@example.com"])
+
+use Mailer(send = { m -> println("In a test: {m.to}") }) in notifyShipped(["bo@example.com"])
+
 -- Sending to ann@example.com
--- A test would check bo@example.com
+-- In a test: bo@example.com
 ```
 
 ## Why Nanyx
