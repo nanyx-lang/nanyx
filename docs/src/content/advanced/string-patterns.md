@@ -120,8 +120,9 @@ match "202611"
 # Reading only what a spec writes
 
 A hole with a spec reads only text that its spec could write. `{n:05d}` writes `7` as `"00007"`, so it doesn't read
-`"7"`; `{n:,d}` writes a thousand as `"1,000"`, so it doesn't read `"1000"`. That way, two arms with different specs
-match different strings:
+`"7"`; `{n:,d}` writes a thousand as `"1,000"`, so it doesn't read `"1000"`. What a spec doesn't say isn't checked:
+`{n:f}` names no precision, so it reads `"5"`, `"5.5"` and `"5.000"` alike, and only `{n:.2f}` insists on `"5.00"`. That
+way, two arms with different specs match different strings:
 
 ```nanyx
 def kind = { (s: string) ->
