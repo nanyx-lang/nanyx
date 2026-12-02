@@ -124,27 +124,44 @@ module internal ArithmeticInference =
                     |> List.fold (fun current (pending, ty) -> asNumbers pending ty current) { state with PendingArithmetic = pending }
                     |> generalizeDef
 
+    /// `state` with `operators`, of the operator whose result is an associated type, made to give `ty` and no longer
+    /// pending (see `OperatorResults`).
+    let private givingOne (operators: PendingArithmetic list) (ty: Ty) (state: InferState) : InferState =
+        let results = operators |> List.map (fun pending -> resolveSoFar state pending.ResultTy) |> Set.ofList
+        let made = operators |> List.fold (fun next pending -> addConstraintAt pending.At pending.ResultTy ty next) state
+        { made with PendingResults = made.PendingResults |> List.filter (fun pending -> not (results.Contains (resolveSoFar state pending.ResultTy))) }
+
     /// The arguments for the associated types of `context` (see `AssociatedTypes`), which the def requires of its
-    /// variable `v`, whose operators are `onV`, and `state` with them. `Num`'s `fraction` is what the `/`s among them give,
-    /// which are made one type and are no longer pending (see `OperatorResults`); any other is a variable of its own.
+    /// variable `v`, whose operators are `onV`, and `state` with them. `Num`'s `fraction` is what the `/`s among them
+    /// give, and `Sub`'s `delta` what the `-`s give, each made one type (see `OperatorResults`); any other is a variable
+    /// of its own.
     let private associatedArguments (state: InferState) (v: TyVar) (context: Identifier) (onV: PendingArithmetic list) : Ty list * InferState =
         let names = TypeResolution.tryFindTypeDef context state |> Option.map _.AssociatedTypes |> Option.defaultValue []
         names
         |> List.mapFold (fun (current: InferState) associatedName ->
-            let divisions = onV |> List.filter (fun pending -> pending.MemberName = ArithmeticOperators.divide)
-            match divisions with
-            | first :: others when context = OperatorResults.context && associatedName = OperatorResults.associatedType ->
-                let results = divisions |> List.map (fun pending -> resolveSoFar current pending.ResultTy) |> Set.ofList
-                let made = others |> List.fold (fun next pending -> addConstraintAt pending.At pending.ResultTy first.ResultTy next) current
-                first.ResultTy,
-                { made with PendingResults = made.PendingResults |> List.filter (fun pending -> not (results.Contains (resolveSoFar current pending.ResultTy))) }
+            let giving =
+                [ OperatorResults.fraction; OperatorResults.delta ]
+                |> List.tryFind (fun result -> result.Context = context && result.AssociatedType = associatedName)
+                |> Option.map (fun result -> onV |> List.filter (fun pending -> pending.MemberName = result.Operator))
+            match giving with
+            | Some ((first :: _) as operators) -> first.ResultTy, givingOne operators first.ResultTy current
             | _ -> freshVar current) state
+
+    /// `state` with each `-` among `onV`, the operators on the variable `v`, that its contexts `contexts` read through a
+    /// context with no `delta`, as `Num` is, giving `v` itself, as that context's `` `-` `` does.
+    let private ownDifferences (state: InferState) (v: TyVar) (contexts: Identifier list) (onV: PendingArithmetic list) : InferState =
+        match OperatorContexts.having state contexts OperatorResults.delta.Operator with
+        | Some context when context <> OperatorResults.delta.Context ->
+            let differences = onV |> List.filter (fun pending -> pending.MemberName = OperatorResults.delta.Operator)
+            if differences.IsEmpty then state else givingOne differences (TyVar v) state
+        | _ -> state
 
     /// The arithmetic operators `isOwn` picks out of those pending, of a def generalised as `scheme`, that are on its own
     /// type variables, and `state` with each a call that requires its context of the variable, as a call to a function
     /// that requires one is, in the top-level def the operator is in. The operators on one variable need the contexts
     /// `OperatorContexts.covering` gives for the members they read. A context with associated types is required with an
-    /// argument for each (see `associatedArguments`). Any other of them is on numbers.
+    /// argument for each (see `associatedArguments`), and a `-` read through `Num` gives the variable (see
+    /// `ownDifferences`). Any other of them is on numbers.
     let private requireOf (isOwn: PendingArithmetic -> bool) (state: InferState) (scheme: TypeScheme) : PendingArithmetic list * InferState =
         let own, others = state.PendingArithmetic |> List.partition isOwn
         let onVariables =
@@ -166,13 +183,19 @@ module internal ArithmeticInference =
                 |> Option.defaultValue [])
             |> Map.ofList
         let contextsOf (v: TyVar) = contexts[v.Id]
+        let onVariable (current: InferState) (v: TyVar) = own |> List.filter (fun pending -> resolveSoFar current pending.OperandTy = TyVar v)
+        let state =
+            onVariables
+            |> List.map snd
+            |> List.distinctBy _.Id
+            |> List.fold (fun current v -> ownDifferences current v (contextsOf v) (onVariable current v)) state
         let associated, state =
             onVariables
             |> List.map snd
             |> List.distinctBy _.Id
             |> List.collect (fun v -> contextsOf v |> List.map (fun context -> v, context))
             |> List.mapFold (fun current (v, context) ->
-                let arguments, next = associatedArguments current v context (own |> List.filter (fun pending -> resolveSoFar current pending.OperandTy = TyVar v))
+                let arguments, next = associatedArguments current v context (onVariable current v)
                 ((v.Id, context), arguments), next) state
         let associated = Map.ofList associated
         let calls =

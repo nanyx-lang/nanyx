@@ -43,6 +43,17 @@ export def Instant.shift: Instant, Time(int) -> Instant = { Instant(nanos), time
   Instant(nanos + time // 1ns)
 }
 
+--| `i` moved by `time`, as [`Instant.shift`] moves it. `Instant`'s [`Offset`], with
+  [`Instant.scale`], so an interval of instants can be counted through in steps of a time.
+export def Instant.offset: Instant, Time(int) -> Instant = { i, time ->
+  Instant.shift(i, time)
+}
+
+--| `time` taken `times` times: `time * times`.
+export def Instant.scale: Time(int), int -> Time(int) = { time, times ->
+  time * times
+}
+
 --| The time from `earlier` to `i`, exactly, as [`Instant.since`] gives it: `now() - start`.
 export def Instant.`-`: Instant, Instant -> Time(int) = { i, earlier ->
   Instant.since(i, earlier)

@@ -3,17 +3,28 @@ namespace NyxCompiler
 open Parser.Program
 open NyxCompiler.InferState
 
-/// The type `x / y` gives on a built-in number type, its `fraction`, `Num`'s associated type (see "Num(a)" on the docs'
-/// Contexts page): `float` on `int`, the sized integers and `float`, and `F32` on `F32`. A `/` whose operands' type is
-/// still a variable where it is read gives a variable of its own, pending until that type settles (`settle`), or, in an
-/// unannotated top-level def generic in it, until the def requires `Num` of it, whose `fraction` the variable then is
-/// (see `ArithmeticInference.require`).
+/// The types the operators whose result is an associated type give: `x / y` its operands' `fraction`, `Num`'s, and
+/// `x - y` their `delta`, `Sub`'s (see "Num(a)" and "Sub(a)" on the docs' Contexts page). On a built-in number type
+/// `fraction` is `float` on `int`, the sized integers and `float`, and `F32` on `F32`, and `delta` is the type itself, as
+/// it is on a measured value. An operator whose operands' type is still a variable where it is read gives a variable of
+/// its own, pending until that type settles (`settle`), or, in an unannotated top-level def generic in it, until the def
+/// requires the context of it, whose associated type the variable then is (see `ArithmeticInference.require`).
 module internal OperatorResults =
-    /// The prelude's context that `fraction` is an associated type of.
-    let context = "Num"
+    /// An operator whose result is the associated type `AssociatedType` of the prelude's context `Context`.
+    type AssociatedResult =
+        { Operator: Identifier
+          Context: Identifier
+          AssociatedType: Identifier }
 
-    /// `Num`'s associated type that `/` gives.
-    let associatedType = "fraction"
+    /// `/`, which gives `Num`'s `fraction`.
+    let fraction = { Operator = "/"; Context = "Num"; AssociatedType = "fraction" }
+
+    /// `-`, which gives `Sub`'s `delta`.
+    let delta = { Operator = "-"; Context = "Sub"; AssociatedType = "delta" }
+
+    /// The operator `op`'s, if its result is an associated type.
+    let ofOperator (op: Identifier) : AssociatedResult option =
+        [ fraction; delta ] |> List.tryFind (fun result -> result.Operator = op)
 
     /// What `/` gives on the number type `ty`, if `ty` is one.
     let ofNumber (ty: Ty) : Ty option =
@@ -23,42 +34,53 @@ module internal OperatorResults =
         | SizedNumberType _ -> Some (TyPrimitive "float")
         | _ -> None
 
-    /// The type `/` at `at` gives on operands of the type `operandTy`, and `state` with it pending where that is not
-    /// known yet. A decimal literal's own variable is known enough: it is a `float` or an `F32`, each its own fraction.
-    /// An integer literal's is not: it may be an integer type, whose fraction is `float`, or a type variable of the def
-    /// that `fromInt` gives it as.
-    let resultOf (state: InferState) (at: SourceSpan) (operandTy: Ty) : Ty * InferState =
+    /// What the operator of `result` gives on operands of the type `ty`, if that is known: `/` on a number, and `-` on
+    /// any type that is not a variable, the built-in `-` being on a number or a measured value.
+    let private ofKnown (result: AssociatedResult) (ty: Ty) : Ty option =
+        if result = fraction then ofNumber ty
+        else
+            match ty with
+            | TyVar _ -> None
+            | known -> Some known
+
+    /// The type the operator of `result` at `at` gives on operands of the type `operandTy`, and `state` with it pending
+    /// where that is not known yet. A decimal literal's own variable is known enough: it is a `float` or an `F32`, each
+    /// its own fraction. An integer literal's is not, for `/`: it may be an integer type, whose fraction is `float`, or
+    /// a type variable of the def that `fromInt` gives it as. Either is its own `delta`.
+    let resultOf (result: AssociatedResult) (state: InferState) (at: SourceSpan) (operandTy: Ty) : Ty * InferState =
         let resolved = resolveSoFar state operandTy
-        match ofNumber resolved, NumericLiterals.writtenLiteral state resolved with
+        match ofKnown result resolved, NumericLiterals.writtenLiteral state resolved with
         | Some ty, _ -> ty, state
         | None, Some (FloatLit _) -> resolved, state
+        | None, Some _ when result = delta -> resolved, state
         | None, _ ->
             let ty, next = freshVar state
-            ty, { next with PendingResults = { OperandTy = operandTy; ResultTy = ty; At = at } :: next.PendingResults }
+            ty, { next with PendingResults = { Operator = result.Operator; OperandTy = operandTy; ResultTy = ty; At = at } :: next.PendingResults }
 
-    /// `state` with each pending `/` whose operands are now of a number type given that type's fraction, and those whose
-    /// operands are still of one variable given one fraction, as an instance of `Num` gives one.
+    /// `state` with each pending operator whose operands are now of a known type given what it gives on that type, and
+    /// those of one operator whose operands are still of one variable given one result, as an instance gives one.
     let settle (state: InferState) : InferState =
         if state.PendingResults.IsEmpty then state
         else
-            let numbers, pending =
+            let known, pending =
                 state.PendingResults
-                |> List.map (fun pending -> pending, ofNumber (resolveSoFar state pending.OperandTy))
+                |> List.map (fun pending ->
+                    pending, ofOperator pending.Operator |> Option.bind (fun result -> ofKnown result (resolveSoFar state pending.OperandTy)))
                 |> List.partition (snd >> Option.isSome)
             let pending = List.map fst pending
             let settled =
-                numbers
+                known
                 |> List.fold
-                    (fun current (pending, fraction) -> addConstraintAt pending.At pending.ResultTy fraction.Value current)
+                    (fun current (pending, result) -> addConstraintAt pending.At pending.ResultTy result.Value current)
                     { state with PendingResults = pending }
             pending
-            |> List.groupBy (fun pending -> resolveSoFar settled pending.OperandTy)
+            |> List.groupBy (fun pending -> pending.Operator, resolveSoFar settled pending.OperandTy)
             |> List.fold (fun current (_, onOne) ->
                 match onOne with
                 | first :: others -> others |> List.fold (fun next other -> addConstraintAt other.At other.ResultTy first.ResultTy next) current
                 | [] -> current) settled
 
-    /// `NumericLiterals.settle`, but for a literal of the type a pending `/` gives, which is settled after the others and
+    /// `NumericLiterals.settle`, but for a literal of the type a pending operator gives, which is settled after the others and
     /// the fractions they make: the `1s` of `10m / 2s / 1s` is of the quotient's `fraction`, a `float` once `10m` and `2s`
     /// are `int`, and defaulted with them it would be an `int` (#3134).
     let settleLiterals (isOwn: Ty -> bool) (state: InferState) : InferState =
@@ -66,7 +88,7 @@ module internal OperatorResults =
             state.PendingResults
             |> List.choose (fun pending -> match resolveSoFar state pending.ResultTy with TyVar v -> Some v.Id | _ -> None)
             |> Set.ofList
-        // Resolving every literal costs as much as there are, so a def with no `/` pending looks at none of them.
+        // Resolving every literal costs as much as there are, so a def with no operator pending looks at none of them.
         let ofResult, others =
             if results.IsEmpty then [], state.UnsettledLiterals
             else
@@ -78,7 +100,7 @@ module internal OperatorResults =
             NumericLiterals.settle isOwn { settled with UnsettledLiterals = ofResult @ settled.UnsettledLiterals }
 
     /// `state` with each number literal in `tys` of its default type (see `NumericLiterals.settleIn`), and so with each
-    /// literal of the operands of a pending `/` that gives a variable in `tys`, which is then settled as far as that
+    /// literal of the operands of a pending operator that gives a variable in `tys`, which is then settled as far as that
     /// lets it (see `settle`): `println(1s / 1ms)` finds `ToString` of the `float` the literals' `int` divides to.
     /// `None` when there is nothing to settle.
     let settleIn (tys: Ty list) (state: InferState) : InferState option =

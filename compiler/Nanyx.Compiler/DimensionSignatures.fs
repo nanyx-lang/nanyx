@@ -191,7 +191,7 @@ module internal DimensionSignatures =
     /// Whether `context` is `Num` of the variable `variable`.
     let private isNumOf (variable: string) (context: TypeExpr) =
         match context.Kind with
-        | TypeApply(name, [ { Kind = TypeVar written } ]) -> name = OperatorResults.context && written = variable
+        | TypeApply(name, [ { Kind = TypeVar written } ]) -> name = OperatorResults.fraction.Context && written = variable
         | _ -> false
 
     /// The signature `typeExpr` as it is read (see the module's comment), and the errors in it.
@@ -226,7 +226,7 @@ module internal DimensionSignatures =
                     |> List.distinct
                     |> List.filter (fun variable -> not (contexts |> List.exists (isNumOf variable)))
                     |> List.map (fun variable ->
-                        TypeExpr.at rewritten.Span (TypeApply(OperatorResults.context, [ TypeExpr.at rewritten.Span (TypeVar variable) ])))
+                        TypeExpr.at rewritten.Span (TypeApply(OperatorResults.fraction.Context, [ TypeExpr.at rewritten.Span (TypeVar variable) ])))
                 let read = if required.IsEmpty then rewritten else TypeExpr.at rewritten.Span (TypeWithContext(contexts @ required, inner))
                 read, errors @ onlyInResult (Some parameters)
             | _ -> rewritten, errors @ onlyInResult None

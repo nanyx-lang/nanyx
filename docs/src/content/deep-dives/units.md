@@ -138,8 +138,10 @@ Beside a value of a generic storage, a number with a unit is its number of defau
 `zero`, and a plain number that scales a measured value is read as beside its storage
 (`ArithmeticOperators.readLiterals`), so `t + 5ms` and `t * 2` hold in a `[Num(a)] Time(a)` function.
 
-Every dimension has `Add`, `Sub` and `Negate`, `Units.contexts`, and a call finds a dimension's instance of them at its storage
-(`Units.storageArguments`), so `[Add(a)] a, a -> a` sums times and `zero` is the zero of a dimension. It has no `Num`.
+Every dimension has `Add`, `Sub`, `Negate` and `Offset`, `Units.contexts`, and a call finds a dimension's instance of them at
+its storage (`Units.storageArguments`), so `[Add(a)] a, a -> a` sums times and `zero` is the zero of a dimension. Their
+associated types, `Sub`'s and `Offset`'s `delta`, are the dimension itself, not its storage: a time less a time is a time.
+It has no `Num`.
 Equality and ordering compare a measured value as its storage (see `WellKnownContexts`); at a generic storage they
 need the storage's `Eq` or `Ord`, which a signature writes.
 
