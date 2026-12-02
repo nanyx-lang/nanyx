@@ -514,6 +514,12 @@ view's refresh button. Two packages are listed at once, and a newer listing canc
 `@test(#io)` has the tag `io`, and one
 marked `@test(#crashes)` the tag `crashes`, so `@io` or `@crashes` in the view's filter shows only those.
 
+A package whose tests can't be listed, as when its manifest names a host or a linter at a version this compiler
+doesn't ship (`NYX0029`) or a host by its old name (`NYX0054`), is still shown, marked errored: its first error is
+beside its name, and every error, each with its place, is in the item's message. Clicking it opens the manifest at the
+first error, which the editor marks there as it does any error in an open manifest. A package that lists with no
+tests isn't shown.
+
 A test, a module or a package runs from its play button in the view, and a test from the **Run test** link above it
 in the editor. Each runs `nanyx test --format json`, with `--test` or `--module` for less than a package, and shows
 each test's result as it finishes. A test that fails is marked where it failed, at the `assert` or the `crash` and the
