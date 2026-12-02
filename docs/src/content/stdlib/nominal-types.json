@@ -25,6 +25,7 @@
     "MRef",
     "MSlice",
     "MStack",
+    "MUnionFind",
     "Member",
     "Slice",
     "StringSlice"
