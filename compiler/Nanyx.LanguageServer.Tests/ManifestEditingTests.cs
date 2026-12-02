@@ -60,8 +60,7 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
 
         var items = await CompletionsAt(uri, 0, 26);
         Assert.Equal(["version", "sources", "tests", "description", "license", "repository", "nanyx", "host", "hostLibrary", "linter"], items.Select(item => item.Label));
-        // Each with its type, as 
-anyx/manifest declares it.
+        // Each with its type, as `nanyx/manifest` declares it.
         Assert.Equal(("HostDeclaration", "list(string)"), (items.Single(item => item.Label == "host").Detail, items.Single(item => item.Label == "tests").Detail));
     }
 
