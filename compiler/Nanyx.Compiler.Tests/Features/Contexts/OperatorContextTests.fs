@@ -20,7 +20,7 @@ let ``A def that does not write its type requires the prelude's smallest context
     let cases =
         [ "{ x, y -> x + y }", "Add"
           "{ x, y -> x - y }", "Sub"
-          "{ x -> -x }", "Sub"
+          "{ x -> -x }", "Negate"
           "{ x, y -> x * y }", "Num"
           "{ x, y -> x / y }", "Num"
           "{ x, y -> x % y }", "Num" ]
@@ -29,15 +29,15 @@ let ``A def that does not write its type requires the prelude's smallest context
 
 [<Fact>]
 let ``Operators on one type variable require the contexts that cover them`` () =
-    // `Num` has every member of `Add` and `Sub`, so adding, subtracting and multiplying needs `Num` alone.
+    // `Num` has every member of `Add`, `Sub` and `Negate`, so adding, subtracting and multiplying needs `Num` alone.
     Assert.Equal<string list>([ "Num" ], inferredContexts (compileClean "def lerp = { a, b, t -> a + (b - a) * t }\n") |> List.map fst)
     // No one context has `+` and `==`.
     Assert.Equal<string list>([ "Add"; "Eq" ], inferredContexts (compileClean "def f = { x, y -> if x == y then x + x else x }\n") |> List.map fst |> List.sort)
     // A call that requires the same context of the same variable adds nothing.
     Assert.Equal<string list>([ "Add" ], inferredContexts (compileClean "def f = { x, xs -> x + list.sum(xs) }\n") |> List.map fst)
-    // `Add` and `Sub` share no member, so adding and subtracting needs both (#1958).
+    // `Add`, `Sub` and `Negate` share no member, so adding, subtracting and negating needs all three (#1958).
     let both = compileClean "def f = { x, y -> x + y - -x }\n"
-    Assert.Equal<string list>([ "Add"; "Sub" ], inferredContexts both |> List.map fst |> List.sort)
+    Assert.Equal<string list>([ "Add"; "Negate"; "Sub" ], inferredContexts both |> List.map fst |> List.sort)
     Assert.Equal(1, inferredContexts both |> List.map snd |> List.distinct |> List.length)
 
 [<Fact>]
@@ -63,7 +63,7 @@ let ``Operators on two type variables require the contexts of each`` () =
     let cases =
         [ "def r = { x, y, p, q -> (x + y, p * q) }", [ "Add"; "Num" ], "a, a, b, b -> (a, b)"
           "def r = { x, y, p, q -> x == y and p == q }", [ "Eq"; "Eq" ], "a, a, b, b -> bool"
-          "def r = { x, p -> (-x, -p) }", [ "Sub"; "Sub" ], "a, b -> (a, b)"
+          "def r = { x, p -> (-x, -p) }", [ "Negate"; "Negate" ], "a, b -> (a, b)"
           // The call requires `Add` of the list's elements, another variable than the operator's.
           "def r = { x, y, xs -> (x + y, list.sum(xs)) }", [ "Add"; "Add" ], "a, a, list(b) -> (a, b)" ]
     for source, contexts, ty in cases do
@@ -86,7 +86,7 @@ let ``A def that writes two contexts with a member of one name calls each instan
         """
 def both: [Add(a), Sub(b)] a, a, b, b -> (a, b) = { x, y, p, q -> (x + y, p - q) }
 def same: [Eq(a), Eq(b)] a, a, b, b -> bool = { x, y, p, q -> x == y and p != q }
-def negated: [Sub(a), Sub(b)] a, b -> (a, b) = { x, p -> (-x, -p) }
+def negated: [Negate(a), Negate(b)] a, b -> (a, b) = { x, p -> (-x, -p) }
 def t = both(1, 2, 1.5, 2.0)
 def u = same(1, 1, "a", "b")
 def v = negated(1, 2.5)

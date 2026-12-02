@@ -69,12 +69,22 @@ one by attaching the two members, `def Money.zero = ...` and `` def Money.`+` = 
 ```nanyx fragment
 context Sub(a) = (
   `-`: a, a -> a
+)
+```
+
+The values of type `a` that subtract. `x - y` is read through it. A type gets one by attaching
+`` def Money.`-` = ... ``.
+
+## `Negate`
+
+```nanyx fragment
+context Negate(a) = (
   negate: a -> a
 )
 ```
 
-The values of type `a` that subtract. `x - y` and `-x` are read through it. A type gets one by
-attaching the two members, `` def Money.`-` = ... `` and `def Money.negate = ...`.
+The values of type `a` that have an opposite. `-x` is read through it. A type gets one by
+attaching `def Money.negate = ...`.
 
 ## `Num`
 
@@ -94,11 +104,11 @@ context Num(a) = (
 )
 ```
 
-The numbers of type `a`: [`Add`](#add)'s and [`Sub`](#sub)'s members, and `x * y`, `x / y`, `x // y` and
-`x % y`. In a function whose type requires it, any other integer literal beside a value of type
-`a` is `fromInt` of it, so `def square: [Num(a)] a -> a = { x -> x * x }` and `{ x -> x * 2 }`
-work at `int` and `float`. A function that requires `Num(a)` can call one that requires `Add(a)`
-or `Sub(a)`: a `Num` has every member they have.
+The numbers of type `a`: [`Add`](#add)'s, [`Sub`](#sub)'s and [`Negate`](#negate)'s members, and `x * y`, `x / y`,
+`x // y` and `x % y`. In a function whose type requires it, any other integer literal beside a
+value of type `a` is `fromInt` of it, so `def square: [Num(a)] a -> a = { x -> x * x }` and
+`{ x -> x * 2 }` work at `int` and `float`. A function that requires `Num(a)` can call one that
+requires `Add(a)`, `Sub(a)` or `Negate(a)`: a `Num` has every member they have.
 
 `x / y` divides with a fraction, and gives a `fraction`, the type's associated type: `float` for
 `int`, the sized integers and `float`, and `F32` for `F32`, so `7 / 2` is 3.5. `x // y` divides

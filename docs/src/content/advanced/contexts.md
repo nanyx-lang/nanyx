@@ -426,7 +426,7 @@ The operators read through contexts of the prelude in the same way: `x + y` on v
 
 ## Operators find their context
 
-An operator reads the context member of its name (prefix `-` reads `negate`), and its context is the prelude's context with the fewest members that has that member. `Add` and `Num` both have a `` `+` ``, and `Add` is the smaller, so `+` is read through `Add`; in the same way `-` and prefix `-` are read through `Sub`, and only `Num` has a `` `*` ``. Only the prelude's contexts are looked at: a context of your own with a `` `+` `` member is required by name, and its member is called by name, as `` `+`(x, y) ``, since `x + y` in a function that requires only it is missing `Add`. A module's own context named `Add` doesn't take the operator over either.
+An operator reads the context member of its name (prefix `-` reads `negate`), and its context is the prelude's context with the fewest members that has that member. `Add` and `Num` both have a `` `+` ``, and `Add` is the smaller, so `+` is read through `Add`; in the same way `-` is read through `Sub` and prefix `-` through `Negate`, and only `Num` has a `` `*` ``. Only the prelude's contexts are looked at: a context of your own with a `` `+` `` member is required by name, and its member is called by name, as `` `+`(x, y) ``, since `x + y` in a function that requires only it is missing `Add`. A module's own context named `Add` doesn't take the operator over either.
 
 So every member of the prelude's contexts has exactly one smallest context. A context that repeats a member of another is larger or smaller than it, never the same size, and a smaller one takes the operator over in every function whose type is inferred. The compiler checks this when it checks the prelude, and reports a tie as `NYX0006`.
 
@@ -439,7 +439,7 @@ def inc = { x -> x + 1 } -- int -> int: `1` is an int
 def diff = { x, y -> x + y - x } -- [Add(a), Sub(a)] a, a -> a
 ```
 
-Adding, subtracting and multiplying values of one type needs `Num` alone, which has every member of `Add` and `Sub`. A top-level function passed as a value keeps its contexts: `add` in `xs \list.fold(0.0, add)` is passed with the `Add(float)` found where it is named.
+Adding, subtracting and multiplying values of one type needs `Num` alone, which has every member of `Add`, `Sub` and `Negate`. A top-level function passed as a value keeps its contexts: `add` in `xs \list.fold(0.0, add)` is passed with the `Add(float)` found where it is named.
 
 A function inside another function that doesn't write its type is inferred to require them too, and each call passes the instance for the type it is called with. A function that calls it with its own parameter requires the context in turn:
 
@@ -742,13 +742,13 @@ def orZero: [Add(a)] a -> a = { x ->
 
 ## Sub(a)
 
-`Sub(a)` is the standard library's context for values that subtract. `x - y` is read through it, and so is `-x`, which is its `negate`.
+`Sub(a)` is the standard library's context for values that subtract. `x - y` is read through it.
 
 ```nanyx
-context Sub(a) = (`-`: (a, a) -> a, negate: a -> a)
+context Sub(a) = (`-`: (a, a) -> a)
 ```
 
-The compiler has its own for `int` and `float`, and any other type gets one by attaching the two members. `Add` and `Sub` share no member, so a function that adds and subtracts values of one type requires both:
+The compiler has its own for `int` and `float`, and any other type gets one by attaching `` `-` ``. `Add` and `Sub` share no member, so a function that adds and subtracts values of one type requires both:
 
 ```nanyx
 def distance: [Add(a), Sub(a)] a, a, a -> a = { start, step, back ->
@@ -756,9 +756,25 @@ def distance: [Add(a), Sub(a)] a, a, a -> a = { start, step, back ->
 }
 ```
 
+## Negate(a)
+
+`Negate(a)` is the standard library's context for values that have an opposite. `-x` is read through it, as its `negate`.
+
+```nanyx
+context Negate(a) = (negate: a -> a)
+```
+
+The compiler has its own for `int` and `float`, and any other type gets one by attaching `negate`. It is a context of its own, apart from `Sub`, because not every type that subtracts has an opposite: an instant less an instant is a time, but there is no minus an instant.
+
+```nanyx
+def opposites: [Negate(a)] list(a) -> list(a) = { xs ->
+  xs \list.map { x -> -x }
+}
+```
+
 ## Num(a)
 
-`Num(a)` is the context for numbers: it has every member of `Add(a)` and `Sub(a)`, and `x * y`, `x / y`, `x // y` and `x % y` are read through it too.
+`Num(a)` is the context for numbers: it has every member of `Add(a)`, `Sub(a)` and `Negate(a)`, and `x * y`, `x / y`, `x // y` and `x % y` are read through it too.
 
 ```nanyx
 context Num(a) = (
@@ -802,7 +818,7 @@ def mean: [Num(a)] list(a) -> fraction = { xs ->
 }
 ```
 
-`mean` calls `list.sum`, which requires `Add(a)`: contexts are structural, and a `Num` has every member an `Add` has, so the `Num` it is given serves, as it would for a function that requires `Sub(a)`. Its division gives `fraction`, so `mean([1, 2, 4])` is the `float` `2.333...`, and `mean` of a list of `F32`s an `F32`. A function that doesn't write its type and divides values of a type variable with `/` is inferred to return that variable's `fraction`, and one that divides ints with `/` to return a `float`. A measured type, such as a time, has an `Add` and a `Sub` but no `Num`, because multiplying two times gives no time ([Units of measure](./units-of-measure#arithmetic)).
+`mean` calls `list.sum`, which requires `Add(a)`: contexts are structural, and a `Num` has every member an `Add` has, so the `Num` it is given serves, as it would for a function that requires `Sub(a)` or `Negate(a)`. Its division gives `fraction`, so `mean([1, 2, 4])` is the `float` `2.333...`, and `mean` of a list of `F32`s an `F32`. A function that doesn't write its type and divides values of a type variable with `/` is inferred to return that variable's `fraction`, and one that divides ints with `/` to return a `float`. A measured type, such as a time, has an `Add`, a `Sub` and a `Negate` but no `Num`, because multiplying two times gives no time ([Units of measure](./units-of-measure#arithmetic)).
 
 ## Append(a)
 
