@@ -142,6 +142,24 @@ let rec private topLevelItems (source: string) (declared: DeclaredNames) (items:
         | DimensionDecl _
         | UnitDecl _ -> None)
 
+/// Every def in `module'`, a compiled module whose names are `declared`, top-level or local, each before those inside
+/// it: functions, values and custom patterns, not types or module blocks.
+let defs (declared: DeclaredNames) (module': Module) : OutlineItem list =
+    let rec flatten (item: OutlineItem) =
+        match item.Kind with
+        | OutlineKind.Function
+        | OutlineKind.Value
+        | OutlineKind.Pattern -> item :: (item.Children |> List.collect flatten)
+        | _ -> []
+    let rec topLevel (items: TopLevelItem list) =
+        items
+        |> List.collect (fun item ->
+            match item.Kind with
+            | Def (ValueDef(_, _, _, value)) -> defItem declared item.Span value |> Option.toList
+            | ModuleBlock(_, inner) -> topLevel inner
+            | _ -> [])
+    topLevel module' |> List.collect flatten
+
 /// `items` with those inside a `module name =` block (each block's name and text, as the parser found them) moved
 /// into an item for the block. The parser lifts a block's defs to the top level, under qualified names, so the
 /// blocks are found by where they are written.

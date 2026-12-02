@@ -95,7 +95,8 @@ type NameInScope = { Symbol: Symbol; Type: string option; IsFunction: bool; Cont
 let internal symbolType (typed: TypedModule) (symbol: Symbol) : Ty option =
     typed.SymbolTypes |> Map.tryFind symbol.Id |> Option.orElse (typed.ImportedTypes |> Map.tryFind symbol.Id)
 
-let private isFunction (ty: Ty) =
+/// Whether a value of type `ty` is a function.
+let internal isFunction (ty: Ty) =
     match Unifier.unalias ty with
     | TyFunc _ -> true
     | _ -> false
