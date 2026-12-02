@@ -88,13 +88,16 @@ let ``A hole of a structure with a part that has no ToString is an error at the 
         Assert.Equal(expectedMessage, message)
         Assert.Equal(expectedAt, at)
 
-/// The derived instances of `typed` passed to a function, each with the instances its definition is passed.
+/// The derived instances of `typed` passed to a function, each with the instances its definition is passed: those whose
+/// definition is the program's own, not one the standard library derived for itself.
 let private derivedInstances (typed: TypedModule) =
+    let own = derivedDefs "" typed |> Set.ofList
     typed.ContextInstances
     |> Map.values
     |> Seq.concat
     |> Seq.choose (function
-        | Some (InstanceDerived(memberName, definition, at)) -> Some (memberName, definition, typed.ContextInstances.[at])
+        | Some (InstanceDerived(memberName, definition, at)) when own.Contains definition ->
+            Some (memberName, definition, typed.ContextInstances.[at])
         | _ -> None)
     |> List.ofSeq
 

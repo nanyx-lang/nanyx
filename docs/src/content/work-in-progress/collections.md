@@ -108,6 +108,24 @@ and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues
 |---|---|---|
 | [#2193](https://github.com/nanyx-lang/nanyx/issues/2193) | Which core functions `Stack`, `Queue` and the tries get | Planning |
 
+# More data structures
+
+The library is adding structures it lacks, one per PR. The maintainer chose the first four:
+
+| Structure | What it is for | Needs | Status |
+|---|---|---|---|
+| [`PriorityQueue(p, v)`](../stdlib/priorityqueue) | the value with the smallest priority first: schedulers, Dijkstra | `Ord(p)`; pure | built: a pairing heap |
+| Sorted map and set | walks in key order, `min`/`max`, `floor`/`ceiling`, range queries, rank | `Ord`; pure | next: a weight-balanced tree |
+| Union-find | which items are joined: Kruskal, connected components | a `memory` block | planned, as `MUnionFind` over `MArray` |
+| Deque | push and pop at both ends | pure | planned, as two lists kept in balance |
+
+Later candidates, not yet chosen: a multimap (`map(k, set(v))`) and a bag (`map(a, int)`), a bitset over
+`Array(int)`, a graph module once the heap and union-find are in, a persistent vector (RRB) or a finger tree and a rope
+on it, an interval tree on the sorted map, an LRU cache, and a Bloom filter.
+
+`PriorityQueue` has `length`, `isEmpty`, `toList`, `fromList` and `fromArray` from the core set; which more it gets
+is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`.
+
 # Open questions
 
 - **`Stack`, `Queue` and the tries** ([#2193](https://github.com/nanyx-lang/nanyx/issues/2193)). They are immutable, so

@@ -5,6 +5,7 @@
     "Match",
     "Memory",
     "Path",
+    "PriorityQueue",
     "Queue",
     "Regex",
     "Sequence",
