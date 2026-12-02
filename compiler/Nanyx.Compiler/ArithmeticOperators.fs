@@ -9,7 +9,7 @@ open NyxCompiler.InferState
 /// `Add`, whose members are `zero` and `` `+` ``, `-` through `Sub`, whose member is `` `-` ``, prefix `-` through
 /// `Negate`, whose member is `negate`, and `*`, `/`, `//` and `%` through `Num`, which has `Add`'s, `Sub`'s and
 /// `Negate`'s members and those four, and `fromInt`. Each gives
-/// a value of its operands' type, but `/`, which gives their `fraction` (see `Fractions`). On a type that attaches the member, or a type variable of a function that
+/// a value of its operands' type, but `/`, which gives their `fraction` (see `OperatorResults`). On a type that attaches the member, or a type variable of a function that
 /// requires the context of it, the operator calls the member (see `OperatorCalls`). The compiler's own instances for
 /// `int` and `float` are the members the prelude attaches to them, which are what generic code is passed.
 ///
@@ -35,7 +35,7 @@ module internal ArithmeticOperators =
     /// The arithmetic operators.
     let operators = [ "+"; "-"; "*"; "/"; "//"; "%" ]
 
-    /// The operator that divides with a fraction, whose value is of its operands' `fraction` (see `Fractions`).
+    /// The operator that divides with a fraction, whose value is of its operands' `fraction` (see `OperatorResults`).
     let divide = "/"
 
     /// Whether `op` is an arithmetic operator.
@@ -112,9 +112,9 @@ module internal ArithmeticOperators =
         | _ -> Ok (addConstraint leftTy numberTy state)
 
     /// The type of `expr`, the built-in arithmetic operator `op` on operands of the type `operandTy`, and `state` with it
-    /// recorded: that type, or its `fraction` for `/` (see `Fractions`).
+    /// recorded: that type, or its `fraction` for `/` (see `OperatorResults`).
     let resultOf (state: InferState) (expr: Expression) (op: string) (operandTy: Ty) : Ty * InferState =
-        if op = divide then Fractions.resultOf state expr.Span operandTy else operandTy, state
+        if op = divide then OperatorResults.resultOf state expr.Span operandTy else operandTy, state
 
     /// What a literal operand of an arithmetic operator or a comparison is, where it is not the literal it would be
     /// elsewhere.

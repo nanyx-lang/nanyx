@@ -8,7 +8,7 @@ open NyxCompiler.InferState
 /// still a variable where it is read gives a variable of its own, pending until that type settles (`settle`), or, in an
 /// unannotated top-level def generic in it, until the def requires `Num` of it, whose `fraction` the variable then is
 /// (see `ArithmeticInference.require`).
-module internal Fractions =
+module internal OperatorResults =
     /// The prelude's context that `fraction` is an associated type of.
     let context = "Num"
 
@@ -34,15 +34,15 @@ module internal Fractions =
         | None, Some (FloatLit _) -> resolved, state
         | None, _ ->
             let ty, next = freshVar state
-            ty, { next with PendingFractions = { OperandTy = operandTy; ResultTy = ty; At = at } :: next.PendingFractions }
+            ty, { next with PendingResults = { OperandTy = operandTy; ResultTy = ty; At = at } :: next.PendingResults }
 
     /// `state` with each pending `/` whose operands are now of a number type given that type's fraction, and those whose
     /// operands are still of one variable given one fraction, as an instance of `Num` gives one.
     let settle (state: InferState) : InferState =
-        if state.PendingFractions.IsEmpty then state
+        if state.PendingResults.IsEmpty then state
         else
             let numbers, pending =
-                state.PendingFractions
+                state.PendingResults
                 |> List.map (fun pending -> pending, ofNumber (resolveSoFar state pending.OperandTy))
                 |> List.partition (snd >> Option.isSome)
             let pending = List.map fst pending
@@ -50,7 +50,7 @@ module internal Fractions =
                 numbers
                 |> List.fold
                     (fun current (pending, fraction) -> addConstraintAt pending.At pending.ResultTy fraction.Value current)
-                    { state with PendingFractions = pending }
+                    { state with PendingResults = pending }
             pending
             |> List.groupBy (fun pending -> resolveSoFar settled pending.OperandTy)
             |> List.fold (fun current (_, onOne) ->
@@ -63,7 +63,7 @@ module internal Fractions =
     /// are `int`, and defaulted with them it would be an `int` (#3134).
     let settleLiterals (isOwn: Ty -> bool) (state: InferState) : InferState =
         let results =
-            state.PendingFractions
+            state.PendingResults
             |> List.choose (fun pending -> match resolveSoFar state pending.ResultTy with TyVar v -> Some v.Id | _ -> None)
             |> Set.ofList
         // Resolving every literal costs as much as there are, so a def with no `/` pending looks at none of them.
@@ -84,7 +84,7 @@ module internal Fractions =
     let settleIn (tys: Ty list) (state: InferState) : InferState option =
         let inTys = tys |> List.map (resolveSoFar state >> TypeEnv.freeTyVars) |> Set.unionMany
         let operands =
-            state.PendingFractions
+            state.PendingResults
             |> List.filter (fun pending ->
                 match resolveSoFar state pending.ResultTy with
                 | TyVar v -> inTys.Contains v.Id
