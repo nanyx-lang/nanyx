@@ -4,7 +4,7 @@ description: "One generic type for a stretch of any ordered values, with ranges 
 order: 3
 ---
 
-> **Status: decided, not built.** The design below was settled on 2026-12-02. Nothing on it is built yet;
+> **Status: decided, being built.** The design below was settled on 2026-12-02. Only `Negate` is built so far;
 > [Build order](#build-order) says what comes first, and [Open ideas](#open-ideas) what is left for later.
 
 The standard library will have one type for a stretch of ordered values, `Interval(a)`: the instants between two times,
@@ -156,8 +156,8 @@ element: `| [1..9] ->` matches a list of one number from 1 to 9, not the expande
 
 # Build order
 
-1. **Points and differences.** `Sub` gets its `delta`, `Negate` splits out, and `Offset` is added, with instances for
-   `int`, `float`, `Time` and `Instant`.
+1. **Points and differences.** `Sub` gets its `delta`, and `Offset` is added, with instances for `int`, `float`, `Time`
+   and `Instant`. `Negate` is split out already (#3608): `-x` reads through it, and every dimension has one.
 2. **The type.** `Bound`, `Interval` and the first operations in the prelude, with `Interval.loop`, `Interval.toSeq` and
    `\by`.
 3. **Collection literals.** A range alone in a square-bracket literal is expanded, and one beside other elements is an
