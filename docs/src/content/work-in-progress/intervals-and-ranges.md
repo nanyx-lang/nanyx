@@ -4,7 +4,8 @@ description: "One generic type for a stretch of any ordered values, with ranges 
 order: 3
 ---
 
-> **Status: decided, being built.** The design below was settled on 2026-12-02. Only `Negate` is built so far;
+> **Status: decided, being built.** The design below was settled on 2026-12-02. Only its points and differences are
+> built so far;
 > [Build order](#build-order) says what comes first, and [Open ideas](#open-ideas) what is left for later.
 
 The standard library will have one type for a stretch of ordered values, `Interval(a)`: the instants between two times,
@@ -68,32 +69,10 @@ interval with both ends included, and can't swap an open end.
 
 # Points and differences
 
-`length`, `shift` and `\by` need a point type and a difference type that can differ: an `Instant` less an `Instant` is a
-`Time`, an `int` less an `int` is an `int`. `Sub`'s `-` gives the difference, through an associated type, and what
-adds a difference to a point is a small context beside it:
-
-```nanyx fragment
-context Sub(a) = (
-  delta: type
-  `-`: a, a -> delta
-)
-
-context Negate(a) = (negate: a -> a)
-
-context Offset(a) = (
-  delta: type
-  offset: a, delta -> a
-  scale: delta, int -> delta
-)
-```
-
-So `Instant - Instant` is a `Time` through the prelude's own operator, as `Instant.`-`` already gives one. `negate`
-moves out of `Sub` into `Negate`, since a point has none: there is no `-instant`. `int`, `float` and `Time` attach
-`negate` already. `Num` keeps `-` giving its own type, a `Sub` whose `delta` is `a`.
-
-Unary `-x` is then read through `Negate`, the smallest context that has it
-([Operators find their context](../advanced/contexts#operators-find-their-context)), so `{ x -> -x }` is
-`[Negate(a)] a -> a`. The prelude's check for ties (`NYX0006`) has to agree.
+**Built.** `length`, `shift` and `\by` need a point type and a difference type that can differ: an `Instant` less an
+`Instant` is a `Time`. [`Sub`](../advanced/contexts#suba)'s `-` gives the difference, its associated `delta`;
+[`Negate`](../advanced/contexts#negatea) has `-x`, since a point has no opposite; and
+[`Offset`](../advanced/contexts#offseta) moves a point by a difference and scales a difference.
 
 **Decided 2026-12-02:** `Sub` grows the associated type, rather than a `Diff` context with a second subtraction under
 another name; `negate` moves to `Negate`.
@@ -156,15 +135,17 @@ element: `| [1..9] ->` matches a list of one number from 1 to 9, not the expande
 
 # Build order
 
-1. **Points and differences.** `Sub` gets its `delta`, and `Offset` is added, with instances for `int`, `float`, `Time`
-   and `Instant`. `Negate` is split out already (#3608): `-x` reads through it, and every dimension has one.
+1. **Points and differences.** Done: `Negate` is split out of `Sub` (#3608), `Sub` has its `delta`, and `Offset` has
+   instances for `int`, `float`, every dimension and `Instant`.
 2. **The type.** `Bound`, `Interval` and the first operations in the prelude, with `Interval.loop`, `Interval.toSeq` and
    `\by`.
 3. **Collection literals.** A range alone in a square-bracket literal is expanded, and one beside other elements is an
    error. This lands before ranges change, so the docs' `seq[1..10] \seq.map` works on both sides of it.
 4. **`..` and `..<` make intervals.** The lexer and parser read `..<`, `__range` makes an `Interval`, `for` lowers an
    interval of `int`s or `char`s to a counting loop, and range patterns take `..<`.
-5. **Docs.** The [Ranges](../tour/ranges) tour page, the lazy sequences deep dive and the standard library's pages say
+5. **Slicing by interval.** The standard library's slicing functions, of arrays, slices, lists and strings, take an
+   interval of indices, `xs \slice(2..<5)`, with an open end for the rest, `xs \slice(2..)`.
+6. **Docs.** The [Ranges](../tour/ranges) tour page, the lazy sequences deep dive and the standard library's pages say
    what is so, and this page is cut down to what is still open.
 
 # Open ideas

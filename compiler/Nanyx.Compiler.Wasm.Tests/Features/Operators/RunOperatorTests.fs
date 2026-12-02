@@ -78,7 +78,7 @@ def Money.`+`: Money, Money -> Money = { a, b -> Money(pence = a.pence + b.pence
 def Money.`-`: Money, Money -> Money = { a, b -> Money(pence = a.pence - b.pence) }
 def Money.negate: Money -> Money = { a -> Money(pence = -a.pence) }
 def orZero: [Add(a)] a -> a = { x -> x + 0 }
-def twiceLess: [Sub(a), Negate(a)] a, a -> a = { x, y -> -(x - y - y) }
+def twiceLess: [Sub(a, delta = a), Negate(a)] a, a -> a = { x, y -> -(x - y - y) }
 def none: list(int) = []
 @entry
 def main = {

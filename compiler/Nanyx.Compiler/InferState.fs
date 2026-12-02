@@ -52,7 +52,7 @@ type PendingContextInstance =
 /// context member the operator reads: itself, or `negate` for prefix `-`. Once the def is inferred, a type that
 /// turned out to be one of the def's own variables is one the def requires the prelude's context with that member of,
 /// and any other is a number, or for `++` is left as it is (see `ArithmeticInference`). `ResultTy` is the type the
-/// operator gives: its operands', or for `/` their `fraction` (see `OperatorResults`).
+/// operator gives: its operands', or for `/` their `fraction` and for `-` their `delta` (see `OperatorResults`).
 type PendingArithmetic =
     { InDef: Identifier
       Operator: NodeId
@@ -61,10 +61,12 @@ type PendingArithmetic =
       ResultTy: Ty
       At: SourceSpan }
 
-/// A `/` whose operands' type, `OperandTy`, was still a variable where it is written, at `At`, and so whose result's
-/// type, `ResultTy`, is a variable too: the operands' `fraction` once they are a number (see `OperatorResults`).
+/// A `/` or a `-`, `Operator`, whose operands' type, `OperandTy`, was still a variable where it is written, at `At`,
+/// and so whose result's type, `ResultTy`, is a variable too: the operands' `fraction` or `delta` once they settle (see
+/// `OperatorResults`).
 type PendingResult =
-    { OperandTy: Ty
+    { Operator: Identifier
+      OperandTy: Ty
       ResultTy: Ty
       At: SourceSpan }
 
@@ -236,7 +238,7 @@ type InferState =
             PendingReferences: Set<NodeId>;
             /// The arithmetic operators left to be read once the def around them is inferred (see `PendingArithmetic`).
             PendingArithmetic: PendingArithmetic list;
-            /// The `/`s whose result's type waits on their operands' (see `PendingResult`).
+            /// The `/`s and `-`s whose result's type waits on their operands' (see `PendingResult`).
             PendingResults: PendingResult list;
             /// The number literals of the module so far, the latest first, to be checked against their types once those
             /// are known (see `NumericLiterals`).

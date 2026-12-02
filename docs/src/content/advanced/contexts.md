@@ -436,7 +436,7 @@ A function that does not write its type requires the contexts its operators need
 def add = { x, y -> x + y } -- [Add(a)] a, a -> a
 def lerp = { a, b, t -> a + (b - a) * t } -- [Num(a)] a, a, a -> a
 def inc = { x -> x + 1 } -- int -> int: `1` is an int
-def diff = { x, y -> x + y - x } -- [Add(a), Sub(a)] a, a -> a
+def diff = { x, y -> x + y - x } -- [Add(a), Sub(a)] a, a -> delta
 ```
 
 Adding, subtracting and multiplying values of one type needs `Num` alone, which has every member of `Add`, `Sub` and `Negate`. A top-level function passed as a value keeps its contexts: `add` in `xs \list.fold(0.0, add)` is passed with the `Add(float)` found where it is named.
@@ -742,18 +742,49 @@ def orZero: [Add(a)] a -> a = { x ->
 
 ## Sub(a)
 
-`Sub(a)` is the standard library's context for values that subtract. `x - y` is read through it.
+`Sub(a)` is the standard library's context for values that subtract. `x - y` is read through it, and gives `delta`, an [associated type](#associated-types) of `Sub`: the difference between two values, which need not be a value of the same type.
 
 ```nanyx
-context Sub(a) = (`-`: (a, a) -> a)
+context Sub(a) = (delta: type, `-`: (a, a) -> delta)
 ```
 
-The compiler has its own for `int` and `float`, and any other type gets one by attaching `` `-` ``. `Add` and `Sub` share no member, so a function that adds and subtracts values of one type requires both:
+The compiler has its own for `int` and `float`, whose `delta` is the type itself, as it is for a [measured value](./units-of-measure): a time less a time is a time. An `Instant` less an `Instant` is a `Time`, so an `Instant`'s `delta` is a `Time`. Any other type gets one by attaching `` `-` ``, whose type says what its `delta` is.
 
 ```nanyx
-def distance: [Add(a), Sub(a)] a, a, a -> a = { start, step, back ->
+def between: [Sub(a)] a, a -> delta = { x, y ->
+  x - y
+}
+
+def ints = between(7, 2) -- 5, an int
+def times = between(5ms, 2ms) -- 3ms, a Time(int)
+```
+
+A function that subtracts and gives a value of its own type, or subtracts again from what `-` gave, says that `delta` is that type. `Add` and `Sub` share no member, so a function that adds and subtracts values of one type requires both:
+
+```nanyx
+def distance: [Add(a), Sub(a, delta = a)] a, a, a -> a = { start, step, back ->
   start + step - back
 }
+```
+
+A function that does not write its type gives the `delta` too: `def sub = { x, y -> x - y }` is `[Sub(a)] a, a -> delta`. Where it multiplies as well, it requires `Num`, whose `-` gives the type itself.
+
+## Offset(a)
+
+`Offset(a)` is the standard library's context for values that a difference moves: `offset(x, d)` is `x` moved by `d`, and `scale(d, n)` is `d` taken `n` times. Its `delta` is the type a value is moved by.
+
+```nanyx
+context Offset(a) = (delta: type, offset: (a, delta) -> a, scale: (delta, int) -> delta)
+```
+
+An `int` and a `float` are moved by a number, a measured value by one of its own dimension, and an `Instant` by a `Time`. Counting through an [interval](../work-in-progress/intervals-and-ranges) in steps reads it: the `n`th step from `start` is `offset(start, scale(step, n))`.
+
+```nanyx
+def nth: [Offset(a)] a, delta, int -> a = { start, step, n ->
+  offset(start, scale(step, n))
+}
+
+def quarters = nth(Instant.epoch, 15min, 4) -- an hour after the epoch
 ```
 
 ## Negate(a)
@@ -818,7 +849,7 @@ def mean: [Num(a)] list(a) -> fraction = { xs ->
 }
 ```
 
-`mean` calls `list.sum`, which requires `Add(a)`: contexts are structural, and a `Num` has every member an `Add` has, so the `Num` it is given serves, as it would for a function that requires `Sub(a)` or `Negate(a)`. Its division gives `fraction`, so `mean([1, 2, 4])` is the `float` `2.333...`, and `mean` of a list of `F32`s an `F32`. A function that doesn't write its type and divides values of a type variable with `/` is inferred to return that variable's `fraction`, and one that divides ints with `/` to return a `float`. A measured type, such as a time, has an `Add`, a `Sub` and a `Negate` but no `Num`, because multiplying two times gives no time ([Units of measure](./units-of-measure#arithmetic)).
+`mean` calls `list.sum`, which requires `Add(a)`: contexts are structural, and a `Num` has every member an `Add` has, so the `Num` it is given serves, as it would for a function that requires `Sub(a)` or `Negate(a)`. Its division gives `fraction`, so `mean([1, 2, 4])` is the `float` `2.333...`, and `mean` of a list of `F32`s an `F32`. A function that doesn't write its type and divides values of a type variable with `/` is inferred to return that variable's `fraction`, and one that divides ints with `/` to return a `float`. A measured type, such as a time, has an `Add`, a `Sub`, a `Negate` and an `Offset` but no `Num`, because multiplying two times gives no time ([Units of measure](./units-of-measure#arithmetic)).
 
 ## Append(a)
 

@@ -64,17 +64,21 @@ module internal Units =
 
     /// The prelude's contexts every dimension has an instance of: its storage's, since a measured value is its storage
     /// at run time. It has no `Num`: `Num`'s `*` takes two values of one type, and a `Time` times a `Time` is no `Time`.
-    let contexts = set [ "Add"; "Sub"; "Negate" ]
+    let contexts = set [ "Add"; "Sub"; "Negate"; "Offset" ]
 
     /// `argTys`, the arguments of the context `ctxName` that a call finds an instance of, with a measured value read as
-    /// its storage where the context is one every dimension has (see `contexts`).
-    let storageArguments (state: InferState) (ctxName: Identifier) (argTys: Ty list) : Ty list =
+    /// its storage where the context is one every dimension has (see `contexts`), and `state` with each of the
+    /// context's associated types the measured type itself: `Sub`'s `delta` of a `Time` is a `Time`, as a `Time` less a
+    /// `Time` is, though its storage's is its storage.
+    let storageArguments (state: InferState) (ctxName: Identifier) (argTys: Ty list) : Ty list * InferState =
         match argTys with
-        | [ ty ] when contexts.Contains ctxName ->
+        | ty :: associated when contexts.Contains ctxName ->
             match Unifier.unalias (resolveSoFar state ty) with
-            | TyMeasure(_, storage) -> [ storage ]
-            | _ -> argTys
-        | _ -> argTys
+            | TyMeasure(_, storage) ->
+                storage :: List.map (fun _ -> storage) associated,
+                associated |> List.fold (fun current associatedTy -> addConstraint associatedTy ty current) state
+            | _ -> argTys, state
+        | _ -> argTys, state
 
     /// The parameter a dimension that is not constrained is generic in: the number that stores it.
     let private storageParameter = "a"

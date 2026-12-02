@@ -84,6 +84,23 @@ def Instant.shift: Instant, Time(int) -> Instant
 The instant `time` from `i`: on for a positive time and back for a negative one, as a time
 worked out at run time may be either. `now() \shift(-5s)` is five seconds ago.
 
+## `Instant.offset`
+
+```nanyx fragment
+def Instant.offset: Instant, Time(int) -> Instant
+```
+
+`i` moved by `time`, as [`Instant.shift`](#instantshift) moves it. `Instant`'s `Offset`, with
+[`Instant.scale`](#instantscale), so an interval of instants can be counted through in steps of a time.
+
+## `Instant.scale`
+
+```nanyx fragment
+def Instant.scale: Time(int), int -> Time(int)
+```
+
+`time` taken `times` times: `time * times`.
+
 ## `` Instant.`-` ``
 
 ```nanyx fragment

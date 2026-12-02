@@ -68,12 +68,15 @@ one by attaching the two members, `def Money.zero = ...` and `` def Money.`+` = 
 
 ```nanyx fragment
 context Sub(a) = (
-  `-`: a, a -> a
+  delta: type
+  `-`: a, a -> delta
 )
 ```
 
-The values of type `a` that subtract. `x - y` is read through it. A type gets one by attaching
-`` def Money.`-` = ... ``.
+The values of type `a` that subtract. `x - y` is read through it, and gives their `delta`, the
+type's associated type: the type itself for numbers and measured values, and a `Time` for two
+`Instant`s. A type gets one by attaching `` def Money.`-` = ... ``. A function that subtracts
+what a subtraction gives requires the two to be one type, as in `[Sub(a, delta = a)]`.
 
 ## `Negate`
 
@@ -85,6 +88,21 @@ context Negate(a) = (
 
 The values of type `a` that have an opposite. `-x` is read through it. A type gets one by
 attaching `def Money.negate = ...`.
+
+## `Offset`
+
+```nanyx fragment
+context Offset(a) = (
+  delta: type
+  offset: a, delta -> a
+  scale: delta, int -> delta
+)
+```
+
+The values of type `a` that a difference moves: `offset(x, d)` is `x` moved by `d`, a `delta`,
+and `scale(d, n)` is `d` taken `n` times. A number is moved by a number and an `Instant` by a
+`Time`, so an interval of either can be counted through in steps. A type gets one by attaching
+the two members, `def Day.offset = ...` and `def Day.scale = ...`.
 
 ## `Num`
 
@@ -163,6 +181,22 @@ def int.negate: int -> int
 ```
 
 `n` with its sign changed.
+
+## `int.offset`
+
+```nanyx fragment
+def int.offset: int, int -> int
+```
+
+`n` moved by `d`: `n + d`. `int`'s [`Offset`](#offset).
+
+## `int.scale`
+
+```nanyx fragment
+def int.scale: int, int -> int
+```
+
+`d` taken `times` times: `d * times`.
 
 ## `` int.`*` ``
 
@@ -308,6 +342,22 @@ def float.negate: float -> float
 ```
 
 `x` with its sign changed: `float.negate(0.0)` is negative zero.
+
+## `float.offset`
+
+```nanyx fragment
+def float.offset: float, float -> float
+```
+
+`x` moved by `d`: `x + d`. `float`'s [`Offset`](#offset).
+
+## `float.scale`
+
+```nanyx fragment
+def float.scale: float, int -> float
+```
+
+`d` taken `times` times: `d * times`, so a step taken ten times is ten steps, with one rounding.
 
 ## `` float.`*` ``
 
