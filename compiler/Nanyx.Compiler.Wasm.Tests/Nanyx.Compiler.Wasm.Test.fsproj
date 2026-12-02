@@ -317,6 +317,7 @@
     <Compile Include="Features\StdLib\RunStackTests.fs" />
     <Compile Include="Features\StdLib\RunQueueTests.fs" />
     <Compile Include="Features\StdLib\RunPriorityQueueTests.fs" />
+    <Compile Include="Features\StdLib\RunSortedMapTests.fs" />
     <Compile Include="Features\StdLib\RunClockTests.fs" />
     <Compile Include="Features\StdLib\RunKeyValueTests.fs" />
     <Compile Include="Features\StdLib\RunInstantTests.fs" />

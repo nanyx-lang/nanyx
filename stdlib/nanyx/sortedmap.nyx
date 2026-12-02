@@ -1,0 +1,733 @@
+--| Sorted maps and sets: keys kept in order, with range queries.
+
+  A `SortedMap(k, v)` maps keys to values, as a [`map`](prelude-maps) does, but keeps its keys in
+  order, so it also answers questions a hash map can't: the first and last keys
+  ([`SortedMap.first`], [`SortedMap.last`]), the nearest key at or below a given one and at or
+  above it ([`SortedMap.floor`], [`SortedMap.ceiling`]), the entries between two keys
+  ([`SortedMap.between`]), how many keys come before a given one ([`SortedMap.rank`]), and the
+  entry at a position ([`SortedMap.entryAt`]). It walks its entries in the order of their keys. A
+  [`SortedSet(a)`](#sortedset) is the same for a set.
+
+  The keys need an order, [`Ord`], and nothing else: no `==` and no `hash`. Two keys that
+  `compare` finds equal are the same key.
+
+  Each is a weight-balanced binary tree: each node keeps how many keys are below it, and neither
+  side of a node holds more than three times as many keys as the other, so the tree's depth grows
+  with the log of its size. Finding a key, inserting it and removing it each take time that grows
+  with that log. Nothing about a map changes once it is made: [`SortedMap.insert`] and
+  [`SortedMap.remove`] give back a new map, which shares the nodes off the key's path with the one
+  it was made from.
+
+  Two sorted maps are `==` when they hold the same keys with the same values, and
+  [`SortedMap.hash`] agrees. [`SortedMap.toString`] writes one as its literal is written, its
+  entries in order: `SortedMap[1 => "a", 2 => "b"]`.
+
+  Each function is attached to `SortedMap` or `SortedSet`, so with `import nanyx/collections` it is
+  called as `SortedMap.insert(m, 3, "c")`, or as `m \insert(3, "c")`. A literal makes one:
+  `SortedMap[2 => "b", 1 => "a"]`, or `SortedSet[3, 1, 2]`.
+module sortedmap
+
+-- A tree: empty, or a node holding how many keys it and the nodes below it hold, its key and
+-- value, and the trees of the smaller and the larger keys.
+type Tree(k, v) = #tip | #bin(int, k, v, Tree(k, v), Tree(k, v))
+
+-- A step down from a node, as an insert or a remove takes it on the way to a key: the node's key
+-- and value, and the side not taken.
+type Step(k, v) = #wentLeft(k, v, Tree(k, v)) | #wentRight(k, v, Tree(k, v))
+
+export type SortedMap(k, v) = protected Tree(k, v)
+
+def tip: Tree(k, v) = #tip
+
+def sizeOf: Tree(k, v) -> int = {
+  | #tip -> 0
+  | #bin(size, _, _, _, _) -> size
+}
+
+--| The node of `key` and `value` above `left` and `right`.
+def bin: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left, right ->
+  #bin(sizeOf(left) + sizeOf(right) + 1, key, value, left, right)
+}
+
+def wentLeft: k, v, Tree(k, v) -> Step(k, v) = { key, value, right ->
+  #wentLeft(key, value, right)
+}
+
+def wentRight: k, v, Tree(k, v) -> Step(k, v) = { key, value, left ->
+  #wentRight(key, value, left)
+}
+
+--| The node of `key` and `value` above `left` and `right`, rotated when one side holds more than
+  three times as many keys as the other, as one insert or remove below it can make it: a single
+  rotation when the heavy side's outer child is the larger, a double one when its inner child is.
+def balance: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left, right ->
+  def leftSize = sizeOf(left)
+  def rightSize = sizeOf(right)
+
+  if leftSize + rightSize <= 1
+    then bin(key, value, left, right)
+    else if rightSize > 3 * leftSize
+      then rotateLeft(key, value, left, right)
+      else if leftSize > 3 * rightSize
+        then rotateRight(key, value, left, right)
+        else bin(key, value, left, right)
+}
+
+--| [`balance`] when `right` is the heavy side, so it holds two keys or more.
+def rotateLeft: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left, right ->
+  match right
+    | #bin(_, rightKey, rightValue, inner, outer) -> (if sizeOf(inner) < 2 * sizeOf(outer) then bin(
+      rightKey
+      rightValue
+      bin(key, value, left, inner)
+      outer
+    ) else
+      match inner
+        | #bin(_, innerKey, innerValue, innerLeft, innerRight) -> bin(
+          innerKey
+          innerValue
+          bin(key, value, left, innerLeft)
+          bin(rightKey, rightValue, innerRight, outer)
+        )
+        | #tip -> bin(key, value, left, right))
+    | #tip -> bin(key, value, left, right)
+}
+
+--| [`balance`] when `left` is the heavy side, so it holds two keys or more.
+def rotateRight: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left, right ->
+  match left
+    | #bin(_, leftKey, leftValue, outer, inner) -> (if sizeOf(inner) < 2 * sizeOf(outer) then bin(
+      leftKey
+      leftValue
+      outer
+      bin(key, value, inner, right)
+    ) else
+      match inner
+        | #bin(_, innerKey, innerValue, innerLeft, innerRight) -> bin(
+          innerKey
+          innerValue
+          bin(leftKey, leftValue, outer, innerLeft)
+          bin(key, value, innerRight, right)
+        )
+        | #tip -> bin(key, value, left, right))
+    | #tip -> bin(key, value, left, right)
+}
+
+--| The root above `tree`, which has replaced the tree at the end of `path`, the nearest step
+  first: each node on the way is rebuilt with it and balanced.
+def rebuild: list(Step(k, v)), Tree(k, v) -> Tree(k, v) = { path, tree ->
+  match path
+    | [] -> tree
+    | [step, ...above] ->
+      match step
+        | #wentLeft(key, value, right) -> rebuild(above, balance(key, value, tree, right))
+        | #wentRight(key, value, left) -> rebuild(above, balance(key, value, left, tree))
+}
+
+def insertIn
+  : [Ord(k)] Tree(k, v), k, v, list(Step(k, v)) -> Tree(k, v)
+  = { tree, key, value, path ->
+    match tree
+      | #tip -> rebuild(path, bin(key, value, tip, tip))
+      | #bin(size, nodeKey, nodeValue, left, right) ->
+        match compare(key, nodeKey)
+          | #less -> insertIn(left, key, value, [wentLeft(nodeKey, nodeValue, right), ...path])
+          | #greater -> insertIn(right, key, value, [wentRight(nodeKey, nodeValue, left), ...path])
+          | #equal -> rebuild(path, #bin(size, key, value, left, right))
+  }
+
+--| The smallest key in `tree`, its value, and the root above the rest of `tree`, which has
+  replaced the tree at the end of `path`; `#empty` when `tree` is empty.
+def takeFirst: Tree(k, v), list(Step(k, v)) -> #some(k, v, Tree(k, v)) | #empty = { tree, path ->
+  match tree
+    | #tip -> #empty
+    | #bin(_, key, value, left, right) ->
+      match left
+        | #tip -> #some(key, value, rebuild(path, right))
+        | _ -> takeFirst(left, [wentLeft(key, value, right), ...path])
+}
+
+--| [`takeFirst`] for the largest key.
+def takeLast: Tree(k, v), list(Step(k, v)) -> #some(k, v, Tree(k, v)) | #empty = { tree, path ->
+  match tree
+    | #tip -> #empty
+    | #bin(_, key, value, left, right) ->
+      match right
+        | #tip -> #some(key, value, rebuild(path, left))
+        | _ -> takeLast(right, [wentRight(key, value, left), ...path])
+}
+
+--| `left` and `right` as one tree, every key of `left` smaller than every key of `right`: the
+  larger gives up its nearest key to be the root.
+def glue: Tree(k, v), Tree(k, v) -> Tree(k, v) = { left, right ->
+  if sizeOf(left) == 0
+    then right
+    else if sizeOf(right) == 0
+      then left
+      else if sizeOf(left) > sizeOf(right) then
+        match takeLast(left, [])
+          | #some(key, value, rest) -> balance(key, value, rest, right)
+          | #empty -> right
+      else
+        match takeFirst(right, [])
+          | #some(key, value, rest) -> balance(key, value, left, rest)
+          | #empty -> left
+}
+
+def removeFrom: [Ord(k)] Tree(k, v), k, list(Step(k, v)) -> Tree(k, v) = { tree, key, path ->
+  match tree
+    | #tip -> rebuild(path, tree)
+    | #bin(_, nodeKey, nodeValue, left, right) ->
+      match compare(key, nodeKey)
+        | #less -> removeFrom(left, key, [wentLeft(nodeKey, nodeValue, right), ...path])
+        | #greater -> removeFrom(right, key, [wentRight(nodeKey, nodeValue, left), ...path])
+        | #equal -> rebuild(path, glue(left, right))
+}
+
+def lookup: [Ord(k)] Tree(k, v), k -> #some(v) | #notFound = { tree, key ->
+  match tree
+    | #tip -> #notFound
+    | #bin(_, nodeKey, nodeValue, left, right) ->
+      match compare(key, nodeKey)
+        | #less -> lookup(left, key)
+        | #greater -> lookup(right, key)
+        | #equal -> #some(nodeValue)
+}
+
+--| The entry of the largest key in `tree` at or below `key`, or `best` when there is none.
+def floorIn
+  : [Ord(k)] Tree(k, v), k, (#some(k, v) | #notFound) -> #some(k, v) | #notFound
+  = { tree, key, best ->
+    match tree
+      | #tip -> best
+      | #bin(_, nodeKey, nodeValue, left, right) ->
+        match compare(key, nodeKey)
+          | #less -> floorIn(left, key, best)
+          | #greater -> floorIn(right, key, #some(nodeKey, nodeValue))
+          | #equal -> #some(nodeKey, nodeValue)
+  }
+
+--| The entry of the smallest key in `tree` at or above `key`, or `best` when there is none.
+def ceilingIn
+  : [Ord(k)] Tree(k, v), k, (#some(k, v) | #notFound) -> #some(k, v) | #notFound
+  = { tree, key, best ->
+    match tree
+      | #tip -> best
+      | #bin(_, nodeKey, nodeValue, left, right) ->
+        match compare(key, nodeKey)
+          | #less -> ceilingIn(left, key, #some(nodeKey, nodeValue))
+          | #greater -> ceilingIn(right, key, best)
+          | #equal -> #some(nodeKey, nodeValue)
+  }
+
+--| How many keys in `tree` are smaller than `key`, after `smaller`.
+def rankIn: [Ord(k)] Tree(k, v), k, int -> int = { tree, key, smaller ->
+  match tree
+    | #tip -> smaller
+    | #bin(_, nodeKey, _, left, right) ->
+      match compare(key, nodeKey)
+        | #less -> rankIn(left, key, smaller)
+        | #greater -> rankIn(right, key, smaller + sizeOf(left) + 1)
+        | #equal -> smaller + sizeOf(left)
+}
+
+--| The entry with `index` keys before it in `tree`, which is at least 0.
+def entryAtIn: Tree(k, v), int -> #some(k, v) | #notFound = { tree, index ->
+  match tree
+    | #tip -> #notFound
+    | #bin(_, key, value, left, right) ->
+      def leftSize = sizeOf(left)
+
+      if index < leftSize
+        then entryAtIn(left, index)
+        else if index == leftSize then #some(key, value) else entryAtIn(right, index - leftSize - 1)
+}
+
+--| The entries of `tree`, then of the trees in `pending` with the entry before each, smallest key
+  first, before `found`: the walk goes from the largest key down, so each entry is put on the front.
+def collect
+  : Tree(k, v), list((k, v, Tree(k, v))), list((k, v)) -> list((k, v))
+  = { tree, pending, found ->
+    match tree
+      | #bin(_, key, value, left, right) -> collect(right, [(key, value, left), ...pending], found)
+      | #tip ->
+        match pending
+          | [] -> found
+          | [next, ...rest] -> collect(next.2, rest, [(next.0, next.1), ...found])
+  }
+
+--| [`collect`] of the entries whose keys are from `low` to `high`, both included: a node outside
+  them is passed by on the side they can't be.
+def collectBetween
+  : [Ord(k)] Tree(k, v), k, k, list((k, v, Tree(k, v))), list((k, v)) -> list((k, v))
+  = { tree, low, high, pending, found ->
+    match tree
+      | #bin(_, key, value, left, right) -> (if key > high
+        then collectBetween(left, low, high, pending, found)
+        else if key < low
+          then collectBetween(right, low, high, pending, found)
+          else collectBetween(right, low, high, [(key, value, left), ...pending], found))
+      | #tip ->
+        match pending
+          | [] -> found
+          | [next, ...rest] -> collectBetween(next.2, low, high, rest, [(next.0, next.1), ...found])
+  }
+
+--| `f` called on each entry of `tree`, then of the trees in `pending` with the entry before each,
+  smallest key first, as [`SortedMap.loop`] calls it.
+def loopFrom
+  : [c] Tree(k, v), list((k, v, Tree(k, v))), ([c] k, v -> #continue | r) -> #done | r
+  = { tree, pending, f ->
+    match tree
+      | #bin(_, key, value, left, right) -> loopFrom(left, [(key, value, right), ...pending], f)
+      | #tip ->
+        match pending
+          | [] -> #done
+          | [next, ...rest] ->
+            match f(next.0, next.1)
+              | #continue -> loopFrom(next.2, rest, f)
+              | stopped -> stopped
+  }
+
+def treeOfList: [Ord(k)] list((k, v)) -> Tree(k, v) = { entries ->
+  list.fold(entries, tip, { tree, entry -> insertIn(tree, entry.0, entry.1, []) })
+}
+
+--| The hash of `x`: a function of one `Hash`, so that a caller that requires two calls each
+  through the type of what it hashes.
+def hashOf: [Hash(a)] a -> int = { x ->
+  hash(x)
+}
+
+-- SortedMap -------------------------------------------------------------------------------------
+
+--| The map with no keys.
+export def SortedMap.empty: SortedMap(k, v) = SortedMap(tip)
+
+--| A map of the keys and values in `entries`. Of two entries with the same key, the later wins.
+export def SortedMap.fromList: [Ord(k)] list((k, v)) -> SortedMap(k, v) = { entries ->
+  SortedMap(treeOfList(entries))
+}
+
+--| A map of the keys and values in `entries`. What a literal builds a map with,
+  `SortedMap[2 => "b", 1 => "a"]`.
+export def SortedMap.fromArray: [Ord(k)] Array((k, v)) -> SortedMap(k, v) = { entries ->
+  SortedMap.fromList(list.fromArray(entries))
+}
+
+--| A map of the keys and values of `s`, pulled now. It requires the contexts the sequence's steps
+  do.
+export def SortedMap.fromSeq: [Ord(k), c] ([c] seq((k, v))) -> SortedMap(k, v) = { s ->
+  SortedMap.fromList(seq.toList(s))
+}
+
+--| A map of the keys and values `block` emits, through [`Emit`]. The same as
+  `list.build(block) \SortedMap.fromList`.
+export def SortedMap.build: [Ord(k), c] ([c, Emit((k, v))] () -> ()) -> SortedMap(k, v) = { block ->
+  SortedMap.fromList(list.build(block))
+}
+
+--| `m` with `key` holding `value`, in place of any value it held.
+export def SortedMap.insert
+  : [Ord(k)] SortedMap(k, v), k, v -> SortedMap(k, v)
+  = { SortedMap(tree), key, value ->
+    SortedMap(insertIn(tree, key, value, []))
+  }
+
+--| `m` without `key`, or `m` as it was when it has no `key`.
+export def SortedMap.remove
+  : [Ord(k)] SortedMap(k, v), k -> SortedMap(k, v)
+  = { SortedMap(tree), key ->
+    SortedMap(removeFrom(tree, key, []))
+  }
+
+--| `m` with `key` holding `f` of what `m` holds for it, `#some(value)` or `#notFound`. A key `m`
+  does not have is added.
+export def SortedMap.update
+  : [Ord(k), c] SortedMap(k, v), k, ([c] (#some(v) | #notFound) -> v) -> SortedMap(k, v)
+  = { m, key, f ->
+    SortedMap.insert(m, key, f(SortedMap.at(m, key)))
+  }
+
+--| The value `m` holds for `key`, or `#notFound`.
+export def SortedMap.at
+  : [Ord(k)] SortedMap(k, v), k -> #some(v) | #notFound
+  = { SortedMap(tree), key ->
+    lookup(tree, key)
+  }
+
+--| Whether `m` holds a value for `key`.
+export def SortedMap.containsKey: [Ord(k)] SortedMap(k, v), k -> bool = { SortedMap(tree), key ->
+  match lookup(tree, key)
+    | #some(_) -> true
+    | #notFound -> false
+}
+
+--| How many keys `m` holds, in constant time.
+export def SortedMap.length: SortedMap(k, v) -> int = { SortedMap(tree) ->
+  sizeOf(tree)
+}
+
+--| Whether `m` holds no keys.
+export def SortedMap.isEmpty: SortedMap(k, v) -> bool = { SortedMap(tree) ->
+  sizeOf(tree) == 0
+}
+
+--| The smallest key in `m` and its value, or `#empty`.
+export def SortedMap.first: SortedMap(k, v) -> #some(k, v) | #empty = { SortedMap(tree) ->
+  match takeFirst(tree, [])
+    | #some(key, value, _) -> #some(key, value)
+    | #empty -> #empty
+}
+
+--| The largest key in `m` and its value, or `#empty`.
+export def SortedMap.last: SortedMap(k, v) -> #some(k, v) | #empty = { SortedMap(tree) ->
+  match takeLast(tree, [])
+    | #some(key, value, _) -> #some(key, value)
+    | #empty -> #empty
+}
+
+--| The largest key in `m` at or below `key`, and its value, or `#notFound` when every key is
+  above it: `SortedMap[10 => "a", 20 => "b"] \floor(15)` is `#some(10, "a")`.
+export def SortedMap.floor
+  : [Ord(k)] SortedMap(k, v), k -> #some(k, v) | #notFound
+  = { SortedMap(tree), key ->
+    floorIn(tree, key, #notFound)
+  }
+
+--| The smallest key in `m` at or above `key`, and its value, or `#notFound` when every key is
+  below it: `SortedMap[10 => "a", 20 => "b"] \ceiling(15)` is `#some(20, "b")`.
+export def SortedMap.ceiling
+  : [Ord(k)] SortedMap(k, v), k -> #some(k, v) | #notFound
+  = { SortedMap(tree), key ->
+    ceilingIn(tree, key, #notFound)
+  }
+
+--| The entries of `m` whose keys are from `low` to `high`, both included, as a map. Finding them
+  takes time that grows with the log of the size of `m`; building the map, with the number found
+  times its log.
+export def SortedMap.between
+  : [Ord(k)] SortedMap(k, v), k, k -> SortedMap(k, v)
+  = { SortedMap(tree), low, high ->
+    SortedMap(treeOfList(collectBetween(tree, low, high, [], [])))
+  }
+
+--| How many keys in `m` are smaller than `key`, whether `m` has `key` or not: the position `key`
+  has, or would have, in [`SortedMap.keys`].
+export def SortedMap.rank: [Ord(k)] SortedMap(k, v), k -> int = { SortedMap(tree), key ->
+  rankIn(tree, key, 0)
+}
+
+--| The entry with `index` keys before it, counting from 0, or `#notFound` for a negative index
+  and one past the end.
+export def SortedMap.entryAt
+  : SortedMap(k, v), int -> #some(k, v) | #notFound
+  = { SortedMap(tree), index ->
+    if index < 0 then #notFound else entryAtIn(tree, index)
+  }
+
+--| The entries of `m`, each a key and its value, the smallest key first.
+export def SortedMap.toList: SortedMap(k, v) -> list((k, v)) = { SortedMap(tree) ->
+  collect(tree, [], [])
+}
+
+--| The entries of `m`, the smallest key first, as a sequence.
+export def SortedMap.toSeq: SortedMap(k, v) -> seq((k, v)) = { m ->
+  list.toSeq(SortedMap.toList(m))
+}
+
+--| The keys of `m`, smallest first.
+export def SortedMap.keys: SortedMap(k, v) -> list(k) = { m ->
+  list.map(SortedMap.toList(m), { entry -> entry.0 })
+}
+
+--| The values of `m`, in the order of their keys.
+export def SortedMap.values: SortedMap(k, v) -> list(v) = { m ->
+  list.map(SortedMap.toList(m), { entry -> entry.1 })
+}
+
+--| `f` called on each key of `m` and its value, the smallest key first, until it gives something
+  other than `#continue`, which is the result; `#done` when it reaches the end. A sorted map is
+  [`Iterable`] by it, so a `for` loop walks one.
+export def SortedMap.loop
+  : [c] SortedMap(k, v), ([c] k, v -> #continue | r) -> #done | r
+  = { SortedMap(tree), f ->
+    loopFrom(tree, [], f)
+  }
+
+--| `f` called with `initial` and the first key and its value, then with what it gave and the next,
+  the smallest key first.
+export def SortedMap.fold: [c] SortedMap(k, v), b, ([c] b, k, v -> b) -> b = { m, initial, f ->
+  list.fold(SortedMap.toList(m), initial, { acc, entry -> f(acc, entry.0, entry.1) })
+}
+
+--| `m` with `f` applied to each value.
+export def SortedMap.map: [Ord(k), c] SortedMap(k, v), ([c] v -> w) -> SortedMap(k, w) = { m, f ->
+  SortedMap.fromList(list.map(SortedMap.toList(m), { entry -> (entry.0, f(entry.1)) }))
+}
+
+--| The entries of `m` whose key and value pass `keep`.
+export def SortedMap.filter
+  : [Ord(k), c] SortedMap(k, v), ([c] k, v -> bool) -> SortedMap(k, v)
+  = { m, keep ->
+    SortedMap.fromList(list.filter(SortedMap.toList(m), { entry -> keep(entry.0, entry.1) }))
+  }
+
+--| The first entry of `m`, by key, whose key and value pass `test`, or `#notFound`.
+export def SortedMap.find
+  : [c] SortedMap(k, v), ([c] k, v -> bool) -> #some(k, v) | #notFound
+  = { m, test ->
+    list.find(SortedMap.toList(m), { entry -> test(entry.0, entry.1) })
+  }
+
+--| Whether any entry of `m` passes `test`.
+export def SortedMap.any: [c] SortedMap(k, v), ([c] k, v -> bool) -> bool = { m, test ->
+  list.any(SortedMap.toList(m), { entry -> test(entry.0, entry.1) })
+}
+
+--| Whether every entry of `m` passes `test`.
+export def SortedMap.all: [c] SortedMap(k, v), ([c] k, v -> bool) -> bool = { m, test ->
+  list.all(SortedMap.toList(m), { entry -> test(entry.0, entry.1) })
+}
+
+--| The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
+  the value is `other`'s, as for [`map.union`]. The smaller map's entries are inserted into the
+  larger's.
+export def SortedMap.union
+  : [Ord(k)] SortedMap(k, v), SortedMap(k, v) -> SortedMap(k, v)
+  = { m, other ->
+    if SortedMap.length(other) >= SortedMap.length(m) then
+      SortedMap.fold(
+        m
+        other
+        { acc, key, value ->
+          if SortedMap.containsKey(acc, key) then acc else SortedMap.insert(acc, key, value)
+        }
+      )
+    else SortedMap.fold(other, m, SortedMap.insert)
+  }
+
+--| Whether `a` and `b` hold the same keys with the same values.
+export def SortedMap.`==`: [Eq(k), Eq(v)] SortedMap(k, v), SortedMap(k, v) -> bool = { a, b ->
+  SortedMap.length(a) == SortedMap.length(b) and SortedMap.toList(a) == SortedMap.toList(b)
+}
+
+--| The hash of the entries of `m`, in order: the same for any two maps `==` finds equal.
+export def SortedMap.hash: [Hash(k), Hash(v)] SortedMap(k, v) -> int = { m ->
+  __listHashBy(0, SortedMap.toList(m), { entry -> __hashCombine(hashOf(entry.0), hashOf(entry.1)) })
+}
+
+--| `m` as its literal is written, the smallest key first: `SortedMap[1 => a, 2 => b]`, and
+  `SortedMap[=>]` when it is empty.
+export def SortedMap.toString: [ToString(k), ToString(v)] SortedMap(k, v) -> string = { m ->
+  match SortedMap.toList(m)
+    | [] -> "SortedMap[=>]"
+    | entries -> "SortedMap{__listToString(entries, { entry -> "{entry.0} => {entry.1}" })}"
+}
+
+-- SortedSet -------------------------------------------------------------------------------------
+
+--| A set whose elements are kept in order. Its functions take and give elements, and it walks them
+  smallest first.
+export type SortedSet(a) = protected Tree(a, ())
+
+--| The set with no elements.
+export def SortedSet.empty: SortedSet(a) = SortedSet(tip)
+
+--| A set of the elements of `xs`, each kept once.
+export def SortedSet.fromList: [Ord(a)] list(a) -> SortedSet(a) = { xs ->
+  SortedSet(list.fold(xs, tip, { tree, x -> insertIn(tree, x, (), []) }))
+}
+
+--| A set of the elements of `xs`. What a literal builds a set with, `SortedSet[3, 1, 2]`.
+export def SortedSet.fromArray: [Ord(a)] Array(a) -> SortedSet(a) = { xs ->
+  SortedSet.fromList(list.fromArray(xs))
+}
+
+--| A set of the elements of `s`, pulled now. It requires the contexts the sequence's steps do.
+export def SortedSet.fromSeq: [Ord(a), c] ([c] seq(a)) -> SortedSet(a) = { s ->
+  SortedSet.fromList(seq.toList(s))
+}
+
+--| A set of what `block` emits, through [`Emit`]. The same as
+  `list.build(block) \SortedSet.fromList`.
+export def SortedSet.build: [Ord(a), c] ([c, Emit(a)] () -> ()) -> SortedSet(a) = { block ->
+  SortedSet.fromList(list.build(block))
+}
+
+--| `s` with `x` in it.
+export def SortedSet.insert: [Ord(a)] SortedSet(a), a -> SortedSet(a) = { SortedSet(tree), x ->
+  SortedSet(insertIn(tree, x, (), []))
+}
+
+--| `s` without `x`, or `s` as it was when `x` is not in it.
+export def SortedSet.remove: [Ord(a)] SortedSet(a), a -> SortedSet(a) = { SortedSet(tree), x ->
+  SortedSet(removeFrom(tree, x, []))
+}
+
+--| Whether `x` is in `s`.
+export def SortedSet.contains: [Ord(a)] SortedSet(a), a -> bool = { SortedSet(tree), x ->
+  match lookup(tree, x)
+    | #some(_) -> true
+    | #notFound -> false
+}
+
+--| How many elements `s` holds, in constant time.
+export def SortedSet.length: SortedSet(a) -> int = { SortedSet(tree) ->
+  sizeOf(tree)
+}
+
+--| Whether `s` has no elements.
+export def SortedSet.isEmpty: SortedSet(a) -> bool = { SortedSet(tree) ->
+  sizeOf(tree) == 0
+}
+
+--| The smallest element of `s`, or `#empty`.
+export def SortedSet.first: SortedSet(a) -> #some(a) | #empty = { SortedSet(tree) ->
+  match takeFirst(tree, [])
+    | #some(x, _, _) -> #some(x)
+    | #empty -> #empty
+}
+
+--| The largest element of `s`, or `#empty`.
+export def SortedSet.last: SortedSet(a) -> #some(a) | #empty = { SortedSet(tree) ->
+  match takeLast(tree, [])
+    | #some(x, _, _) -> #some(x)
+    | #empty -> #empty
+}
+
+--| The largest element of `s` at or below `x`, or `#notFound` when every element is above it.
+export def SortedSet.floor
+  : [Ord(a)] SortedSet(a), a -> #some(a) | #notFound
+  = { SortedSet(tree), x ->
+    match floorIn(tree, x, #notFound)
+      | #some(found, _) -> #some(found)
+      | #notFound -> #notFound
+  }
+
+--| The smallest element of `s` at or above `x`, or `#notFound` when every element is below it.
+export def SortedSet.ceiling
+  : [Ord(a)] SortedSet(a), a -> #some(a) | #notFound
+  = { SortedSet(tree), x ->
+    match ceilingIn(tree, x, #notFound)
+      | #some(found, _) -> #some(found)
+      | #notFound -> #notFound
+  }
+
+--| The elements of `s` from `low` to `high`, both included, as a set.
+export def SortedSet.between
+  : [Ord(a)] SortedSet(a), a, a -> SortedSet(a)
+  = { SortedSet(tree), low, high ->
+    SortedSet(treeOfList(collectBetween(tree, low, high, [], [])))
+  }
+
+--| How many elements of `s` are smaller than `x`, whether `x` is in `s` or not.
+export def SortedSet.rank: [Ord(a)] SortedSet(a), a -> int = { SortedSet(tree), x ->
+  rankIn(tree, x, 0)
+}
+
+--| The element with `index` elements before it, counting from 0, or `#notFound` for a negative
+  index and one past the end.
+export def SortedSet.at: SortedSet(a), int -> #some(a) | #notFound = { SortedSet(tree), index ->
+  match (if index < 0 then #notFound else entryAtIn(tree, index))
+    | #some(x, _) -> #some(x)
+    | #notFound -> #notFound
+}
+
+--| The elements of `s`, smallest first.
+export def SortedSet.toList: SortedSet(a) -> list(a) = { SortedSet(tree) ->
+  list.map(collect(tree, [], []), { entry -> entry.0 })
+}
+
+--| The elements of `s`, smallest first, as a sequence.
+export def SortedSet.toSeq: SortedSet(a) -> seq(a) = { s ->
+  list.toSeq(SortedSet.toList(s))
+}
+
+--| `f` called on each element of `s`, smallest first, until it gives something other than
+  `#continue`, which is the result; `#done` when it reaches the end. A sorted set is [`Iterable`]
+  by it, so a `for` loop walks one.
+export def SortedSet.loop
+  : [c] SortedSet(a), ([c] a -> #continue | r) -> #done | r
+  = { SortedSet(tree), f ->
+    loopFrom(tree, [], { x, _ -> f(x) })
+  }
+
+--| `f` called with `initial` and the smallest element, then with what it gave and the next.
+export def SortedSet.fold: [c] SortedSet(a), b, ([c] b, a -> b) -> b = { s, initial, f ->
+  list.fold(SortedSet.toList(s), initial, f)
+}
+
+--| The set of `f` of each element of `s`.
+export def SortedSet.map: [Ord(b), c] SortedSet(a), ([c] a -> b) -> SortedSet(b) = { s, f ->
+  SortedSet.fromList(list.map(SortedSet.toList(s), f))
+}
+
+--| The elements of `s` that pass `keep`.
+export def SortedSet.filter
+  : [Ord(a), c] SortedSet(a), ([c] a -> bool) -> SortedSet(a)
+  = { s, keep ->
+    SortedSet.fromList(list.filter(SortedSet.toList(s), keep))
+  }
+
+--| The smallest element of `s` that passes `test`, or `#notFound`.
+export def SortedSet.find: [c] SortedSet(a), ([c] a -> bool) -> #some(a) | #notFound = { s, test ->
+  list.find(SortedSet.toList(s), test)
+}
+
+--| Whether any element of `s` passes `test`.
+export def SortedSet.any: [c] SortedSet(a), ([c] a -> bool) -> bool = { s, test ->
+  list.any(SortedSet.toList(s), test)
+}
+
+--| Whether every element of `s` passes `test`.
+export def SortedSet.all: [c] SortedSet(a), ([c] a -> bool) -> bool = { s, test ->
+  list.all(SortedSet.toList(s), test)
+}
+
+--| The elements of `s` and those of `t`. The smaller set's are inserted into the larger.
+export def SortedSet.union: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a) = { s, t ->
+  if SortedSet.length(s) >= SortedSet.length(t)
+    then SortedSet.fold(t, s, SortedSet.insert)
+    else SortedSet.fold(s, t, SortedSet.insert)
+}
+
+--| The elements of `s` that are also in `t`.
+export def SortedSet.intersection: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a) = { s, t ->
+  def small = if SortedSet.length(s) <= SortedSet.length(t) then s else t
+  def large = if SortedSet.length(s) <= SortedSet.length(t) then t else s
+
+  SortedSet.fold(
+    small
+    SortedSet.empty
+    { kept, x ->
+      if SortedSet.contains(large, x) then SortedSet.insert(kept, x) else kept
+    }
+  )
+}
+
+--| The elements of `s` that are not in `t`.
+export def SortedSet.difference: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a) = { s, t ->
+  SortedSet.fold(t, s, SortedSet.remove)
+}
+
+--| Whether every element of `s` is in `t`.
+export def SortedSet.isSubset: [Ord(a)] SortedSet(a), SortedSet(a) -> bool = { s, t ->
+  SortedSet.length(s) <= SortedSet.length(t) and SortedSet.all(s, { x -> SortedSet.contains(t, x) })
+}
+
+--| Whether `s` and `t` hold the same elements.
+export def SortedSet.`==`: [Eq(a)] SortedSet(a), SortedSet(a) -> bool = { s, t ->
+  SortedSet.length(s) == SortedSet.length(t) and SortedSet.toList(s) == SortedSet.toList(t)
+}
+
+--| The hash of the elements of `s`, in order: the same for any two sets `==` finds equal.
+export def SortedSet.hash: [Hash(a)] SortedSet(a) -> int = { s ->
+  __listHashBy(0, SortedSet.toList(s), hash)
+}
+
+--| `s` as its literal is written, the smallest first: `SortedSet[1, 2, 3]`, and `SortedSet[]` when
+  it is empty.
+export def SortedSet.toString: [ToString(a)] SortedSet(a) -> string = { s ->
+  "SortedSet{SortedSet.toList(s)}"
+}
