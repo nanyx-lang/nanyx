@@ -1,5 +1,5 @@
 /// What each name in a module is, for an editor to colour it by: a function, a parameter, a variable, a field, a tag, a
-/// type, a context, a module, an operator or a workflow keyword, as the type checker resolved it. Positions are
+/// type (a dimension among them), a context, a module, a unit of measure, an operator or a workflow keyword, as the type checker resolved it. Positions are
 /// character offsets into the source as the parser saw it, with line endings normalised to `\n`, as for `Hover`.
 module NyxCompiler.SemanticTokens
 
@@ -28,6 +28,9 @@ type TokenType =
     | Operator
     /// A workflow keyword, `try` or `return`, which calls the builder's member of its name.
     | Keyword
+    /// A unit of measure, `km`: in its `unit` line, and the unit part of a number written with it, `km` in `2km`. Not
+    /// one of the protocol's standard types: the editor maps it to a scope of its grammar.
+    | Unit
     /// A name that names nothing in scope: an unknown value, function, member, type, context or module, or the type an
     /// attached definition is attached to that isn't there. Not one of the protocol's standard types: the editor maps it
     /// to the colour its theme gives errors.
@@ -164,8 +167,7 @@ let inModule (file: string) (source: string) (result: CompileResult) : Token lis
                 | ContextMember ->
                     if typeOf symbol.Id |> Option.forall isFunction then Some (TokenType.Function, [])
                     else Some (TokenType.Variable, [ TokenModifier.Readonly ])
-                // A unit is written as part of a number, which is a token of its own.
-                | UnitOfMeasure -> None
+                | UnitOfMeasure -> Some (TokenType.Unit, [])
             typeAndModifiers
             |> Option.map (fun (tokenType, modifiers) ->
                 { Span = span
@@ -233,6 +235,10 @@ let inModule (file: string) (source: string) (result: CompileResult) : Token lis
                             | PositionalField _ -> None)
                         |> List.map (fun span -> { Span = span; Type = TokenType.Property; Modifiers = [] })
                     | TagExpr(name, _) -> [ { Span = firstChars (name.Length + 1) expr.Span; Type = TokenType.EnumMember; Modifiers = [] } ]
+                    // The unit part of a number, `km` in `2km`: the number keeps its own colour.
+                    | LiteralExpr(UnitLit(_, unit)) when (textOf expr.Span).EndsWith(unit, System.StringComparison.Ordinal) ->
+                        let library = typed.Units |> Map.tryFind unit |> Option.bind (fun info -> info.Symbol) |> Option.bind typed.Symbols.TryFind |> Option.exists isLibrary
+                        [ { Span = lastChars unit.Length expr.Span; Type = TokenType.Unit; Modifiers = (if library then [ TokenModifier.DefaultLibrary ] else []) } ]
                     | WorkflowBindExpr(keyword, _) when (textOf expr.Span).StartsWith(keyword, System.StringComparison.Ordinal) ->
                         [ { Span = firstChars keyword.Length expr.Span; Type = TokenType.Keyword; Modifiers = [] } ]
                     | WorkflowReturnExpr _ when (textOf expr.Span).StartsWith(WorkflowSyntax.returnKeyword, System.StringComparison.Ordinal) ->

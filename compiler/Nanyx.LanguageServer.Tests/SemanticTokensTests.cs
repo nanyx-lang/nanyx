@@ -17,7 +17,7 @@ public sealed class SemanticTokensTests : LanguageServerTestBase
         var legend = _client.ServerSettings.Capabilities.SemanticTokensProvider?.Legend;
         Assert.NotNull(legend);
         Assert.Equal(
-            ["function", "parameter", "variable", "property", "enumMember", "type", "interface", "namespace", "operator", "keyword", "unresolved"],
+            ["function", "parameter", "variable", "property", "enumMember", "type", "interface", "namespace", "operator", "keyword", "unresolved", "unit"],
             legend.TokenTypes.Select(type => type.ToString()));
         Assert.Equal(
             ["declaration", "readonly", "defaultLibrary", "mutable", "nominal", "private"],
@@ -271,6 +271,44 @@ public sealed class SemanticTokensTests : LanguageServerTestBase
             (await TokensIn(uri, source))
                 .Where(token => token.Modifiers.Contains("nominal"))
                 .Select(token => (token.Line, token.Character, token.Text, token.Modifiers.Replace("declaration ", ""))));
+    }
+
+    [Fact]
+    public async Task A_dimension_is_a_type_and_a_unit_has_a_token_of_its_own_in_its_declaration_and_in_a_number()
+    {
+        // A dimension is a private type, as its declaration makes it.
+        var uri = DocumentUri.FromFileSystemPath(TempPath("measures.nyx"));
+        var source = """
+            dimension Length(float)
+
+            @baseUnit unit m: Length
+            unit km: Length = 1_000m
+
+            def walk = 2km + 350m
+            def trip: Length = walk + 1km
+            def t: Time(int) = 5ms
+            """.ReplaceLineEndings("\n") + "\n";
+        Open(uri, source);
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        Assert.Equal(
+            [
+                (0, 10, "Length", "type", "declaration nominal private"),
+                (2, 15, "m", "unit", "declaration"),
+                (2, 18, "Length", "type", "nominal private"),
+                (3, 5, "km", "unit", "declaration"),
+                (3, 9, "Length", "type", "nominal private"),
+                (3, 23, "m", "unit", ""),
+                (5, 12, "km", "unit", ""),
+                (5, 20, "m", "unit", ""),
+                (6, 10, "Length", "type", "nominal private"),
+                (6, 27, "km", "unit", ""),
+                (7, 7, "Time", "type", "defaultLibrary nominal private"),
+                (7, 20, "ms", "unit", "defaultLibrary")
+            ],
+            (await TokensIn(uri, source))
+                .Where(token => token.Type is "type" or "unit")
+                .Select(token => (token.Line, token.Character, token.Text, token.Type, token.Modifiers)));
     }
 
     /// <summary>The document's tokens, decoded: each one's line, character, text and modifiers.</summary>
