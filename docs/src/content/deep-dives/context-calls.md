@@ -297,7 +297,7 @@ the name the callee's signature gives it (`TypedModule.AssociatedArguments`), or
 are solved (`InferState.AssociatedVariables`). The backend binds the callee's variables of those names, in its body's
 types, in the associated types its own calls pass on and in its context members' types, to them where it specialises
 it (`CoreIrLowerCallee.withAssociatedArguments`), so `countAll` at a `Bag` of ints reads the `int` in
-`#some(elem, c)`, and a member known at the call, such as the generic `list.toSeq` for `Iterable(list(int))`, is called
+`#some(elem, c)`, and a member known at the call, such as the generic `list.loop` for `Iterable(list(int))`, is called
 at the type the call fixes. A body need have no value of an associated type it passes on: `{ b, e -> b ** e }` on
 `[Num(a)]` passes its `fraction` on to `__pow`, which divides with it. A context member's type that names an
 associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGen.fs`).

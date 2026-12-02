@@ -315,8 +315,17 @@ does.
 def MSlice.toSeq: [Memory] MSlice(a) -> seq(a)
 ```
 
-The elements of `s` now, in order, as a sequence: changing them later doesn't change it. A
-mutable slice is `Iterable` by it, so a `for` loop walks one.
+The elements of `s` now, in order, as a sequence: changing them later doesn't change it.
+
+## `MSlice.loop`
+
+```nanyx fragment
+def MSlice.loop: [Memory, k] MSlice(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element of `s` as they are now, in order, until it gives something other than
+`#continue`, which is the result; `#done` when it reaches the end. Changing them in `f` doesn't
+change what it is called with. A mutable slice is `Iterable` by it, so a `for` loop walks one.
 
 ## `MSlice.toList`
 

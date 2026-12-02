@@ -63,8 +63,7 @@ export def __arrayOf: list(a) -> array(a) = { xs ->
   __nanyx_array_of_list(xs)
 }
 
---| The elements of `xs`, in order, each read when the sequence is pulled. An array is
-  [`Iterable`] by it, so a `for` loop walks one.
+--| The elements of `xs`, in order, each read when the sequence is pulled.
 export def array.toSeq: array(a) -> seq(a) = { xs ->
   elementsFrom(xs, 0)
 }
@@ -78,6 +77,21 @@ def elementsFrom: array(a), int -> seq(a) = { xs, index ->
         else #next(__nanyx_array_get(xs, index), elementsFrom(xs, index + 1))
     }
   )
+}
+
+--| `f` called on each element of `xs`, in order, until it gives something other than `#continue`,
+  which is the result; `#done` when it reaches the end. An array is [`Iterable`] by it, so a `for`
+  loop walks one.
+export def array.loop: [k] array(a), ([k] a -> #continue | r) -> #done | r = { xs, f ->
+  loopFrom(xs, 0, f)
+}
+
+-- [`array.loop`] from `index` on.
+def loopFrom: [k] array(a), int, ([k] a -> #continue | r) -> #done | r = { xs, index, f ->
+  if index >= __nanyx_array_length(xs) then #done else
+    match f(__nanyx_array_get(xs, index))
+      | #continue -> loopFrom(xs, index + 1, f)
+      | stopped -> stopped
 }
 
 --| The elements of the array `xs`, which a collection literal spreads, `[...xs]`.
@@ -95,7 +109,7 @@ export def __spreadSeq: [c] ([c] seq(a)) -> list(a) = { s ->
 }
 
 --| The elements of `xs`, through its [`Iterable`], which a collection literal spreads, `[...xs]`: a
-  set's, a slice's, or those of a type that attaches `toSeq`.
+  set's, a slice's, or those of a user's type that is [`Iterable`].
 export def __spreadIterable: [Iterable(c)] c -> list(elem) = { xs ->
-  seq.toList(toSeq(xs))
+  list.fromIterable(xs)
 }

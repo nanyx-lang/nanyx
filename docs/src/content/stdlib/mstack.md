@@ -213,7 +213,18 @@ def MStack.toSeq: [Memory] MStack(a) -> seq(a)
 ```
 
 The values on `stack` now, the top one first, as a sequence: pushing or popping later doesn't
-change it. A mutable stack is `Iterable` by it, so a `for` loop walks one.
+change it.
+
+## `MStack.loop`
+
+```nanyx fragment
+def MStack.loop: [Memory, k] MStack(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each value on `stack` now, the top one first, until it gives something other than
+`#continue`, which is the result; `#done` when it reaches the bottom. Pushing or popping in `f`
+doesn't change which values it is called on. A mutable stack is `Iterable` by it, so a `for`
+loop walks one.
 
 ## `MStack.toList`
 

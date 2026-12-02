@@ -104,11 +104,18 @@ module internal FormatSpecs =
 
     let private isFloatKind (kind: byte) = kind = noByte || floatKinds.Contains(char kind)
 
+    /// What `g` and `G` say of `parsed`, as `fmtFloatParsed` does: they take a precision, the significant figures to
+    /// write, since one would only be Python's default of 6.
+    let private significant (parsed: Parsed) : Bad option =
+        if (parsed.Kind = byte 'g' || parsed.Kind = byte 'G') && parsed.PrecisionAt < 0 then
+            Some { At = parsed.KindAt; Expected = "a precision before it, the significant figures to write, as in `.3g`" }
+        else None
+
     /// What an integer says of `parsed`, as `fmtIntegerKind` and `fmtInteger` do.
     let private integer (parsed: Parsed) : Bad option =
         let bad at expected = Some { At = at; Expected = expected }
         match char parsed.Kind with
-        | kind when parsed.Kind <> noByte && floatKinds.Contains kind -> None
+        | kind when parsed.Kind <> noByte && floatKinds.Contains kind -> significant parsed
         | kind when parsed.Kind <> noByte && not ("dboxX".Contains kind) ->
             bad parsed.KindAt "one of `b`, `d`, `e`, `E`, `f`, `F`, `g`, `G`, `o`, `x`, `X` or `%`"
         | kind ->
@@ -120,7 +127,7 @@ module internal FormatSpecs =
 
     /// What a float says of `parsed`, as `fmtFloatParsed` does.
     let private float (parsed: Parsed) : Bad option =
-        if isFloatKind parsed.Kind then None else Some { At = parsed.KindAt; Expected = "one of `e`, `E`, `f`, `F`, `g`, `G` or `%`" }
+        if isFloatKind parsed.Kind then significant parsed else Some { At = parsed.KindAt; Expected = "one of `e`, `E`, `f`, `F`, `g`, `G` or `%`" }
 
     /// What text says of `parsed`, as `fmtText` does.
     let private text (parsed: Parsed) : Bad option =

@@ -3,9 +3,10 @@ module TranspilerWasmTests.Features.StdLib.RunStringJoin
 open Xunit
 open TranspilerWasmTestHelpers
 
-// `string.join` copies each piece into its result once (`__nanyx_string_join`), and `concat` is built on it (#1291);
-// `uppercase` and `lowercase` make their result in one allocation (`__nanyx_string_shift_bytes`, #1467). `runSource` checks the memory, so these also show that the helpers free
-// nothing they borrow.
+// `string.join` takes any `Iterable` collection of strings, collects it into a list and copies each piece into its
+// result once (`__nanyx_string_join`), and `concat` is built on it (#1291); `uppercase` and `lowercase` make their
+// result in one allocation (`__nanyx_string_shift_bytes`, #1467). `runSource` checks the memory, so these also show
+// that the helpers free nothing they borrow.
 
 [<Fact>]
 let ``Run - string join puts the separator between each pair, empty pieces included`` () =
@@ -23,6 +24,48 @@ def main = {
 }
 """
     runSource source |> assertRan "[]\n[a]\n[,a,,b,]\n[one, two, three]\n[xyz]\n[a+b++c]\n"
+
+[<Fact>]
+let ``Run - string join and concat take a list, an array, a sequence, a set and a stack`` () =
+    let source =
+        normalized """import nanyx/text
+import nanyx/collections
+
+@entry
+def main = {
+  println("[{string.join(["a", "b"], ",")}]")
+  println("[{string.join(Array["c", "d"], ",")}]")
+  println("[{string.join(seq.fromList(["e", "f"]), ",")}]")
+  println("[{string.join(set.fromList(["g"]), ",")}]")
+  println("[{string.join(Stack["h", "i"], ",")}]")
+  println("[{string.concat(Array["j", "", "k"])}]")
+  println("[{string.join(Array[], ",")}]")
+}
+"""
+    runSource source |> assertRan "[a,b]\n[c,d]\n[e,f]\n[g]\n[h,i]\n[jk]\n[]\n"
+
+[<Fact>]
+let ``Joining a list collects it once and copies each piece once`` () =
+    // Through `Iterable`, joining a list of 1,000 pieces did 475 work a piece, where the list-only helper alone did 53
+    // (#3523, which #3519 and #3520 are for). This holds the cost where it is, and the allocations to a cell or two a piece.
+    let source =
+        normalized """import nanyx/text
+
+def pieces: int, list(string) -> list(string) = { n, acc ->
+  if n == 0 then acc else pieces(n - 1, ["item", ...acc])
+}
+
+def build: int -> int = { n -> list.length(pieces(n, [])) }
+
+def joined: int -> int = { n -> string.length(string.join(pieces(n, []), ",")) }
+"""
+    use program = instantiateWasm source []
+    let n = 1000
+    let work = program.Work("joined", n) - program.Work("build", n)
+    let allocations, length = allocationsOf program "joined" n
+    Assert.Equal(5 * n - 1, length)
+    Assert.True(work < 600UL * uint64 n, $"Joining {n} pieces did {work} work")
+    Assert.True(allocations <= 3 * n, $"Joining {n} pieces made {allocations} allocations")
 
 [<Fact>]
 let ``Run - uppercase, lowercase and reverse change a string's bytes or characters in order`` () =

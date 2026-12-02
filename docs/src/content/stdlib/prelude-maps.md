@@ -109,6 +109,16 @@ def map.toSeq: map(k, v) -> seq((k, v))
 
 The entries of `m` as a sequence of key-value pairs, in the order [`map.toList`](#maptolist) gives them.
 
+## `map.loop`
+
+```nanyx fragment
+def map.loop: [c] map(k, v), ([c] (k, v) -> #continue | r) -> #done | r
+```
+
+`f` called on each entry of `m`, in the order [`map.toList`](#maptolist) gives them, until it gives something
+other than `#continue`, which is the result; `#done` when it reaches the end. A map is
+`Iterable` by it.
+
 ## `map.at`
 
 ```nanyx fragment
@@ -377,6 +387,16 @@ def set.toSeq: set(a) -> seq(a)
 ```
 
 The elements of `s` as a sequence, in the order [`set.toList`](#settolist) gives them.
+
+## `set.loop`
+
+```nanyx fragment
+def set.loop: [k] set(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element of `s`, in the order [`set.toList`](#settolist) gives them, until it gives
+something other than `#continue`, which is the result; `#done` when it reaches the end. A set is
+`Iterable` by it.
 
 ## `set.contains`
 

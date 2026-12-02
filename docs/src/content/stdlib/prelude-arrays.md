@@ -43,7 +43,16 @@ The elements of `xs`, in order. What a literal builds a list with where it is wr
 def array.toSeq: array(a) -> seq(a)
 ```
 
-The elements of `xs`, in order, each read when the sequence is pulled. An array is
-`Iterable` by it, so a `for` loop walks one.
+The elements of `xs`, in order, each read when the sequence is pulled.
+
+## `array.loop`
+
+```nanyx fragment
+def array.loop: [k] array(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element of `xs`, in order, until it gives something other than `#continue`,
+which is the result; `#done` when it reaches the end. An array is `Iterable` by it, so a `for`
+loop walks one.
 
 <!-- End of the generated reference. -->

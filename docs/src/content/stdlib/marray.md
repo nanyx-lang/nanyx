@@ -109,8 +109,18 @@ as it is.
 def MArray.toSeq: [Memory] MArray(a) -> seq(a)
 ```
 
-The elements of `xs` now, in order, as a sequence: changing `xs` later doesn't change it. A
-mutable array is `Iterable` by it, so a `for` loop walks one.
+The elements of `xs` now, in order, as a sequence: changing `xs` later doesn't change it.
+
+## `MArray.loop`
+
+```nanyx fragment
+def MArray.loop: [Memory, k] MArray(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element `xs` holds now, in order, until it gives something other than
+`#continue`, which is the result; `#done` when it reaches the end. Changing `xs` in `f` doesn't
+change which elements it is called on. A mutable array is `Iterable` by it, so a `for` loop
+walks one.
 
 ## `MArray.toList`
 
