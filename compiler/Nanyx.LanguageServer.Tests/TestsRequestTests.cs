@@ -57,6 +57,8 @@ public sealed class TestsRequestTests : LanguageServerTestBase
         var result = await Tests(TempPath());
 
         Assert.True(result.Built);
+        Assert.Null(result.Manifest);
+        Assert.Empty(result.Errors);
         Assert.Equal(
             [
                 ("geometry.adds", "geometry", "adds", TempPath("src", "geometry.nyx"), 6, 1, false, (string?)null),
@@ -84,6 +86,33 @@ public sealed class TestsRequestTests : LanguageServerTestBase
 
         Assert.False(result.Built);
         Assert.Empty(result.Tests);
+    }
+
+    [Fact]
+    public async Task A_package_whose_manifest_has_an_error_gives_its_manifest_and_the_error_at_its_place()
+    {
+        WritePackage(("src/checks.nyx", """
+            module checks
+
+            @test
+            def works = {
+              assert(true)
+            }
+            """));
+        File.WriteAllText(TempPath("tested.nyxp"), """
+            package = (name = "tested", version = "0.1.0", sources = ["src/**/*.nyx"])
+            host = (package = "nanyx.console")
+            """.ReplaceLineEndings("\n"));
+
+        var result = await Tests(TempPath());
+
+        Assert.False(result.Built);
+        Assert.Empty(result.Tests);
+        Assert.NotNull(result.Error);
+        Assert.Equal(TempPath("tested.nyxp"), result.Manifest);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(("NYX0054", TempPath("tested.nyxp"), 2, 19), (error.Code, Path.GetFullPath(error.File!), error.Line, error.Column));
+        Assert.Contains("'nanyx.cli.host'", error.Message);
     }
 
     [Fact]

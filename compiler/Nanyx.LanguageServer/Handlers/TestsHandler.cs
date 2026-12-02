@@ -37,6 +37,19 @@ public sealed record ListedTestResult
     public ExpectedCrashResult? Crashes { get; init; }
 }
 
+/// <summary>
+/// An error that kept a package's tests from being listed: its code and message, and the full path of the file it is
+/// in with the line and column it is at, from 1, when it has a place.
+/// </summary>
+public sealed record ListingErrorResult
+{
+    public required string Code { get; init; }
+    public required string Message { get; init; }
+    public string? File { get; init; }
+    public int? Line { get; init; }
+    public int? Column { get; init; }
+}
+
 /// <summary>A package's or a script's tests, and whether its test build checked well enough for them to run.</summary>
 public sealed record TestsResult
 {
@@ -44,6 +57,13 @@ public sealed record TestsResult
     public required IReadOnlyList<ListedTestResult> Tests { get; init; }
     /// <summary>Why the package couldn't be read, if it couldn't.</summary>
     public string? Error { get; init; }
+    /// <summary>The full path of the package's manifest, when it couldn't be read and has one.</summary>
+    public string? Manifest { get; init; }
+    /// <summary>
+    /// The errors in the package's manifest, and in what it names, when it couldn't be read: the ones the editor shows in
+    /// the manifest, each at its place. None when the manifest itself shows none, and <c>Error</c> is all there is.
+    /// </summary>
+    public IReadOnlyList<ListingErrorResult> Errors { get; init; } = [];
 }
 
 /// <summary>
@@ -74,14 +94,47 @@ public sealed class TestsHandler : IJsonRpcRequestHandler<TestsParams, TestsResu
         if (Directory.Exists(full) || full.EndsWith(ManifestModule.extension, StringComparison.OrdinalIgnoreCase))
         {
             var listed = TestListing.ofPackage(_settings.PackageStore(), full);
-            return listed.IsError
-                ? new TestsResult { Built = false, Tests = [], Error = listed.ErrorValue }
-                : Of(listed.ResultValue);
+            return listed.IsError ? Failed(full, listed.ErrorValue) : Of(listed.ResultValue);
         }
 
         var compiled = _documents.TryGet(DocumentUri.File(full))?.LastGood?.Compiled
             ?? Script.compileFileIn(_settings.PackageStore(), full);
         return Of(TestListing.ofScript(full, compiled));
+    }
+
+    /// <summary>
+    /// The listing of the package <paramref name="full"/> names, whose tests couldn't be listed for <paramref name="error"/>:
+    /// with its manifest, and the errors the editor shows in it, from the same check of it.
+    /// </summary>
+    private TestsResult Failed(string full, string error)
+    {
+        var manifest = ManifestOf(full);
+        var errors = manifest is null
+            ? []
+            : PackageModule.compileManifestFrom(_settings.PackageStore(), manifest, File.ReadAllText(manifest)).Diagnostics
+                .Where(NyxCompiler.Diagnostics.isError)
+                .Select(diagnostic => new ListingErrorResult
+                {
+                    Code = diagnostic.Code,
+                    Message = diagnostic.Message,
+                    File = diagnostic.Span?.Value.File,
+                    Line = diagnostic.Span?.Value.StartLine + 1,
+                    Column = diagnostic.Span?.Value.StartColumn + 1
+                })
+                .ToList();
+        return new TestsResult { Built = false, Tests = [], Error = error, Manifest = manifest, Errors = errors };
+    }
+
+    /// <summary>The manifest <paramref name="full"/> is, or the one in its directory or the nearest above it.</summary>
+    private static string? ManifestOf(string full)
+    {
+        if (File.Exists(full))
+        {
+            return full;
+        }
+
+        var found = ManifestModule.tryFind(full);
+        return found.IsOk && found.ResultValue is { } manifest ? manifest.Value : null;
     }
 
     private static TestsResult Of(TestListing.Listing listing) => new()
