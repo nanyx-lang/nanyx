@@ -107,6 +107,7 @@
     <Compile Include="Features\Debugging\ValueTreeTests.fs" />
     <Compile Include="Features\Debugging\DebugSessionTests.fs" />
     <Compile Include="Features\Debugging\DebugAdapterTests.fs" />
+    <Compile Include="Features\Debugging\DebugTestsTests.fs" />
     <Compile Include="Features\Recording\RecordingFileTests.fs" />
     <Compile Include="Features\Recording\RecordReplayTests.fs" />
     <Compile Include="Features\Recording\TraceStoreTests.fs" />

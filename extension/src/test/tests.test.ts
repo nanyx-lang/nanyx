@@ -3,7 +3,11 @@ import * as assert from "node:assert/strict";
 import * as path from "path";
 import {
   buildFailureMessage,
+  debugFailure,
+  debugRunArguments,
+  DiagnosticEvent,
   failureShownAs,
+  hasEntry,
   isListed,
   mapLimited,
   ownerOf,
@@ -197,4 +201,33 @@ test("failureShownAs falls back to the reason, and the manifest's top, when no e
   assert.equal(shown.message, "The tests can't be listed: The lockfile can't be read\nmore");
   assert.deepEqual(shown.place, { path: manifest, line: 0, character: 0 });
   assert.equal(failureShownAs({ error: "No manifest", errors: [] }).place, undefined);
+});
+
+test("debugRunArguments debugs what runArguments runs, on a port written to the port file", () => {
+  assert.deepEqual(debugRunArguments("/pkg", { kind: "tests", names: ["prices.adds"] }, "/tmp/p.port"), [
+    "test",
+    "/pkg",
+    "--format",
+    "json",
+    "--test",
+    "prices.adds",
+    "--debug",
+    "--dap-port",
+    "0",
+    "--dap-port-file",
+    "/tmp/p.port"
+  ]);
+});
+
+test("hasEntry finds a def marked @entry, and only that", () => {
+  assert.equal(hasEntry("module main\n\n@entry\ndef main = {\n}\n"), true);
+  assert.equal(hasEntry("@test\ndef `adds` = {\n  -- @entry\n}\n"), false);
+});
+
+test("debugFailure says why a debug run didn't start: the first error, else the refusal, else what nanyx wrote", () => {
+  const error: DiagnosticEvent = { type: "diagnostic", severity: "error", code: "NYX0201", headline: "Type mismatch", message: "int isn't string", deferred: false };
+  assert.equal(debugFailure([error], "ignored", ""), "error NYX0201: Type mismatch: int isn't string");
+  assert.equal(debugFailure([], "NYX0045: nothing to run", ""), "NYX0045: nothing to run");
+  assert.equal(debugFailure([], undefined, "\nerror: --test names x\nmore"), "error: --test names x");
+  assert.equal(debugFailure([], undefined, ""), "nanyx ended before the debugger started");
 });
