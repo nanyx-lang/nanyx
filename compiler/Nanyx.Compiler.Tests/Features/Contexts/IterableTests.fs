@@ -74,7 +74,7 @@ def shout: [Console, Iterable(c, elem = string)] c -> () = { xs ->
 
 def found = firstOver(Array[1, 5], 3)
 """
-    Assert.Equal("#notFound | #some(int)", Unifier.tyToString types.["found"])
+    Assert.Equal("#some(int) | #notFound", Unifier.tyToString types.["found"])
 
 [<Fact>]
 let ``an unannotated def that loops over its parameter requires Iterable of it`` () =

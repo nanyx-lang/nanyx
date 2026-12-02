@@ -104,7 +104,7 @@ let internal extendEnvWithRecordFields (provider: ContextProvider) (state: Infer
 
 /// `tys` with each of their type variables but those in `keep` made a fresh one, the same one wherever it is. A fresh
 /// variable is never one being replaced, since `Unifier.apply` follows a variable to what it is replaced by.
-let internal withFreshVars (keep: Set<int>) (state: InferState) (tys: Ty list) : Ty list * InferState =
+let private withFreshVars (keep: Set<int>) (state: InferState) (tys: Ty list) : Ty list * InferState =
     let replaced = Set.difference (tys |> List.map TypeEnv.freeTyVars |> Set.unionMany) keep
     let rec fresh current =
         match freshVar current with
@@ -116,6 +116,21 @@ let internal withFreshVars (keep: Set<int>) (state: InferState) (tys: Ty list) :
             let var, next = fresh current
             substitution |> Map.add id var, next) (Map.empty, state)
     tys |> List.map (Unifier.apply substitution), state
+
+/// The type definition `info` with each of its type variables made a fresh one, its parameters too, which keep their
+/// names. A definition from another module numbers its variables as that module did, so they can be ids this module has
+/// settled, or ids of the types a use applies it to: a context's member's own variables, `k` and `r` in `Iterable`'s
+/// `loop: ([k] c, ([k] elem -> #continue | r) -> #done | r)`, must be made fresh before its parameters are bound.
+let internal withFreshDefinition (state: InferState) (info: TypeDefInfo) : TypeDefInfo * InferState =
+    match withFreshVars Set.empty state (info.Underlying :: (info.Parameters |> List.map TyVar)) with
+    | underlying :: parameters, state ->
+        let parameters =
+            List.zip info.Parameters parameters
+            |> List.choose (function
+                | written, TyVar fresh -> Some { fresh with Name = written.Name; Kind = written.Kind }
+                | _ -> None)
+        { info with Underlying = underlying; Parameters = parameters }, state
+    | [], _ -> info, state
 
 /// The members of the context `ctxExpr` names, each with its type and its symbol, if the context declares one.
 let rec private collectContextMembers (state: InferState) (ctxExpr: TypeExpr) : (Identifier * Ty * SymbolId option) list * InferState =
@@ -161,15 +176,15 @@ let rec private collectContextMembers (state: InferState) (ctxExpr: TypeExpr) : 
         // a member's own (`a` and `b` in `try: [c] (Box(a), ([c] a -> Box(b))) -> Box(b)`), which are numbered by the
         // module that declares the context and may stand for anything here, so each is made a fresh one.
         let appliedMembers (info: TypeDefInfo) =
-            match Unifier.unalias info.Underlying with
+            let fresh, freshState = withFreshDefinition state info
+            match Unifier.unalias fresh.Underlying with
             | TyRecord(fields, _) ->
                 let argTys, state =
                     match ctxExpr.Kind with
-                    | TypeApply(_, args) when args.Length = info.Parameters.Length -> args |> List.mapFold typeExprToTy state
-                    | _ -> [], state
-                let names, tys = fields |> Map.toList |> List.map (fun (memberName, ty) -> memberName, Unifier.applyToParameters info.Parameters argTys ty) |> List.unzip
-                let tys, state = withFreshVars (argTys |> List.map TypeEnv.freeTyVars |> Set.unionMany) state tys
-                Some (List.map2 (fun memberName ty -> memberName, ty, None) names tys |> withSymbols, state)
+                    | TypeApply(_, args) when args.Length = fresh.Parameters.Length -> args |> List.mapFold typeExprToTy freshState
+                    | _ -> [], freshState
+                let members = fields |> Map.toList |> List.map (fun (memberName, ty) -> memberName, Unifier.applyToParameters fresh.Parameters argTys ty, None)
+                Some (withSymbols members, state)
             | _ -> None
         // `Ask(int)`'s `ask` is the definition's `() -> a` with `a` the `int` it is applied to.
         let applied =
@@ -194,6 +209,7 @@ let internal memberType (state: InferState) (ctxExpr: TypeExpr) (memberName: Ide
     | TypeApply(name, args) ->
         match tryFindTypeDef name state with
         | Some info when info.IsContext && args.Length = info.Parameters.Length ->
+            let info, state = withFreshDefinition state info
             match Unifier.unalias info.Underlying with
             | TyRecord(fields, _) ->
                 fields

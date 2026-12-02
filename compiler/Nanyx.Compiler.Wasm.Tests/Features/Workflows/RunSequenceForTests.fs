@@ -112,3 +112,16 @@ def main = {
 }
 """
     |> ran "[1, 2]\n[3]\n"
+
+[<Fact>]
+let ``Run - a seq block loops over a parameter whose signature names its element type another way`` () =
+    // The step is checked apart from the def, and names the element type `elem`, as `Iterable` does, where the
+    // signature names it `e`.
+    """def again: [Iterable(c, elem = e)] c -> seq(e) = { s -> seq { for s | x -> yield x } }
+
+@entry
+def main = {
+  println(again([1, 2]) \list.fromSeq)
+}
+"""
+    |> ran "[1, 2]\n"

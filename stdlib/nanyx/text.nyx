@@ -18,12 +18,13 @@
   position, so it works on a string of any length.
 export module text
 
--- Everything here is written over eight compiler intrinsics: `__nanyx_string_length`,
+-- Everything here is written over nine compiler intrinsics: `__nanyx_string_length`,
 -- `__nanyx_string_byte_at`, `__nanyx_string_slice`, `__nanyx_string_from_byte`,
 -- `__nanyx_string_from_bytes`, which copies an `Array(U8)`'s bytes into a string at once,
+-- `__nanyx_string_join`, which copies each piece of its result once,
 -- `__nanyx_string_index_between`, which finds a string in another, and `__nanyx_string_new` and
 -- `__nanyx_string_write`, which make a string whose length is known first and copy each stretch of
--- it in once, as `join`, `repeat`, `padStart`, `padEnd`, `replace` and `reverse` do. `split` and `words`
+-- it in once, as `repeat`, `padStart`, `padEnd`, `replace` and `reverse` do. `split` and `words`
 -- also build their results with `__nanyx_list_cons`, last first, and reverse them with the
 -- prelude's `list.reverse`. `toUtf8` and `fromUtf8` also use the array intrinsics
 -- `__nanyx_array_new`, `__nanyx_array_write`, `__nanyx_array_get` and `__nanyx_array_length`, so
