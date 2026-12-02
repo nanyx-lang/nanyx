@@ -473,7 +473,8 @@ The program runs in a terminal of its own in the panel, so it reads what you typ
 does. The debugger listens on a port of 127.0.0.1 that the system chooses (`nanyx run --debug --dap-port 0`), and the
 session connects to it. With `"console": "debugConsole"`, what the program writes is in the Debug Console instead, and
 its input is empty. Where there is no terminal to run it in, as in VS Code for the web, it runs that way, and the Debug
-Console says so. If the debugger doesn't start, because the program doesn't compile, say, its terminal says why. A served
+Console says so. If the debugger doesn't start, because the program doesn't compile, say, a notification gives the
+compiler's first error, and its **Show Output** button shows the terminal, with all it wrote. A served
 program, such as one under the HTTP host, can't be debugged yet: the session says so, and to replay one of its requests
 in the [Traces](#traces) view instead.
 
@@ -531,6 +532,14 @@ column it is at, with the message, and the stack in the failure's **Call Stack**
 it was meant to crash, or crashed with another message says that. What a test printed is in the **Test Results**
 panel, under the test, and the run's seed is at the top, for `nanyx test --seed`. When the tests can't be built, every
 test the run would have run is marked errored, with the build's errors. Stopping the run stops `nanyx test`.
+
+A test, a module or a package is debugged from the view's **Debug** button, and a test from the **Debug test** link
+above it. **Nanyx: Debug the current file** on a file with tests and no `@entry`, such as a package's test file, debugs its
+tests too, rather than running it as a program. Each runs [`nanyx test --debug`](./command-line#nanyx-test), which listens
+on a port of 127.0.0.1, and a debug session connects to it: a breakpoint in a test, or in a function it calls, stops it, as
+in a program, and each test's result is shown in the view as it finishes. A test isn't stopped for running long while
+it is debugged, and a test that expects a crash stops at it. If the tests don't build, a notification gives the first
+error, and **Show Output** shows the run's output.
 
 ## Traces
 
