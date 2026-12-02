@@ -12,7 +12,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// <c>defaultLibrary</c> modifiers, and three of the server's own: <see cref="Mutable"/> for a cell, and
 /// <see cref="Nominal"/> and <see cref="Private"/> for the names of protected and private types, so that the editor can
 /// show them apart from aliases of a shape, whose names look the same. A name that names nothing in scope has the
-/// server's own <see cref="Unresolved"/> type, which the extension colours as its theme colours errors. Everything else
+/// server's own <see cref="Unresolved"/> type, which the extension colours as its theme colours errors, and a unit of
+/// measure the server's own <see cref="Unit"/>, which the extension colours as a unit in CSS is. Everything else
 /// is left to the extension's TextMate grammar. The tokens come from the document's last compile that was
 /// typed (see <c>NyxCompiler.SemanticTokens.inModule</c>); none is given in a top-level item edited since.
 /// </summary>
@@ -20,6 +21,9 @@ public sealed class SemanticTokensHandler : SemanticTokensHandlerBase
 {
     /// <summary>The type of a name that names nothing in scope: an unknown value, function, member, type, context or module.</summary>
     public static readonly SemanticTokenType Unresolved = new("unresolved");
+
+    /// <summary>The type of a unit of measure: in its <c>unit</c> line, and <c>km</c> in a number written <c>2km</c>.</summary>
+    public static readonly SemanticTokenType Unit = new("unit");
 
     /// <summary>The modifier of a cell: a local made with <c>mut</c>, or a parameter that takes one.</summary>
     public static readonly SemanticTokenModifier Mutable = new("mutable");
@@ -74,6 +78,7 @@ public sealed class SemanticTokensHandler : SemanticTokensHandlerBase
         SemanticTokens.TokenType.Tags.Namespace => SemanticTokenType.Namespace,
         SemanticTokens.TokenType.Tags.Operator => SemanticTokenType.Operator,
         SemanticTokens.TokenType.Tags.Unresolved => Unresolved,
+        SemanticTokens.TokenType.Tags.Unit => Unit,
         _ => SemanticTokenType.Keyword
     };
 
@@ -111,7 +116,8 @@ public sealed class SemanticTokensHandler : SemanticTokensHandlerBase
                     SemanticTokenType.Namespace,
                     SemanticTokenType.Operator,
                     SemanticTokenType.Keyword,
-                    Unresolved),
+                    Unresolved,
+                    Unit),
                 TokenModifiers = new Container<SemanticTokenModifier>(
                     SemanticTokenModifier.Declaration,
                     SemanticTokenModifier.Readonly,

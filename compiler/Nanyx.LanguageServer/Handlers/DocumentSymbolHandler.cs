@@ -88,6 +88,9 @@ public sealed class DocumentSymbolHandler : DocumentSymbolHandlerBase
             Outline.OutlineKind.Tags.ContextFunction => SymbolKind.Method,
             Outline.OutlineKind.Tags.ContextValue => SymbolKind.Property,
             Outline.OutlineKind.Tags.ModuleBlock => SymbolKind.Module,
+            // A dimension is a type, and a unit one of the constants its values are counted in.
+            Outline.OutlineKind.Tags.Dimension => SymbolKind.Struct,
+            Outline.OutlineKind.Tags.Unit => SymbolKind.Constant,
             _ => SymbolKind.Class
         };
 
