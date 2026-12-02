@@ -98,6 +98,18 @@ definition does. A manifest's links are read from the manifest as `nanyx build` 
 dependency in a directory links from its `#path` to the one manifest there, and one from the package index from its name
 to its page there (`DocumentLinks.packagePage`). A manifest with errors has none.
 
+# Folding
+
+Folding (`NyxCompiler.Folding` and `FoldingRangeHandler`) reads the parse alone, as the formatter does
+(`parseModuleWithTrivia`), which keeps `module name =` blocks as they are written and the comments the parser skipped,
+so it needs no types. Imports fold as runs of consecutive `Import` and `ReExport` items, in each block too; comments as
+the trivia's doc comments, block comments and runs of `--` comments on consecutive lines of their own; and code as the
+spans of top-level items and of the expressions that fold (`Folding.foldedIn`: a match and each of its arms, a lambda, a
+record or list literal, which a table literal is, and a string). A fold that ends at a closing bracket starting its line
+ends on the line before, so the bracket stays in sight. An editor folds one range per line, so of those that start on the
+same line the one that reaches furthest is kept. A text that doesn't parse folds as the last text that was typed did,
+each fold moved into the current text as the outline's items are (`OpenDocument.FromLastGood`).
+
 # References and highlights
 
 Find References (`ReferencesHandler`) finds the symbol at the cursor with `Definition.symbolAt` and the names that refer
