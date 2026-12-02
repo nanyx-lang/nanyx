@@ -72,8 +72,8 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
   - **Storage:** in the project, in a git-ignored `.nanyx/traces`, keeping the last 20 per function, with a command to
     pin a trace so it's kept. A function is its module's path and def name: a renamed function's traces stay under its
     old name.
-- **The console host first.** Debugging a request in the HTTP host, and a single test from the editor, come next; the
-  browser host later.
+- **The console host first.** Debugging a request in the HTTP host comes next; the browser host later. A test is
+  debugged from the editor, `nanyx test --debug` ([Testing](../standard-tools/vs-code-extension#testing)).
 
 # Open questions
 
@@ -138,6 +138,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Traces 4: the editor's Traces view, replaying the picked trace on save: built ([Traces](../standard-tools/vs-code-extension#traces)) | [#3313](https://github.com/nanyx-lang/nanyx/issues/3313) | #3312 |
 | Traces 5A: each request a served program answers kept as a trace, under its `@entry`: built ([`nanyx run`](../standard-tools/command-line#nanyx-run)) | [#3314](https://github.com/nanyx-lang/nanyx/issues/3314) | #3310 |
 | Traces 5B: replaying a request's trace: built ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)) | [#3314](https://github.com/nanyx-lang/nanyx/issues/3314) | 5A, #3312 |
+| Debugging tests, `nanyx test --debug`, from the Testing view, a **Debug test** link and **Debug the current file**: built ([Testing](../standard-tools/vs-code-extension#testing)) | [#3293](https://github.com/nanyx-lang/nanyx/issues/3293) | #2041 |
 | Evaluating a pure expression in a script's frame, from its locals' printed text: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | #2041 |
 | Evaluating in a frame of the package's own files, in the module it stopped in: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | the above |
 | Hovering over a local or its fields while stopped, without compiling: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | the above |
