@@ -26,6 +26,10 @@ type OutlineKind =
     | ContextValue
     /// A `module name =` block.
     | ModuleBlock
+    /// A `dimension`, a kind of quantity.
+    | Dimension
+    /// A `unit` of a dimension.
+    | Unit
 
 /// A declaration: its name, what it is, the span of all of it and of its name, and the declarations inside it.
 type OutlineItem =
@@ -114,6 +118,11 @@ and private defItem (declared: DeclaredNames) (span: SourceSpan) (value: Express
             | None, _ -> name, OutlineKind.Value
         { Name = name; Kind = kind; Span = span; NameSpan = nameSpan; Children = localItems declared value })
 
+/// The `dimension` or `unit` line `item`, as `kind`, named by the name it declares.
+let private measureItem (declared: DeclaredNames) (item: TopLevelItem) (kind: OutlineKind) =
+    declaredName declared item.Id MeasureDeclaration
+    |> Option.map (fun (name, nameSpan) -> { Name = name; Kind = kind; Span = item.Span; NameSpan = nameSpan; Children = [] })
+
 /// The span of `text`, written at `offset` in `source`.
 let private spanIn (source: string) (file: string) (offset: int) (text: string) : SourceSpan =
     let before = source.Substring(0, offset)
@@ -126,6 +135,8 @@ let rec private topLevelItems (source: string) (declared: DeclaredNames) (items:
         match item.Kind with
         | Def (ValueDef(_, _, _, value)) -> defItem declared item.Span value
         | Def (TypeDef(_, modifiers, _, body)) -> typeItem declared item.Span modifiers body
+        | DimensionDecl _ -> measureItem declared item OutlineKind.Dimension
+        | UnitDecl _ -> measureItem declared item OutlineKind.Unit
         | ModuleBlock(name, inner) when not (SourceSpan.isNone item.Span) ->
             // The block's name is the first time it is written in the block.
             let index = source.IndexOf(name, item.Span.Start, System.StringComparison.Ordinal)
@@ -138,9 +149,7 @@ let rec private topLevelItems (source: string) (declared: DeclaredNames) (items:
         | Import _
         | ReExport _
         | Expr _
-        | Attribute _
-        | DimensionDecl _
-        | UnitDecl _ -> None)
+        | Attribute _ -> None)
 
 /// `items` with those inside a `module name =` block (each block's name and text, as the parser found them) moved
 /// into an item for the block. The parser lifts a block's defs to the top level, under qualified names, so the

@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.64",
+  "version": "0.9.65",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -51,6 +51,10 @@
       {
         "id": "unresolved",
         "description": "A name that names nothing in scope: an unknown value, function, member, type, context or module"
+      },
+      {
+        "id": "unit",
+        "description": "A unit of measure: in its unit line, and km in a number written 2km"
       }
     ],
     "semanticTokenScopes": [
@@ -59,6 +63,9 @@
         "scopes": {
           "unresolved": [
             "invalid.illegal"
+          ],
+          "unit": [
+            "keyword.other.unit"
           ]
         }
       }

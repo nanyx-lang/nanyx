@@ -32,6 +32,11 @@ public sealed class WorkspaceSymbolTests : LanguageServerTestBase
 
             module geometry =
               def area = { w, h -> w * h }
+
+            dimension Distance(float)
+
+            @baseUnit unit metre: Distance
+            unit furlong: Distance = 201metre
             """.ReplaceLineEndings("\n"));
         File.WriteAllText(TempPath("bin", "copy.nyx"), "def originCopy = 1\n");
         File.WriteAllText(TempPath("node_modules", "dep.nyx"), "def originDep = 1\n");
@@ -46,6 +51,10 @@ public sealed class WorkspaceSymbolTests : LanguageServerTestBase
         // A declaration in a `module name =` block has the block as its container.
         var area = Assert.Single(await SymbolsMatching("area"));
         Assert.Equal("geometry", area.ContainerName);
+        // A dimension, and its units.
+        Assert.Equal(SymbolKind.Struct, Assert.Single(await SymbolsMatching("Distance")).Kind);
+        Assert.Equal(("furlong", SymbolKind.Constant), Assert.Single(await SymbolsMatching("furlong")) is var unit ? (unit.Name, unit.Kind) : default);
+        Assert.Single(await SymbolsMatching("metre"));
     }
 
     [Fact]
