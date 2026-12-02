@@ -194,7 +194,9 @@ let inModule (file: string) (source: string) (result: CompileResult) : Token lis
             typed.Symbols
             |> Map.values
             |> Seq.filter (fun symbol ->
-                symbol.Declaration.File = file && not (SourceSpan.isNone symbol.Declaration) && not (ReservedNames.isHidden symbol))
+                // A pattern's def has a made-up name that its declaration doesn't write: its tags are its tokens.
+                symbol.Declaration.File = file && not (SourceSpan.isNone symbol.Declaration) && not (ReservedNames.isHidden symbol)
+                && (PatternSyntax.shapeOf symbol.Name).IsNone)
             |> Seq.toList
             |> List.collect (fun symbol ->
                 match symbol.Kind with
