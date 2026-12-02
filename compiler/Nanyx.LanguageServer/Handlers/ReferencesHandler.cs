@@ -3,13 +3,15 @@ using NyxCompiler;
 using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using OmniSharp.Extensions.LanguageServer.Protocol.Server;
 
 namespace Nanyx.LanguageServer.Handlers;
 
 /// <summary>
 /// Finds the names that refer to what the name under the cursor declares or refers to, as go-to-definition finds
 /// it: a value, parameter, pattern variable, import, type or context member. In a source file of a package, every file
-/// of the package is searched, compiled as <c>nanyx build</c> checks them (see <see cref="DocumentStore.CompilePackage"/>);
+/// of the package is searched, and every file of each package under the workspace folders that depends on it, directly
+/// or through others, each compiled as <c>nanyx build</c> checks them (see <see cref="DocumentStore.CompileWithDependents"/>);
 /// elsewhere, only the document's own compile. With <c>includeDeclaration</c>, the declaration comes first, wherever
 /// it is (see <see cref="SourceLocations"/>). Nothing is found in a document that does not parse.
 /// </summary>
@@ -17,11 +19,15 @@ public sealed class ReferencesHandler : ReferencesHandlerBase
 {
     private readonly DocumentStore _documents;
     private readonly StandardLibrarySource _standardLibrary;
+    private readonly WorkspaceIndex _index;
+    private readonly ILanguageServerFacade _server;
 
-    public ReferencesHandler(DocumentStore documents, StandardLibrarySource standardLibrary)
+    public ReferencesHandler(DocumentStore documents, StandardLibrarySource standardLibrary, WorkspaceIndex index, ILanguageServerFacade server)
     {
         _documents = documents;
         _standardLibrary = standardLibrary;
+        _index = index;
+        _server = server;
     }
 
     public override Task<LocationContainer?> Handle(ReferenceParams request, CancellationToken cancellationToken) =>
@@ -49,8 +55,8 @@ public sealed class ReferencesHandler : ReferencesHandlerBase
             locations.Add(declaration);
         }
 
-        // In a package, the uses are searched for in all its files; elsewhere, in the document alone.
-        if (_documents.CompilePackage(document.FileName) is { } package)
+        // In a package, the uses are searched for in all its files and its dependents'; elsewhere, in the document alone.
+        if (_documents.CompileWithDependents(document.FileName, _index.Paths(() => WorkspaceIndex.FoldersOf(_server))) is { } package)
         {
             locations.AddRange(
                 Definition.referencesAcross(ListModule.OfSeq(package.Select(file => file.Result)), symbol.Value)

@@ -12,6 +12,8 @@ type ManifestHover =
       End: int
       /// The field, with the fields it is in, `package.name`.
       Name: string
+      /// Its type, as hover writes it, if `nanyx/manifest` declares it: `string`.
+      Type: string option
       /// What it is, in Markdown.
       Description: string }
 
@@ -27,7 +29,8 @@ type ManifestCompletion =
       /// Where what it replaces starts: what is written of it before the cursor.
       Start: int }
 
-/// Hover and completion in a `.nyxp` manifest, by the fields `ManifestSchema` describes. A manifest being typed often
+/// Hover and completion in a `.nyxp` manifest, by the fields of `nanyx/manifest`'s types and their doc comments (see
+/// `ManifestFields`), as in a literal of a type in a `.nyx` file. A manifest being typed often
 /// doesn't read, so both go by its tokens, not by the value `DataValue.read` makes of it: the brackets around the
 /// cursor, and the field names before them, say which record or list it is in.
 module ManifestEditing =
@@ -48,7 +51,7 @@ module ManifestEditing =
     let private isFieldName (tokens: Token array) (index: int) =
         tokens[index].Kind = Name && index + 1 < tokens.Length && tokens[index + 1].Kind = Equals
 
-    let private severityTags = ManifestSchema.severities |> List.map fst
+    let private severityTags = Manifest.severities |> List.map fst
 
     /// What the value of the field `name` of a record of `shape` is.
     let private shapeOf (shape: ManifestShape) (name: string) =
@@ -80,7 +83,7 @@ module ManifestEditing =
                 | RightBracket -> walk (index + 1) (if frames.Length > 1 then List.tail frames else frames) None
                 | Comma -> walk (index + 1) frames None
                 | _ -> walk (index + 1) frames pending
-        walk 0 [ { Shape = FieldsOf ManifestSchema.manifest; Path = []; Opened = -1 } ] None
+        walk 0 [ { Shape = FieldsOf ManifestFields.manifest.Value; Path = []; Opened = -1 } ] None
 
     /// The fields written in `frame`, by name, each with the index of its name's token.
     let private writtenIn (source: string) (tokens: Token array) (frame: Frame) : (string * int) list =
@@ -104,7 +107,8 @@ module ManifestEditing =
         if rule.Description = "" then rule.Title else $"{rule.Title}\n\n{rule.Description}"
 
     /// What the field named at `offset` in the manifest `source` is, if the name of one the manifest's shape knows is
-    /// written there: a field `ManifestSchema` describes, or a rule `lint` sets.
+    /// written there: a field of `nanyx/manifest`'s types, with its type and its doc comment, or a rule a linter's
+    /// `settings` set.
     let hoverAt (source: string) (offset: int) : ManifestHover option =
         let tokens = tokensOf source
         tokens
@@ -114,11 +118,11 @@ module ManifestEditing =
             let token = tokens[index]
             let name = textOf source token
             let frame = framesAt source tokens index |> fst |> List.head
-            let hover description =
-                { Start = token.Start; End = token.End; Name = String.concat "." (frame.Path @ [ name ]); Description = description }
+            let hover ty description =
+                { Start = token.Start; End = token.End; Name = String.concat "." (frame.Path @ [ name ]); Type = ty; Description = description }
             match frame.Shape with
-            | FieldsOf fields -> fields |> List.tryFind (fun field -> field.Name = name) |> Option.map (_.Description >> hover)
-            | Severities rules -> rules |> List.tryFind (fun rule -> rule.Id = name) |> Option.map (ruleDescription >> hover)
+            | FieldsOf fields -> fields |> List.tryFind (fun field -> field.Name = name) |> Option.map (fun field -> hover field.Type field.Description)
+            | Severities rules -> rules |> List.tryFind (fun rule -> rule.Id = name) |> Option.map (ruleDescription >> hover None)
             | _ -> None)
 
     /// Whether `offset` is in a comment or a string of `tokens`, where nothing is offered.
@@ -170,7 +174,7 @@ module ManifestEditing =
             { Label = name; IsTag = false; Detail = detail; Description = description; Start = 0 }
         let offered =
             match frame.Shape, frames with
-            | FieldsOf fields, _ -> fields |> List.map (fun field -> field.Name, None, Some field.Description)
+            | FieldsOf fields, _ -> fields |> List.map (fun field -> field.Name, field.Type, Some field.Description |> Option.filter ((<>) ""))
             | Severities rules, _ -> rules |> List.map (fun rule -> rule.Id, Some rule.Title, Some(ruleDescription rule))
             | SettingsOfHost, _ :: host :: _ ->
                 match stringIn source tokens host "package" with

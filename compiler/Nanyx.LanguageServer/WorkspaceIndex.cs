@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
 using Nanyx.Formatter;
 using NyxCompiler;
+using OmniSharp.Extensions.LanguageServer.Protocol.Server;
 
 namespace Nanyx.LanguageServer;
 
 /// <summary>
-/// What each <c>.nyx</c> file under the workspace folders declares at its top level, for Go to Symbol in Workspace:
+/// The <c>.nyx</c> files under the workspace folders, among which find references and rename look for the packages that
+/// depend on a document's (see <see cref="Paths"/>), and what each declares at its top level, for Go to Symbol in Workspace:
 /// each file only parsed, never type-checked (see <c>NyxCompiler.Outline</c>). The folders are scanned when first
 /// asked for, skipping the folders <c>Nanyx.Formatter.SourceFiles</c> skips, and each file is parsed when
 /// first needed, and again after the file watcher reports it changed (see <see cref="Handlers.WatchedFilesHandler"/>).
@@ -36,6 +38,29 @@ public sealed class WorkspaceIndex
     /// </summary>
     public IEnumerable<(string Path, string Text, Outline.OutlineItem[] Outline)> Files(Func<IEnumerable<string>> folders)
     {
+        Scan(folders);
+        foreach (var (path, entry) in _files)
+        {
+            if (entry.Outline is { } outline)
+            {
+                yield return (path, entry.Text, outline);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The full path of each of the workspace's files, parsed or not, scanning <paramref name="folders"/> the first time
+    /// it is asked: where find references looks for the packages that depend on a document's.
+    /// </summary>
+    public IReadOnlyList<string> Paths(Func<IEnumerable<string>> folders)
+    {
+        Scan(folders);
+        return _files.Keys.Order(DocumentStore.FilePaths).ToList();
+    }
+
+    /// <summary>Lists the files under <paramref name="folders"/>, the first time the index is asked for them.</summary>
+    private void Scan(Func<IEnumerable<string>> folders)
+    {
         lock (_scanLock)
         {
             if (_folders is null)
@@ -47,14 +72,19 @@ public sealed class WorkspaceIndex
                 }
             }
         }
+    }
 
-        foreach (var (path, entry) in _files)
+    /// <summary>The workspace folders the client opened, or its root folder, as full paths.</summary>
+    public static IEnumerable<string> FoldersOf(ILanguageServerFacade server)
+    {
+        var settings = server.ClientSettings;
+        var folders = settings.WorkspaceFolders?.Select(folder => folder.Uri).ToList() ?? [];
+        if (folders.Count == 0 && settings.RootUri is { } root)
         {
-            if (entry.Outline is { } outline)
-            {
-                yield return (path, entry.Text, outline);
-            }
+            folders.Add(root);
         }
+
+        return folders.Where(uri => uri.Scheme == "file").Select(DocumentStore.FileNameOf);
     }
 
     /// <summary>
@@ -83,18 +113,6 @@ public sealed class WorkspaceIndex
         }
     }
 
-    /// <summary>The workspace folders the client of <paramref name="server"/> opened, or its root folder, as full paths.</summary>
-    public static IEnumerable<string> FoldersOf(OmniSharp.Extensions.LanguageServer.Protocol.Server.ILanguageServerFacade server)
-    {
-        var settings = server.ClientSettings;
-        var folders = settings.WorkspaceFolders?.Select(folder => folder.Uri).ToList() ?? [];
-        if (folders.Count == 0 && settings.RootUri is { } root)
-        {
-            folders.Add(root);
-        }
-
-        return folders.Where(uri => uri.Scheme == "file").Select(DocumentStore.FileNameOf);
-    }
 
     private static string ReadOrEmpty(string path)
     {
