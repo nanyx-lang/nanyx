@@ -432,13 +432,23 @@ let private coreIrContextParameters
         | TyContexts _ -> []
         | TyOpenRecord(fields, _) -> fields |> Map.toList |> List.collect (snd >> namedVars)
         | _ -> Ty.children ty |> List.collect namedVars
+    let signature =
+        match defs |> List.tryFind (fun (defName, _, _) -> defName = name) with
+        | Some (_, typeOpt, value) -> unwrapContextType typeOpt value
+        | None -> None
     let annotated =
-        match defs |> List.tryFind (fun (defName, _, _) -> defName = name), definitionTypes |> Map.tryFind name with
-        | Some (_, typeOpt, value), Some ty ->
-            match unwrapContextType typeOpt value with
-            | Some annotation -> matchAnnotation annotation ty
-            | None -> []
+        match signature, definitionTypes |> Map.tryFind name with
+        | Some annotation, Some ty -> matchAnnotation annotation ty
         | _ -> []
+    // The type variables its signature writes outside its contexts, which each call binds.
+    let signatureWrites =
+        let rec written (typeExpr: TypeExpr) : string list =
+            match typeExpr.Kind with
+            | TypeVar varName -> [ varName ]
+            | TypeContext _ -> []
+            | TypeWithContext(_, inner) -> written inner
+            | _ -> TypeExpr.children typeExpr |> List.collect written
+        signature |> Option.map (written >> Set.ofList) |> Option.defaultValue Set.empty
     let argumentTy = writtenArgumentType (definitionTypes |> Map.tryFind name |> Option.map namedVars |> Option.defaultValue []) annotated
     // The variables its body's types name, by name.
     let bodyVars =
@@ -475,14 +485,25 @@ let private coreIrContextParameters
                 | Some info when info.Parameters.Length = arguments.Length ->
                     // An associated type the function's own type does not write, `elem` in `[Iter(c)] c -> int`, whether
                     // in its own context or another, is the variable of its name in its body's types, which each call binds (see
-                    // `TypedModule.AssociatedArguments`), or, where the body has none, held boxed, as a member's own type
-                    // variables are (see `CoreIrLowerTypes.boxOwnVariables`).
+                    // `TypedModule.AssociatedArguments`). A body checked apart from the def, such as a sequence's step,
+                    // names it by the context's own name for it, `elem`, where the signature may name it otherwise. Where
+                    // the body has neither, as an unannotated def's body names none, and its signature writes it, as the
+                    // inferred `[Iterable(a, b)] a -> Sequence(b)` does, it is a variable of the name the context writes,
+                    // apart from the def's own, which each call binds by that name too: held boxed, it would not be the
+                    // type a member known at the call has it at (`list.loop`'s `a`). One the signature leaves out, `item`
+                    // in `[Each(c, item)] c -> int`, no call binds, so it is held boxed, as a member's own type variables are.
+                    let firstAssociated = info.Parameters.Length - info.AssociatedTypes.Length
+                    let bodyVar (varName: string) = bodyVars.Value |> List.tryFind (fst >> (=) varName) |> Option.map snd
                     let argumentTys =
                         arguments
                         |> List.mapi (fun index arg ->
                             match argumentTy arg, arg.Kind with
-                            | None, TypeVar varName when index >= info.Parameters.Length - info.AssociatedTypes.Length || associatedNames.Contains varName ->
-                                bodyVars.Value |> List.tryFind (fst >> (=) varName) |> Option.map snd |> Option.orElse (Some CoreIrLowerTypes.boxedTy)
+                            | None, TypeVar varName when index >= firstAssociated || associatedNames.Contains varName ->
+                                bodyVar varName
+                                |> Option.orElse (if index >= firstAssociated then bodyVar info.AssociatedTypes.[index - firstAssociated] else None)
+                                |> Option.orElse (
+                                    if signatureWrites.Contains varName then Some (TyVar(TyVar.ordinary (System.Int32.MinValue / 4 - index) (Some varName)))
+                                    else Some CoreIrLowerTypes.boxedTy)
                             | found, _ -> found)
                     if argumentTys |> List.forall Option.isSome then
                         let parameters = List.zip (info.Parameters |> List.map _.Id) (argumentTys |> List.map Option.get) |> Map.ofList
@@ -500,8 +521,15 @@ let private coreIrContextParameters
                             | other -> other
                         // A context without parameters has its own type variables boxed, as in its layout.
                         let laidOut = if info.Parameters.IsEmpty then CoreIrLowerTypes.boxOwnVariables else id
+                        // A member's own variables, `k` and `r` in `Iterable`'s `loop`, are numbered by the module that
+                        // declares the context, so they are given ids no module numbers a variable with, lest one be
+                        // read as a variable of this definition's.
+                        let ownApart (memberTy: Ty) =
+                            let own = Set.difference (TypeEnv.freeTyVars memberTy) (Set.ofSeq parameters.Keys)
+                            let apart = own |> Seq.map (fun id -> id, TyVar(TyVar.ordinary (System.Int32.MinValue / 2 - id) None)) |> Map.ofSeq
+                            Unifier.apply apart memberTy
                         match Unifier.unalias info.Underlying with
-                        | TyRecord(members, _) -> members |> Map.tryFind memberName |> Option.map (bind >> laidOut)
+                        | TyRecord(members, _) -> members |> Map.tryFind memberName |> Option.map (ownApart >> bind >> laidOut)
                         | _ -> None
                     else None
                 | _ -> None

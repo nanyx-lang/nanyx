@@ -100,31 +100,44 @@ A sequence whose steps read a `mut` cell requires `Memory`, so it can't leave it
 
 # Taking anything that can be iterated
 
-Nanyx has no subtyping, so a `list(a)` is not a `seq(a)`. It doesn't need to be one: it needs to give one. The
-prelude's `Iterable` context says that:
+Nanyx has no subtyping, so a `list(a)` is not a `seq(a)`. A function that only walks its argument doesn't need one: it
+needs to be able to call a function on each element. The prelude's `Iterable` context says that:
 
 ```nanyx fragment
-export context Iterable(c) = (elem: type, toSeq: c -> seq(elem))
+export context Iterable(c) = (elem: type, loop: ([k] c, ([k] elem -> #continue | r) -> #done | r))
 ```
 
-The prelude attaches a `toSeq` to `list`, `Array`, `set`, `map` and `seq`, and the standard library's `Slice`, `Stack`,
-`Queue` and mutable collections attach one too. A mutable collection's requires `Memory` and gives the elements it
-holds when called.
+`loop(xs, f)` calls `f` on each element in order. `f` gives `#continue` to go on, and anything else stops the loop and
+is its result; a loop that reaches the end gives `#done`. The member has variables of its own, `k` and `r`, which each
+use of it instantiates afresh, as a call to a generic function does, so `f` can print or change a `mut`, and a loop can
+stop with whatever tag it likes. The prelude attaches a `loop` to `list`, `Array`, `set`, `map` and `seq`, and the
+standard library's `Slice`, `Stack`, `Queue` and mutable collections attach one too. A mutable collection's requires
+`Memory` and calls `f` on the elements it holds when called.
 
-- **A type gets the context by attaching `toSeq`.** The compiler builds an instance from a type's attached definitions
+- **A type gets the context by attaching `loop`.** The compiler builds an instance from a type's attached definitions
   by member name, as it builds `ToString(a)` from an attached `toString`
-  ([Context synthesis](../advanced/contexts#context-synthesis)).
-- **The element type is an [associated type](../advanced/contexts#associated-types),** `elem`. An instance's `toSeq`
-  fixes it by unification: `List.toSeq: list(x) -> seq(x)` makes `Iterable(list(int)).elem` an `int`. A signature
-  constrains only the container, and fixes the element type where it needs to, as in `[Iterable(c, elem = string)]`.
+  ([Context synthesis](../advanced/contexts#context-synthesis)). It matches each definition against the member's type
+  with the member's own variables made fresh, and the context's parameters with them, since the context was declared in
+  another module whose variable ids can be ones this module has settled (`ContextInstances.contextMemberTypesFresh`).
+- **The element type is an [associated type](../advanced/contexts#associated-types),** `elem`. An instance's `loop`
+  fixes it by unification: `list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r` makes
+  `Iterable(list(int)).elem` an `int`. A signature constrains only the container, and fixes the element type where it
+  needs to, as in `[Iterable(c, elem = string)]`.
+- **Why `loop` and not a sequence.** The context had a `toSeq: c -> seq(elem)` member before `loop`. Reading a list
+  through it made a closure and a `#next` for each element, about 24 times the work of walking the list itself, so a
+  function like `string.join` couldn't take any iterable without slowing down its commonest argument. `loop` makes
+  nothing for each element. It does call its function through a closure, which the compiler doesn't yet specialise on
+  ([#3519](https://github.com/nanyx-lang/nanyx/issues/3519)), and which takes and drops a reference to each capture on
+  every call ([#3520](https://github.com/nanyx-lang/nanyx/issues/3520)). A sequence is still there for what needs one, reading
+  lazily or two collections side by side: `seq.fromIterable(xs)` collects the elements with `loop` and gives them out
+  as a sequence, and each collection keeps its own `toSeq`.
 - **The `seq` functions take a sequence, not any iterable.** They keep their `([c] seq(a))` first parameter, so
   `file.lines` and every sequence whose steps need contexts work with them, and a list or a set goes into one through
   its `toSeq`: `[1, 2, 3] \list.toSeq \seq.map { * 2 }`. One function can't take both, since Nanyx has no overloading,
-  and `Iterable` can't stand for a `[k] seq(a)`: `toSeq` gives a sequence that needs no contexts, so one read through
-  it would be pulled without the members of `k`. `Iterable` takes only values whose sequence needs none.
+  and `Iterable` stands only for a sequence that needs no contexts, `seq.loop`'s.
 - **What takes `Iterable`** is a `for` loop, a spread in a collection literal, and any function written to:
-  `[Iterable(c)] c -> ...` reads its argument's elements with `toSeq(xs)`. Another of a function's contexts can name
-  `elem`, so `[Iterable(c), ToString(elem)] c -> ()` prints each element.
+  `[Iterable(c)] c -> ...` reads its argument's elements with `loop(xs, f)`, as `string.join` and `string.concat` do.
+  Another of a function's contexts can name `elem`, so `[Iterable(c), ToString(elem)] c -> ()` prints each element.
 - **A def that writes no type is inferred to require it.** In such a def's body, a `for` loop over a type nothing has
   settled reads it through `Iterable`, as `__toSeq(xs)` (`Loops.inferFor`), so
   `def walk = { items -> for items | item -> println("{item}") }` is
@@ -157,8 +170,8 @@ bounds are inferred once, before either call, which is checked with each bound b
 # `for` loops
 
 A `for` loop walks a `list`, `seq`, `map` or `set` as it is, and reads anything else as the prelude's `__toSeq(xs)`,
-`[Iterable(c)] c -> seq(elem)`, its sequence through `Iterable` (`Loops.inferFor`, `ForSyntax.toSeq`), so a user's
-type can be walked by attaching a `toSeq`. A loop rejects a range with no end written in place unless something that
+`[Iterable(c)] c -> seq(elem)`, which is `seq.fromIterable(xs)`, its elements collected through `Iterable`
+(`Loops.inferFor`, `ForSyntax.toSeq`), so a user's type can be walked by attaching a `loop`. A loop rejects a range with no end written in place unless something that
 ends is walked beside it (NYX0217).
 
 The backend walks a list, an array and a range of `int`s written in place with the core IR's `ForEach`, counting with
@@ -187,7 +200,7 @@ as the `yield` it was, which passes each element on through one sequence rather 
 `seq.flatMap`'s ([#2208](https://github.com/nanyx-lang/nanyx/issues/2208)). The loop's items are anything `Iterable`, as a
 plain `for` loop's are: the checker reads `__toSeq(items)` as `__seqItself(items)`, the sequence as it is with whatever
 its steps need, when the items are a sequence or a type nothing has settled (`Loops.walksAsSequence`), and through
-their `Iterable` otherwise, so a list, an array, a set or a map is walked by its `toSeq`. A step is checked outside the
+their `Iterable` otherwise, so a list, an array, a set or a map is collected by its `loop` first. A step is checked outside the
 def it is written in, but a parameterised context it requires of an unannotated def's own variables is the def's, so
 `def again = { s -> seq { for s | x -> yield x } }` is `[Iterable(c, elem = e)] c -> seq(e)` and walks a list as well as a
 sequence ([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)). `seq` is an ordinary prelude

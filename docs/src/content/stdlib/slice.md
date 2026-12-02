@@ -143,14 +143,23 @@ def Slice.foldWhile: [c] Slice(a), b, ([c] (b, a) -> #some(b) | r) -> #some(b) |
 and anything else it gives ends the fold there and is its result, as it is. A fold that runs to the
 end gives `#some(acc)`. `step` isn't called again after it stops.
 
+## `Slice.loop`
+
+```nanyx fragment
+def Slice.loop: [k] Slice(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element of `s`, in order, until it gives something other than `#continue`,
+which is the result; `#done` when it reaches the end. A slice is `Iterable` by it, so a `for`
+loop walks one.
+
 ## `Slice.toSeq`
 
 ```nanyx fragment
 def Slice.toSeq: Slice(a) -> seq(a)
 ```
 
-The elements of `s`, in order, each read when the sequence is pulled. A slice is `Iterable` by
-it, so a `for` loop walks one.
+The elements of `s`, in order, each read when the sequence is pulled.
 
 ## `Slice.toList`
 

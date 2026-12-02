@@ -1,4 +1,4 @@
-/// A `for` loop walks anything `Iterable`: a type that attaches `toSeq`, an array, a slice, a stack, a mutable array,
+/// A `for` loop walks anything `Iterable`: a type that attaches `loop`, an array, a slice, a stack, a mutable array,
 /// and a value of a type a signature requires `Iterable` of (see
 /// docs/src/content/deep-dives/lazy-sequences.md).
 module TranspilerWasmTests.Features.Loops.RunIterableLoop
@@ -7,11 +7,11 @@ open Xunit
 open TranspilerWasmTestHelpers
 
 [<Fact>]
-let ``Run - a for loop walks a user's type that attaches toSeq`` () =
+let ``Run - a for loop walks a user's type that attaches loop`` () =
     let source =
         normalized """type Bag = (items: list(string))
 
-def Bag.toSeq: Bag -> seq(string) = { b -> list.toSeq(b.items) }
+def Bag.loop: [k] Bag, ([k] string -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
 
 for Bag(items = ["a", "b"]) | x -> println(x)
 """
@@ -41,7 +41,7 @@ let ``Run - a for loop walks a value of a type its function requires Iterable of
 
 type Bag = (items: list(string))
 
-def Bag.toSeq: Bag -> seq(string) = { b -> list.toSeq(b.items) }
+def Bag.loop: [k] Bag, ([k] string -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
 
 def shout: [Console, Iterable(c, elem = string)] c -> () = { words -> for words | w -> println(w ++ "!") }
 
@@ -72,7 +72,7 @@ let ``Run - an unannotated def that loops over its parameter walks a list, a seq
     let source =
         normalized """type Bag(a) = protected (items: list(a))
 
-def Bag.toSeq: Bag(a) -> seq(a) = { b -> list.toSeq(b.items) }
+def Bag.loop: [k] Bag(a), ([k] a -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
 
 def walk = { items -> for items | item -> println("{item}") }
 
@@ -107,15 +107,15 @@ walk([1])
     Assert.Contains("__toSeq", transpileWatNotInlined throughIterable)
 
 [<Fact>]
-let ``Run - a function over Iterable runs at a generic type whose toSeq fixes elem`` () =
+let ``Run - a function over Iterable runs at a generic type whose loop fixes elem`` () =
     let source =
         normalized """type Bag(a) = protected (items: list(a))
 
-def Bag.toSeq: Bag(a) -> seq(a) = { b -> list.toSeq(b.items) }
+def Bag.loop: [k] Bag(a), ([k] a -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
 
-def count: [Iterable(c)] c -> int = { xs -> seq.fold(toSeq(xs), 0, { n, _ -> n + 1 }) }
+def count: [Iterable(c)] c -> int = { xs -> list.length(list.fromIterable(xs)) }
 
-def total: [Iterable(c, elem = int)] c -> int = { xs -> seq.fold(toSeq(xs), 0, { n, x -> n + x }) }
+def total: [Iterable(c, elem = int)] c -> int = { xs -> list.fold(list.fromIterable(xs), 0, { n, x -> n + x }) }
 
 println(count(Bag(items = ["a", "b", "c"])))
 println(count([1, 2]))
@@ -123,3 +123,44 @@ println(total(Bag(items = [4, 5])))
 println(total([6]))
 """
     runSource source |> assertRan "3\n2\n9\n6\n"
+
+
+[<Fact>]
+let ``Run - loop walks each collection in order, and stops at the first tag that isn't #continue`` () =
+    let source =
+        normalized """import nanyx/collections
+import nanyx/collections.mutable
+
+def firstOver: [Iterable(c, elem = int)] c, int -> #some(int) | #notFound = { xs, n ->
+  match loop(xs, { x -> if x > n then #found(x) else #continue })
+    | #found(x) -> #some(x)
+    | #done -> #notFound
+}
+
+def total: [Iterable(c, elem = int)] c -> int = { xs ->
+  memory {
+    mut sum = 0
+    loop(
+      xs
+      { x ->
+        sum := sum + x
+        #continue
+      }
+    )
+    sum
+  }
+}
+
+println(firstOver([1, 5, 9], 3))
+println(firstOver(Array[1, 7], 3))
+println(firstOver(seq.fromList([4]), 3))
+println(firstOver(set.fromList([1, 2]), 3))
+println(firstOver(Stack[9, 1], 3))
+println(firstOver(Queue[1, 6], 3))
+println(firstOver(Array.slice(Array[9, 1, 8], 1, 3), 3))
+println(total([1, 2]) + total(Array[3]) + total(set.fromList([4])) + total(seq.fromList([5])))
+memory {
+  println(total(MArray[6, 7]))
+}
+"""
+    runSource source |> assertRan "#some(5)\n#some(7)\n#some(4)\n#notFound\n#some(9)\n#some(6)\n#some(8)\n15\n13\n"

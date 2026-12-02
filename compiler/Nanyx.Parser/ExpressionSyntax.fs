@@ -15,7 +15,7 @@ module ForSyntax =
     let builtIn = "__for"
 
     /// What an iterable that is not a list, a sequence, a map or a set is read as: the prelude's function that gives its
-    /// sequence through its `Iterable`. A `for` loop in a sequence's block walks its iterable written as a call to it.
+    /// elements as a sequence, collected through its `Iterable`. A `for` loop in a sequence's block walks its iterable written as a call to it.
     let toSeq = "__toSeq"
 
     /// What a sequence a `for` loop in a sequence's block walks, which is written `__toSeq(xs)`, is read as instead: the
