@@ -20,6 +20,7 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
   - [stack](./stack) — immutable stacks
   - [queue](./queue) — immutable queues
   - [priorityqueue](./priorityqueue) — immutable priority queues, the smallest priority first
+  - [sortedmap](./sortedmap) — sorted maps and sets, with range queries
   - [trie](./trie) — maps whose keys are sequences, with prefix queries
 - [collections.mutable](./collections-mutable) — the collections that change in place, in a `memory` block
   (`nanyx/collections.mutable`):
@@ -122,6 +123,7 @@ These exist today:
 - `Array(a)` for fixed-length sequences read by index in constant time ([array](./array))
 - `Stack(a)` and `Queue(a)` for an immutable stack and queue ([stack](./stack), [queue](./queue))
 - `PriorityQueue(p, v)` for values taken out smallest priority first ([priorityqueue](./priorityqueue))
+- `SortedMap(k, v)` and `SortedSet(a)` for a map and a set kept in the order of their keys, with range queries ([sortedmap](./sortedmap))
 - `Trie(k, v)` and `StringTrie(v)` for maps whose keys are sequences, with prefix queries ([trie](./trie))
 - `MRef(a)` for a cell that is a value, inside a `memory` block ([mref](./mref))
 - `MStack(a)` and `MList(a)` for a stack and a list changed in place, inside a `memory` block ([mstack](./mstack), [mlist](./mlist))

@@ -11,6 +11,7 @@ export nanyx/prelude (list, map, set, seq, Sequence)
 export nanyx/stack
 export nanyx/queue
 export nanyx/priorityqueue
+export nanyx/sortedmap
 export nanyx/trie
 export nanyx/array
 export nanyx/slice

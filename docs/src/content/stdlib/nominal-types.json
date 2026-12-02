@@ -9,6 +9,8 @@
     "Queue",
     "Regex",
     "Sequence",
+    "SortedMap",
+    "SortedSet",
     "Stack",
     "StringTrie",
     "Task",

@@ -115,7 +115,7 @@ The library is adding structures it lacks, one per PR. The maintainer chose the 
 | Structure | What it is for | Needs | Status |
 |---|---|---|---|
 | [`PriorityQueue(p, v)`](../stdlib/priorityqueue) | the value with the smallest priority first: schedulers, Dijkstra | `Ord(p)`; pure | built: a pairing heap |
-| Sorted map and set | walks in key order, `min`/`max`, `floor`/`ceiling`, range queries, rank | `Ord`; pure | next: a weight-balanced tree |
+| [`SortedMap(k, v)`, `SortedSet(a)`](../stdlib/sortedmap) | walks in key order, `first`/`last`, `floor`/`ceiling`, range queries, rank | `Ord`; pure | built: a weight-balanced tree |
 | Union-find | which items are joined: Kruskal, connected components | a `memory` block | planned, as `MUnionFind` over `MArray` |
 | Deque | push and pop at both ends | pure | planned, as two lists kept in balance |
 
@@ -124,7 +124,21 @@ Later candidates, not yet chosen: a multimap (`map(k, set(v))`) and a bag (`map(
 on it, an interval tree on the sorted map, an LRU cache, and a Bloom filter.
 
 `PriorityQueue` has `length`, `isEmpty`, `toList`, `fromList` and `fromArray` from the core set; which more it gets
-is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`.
+is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`. `SortedMap` and
+`SortedSet` have what `map` and `set` have of it but `filterMap`, `select` and `selectOne`, and `SortedSet` has `at`,
+by position.
+
+What is open on the sorted map and set:
+
+- **Range queries take two keys.** `between(m, low, high)` includes both. When
+  [`Interval(a)`](intervals-and-ranges) is built, it takes an interval instead, so that `m \between(10..<20)` leaves
+  out its end.
+- **`map`, `filter` and `between` build their result by inserting,** which takes time that grows with its size times
+  its log. Building a balanced tree straight from entries already in order takes time in proportion to their number;
+  without recursion outside tail position, which the library doesn't use, that needs a builder that keeps a stack of
+  part-built trees.
+- **`union`, `intersection` and `difference` insert the smaller into the larger.** Splitting and joining trees would
+  do them in time that grows with the smaller's size times the log of the larger's over it.
 
 # Open questions
 
