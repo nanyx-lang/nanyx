@@ -113,6 +113,7 @@ public sealed class WorkspaceIndex
         }
     }
 
+
     private static string ReadOrEmpty(string path)
     {
         try

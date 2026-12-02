@@ -94,6 +94,7 @@ public static class NanyxLanguageServer
             .WithHandler<RangeFormattingHandler>()
             .WithHandler<SelectionRangeHandler>()
             .WithHandler<RenameHandler>()
+            .WithHandler<WillRenameFilesHandler>()
             .WithHandler<PrepareRenameHandler>()
             .WithHandler<SemanticTokensHandler>()
             .WithHandler<InfoViewHandler>()
