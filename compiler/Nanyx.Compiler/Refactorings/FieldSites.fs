@@ -21,8 +21,10 @@ type Record =
     | NotARecord
 
 /// A field's name, `Name`, written at `Span`, of `Record`. `Shorthand` is the node of the tuple pattern it is written in
-/// for a name alone there that takes apart the field of the same name (`x` in `(x, y)`).
-type FieldSite = { Name: string; Span: SourceSpan; Record: Record; Shorthand: NodeId option }
+/// for a name alone there that takes apart the field of the same name (`x` in `(x, y)`). `Writes` says whether it
+/// declares the field or gives it a value, in a record type or a record written in an expression, rather than reading
+/// it, as a field read and a pattern do.
+type FieldSite = { Name: string; Span: SourceSpan; Record: Record; Shorthand: NodeId option; Writes: bool }
 
 /// A context member's name where an instance of its context is written, `log` in `use Log(log = ...)`, with the
 /// member's symbol.
@@ -138,7 +140,7 @@ let rec private patternFields (typed: TypedModule) (ty: Ty option) (pattern: Pat
         |> List.collect (fun (name, inner) ->
             let site =
                 declaredAt typed inner.Id NamedFieldValue name
-                |> Option.map (fun span -> { Name = name; Span = span; Record = record; Shorthand = None })
+                |> Option.map (fun span -> { Name = name; Span = span; Record = record; Shorthand = None; Writes = false })
                 |> Option.toList
             site @ patternFields typed (fieldType name) inner)
     | TuplePattern(elements, _) ->
@@ -148,7 +150,7 @@ let rec private patternFields (typed: TypedModule) (ty: Ty option) (pattern: Pat
             let field = Pattern.tupleElementField names index element
             let shorthand =
                 if isPositional field then []
-                else [ { Name = field; Span = element.Span; Record = record; Shorthand = Some pattern.Id } ]
+                else [ { Name = field; Span = element.Span; Record = record; Shorthand = Some pattern.Id; Writes = false } ]
             shorthand @ patternFields typed (fieldType field) element)
         |> List.concat
     | TagPattern(tag, Some payload) -> patternFields typed (ty |> Option.bind (payloadType tag)) payload
@@ -190,7 +192,7 @@ let private typeFields (typed: TypedModule) (defined: TypeDefInfo option) (typeE
             typed.Declared
             |> Map.tryFind (inner.Id, RecordTypeFields)
             |> Option.defaultValue []
-            |> List.map (fun (name, span) -> { Name = name; Span = span; Record = record; Shorthand = None })
+            |> List.map (fun (name, span) -> { Name = name; Span = span; Record = record; Shorthand = None; Writes = true })
         | None -> [])
 
 /// The type definitions in `syntax`, each with the type it defines: at the top level, in module blocks and in blocks.
@@ -216,7 +218,7 @@ let fields (result: CompileResult) : FieldSite list =
             builtRecords typed syntax
             |> List.collect (fun (record, built) ->
                 match built with
-                | ARecord owner -> namedFields typed record |> List.map (fun (name, span) -> { Name = name; Span = span; Record = owner; Shorthand = None })
+                | ARecord owner -> namedFields typed record |> List.map (fun (name, span) -> { Name = name; Span = span; Record = owner; Shorthand = None; Writes = true })
                 | AnInstance _ -> [])
         let inExpressions =
             Hover.allExpressions syntax
@@ -224,7 +226,7 @@ let fields (result: CompileResult) : FieldSite list =
                 match expr.Kind with
                 | MemberAccess(target, field, nameSpan) ->
                     let span = nameSpan |> Option.defaultValue { expr.Span with Start = expr.Span.End - field.Length; StartColumn = expr.Span.StartColumn + (expr.Span.End - expr.Span.Start) - field.Length }
-                    [ { Name = field; Span = span; Record = typeOf target |> Option.map recordOf |> Option.defaultValue Open; Shorthand = None } ]
+                    [ { Name = field; Span = span; Record = typeOf target |> Option.map recordOf |> Option.defaultValue Open; Shorthand = None; Writes = false } ]
                 | Match(scrutinees, arms) ->
                     arms
                     |> List.collect (fun (patterns, _) ->
