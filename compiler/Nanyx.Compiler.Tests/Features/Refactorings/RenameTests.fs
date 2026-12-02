@@ -375,3 +375,41 @@ def wo$$rk = { n, acc ->
   if n == 0 then acc else work(n - 1, acc + await(start! n))
 }
 """)
+
+
+/// Renaming the name at `$$` in `marked`, which names something that isn't declared, to `newName`: the text after it.
+let private renamedDespiteErrors (newName: string) (marked: string) =
+    let source, offset = unmarked marked
+    match Rename.edits "" source (Compiler.compile source) offset newName Compiler.compile with
+    | Ok edits -> applyEdits source edits
+    | Error reason -> failwithf "expected the rename, got: %s" reason
+
+[<Fact>]
+let ``A name that names nothing is renamed where its top-level item writes it`` () =
+    // As when a loop's variable was renamed by hand and its uses weren't: the uses come to name it.
+    Assert.Equal(
+        normalized
+            """def show = { (xs: list(string)) ->
+  for xs | input ->
+    println(input)
+    println("{input}!")
+}
+
+def other = { () -> test }
+""",
+        renamedDespiteErrors
+            "input"
+            """def show = { (xs: list(string)) ->
+  for xs | input ->
+    println(te$$st)
+    println("{test}!")
+}
+
+def other = { () -> test }
+""")
+
+[<Fact>]
+let ``A name that names nothing can be renamed to another that names nothing`` () =
+    Assert.Equal(
+        "def f = { () -> later + later }\n",
+        renamedDespiteErrors "later" "def f = { () -> so$$on + soon }\n")

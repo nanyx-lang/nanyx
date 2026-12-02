@@ -24,12 +24,13 @@ type Renaming = { Edits: (string * TextEdit list) list; Files: (string * string)
 
 /// What is renamed: a symbol (a context's member among them, which is also written where an instance of its context
 /// is), a record's field, which has no symbol, by the record it belongs to, a module, by its name, or a `module name =`
-/// block of a file.
+/// block of a file, or a name that names nothing, in the file `file`, wherever the top-level item `within` writes it.
 type private Subject =
     | Named of Symbol
     | Field of name: string * FieldSites.Record
     | ModuleName of string
     | ModuleBlock of ModuleSites.Block * file: string
+    | Unresolved of name: string * within: SourceSpan * file: string
 
 /// The part of `span`, written in `source`, that is `name`'s own part, if it ends with it.
 let private ownPart (source: string) (name: string) (span: SourceSpan) =
@@ -81,6 +82,11 @@ let private refusal (scope: Scope) (file: string) (source: string) (symbol: Symb
 /// Whether `span` holds `offset`, or ends there.
 let private touches (offset: int) (span: SourceSpan) = span.Start <= offset && offset <= span.End
 
+/// Each value or function `result`, the compile of the file `file` whose text is `source`, writes that names nothing.
+let private unresolvedIn (file: string) (source: string) (result: CompileResult) =
+    let codes = set [ DiagnosticCodes.UnknownIdentifier.Code; DiagnosticCodes.UnknownFunction.Code ]
+    SemanticTokens.unresolvedNames file source result.Diagnostics |> List.filter (fun name -> codes.Contains name.Code)
+
 /// The package the file at `file` is a source file of, if it is in one.
 let private packageOf (file: string) = NyxCompiler.Package.nameFor file
 
@@ -125,11 +131,21 @@ let private subjectAt (scope: Scope) (file: string) (source: string) (result: Co
             | FieldSites.Open -> Some (Error $"Rename can't tell which record's `{site.Name}` this is: the type of the record is not known here")
             | FieldSites.NotARecord -> None
             | record -> Some (Ok (Field(site.Name, record), site.Span)))
+    // A name that names nothing is renamed where the top-level item it is in writes it, as when a parameter was renamed
+    // by hand and its uses weren't.
+    let unresolvedNamed () =
+        unresolvedIn file source result
+        |> List.tryFind (fun name -> touches offset name.Written)
+        |> Option.bind (fun name ->
+            result.Syntax
+            |> Option.bind (List.tryFind (fun item -> touches offset item.Span))
+            |> Option.map (fun item -> Ok (Unresolved(name.Name, item.Span, file), name.Written)))
     moduleNamed
     |> Option.orElseWith blockNamed
     |> Option.orElseWith memberNamed
     |> Option.orElseWith symbolNamed
     |> Option.orElseWith fieldNamed
+    |> Option.orElseWith unresolvedNamed
 
 /// The name a subject has, as an editor shows it to be renamed.
 let private nameOf (subject: Subject) =
@@ -138,6 +154,7 @@ let private nameOf (subject: Subject) =
     | Field(name, _) -> name
     | ModuleName name -> name
     | ModuleBlock(block, _) -> block.Name
+    | Unresolved(name, _, _) -> name
 
 /// The name at `offset` in `source`, the text of the root module of `result` compiled as `file`, that an editor can
 /// rename in `scope`, or why it can't. `None` where no name is, or where the module did not type-check.
@@ -281,6 +298,14 @@ let private planned (subject: Subject) (newName: string) (files: ModuleFile list
             Ok (files |> List.map (fun file -> file, distinct (moduleEdits package name newName renamed file)), renamed)
     | ModuleBlock(block, blockFile) ->
         Ok (files |> List.map (fun file -> file, distinct (ModuleSites.blockEdits block blockFile newName file.Path file.Source file.Result)), [])
+    | Unresolved(name, within, unresolvedFile) ->
+        let edits (file: ModuleFile) =
+            if file.Path <> unresolvedFile then []
+            else
+                unresolvedIn file.Path file.Source file.Result
+                |> List.filter (fun site -> site.Name = name && SourceSpan.contains within site.Written)
+                |> List.map (fun site -> { Span = site.Written; NewText = newName })
+        Ok (files |> List.map (fun file -> file, distinct (edits file)), [])
 
 /// The edits, file by file, that rename the name at `offset` in the file `file`, one of `files`, and every use of it in
 /// `files`, to `newName`, with the files renamed, or why it can't be. `files` are the module alone, for `Module`, or
@@ -327,7 +352,15 @@ let editsIn
             | None ->
                 let before = files |> List.map (fun moduleFile -> resolutions moduleFile.Path move moduleFile.Result) |> Set.unionMany
                 let now = compared |> List.map (fun (moduleFile, _, after) -> resolutions moduleFile.Path (fun _ offset -> offset) after) |> Set.unionMany
-                match Set.difference now before |> Set.toList with
+                // A name that named nothing is renamed so that it names something: where it is written, that is the point.
+                let meant =
+                    match subject with
+                    | Unresolved _ ->
+                        edits
+                        |> List.collect (fun (moduleFile, edits) -> edits |> List.map (fun edit -> moduleFile.Path, move moduleFile.Path edit.Span.Start))
+                        |> Set.ofList
+                    | _ -> Set.empty
+                match Set.difference now before |> Set.filter (fst >> meant.Contains >> not) |> Set.toList with
                 | [] ->
                     Ok { Edits = edits |> List.filter (snd >> List.isEmpty >> not) |> List.map (fun (moduleFile, edits) -> moduleFile.Path, edits)
                          Files = renamedFiles }
