@@ -60,6 +60,12 @@ let internal symbolAndNameAt (file: string) (result: CompileResult) (offset: int
             |> Option.map (fun symbol -> symbol, symbol.Declaration)
     | _ -> None
 
+/// The symbol named at `offset`, with the span of the name, as `symbolAndNameAt` finds it, or the name that ends there:
+/// an editor's cursor is often just after the name it is on.
+let internal symbolAndNameNear (file: string) (result: CompileResult) (offset: int) : (Symbol * SourceSpan) option =
+    symbolAndNameAt file result offset
+    |> Option.orElseWith (fun () -> if offset > 0 then symbolAndNameAt file result (offset - 1) else None)
+
 /// The symbol for the name at `offset` in the compiled root module: what it refers to, or, on a declaration's
 /// own name, the symbol it declares. `file` is the file the root module was compiled as (empty for source
 /// compiled directly), which tells its own declarations from those of the modules it imports. A reserved name of the

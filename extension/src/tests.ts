@@ -152,6 +152,50 @@ export class LineSplitter {
 export interface Listing {
   built: boolean;
   tests: ListedTest[];
+  /** Why the tests couldn't be listed at all, as when the package's manifest has an error. */
+  failure?: ListingFailure;
+}
+
+/**
+ * An error that kept a package's tests from being listed: its code and message, and the full path of the file it is in
+ * with the line and column it is at, from 1, when it has a place.
+ */
+export interface ListingError {
+  code: string;
+  message: string;
+  file?: string;
+  line?: number;
+  column?: number;
+}
+
+/** Why a package's tests couldn't be listed: the reason, its manifest, and the errors in it, each at its place. */
+export interface ListingFailure {
+  error: string;
+  manifest?: string;
+  errors: ListingError[];
+}
+
+/**
+ * What the Testing view shows for a package whose tests couldn't be listed: its first error as the item's description,
+ * every error in its message, and the place clicking the item opens, the first error's, or else the manifest's top.
+ */
+export function failureShownAs(failure: ListingFailure): { description: string; message: string; place?: Position } {
+  const described = (error: ListingError) => `error ${error.code}: ${error.message}`;
+  const first = failure.errors[0];
+  const placed = failure.errors.find((error) => error.file !== undefined && error.line !== undefined);
+  const lines = failure.errors.map((error) =>
+    error.file !== undefined && error.line !== undefined ? `${error.file}:${error.line}:${error.column ?? 1}: ${described(error)}` : described(error)
+  );
+  const place = placed
+    ? positionOf(path.dirname(placed.file!), placed.file!, placed.line!, placed.column)
+    : failure.manifest !== undefined
+      ? positionOf(path.dirname(failure.manifest), failure.manifest, 1)
+      : undefined;
+  return {
+    description: first ? described(first) : failure.error.split(/\r?\n/)[0],
+    message: lines.length > 0 ? `The tests can't be listed:\n${lines.join("\n")}` : `The tests can't be listed: ${failure.error}`,
+    place
+  };
 }
 
 /** A module of a package and its tests, in the order they are written. */

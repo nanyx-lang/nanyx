@@ -11,7 +11,8 @@ namespace Nanyx.LanguageServer;
 /// </summary>
 /// <remarks>
 /// The server publishes diagnostics, shows inferred types on hover, in lenses above unannotated top-level defs and
-/// in inlay hints after other unannotated names, goes to definitions, implementations and type definitions, finds references, outlines documents, finds the
+/// in inlay hints after other unannotated names, goes to definitions, implementations and type definitions, finds
+/// references, highlights the occurrences of the name under the cursor, outlines documents, finds the
 /// symbols of every file in the workspace,
 /// completes the names in scope, offers diagnostics' fixes as quick fixes, formats documents and selections, expands and
 /// shrinks selections along the syntax tree, renames names across a package's files, and says what each name is as
@@ -78,6 +79,7 @@ public static class NanyxLanguageServer
             .WithHandler<ImplementationHandler>()
             .WithHandler<TypeDefinitionHandler>()
             .WithHandler<ReferencesHandler>()
+            .WithHandler<DocumentHighlightHandler>()
             .WithHandler<DocumentSymbolHandler>()
             .WithHandler<WorkspaceSymbolsHandler>()
             .WithHandler<CodeActionHandler>()

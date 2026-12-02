@@ -84,6 +84,19 @@ Go to Type Definition (`Definition.typeDefinitionsAt` and `TypeDefinitionHandler
 goes to the definition of each nominal type, alias or context the type names, outside what those stand for: `list(Point)`
 gives `Point`, as `list` has no definition.
 
+# References and highlights
+
+Find References (`ReferencesHandler`) finds the symbol at the cursor with `Definition.symbolAt` and the names that refer
+to it with `Definition.referencesTo`, in every file of the package for a file in one (`Definition.referencesAcross`,
+which matches a symbol of one compile to the same one in another by `Definition.sameSymbol`). Highlighting the
+occurrences of the name under the cursor (`NyxCompiler.Highlights` and `DocumentHighlightHandler`) reads the same, in
+the document alone, and adds what has no symbol, from the sites Rename finds (`Refactorings.FieldSites`): a record's
+field, wherever a record of the same type writes it, and a context's member where an instance of its context names it.
+A tag is matched by its name, which is all a tag is. Each is a write or a read: a declaration, a field in a record type
+or a record, a member in an instance and a tag in a type write, and so does a cell's name before `:=`
+(`AssignSyntax`); the rest read. Highlights read the last compile that was typed, as hover does, and drop any in a
+top-level item edited since (`OpenDocument.FromLastGood`).
+
 # The info view and the library browser
 
 The info view (`NyxCompiler.InfoView`, `NyxCompiler.ContextFlow`, the server's `nanyx/infoView` request and

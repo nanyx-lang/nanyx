@@ -78,12 +78,6 @@ let private refusal (scope: Scope) (file: string) (source: string) (symbol: Symb
             Some "It is imported without an alias: add `as` and a name to rename it"
         | ImportedModule -> None
 
-/// The symbol named at `offset`, with the span of the name, or the name that ends there: an editor's cursor is often
-/// just after the name it is on.
-let private symbolAt (file: string) (result: CompileResult) (offset: int) =
-    Definition.symbolAndNameAt file result offset
-    |> Option.orElseWith (fun () -> if offset > 0 then Definition.symbolAndNameAt file result (offset - 1) else None)
-
 /// Whether `span` holds `offset`, or ends there.
 let private touches (offset: int) (span: SourceSpan) = span.Start <= offset && offset <= span.End
 
@@ -117,7 +111,7 @@ let private subjectAt (scope: Scope) (file: string) (source: string) (result: Co
     let memberNamed () =
         FieldSites.members result |> List.tryFind (fun site -> touches offset site.Span) |> Option.map (fun site -> Ok (Named site.Member, site.Span))
     let symbolNamed () =
-        symbolAt file result offset
+        Definition.symbolAndNameNear file result offset
         |> Option.map (fun (symbol, span) ->
             match refusal scope file source symbol, ownPart source symbol.Name span with
             | Some reason, _ -> Error reason
