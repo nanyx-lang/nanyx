@@ -24,6 +24,39 @@ let ``Run - each spec of the shared table reads back what it writes`` () =
     runSource source |> assertRan (rows |> List.map (fun _ -> "reads\n") |> String.concat "")
 
 [<Fact>]
+let ``Run - a float spec with no precision reads any number of digits after the point`` () =
+    runSource
+        """println(float.tryScan("5", "f"))
+println(float.tryScan("5.5", "f"))
+println(float.tryScan("5.000000", "f"))
+println(float.tryScan("1,234.5", ",f"))
+println(float.tryScan("0.30000000000000004", "f"))
+println(float.tryScan("1.25e+03", "e"))
+println(float.tryScan("1.250e+03", "e"))
+println(float.tryScan("25%", "%"))
+println(float.tryScan("25.0%", "%"))
+println(float.tryScan("5", ".2f"))
+println(int.tryScan("5", "f"))
+println(int.tryScan("5.5", "f"))
+println(if "5" is "{n:f}" then "{n}" else "no")
+"""
+    |> assertRan
+        """#some(5.0)
+#some(5.5)
+#some(5.0)
+#some(1234.5)
+#some(0.30000000000000004)
+#some(1250.0)
+#some(1250.0)
+#some(0.25)
+#some(0.25)
+#badScan((at = 1, expected = a value of `float` written by `.2f`, text = 5))
+#some(5)
+#badScan((at = 0, expected = a value of `int` written by `f`, text = 5.5))
+5.0
+"""
+
+[<Fact>]
 let ``Run - a spec reads only what it writes`` () =
     runSource
         """println(int.tryScan("00042", "05d"))
