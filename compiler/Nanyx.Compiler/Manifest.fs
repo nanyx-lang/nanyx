@@ -133,21 +133,10 @@ module Manifest =
     /// The manifest's file extension.
     let extension = ".nyxp"
 
-    /// The fields a manifest may have (see `ManifestSchema`). `formatter` is the formatter's, which checks what is in it.
-    let private fields = ManifestSchema.names ManifestSchema.manifest
-
-    let private packageFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "package" ])
-
     /// Whether `manifest` is a test package's: one that selects test files and no sources, `sources = []` or none at
     /// all, to hold the tests of the packages it depends on. It has no `@entry` and exports nothing, so only a test
     /// build builds it.
     let isTestPackage (manifest: Manifest) = manifest.Sources.IsEmpty && not manifest.Tests.IsEmpty
-
-    /// The fields of an entry of `linters`.
-    let private entryFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "linters" ])
-
-    /// The fields of the `host` entry.
-    let private hostFields = ManifestSchema.names (ManifestSchema.fieldsAt [ "host" ])
 
     /// Lower-case dotted names, as packaging.md proposes: `acme.web`, `word_counter`.
     let internal namePattern = Regex(@"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")
@@ -161,7 +150,12 @@ module Manifest =
     let private versionPattern = Regex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
 
     /// The severities a rule can be given, by name, `off` turning it off. A manifest writes them as tags, `#error`.
-    let severities = ManifestSchema.severities
+    let severities =
+        [ "error", Some Severity.Error
+          "warning", Some Severity.Warning
+          "info", Some Severity.Info
+          "hint", Some Severity.Hint
+          "off", None ]
 
     /// `text` with its line breaks `\n`, as a manifest or a script is read.
     let internal normalized (text: string) = text.Replace("\r\n", "\n").Replace("\r", "\n")

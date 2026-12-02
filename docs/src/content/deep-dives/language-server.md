@@ -41,9 +41,12 @@ sort first in the same way.
 A `.nyxp` manifest is data, not a module, so it has no compile to read. Its hover and completion
 (`NyxCompiler.ManifestEditing`) read its tokens instead: the brackets open before the cursor, and the field names before
 them, say which record or list the cursor is in, so they work in a manifest that doesn't read yet. What a manifest's
-fields are, and what each one is, is `ManifestSchema`. Reading a manifest checks it against the types of
-[`nanyx/manifest`](../stdlib/manifest) instead (`ManifestTypes`), so a new field is added to both. A host's settings
-are read from the host the `host` record names, found as a build finds it (`Package.hostNamed`).
+fields are, what type each one is and its doc comment come from the types of [`nanyx/manifest`](../stdlib/manifest),
+the ones reading a manifest checks it against (`ManifestTypes`): `ManifestFields` reads them from the module's compile in
+the checked library, its type definitions and its doc comments (`TypedModule.Docs`), so a field is written down once, in
+`stdlib/nanyx/manifest.nyx`, with its doc comment. The types leave out a host's and a linter's `settings`, which `ManifestFields` adds to the records that take them until a manifest's settings are typed
+([#2746](https://github.com/nanyx-lang/nanyx/issues/2746)). A host's settings are read from the host the `host` record
+names, found as a build finds it (`Package.hostNamed`).
 
 # Signature help
 
@@ -111,7 +114,11 @@ each fold moved into the current text as the outline's items are (`OpenDocument.
 
 Find References (`ReferencesHandler`) finds the symbol at the cursor with `Definition.symbolAt` and the names that refer
 to it with `Definition.referencesTo`, in every file of the package for a file in one (`Definition.referencesAcross`,
-which matches a symbol of one compile to the same one in another by `Definition.sameSymbol`). Highlighting the
+which matches a symbol of one compile to the same one in another by `Definition.sameSymbol`), and in every file of
+each package under the workspace folders that depends on it, directly or through others. Those packages are found by
+`Package.dependentsAmong`, which reads the manifest over each of the workspace's files (`WorkspaceIndex.Paths`) once a
+package; `DocumentStore.CompileWithDependents` compiles each of them as its own build checks it. Rename searches and
+recompiles the same files, so renaming an export edits its uses in a dependent package in the same `WorkspaceEdit`. Highlighting the
 occurrences of the name under the cursor (`NyxCompiler.Highlights` and `DocumentHighlightHandler`) reads the same, in
 the document alone, and adds what has no symbol, from the sites Rename finds (`Refactorings.FieldSites`): a record's
 field, wherever a record of the same type writes it, and a context's member where an instance of its context names it.

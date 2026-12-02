@@ -5,7 +5,6 @@ using CompilerHover = NyxCompiler.Hover;
 using Definition = NyxCompiler.Definition;
 using LambdaCaptureHover = NyxCompiler.LambdaCaptureHover;
 using ManifestEditing = NyxCompiler.ManifestEditing;
-using ManifestSchema = NyxCompiler.ManifestSchema;
 
 namespace Nanyx.LanguageServer.Handlers;
 
@@ -24,7 +23,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// dimension's declaration and the units that make values of it, from the smallest to the largest; so does a measured
 /// value's type. On the unit of a number with a unit, <c>ms</c> in <c>500ms</c>, or a unit's declaration, it shows the
 /// unit's declaration, how many of its dimension's default storage units it is, and the dimension's units. In a
-/// <c>.nyxp</c> manifest, on a field's name, it shows what the field is (see <see cref="ManifestSchema"/>).
+/// <c>.nyxp</c> manifest, on a field's name, it shows the field and its type, and its doc comment, as <c>nanyx/manifest</c>'s
+/// types declare it (see <see cref="NyxCompiler.ManifestFields"/>).
 /// </summary>
 public sealed class HoverHandler : HoverHandlerBase
 {
@@ -123,7 +123,7 @@ public sealed class HoverHandler : HoverHandlerBase
 
     /// <summary>
     /// The hover on a field's name in a manifest (see <see cref="ManifestEditing.hoverAt"/>): the field, with the fields
-    /// it is in, then what it is.
+    /// it is in, and its type, then its doc comment.
     /// </summary>
     private static Hover? ManifestHover(OpenDocument document, int offset) =>
         ManifestEditing.hoverAt(document.Positions.NormalizedText, offset)?.Value is { } field
@@ -132,7 +132,8 @@ public sealed class HoverHandler : HoverHandlerBase
                 Contents = new MarkedStringsOrMarkupContent(new MarkupContent
                 {
                     Kind = MarkupKind.Markdown,
-                    Value = $"```nanyx\n{field.Name}\n```\n\n---\n\n{field.Description}"
+                    Value = $"```nanyx\n{field.Name}{(field.Type?.Value is { } type ? $": {type}" : "")}\n```"
+                        + (string.IsNullOrEmpty(field.Description) ? "" : $"\n\n---\n\n{field.Description}")
                 }),
                 Range = document.Positions.ToRange(field.Start, field.End)
             }
