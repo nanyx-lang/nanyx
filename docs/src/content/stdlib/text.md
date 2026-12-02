@@ -227,8 +227,10 @@ def string.padEnd: (string, width: int, fill: string) -> string
 def string.split: (string, on: string) -> list(string)
 ```
 
-The pieces of `s` between occurrences of `on`. An empty `on` yields `[s]`. Stack-safe:
-it works however many pieces there are.
+The pieces of `s` between occurrences of `on`, empty ones included, so that joining them with
+`on` gives `s` back: `"a b c " \split(on = " ")` is `["a", "b", "c", ""]`. For the words of a
+text, without the empty pieces that spaces at its ends or two spaces in a row give, use
+[`string.words`](#stringwords). An empty `on` yields `[s]`. Stack-safe: it works however many pieces there are.
 
 ## `string.splitOnce`
 

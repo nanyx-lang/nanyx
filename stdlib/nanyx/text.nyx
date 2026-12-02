@@ -278,8 +278,10 @@ def splitFrom: string, string, int, list(string) -> list(string) = { s, separato
     )
 }
 
---| The pieces of `s` between occurrences of `on`. An empty `on` yields `[s]`. Stack-safe:
-  it works however many pieces there are.
+--| The pieces of `s` between occurrences of `on`, empty ones included, so that joining them with
+  `on` gives `s` back: `"a b c " \split(on = " ")` is `["a", "b", "c", ""]`. For the words of a
+  text, without the empty pieces that spaces at its ends or two spaces in a row give, use
+  [`string.words`]. An empty `on` yields `[s]`. Stack-safe: it works however many pieces there are.
 export def string.split: (string, on: string) -> list(string) = { s, on ->
   if string.length(on) == 0 then [s] else list.reverse(splitFrom(s, on, 0, []))
 }
