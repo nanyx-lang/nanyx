@@ -30,6 +30,32 @@ export interface ListedTest {
   column: number;
   io: boolean;
   crashes: ExpectedCrash | null;
+  /** For a row of a test marked `@test(#cases(rows))`, which runs as a test of its own: its number, from 1. */
+  row?: number;
+  /** For a row, its values as they are written: `(input = 1, expected = 2)`. */
+  values?: string;
+}
+
+/**
+ * The full name of the test `test` is a row of, which `--test` runs every row of, as geometry.`doubles each` for
+ * geometry.`doubles each` [2]; any other test's own.
+ */
+export function caseTestOf(test: ListedTest): string {
+  const suffix = ` [${test.row}]`;
+  return test.row !== undefined && test.name.endsWith(suffix) ? test.name.slice(0, -suffix.length) : test.name;
+}
+
+/** How the Testing view labels a row of a test marked `#cases`, under its test: its number, `[2]`. */
+export function rowLabel(row: number): string {
+  return `[${row}]`;
+}
+
+/**
+ * The names of `tests` that `isChosen` chooses, by the test's full name: a test's own, and each row of a test marked
+ * `#cases` whose own name or whose test's is chosen.
+ */
+export function chosenNames(tests: ListedTest[], isChosen: (name: string) => boolean): string[] {
+  return tests.filter((test) => isChosen(test.name) || (test.row !== undefined && isChosen(caseTestOf(test)))).map((test) => test.name);
 }
 
 /** A frame of a failed test's stack, innermost first. */
@@ -204,7 +230,10 @@ export interface ModuleTests {
   tests: ListedTest[];
 }
 
-/** `tests` by module, the modules in the order their first tests are listed, and each module's tests by where they are written. */
+/**
+ * `tests` by module, the modules in the order their first tests are listed, and each module's tests by where they are
+ * written, the rows of a test marked `#cases` by their numbers.
+ */
 export function modulesOf(tests: ListedTest[]): ModuleTests[] {
   const byModule = new Map<string, ListedTest[]>();
   for (const test of tests) {
@@ -214,7 +243,7 @@ export function modulesOf(tests: ListedTest[]): ModuleTests[] {
   }
   return [...byModule].map(([module, moduleTests]) => ({
     module,
-    tests: [...moduleTests].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column)
+    tests: [...moduleTests].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column || (a.row ?? 0) - (b.row ?? 0))
   }));
 }
 
@@ -333,8 +362,14 @@ function failureText(failure: Failure | undefined, errors: string | undefined): 
   }
 }
 
-/** The result of the test `event` (see `Result`). */
+/** The result of the test `event` (see `Result`): a row's failure starts with the row's values. */
 export function resultOf(event: TestRunEvent): Result {
+  const result = outcomeOf(event);
+  return event.values !== undefined && result.message !== undefined ? { ...result, message: `${event.values}\n${result.message}` } : result;
+}
+
+/** The result of the test `event`, whichever test it is. */
+function outcomeOf(event: TestRunEvent): Result {
   const output = event.output ?? "";
   const stack = event.failure?.stack ?? [];
   const place = event.failure?.place;

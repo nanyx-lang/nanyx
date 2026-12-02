@@ -27,6 +27,15 @@ module TestChecks =
            | TyFunc(input, output, _) -> Unifier.unalias input = TyPrimitive "unit" && isResult (Unifier.unalias output)
            | _ -> false
 
+    /// Whether `ty`, the type of a test marked `@test(#cases(rows))`, is one: a function of one argument, the row, that
+    /// gives `()` or never gives a value. Whether it takes the rows is checked where `TestCases.helper` calls it.
+    let private isCasesType (ty: Ty) =
+        let isResult (ty: Ty) = ty = TyPrimitive "unit" || ty = Unifier.bottomType
+        Unifier.holdsError ty
+        || match Unifier.unalias ty with
+           | TyFunc(input, output, _) -> Unifier.unalias input <> TyPrimitive "unit" && isResult (Unifier.unalias output)
+           | _ -> false
+
     /// The error for `test` requiring `context`, which the test host doesn't provide it (`NYX0312`): one that
     /// `@test(#io)` provides comes with that advice, when every context the test lacks is one, and a fix that marks the
     /// test so, after its attribute.
@@ -44,7 +53,8 @@ module TestChecks =
         else
             diagnostic
 
-    /// The errors about the module's tests, `tests`: a test whose type `typeOf` gives is not a test's (`NYX0310`); one
+    /// The errors about the module's tests, `tests`: a test whose type `typeOf` gives is not a test's, or for one marked
+    /// `#cases`, not a function of its row (`NYX0310`); one
     /// that requires a context, as `contextsOf` gives them, that the test host doesn't provide it, which for one marked
     /// `@test(#io)` are `Hosts.ioTestContexts` (`NYX0312`); and each reference to a test, by the module's `references` to
     /// its `symbols`, from code that isn't a test, among the module's `items` (`NYX0311`). A test may refer to another.
@@ -59,27 +69,41 @@ module TestChecks =
         let testNames = tests |> List.map _.Name |> Set.ofList
         let shapeErrors =
             tests
-            |> List.choose (fun { Name = name; Span = span } ->
-                match typeOf name with
-                | Some ty when not (isTestType ty) ->
+            |> List.choose (fun { Name = name; Span = span; Cases = cases } ->
+                match typeOf name, cases with
+                | Some ty, None when not (isTestType ty) ->
+                    let rows =
+                        match Unifier.unalias ty with
+                        | TyFunc(input, _, _) when Unifier.unalias input <> TyPrimitive "unit" ->
+                            $"; to run it for each row of a table, mark it `@test(#{TestCases.argument}(rows))`"
+                        | _ -> ""
                     Some (
                         Diagnostics.at DiagnosticCodes.NotATest span
-                            $"A test takes no arguments and gives back `()`, as `{{ assert(...) }}` does, but '{name}' has the type {Unifier.tyToDisplayString Ascii ty}"
+                            $"A test takes no arguments and gives back `()`, as `{{ assert(...) }}` does, but '{name}' has the type {Unifier.tyToDisplayString Ascii ty}{rows}"
+                        |> Diagnostics.about name)
+                | Some ty, Some _ when not (isCasesType ty) ->
+                    Some (
+                        Diagnostics.at DiagnosticCodes.NotATest span
+                            $"A test marked `#{TestCases.argument}` takes one argument, a row, and gives back `()`, as `{{ (input, expected) -> assert(...) }}` does, but '{name}' has the type {Unifier.tyToDisplayString Ascii ty}"
                         |> Diagnostics.about name)
                 | _ -> None)
         let contextErrors =
             tests
             |> List.collect (fun test ->
                 let provided = if test.Io then ioContexts else hostContexts
-                let missing = contextsOf test.Name |> List.choose contextName |> List.distinct |> List.filter (provided.Contains >> not)
+                // A test marked `#cases` is inferred before its rows, so it may require a context of a type its rows give,
+                // as `Eq` of a field's: what it requires is what the def that runs it with them does.
+                let runs = match test.Cases with Some cases -> cases.Helper | None -> test.Name
+                let missing = contextsOf runs |> List.choose contextName |> List.distinct |> List.filter (provided.Contains >> not)
                 missing |> List.map (contextNotProvided test missing))
         // The code that isn't a test: the top-level expressions, and the defs not marked `@test`, a block's among them,
-        // but the dispatcher a test build gives the module to run them (see `Attributes.testDispatcher`).
+        // but the dispatcher a test build gives the module to run them (see `Attributes.testDispatcher`), and the def that
+        // runs a test with its rows (see `TestCases.helper`).
         let rec notTests (items: TopLevelItem list) =
             items
             |> List.collect (fun item ->
                 match item.Kind with
-                | Def (ValueDef(_, name, _, _)) when testNames.Contains name || name = Attributes.testDispatcher -> []
+                | Def (ValueDef(_, name, _, _)) when testNames.Contains name || name = Attributes.testDispatcher || TestCases.isHelper name -> []
                 | Def _
                 | Expr _ -> [ item ]
                 | ModuleBlock(_, inner) -> notTests inner

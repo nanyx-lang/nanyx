@@ -224,10 +224,11 @@ internal static partial class CliCommands
         var chosenSeed = givenSeed ?? Random.Shared.NextInt64();
         var tests = TestTable.read(wasm);
         // The tests --test names, exactly, by the name the report writes or the name without backticks, and those of the
-        // module --module names: each must be one, so that a list of tests that has gone stale doesn't run nothing.
+        // module --module names: each must be one, so that a list of tests that has gone stale doesn't run nothing. A
+        // test marked @test(#cases(rows)) is named by its own name, which runs every row, or by a row's.
         var named = test?.Split('\n').Select(written => written.TrimEnd('\r')).Where(written => written.Length > 0).ToList() ?? [];
-        bool IsNamed(ListedTest listed) => named.Contains(Shown(listed)) || named.Contains(listed.FullName);
-        if (named.FirstOrDefault(written => !tests.Any(listed => Shown(listed) == written || listed.FullName == written)) is { } unknown)
+        bool IsNamed(ListedTest listed) => NamesOf(listed).Any(named.Contains);
+        if (named.FirstOrDefault(written => !tests.Any(listed => NamesOf(listed).Contains(written))) is { } unknown)
         {
             shell.Error.WriteLine($"error: --test names {unknown}, which is no test of {name}: nanyx test --list lists them");
             return UsageError;
@@ -255,7 +256,7 @@ internal static partial class CliCommands
                 else
                 {
                     var crashes = FSharpOption<Nanyx.Runtime.ExpectedCrash>.get_IsSome(listed.Crashes) ? " (crashes)" : "";
-                    shell.Out.WriteLine($"{Shown(listed)}{Io(listed)}{crashes}  {listed.File}:{listed.Line}:{listed.Column}");
+                    shell.Out.WriteLine($"{Shown(listed)}{Values(listed)}{Io(listed)}{crashes}  {listed.File}:{listed.Line}:{listed.Column}");
                 }
             }
 
@@ -318,7 +319,9 @@ internal static partial class CliCommands
 
                 if (FSharpOption<FSharpList<Entry>>.get_IsSome(run.Calls))
                 {
-                    var header = new TraceHeader(new TracedFunction(run.Test.Module, run.Test.Name), TraceStart.NewTest(Shown(run.Test)), DateTimeOffset.Now, Toolchain.version);
+                    // A row's traces are kept apart from its test's other rows', so that each row keeps as many.
+                    var traced = FSharpOption<ListedRow>.get_IsSome(run.Test.Row) ? $"{run.Test.Name} [{run.Test.Row.Value.Number}]" : run.Test.Name;
+                    var header = new TraceHeader(new TracedFunction(run.Test.Module, traced), TraceStart.NewTest(Shown(run.Test)), DateTimeOffset.Now, Toolchain.version);
                     TraceStore.save(tracesIn, header, run.Calls.Value);
                 }
 
@@ -362,8 +365,32 @@ internal static partial class CliCommands
     private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
 
     /// <summary>A test's full name as the runner shows it and filters it (see <see cref="TestListing.fullName"/>):
-    /// geometry.`adds points`.</summary>
-    private static string Shown(ListedTest test) => TestListing.fullName(test.Module, test.Name);
+    /// geometry.`adds points`, or a row's, geometry.`polish notation` [2] (see <see cref="TestListing.rowName"/>).</summary>
+    private static string Shown(ListedTest test) =>
+        FSharpOption<ListedRow>.get_IsSome(test.Row)
+            ? TestListing.rowName(test.Module, test.Name, test.Row.Value.Number)
+            : TestListing.fullName(test.Module, test.Name);
+
+    /// <summary>
+    /// The names --test runs <paramref name="test"/> by: the one the report writes, and without backticks; and for a row of
+    /// a test marked <c>@test(#cases(rows))</c>, its test's too, which runs every row.
+    /// </summary>
+    private static IEnumerable<string> NamesOf(ListedTest test)
+    {
+        yield return Shown(test);
+        yield return test.FullName;
+        if (FSharpOption<ListedRow>.get_IsSome(test.Row))
+        {
+            yield return TestListing.fullName(test.Module, test.Name);
+            yield return $"{test.Module}.{test.Name}";
+        }
+    }
+
+    /// <summary>
+    /// " (input = "42", expected = 42.0)", the values of a row of a test marked <c>@test(#cases(rows))</c>, after its
+    /// name; nothing after any other test's.
+    /// </summary>
+    private static string Values(ListedTest test) => FSharpOption<ListedRow>.get_IsSome(test.Row) ? $" {test.Row.Value.Values}" : "";
 
     /// <summary>The environment variables a test marked <c>@test(#io)</c> sees: the shell's.</summary>
     private static FSharpList<Tuple<string, string>> EnvironmentOf(Shell shell) =>
@@ -388,7 +415,7 @@ internal static partial class CliCommands
     {
         if (run.Outcome.IsPassed)
         {
-            writer.WriteLine($"PASS {Shown(run.Test)}{Io(run.Test)}{Crashes(run)}");
+            writer.WriteLine($"PASS {Shown(run.Test)}{Values(run.Test)}{Io(run.Test)}{Crashes(run)}");
             if (showOutput && run.Output.Length > 0)
             {
                 writer.WriteLine("  Output:");
@@ -398,7 +425,7 @@ internal static partial class CliCommands
             return;
         }
 
-        writer.WriteLine($"FAIL {Shown(run.Test)}{Io(run.Test)}  {run.Test.File}:{run.Test.Line}:{run.Test.Column}");
+        writer.WriteLine($"FAIL {Shown(run.Test)}{Values(run.Test)}{Io(run.Test)}  {run.Test.File}:{run.Test.Line}:{run.Test.Column}");
         var why = new StringWriter();
         if (run.Outcome is TestOutcome.CrashedOtherwise expectedOther)
         {

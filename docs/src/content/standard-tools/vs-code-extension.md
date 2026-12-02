@@ -524,6 +524,10 @@ view's refresh button. Two packages are listed at once, and a newer listing canc
 `@test(#io)` has the tag `io`, and one
 marked `@test(#crashes)` the tag `crashes`, so `@io` or `@crashes` in the view's filter shows only those.
 
+A test marked [`@test(#cases(rows))`](../tour/attributes#tests-from-a-table) has a child for each row, labelled with
+its number, `[2]`, with the row's values beside it, `(input = 21, expected = 42)`. Running or debugging the test runs
+every row; running a row runs it alone. A row that fails says its values above the `assert`'s message.
+
 A package whose tests can't be listed, as when its manifest names a host or a linter at a version this compiler
 doesn't ship (`NYX0029`) or a host by its old name (`NYX0054`), is still shown, marked errored: its first error is
 beside its name, and every error, each with its place, is in the item's message. Clicking it opens the manifest at the

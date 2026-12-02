@@ -141,6 +141,7 @@
     <Compile Include="Hosts.fs" />
     <Compile Include="Externs.fs" />
     <Compile Include="ComponentInterface.fs" />
+    <Compile Include="TestCases.fs" />
     <Compile Include="Attributes.fs" />
     <Compile Include="Scripts.fs" />
     <Compile Include="TaskScopes.fs" />

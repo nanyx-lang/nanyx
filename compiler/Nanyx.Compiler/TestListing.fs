@@ -20,6 +20,10 @@ module TestListing =
             else $"`{name}`"
         $"{moduleName}.{written}"
 
+    /// The full name of a row of a test marked `@test(#cases(rows))`, `number` from 1, as the runner shows it and
+    /// `--test` takes it: the test's, then the number in brackets, as geometry.`polish notation` [2].
+    let rowName (moduleName: string) (name: string) (number: int) = $"{fullName moduleName name} [{number}]"
+
     /// The tests of the package `path` names (see `Package.findIn`), its test files' among them (see
     /// `Package.testBuild`), with the packages it depends on found in `store`, each module's in the order they are
     /// written, the modules in the order a test build counts them; or why the package or its test host can't be read.
@@ -37,7 +41,7 @@ module TestListing =
                         match result.ModuleName, result.Typed with
                         | Some name, Some typed -> typed.Tests |> List.filter (fun test -> test.Module = name)
                         | _ -> [])
-                    |> List.distinctBy (fun test -> test.Module, test.Name)
+                    |> List.distinctBy (fun test -> test.Module, test.Name, test.Row)
                 { Built = true; Tests = tests })
 
     /// The tests of the script whose compile is `result` and whose full path is `file`: those it marks itself, not
