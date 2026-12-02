@@ -4,14 +4,15 @@ description: "Fields and parameters that a literal or a call may leave out, and 
 order: 38
 ---
 
-> **Status: decided; being built.** The manifest's `from` tags
+> **Status: decided; all but settings built.** The manifest's `from` tags
 > ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)), defaults on a type's fields
 > ([#3387](https://github.com/nanyx-lang/nanyx/issues/3387), [Fields with defaults](../tour/records#fields-with-defaults)),
 > optional fields ([#3513](https://github.com/nanyx-lang/nanyx/issues/3513),
 > [Fields that may be absent](../tour/records#fields-that-may-be-absent)) and defaults on a def's parameters
-> ([#3514](https://github.com/nanyx-lang/nanyx/issues/3514), [Defaults](../tour/functions#defaults)), and the tools and
-> `nanyx bump` are built, with
-> [a Deep dive](../deep-dives/field-defaults). The rest is filed in stages:
+> ([#3514](https://github.com/nanyx-lang/nanyx/issues/3514), [Defaults](../tour/functions#defaults)), the tools and
+> `nanyx bump`, and the type-checked manifest are built, with
+> [a Deep dive](../deep-dives/field-defaults). A host's and a linter's [settings](#settings) are what is left. The
+> stages:
 >
 > 1. Defaults on a type's fields, [#3387](https://github.com/nanyx-lang/nanyx/issues/3387): built.
 > 2. Optional fields, `x?: T`, [#3513](https://github.com/nanyx-lang/nanyx/issues/3513): built.
@@ -21,8 +22,9 @@ order: 38
 >    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516): built. Hover, signature help, completion, the fill-in-fields
 >    fixes and **Write out the defaults**, the opt-in inlay hints, `api.json` and the generated reference show defaults and
 >    `?` ([VS Code extension](../standard-tools/vs-code-extension), [Versions](../tour/packages#versions)).
-> 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389), then a host's
->    and a linter's settings, [#2746](https://github.com/nanyx-lang/nanyx/issues/2746).
+> 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389): built
+>    ([`nanyx/manifest`](../stdlib/manifest)).
+> 6. A host's and a linter's settings, [#2746](https://github.com/nanyx-lang/nanyx/issues/2746): open.
 >
 > Code in plain blocks is proposed syntax, which the compiler does not read.
 
@@ -33,9 +35,9 @@ nothing to say is a union, such as `#some(string) | #none`, and is still written
 ([Fields that may be absent](../tour/records#fields-that-may-be-absent)). A function with options takes each one at
 every call.
 
-A package manifest is described as a Nanyx record, but it isn't one: most of its fields may be left out, and
-`sources` has a default. The compiler checks it by hand, in `Manifest.fs`, not with the type checker. Defaults close
-that gap for the manifest, for any other configuration-like record, and for functions with options.
+A package manifest was described as a Nanyx record, but it wasn't one: most of its fields may be left out, and
+`sources` has a default, so the compiler checked it by hand, not with the type checker. Defaults close that gap for
+the manifest, for any other configuration-like record, and for functions with options.
 
 Optional fields have been in the language before and were removed. `name?: T` meant `T | #none`, which didn't fit
 the `#some(T) | #none` the rest of the language uses ([#171](https://github.com/nanyx-lang/nanyx/issues/171)).
