@@ -54,9 +54,11 @@ export def int.toFloat: int -> float = { n ->
   one by attaching the two members, `def Money.zero = ...` and `` def Money.`+` = ... ``.
 export context Add(a) = (zero: a, `+`: (a, a) -> a)
 
---| The values of type `a` that subtract. `x - y` is read through it. A type gets one by attaching
-  `` def Money.`-` = ... ``.
-export context Sub(a) = (`-`: (a, a) -> a)
+--| The values of type `a` that subtract. `x - y` is read through it, and gives their `delta`, the
+  type's associated type: the type itself for numbers and measured values, and a `Time` for two
+  `Instant`s. A type gets one by attaching `` def Money.`-` = ... ``. A function that subtracts
+  what a subtraction gives requires the two to be one type, as in `[Sub(a, delta = a)]`.
+export context Sub(a) = (delta: type, `-`: (a, a) -> delta)
 
 --| The values of type `a` that have an opposite. `-x` is read through it. A type gets one by
   attaching `def Money.negate = ...`.
