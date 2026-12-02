@@ -55,6 +55,24 @@ public static class CompletionContext
     }
 
     /// <summary>
+    /// Where the <c>#</c> of a tag being written at <paramref name="wordStart"/> is, if one is there, in code, with
+    /// whether it starts a match arm's pattern: the <c>|</c> of an arm is the last thing before it on its line.
+    /// <c>null</c> elsewhere.
+    /// </summary>
+    public static (int Hash, bool InPattern)? TagAt(string text, int wordStart)
+    {
+        if (wordStart == 0 || text[wordStart - 1] != '#' || !IsCode(text, wordStart - 1))
+        {
+            return null;
+        }
+
+        var hash = wordStart - 1;
+        var lineStart = hash == 0 ? 0 : text.LastIndexOf('\n', hash - 1) + 1;
+        var before = text[lineStart..hash].TrimEnd(' ', '\t');
+        return (hash, before.EndsWith('|') && !before.EndsWith("||"));
+    }
+
+    /// <summary>
     /// The version being written at <paramref name="cursor"/>, if the cursor is after the package a <c>::install</c> or
     /// <c>::host</c> line names, and a space: <c>::install nanyx.regex 0.</c>. <c>null</c> elsewhere.
     /// </summary>

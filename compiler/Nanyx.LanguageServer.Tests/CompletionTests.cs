@@ -186,7 +186,7 @@ public sealed class CompletionTests : LanguageServerTestBase
     [Fact]
     public void Completion_is_triggered_by_a_dot_a_pipe_and_the_start_of_an_import_paths_next_part()
     {
-        Assert.Equal([".", "\\", "/", "\""], _client.ServerSettings.Capabilities.CompletionProvider?.TriggerCharacters ?? []);
+        Assert.Equal([".", "\\", "/", "\"", "#"], _client.ServerSettings.Capabilities.CompletionProvider?.TriggerCharacters ?? []);
     }
 
     [Fact]

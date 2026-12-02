@@ -231,6 +231,7 @@
     <Compile Include="TypeHints.fs" />
     <Compile Include="ParameterHints.fs" />
     <Compile Include="Completion.fs" />
+    <Compile Include="TagCompletion.fs" />
     <Compile Include="SignatureHelp.fs" />
     <Compile Include="SelectedExpression.fs" />
     <Compile Include="TypeScopes.fs" />
