@@ -52,7 +52,8 @@ the package's modules and its dependencies' exported ones, and an application it
 
 `TestChecks.errors` checks a module's tests when it is compiled, in every build:
 
-- a test's type is `()` or `() -> ()`, which a block is (`NYX0310`);
+- a test's type is `()` or `() -> ()`, which a block is, or, for one marked `#cases`, a function of one argument that
+  gives `()` (`NYX0310`);
 - code that isn't a test, the module's top-level expressions and its other defs, never refers to one (`NYX0311`): only
   a test build has them;
 - a test requires only the contexts the test host provides, `Hosts.testContexts`: `Async`, `Console` and `Random` (`NYX0312`).
@@ -75,7 +76,9 @@ export def __tests = { index ->
 
 Each `if` halves the tests, so the body is only as deep as the logarithm of their number: lowering and emitting walk it
 one level at a time, and a module of 1,000 tests, as an `if` inside the one before for each, overflowed the stack
-([#3317](https://github.com/nanyx-lang/nanyx/issues/3317)). Its type, and the contexts it requires, which are its tests', are inferred, as a def's written without a type are. Its
+([#3317](https://github.com/nanyx-lang/nanyx/issues/3317)); `TestCases.byIndex` builds it. A test marked `#cases` has
+an index for each of its rows, each calling its `TestCases.helper` with the row's position, `__cases0(1)` (see
+[Tests from a table](#tests-from-a-table)). Its type, and the contexts it requires, which are its tests', are inferred, as a def's written without a type are. Its
 name and its parameter are declared, as the parser declares a written def's (`Attributes.withDispatcherDeclared`):
 inference finds a def's symbol, and an unannotated one's contexts, by where it is declared, and a def that isn't
 declared loses the contexts it requires. A program file's `@entry` is an ordinary def in a test build: the build runs
@@ -155,11 +158,50 @@ doesn't; `DidNotCrash` for a test that finished; and for anything else, a deferr
 overflow, or a timeout, what it would be for any test. A match that doesn't handle every case is a deferred error, and
 so not a crash a test can expect.
 
+# Tests from a table
+
+`@test(#cases(rows))` runs a test once for each row of a list of records, each row a test of its own
+([#3597](https://github.com/nanyx-lang/nanyx/issues/3597)). `Attributes.applyAttributes` reads `#cases`, alone or in a
+tuple with `#io` and `#crashes`, and `TestCases.rowsIn` finds its rows: the items of the list written in the attribute, or
+of the list that is the value of the def it names, in the same module. Anything else is `NYX0013`, since the rows must
+be known from a check, for `nanyx test --list` and the editor to list them without running anything. `MarkedTest.Cases`
+carries them.
+
+Every build, not only a test build, gives the module a def for each such test, `TestCases.helper`, that runs it with the
+row at an index:
+
+```nanyx fragment
+def __cases0 = { index ->
+  match rows
+    | [__row0, __row1] -> `doubles each`(if index < 1 then __row0 else __row1)
+    | _ -> ()
+}
+```
+
+The test is called once, with the row the index picks, so a row the test can't take is one type error, reported at
+`#cases`, where the helper is written; so is every node of it. It is declared where the attribute's argument starts,
+with nothing written there (`Attributes.withDispatcherDeclared`), and the editor's type hints leave it out. A
+`testDispatcher` calls it once for each row. `TestChecks` checks the test's contexts as the helper requires them: the
+test is inferred before its rows, so it may require a context of a type they give it, as `Eq` of a field compared with
+`!=`, which the helper settles. A crash's stack leaves the helper out (`TestCasesSyntax.isHelper`).
+
+The test takes its row apart with a tuple pattern, `{ (input, expected) -> ... }`, which reads a record's fields by name
+only where the record's fields are already known (`Pattern.tupleElementField`), and the test is inferred before the rows
+it is called with. Its rows are written out, so `TestCases.withRowFields` gives the pattern their fields' names: it reads
+as `{ (input = input, expected = expected) -> ... }` would.
+
+`Library.fs` gives `TypedModule.Tests` a `Test` for each row, with its `TestRow`: its number, from 1, and its values as
+`TestCases.valuesOf` writes them from the source, `(input = 1, expected = 2)`. The root counts each row as a test, so
+everything that runs, lists or traces a test by its index does a row the same way: the runner gives it an instance of its
+own, `nanyx test` names it `` geometry.`doubles each` [2] `` (`TestListing.rowName`), and its trace is kept under that
+name, so that each row keeps as many as any test.
+
 # The module
 
 `TestBuild.assemble` compiles the root, then `WasmBinary.withTests` adds a custom section, `nanyx.tests`, that lists
 each test at its index: its module, its name, and its file, line and column, each from 1, the file named as a crash's
-place names it. The runtime reads it with `TestTable.read`, to choose tests by name and to say where each is.
+place names it, its flags, and for a row of a test marked `#cases` (flag 8), its number and values. The runtime reads it
+with `TestTable.read`, to choose tests by name and to say where each is.
 
 # The runner
 

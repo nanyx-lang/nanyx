@@ -69,6 +69,35 @@ public sealed class TestsRequestTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Each_row_of_a_test_marked_cases_is_listed_with_its_number_and_values()
+    {
+        WritePackage(("src/geometry.nyx", """
+            export module geometry
+
+            def doubles = [
+              | input | expected |
+              | 1     | 2        |
+              | 21    | 42       |
+            ]
+
+            @test(#cases(doubles))
+            def `doubles each` = { (input, expected) ->
+              assert(input * 2 == expected)
+            }
+            """));
+
+        var result = await Tests(TempPath());
+
+        Assert.True(result.Built);
+        Assert.Equal(
+            [
+                ("geometry.`doubles each` [1]", "doubles each", 10, (int?)1, "(input = 1, expected = 2)"),
+                ("geometry.`doubles each` [2]", "doubles each", 10, 2, "(input = 21, expected = 42)")
+            ],
+            result.Tests.Select(test => (test.Name, test.Test, test.Line, test.Row, test.Values)));
+    }
+
+    [Fact]
     public async Task A_package_that_doesnt_parse_lists_no_tests_and_says_it_wasnt_built()
     {
         WritePackage(("src/broken.nyx", """

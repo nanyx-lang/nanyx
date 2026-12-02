@@ -169,6 +169,12 @@ internal static partial class CliCommands
         json.WriteNumber("column", test.Column);
         json.WriteBoolean("io", test.Io);
         WriteJsonCrashes(json, test.Crashes);
+        // A row of a test marked @test(#cases(rows)): its number, from 1, and its values as they are written.
+        if (FSharpOption<ListedRow>.get_IsSome(test.Row))
+        {
+            json.WriteNumber("row", test.Row.Value.Number);
+            json.WriteString("values", test.Row.Value.Values);
+        }
     }
 
     /// <summary>The <c>test</c> object for <paramref name="test"/> in a listing, <c>--list</c>: which test it is, with no outcome.</summary>

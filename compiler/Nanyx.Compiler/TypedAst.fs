@@ -549,7 +549,6 @@ type ComponentExport =
       /// Whether it can wait: the type written for it requires `Async`. It is then an `async func`.
       Waits: bool }
 
-/// A definition marked `@test`, which a test build runs (see `TypedModule.Tests`).
 /// The crash a test marked `@test(#crashes)` expects, which it passes only by reaching (#3078).
 type ExpectedCrash =
     /// Any crash: `@test(#crashes)`.
@@ -557,6 +556,12 @@ type ExpectedCrash =
     /// A crash whose message contains the text: `@test(#crashes("too big"))`.
     | CrashContaining of text: string
 
+/// A row of a test marked `@test(#cases(rows))`, which runs as a test of its own: its number, from 1, which names it,
+/// `` `polish notation` [2] ``, and its values as they are written, `(input = "42", expected = 42.0)`.
+type TestRow = { Number: int; Values: string }
+
+/// A definition marked `@test`, which a test build runs (see `TypedModule.Tests`); one marked `@test(#cases(rows))` is a
+/// test for each of its rows.
 type Test =
     { /// The module it is defined in, which groups it with the module's other tests.
       Module: string
@@ -570,7 +575,9 @@ type Test =
       /// (see `Hosts.ioTestContexts`).
       Io: bool
       /// The crash it is marked to expect, if it is: it passes only by reaching one.
-      Crashes: ExpectedCrash option }
+      Crashes: ExpectedCrash option
+      /// The row it runs, for a test marked `@test(#cases(rows))`, which is a test for each of its rows (see `TestCases`).
+      Row: TestRow option }
 
 /// A member of an ambient context (one the runtime supplies, as the host's prelude's definitions are its `Console`) and the
 /// top-level definition that stands in for it (see `TypedModule.AmbientMembers`).

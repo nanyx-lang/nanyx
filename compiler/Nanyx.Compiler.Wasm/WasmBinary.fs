@@ -1009,7 +1009,8 @@ let assemble (wat: string) : byte array =
 let testTableName = "nanyx.tests"
 
 /// A test as a test build's module lists it (see `withTests`): its module, its name, the file, line and column it is
-/// written at, each from 1, whether it is marked `@test(#io)`, and the crash it expects, if it is `@test(#crashes)`.
+/// written at, each from 1, whether it is marked `@test(#io)`, the crash it expects, if it is `@test(#crashes)`, and the
+/// row it runs, if it is `@test(#cases(rows))`.
 type ListedTest =
     { Module: string
       Name: string
@@ -1017,13 +1018,15 @@ type ListedTest =
       Line: int
       Column: int
       Io: bool
-      Crashes: NyxCompiler.ExpectedCrash option }
+      Crashes: NyxCompiler.ExpectedCrash option
+      Row: NyxCompiler.TestRow option }
 
 /// `wasm`, a test build's module, with the custom section `testTableName` after its others, listing `tests` at the
 /// indexes its entry point runs them at (see `NyxCompiler.Package.testRootSource`): a vector of each test's module,
-/// name, file, line, column, and flags, 1 if it is `#io`, 2 if it expects a crash and 4 if that crash's message must
-/// contain a text, which follows them; the strings as names are written and the numbers as unsigned LEB128s. The runtime reads it to find a test by its index or its name, to say where it is, and to know
-/// which contexts it runs with (see `Nanyx.Runtime.TestTable`).
+/// name, file, line, column, and flags, 1 if it is `#io`, 2 if it expects a crash, 4 if that crash's message must
+/// contain a text, which follows them, and 8 if it is a row of a test marked `#cases`, whose number and values follow
+/// that; the strings as names are written and the numbers as unsigned LEB128s. The runtime reads it to find a test by
+/// its index or its name, to say where it is, and to know which contexts it runs with (see `Nanyx.Runtime.TestTable`).
 let withTests (tests: ListedTest list) (wasm: byte array) : byte array =
     let out = Bytes(wasm)
     let table = Bytes()
@@ -1040,9 +1043,15 @@ let withTests (tests: ListedTest list) (wasm: byte array) : byte array =
                  | None -> 0UL
                  | Some NyxCompiler.AnyCrash -> 2UL
                  | Some(NyxCompiler.CrashContaining _) -> 6UL)
+            ||| (if test.Row.IsSome then 8UL else 0UL)
         unsigned out flags
         match test.Crashes with
         | Some(NyxCompiler.CrashContaining text) -> name out text
-        | _ -> ())
+        | _ -> ()
+        match test.Row with
+        | Some row ->
+            unsigned out (uint64 row.Number)
+            name out row.Values
+        | None -> ())
     section out 0uy table
     out.ToArray()

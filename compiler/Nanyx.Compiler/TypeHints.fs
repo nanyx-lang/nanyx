@@ -268,9 +268,11 @@ let topLevelTypes (names: TypeNotation) (file: string) (result: CompileResult) :
     | Some typed ->
         ownSymbols file typed
         // The def the compiler makes for each def that starts tasks, which its callers' tasks run in, is not written in
-        // the file (see `TaskScopeSyntax`).
+        // the file (see `TaskScopeSyntax`), nor is the def that runs a test with its rows (see `TestCasesSyntax`).
         |> List.filter (fun symbol ->
-            symbol.Kind = TopLevelValue && (match symbol.Name with TaskScopeSyntax.InCallersScope _ -> false | _ -> true))
+            symbol.Kind = TopLevelValue
+            && not (TestCasesSyntax.isHelper symbol.Name)
+            && (match symbol.Name with TaskScopeSyntax.InCallersScope _ -> false | _ -> true))
         |> List.choose (fun symbol ->
             typed.SymbolTypes
             |> Map.tryFind symbol.Id

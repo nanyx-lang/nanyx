@@ -207,7 +207,7 @@ internal static partial class CliCommands
             : FSharpOption<Tuple<int, FSharpList<Tuple<string, string>>, byte[]>>.get_IsSome(answered.Response)
                 ? TestOutcome.Passed
                 : TestOutcome.NewFailed(RunError.NewTrapped("it gave no response", FSharpList<Frame>.Empty));
-        var listed = new ListedTest(function.Module, $"{request.method} {request.path}", "", 0, 0, false, FSharpOption<Nanyx.Runtime.ExpectedCrash>.None);
+        var listed = new ListedTest(function.Module, $"{request.method} {request.path}", "", 0, 0, false, FSharpOption<Nanyx.Runtime.ExpectedCrash>.None, FSharpOption<ListedRow>.None);
         return new TestRun(0, listed, outcome, output.ToString(), "", answered.Dbg, FSharpOption<FSharpList<Entry>>.None);
     }
 
