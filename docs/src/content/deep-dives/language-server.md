@@ -81,6 +81,15 @@ or a record, a member in an instance and a tag in a type write, and so does a ce
 (`AssignSyntax`); the rest read. Highlights read the last compile that was typed, as hover does, and drop any in a
 top-level item edited since (`OpenDocument.FromLastGood`).
 
+The call hierarchy (`NyxCompiler.CallHierarchy` and `CallHierarchyHandler`) is built on the same resolution. An item
+is a top-level def, a local def whose value is a function, or a context's member, with the spans of its def from
+`Outline.defs`. Its incoming calls are the names that refer to it, found as Find References finds them across the
+package, each made by the innermost item around it; its outgoing calls are the names in its def that refer to a
+function or a member, less those inside a local function, which are that function's. Since a call is any name that
+refers to the def, a pipe's function and a function passed as a value are calls. An item carries the file and offset of
+its declaration, which `CallHierarchy.symbolDeclaredAt` finds it by again when the editor asks for its calls; one
+declared outside the files searched, as a standard library def is, has none looked for.
+
 # The info view and the library browser
 
 The info view (`NyxCompiler.InfoView`, `NyxCompiler.ContextFlow`, the server's `nanyx/infoView` request and
