@@ -258,6 +258,32 @@ export function runArguments(target: string, selection: Selection, filesInMemory
 }
 
 /**
+ * The arguments of `nanyx test` that debug `selection` of `target`, as `runArguments` runs it, under a debugger that
+ * listens on a port of 127.0.0.1 the system chooses, which `nanyx` writes to `portFile`.
+ */
+export function debugRunArguments(target: string, selection: Selection, portFile: string): string[] {
+  return [...runArguments(target, selection), "--debug", "--dap-port", "0", "--dap-port-file", portFile];
+}
+
+/** Whether `text`, a file's, marks a def `@entry`: a file with one is a program, debugged as one, though it has tests. */
+export function hasEntry(text: string): boolean {
+  return /^\s*@entry\b/m.test(text);
+}
+
+/**
+ * Why a debug run of tests ended before its debugger listened, in a line: the first error its build reported, as
+ * `diagnostics`, or else why `nanyx` wrote it wouldn't start, `refused`, or else the first line it wrote to its standard
+ * error, `errors`.
+ */
+export function debugFailure(diagnostics: DiagnosticEvent[], refused: string | undefined, errors: string): string {
+  const error = diagnostics.find((diagnostic) => diagnostic.severity === "error");
+  if (error) {
+    return `error ${error.code}: ${error.headline}: ${error.message}`;
+  }
+  return refused ?? (errors.split(/\r?\n/).find((line) => line.trim() !== "") || "nanyx ended before the debugger started");
+}
+
+/**
  * What one run of `target` runs, for the items chosen: all its tests if its root is chosen, a module's if that module
  * is the one thing chosen, or else the tests chosen and the tests of the modules chosen, by name.
  */

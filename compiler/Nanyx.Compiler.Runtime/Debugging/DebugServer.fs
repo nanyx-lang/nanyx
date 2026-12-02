@@ -33,7 +33,10 @@ type DebugTarget =
       /// For a run recorded or replayed, `nanyx run --debug --record` or `--replay`, how, and the name the module
       /// exports its start function by, which it runs once the recording is connected (see `RecordedImports`).
       Recorded: (RecordingMode * string) option
-      Evaluate: EvaluationRequest -> Result<string, string> }
+      Evaluate: EvaluationRequest -> Result<string, string>
+      /// For `nanyx test --debug`, how the tests run in place of a program, each in an instance of its own: given what to
+      /// call before each test starts, and the listener to answer its probes (see `WasmTester.runListening`).
+      Tests: ((unit -> unit) -> IProbeListener -> Result<unit, RunError>) option }
 
 /// A frame where the program stopped, with the locals the debugger has for it and the line it had them at: the last
 /// time it asked for them, which for a frame it didn't stop in may be never (see `DebugServer`).
@@ -331,10 +334,15 @@ module DebugServer =
                 let io =
                     if target.InTerminal then Inherited
                     else ToFiles(emptyInput, (let _, file, _ = streams.[0] in file), (let _, file, _ = streams.[1] in file), [])
-                match target.Recorded with
-                | Some (mode, start) ->
+                // Each test is a program of its own: what the debugger kept of the one before is dropped.
+                let starting () =
+                    stack.Clear()
+                    frameLocals.Clear()
+                match target.Tests, target.Recorded with
+                | Some runTests, _ -> runTests starting listener
+                | None, Some (mode, start) ->
                     WasmRunner.runListeningRecorded io target.Arguments target.Directories target.Wasm start listener mode called (fun () -> steps >= echoFrom)
-                | None -> WasmRunner.runListening io target.Arguments target.Directories target.Wasm listener
+                | None, None -> WasmRunner.runListening io target.Arguments target.Directories target.Wasm listener
             with Terminated -> Ok()
         let run () =
             let mutable outcome = runOnce ()

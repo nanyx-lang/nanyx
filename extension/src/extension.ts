@@ -91,7 +91,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand(COMMAND_RUN, (uri?: vscode.Uri) => runCurrentFile(context, uri)),
     vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri?: vscode.Uri) => runCurrentPackage(context, uri)),
     ...watchPackageFiles(),
-    ...registerDebugger(() => compiler),
+    ...registerDebugger(() => compiler, (file) => testExplorer?.debugFile(file) ?? false),
     vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (

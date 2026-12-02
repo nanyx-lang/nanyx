@@ -65,7 +65,8 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
                              evaluate)
                 fun request ->
                     evaluations <- evaluations + 1
-                    evaluator.Value request }
+                    evaluator.Value request
+              Tests = None }
         let serverIn = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle)
         let serverOut = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle)
         Thread(

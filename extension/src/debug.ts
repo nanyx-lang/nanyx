@@ -25,6 +25,11 @@ export interface NanyxLaunch {
   record?: string;
   /** A recording to replay, made by `nanyx run --record`, in which the session can step backwards. */
   replay?: string;
+  /**
+   * The port of 127.0.0.1 a debugger already listens on, which the session connects to rather than starting `nanyx`: a
+   * `nanyx test --debug` the Testing view started, which reports the tests to it.
+   */
+  port?: number;
 }
 
 /** Where a debugged program reads and writes. */
