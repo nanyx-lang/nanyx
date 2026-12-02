@@ -23,7 +23,8 @@ export type BadFormat = (
   program with the reason.
 
   The prelude has an instance for `int`, `float`, the sized numbers, `string`, `char`, `bool` and
-  `Instant`, and the compiler makes one for each unit quantity. The numbers, strings, chars and bools take Python's format-spec mini-language: `[[fill]
+  `Instant`, and the compiler makes one for each unit quantity. The numbers, strings, chars and
+  bools take a format-spec mini-language after Python's, `[[fill]
   align][sign][z][#][0][width][grouping][.precision][type]`, where
 
   - `align` is `<` (left), `>` (right), `^` (centred) or `=` (padded after the sign), with the
@@ -38,7 +39,11 @@ export type BadFormat = (
   - `grouping` is `,` or `_`, written between each three digits of a number's whole part, or `_`
     between each four of a binary, octal or hexadecimal one;
   - `precision` is a float's digits after its point (`f`, `e`, `%`) or its significant digits
-    (`g`), or the most characters of a string, which is cut to them;
+    (`g`, 6 if none is written), or the most characters of a string, which is cut to them. With
+    none, `f`, `e` and `%` write as many digits after the point as the value needs to be read back
+    exactly, and no point if it needs none: `format(5.0, "f")` is `"5"`, `format(5.5, "f")` is
+    `"5.5"`, and `format(0.25, "%")` is `"25%"`. This is where it parts from Python's, whose
+    default is 6;
   - `type` is how a number is written: `d` in decimal, `b` in binary, `o` in octal, `x` and `X` in
     hexadecimal, `e` and `E` with an exponent, `f` and `F` with a fixed point, `g` and `G` the
     shorter of those two, `%` as a percentage. An integer takes them all, and is written as a float
@@ -568,6 +573,29 @@ def fmtExponential: float, int -> (whole: string, fraction: string, exponent: in
     )
 }
 
+--| The fewest significant digits of `m`, which is above 0 and finite, from `count` up, that read back
+  as `m`, and the power of 10 of the first: 1 and 0 for 5.0, and 3 and 3 for 1250.0.
+def fmtShortest: float, int -> (count: int, exponent: int) = { m, count ->
+  def significant = fmtSignificant(m, count)
+
+  def exact = match float.fromString("{significant.digits}e{significant.exponent - count + 1}")
+    | #some(x) -> x == m
+    | _ -> false
+
+  if exact or count >= 17
+    then (count = count, exponent = significant.exponent)
+    else fmtShortest(m, count + 1)
+}
+
+--| The digits after the point that `m`, which is 0 or more and finite, needs to be written exactly
+  when its point is moved `shift` places right: 0 for 5.0, 1 for 5.5, and 0 for 0.25 moved 2.
+def fmtShortestPlaces: float, int -> int = { m, shift ->
+  if m == 0.0 then 0 else
+    def shortest = fmtShortest(m, 1)
+    def places = shortest.count - 1 - shortest.exponent - shift
+    if places < 0 then 0 else places
+}
+
 --| `exponent` as an exponent is written after `e`: its sign, and at least two digits.
 def fmtExponentText: int -> string = { exponent ->
   def magnitude = if exponent < 0 then 0 - exponent else exponent
@@ -599,16 +627,26 @@ def fmtFloatBody: float, FormatSpec -> (whole: string, rest: string) = { m, pars
   def precision = if parsed.precision >= 0 then parsed.precision else 6
   def point = { fraction -> if fraction != "" or parsed.alternate then "." ++ fraction else "" }
 
+  -- `f`, `e` and `%` with no precision write as many digits as the value needs.
+  def places = { shift -> if parsed.precision >= 0
+      then parsed.precision
+      else fmtShortestPlaces(m, shift)
+  }
+
   -- `g`, `G` and no type with a precision: the fixed point where the exponent is from -4 to
   -- below the precision, else the exponent, without the zeros at the fraction's end.
   if kind == "f" or kind == "F" then
-    def fixed = fmtFixed(m, precision)
+    def fixed = fmtFixed(m, places(0))
     (whole = fixed.whole, rest = point(fixed.fraction))
   else if kind == "%" then
-    def fixed = fmtFixed(m * 100.0, precision)
+    def fixed = fmtFixed(m * 100.0, places(2))
     (whole = fixed.whole, rest = point(fixed.fraction) ++ "%")
   else if kind == "e" or kind == "E" then
-    def exponential = fmtExponential(m, precision)
+    def digits = if parsed.precision >= 0
+      then parsed.precision
+      else if m == 0.0 then 0 else fmtShortest(m, 1).count - 1
+
+    def exponential = fmtExponential(m, digits)
 
     (
       whole = exponential.whole

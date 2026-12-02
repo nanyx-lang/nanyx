@@ -238,6 +238,7 @@
     <Compile Include="InfoView.fs" />
     <Compile Include="ContextFlow.fs" />
     <Compile Include="Outline.fs" />
+    <Compile Include="Folding.fs" />
     <Compile Include="Refactorings/Refactoring.fs" />
     <Compile Include="Refactorings/SelectionRanges.fs" />
     <Compile Include="Refactorings/WriteInferredType.fs" />
@@ -262,6 +263,7 @@
     <Compile Include="Refactorings/Rename.fs" />
     <Compile Include="Refactorings/MakeNominal.fs" />
     <Compile Include="Refactorings/MoveToModule.fs" />
+    <Compile Include="Refactorings/MoveFile.fs" />
     <Compile Include="Refactorings/NamedParameter.fs" />
     <Compile Include="Refactorings/WriteDefaults.fs" />
     <Compile Include="Documentation.fs" />

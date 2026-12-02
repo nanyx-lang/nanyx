@@ -89,10 +89,13 @@ let private unknownNameCodes =
     |> List.map _.Code
     |> Set.ofList
 
+/// A name a diagnostic reports as naming nothing: the code of the diagnostic, the name, and where it is written.
+type UnresolvedName = { Code: string; Name: string; Written: SourceSpan }
+
 /// The name each of `diagnostics` reports as naming nothing, in the file `file` whose text is `source`: the last part of
 /// the name it is about, where it is written last in the diagnostic's span (`missing` in `m.missing`), or the span's
 /// own last part if the name isn't written there.
-let private unresolved (file: string) (source: string) (diagnostics: Diagnostic list) : Token list =
+let unresolvedNames (file: string) (source: string) (diagnostics: Diagnostic list) : UnresolvedName list =
     diagnostics
     |> List.choose (fun diagnostic ->
         match diagnostic.Span with
@@ -105,9 +108,12 @@ let private unresolved (file: string) (source: string) (diagnostics: Diagnostic 
                 |> Option.filter (fun (name, at) -> name <> "" && at >= 0)
                 |> Option.defaultWith (fun () -> let name = ownPart text in name, text.Length - name.Length)
             match at with
-            | name, at when name <> "" -> Some { Span = spanFrom source span (span.Start + at) (span.Start + at + name.Length); Type = TokenType.Unresolved; Modifiers = [] }
+            | name, at when name <> "" -> Some { Code = diagnostic.Code; Name = name; Written = spanFrom source span (span.Start + at) (span.Start + at + name.Length) }
             | _ -> None
         | _ -> None)
+
+let private unresolved (file: string) (source: string) (diagnostics: Diagnostic list) : Token list =
+    unresolvedNames file source diagnostics |> List.map (fun name -> { Span = name.Written; Type = TokenType.Unresolved; Modifiers = [] })
 
 /// Every name in the compiled root module, the file `file` whose text is `source`, that an editor colours by what it
 /// is, in the order they are written: each name that refers to a symbol, at its declaration and at each use, and each
@@ -194,7 +200,9 @@ let inModule (file: string) (source: string) (result: CompileResult) : Token lis
             typed.Symbols
             |> Map.values
             |> Seq.filter (fun symbol ->
-                symbol.Declaration.File = file && not (SourceSpan.isNone symbol.Declaration) && not (ReservedNames.isHidden symbol))
+                // A pattern's def has a made-up name that its declaration doesn't write: its tags are its tokens.
+                symbol.Declaration.File = file && not (SourceSpan.isNone symbol.Declaration) && not (ReservedNames.isHidden symbol)
+                && (PatternSyntax.shapeOf symbol.Name).IsNone)
             |> Seq.toList
             |> List.collect (fun symbol ->
                 match symbol.Kind with

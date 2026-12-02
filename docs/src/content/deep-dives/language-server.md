@@ -106,11 +106,27 @@ definition does. A manifest's links are read from the manifest as `nanyx build` 
 dependency in a directory links from its `#path` to the one manifest there, and one from the package index from its name
 to its page there (`DocumentLinks.packagePage`). A manifest with errors has none.
 
+# Folding
+
+Folding (`NyxCompiler.Folding` and `FoldingRangeHandler`) reads the parse alone, as the formatter does
+(`parseModuleWithTrivia`), which keeps `module name =` blocks as they are written and the comments the parser skipped,
+so it needs no types. Imports fold as runs of consecutive `Import` and `ReExport` items, in each block too; comments as
+the trivia's doc comments, block comments and runs of `--` comments on consecutive lines of their own; and code as the
+spans of top-level items and of the expressions that fold (`Folding.foldedIn`: a match and each of its arms, a lambda, a
+record or list literal, which a table literal is, and a string). A fold that ends at a closing bracket starting its line
+ends on the line before, so the bracket stays in sight. An editor folds one range per line, so of those that start on the
+same line the one that reaches furthest is kept. A text that doesn't parse folds as the last text that was typed did,
+each fold moved into the current text as the outline's items are (`OpenDocument.FromLastGood`).
+
 # References and highlights
 
 Find References (`ReferencesHandler`) finds the symbol at the cursor with `Definition.symbolAt` and the names that refer
 to it with `Definition.referencesTo`, in every file of the package for a file in one (`Definition.referencesAcross`,
-which matches a symbol of one compile to the same one in another by `Definition.sameSymbol`). Highlighting the
+which matches a symbol of one compile to the same one in another by `Definition.sameSymbol`), and in every file of
+each package under the workspace folders that depends on it, directly or through others. Those packages are found by
+`Package.dependentsAmong`, which reads the manifest over each of the workspace's files (`WorkspaceIndex.Paths`) once a
+package; `DocumentStore.CompileWithDependents` compiles each of them as its own build checks it. Rename searches and
+recompiles the same files, so renaming an export edits its uses in a dependent package in the same `WorkspaceEdit`. Highlighting the
 occurrences of the name under the cursor (`NyxCompiler.Highlights` and `DocumentHighlightHandler`) reads the same, in
 the document alone, and adds what has no symbol, from the sites Rename finds (`Refactorings.FieldSites`): a record's
 field, wherever a record of the same type writes it, and a context's member where an instance of its context names it.
@@ -122,7 +138,8 @@ top-level item edited since (`OpenDocument.FromLastGood`).
 The call hierarchy (`NyxCompiler.CallHierarchy` and `CallHierarchyHandler`) is built on the same resolution. An item
 is a top-level def, a local def whose value is a function, or a context's member, with the spans of its def from
 `Outline.defs`. Its incoming calls are the names that refer to it, found as Find References finds them across the
-package, each made by the innermost item around it; its outgoing calls are the names in its def that refer to a
+package and the packages that depend on it (`DocumentStore.CompileWithDependents`), each made by the innermost item
+around it; its outgoing calls are the names in its def that refer to a
 function or a member, less those inside a local function, which are that function's. Since a call is any name that
 refers to the def, a pipe's function and a function passed as a value are calls. An item carries the file and offset of
 its declaration, which `CallHierarchy.symbolDeclaredAt` finds it by again when the editor asks for its calls; one
