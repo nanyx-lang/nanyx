@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.62",
+  "version": "0.9.63",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -398,6 +398,11 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Show an inlay hint after each record literal and call that leaves out fields or parameters with defaults, with what fills them in: `connect(url) timeout = 30`. Turning it on passes `--default-hints` to `nanyx lsp`, which needs a compiler that has it."
+        },
+        "nanyx.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show an inlay hint naming the parameter before each argument of a call that is a literal, a tag or `()`: `string.pad(s, width: 8, ' ')`. A parameter named by a single letter, a call of one parameter and the value a pipe passes get none. Turning it on passes `--parameter-name-hints` to `nanyx lsp`, which needs a compiler that has it."
         },
         "nanyx.formattingHints": {
           "type": "boolean",

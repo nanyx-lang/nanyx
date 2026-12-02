@@ -11,7 +11,9 @@ namespace Nanyx.LanguageServer.Handlers;
 /// Shows the inferred type after the name of each local def, lambda parameter and pattern variable that does not
 /// write its own, read from the document's last compile that was typed, as <c>: int</c>; with
 /// <see cref="TopLevelTypeHints.Inlay"/>, after each such top-level def too. Each kind of declaration can be turned off
-/// (<see cref="ServerSettings.ShowsInlayHintFor"/>). Nothing is shown in a top-level item edited since that compile.
+/// (<see cref="ServerSettings.ShowsInlayHintFor"/>). With <see cref="ServerSettings.ParameterNameHints"/>, the name of the
+/// parameter before each argument of a direct call that is a literal, <c>width:</c> (see <see cref="ParameterHints"/>).
+/// Nothing is shown in a top-level item edited since that compile.
 /// A hint whose type source can write as an annotation carries the edit that writes it, which VS Code applies when the
 /// hint is double-clicked.
 /// </summary>
@@ -45,8 +47,9 @@ public sealed class InlayHintHandler : InlayHintsHandlerBase
             .Where(hint => _settings.ShowsInlayHintFor(hint.Kind))
             .Select(hint => ToInlayHint(document, hint));
         var defaultHints = _settings.DefaultHints ? DefaultHints(document, compiled) : [];
+        var parameterHints = _settings.ParameterNameHints ? ParameterNameHints(document, compiled) : [];
         return new InlayHintContainer(
-            typeHints.Concat(defaultHints)
+            typeHints.Concat(defaultHints).Concat(parameterHints)
                 .OfType<InlayHint>()
                 .Where(hint => Contains(request.Range, hint.Position)));
     }
@@ -70,6 +73,23 @@ public sealed class InlayHintHandler : InlayHintsHandlerBase
                         Kind = InlayHintKind.Parameter
                     }
                     : null);
+
+    /// <summary>
+    /// A hint before each argument of a direct call that is a literal, naming its parameter: <c>width:</c> (see
+    /// <see cref="ParameterHints.at"/>). None before one edited since the last good compile.
+    /// </summary>
+    private static IEnumerable<InlayHint?> ParameterNameHints(OpenDocument document, CompileResult compiled) =>
+        ParameterHints.at(compiled)
+            .Where(hint => hint.Argument.File == document.FileName || string.IsNullOrEmpty(hint.Argument.File))
+            .Select(hint => document.FromLastGood(hint.Argument.Start, hint.Argument.End) is { } span
+                ? new InlayHint
+                {
+                    Position = document.Positions.ToPosition(span.Start),
+                    Label = new StringOrInlayHintLabelParts($"{hint.Name}:"),
+                    PaddingRight = true,
+                    Kind = InlayHintKind.Parameter
+                }
+                : null);
 
     /// <summary>
     /// The inlay hint for <paramref name="hint"/>: <c>: type</c> after the name, or, where the declaration writes only
