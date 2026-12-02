@@ -60,7 +60,7 @@ def c = a + b   -- resolves to Vector.`+` because `a` is a Vector
 
 The operator is found by the type of its left operand, exactly as any other attached function is resolved by the type of its first argument. On a type of your own that attaches none, such as a `type Money = private int`, `a - b` is an error that says `Money` has no `-` and how to give it one. Where the type attaches functions that take the operands instead, the error names them: a `Stamp` that attaches `since(Stamp, Stamp)` but no `-` points `a - b` to `a \since(b)`. An attached operator's signature is the type's to choose, as `Instant`'s `-` gives the `Time` between two instants.
 
-`-x` negates: it binds tighter than every infix operator, so `-x * y` is `(-x) * y`, and it is written against its operand. `-5` is a literal. On an `int` or a `float` it is the built-in negation (`-0.0` is negative zero); on any other type it is that type's `negate`, the member of `Sub`. In a [shorthand lambda](../tour/functions#shorthand-lambdas), a leading `-` is still the infix operator, so `{ - x }` is `{ n -> n - x }`, and `{ -x }` is an error, as `n -x` would be.
+`-x` negates: it binds tighter than every infix operator, so `-x * y` is `(-x) * y`, and it is written against its operand. `-5` is a literal. On an `int` or a `float` it is the built-in negation (`-0.0` is negative zero); on any other type it is that type's `negate`, the member of [`Negate`](../advanced/contexts#negatea). In a [shorthand lambda](../tour/functions#shorthand-lambdas), a leading `-` is still the infix operator, so `{ - x }` is `{ n -> n - x }`, and `{ -x }` is an error, as `n -x` would be.
 
 `/` divides with a fraction on every number type, so `7 / 2` is `3.5`: two ints divide to a `float`. `//` divides to a whole number, rounding down, toward negative infinity, and `%` is what is left, with the sign of the right operand: `7 // 2` is `3`, `-7 // 2` is `-4` and `-7 % 2` is `1`, so that `x == (x // y) * y + x % y`. On an integer type, `x // 0` and `x % 0` stop the program. `//` is one operator, not a comment, which is `--`. See [Num(a)](../advanced/contexts#numa) for what each gives on each number type.
 
@@ -112,7 +112,7 @@ These are all of Nanyx's operators, tightest first. An operator binds tighter th
 
 | Operators | Groups | Meaning |
 |---|---|---|
-| `-x` (prefix), `not` | | negation (`Sub`'s `negate`), logical not |
+| `-x` (prefix), `not` | | negation (`Negate`), logical not |
 | `\` | left | [pipe](../tour/piping): `x \f(y)` is `f(x, y)` |
 | `**` | right | power: `2 ** 3 ** 2` is `2 ** 9` |
 | `*` `/` `//` `%` | left | multiplication, division, division to a whole number, remainder (`Num`) |
