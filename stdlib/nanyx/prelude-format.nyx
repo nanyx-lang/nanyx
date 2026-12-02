@@ -38,15 +38,18 @@ export type BadFormat = (
   - `width` is the fewest characters the text has, padded to it;
   - `grouping` is `,` or `_`, written between each three digits of a number's whole part, or `_`
     between each four of a binary, octal or hexadecimal one;
-  - `precision` is a float's digits after its point (`f`, `e`, `%`) or its significant digits
-    (`g`, 6 if none is written), or the most characters of a string, which is cut to them. With
+  - `precision` is a float's digits after its point (`f`, `e`, `%`) or its significant figures
+    (`g`, which must have one), or the most characters of a string, which is cut to them. With
     none, `f`, `e` and `%` write as many digits after the point as the value needs to be read back
     exactly, and no point if it needs none: `format(5.0, "f")` is `"5"`, `format(5.5, "f")` is
     `"5.5"`, and `format(0.25, "%")` is `"25%"`. This is where it parts from Python's, whose
     default is 6;
   - `type` is how a number is written: `d` in decimal, `b` in binary, `o` in octal, `x` and `X` in
-    hexadecimal, `e` and `E` with an exponent, `f` and `F` with a fixed point, `g` and `G` the
-    shorter of those two, `%` as a percentage. An integer takes them all, and is written as a float
+    hexadecimal, `e` and `E` with an exponent, `f` and `F` with a fixed point, `g` and `G` to the
+    precision's significant figures, `format(1234.5678, ".3g")` is `"1.23e+03"` and
+    `format(0.000123456, ".2g")` is `"0.00012"`, with a fixed point or an exponent, whichever is
+    shorter, `%` as a percentage. `g` with no precision is an error: to write a value as it is,
+    leave the spec out. An integer takes them all, and is written as a float
     by `e`, `f`, `g` and `%`. A float takes `e` to `%`. A string, a char and a bool take `s`.
 
   A number is right-aligned and text left-aligned unless `align` says otherwise. A float is
@@ -624,7 +627,7 @@ def fmtHasNonZero: string, int -> bool = { text, at ->
   written with by the float type `kind` of `parsed`.
 def fmtFloatBody: float, FormatSpec -> (whole: string, rest: string) = { m, parsed ->
   def kind = parsed.kind
-  def precision = if parsed.precision >= 0 then parsed.precision else 6
+  def precision = parsed.precision
   def point = { fraction -> if fraction != "" or parsed.alternate then "." ++ fraction else "" }
 
   -- `f`, `e` and `%` with no precision write as many digits as the value needs.
@@ -692,29 +695,36 @@ def fmtFloatParsed
 
     if not floatKind
       then fmtBad(spec, of, parsed.kindAt, "one of `e`, `E`, `f`, `F`, `g`, `G` or `%`")
-      else if not finite then
-        def shown = if x != x
-          then (if upper then "NAN" else "nan")
-          else if upper then "INF" else "inf"
-
-        #some(fmtPad(fmtSign(x == x and x < 0.0, parsed), shown, parsed, ">"))
-      else if kind == "" and parsed.precision < 0 then
-        #some(
-          fmtPad(
-            fmtSign(negative and not (parsed.noNegativeZero and m == 0.0), parsed)
-            float.toString(m)
-            parsed
-            ">"
-          )
+      else if (kind == "g" or kind == "G") and parsed.precision < 0
+        then fmtBad(
+          spec
+          of
+          parsed.kindAt
+          "a precision before it, the significant figures to write, as in `.3g`"
         )
-      else
-        def body = fmtFloatBody(m, parsed)
+        else if not finite then
+          def shown = if x != x
+            then (if upper then "NAN" else "nan")
+            else if upper then "INF" else "inf"
 
-        def shownNegative = negative and
-          not (parsed.noNegativeZero and not fmtHasNonZero(body.whole ++ body.rest, 0))
+          #some(fmtPad(fmtSign(x == x and x < 0.0, parsed), shown, parsed, ">"))
+        else if kind == "" and parsed.precision < 0 then
+          #some(
+            fmtPad(
+              fmtSign(negative and not (parsed.noNegativeZero and m == 0.0), parsed)
+              float.toString(m)
+              parsed
+              ">"
+            )
+          )
+        else
+          def body = fmtFloatBody(m, parsed)
 
-        def whole = fmtGroup(body.whole, parsed.grouping, 3)
-        #some(fmtPad(fmtSign(shownNegative, parsed), whole ++ body.rest, parsed, ">"))
+          def shownNegative = negative and
+            not (parsed.noNegativeZero and not fmtHasNonZero(body.whole ++ body.rest, 0))
+
+          def whole = fmtGroup(body.whole, parsed.grouping, 3)
+          #some(fmtPad(fmtSign(shownNegative, parsed), whole ++ body.rest, parsed, ">"))
   }
 
 --| `x` written by `spec` (see [`Format`]): `format(3.14159, ".2f")` is `"3.14"`, `format(1234.5,

@@ -39,7 +39,9 @@ let rows: (string * string * string * Outcome) list =
       "float", "1.5", "", Takes
       "float", "1.5", "+z#012_.3e", Takes
       "float", "1.5", "=+8.2%", Takes
-      "float", "1.5", "g", Takes
+      "float", "1.5", ".3g", Takes
+      "float", "1.5", "g", Rejects(0, "a precision before it, the significant figures to write, as in `.3g`")
+      "int", "42", "G", Rejects(0, "a precision before it, the significant figures to write, as in `.3g`")
       "float", "1.5", "d", Rejects(0, floatKinds)
       "float", "1.5", ".2q", Rejects(2, floatKinds)
       "float", "1.5", ".", Rejects(1, "a digit after the `.`")
