@@ -232,9 +232,9 @@ let private slotOf (callee: Ty) (index: int) : Ty option =
         | _ -> None
     | _ -> None
 
-/// The type the code around `offset` expects of a name being written there, if it says (see `expectedOf`): of the name
-/// whose span covers `offset`, or of the path it starts (`p.name`), or, in a call's brackets where no argument covers
-/// `offset`, of the argument that goes there.
+/// The type the code around `offset` expects of a name or a tag being written there, if it says (see `expectedOf`): of
+/// the name or the tag whose span covers `offset`, or of the path a name starts (`p.name`), or, in a call's brackets
+/// where no argument covers `offset`, of the argument that goes there.
 let expectedAt (typing: Typing) (module': Module) (offset: int) : Ty option =
     let covers (span: SourceSpan) = not (SourceSpan.isNone span) && span.Start <= offset && offset < span.End
     let rec outOfPath (expr: Expression) (parents: Parent list) =
@@ -243,6 +243,7 @@ let expectedAt (typing: Typing) (module': Module) (offset: int) : Ty option =
         | _ -> expr, parents
     match findIn (fun expr -> covers expr.Span) module' |> List.tryLast with
     | Some ({ Kind = IdentifierExpr _ } as name, parents) -> outOfPath name parents ||> expectedOf typing
+    | Some ({ Kind = TagExpr _ } as tag, parents) -> expectedOf typing tag parents
     | Some ({ Kind = FunctionCall(_, Some nameSpan, args) } as call, _) when nameSpan.End <= offset && not (args |> List.exists (fun arg -> covers arg.Span)) ->
         let index = args |> List.filter (fun arg -> arg.Span.End <= offset) |> List.length
         typing.CalleeOf call.Id |> Option.bind (fun callee -> slotOf callee index) |> Option.filter informative

@@ -17,7 +17,7 @@ There is no `Option(a)` or `Result(a, e)` alias in the standard library: it foll
 
 ```nanyx
 def list.first = {
-  | [] -> #emptyList
+  | [] -> #empty
   | [x, ...] -> #some(x)
 }
 ```

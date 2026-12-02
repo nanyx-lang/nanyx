@@ -271,11 +271,11 @@ later leaves the list as it is.
 ## `MList.reduce`
 
 ```nanyx fragment
-def MList.reduce: [Memory, c] MList(a), ([c] (a, a) -> a) -> #some(a) | #none
+def MList.reduce: [Memory, c] MList(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `xs` combined with `f`, in order, starting from the first: an `MList` of `1` to
 `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first element, gives
-`#none`. To start from another value, use [`list.fold`](prelude-lists#listfold).
+`#empty`. To start from another value, use [`list.fold`](prelude-lists#listfold).
 
 <!-- End of the generated reference. -->

@@ -74,18 +74,18 @@ Puts `value` on top of `stack`.
 ## `MStack.pop`
 
 ```nanyx fragment
-def MStack.pop: [Memory] MStack(a) -> #some(a) | #none
+def MStack.pop: [Memory] MStack(a) -> #some(a) | #empty
 ```
 
-Takes the value on top of `stack` off it, or `#none` when it is empty.
+Takes the value on top of `stack` off it, or `#empty` when it is empty.
 
 ## `MStack.peek`
 
 ```nanyx fragment
-def MStack.peek: [Memory] MStack(a) -> #some(a) | #none
+def MStack.peek: [Memory] MStack(a) -> #some(a) | #empty
 ```
 
-The value on top of `stack`, left where it is, or `#none` when it is empty.
+The value on top of `stack`, left where it is, or `#empty` when it is empty.
 
 ## `MStack.isEmpty`
 

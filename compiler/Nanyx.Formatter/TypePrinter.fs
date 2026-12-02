@@ -193,7 +193,14 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
 
     and recordTypeField (field: TypeRecordField) : Doc =
         match field with
-        | TypeField(n, false, Some t, None) when n.Length > 0 && Seq.forall Char.IsDigit n -> typeExpr t
+        | TypeField(n, false, Some t, defaultValue) when n.Length > 0 && Seq.forall Char.IsDigit n ->
+            match defaultValue with
+            | Some value -> cat [ typeExpr t; text " = "; expressionFollowed value ]
+            | None -> typeExpr t
+        // `x?: T`, a field marked optional (see `OptionalFieldSyntax`).
+        | TypeField(n, isMutable, Some fieldType, defaultValue) when (match fieldType, defaultValue with OptionalFieldSyntax.Declared _ -> true | _ -> false) ->
+            let written = match fieldType, defaultValue with OptionalFieldSyntax.Declared written -> written | _ -> fieldType
+            cat [ (if isMutable then text "mut " else Doc.empty); text (Names.written n); text "?: "; typeExpr written ]
         | TypeField(n, isMutable, typeOpt, defaultValue) ->
             cat [
                 (if isMutable then text "mut " else Doc.empty)

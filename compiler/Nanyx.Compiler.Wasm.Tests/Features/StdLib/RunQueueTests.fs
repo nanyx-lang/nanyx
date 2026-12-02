@@ -14,7 +14,7 @@ import nanyx/collections
 def drain: Queue(int), list(int) -> list(int) = { q, taken ->
   match Queue.dequeue(q)
     | #some(first, rest) -> drain(rest, [first, ...taken])
-    | #none -> list.reverse(taken)
+    | #empty -> list.reverse(taken)
 }
 
 def q = Queue.empty \enqueue(1) \enqueue(2) \enqueue(3)
@@ -34,12 +34,12 @@ def q: Queue(string) = Queue.empty
 def taken =
   match Queue.dequeue(q)
     | #some(_, _) -> "dequeued"
-    | #none -> "none"
+    | #empty -> "none"
 
 println("{taken} {Queue.peek(q)} {Queue.isEmpty(q)} {Queue.length(q)}")
 println(Queue.toString(q))
 """
-    |> assertRan "none #none true 0\nQueue[]\n"
+    |> assertRan "none #empty true 0\nQueue[]\n"
 
 [<Fact>]
 let ``Run - dequeuing past the front list reverses the back list into it`` () =
@@ -50,7 +50,7 @@ import nanyx/collections
 def rest: Queue(int) -> Queue(int) = { q ->
   match Queue.dequeue(q)
     | #some(_, after) -> after
-    | #none -> q
+    | #empty -> q
 }
 
 -- 1 is the front list; 2, 3 and 4 wait reversed on the back list.
@@ -74,7 +74,7 @@ def longer = q \enqueue(3)
 def shorter =
   match Queue.dequeue(q)
     | #some(_, after) -> after
-    | #none -> q
+    | #empty -> q
 
 println("{Queue.toList(q)} {Queue.toList(longer)} {Queue.toList(shorter)}")
 """
@@ -89,7 +89,7 @@ import nanyx/collections
 def split =
   match Queue.dequeue(Queue.empty \enqueue(0) \enqueue(1) \enqueue(2))
     | #some(_, after) -> after \enqueue(3)
-    | #none -> Queue.empty
+    | #empty -> Queue.empty
 def whole: Queue(int) = [1, 2, 3]
 
 println("{split == Queue.fromList([1, 2, 3])} {split == whole} {split != whole}")

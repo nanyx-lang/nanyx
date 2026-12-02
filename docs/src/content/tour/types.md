@@ -165,7 +165,7 @@ only call itself, or something else that never returns:
 
 ```nanyx
 def loop = { x -> loop(x) } -- a -> undefined
-def first = { (xs: list(int)) -> list.head(xs) } -- list(int) -> #some(int) | #emptyList
+def first = { (xs: list(int)) -> list.head(xs) } -- list(int) -> #some(int) | #empty
 ```
 
 `first`'s result comes from its input, so it stays as it is. A type that writes a variable for the result,
@@ -178,7 +178,7 @@ still be given where a list of any type is expected:
 
 ```nanyx
 def items = [] -- list(undefined)
-def first = list.head(items) -- #emptyList
+def first = list.head(items) -- #empty
 def empty = { [] } -- () -> list(undefined)
 def numbers: list(int) = items
 def words: list(string) = items

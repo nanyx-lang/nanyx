@@ -13,7 +13,7 @@ def waiting = Queue["ada", "bob"] \enqueue("cy")
 
 match Queue.dequeue(waiting)
   | #some(next, rest) -> println("{next} {Queue.toList(rest)}") -- ada [bob, cy]
-  | #none -> println("nobody")
+  | #empty -> println("nobody")
 ```
 # Reference
 
@@ -96,18 +96,18 @@ def Queue.enqueue: Queue(a), a -> Queue(a)
 ## `Queue.dequeue`
 
 ```nanyx fragment
-def Queue.dequeue: Queue(a) -> #some(a, Queue(a)) | #none
+def Queue.dequeue: Queue(a) -> #some(a, Queue(a)) | #empty
 ```
 
-The value at the front of `queue` and the queue behind it, or `#none` when it is empty.
+The value at the front of `queue` and the queue behind it, or `#empty` when it is empty.
 
 ## `Queue.peek`
 
 ```nanyx fragment
-def Queue.peek: Queue(a) -> #some(a) | #none
+def Queue.peek: Queue(a) -> #some(a) | #empty
 ```
 
-The value at the front of `queue`, or `#none` when it is empty.
+The value at the front of `queue`, or `#empty` when it is empty.
 
 ## `Queue.isEmpty`
 
@@ -154,12 +154,12 @@ The values in `queue`, the front one first.
 ## `Queue.reduce`
 
 ```nanyx fragment
-def Queue.reduce: [c] Queue(a), ([c] (a, a) -> a) -> #some(a) | #none
+def Queue.reduce: [c] Queue(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `q`, from the front, combined with `f`, in order, starting from the first: a
 queue of `1` to `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first
-element, gives `#none`. To start from another value, use [`list.fold`](prelude-lists#listfold).
+element, gives `#empty`. To start from another value, use [`list.fold`](prelude-lists#listfold).
 
 ## `` Queue.`==` ``
 

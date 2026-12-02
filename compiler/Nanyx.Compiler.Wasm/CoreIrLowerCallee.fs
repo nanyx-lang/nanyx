@@ -56,8 +56,9 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, r
         | Some scheme -> bindScheme Map.empty scheme (substitute subst instanceTy)
         | None -> Map.empty
 
-    /// The type variables the types of the definition `name`'s nodes name, and the types of the members of the contexts
-    /// it requires, by name.
+    /// The type variables the types of the definition `name`'s nodes name, the associated types its calls pass on, and
+    /// the types of the members of the contexts it requires, by name. A body need have no value of an associated type it
+    /// passes on: `fraction` in `{ b, e -> b ** e }`, which `__pow` divides with.
     let namedVariables =
         let cache = System.Collections.Generic.Dictionary<string, Map<string, int list>>()
         fun (name: string) ->
@@ -70,9 +71,14 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, r
                     | _ -> Ty.children ty |> List.collect named
                 let memberTys =
                     input.ContextParameters |> Map.tryFind name |> Option.map fst |> Option.defaultValue [] |> List.choose _.Type
+                let expressions = SyntaxTree.expressionsWithin definitions.[name]
+                let passedOn =
+                    expressions
+                    |> List.collect (fun expr -> input.AssociatedArguments |> Map.tryFind expr.Id |> Option.map Map.values |> Option.map List.ofSeq |> Option.defaultValue [])
                 let found =
-                    SyntaxTree.expressionsWithin definitions.[name]
+                    expressions
                     |> List.choose (fun expr -> input.ExprTypes |> Map.tryFind expr.Id)
+                    |> List.append passedOn
                     |> List.append memberTys
                     |> List.collect named
                     |> List.distinct

@@ -54,13 +54,6 @@ module Compiler =
         | [] -> Ok (parsed, syntax)
         | oldForms -> Error (syntax @ oldForms)
 
-    /// The source of the file at `filePath` parsed, or the errors it has (see `parseWithDocs`).
-    let private parseWithDiagnostics (filePath: string) (source: string) : Result<Module * DeclaredNames * (ModuleName * SourceSpan) list, Diagnostic list> =
-        match parseWithDocs filePath source with
-        | Ok ((parsed, _), []) -> Ok parsed
-        | Ok (_, errors)
-        | Error errors -> Error errors
-
     /// The modules one compilation has checked, by `originKey`, so that a module imported along several paths is
     /// checked once and every importer sees the same symbols; with the package whose files' imports are resolved
     /// through its module table, if the compilation is of a package's file; with the standard-library file open in
@@ -267,6 +260,16 @@ module Compiler =
             imports
             |> List.choose (fun item -> match importModule item with Ok (_, imported) -> Some imported.KeywordKinds | Error _ -> None)
             |> List.fold (fun kinds imported -> Attributes.withKeywordKinds imported kinds) Map.empty
+        // The doc comments of the module's other files, if it is split across files, by the file, noted as each file is
+        // parsed, or the errors it has (see `parseWithDocs`).
+        let fragmentDocs = ResizeArray<string * Lazy<FileDocComments>>()
+        let parseFragment (path: string) (text: string) : Result<ParsedFile, Diagnostic list> =
+            match parseWithDocs path text with
+            | Ok ((parsed, docs), []) ->
+                fragmentDocs.Add((path, docs))
+                Ok parsed
+            | Ok (_, errors)
+            | Error errors -> Error errors
         let resolved =
             // A module with syntax errors is checked with the items that read, for the editor's features, and the errors
             // are its own: it cannot be run or imported.
@@ -274,7 +277,7 @@ module Compiler =
             // A module split across files is checked as one: its other files' items join this one's.
             |> Result.bind (fun ((parsed, docComments), syntaxDiagnostics) ->
                 let packages = Option.toList checkedModules.Package @ Option.toList hostModules
-                PartialModules.assemble parseWithDiagnostics (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
+                PartialModules.assemble parseFragment (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
                 |> Result.map (fun assembled -> (let ast, _, _ = parsed in ast), docComments, assembled, syntaxDiagnostics)
                 |> Result.mapError (fun diagnostics -> syntaxDiagnostics @ diagnostics))
             |> Result.mapError (fun diagnostics -> Parsed, diagnostics)
@@ -315,8 +318,10 @@ module Compiler =
                         // A string pattern is a custom pattern declared for it (see `StringPatterns`), whose types are
                         // named as any others are.
                         let desugared, templateErrors = StringPatterns.rewrite desugared
+                        // Each default on a field of a type is a function declared for it (see `FieldDefaults`).
+                        let desugared, defaultErrors = FieldDefaults.declare (normalizeSource source) declared desugared
                         let desugared, nameErrors = BuiltinTypeNames.replace declared desugared
-                        let nameErrors = TypeNames.definitionErrors declared @ templateErrors @ nameErrors
+                        let nameErrors = TypeNames.definitionErrors declared @ templateErrors @ defaultErrors @ nameErrors
                         let lowered = entries |> List.fold (fun acc entry -> Map.add entry.Attribute entry.Call acc) lowered
                         // The keywords it declares, read before `applyAttributes` takes a def's attribute away.
                         let ownKeywordKinds = Attributes.keywordKinds items
@@ -326,6 +331,11 @@ module Compiler =
         | Result.Error failure -> Error failure
         | Result.Ok ((ast, docComments), declared, moduleBlocks, desugared, (memberPlaces, delayCalls), lowered, entries, components, script, nameErrors, ownKeywordKinds) ->
             let imports = importsOf moduleBlocks desugared
+            // The defaults a def's lambda writes are its symbol's, and the lambda is checked without them (see `FieldDefaults`).
+            let defaultTexts = FieldDefaults.defaultTexts (normalizeSource source) desugared
+            let parameterDefaults = FieldDefaults.parameterDefaultsOf defaultTexts desugared
+            let defaultSpans = FieldDefaults.defaultSpans desugared
+            let desugared, lambdaDefaults = FieldDefaults.withoutLambdaDefaults desugared
             let initial =
                 { Env =
                     match origin with
@@ -335,6 +345,9 @@ module Compiler =
                   State =
                     { NyxCompiler.Infer.emptyState with
                         Declared = declared
+                        DeclaredParameterDefaults = parameterDefaults
+                        DefaultTexts = defaultTexts
+                        LambdaDefaults = lambdaDefaults
                         ModuleBlocks = moduleBlocks
                         WorkflowMemberPlaces = memberPlaces
                         DelayCalls = delayCalls
@@ -348,6 +361,7 @@ module Compiler =
                   PreludeInlined = []
                   PreludeTypeNames = Set.empty
                   InlinedTypes = Map.empty
+                  PreludeInlinedTypes = Map.empty
                   InlinedInstances = Map.empty
                   InlinedUseContexts = Map.empty
                   InlinedAssociatedArguments = Map.empty
@@ -694,8 +708,8 @@ module Compiler =
                         state.References
                         state.Symbols
                         desugared
-                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors inferErrors @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
-                let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn
+                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans inferErrors) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn |> FieldDefaults.withFillFixes (normalizeSource source) state.MissingFields
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError
                 // A message the program writes names a file as a crash's place does: from the package's root, or by its
@@ -706,7 +720,7 @@ module Compiler =
                     if moduleErrors.IsEmpty then fun expr -> expr, []
                     else DeferredErrors.deferErrors (DeferredErrors.sitesOf state mismatchErrors sourceRoot)
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
-                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.BuiltInProperties state.WorkflowBlocks resolvedItems
+                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
                 let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
                 // Each `assert` is written out with its message's source text and values (see `Asserts`).
                 let isFunction (node: NodeId) =
@@ -801,7 +815,9 @@ module Compiler =
                           // names the backend knows them by.
                           Types =
                             resolvedTypes
-                            |> Map.fold (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty) merged.InlinedTypes
+                            |> Map.fold
+                                (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty)
+                                (merged.InlinedTypes |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.PreludeInlinedTypes)
                           TypeDefs = withDocs origin docComments resolvedTypeDefs
                           Items = lazy resolvedItems
                           // Filled in for the root module only, by `compileChecked`.
@@ -815,6 +831,10 @@ module Compiler =
                           Scopes = scopes
                           ModuleNames = moduleNames
                           ImportedTypes = imported |> List.map (fun (_, id, ty) -> id, ty) |> Map.ofList
+                          ParameterDefaults = state.ParameterDefaults
+                          DefaultHints = state.DefaultHints
+                          NamedLiterals = state.NamedLiterals
+                          MissingFields = state.MissingFields
                           ContextInstances = state.ContextInstances |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances
                           ContextProviders = state.ContextProviders
                           UseContexts = ContextInstances.settledUseContexts state subst |> Map.fold (fun acc id context -> acc |> Map.add id context) merged.InlinedUseContexts
@@ -864,6 +884,11 @@ module Compiler =
                           ScriptEntryValues = state.ScriptEntryValues
                           Units = state.Units
                           Declared = state.Declared
+                          Docs =
+                            lazy
+                                (let files = (checkedModules.FileName origin, docComments.Value) :: [ for file, docs in fragmentDocs -> file, docs.Value ]
+                                 DocTables.ofModule files desugared state.Declared state.Symbols)
+                          ParameterNames = lazy (ParameterNames.ofModule desugared state.Symbols)
                           WrittenNames =
                             own
                             |> List.fold (fun acc item ->
@@ -901,6 +926,7 @@ module Compiler =
                      ContextSignatures = state.ContextSignatures |> Map.filter (fun name _ -> exported.Contains name)
                      CheckedRests = state.CheckedRests
                      ParameterTypes = state.ParameterTypes
+                     ParameterDefaults = state.ParameterDefaults
                      AmbientContexts =
                         Contexts.ambientContexts state
                         |> Set.union state.CarriedAmbientContexts
@@ -1311,7 +1337,23 @@ module Compiler =
                             | Result.Error _ -> [])
                         |> List.filter (fun (name, _) -> not (checkedModule.Typed.TypeDefs.ContainsKey name))
                         |> List.distinctBy fst
-                        |> Map.ofList }
+                        |> Map.ofList
+                    // With the doc comments of every module the compile checked, which its names may be declared in.
+                    Docs =
+                        lazy
+                            (imported
+                             |> List.fold
+                                 (fun table read -> match read.Value with Result.Ok m -> DocTable.union table m.Typed.Docs.Value | Result.Error _ -> table)
+                                 checkedModule.Typed.Docs.Value)
+                    ParameterNames =
+                        lazy
+                            (imported
+                             |> List.fold
+                                 (fun names read ->
+                                     match read.Value with
+                                     | Result.Ok m -> Map.fold (fun acc id parameters -> if Map.containsKey id acc then acc else Map.add id parameters acc) names m.Typed.ParameterNames.Value
+                                     | Result.Error _ -> names)
+                                 checkedModule.Typed.ParameterNames.Value) }
                 // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
                 |> ShadowedContexts.ofInlined
                     (imported |> List.choose (fun read -> match read.Value with Result.Ok m -> Some m | Result.Error _ -> None))

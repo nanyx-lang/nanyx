@@ -73,6 +73,50 @@ def p = Point(x = 3, y = 4)
 
 The arguments follow exactly the same rule as any other call: positional fields are passed positionally and named fields are passed by name. Since `Point` has named fields, `Point(3, 4)` is an error. For a type with positional fields, such as `type Pair = (int, int)`, the constructor is called positionally: `Pair(3, 4)`.
 
+# Fields with defaults
+
+A named field of a type may have a default, written after its type. A record of the type that leaves the field out
+gets the default:
+
+```nanyx
+type Options = (url: string, timeout: int = 30, tags: list(string) = [])
+
+def o = Options(url = "https://example.com")
+println("{o.timeout} {o.tags}") -- 30 []
+```
+
+A default is filled in wherever a record is written where the type is expected: in a call of its constructor, in a def
+annotated with it, and in a record nested in one of those, as a field's value, an item of a list or a tag's payload:
+
+```nanyx fragment
+def p: Options = (url = "https://example.com", timeout = 5)
+
+type Config = (main: Options, mirrors: list(Options))
+
+def c: Config = (main = (url = "a"), mirrors = [(url = "b"), (url = "c", timeout = 1)])
+```
+
+A record that already exists is never filled in: given `def x = (url = "a")`, `def o: Options = x` is an error, as
+`x` has no `timeout`. To make a record of the type from one with some of its fields, spread it in the constructor.
+What the spread gives is kept, and the defaults fill in the rest:
+
+```nanyx fragment
+def partial = (url = "a")
+def o = Options(...partial, timeout = 5)  -- tags = []
+```
+
+A default belongs to the type's name, not to its shape: `Options` is still the record of all three fields, and another
+name for the same shape has defaults of its own, or none. A pattern never fills in a default either: one that leaves a
+field out ends in `...`.
+
+A default can be any expression of the field's type that needs no context. It is evaluated each time it is filled in,
+so two records never share one, and its names are those of the module the type is declared in, so it can call a
+private def there, even when a module in another package fills it in. It can't read the record's other fields.
+
+Only a named field of a type a `type` declares at the top level of its module has a default. A default on a positional
+field ([NYX0330](../standard-tools/errors#nyx0330)), or on a field of a record type no `type` names, such as a field's
+own type, `(limits: (requests: int = 100))` ([NYX0331](../standard-tools/errors#nyx0331)), is an error.
+
 # Structural typing
 
 Record types are structural, meaning compatibility is based on shape rather than explicit inheritance. If two types have compatible fields, they can be used interchangeably where appropriate.
@@ -194,8 +238,37 @@ println(describe(bob))
 
 The field is always there, so a record of this type is built with a value for it, `#none` when there is nothing to say. Tags of your own can say why a value is missing, as `#unknown | #declined | #some(string)` does.
 
-There is no `?` that marks a field or a type optional: `petsName?: string` is an error, which says to write the union instead.
+A field of a type can say this in short with `?`. `petsName?: string` is `petsName: #some(string) | #none` with the
+default `#none` (see [Fields with defaults](#fields-with-defaults)), and its type is that union wherever it is read. A
+record of the type gives it a `string`, which is wrapped in `#some`, gives it an option as it is with `?` after the
+field's name, or leaves it out:
 
+```nanyx
+type Pet = (name: string, nickname?: string)
+
+def found = #some("Rexy")
+
+def describe = { (pet: Pet) ->
+  match pet.nickname
+    | #some(nick) -> "{pet.name}, called {nick}"
+    | #none -> pet.name
+}
+
+println(describe(Pet(name = "Rex", nickname = "Rexy"))) -- Rex, called Rexy
+println(describe(Pet(name = "Rex", nickname? = found))) -- Rex, called Rexy
+println(describe(Pet(name = "Rex"))) -- Rex
+```
+
+Which one is meant depends on how the field is written, never on the value's type, so a field whose type is itself an
+option, `value?: #some(int) | #none`, wraps it once more. `x? = o` for a field that isn't marked optional is an error
+([NYX0332](../standard-tools/errors#nyx0332)), and so is `?` where a default couldn't be, such as on a field of a
+record type no `type` names. A type alone can't be marked optional: `string?` is an error, which says to write the union
+instead.
+
+`with` sets a field to what it is given as it is, since the record it updates may not carry the type's name: it sets an
+optional field to an option, `p with (nickname = #some("Rexy"))`. To give it a `string`, make the record with the
+type's constructor and a spread, `Pet(...p, nickname = "Rexy")`. `p with (nickname = "Rexy")` is an error that says both
+([NYX0333](../standard-tools/errors#nyx0333)).
 # Fields that hold functions
 
 A field can hold a function. Call it as you would call a function, through the record: `counter.add(1, 2)` calls the function in `counter`'s `add` field.

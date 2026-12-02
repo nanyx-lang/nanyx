@@ -96,6 +96,22 @@ public sealed class LibraryPackagesTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task A_search_with_a_document_finds_its_dependencies_exports()
+    {
+        var (uri, stringsFile) = await OpenAppWithAPathDependency();
+
+        async Task<IReadOnlyList<LibrarySearchItem>> Search(DocumentUri? document) =>
+            (await _client
+                .SendRequest(LibrarySearchHandler.Method, new LibrarySearchParams { Query = "string -> string", TextDocument = document is null ? null : new TextDocumentIdentifier(document) })
+                .Returning<LibrarySearchResult>(_cancellation.Token)).Matches;
+
+        var shout = Assert.Single(await Search(uri), found => found.Name == "shout");
+        Assert.Equal(("import acme.util/strings", "`s`, shouted."), (shout.Import, shout.Documentation));
+        Assert.Equal(DocumentUri.FromFileSystemPath(stringsFile), shout.Location!.Uri);
+        Assert.DoesNotContain(await Search(null), found => found.Name == "shout");
+    }
+
+    [Fact]
     public async Task Without_a_document_only_the_shipped_libraries_are_listed_and_browsed()
     {
         var packages = await Packages(null);

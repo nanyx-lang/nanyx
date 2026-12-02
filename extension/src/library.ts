@@ -170,7 +170,8 @@ export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode
       case "export": {
         const exported = node.export;
         const item = new vscode.TreeItem(exported.name, vscode.TreeItemCollapsibleState.None);
-        item.description = exported.signature.replace(/\s+/g, " ");
+        // A nominal type is marked before its definition, which leaves a private one's shape out.
+        item.description = (exported.nominal ? `${exported.nominal} · ` : "") + exported.signature.replace(/\s+/g, " ");
         item.tooltip = tooltipOf(exported);
         item.iconPath = new vscode.ThemeIcon(iconOf(exported.kind));
         // Only an export with an import to add has the button.
@@ -196,7 +197,8 @@ export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode
   }
 
   /**
-   * *Search library by type*: a quick pick that searches the library by name, by type or both as you type, and inserts
+   * *Search library by type*: a quick pick that searches the library, and the packages the document can use, by name, by
+   * type or both as you type, and inserts
    * the chosen name at the cursor with the import it needs.
    */
   private async search(): Promise<void> {
@@ -223,7 +225,9 @@ export class LibraryView implements vscode.TreeDataProvider<LibraryNode>, vscode
         }
 
         pick.busy = true;
-        const result = await client.sendRequest<LibrarySearchResult>(SEARCH_REQUEST, { query });
+        // The packages of the Nanyx document last active are searched too.
+        const document = this.document && client.code2ProtocolConverter.asUri(this.document);
+        const result = await client.sendRequest<LibrarySearchResult>(SEARCH_REQUEST, { query, textDocument: document ? { uri: document } : undefined });
         // An answer a later query has overtaken is dropped.
         if (asked !== latest) {
           return;

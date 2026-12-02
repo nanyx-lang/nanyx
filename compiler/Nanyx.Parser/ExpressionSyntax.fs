@@ -106,6 +106,84 @@ module CallResultSyntax =
             Some (callee, call)
         | _ -> None
 
+/// `timeout: Time = 30.s`, a default on a field of a `type` (see the records page): the compiler declares a private
+/// function attached to the type, of no arguments, that gives the default, and a literal of the type that leaves the
+/// field out calls it.
+module FieldDefaultSyntax =
+    /// The name of the function that gives the default of `field`, a field of the type named `typeName`.
+    let defName (typeName: Identifier) (field: Identifier) = $"{typeName}.__default_{field}"
+
+/// `on: string = " "`, a default on a named parameter of a def or a context's member (see the functions page): the
+/// compiler declares a private function of no arguments that gives the default, as it does for a type's field (see
+/// `FieldDefaultSyntax`), and a direct call that leaves the parameter out calls it.
+module ParameterDefaultSyntax =
+    /// The name of the function that gives the default of `parameter`, a parameter of the def or the context's member
+    /// `owner`, `Context.member`.
+    let defName (owner: Identifier) (parameter: Identifier) = $"""__default__{owner.Replace(".", "_")}__{parameter}"""
+/// `repository?: string`, a field of a type that may be absent (see the records page): shorthand for
+/// `repository: #some(string) | #none = #none`, which the parser reads it as, made up where `string` is written. A
+/// literal or call that fills it in gives `repository = v`, a `string` it wraps in `#some`, or `repository? = o`, an
+/// option it passes as it is, which the parser reads as a call to the built-in "__optional" with `o`.
+module OptionalFieldSyntax =
+    let builtIn = "__optional"
+
+    /// The type and the default that `x?: T` is read as, for `T` written as `written`.
+    let declared (written: TypeExpr) : TypeExpr * Expression =
+        let at kind = TypeExpr.at written.Span kind
+        at (TypeUnion [ at (TypeTag("some", Some written)); at (TypeTag("none", None)) ]), Expression.at written.Span (TagExpr("none", None))
+
+    /// `T`, where a field's type and default are what `x?: T` is read as (see `declared`).
+    let (|Declared|_|) (fieldType: TypeExpr, defaultValue: Expression option) : TypeExpr option =
+        match fieldType.Kind, defaultValue with
+        | TypeUnion [ { Kind = TypeTag("some", Some written) } as some; { Kind = TypeTag("none", None) } as none ], Some { Kind = TagExpr("none", None); Span = span } when
+            written.Span = fieldType.Span && some.Span = fieldType.Span && none.Span = fieldType.Span && span = fieldType.Span ->
+            Some written
+        | _ -> None
+
+    /// The value `x? = o` gives, for `o` written as `value`.
+    let given (value: Expression) = Expression.at value.Span (FunctionCall(builtIn, None, [ value ]))
+
+    /// The option `x? = o` gives as it is.
+    let (|Given|_|) (kind: ExpressionKind) =
+        match kind with
+        | FunctionCall(name, _, [ value ]) when name = builtIn -> Some value
+        | _ -> None
+
+/// `{ url, retries = 3, timeout? -> ... }`: a default, or `?`, on a parameter of a lambda (see the functions page). A def
+/// whose value the lambda is writes its defaults there when it has no signature, which makes those parameters named.
+/// The parser keeps one in the parameter's annotation, as a record of one field made up for it, `__default`, with the
+/// type written, or `_`, and the default; for `?`, with the type and default `x?: T` is read as (see
+/// `OptionalFieldSyntax`). The compiler takes it out before it checks the lambda.
+module LambdaDefaultSyntax =
+    let field = "__default"
+
+    /// The name the compiler gives the input of a def's lambda of one parameter with a default or `?`, whose field the
+    /// parameter is.
+    let input = "__defaults"
+
+    /// The annotation of a parameter written with `written` as its type, if any, and `value` as its default, or none for
+    /// one marked optional.
+    let parameterType (written: TypeExpr option) (value: Expression option) : TypeExpr =
+        let held = written |> Option.defaultWith (fun () -> TypeExpr.synthetic TypeHole)
+        let fieldType, defaultValue =
+            match value with
+            | Some value -> held, value
+            | None -> OptionalFieldSyntax.declared held
+        TypeExpr.synthetic (TypeRecord [ TypeField(field, false, Some fieldType, Some defaultValue) ])
+
+    /// What a parameter's annotation says when it is written with a default or `?`: the type written, if any, and the
+    /// default, or none for `?`.
+    let (|Defaulted|_|) (typeOpt: TypeExpr option) : (TypeExpr option * Expression option) option =
+        let written (held: TypeExpr) =
+            match held.Kind with
+            | TypeHole when SourceSpan.isNone held.Span -> None
+            | _ -> Some held
+        match typeOpt with
+        | Some { Kind = TypeRecord [ TypeField(name, false, Some fieldType, Some value) ]; Span = span } when name = field && SourceSpan.isNone span ->
+            match fieldType, Some value with
+            | OptionalFieldSyntax.Declared held -> Some (written held, None)
+            | _ -> Some (written fieldType, Some value)
+        | _ -> None
 /// `record with (f = v, ...)` (see the records page): a call to the built-in "__with" with the record and a record of the
 /// updated fields.
 module WithSyntax =

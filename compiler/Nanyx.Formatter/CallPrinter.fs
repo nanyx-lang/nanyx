@@ -55,19 +55,24 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
     ///     | "Taylor" | 30  |
     ///   ]
     ///
-    /// A cell is printed on one line. With a comment among the rows, the table is printed as the list it stands for,
-    /// one record per line, so that the comments have lines to go on.
+    /// A cell is printed on one line, and a blank one, whose field its row leaves out, as spaces. With a comment among
+    /// the rows, the table is printed as the list it stands for, one record per line, so that the comments have lines to
+    /// go on.
     and tableDoc (span: SourceSpan) (records: Expression list) : Doc =
         let fieldsOf (record: Expression) =
             match record.Kind with
-            | RecordExpr fields -> fields |> List.choose (function NamedField(n, value) -> Some (n, value) | PositionalField _ -> None)
+            | RecordExpr fields -> fields |> List.choose (function NamedField(n, value) -> Some (Names.written n, value) | PositionalField _ -> None)
             | _ -> []
         let rows = records |> List.map fieldsOf
         if hasCommentsIn span.Start span.End then
             listDoc span [ Choice1Of2 records ]
         else
-            let header = List.head rows |> List.map (fst >> Names.written)
-            let cells = rows |> List.map (List.map (fun (_, value) -> (Doc.render 10000 (expression false value)).TrimEnd '\n'))
+            let header = sourceText.TableHeader span
+            let cellOf row name =
+                match List.tryFind (fst >> (=) name) row with
+                | Some (_, value) -> (Doc.render 10000 (expression false value)).TrimEnd '\n'
+                | None -> ""
+            let cells = rows |> List.map (fun row -> header |> List.map (cellOf row))
             let widths =
                 header
                 |> List.mapi (fun column name -> (name :: (cells |> List.map (List.item column))) |> List.map String.length |> List.max)
@@ -102,6 +107,8 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
         let fieldDoc index field =
             let isLast = index = count - 1
             match field with
+            // `x? = o`, an option given to an optional field as it is (see `OptionalFieldSyntax`).
+            | NamedField(n, { Kind = OptionalFieldSyntax.Given value }) -> cat [ text (Names.written n); text "? = "; item isLast value ]
             | NamedField(n, value) -> cat [ text (Names.written n); text " = "; item isLast value ]
             | PositionalField value when spread -> cat [ text "..."; item isLast value ]
             | PositionalField value -> item isLast value

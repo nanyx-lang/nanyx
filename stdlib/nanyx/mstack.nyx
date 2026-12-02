@@ -38,19 +38,19 @@ export def MStack.push: [Memory] MStack(a), a -> () = { MStack(items), value ->
   MRef.set(items, [value, ...MRef.get(items)])
 }
 
---| Takes the value on top of `stack` off it, or `#none` when it is empty.
-export def MStack.pop: [Memory] MStack(a) -> #some(a) | #none = { MStack(items) ->
+--| Takes the value on top of `stack` off it, or `#empty` when it is empty.
+export def MStack.pop: [Memory] MStack(a) -> #some(a) | #empty = { MStack(items) ->
   match MRef.get(items)
-    | [] -> #none
+    | [] -> #empty
     | [top, ...rest] ->
       MRef.set(items, rest)
       #some(top)
 }
 
---| The value on top of `stack`, left where it is, or `#none` when it is empty.
-export def MStack.peek: [Memory] MStack(a) -> #some(a) | #none = { MStack(items) ->
+--| The value on top of `stack`, left where it is, or `#empty` when it is empty.
+export def MStack.peek: [Memory] MStack(a) -> #some(a) | #empty = { MStack(items) ->
   match MRef.get(items)
-    | [] -> #none
+    | [] -> #empty
     | [top, ..._] -> #some(top)
 }
 

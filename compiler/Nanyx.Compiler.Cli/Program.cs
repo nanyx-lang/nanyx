@@ -176,22 +176,23 @@ internal static partial class CliCommands
     }
 
     /// <summary>
-    /// Make a new package: a .nyxp manifest and src/main.nyx, whose @entry prints a greeting.
+    /// Make a new package: a .nyxp manifest and src/main.nyx, whose @entry prints a greeting, or with --host nanyx.http.host answers a request.
     /// </summary>
     /// <param name="name">The package's name: lower case, with words separated by dots, as in acme.web.</param>
+    /// <param name="host">The host the package runs under: nanyx.cli.host, the console host, which is the default, or nanyx.http.host, the HTTP host.</param>
     /// <param name="directory">Where to make it, which must be new or empty; the default is the name's last segment.</param>
     [Consolo("new")]
-    public static int New(string name, params string[] directory) => NewIn(Shell.Process, name, directory);
+    public static int New(string name, [Consolo("host")] string? host = null, params string[] directory) => NewIn(Shell.Process, name, directory, host);
 
     /// <summary>What <c>nanyx new</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int NewIn(Shell shell, string name, string[] directory)
+    internal static int NewIn(Shell shell, string name, string[] directory, string? host = null)
     {
         if (!TrySinglePath(shell, directory, out var single))
         {
             return UsageError;
         }
 
-        var created = NewPackage.create(name, Toolchain.version, shell.FullPath(single ?? NewPackage.defaultDirectory(name)));
+        var created = NewPackage.create(name, host ?? Hosts.consolePackage, Toolchain.version, shell.FullPath(single ?? NewPackage.defaultDirectory(name)));
         if (created.IsError)
         {
             shell.Error.WriteLine(created.ErrorValue);
@@ -270,7 +271,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        return RunIn(Shell.Process, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null ? null : new RecordMode(record, replay), noTraces);
+        return TellingWhyNot(Shell.Process, mode, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null ? null : new RecordMode(record, replay), noTraces));
     }
 
     /// <summary>
@@ -1054,7 +1055,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        var matches = LibrarySearch.search(_ => "", parsed.ResultValue);
+        var matches = LibrarySearch.search(_ => "", ListModule.Empty<PackageCatalog.LibraryPackage>(), parsed.ResultValue);
         if (matches.IsEmpty)
         {
             shell.Out.WriteLine("Nothing in the standard library matches.");
@@ -1093,6 +1094,8 @@ internal static partial class CliCommands
     /// <param name="noPatternVariableTypeHints">Show no inlay hints for pattern variables' inferred types.</param>
     /// <param name="timings">Log how long each module took to check with each compile, as a tree of the modules each one imported, not only how long the compile took.</param>
     /// <param name="noFormatHints">Don't show where a document differs from what nanyx format would make of it.</param>
+    /// <param name="defaultHints">Show an inlay hint after each record literal and call that leaves out fields or parameters with defaults, with what fills them in.</param>
+    /// <param name="parameterNameHints">Show an inlay hint naming the parameter before each argument of a call that is a literal, a tag or ().</param>
     [Consolo("lsp")]
     public static int Lsp(
         [Consolo("stdio")] bool stdio = false,
@@ -1102,7 +1105,9 @@ internal static partial class CliCommands
         [Consolo("no-parameter-type-hints")] bool noParameterTypeHints = false,
         [Consolo("no-pattern-variable-type-hints")] bool noPatternVariableTypeHints = false,
         [Consolo("timings")] bool timings = false,
-        [Consolo("no-format-hints")] bool noFormatHints = false)
+        [Consolo("no-format-hints")] bool noFormatHints = false,
+        [Consolo("default-hints")] bool defaultHints = false,
+        [Consolo("parameter-name-hints")] bool parameterNameHints = false)
     {
         Nanyx.LanguageServer.TopLevelTypeHints? topLevel = topLevelTypeHints switch
         {
@@ -1125,6 +1130,8 @@ internal static partial class CliCommands
             PatternVariableTypeHints: !noPatternVariableTypeHints,
             Timings: timings,
             FormattingHints: !noFormatHints,
+            DefaultHints: defaultHints,
+            ParameterNameHints: parameterNameHints,
             LintRunner: LintRunners.Wasm);
         Nanyx.LanguageServer.NanyxLanguageServer.RunStdioAsync(settings).GetAwaiter().GetResult();
         return 0;

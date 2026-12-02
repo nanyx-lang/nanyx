@@ -115,8 +115,9 @@ let ``A package on GitHub is a repository, and a module a file of one`` () =
 [<Fact>]
 let ``A module without a from is refused`` () =
     let error = manifestError """(name = "retry")"""
-    Assert.Equal(DiagnosticCodes.MissingManifestField.Code, error.Code)
-    Assert.Contains("has no `from`", error.Message)
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code)
+    Assert.EndsWith("where only the second has 'from'", error.Message)
+
 [<Fact>]
 let ``A package with a GitHub reference can't be packed or published`` () =
     let manifest = okOf (Manifest.check "app.nyxp" (manifestWith [ retry; web ]))

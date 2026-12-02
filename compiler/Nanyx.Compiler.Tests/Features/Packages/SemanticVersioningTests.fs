@@ -30,7 +30,7 @@ let private onlyChange before after =
 [<Fact>]
 let ``No change, or a type variable renamed, needs only a patch`` () =
     Assert.Empty(changes [ def "shout" "string -> string" ] [ def "shout" "string -> string" ])
-    Assert.Empty(changes [ def "first" "list(a) -> #some(a) | #emptyList" ] [ def "first" "list(b) -> #some(b) | #emptyList" ])
+    Assert.Empty(changes [ def "first" "list(a) -> #some(a) | #empty" ] [ def "first" "list(b) -> #some(b) | #empty" ])
     Assert.Equal(PatchBump, PackageApi.required [])
 
 [<Fact>]
@@ -47,12 +47,12 @@ let ``A def's type changed needs a major bump`` () =
 
 [<Fact>]
 let ``A def's type made less general needs a major bump`` () =
-    let bump, _ = onlyChange [ def "first" "list(a) -> #some(a) | #emptyList" ] [ def "first" "list(int) -> #some(int) | #emptyList" ]
+    let bump, _ = onlyChange [ def "first" "list(a) -> #some(a) | #empty" ] [ def "first" "list(int) -> #some(int) | #empty" ]
     Assert.Equal(MajorBump, bump)
 
 [<Fact>]
 let ``A def's type made more general needs a minor bump`` () =
-    let bump, description = onlyChange [ def "first" "list(int) -> #some(int) | #emptyList" ] [ def "first" "list(a) -> #some(a) | #emptyList" ]
+    let bump, description = onlyChange [ def "first" "list(int) -> #some(int) | #empty" ] [ def "first" "list(a) -> #some(a) | #empty" ]
     Assert.Equal(MinorBump, bump)
     Assert.Contains("was made more general", description)
 

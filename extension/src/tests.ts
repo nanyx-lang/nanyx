@@ -152,6 +152,50 @@ export class LineSplitter {
 export interface Listing {
   built: boolean;
   tests: ListedTest[];
+  /** Why the tests couldn't be listed at all, as when the package's manifest has an error. */
+  failure?: ListingFailure;
+}
+
+/**
+ * An error that kept a package's tests from being listed: its code and message, and the full path of the file it is in
+ * with the line and column it is at, from 1, when it has a place.
+ */
+export interface ListingError {
+  code: string;
+  message: string;
+  file?: string;
+  line?: number;
+  column?: number;
+}
+
+/** Why a package's tests couldn't be listed: the reason, its manifest, and the errors in it, each at its place. */
+export interface ListingFailure {
+  error: string;
+  manifest?: string;
+  errors: ListingError[];
+}
+
+/**
+ * What the Testing view shows for a package whose tests couldn't be listed: its first error as the item's description,
+ * every error in its message, and the place clicking the item opens, the first error's, or else the manifest's top.
+ */
+export function failureShownAs(failure: ListingFailure): { description: string; message: string; place?: Position } {
+  const described = (error: ListingError) => `error ${error.code}: ${error.message}`;
+  const first = failure.errors[0];
+  const placed = failure.errors.find((error) => error.file !== undefined && error.line !== undefined);
+  const lines = failure.errors.map((error) =>
+    error.file !== undefined && error.line !== undefined ? `${error.file}:${error.line}:${error.column ?? 1}: ${described(error)}` : described(error)
+  );
+  const place = placed
+    ? positionOf(path.dirname(placed.file!), placed.file!, placed.line!, placed.column)
+    : failure.manifest !== undefined
+      ? positionOf(path.dirname(failure.manifest), failure.manifest, 1)
+      : undefined;
+  return {
+    description: first ? described(first) : failure.error.split(/\r?\n/)[0],
+    message: lines.length > 0 ? `The tests can't be listed:\n${lines.join("\n")}` : `The tests can't be listed: ${failure.error}`,
+    place
+  };
 }
 
 /** A module of a package and its tests, in the order they are written. */
@@ -211,6 +255,32 @@ export function runArguments(target: string, selection: Selection, filesInMemory
       // Several names go in one `--test`, one on each line.
       return [...args, "--test", selection.names.join("\n")];
   }
+}
+
+/**
+ * The arguments of `nanyx test` that debug `selection` of `target`, as `runArguments` runs it, under a debugger that
+ * listens on a port of 127.0.0.1 the system chooses, which `nanyx` writes to `portFile`.
+ */
+export function debugRunArguments(target: string, selection: Selection, portFile: string): string[] {
+  return [...runArguments(target, selection), "--debug", "--dap-port", "0", "--dap-port-file", portFile];
+}
+
+/** Whether `text`, a file's, marks a def `@entry`: a file with one is a program, debugged as one, though it has tests. */
+export function hasEntry(text: string): boolean {
+  return /^\s*@entry\b/m.test(text);
+}
+
+/**
+ * Why a debug run of tests ended before its debugger listened, in a line: the first error its build reported, as
+ * `diagnostics`, or else why `nanyx` wrote it wouldn't start, `refused`, or else the first line it wrote to its standard
+ * error, `errors`.
+ */
+export function debugFailure(diagnostics: DiagnosticEvent[], refused: string | undefined, errors: string): string {
+  const error = diagnostics.find((diagnostic) => diagnostic.severity === "error");
+  if (error) {
+    return `error ${error.code}: ${error.headline}: ${error.message}`;
+  }
+  return refused ?? (errors.split(/\r?\n/).find((line) => line.trim() !== "") || "nanyx ended before the debugger started");
 }
 
 /**

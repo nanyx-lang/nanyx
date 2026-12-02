@@ -45,3 +45,11 @@ rules every refactoring follows. The planned ones are issues with the
   picked. It finds an import cycle the move would make from the imports of the texts it would write, before it
   compiles them, so its refusal names the modules on the cycle in order; compiling the package would report the cycle
   too, as `NYX0004` at each import on it, but by file.
+- **Moving a file** is driven by the editor, not a code action: moving a `.nyx` file or a folder in the explorer sends
+  `workspace/willRenameFiles`, which `WillRenameFilesHandler` answers with the edits `MoveFile.edits` gives, made before
+  the move. Only a script is imported by path, and scripts belong to no package, so there is no list of the files that
+  might import one: it searches every `.nyx` file under the workspace folders, from the index Go to Symbol in Workspace
+  reads (`WorkspaceIndex`), an open file as the editor has it. Import resolution looks for files on disk, which aren't
+  moved yet when it is asked, so it doesn't compile its result: it checks each import it writes, read from its file's new
+  folder, finds the moved file's new place, and refuses otherwise. Its tests make the edits, move the files and compile
+  them.

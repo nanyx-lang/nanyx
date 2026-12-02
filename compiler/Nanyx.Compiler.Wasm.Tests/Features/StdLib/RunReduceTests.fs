@@ -3,9 +3,9 @@ module TranspilerWasmTests.Features.StdLib.RunReduce
 open Xunit
 open TranspilerWasmTestHelpers
 
-// `reduce` combines a collection's elements starting from the first, so an empty one gives `#none` (#2080).
+// `reduce` combines a collection's elements starting from the first, so an empty one gives `#empty` (#2080, #2201).
 
-/// For each collection, `main`'s lines: a product, an empty one's `#none`, and strings joined.
+/// For each collection, `main`'s lines: a product, an empty one's `#empty`, and strings joined.
 let private reduced (imports: string) (lines: string) =
     $"""{imports}
 @entry
@@ -16,7 +16,7 @@ def main = {{
         .ReplaceLineEndings "\n"
 
 [<Fact>]
-let ``Run - list reduce starts from the first element, and an empty list gives none`` () =
+let ``Run - list reduce starts from the first element, and an empty list gives empty`` () =
     let source =
         reduced
             ""
@@ -25,7 +25,7 @@ let ``Run - list reduce starts from the first element, and an empty list gives n
   println(none \list.reduce { * })
   println([7] \list.reduce { * })
   println([10, 3, 2] \list.reduce { - })"""
-    runSource source |> assertRan "#some(120)\n#none\n#some(7)\n#some(5)\n"
+    runSource source |> assertRan "#some(120)\n#empty\n#some(7)\n#some(5)\n"
 
 [<Fact>]
 let ``Run - list reduce works on a type with no Default`` () =
@@ -35,7 +35,7 @@ let ``Run - list reduce works on a type with no Default`` () =
             """  def points = [Point(x = 1, y = 2), Point(x = 3, y = 4)]
   match points \list.reduce { p, q -> Point(x = p.x + q.x, y = p.y + q.y) }
     | #some(total) -> println("{total.x}, {total.y}")
-    | #none -> println("none")"""
+    | #empty -> println("none")"""
     runSource source |> assertRan "4, 6\n"
 
 [<Fact>]
@@ -55,7 +55,7 @@ let ``Run - set, map and seq reduce from the first element`` () =
   println((1..0) \seq.reduce { * })
   println(list.toSeq(["a", "b"]) \seq.reduce { ++ })"""
     runSource source
-    |> assertRan "#some(120)\n#some(ba)\n#none\n#some(20)\n#none\n#some(ab)\n#some(120)\n#none\n#some(ab)\n"
+    |> assertRan "#some(120)\n#some(ba)\n#empty\n#some(20)\n#empty\n#some(ab)\n#some(120)\n#empty\n#some(ab)\n"
 
 [<Fact>]
 let ``Run - array, slice, stack and queue reduce from the first element`` () =
@@ -76,7 +76,7 @@ let ``Run - array, slice, stack and queue reduce from the first element`` () =
   def empty: Queue(string) = Queue.empty
   println(empty \Queue.reduce { ++ })"""
     runSource source
-    |> assertRan "#some(120)\n#none\n#some(ab)\n#some(6)\n#none\n#some(120)\n#none\n#some(ab)\n#none\n"
+    |> assertRan "#some(120)\n#empty\n#some(ab)\n#some(6)\n#empty\n#some(120)\n#empty\n#some(ab)\n#empty\n"
 
 [<Fact>]
 let ``Run - MList, MArray and MSlice reduce from the first element`` () =
@@ -94,7 +94,7 @@ let ``Run - MList, MArray and MSlice reduce from the first element`` () =
     println(MArray.slice(xs, 1, 3) \MSlice.reduce { ++ })
     println(MArray.slice(xs, 0, 0) \MSlice.reduce { ++ })
   }"""
-    runSource source |> assertRan "#some(120)\n#none\n#some(abc)\n#some(20)\n#some(bc)\n#none\n"
+    runSource source |> assertRan "#some(120)\n#empty\n#some(abc)\n#some(20)\n#some(bc)\n#empty\n"
 
 [<Fact>]
 let ``Run - list product multiplies the elements, and an empty list's product is 1`` () =

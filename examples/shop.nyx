@@ -293,7 +293,7 @@ def median: list(int) -> int = { xs ->
 
   match middle
     | #some(m) -> m
-    | #emptyList -> 0
+    | #empty -> 0
 }
 
 def showInt: int -> string = { n ->

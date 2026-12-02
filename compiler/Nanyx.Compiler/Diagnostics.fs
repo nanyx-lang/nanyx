@@ -85,7 +85,6 @@ module DiagnosticCodes =
     let UnknownKeywordKind = code 19 "Unknown keyword kind" Severity.Error
     let CodeInManifest = code 20 "Code in a manifest" Severity.Error
     let UnknownManifestField = code 21 "Unknown manifest field" Severity.Error
-    let MissingManifestField = code 22 "Missing manifest field" Severity.Error
     let InvalidManifestValue = code 23 "Invalid manifest value" Severity.Error
     let UnsupportedManifestField = code 24 "Manifest field not supported yet" Severity.Error
     let ModuleNotPublic = code 25 "Module not public" Severity.Error
@@ -287,6 +286,22 @@ module DiagnosticCodes =
     /// a width (see `StringPatterns`).
     let UnreadableStringPattern = code 328 "String pattern that can't be read" Severity.Error
 
+    // Field defaults.
+    /// A default on a field of a type, `timeout: Time = 30.s`, whose value needs a context (see `FieldDefaults`).
+    let FieldDefaultNeedsContext = code 329 "Default that needs a context" Severity.Error
+    /// A default on a positional field, as in `(int = 0, label: string)`.
+    let PositionalFieldDefault = code 330 "Default on a positional field" Severity.Error
+    /// A default on a field of a type no `type` declares, as an annotation's, or of one declared in a block.
+    let DefaultWithoutTypeName = code 331 "Default without a type's name" Severity.Error
+    /// `x? = o`, which gives an option as it is, for a field that isn't marked optional with `?`.
+    let NotAnOptionalField = code 332 "Option given to a field that isn't optional" Severity.Error
+    /// `p with (x = v)`, where `x` is a field marked optional with `?` and `v` isn't an option.
+    let OptionalFieldInWith = code 333 "Optional field set in a with" Severity.Error
+    /// A default or `?` on a parameter of the lambda of a def that has a signature, which writes them instead.
+    let DefaultInAnnotatedLambda = code 334 "Default in the lambda of a def with a signature" Severity.Error
+    /// A default or `?` on a parameter of a lambda that isn't a def's value.
+    let DefaultInLambda = code 335 "Default in a lambda that isn't a def's" Severity.Error
+
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
     /// A broken invariant of the backend: a bug in the compiler, not a feature it does not compile yet.
@@ -298,7 +313,7 @@ module DiagnosticCodes =
           InvalidStandardLibraryModule; UnknownAttribute; MisplacedAttribute; InvalidDirective; DirectiveInPackage
           CodeInModuleBlock; UnexpectedAttributeArgument; PathImportWithoutAlias
           NamedModuleImportedByPath; EntrypointImported; ScriptInPackage; DuplicateModule; UnknownKeywordKind
-          CodeInManifest; UnknownManifestField; MissingManifestField; InvalidManifestValue; UnsupportedManifestField
+          CodeInManifest; UnknownManifestField; InvalidManifestValue; UnsupportedManifestField
           ModuleNotPublic; IndirectDependency; PackageCycle; PackageReachedTwice; VersionNotShipped; DefinitionWithoutValue; EntryInLibrary; ContextsJoined
           LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackageReplaced; ShippedPackagesNotSeeded; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
           UnknownAttachedType; UnknownContext; UnknownType; OutsideModuleBlock; NotImplemented
@@ -325,6 +340,8 @@ module DiagnosticCodes =
           RecordingOfAnotherProgram; ReplayDiverged; UnreadableRecording; RunNotRecordable
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
+          FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
+          DefaultInAnnotatedLambda; DefaultInLambda
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

@@ -1,5 +1,5 @@
 /// The standard library as an editor's library browser lists it: each module with its doc comment, and what each
-/// exports, with its kind, its signature as hover writes it, its doc comment and the import it needs. It is read from
+/// exports, with its kind, whether a type is protected or private, its signature as hover writes it, its doc comment and the import it needs. It is read from
 /// the same compile of each module as the library's reference (see `StandardLibraryDocs`), made once per process.
 module NyxCompiler.LibraryCatalog
 
@@ -24,6 +24,8 @@ type LibraryExport =
     { /// As source writes it: `string.trim`.
       Name: string
       Kind: ExportKind
+      /// For a nominal type or context, whether it is protected or private (see `Definition.nominalKindOf`).
+      Nominal: Definition.NominalKind option
       /// As hover writes the declaration: `def trim: string -> string`, or the type's definition.
       Signature: string
       /// The doc comment, as Markdown with its links written out.
@@ -52,7 +54,7 @@ let internal listedModuleNames () = StandardLibrary.preludeModuleName :: Standar
 /// The reader of the doc comments of the module `moduleName`, with each link's target as `linkTo` gives it.
 let internal readerOf (moduleName: string) (linkTo: Func<SourceSpan, string>) =
     let result = compileOf moduleName
-    Documentation.Reader(StandardLibrary.resourceName moduleName, result.DocComments.Value, result, 0, linkTo)
+    Documentation.Reader(StandardLibrary.resourceName moduleName, result, 0, linkTo)
 
 /// Every module of the library a program imports, the prelude first, with its doc comment, whose links lead where
 /// `linkTo` says (see `listedModuleNames`).
@@ -78,6 +80,10 @@ let private kindOf (typed: TypedModule) (symbol: Symbol) =
 let internal exportOf (typed: TypedModule) (import: string option) (export: StandardLibraryDocs.Export) : LibraryExport =
     { Name = export.Symbol.Name
       Kind = kindOf typed export.Symbol
+      Nominal =
+        match export.Symbol.Kind with
+        | TypeDefinition -> Definition.typeDefinitionOf typed export.Symbol |> Option.bind Definition.nominalKindOf
+        | _ -> None
       Signature = export.Written
       Doc = None
       Import = import

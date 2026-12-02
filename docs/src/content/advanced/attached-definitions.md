@@ -99,7 +99,7 @@ def b = String.shout("hi")
 def c = "hi" \shout
 ```
 
-`def String.shout` would be the same definition. The prelude writes its functions with the aliases: `int.fromString`, `list.map`, `map.get` and so on.
+`def String.shout` would be the same definition. The prelude writes its functions with the aliases: `int.fromString`, `list.map`, `map.at` and so on.
 
 `Int`, `Float` and `Bool` are not types: `Int.fromString` is the error `NYX0114`, with a fix that writes `int`.
 

@@ -433,7 +433,7 @@ public sealed class InfoViewTests : LanguageServerTestBase
     }
 
     [Fact]
-    public async Task Info_view_gives_a_use_to_the_lambda_it_is_in_and_leaves_a_memory_block_in_its_scope()
+    public async Task Info_view_gives_a_use_to_the_lambda_it_is_in_and_a_memory_blocks_cells_to_the_block()
     {
         var uri = DocumentUri.Parse("untitled:InfoView-16");
 
@@ -460,8 +460,59 @@ public sealed class InfoViewTests : LanguageServerTestBase
         Assert.Equal([("Log", "signature")], Section(inLambda, "function", "contexts").Select(item => (item.Text, item.Detail)));
 
         var inMemory = await InfoViewAt(uri, 9, 5);
-        Assert.Equal(["expression", "function", "module"], inMemory.Scopes.Select(scope => scope.Kind));
-        Assert.Equal(["sum: int", "n: int"], Section(inMemory, "function", "names").Select(item => item.Text));
+        Assert.Equal(["expression", "lambda", "function", "module"], inMemory.Scopes.Select(scope => scope.Kind));
+        var block = inMemory.Scopes[1];
+        Assert.Equal(("memory", "{ … } (line 8)"), (block.Label, block.Heading));
+        Assert.Equal(["sum: int"], Section(inMemory, "lambda", "names").Select(item => item.Text));
+        Assert.Equal(["n: int"], Section(inMemory, "function", "names").Select(item => item.Text));
+    }
+
+    [Fact]
+    public async Task Info_view_lists_the_modules_types_with_their_kinds()
+    {
+        var uri = DocumentUri.Parse("untitled:InfoView-ModuleTypes");
+
+        Open(uri, """
+            --| A point on the plane.
+            type Point = (x: int, y: int)
+            type Email = protected string
+            type Secret = private string
+            context Log = (log: string -> ())
+            def main = { () -> () }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var view = await InfoViewAt(uri, 5, 15);
+        var types = Section(view, "module", "types");
+        Assert.Equal(
+            [("Point", "type"), ("Email", "protected type"), ("Secret", "private type"), ("Log", "context")],
+            types.Select(item => (item.Text, item.Detail)));
+        Assert.Equal((new Range(1, 5, 1, 10), "A point on the plane."), (types[0].Location?.Range, types[0].Documentation));
+    }
+
+    [Fact]
+    public async Task Info_view_shows_a_memory_block_as_a_scope_with_the_Memory_it_names()
+    {
+        var uri = DocumentUri.Parse("untitled:InfoView-MemoryScope");
+
+        Open(uri, """
+            def total: int -> int = { n ->
+              memory { context m ->
+                mut sum = 0
+                sum := sum + n
+                sum
+              }
+            }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var view = await InfoViewAt(uri, 3, 5);
+        var block = view.Scopes.Single(scope => scope.Kind == "lambda");
+        Assert.Equal(("memory", "{ context m -> … } (line 2)", new Range(1, 9, 5, 3)), (block.Label, block.Heading, block.Location?.Range));
+        Assert.Equal(["sum: int", "m: Memory"], Section(view, "lambda", "names").Select(item => item.Text));
+        Assert.Equal(["n: int"], Section(view, "function", "names").Select(item => item.Text));
     }
 
     [Fact]
@@ -898,6 +949,45 @@ public sealed class InfoViewTests : LanguageServerTestBase
         var context = Assert.Single(Section(view, "definition", "contexts"));
         Assert.Equal(("Log", "signature"), (context.Text, context.Detail));
         Assert.Equal(3, context.Location?.Range.Start.Line);
+    }
+
+    [Fact]
+    public async Task Info_view_shows_an_imported_defs_doc_comment_as_its_compile_recorded_it()
+    {
+        var imported = TempPath("info-view-doc-import", "greet.nyx");
+        File.WriteAllText(imported, "--| Says hello.\nexport def hello = { \"hello\" }\n");
+        var uri = DocumentUri.FromFileSystemPath(TempPath("info-view-doc-import", "main.nyx"));
+
+        Open(uri, """
+            import "./greet.nyx" as g
+            def main = { g.hello() }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        // The doc comment was recorded when the import was checked, so its file isn't read for it again.
+        File.Delete(imported);
+        var signature = Assert.Single(Section(await InfoViewAt(uri, 1, 16), "definition", "signature"));
+        Assert.Equal("Says hello.", signature.Documentation);
+    }
+
+    [Fact]
+    public async Task Info_view_shows_a_selected_tags_doc_comment()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("info-view-tag-doc.nyx"));
+
+        Open(uri, """
+            type Shape =
+              --| A circle of radius `r`.
+              | #circle(float)
+              | #square(float)
+            def round: Shape = #circle(2.0)
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var expression = Assert.Single(Section(await InfoViewAt(uri, 4, 20), "expression", "type"));
+        Assert.Equal(("#circle(float)", "A circle of radius `r`."), (expression.Text, expression.Documentation));
     }
 
     [Fact]

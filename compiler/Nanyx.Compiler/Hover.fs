@@ -155,6 +155,62 @@ let private patternUseAt (syntax: Module) (typed: TypedModule) (offset: int) : (
         |> Seq.sortBy (fun (_, scope) -> scope.End - scope.Start)
         |> Seq.tryPick (fun (symbol, _) -> declaredType typed symbol |> Option.map (fun (ty, _) -> ty, symbol, span)))
 
+/// The tag written at `offset` in the compiled root module, without its `#`, with the type of the value it makes or is
+/// matched against where that is known: `circle` in `#circle(2.0)`, in a match arm's `#circle(r)`, or in a type. The
+/// type is a tag value's, or a match's value's for a tag a whole arm's pattern starts with; `None` for any other.
+let tagAt (result: CompileResult) (offset: int) : (Identifier * Ty option) option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let written (span: SourceSpan) (tag: Identifier) = contains offset { span with End = span.Start + 1 + tag.Length }
+        let typeOf (expr: Expression) = typed.ExprTypes |> Map.tryFind expr.Id
+        let inPattern (matched: Ty option) (pattern: Pattern) =
+            Pattern.within pattern
+            |> List.tryPick (fun part ->
+                match part.Kind with
+                | TagPattern(tag, _)
+                | ArgumentTagPattern(tag, _, _) when written part.Span tag ->
+                    Some (tag, if obj.ReferenceEquals(part, pattern) then matched else None)
+                | _ -> None)
+        let inExpression () =
+            expressionsAt offset syntax
+            |> List.tryPick (fun expr ->
+                match expr.Kind with
+                | TagExpr(tag, _) when written expr.Span tag -> Some (tag, typeOf expr)
+                | Match(values, arms) ->
+                    let matched = match values with [ value ] -> typeOf value | _ -> None
+                    arms |> List.tryPick (fst >> List.tryPick (inPattern matched))
+                | Except(_, arms) -> arms |> List.tryPick (fst >> List.tryPick (inPattern None))
+                | _ -> None)
+        let inType () =
+            typeExprsAt offset syntax
+            |> List.tryPick (fun typeExpr ->
+                match typeExpr.Kind with
+                | TypeTag(tag, _) when written typeExpr.Span tag -> Some (tag, None)
+                | _ -> None)
+        inExpression () |> Option.orElseWith inType
+    | _ -> None
+
+/// The field named at `offset` in the compiled root module, with the type of the record it is of where that is known:
+/// `x` in `p.x`, with `p`'s type, or a field's name where a record type declares it.
+let fieldAt (result: CompileResult) (offset: int) : (Identifier * Ty option) option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let read () =
+            expressionsAt offset syntax
+            |> List.tryPick (fun expr ->
+                match expr.Kind with
+                | MemberAccess(target, name, Some span) when contains offset span -> Some (name, typed.ExprTypes |> Map.tryFind target.Id)
+                | _ -> None)
+        let declared () =
+            typed.Declared
+            |> Map.toSeq
+            |> Seq.tryPick (fun ((_, declarer), names) ->
+                match declarer with
+                | RecordTypeFields -> names |> List.tryFind (snd >> contains offset) |> Option.map (fun (name, _) -> name, None)
+                | _ -> None)
+        read () |> Option.orElseWith declared
+    | _ -> None
+
 /// What hover describes at `offset` in the compiled root module, as `typeAt` finds it: its type there, the symbol of
 /// the name it is, if it is one, and its span.
 let internal hoveredAt (syntax: Module) (typed: TypedModule) (offset: int) : (Ty * Symbol option * SourceSpan) option =
@@ -211,20 +267,28 @@ let internal typeWrittenAt (names: TypeNotation) (rename: Ty -> Ty) (typed: Type
         | None -> ty, []
     Signatures.typeWithContexts typed.TypeDefs names (rename ty) (List.map rename contexts)
 
+/// How many characters of a default hover writes before it cuts it to `…`.
+let defaultCut = 24
+
 /// `ty`, the type `symbol` has where it is hovered, as hover writes it: after the contexts it requires there (see
-/// `withContextsAt`) and the name (see `declared`).
-let private writtenAt (names: TypeNotation) (typed: TypedModule) (symbol: Symbol option) (ty: Ty) =
-    let typeWritten = typeWrittenAt names id typed symbol ty
+/// `withContextsAt`) and the name (see `declared`). A def's parameters' defaults and `?` are written in it, but where the
+/// def is a value (`asValue`), which nothing fills in (see `FieldDefaults.shownWithDefaults`).
+let private writtenAt (names: TypeNotation) (typed: TypedModule) (symbol: Symbol option) (asValue: bool) (ty: Ty) =
+    let ty, spliced =
+        match symbol |> Option.bind (fun symbol -> typed.ParameterDefaults |> Map.tryFind symbol.Id) with
+        | Some defaults when not asValue -> FieldDefaults.shownWithDefaults defaults.Texts defaults.Optional (Some defaultCut) ty
+        | _ -> ty, id
+    let typeWritten = spliced (typeWrittenAt names id typed symbol ty)
     symbol |> Option.map (fun symbol -> declared symbol typeWritten) |> Option.defaultValue typeWritten
 
-/// The hover for what `hoveredAt` found (see `typeAt`). A measured value's says what units make values of its
-/// dimension (see `DimensionHover`).
-let private hoverOf (names: TypeNotation) (typed: TypedModule) (ty: Ty, symbol: Symbol option, span: SourceSpan) : HoverInfo =
+/// The hover for what `hoveredAt` found (see `typeAt`), a name used as a value if `asValue`. A measured value's says what
+/// units make values of its dimension (see `DimensionHover`).
+let private hoverOf (names: TypeNotation) (typed: TypedModule) (asValue: bool) (ty: Ty, symbol: Symbol option, span: SourceSpan) : HoverInfo =
     let note =
         match Unifier.unalias ty with
         | TyMeasure(dimension, _) -> DimensionHover.unitsNote typed dimension
         | _ -> None
-    { Type = writtenAt names typed symbol ty; Span = span; Note = note }
+    { Type = writtenAt names typed symbol asValue ty; Span = span; Note = note }
 
 /// The hover for the expression at `offset` in the compiled root module: the type of the narrowest expression
 /// there that has one, or of the function itself on a call's function name or an operator, where it is
@@ -241,7 +305,12 @@ let typeAt (names: TypeNotation) (result: CompileResult) (offset: int) : HoverIn
     // A type is written a level at a time, and can nest thousands deep, as checking it does (#3119).
     Nanyx.LargeStack.run <| fun () ->
     match result.Syntax, result.Typed with
-    | Some syntax, Some typed -> hoveredAt syntax typed offset |> Option.map (hoverOf names typed)
+    | Some syntax, Some typed ->
+        hoveredAt syntax typed offset
+        |> Option.map (fun ((_, _, span) as hovered) ->
+            // A name written alone, not called, is the def as a value.
+            let asValue = expressionsAt offset syntax |> List.exists (fun expr -> expr.Span = span && (match expr.Kind with IdentifierExpr _ -> true | _ -> false))
+            hoverOf names typed asValue hovered)
     | _ -> None
 
 /// The hover on a unit or a dimension at `offset` in the compiled root module (see `DimensionHover`): the unit of a number

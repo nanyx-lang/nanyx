@@ -17,9 +17,22 @@ nanyx run --debug tool.nyx -- --verbose
 
 What the program writes to its standard output and standard error goes to the editor, which shows it as the program
 runs, in VS Code's Debug Console. Its standard input is empty, so `readLine` sees the end of input at once. It can't be
-given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`, and a program that is served, such as an HTTP
-host's, can't be debugged yet. It can be given with `--record` or `--replay`, to debug a run as it is recorded, or a
-recorded run again ([A recorded run](#a-recorded-run)).
+given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`. It can be given with `--record` or `--replay`, to
+debug a run as it is recorded, or a recorded run again ([A recorded run](#a-recorded-run)). A program that is served,
+such as an HTTP host's, is served under the debugger ([A served program](#a-served-program)).
+
+# A served program
+
+A program whose host answers requests, such as one under the [HTTP host](../advanced/hosts#the-http-host), is served by
+`nanyx run --debug` as `nanyx run` serves it, built with debug probes, and the session lasts until you stop it, which
+stops serving. The server's address is written to standard error, the program's terminal under `--dap-port`.
+
+Each request is a thread of the session, named by its method and path, `GET /todos/3`, from when it comes until it is
+answered, so the Call Stack view lists the requests in flight. A breakpoint stops whichever request reaches it, and
+stepping stays in the request it started in. Requests are answered one at a time, in the order they came: while one is
+stopped, the others wait their turn, as threads with no frames yet. A request that crashes stops where it crashed, as a
+run does, and going on answers it with a 500; the server carries on. Evaluating and hovering work as in a run of the
+package. No request is kept as a trace while debugging.
 
 # In a terminal
 

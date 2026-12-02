@@ -25,13 +25,13 @@ let private reported (source: string) =
 
 [<Fact>]
 let ``An arm for #some on the head of a list of undefined is reported, and its fix removes it`` () =
-    let source = "def items = []\n\ndef n = match items \\head\n  | #emptyList -> 0\n  | #some(x) -> 1\n"
+    let source = "def items = []\n\ndef n = match items \\head\n  | #empty -> 0\n  | #some(x) -> 1\n"
     Assert.Equal<(string * string * string) list>(
         [ "This arm can never match: `#some` would hold a value of type `undefined`, of which there is none",
           "#some(x) -> 1",
-          "def items = []\n\ndef n = match items \\head\n  | #emptyList -> 0\n" ],
+          "def items = []\n\ndef n = match items \\head\n  | #empty -> 0\n" ],
         reported source)
 
 [<Fact>]
 let ``An arm for a tag the value can be is not reported`` () =
-    Assert.Empty(reported "def xs: list(int) = [1]\n\ndef n = match xs \\head\n  | #emptyList -> 0\n  | #some(x) -> x\n")
+    Assert.Empty(reported "def xs: list(int) = [1]\n\ndef n = match xs \\head\n  | #empty -> 0\n  | #some(x) -> x\n")

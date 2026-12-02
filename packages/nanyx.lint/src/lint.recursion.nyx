@@ -105,7 +105,7 @@ def tailCalls: Expr -> list(NodeId) = { e ->
               match last.kind
                 | #expr(value) -> tailCalls(value)
                 | _ -> []
-            | #emptyList -> []
+            | #empty -> []
     | #useIn(u) -> tailCalls(u.body)
     | _ -> []
 }

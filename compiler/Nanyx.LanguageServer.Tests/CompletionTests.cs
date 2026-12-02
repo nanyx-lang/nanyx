@@ -186,7 +186,7 @@ public sealed class CompletionTests : LanguageServerTestBase
     [Fact]
     public void Completion_is_triggered_by_a_dot_a_pipe_and_the_start_of_an_import_paths_next_part()
     {
-        Assert.Equal([".", "\\", "/", "\""], _client.ServerSettings.Capabilities.CompletionProvider?.TriggerCharacters ?? []);
+        Assert.Equal([".", "\\", "/", "\"", "#"], _client.ServerSettings.Capabilities.CompletionProvider?.TriggerCharacters ?? []);
     }
 
     [Fact]
@@ -224,6 +224,29 @@ public sealed class CompletionTests : LanguageServerTestBase
         Assert.Equal(
             [("name", CompletionItemKind.Field, "string"), ("x", CompletionItemKind.Field, "int")],
             (await CompletionsAt(uri, 1, 10)).Select(item => (item.Label, item.Kind, item.Detail)));
+    }
+
+    [Fact]
+    public async Task Completion_of_a_records_fields_shows_the_doc_comment_its_types_definition_gives_each()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-field-docs.nyx"));
+
+        Open(uri, """
+            type Point = (
+              --| How far across, from [`origin`].
+              x: int
+              y: int
+            )
+            def origin = Point(x = 0, y = 0)
+            def across = { p: Point -> p.x }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var items = await CompletionsAt(uri, 6, 29);
+        Assert.Equal(
+            [("x", $"How far across, from [`origin`]({uri}#L6,5)."), ("y", null)],
+            items.Select(item => (item.Label, item.Documentation?.MarkupContent?.Value)));
     }
 
     [Fact]
@@ -294,7 +317,7 @@ public sealed class CompletionTests : LanguageServerTestBase
         Change(uri, version: 2, "import nanyx/ma\n");
         await NextPublished(uri);
         var modules = await CompletionsAt(uri, 0, 15);
-        Assert.Equal(["async", "clock", "collections", "host", "keyvalue", "math", "memory", "random", "tcp", "text", "time"], modules.Select(item => item.Label));
+        Assert.Equal(["async", "clock", "collections", "host", "keyvalue", "manifest", "math", "memory", "random", "tcp", "text", "time"], modules.Select(item => item.Label));
         var math = modules.Single(item => item.Label == "math");
         Assert.Equal(new Range(0, 13, 0, 15), math.TextEdit?.TextEdit?.Range);
         Assert.StartsWith("Numeric utilities.\n", math.Documentation?.MarkupContent?.Value);

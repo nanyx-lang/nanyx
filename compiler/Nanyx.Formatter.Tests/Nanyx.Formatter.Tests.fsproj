@@ -32,6 +32,7 @@
     <Compile Include="Features\Imports\ImportTests.fs" />
     <Compile Include="Features\Lambdas\LambdaBodyTests.fs" />
     <Compile Include="Features\Lambdas\LambdaTests.fs" />
+    <Compile Include="Features\Lambdas\LambdaDefaultTests.fs" />
     <Compile Include="Features\Layout\BlankLineTests.fs" />
     <Compile Include="Features\Layout\LineWidthTests.fs" />
     <Compile Include="Features\Layout\StyleExampleTests.fs" />
@@ -52,6 +53,9 @@
     <Compile Include="Features\Types\TypeDefinitionTests.fs" />
     <Compile Include="Features\Types\AssociatedTypeTests.fs" />
     <Compile Include="Features\Types\TypeArgumentTests.fs" />
+    <Compile Include="Features\Types\FieldDefaultTests.fs" />
+    <Compile Include="Features\Types\OptionalFieldTests.fs" />
+    <Compile Include="Features\Types\ParameterDefaultTests.fs" />
     <Compile Include="Features\Units\UnitTests.fs" />
     <Compile Include="Features\Workflows\WorkflowKeywordTests.fs" />
     <Compile Include="Features\Corpus\CorpusTests.fs" />

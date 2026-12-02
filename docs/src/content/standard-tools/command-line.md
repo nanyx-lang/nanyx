@@ -14,7 +14,7 @@ nanyx build [--out <path>] [--release] [--core] [--wat] [--locked] [--timings] [
 nanyx wasm <file.nyx> [--out <path>] [--release] [--wat]
 nanyx format [--check | --write] [<files or directories>]
 nanyx format [--check] --stdin
-nanyx new <name> [<directory>]
+nanyx new <name> [--host <host>] [<directory>]
 nanyx migrate [<file.nyx | directory>] [--name <name>]
 nanyx pull [<package> | <file.nyx>]
 nanyx install <package> [--path <directory> | --version <version>]
@@ -99,9 +99,9 @@ program is answered with a 500, and the reason is written to standard error. See
 | `--files-in-memory` | Runs the program with its files in memory, over the real ones: it reads a real file until it writes, appends to or deletes it, and then what it left; a directory's listing has what it made and not what it deleted; and nothing it does reaches the disk (see [`filesystem.overlay`](../stdlib/filesystem)). The program is built from its host's root for this, the console host's `cli.host.memory` ([Writing a host](../advanced/hosts#writing-a-host)), and a program built without the flag is unchanged. A host with no such root is an error. The editor's live mode runs a program so. |
 | `--profile <file>` | Samples the run with Wasmtime's guest profiler, every 10 ms, and writes the profile to `<file>` in the Firefox profiler's format, to open at [profiler.firefox.com](https://profiler.firefox.com). Its functions have the names the program gives them, and the file and line each is defined on. The run is of the code `run` always runs, which has no [debug probes](../deep-dives/debug-probes). It can't be given with `--check-memory` or `--memory`, nor for a program that is served. |
 | `--dbg-to <file>` | Writes each [`dbg`](../stdlib/console#dbg) the program reaches to `<file>`, made anew, and none to standard error: one JSON object a line, written as it is reached, with its `kind`, `dbg`, its `file`, a full path, its `line` and `column`, from 1, its `value` as `dbg` writes it, and its `seq`, counted from 0. It is for an editor, which reads the file as it grows and shows each value where its `dbg` is written, as the [VS Code extension](./vs-code-extension#dbg-values) does. A served program writes its `dbg`s to its log, with the request, whether or not it is given. |
-| `--debug` | Runs the program under the [debugger](./debugger): built with debug probes, it speaks the Debug Adapter Protocol on standard input and output, for an editor such as VS Code, which stops it at breakpoints, steps it and shows its stack and variables. What the program writes goes to the editor, and its input is empty. It can't be given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`, nor for a program that is served, and it can be given with `--record` or `--replay` ([A recorded run](./debugger#a-recorded-run)). |
+| `--debug` | Runs the program under the [debugger](./debugger): built with debug probes, it speaks the Debug Adapter Protocol on standard input and output, for an editor such as VS Code, which stops it at breakpoints, steps it and shows its stack and variables. What the program writes goes to the editor, and its input is empty. It can't be given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`, and it can be given with `--record` or `--replay` ([A recorded run](./debugger#a-recorded-run)). A program that is served is served under the debugger, each request a thread, answered one at a time ([A served program](./debugger#a-served-program)). |
 | `--dap-port <port>` | With `--debug`, speaks the protocol on that port of 127.0.0.1 instead of standard input and output, for one editor to connect to, and gives the program this process's standard streams, so that run in a terminal, it reads and writes there (see [In a terminal](./debugger#in-a-terminal)). 0 has the system choose the port, which is written to standard error. A port out of range, or the flag without `--debug`, is an error. |
-| `--dap-port-file <file>` | With `--dap-port`, writes the port the debugger listens on to `<file>` too, whole, for the editor that started it. |
+| `--dap-port-file <file>` | With `--dap-port`, writes the port the debugger listens on to `<file>` too, whole, for the editor that started it, or, if the debugger doesn't start, as when the program doesn't build, `error: ` and the first error, for the editor to show. |
 | `--record <file>` | Records the run to `<file>`: everything the program reads from outside, its arguments, environment variables, files, the time, random numbers and HTTP responses, so that `--replay` runs it again exactly ([Recording and replay](./recording)). The recording holds everything read, in full, which the command says when it starts. With `--debug`, the debugger records the run it debugs ([A recorded run](./debugger#a-recorded-run)). It can't be given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`, nor for a program that is served. |
 | `--replay <file>` | Runs the program again from the recording in `<file>`, made by `--record` of the same program on this compiler: each read is answered from it, whatever the files, the environment and the clock hold now, and the program stops where it asks for something the recording doesn't hold. It writes what the recorded run wrote to standard output and standard error, and nothing else reaches outside. With `--debug`, the debugger runs the replay, as often as you like. The same flags can't be given with it as with `--record`. |
 | `--no-traces` | For a served program, keeps no trace of its requests (see below). |
@@ -254,6 +254,9 @@ project's files as they were.
 | `--release` | Refuses any error, and compiles the tests as a release build does. |
 | `--timings` | As for `run`. |
 | `--format <text \| json>` | How to write the report: `text`, for a person, the default, or `json`, for a tool such as an editor ([JSON](#json)). |
+| `--debug` | Runs the tests under the [debugger](./debugger), as `nanyx run --debug` runs a program: built with debug probes, each test in an instance of its own, stopped at breakpoints in the tests and in the code they call. It speaks the Debug Adapter Protocol on standard input and output, and writes the report to standard error. No test is stopped for running long, and none is traced. |
+| `--dap-port <port>` | With `--debug`, speaks the protocol on this port of 127.0.0.1 instead, 0 for one the system chooses, and writes the report to standard output, as the editor's Testing view runs it. |
+| `--dap-port-file <file>` | With `--dap-port`, writes the port to this file too, or, if the tests don't build, `error: ` and the first error. |
 
 ### JSON
 
@@ -409,7 +412,14 @@ See [Formatter](./formatter) for the style, the settings and what happens to a f
 `nanyx new acme.demo` makes a package in a new directory, named for the last part of the package's name, `demo`,
 unless you give another: `nanyx new acme.demo tools/demo`. The directory must be new or empty. The package has a
 manifest, `acme.demo.nyxp`, with the official linter on and the console host, neither naming a version, so each is the copy whichever compiler builds it ships, the
-compiler's minor version as the oldest the package builds with, `nanyx = "0.68"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
+compiler's minor version as the oldest the package builds with, `nanyx = "0.70"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
+
+`--host` names another host the compiler ships to make the package on. `nanyx new my_server --host nanyx.http.host`
+makes a web server: its manifest names the [HTTP host](../cookbook/http-server), serving on port 3000,
+`host = (package = "nanyx.http.host", settings = (port = 3000))`, and its `@entry` is a `Request -> Response` that
+answers `/` and `/hello/<name>`. `--host nanyx.cli.host` is the console program it makes without one. Any other host is
+refused, since `nanyx new` doesn't know what its `@entry` takes: make the package on one of these, then name the host
+in the manifest's `host` ([Choosing a host](../advanced/hosts#choosing-a-host)).
 
 ## `nanyx migrate`
 

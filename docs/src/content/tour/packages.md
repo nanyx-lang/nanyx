@@ -65,7 +65,7 @@ package = (name = "acme.web", version = "1.2.0", sources = ["**/*.nyx"])
 dependencies = [(package = "acme.core", from = #path("../core"))]
 ```
 
-A manifest holds only data: records, lists, tuples, strings, numbers, `true` and `false`, tags such as `#error`, and `--` comments. A list of records can be written as a [table](../getting-started/basics#table-literals), as a long `dependencies` or `linters` list often is. A name, a call, an operator or any other code in it is an error, so a manifest can always be read without running anything. Its fields are `package`, `dependencies`, `modules`, `linters`, `lint`, `host` and `formatter`; any other is an error. Each entry of `dependencies` and `linters`, and the `host`, says where its package is found in one `from` field, a tag (see [Package dependencies](#package-dependencies)), so every entry of a list has the same fields. `package` must have a `name`, lower case with words separated by dots, and a `version`, a semantic version. A package to publish also gives its `description`, a sentence saying what it is for, which the package index shows; its `license`, the terms it may be used under, an [SPDX license expression](https://spdx.github.io/spdx-spec/v2.3/SPDX-license-expressions/) as `license = "MIT"` or `license = "MIT OR Apache-2.0"`, whose grammar is checked; its `repository`, the GitHub repository whose releases are its versions, as `repository = "acme/web"`; and its `nanyx`, the oldest compiler it builds with, as `nanyx = "0.68"`, which `nanyx new` writes for the compiler that makes the package. The package index records it, so a compiler older than that never chooses the version, and one that is given the package anyway refuses it, at the field (`NYX0052`). A package that builds with one compiler only, as a host does, since it uses the compiler's internals, writes `=` and that compiler's version, `nanyx = "=0.68.0"`, and no other compiler chooses it or builds it. A host declares itself one in its `package`'s `host`, and a package that hosts are written on says `hostLibrary = true` ([Writing a host](../advanced/hosts#writing-a-host), [Host libraries](../advanced/hosts#host-libraries)).
+A manifest holds only data: records, lists, tuples, strings, numbers, `true` and `false`, tags such as `#error`, and `--` comments. A list of records can be written as a [table](../getting-started/basics#table-literals), as a long `dependencies` or `linters` list often is. A name, a call, an operator or any other code in it is an error, so a manifest can always be read without running anything. A manifest is a literal of the type `Manifest` that [`nanyx/manifest`](../stdlib/manifest) declares, whose reference lists every field a manifest may have and what it leaves out by default. The compiler checks a manifest as it checks any literal of a type, so a field misspelt, missing or of the wrong type is a type error (`NYX0201`), and what a type can't say, such as a version's form, is checked after (`NYX0023`). Each entry of `dependencies` and `linters`, and the `host`, says where its package is found in one `from` field, a tag (see [Package dependencies](#package-dependencies)), so every entry of a list has the same fields. `package` must have a `name`, lower case with words separated by dots, and a `version`, a semantic version. A package to publish also gives its `description`, a sentence saying what it is for, which the package index shows; its `license`, the terms it may be used under, an [SPDX license expression](https://spdx.github.io/spdx-spec/v2.3/SPDX-license-expressions/) as `license = "MIT"` or `license = "MIT OR Apache-2.0"`, whose grammar is checked; its `repository`, the GitHub repository whose releases are its versions, as `repository = "acme/web"`; and its `nanyx`, the oldest compiler it builds with, as `nanyx = "0.70"`, which `nanyx new` writes for the compiler that makes the package. The package index records it, so a compiler older than that never chooses the version, and one that is given the package anyway refuses it, at the field (`NYX0052`). A package that builds with one compiler only, as a host does, since it uses the compiler's internals, writes `=` and that compiler's version, `nanyx = "=0.70.0"`, and no other compiler chooses it or builds it. A host declares itself one in its `package`'s `host`, and a package that hosts are written on says `hostLibrary = true` ([Writing a host](../advanced/hosts#writing-a-host), [Host libraries](../advanced/hosts#host-libraries)).
 
 A manifest written in TOML, starting `[package]`, is an error that says so (`NYX0034`). While a package's manifest has errors, checking or running any of its files reports them, at the manifest, rather than checking the file on its own.
 
@@ -118,10 +118,15 @@ Dependencies on other packages are declared in the package manifest's `dependenc
 
 ```nanyx fragment
 package = (name = "acme.app", version = "0.1.0")
-dependencies = [(package = "acme.core", from = #path("../core")), (package = "acme.web", from = #path("../web"))]
+dependencies = [
+  | package     | from             |
+  | "acme.core" | #path("../core") |
+  | "acme.web"  | #version("1.2")  |
+  | "nanyx.cli" |                  |
+]
 ```
 
-The directory holds the package's own `.nyxp`, whose `name` must be the one the entry gives. A package the compiler ships, such as `nanyx.cli`, is a package from the index like any other, and needs no `from`: `(package = "nanyx.cli")` is the copy the compiler building the package ships, so the package goes on building as the compiler is updated. A version it does give, `from = #version("0.68.0")`, is the versions compatible with it, as any dependency's is. The compiler seeds the version it ships into the package cache, so the compiler's own version needs no download, and a build with no network finds it.
+The list may be written as a [table](../getting-started/basics#table-literals), as here, or as a list of records, `[(package = "acme.core", from = #path("../core")), ...]`. The directory holds the package's own `.nyxp`, whose `name` must be the one the entry gives. A package the compiler ships, such as `nanyx.cli`, is a package from the index like any other, and needs no `from`, so its cell is left blank: `(package = "nanyx.cli")` is the copy the compiler building the package ships, so the package goes on building as the compiler is updated. A version it does give, `from = #version("0.70.0")`, is the versions compatible with it, as any dependency's is. The compiler seeds the version it ships into the package cache, so the compiler's own version needs no download, and a build with no network finds it.
 
 Any other package named by its version, `(package = "acme.web", from = #version("1.2"))`, comes from the [package index](https://packages.nanyx.dev/). `1.2` accepts `1.2.0` and every later `1.x` version; below `1.0.0`, `0.3` accepts only `0.3.x`. The version a build uses is the one `nanyx.lock`, beside the manifest, locks: `nanyx pull` downloads each package the lockfile locks into a cache in your home directory, checking it against the SHA-256 the lockfile records, and a build uses it from there. A locked package that isn't in the cache is an error that says to pull (`NYX0041`). `nanyx pull`, `nanyx install`, `nanyx build`, `nanyx run`, `nanyx check` and `nanyx test`, of the package or of one of its files, choose the versions to lock when the manifest asks for something the lockfile doesn't lock, or there is no lockfile yet, and download them, so a package never needs a `nanyx pull` before it runs: the newest version that every package's dependencies accept, since a build has one version of each package, keeping each version already locked while it is still accepted. When there is none, the error explains why (`NYX0047`). `nanyx build --locked` refuses to change the lockfile, for CI. Commit `nanyx.lock`, so that every machine builds the same versions. `nanyx pack` packs a package as the `.nyxpkg` a release carries. See [Packages the compiler ships](../advanced/hosts#packages-the-compiler-ships).
 
@@ -237,7 +242,7 @@ Both are debug builds: a type or name error is reported, but does not stop the p
 
 `nanyx check` does the same checks as `nanyx build`, but writes nothing, and any error fails it. It takes the package's directory or manifest too, or a single `.nyx` file.
 
-`nanyx new acme.web` makes a new package in a directory called `web` (the name's last segment), or in the directory you give after the name: an `acme.web.nyxp` manifest with the official linter turned on, and a `src/main.nyx` whose `@entry` prints a greeting. The directory must be new or empty.
+`nanyx new acme.web` makes a new package in a directory called `web` (the name's last segment), or in the directory you give after the name: an `acme.web.nyxp` manifest with the official linter turned on, and a `src/main.nyx` whose `@entry` prints a greeting. The directory must be new or empty. `nanyx new acme.web --host nanyx.http.host` makes a web server instead, on the HTTP host, whose `@entry` answers requests ([`nanyx new`](../standard-tools/command-line#nanyx-new)).
 
 The linters that check a package are the ones its manifest names; see [Linters](../advanced/linters).
 
@@ -305,10 +310,17 @@ manifest:
 - **Major:** an export removed or renamed, a def's type changed other than made more general, a new context it
   requires, a field or a tag added to or removed from an exported type, a type's parameters changed, a type made
   protected or private, or a nominal type's parameter made stricter in what it takes, as one it only gave out made one
-  it also takes in ([Top and bottom types](./types#top-and-bottom-types)).
-- **Minor:** a new export or module, a def's type made more general, a context it no longer requires, or a nominal
-  type's parameter made looser in what it takes.
-- **Patch:** no change to the public API.
+  it also takes in ([Top and bottom types](./types#top-and-bottom-types)). A field or parameter added is major even with
+  a [default](./records#fields-with-defaults): a literal or a call still compiles, but a pattern that names every field,
+  a record built without the type's name, or a def used as a value may not. So is a default taken away, and a field or
+  parameter marked optional with `?`, or no longer, including `x: #some(T) | #none = #none` made `x?: T`.
+- **Minor:** a new export or module, a def's type made more general, a context it no longer requires, a nominal
+  type's parameter made looser in what it takes, or a default added to a field or parameter that had none.
+- **Patch:** no change to the public API, or only a default's value changed, which changes what is filled in and
+  nothing a build sees.
+
+`api.json` writes each def's and type's defaults and `?` as its source writes them:
+`(list(string), sep: string = ", ") -> string`.
 
 Below `1.0.0`, a breaking change needs a minor bump, `0.3.1` to `0.4.0`, and any other a patch. A dependant that asks
 for `1.2` gets any `1.x` version from `1.2.0` on, so a change the version doesn't announce would break its build. An

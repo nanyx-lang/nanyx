@@ -54,6 +54,26 @@ let ``A cell can be any expression`` () =
     | Result.Error err -> failwith $"Parse failed: {err}"
 
 [<Fact>]
+let ``A blank cell leaves its field out of its row's record`` () =
+    let source =
+        normalized
+            """def t = [
+  | name   | note  | age |
+  | "Alex" |       | 22  |
+  | "Sam"  | "new" |     |
+  |        |       |     |
+]"""
+    let fieldNames (row: Expression) =
+        match row.Kind with
+        | RecordExpr fields -> fields |> List.map (function NamedField (name, _) -> name | PositionalField _ -> "_")
+        | other -> failwith $"Unexpected row: %A{other}"
+    match parseModule source with
+    | Result.Ok [ Kind (Def (ValueDef (_, "t", _, Kind (ListExpr rows)))) ] ->
+        Assert.Equal<string list list>([ [ "name"; "age" ]; [ "name"; "note" ]; [] ], rows |> List.map fieldNames)
+    | Result.Ok other -> failwith $"Unexpected parse: %A{other}"
+    | Result.Error err -> failwith $"Parse failed: {err}"
+
+[<Fact>]
 let ``A row with a different number of cells than the header is an error at the row`` () =
     let source =
         normalized

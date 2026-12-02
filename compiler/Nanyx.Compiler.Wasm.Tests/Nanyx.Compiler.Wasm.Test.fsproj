@@ -107,6 +107,7 @@
     <Compile Include="Features\Debugging\ValueTreeTests.fs" />
     <Compile Include="Features\Debugging\DebugSessionTests.fs" />
     <Compile Include="Features\Debugging\DebugAdapterTests.fs" />
+    <Compile Include="Features\Debugging\DebugTestsTests.fs" />
     <Compile Include="Features\Recording\RecordingFileTests.fs" />
     <Compile Include="Features\Recording\RecordReplayTests.fs" />
     <Compile Include="Features\Recording\TraceStoreTests.fs" />
@@ -131,6 +132,7 @@
     <Compile Include="Features\Errors\RunErrorTests.fs" />
     <Compile Include="Features\Errors\ArithmeticErrorTests.fs" />
     <Compile Include="Features\Errors\CrashStackTests.fs" />
+    <Compile Include="Features\Errors\RunCrashingLambdaTests.fs" />
     <Compile Include="Features\Errors\WrittenFrameNameTests.fs" />
     <Compile Include="Features\Errors\ImportedDeferredErrorTests.fs" />
     <Compile Include="Features\Errors\GenericDeferredErrorTests.fs" />
@@ -152,6 +154,8 @@
     <Compile Include="Features\Functions\RunTupleArgumentTests.fs" />
     <Compile Include="Features\Functions\RunTypeArgumentTests.fs" />
     <Compile Include="Features\Functions\RunUnitFunctionValueTests.fs" />
+    <Compile Include="Features\Functions\RunParameterDefaultTests.fs" />
+    <Compile Include="Features\Functions\RunLambdaDefaultTests.fs" />
     <Compile Include="Features\Hashing\RunHashTests.fs" />
     <Compile Include="Features\Hosts\RunConsoleHostTests.fs" />
     <Compile Include="Features\Hosts\RunShadowedHostContextTests.fs" />
@@ -263,6 +267,8 @@
     <Compile Include="Features\Packages\ImportChainRunTests.fs" />
     <Compile Include="Features\Records\RunRecordTests.fs" />
     <Compile Include="Features\Records\RunRecordSpreadTests.fs" />
+    <Compile Include="Features\Records\RunFieldDefaultTests.fs" />
+    <Compile Include="Features\Records\RunOptionalFieldTests.fs" />
     <Compile Include="Features\Records\RunFunctionFieldTests.fs" />
     <Compile Include="Features\Sets\RunSetTests.fs" />
     <Compile Include="Features\Chars\RunCharTests.fs" />
@@ -321,6 +327,7 @@
     <Compile Include="Features\StdLib\RunSeqZipToSeqTests.fs" />
     <Compile Include="Features\StdLib\RunTrieTests.fs" />
     <Compile Include="Features\StdLib\RunCollectionLengthTests.fs" />
+    <Compile Include="Features\StdLib\RunEmptyCollectionTests.fs" />
     <Compile Include="Features\StdLib\RunCollectionAtTests.fs" />
     <Compile Include="Features\StdLib\RunSliceCoreTests.fs" />
     <Compile Include="Features\StdLib\RunArrayCoreTests.fs" />

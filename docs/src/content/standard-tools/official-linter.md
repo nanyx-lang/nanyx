@@ -36,6 +36,7 @@ The rules that report code which is unused or can never run also tell the editor
 | [`shadowedPreludeNames`](#name-that-hides-a-prelude-member) | warning | a name that hides one the prelude brings into scope |
 | [`semicolons`](#statements-separated-by-) | warning | statements separated by `;` |
 | [`unconstructibleType`](#exported-type-no-one-can-get) | error | an exported nominal type nothing its module exports gives out |
+| [`duplicateItems`](#item-written-twice-in-a-set-or-map) | error | an item written twice in a set literal, or a key in a map literal |
 | [`repeatedPulls`](#sequence-with-effects-pulled-more-than-once) | warning | a sequence whose steps require contexts pulled more than once |
 | [`linterFailed`](#when-the-linter-fails) | warning | the linter could not check a module |
 
@@ -160,11 +161,11 @@ The rule (`unreachableArms`) reports an arm that the arms before it already matc
 def items = []
 
 def size = match items \head
-  | #emptyList -> 0
+  | #empty -> 0
   | #some(x) -> 1 -- Linter hint: this arm can never match: `#some` would hold a value of type `undefined`, of which there is none
 ```
 
-The rule (`undefinedPayloadArm`) reports an arm for a tag whose payload is [`undefined`](../tour/types#top-and-bottom-types). No value has such a tag, so the value's type leaves it out: the head of `items`, a `list(undefined)`, is only ever `#emptyList`, and the match needs no arm for `#some`. An arm for it is no mistake in the types, only code that can't run, as code after a `crash` is, so it checks, and this rule is a hint: the editor draws the arm faint and shows no warning, and its fix removes the arm. An arm for a tag the value's type has nowhere, such as `#none` on a list's head, is an error the type checker reports.
+The rule (`undefinedPayloadArm`) reports an arm for a tag whose payload is [`undefined`](../tour/types#top-and-bottom-types). No value has such a tag, so the value's type leaves it out: the head of `items`, a `list(undefined)`, is only ever `#empty`, and the match needs no arm for `#some`. An arm for it is no mistake in the types, only code that can't run, as code after a `crash` is, so it checks, and this rule is a hint: the editor draws the arm faint and shows no warning, and its fix removes the arm. An arm for a tag the value's type has nowhere, such as `#none` on a list's head, is an error the type checker reports.
 
 ## Comparison that is always false
 
@@ -318,6 +319,22 @@ An exported def gives the type out when the type is in an output position of the
 Its fix adds an exported `of` after the type, which takes the type's representation and wraps it: `export def UserId.of: int -> UserId = { value -> UserId(value) }`.
 
 The linter sees one module at a time, so a type that another module of the same package gives out is reported too. Write `@allow(default/unconstructibleType)` before the type for it, and for a type with no values on purpose, such as a marker used only as a type argument.
+
+## Item written twice in a set or map
+
+```nanyx
+type FileFlag = #read | #write | #append
+
+def open: (string, options: set(FileFlag) = []) -> string = { path, options -> path }
+
+def log = open("app.log", options = [#append, #append]) -- Linter error: `#append` is in this set already, and a set holds it once
+```
+
+A set holds each item once, so an item written twice in a [set literal](../stdlib/prelude-maps) is there once, and the second is usually a slip for another item. In a map literal, `["ada" => 36, "ada" => 37]`, a key written twice has one value, the later one, and the earlier entry is thrown away. The rule (`duplicateItems`) reports both, at the later item or key, and points at the one before it. It is an error by default.
+
+A square-bracket literal is a set's or a map's by its type, so the rule reports `[#append, #append]` where a `set` is expected, but not where a `list` is, which may hold an item twice. Only constants are compared: string, number and boolean literals, tags with no payload, and tags whose payload is a constant, such as `#small(1)`. Items that aren't constants, even the same name written twice, as in `[x, x]`, are never reported, since telling whether two of them are equal would take running the program. Items on either side of a spread are compared, but not the items of what is spread.
+
+Its fix in a set removes the later item. In a map, it removes the earlier entry, the one whose value is thrown away, so the map is what it was.
 
 ## Sequence with effects pulled more than once
 

@@ -46,17 +46,17 @@ export def Stack.push: Stack(a), a -> Stack(a) = { Stack(items), value ->
   Stack([value, ...items])
 }
 
---| The value on top of `stack` and the stack below it, or `#none` when it is empty.
-export def Stack.pop: Stack(a) -> #some(a, Stack(a)) | #none = { Stack(items) ->
+--| The value on top of `stack` and the stack below it, or `#empty` when it is empty.
+export def Stack.pop: Stack(a) -> #some(a, Stack(a)) | #empty = { Stack(items) ->
   match items
-    | [] -> #none
+    | [] -> #empty
     | [top, ...rest] -> #some(top, Stack(rest))
 }
 
---| The value on top of `stack`, or `#none` when it is empty.
-export def Stack.peek: Stack(a) -> #some(a) | #none = { Stack(items) ->
+--| The value on top of `stack`, or `#empty` when it is empty.
+export def Stack.peek: Stack(a) -> #some(a) | #empty = { Stack(items) ->
   match items
-    | [] -> #none
+    | [] -> #empty
     | [top, ..._] -> #some(top)
 }
 
@@ -94,7 +94,7 @@ export def Stack.toString: [ToString(a)] Stack(a) -> string = { Stack(items) ->
 
 --| The elements of `s`, from the top, combined with `f`, in order, starting from the first: a stack
   of `1` to `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first element,
-  gives `#none`. To start from another value, use [`list.fold`].
-export def Stack.reduce: [c] Stack(a), ([c] a, a -> a) -> #some(a) | #none = { s, f ->
+  gives `#empty`. To start from another value, use [`list.fold`].
+export def Stack.reduce: [c] Stack(a), ([c] a, a -> a) -> #some(a) | #empty = { s, f ->
   list.reduce(Stack.toList(s), f)
 }

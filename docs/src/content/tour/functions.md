@@ -160,7 +160,59 @@ replace("Hello world", "world", "Nanyx")
 
 This is one rule for every call and every record construction: a positional field is passed positionally, a named field is passed by name. See [Positional vs named inference](./type-inference-and-annotations#positional-vs-named-inference) for how this interacts with unannotated functions.
 
-## Annotating lambda parameters
+## Defaults
+
+A named parameter can have a default, written after its type in the signature, and a call that leaves the parameter out
+gets it:
+
+```nanyx
+def join: (list(string), sep: string = ", ") -> string = { items, sep ->
+  string.join(items, sep)
+}
+
+println(join(["a", "b"])) -- a, b
+println(join(["a", "b"], sep = "-")) -- a-b
+println(["a", "b"] \join) -- a, b
+```
+
+A parameter that may have nothing to say is marked optional with `?`, as a [record's field](./records#fields-that-may-be-absent)
+is: `title?: string` is `title: #some(string) | #none` with the default `#none`. A call gives it a `string`, which is
+wrapped in `#some`, gives it an option as it is with `title? = o`, or leaves it out:
+
+```nanyx
+def greet: (string, title?: string) -> string = { name, title ->
+  match title
+    | #some(t) -> "Hello, {t} {name}"
+    | #none -> "Hello, {name}"
+}
+
+println(greet("Ann", title = "Dr")) -- Hello, Dr Ann
+println(greet("Ann")) -- Hello, Ann
+```
+
+Defaults are filled in by a direct call of the def, by its name or through a pipe, and so are those of a local def, a
+def attached to a type, and a context's member, which the context declares. A def used as a value has its full type,
+with no defaults: passed to `apply`, `join` is a `(list(string), sep: string) -> string`, and is given every argument.
+A default is evaluated each time it is filled in, can call a private def of the def's module, and can't read the
+other parameters. Only a named parameter has a default: a positional one is always given
+([NYX0330](../standard-tools/errors#nyx0330)).
+
+A def without a signature writes its defaults and `?` in the parameters of the lambda that is its value. Each one with
+a default or `?` is named, and the others are positional:
+
+```nanyx
+def connect = { url, (timeout?: int), retries = 3 ->
+  match timeout
+    | #some(t) -> "{url}, {t}s, {retries} tries"
+    | #none -> "{url}, {retries} tries"
+}
+
+println(connect("example.com")) -- example.com, 3 tries
+println(connect("example.com", timeout = 5, retries = 1)) -- example.com, 5s, 1 tries
+```
+
+A def with a signature writes them there, never in its lambda ([NYX0334](../standard-tools/errors#nyx0334)), and a
+lambda that isn't a def's value has none, since nothing names it at a call ([NYX0335](../standard-tools/errors#nyx0335)).## Annotating lambda parameters
 
 A lambda's parameters and result can be annotated inline when inference needs a nudge or when the types document intent:
 
@@ -603,8 +655,8 @@ The lowercase `a`, when used in a type position, is a type variable (equivalent
 to the concept of 'generics' in other languages). 
 
 ```nanyx
-def head: list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+def head: list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x, ...] -> #some(x)
 }
 ```

@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.59",
+  "version": "0.9.68",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -51,6 +51,10 @@
       {
         "id": "unresolved",
         "description": "A name that names nothing in scope: an unknown value, function, member, type, context or module"
+      },
+      {
+        "id": "unit",
+        "description": "A unit of measure: in its unit line, and km in a number written 2km"
       }
     ],
     "semanticTokenScopes": [
@@ -59,6 +63,9 @@
         "scopes": {
           "unresolved": [
             "invalid.illegal"
+          ],
+          "unit": [
+            "keyword.other.unit"
           ]
         }
       }
@@ -393,6 +400,16 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show an inlay hint with the inferred type of each variable a pattern binds. Turning it off passes `--no-pattern-variable-type-hints` to `nanyx lsp`, which needs a compiler that has it."
+        },
+        "nanyx.inlayHints.defaults": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show an inlay hint after each record literal and call that leaves out fields or parameters with defaults, with what fills them in: `connect(url) timeout = 30`. Turning it on passes `--default-hints` to `nanyx lsp`, which needs a compiler that has it."
+        },
+        "nanyx.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show an inlay hint naming the parameter before each argument of a call that is a literal, a tag or `()`: `string.pad(s, width: 8, ' ')`. A parameter named by a single letter, a call of one parameter and the value a pipe passes get none. Turning it on passes `--parameter-name-hints` to `nanyx lsp`, which needs a compiler that has it."
         },
         "nanyx.formattingHints": {
           "type": "boolean",

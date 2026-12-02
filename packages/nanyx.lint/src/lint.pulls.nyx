@@ -56,7 +56,7 @@ def effectfulSeq: [Analysis] Ty -> #some(list(Ty)) | #none = { ty ->
                 else
                   #none
               | _ -> #none
-          | #emptyList -> #none
+          | #empty -> #none
       else
         #none
     | _ -> #none
@@ -96,7 +96,7 @@ def calleeOf: [Analysis] int, Symbol -> #some(Callee) | #none = { arity, called 
             match first
               | #variable(name) -> (if a.name == "Iterable" then #some(name) else #skip)
               | _ -> #skip
-          | #emptyList -> #skip
+          | #empty -> #skip
       | _ -> #skip
   }
 
@@ -139,7 +139,7 @@ def writtenArguments: list(Expr) -> list(Expr) = { arguments ->
         | #tuple(items) ->
           match list.head(items)
             | #some(first) -> (if first.span.start == single.span.start then items else arguments)
-            | #emptyList -> arguments
+            | #empty -> arguments
         | _ -> arguments
     | _ -> arguments
 }
@@ -262,7 +262,7 @@ def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
         | #name(_) ->
           match symbolOf(e.id)
             | #some(held) ->
-              match map.get(madeFrom, held.id)
+              match map.at(madeFrom, held.id)
                 | #some(from) -> from
                 | #notFound -> holds(held)
             | #none -> set.empty
@@ -275,7 +275,7 @@ def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
               match last.kind
                 | #expr(value) -> recur(value)
                 | _ -> set.empty
-            | #emptyList -> set.empty
+            | #empty -> set.empty
         | #if(i) -> set.union(recur(i.whenTrue), recur(i.whenFalse))
         | #match(m) -> unionAll(list.map(m.arms, { arm -> recur(arm.body) }))
         | _ -> set.empty
@@ -288,7 +288,7 @@ def andThen: Pulls, Pulls -> Pulls = { first, second ->
     first
     { acc, held, pulls ->
       def before =
-        match map.get(acc, held)
+        match map.at(acc, held)
           | #some(found) -> found
           | #notFound -> []
 
@@ -303,7 +303,7 @@ def either: Pulls, Pulls -> Pulls = { one, other ->
     other
     one
     { acc, held, pulls ->
-      match map.get(acc, held)
+      match map.at(acc, held)
         | #some(found) ->
           if list.length(found) >= list.length(pulls) then acc else map.insert(acc, held, pulls)
         | #notFound -> map.insert(acc, held, pulls)
@@ -318,7 +318,7 @@ def repeated: Pulls -> Pulls = { body ->
     { pulls ->
       match list.head(pulls)
         | #some(first) -> [(span = first.span, inLoop = true), (span = first.span, inLoop = true)]
-        | #emptyList -> []
+        | #empty -> []
     }
   )
 }
@@ -505,7 +505,7 @@ def seqContextsOf: [Analysis] SymbolId -> list(Ty) = { held ->
 
   match list.head(list.filterMap(referencesTo(held), contextsAt))
     | #some(contexts) -> contexts
-    | #emptyList -> []
+    | #empty -> []
 }
 
 --| `repeatedPulls`: a sequence whose steps require contexts, `[FileSystem] seq(string)`, that is

@@ -91,7 +91,7 @@ public sealed record OpenDocument(
     /// compile found in <see cref="Text"/>.
     /// </summary>
     public Documentation.Reader DocReader(DocumentUri uri, int offset, StandardLibrarySource standardLibrary) =>
-        new(FileName, Compiled!.DocComments.Value, Compiled, offset, span => SourceLocations.LinkTo(uri, this, span, standardLibrary)!);
+        new(FileName, Compiled!, offset, span => SourceLocations.LinkTo(uri, this, span, standardLibrary)!);
 
     /// <summary>
     /// Whether <see cref="Compiled"/> has the types and symbols editor features read for the whole text. A text with
@@ -293,13 +293,44 @@ public sealed class DocumentStore
     }
 
     /// <summary>
-    /// The package of the file at <paramref name="file"/> compiled again with <paramref name="texts"/>, each a full path
-    /// and its new text: the compile of each of them, in the order they are given. <c>null</c> if the compiler fails, or
-    /// one of them is not a source file of the package.
+    /// What find references and rename search for a name of the file at the full path <paramref name="file"/>: every
+    /// source file of its package, compiled as <see cref="CompilePackage"/> compiles them, then every source file of each
+    /// package among <paramref name="workspaceFiles"/> that depends on it (see <c>Package.dependentsAmong</c>), each
+    /// package compiled likewise, with <paramref name="edited"/>'s texts. <c>null</c> for a file in no package, and if the
+    /// compiler throws on its package.
     /// </summary>
-    public IReadOnlyList<NyxCompiler.CompileResult>? RecompilePackage(string file, IReadOnlyList<(string Path, string Text)> texts)
+    public IReadOnlyList<NyxCompiler.Refactorings.Rename.ModuleFile>? CompileWithDependents(
+        string file,
+        IEnumerable<string> workspaceFiles,
+        IReadOnlyDictionary<string, string>? edited = null)
     {
-        if (CompilePackage(file, texts.ToDictionary(entry => entry.Path, entry => entry.Text, FilePaths)) is not { } compiled)
+        if (CompilePackage(file, edited) is not { } package)
+        {
+            return null;
+        }
+
+        var searched = package.ToList();
+        var paths = new HashSet<string>(searched.Select(entry => entry.Path), FilePaths);
+        foreach (var dependent in PackageModule.dependentsAmong(SeededPackages.user(), workspaceFiles, file))
+        {
+            searched.AddRange((CompilePackage(dependent, edited) ?? []).Where(entry => paths.Add(entry.Path)));
+        }
+
+        return searched;
+    }
+
+    /// <summary>
+    /// The package of the file at <paramref name="file"/>, and the packages among <paramref name="workspaceFiles"/> that
+    /// depend on it, compiled again with <paramref name="texts"/>, each a full path and its new text: the compile of each
+    /// of them, in the order they are given (see <see cref="CompileWithDependents"/>). <c>null</c> if the compiler fails,
+    /// or one of them is not a source file of those packages.
+    /// </summary>
+    public IReadOnlyList<NyxCompiler.CompileResult>? RecompilePackage(
+        string file,
+        IReadOnlyList<(string Path, string Text)> texts,
+        IEnumerable<string>? workspaceFiles = null)
+    {
+        if (CompileWithDependents(file, workspaceFiles ?? [], texts.ToDictionary(entry => entry.Path, entry => entry.Text, FilePaths)) is not { } compiled)
         {
             return null;
         }

@@ -25,14 +25,15 @@ type private PackageProgram =
 
 /// A client of a session for one program, as an editor is: it sends requests and reads the responses and events. The
 /// program is the script `file` in `directory`, or `package`'s, if it is given. Its run is recorded or replayed as
-/// `recorded` says, if it says.
-type private Client(directory: string, file: string, recorded: RecordingMode option, package: PackageProgram option) =
+/// `recorded` says, if it says. A served program is served on the port `served` gives, each request a thread.
+type private Client(directory: string, file: string, recorded: RecordingMode option, package: PackageProgram option, served: int option) =
     let toServer = new AnonymousPipeServerStream(PipeDirection.Out)
     let fromServer = new AnonymousPipeServerStream(PipeDirection.In)
     let messages = new BlockingCollection<JsonObject>()
     let mutable sequence = 0
     let mutable exitCode = -1
     let mutable evaluations = 0
+    let listening = new ManualResetEventSlim()
     let server =
         let options = { WasmOptions.Default with Places = true; Probes = true; CrashToRuntime = true; ExportStart = recorded.IsSome }
         let wat =
@@ -40,8 +41,9 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
                 match package with
                 | Some package -> transpileTypedModuleWithOptions { options with SourceRoot = Some package.Root } package.Entry.Typed.Value |> fst
                 | None -> transpileWatFileWith options (Path.Combine(directory, file)))
+        let wasm = Transpiler.Wasm.WasmBinary.assemble wat
         let target =
-            { Wasm = Transpiler.Wasm.WasmBinary.assemble wat
+            { Wasm = wasm
               Arguments = [ file ]
               Directories = [ directory ]
               FileOf = fun shown -> let path = Path.Combine(directory, shown) in if File.Exists path then Some path else None
@@ -65,7 +67,12 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
                              evaluate)
                 fun request ->
                     evaluations <- evaluations + 1
-                    evaluator.Value request }
+                    evaluator.Value request
+              Tests = None
+              Serve =
+                served
+                |> Option.map (fun port io debugger stop ->
+                    WasmServer.serveDebugging io [ file ] (Binary wasm) (KeyValueImport.Store.InMemory()) port stop (fun _ -> listening.Set()) ignore debugger) }
         let serverIn = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle)
         let serverOut = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle)
         Thread(
@@ -86,6 +93,11 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
                         messages.CompleteAdding()),
             IsBackground = true)
             .Start()
+
+    new(directory: string, file: string, recorded: RecordingMode option, package: PackageProgram option) = new Client(directory, file, recorded, package, None)
+
+    /// Set once a served program is listening.
+    member _.Listening = listening
 
     /// What the program has written, as `output` events, so far.
     member val Output = Text.StringBuilder()
@@ -795,10 +807,15 @@ let ``Hovering shows a local or a part of one from the frame's locals, without c
 /// A session for a package under the console host whose files, in `src`, are `files`, its program built as `nanyx run`
 /// builds it, with an expression evaluated as `nanyx run --debug` evaluates one in a package, each module's check told to
 /// `listener`. The package's files are read when the session starts.
-let private packageSession (files: (string * string) list) (listener: NyxCompiler.CompileListener) =
+let rec private packageSession (files: (string * string) list) (listener: NyxCompiler.CompileListener) =
+    packageSessionWith $"dependencies = [], {consoleHostEntry}" None files listener
+
+/// `packageSession`, for a package whose manifest gives `entries` after its `package`, its program served on the port
+/// `served` gives, if it gives one.
+and private packageSessionWith (entries: string) (served: int option) (files: (string * string) list) (listener: NyxCompiler.CompileListener) =
     let root = Directory.CreateTempSubdirectory("nanyx-dap-package-").FullName
     Directory.CreateDirectory(Path.Combine(root, "src")) |> ignore
-    File.WriteAllText(Path.Combine(root, "app.nyxp"), $"(package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"]), dependencies = [], {consoleHostEntry})")
+    File.WriteAllText(Path.Combine(root, "app.nyxp"), $"(package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"]), {entries})")
     for path, text in files do
         File.WriteAllText(Path.Combine(root, "src", path), text)
     let store = testStore ()
@@ -810,7 +827,7 @@ let private packageSession (files: (string * string) list) (listener: NyxCompile
     Assert.Empty(build.Diagnostics |> List.filter NyxCompiler.Diagnostics.isError)
     let sources = (NyxCompiler.Package.sourceFilesOf store (Path.Combine(root, "src", "main.nyx"))).Value
     let evaluate = CliCommands.PackageEvaluator(store, sources, Func<string, string>(fun shown -> Path.Combine(root, shown)), listener)
-    new Client(root, "src/main.nyx", None, Some { Entry = (NyxCompiler.Package.entryResult build).Value; Root = root; Evaluate = lazy evaluate })
+    new Client(root, "src/main.nyx", None, Some { Entry = (NyxCompiler.Package.entryResult build).Value; Root = root; Evaluate = lazy evaluate }, served)
 
 /// A package of two modules: `shapes`, with a protected type, a private function and an export that binds one of each,
 /// and `main`, whose entry calls it.
@@ -875,3 +892,73 @@ let ``An expression in a package sees its files as they were when the program st
     Assert.Equal(("Ok", "2"), evaluate client 1 "doubled(1)")
     client.Resume "continue"
     Assert.Equal(0, client.Exited())
+
+/// A served program's handler, under the HTTP host: it answers with the path it was asked for, at line 5, and crashes
+/// for `/crash`.
+let private handler = """module main
+
+@entry
+def main: Request -> Response = { request ->
+  def path = Request.path(request)
+  if path == "/crash" then crash("no such page") else Response.text(200, "seen {path}")
+}
+"""
+
+/// The body of the stopped event the client gets next: why it stopped, and which thread.
+let private stoppedThread (client: Client) =
+    let body = (client.Wait(fun message -> Dap.text "type" message = Some "event" && Dap.text "event" message = Some "stopped")).["body"]
+    body.["reason"].GetValue<string>(), body.["threadId"].GetValue<int>()
+
+[<Fact>]
+let ``A served program's requests are threads, answered one at a time, and a crashing one stops, then answers 500`` () =
+    let port = freePort ()
+    let entries =
+        $"dependencies = [(package = \"nanyx.http\", from = #version(\"{NyxCompiler.Toolchain.version}\"))], host = (package = \"nanyx.http.host\", from = #version(\"{NyxCompiler.Toolchain.version}\"))"
+    use client = packageSessionWith entries (Some port) [ "main.nyx", handler ] NyxCompiler.CompileListener.none
+    Assert.Equal<int list>([ 5 ], client.LaunchIn("src/main.nyx", [ 5 ]))
+    Assert.True(client.Listening.Wait(TimeSpan.FromSeconds 60.0), "The program wasn't served")
+    use http = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 60.0)
+    let get (path: string) = http.GetAsync path
+
+    // The first request stops at the breakpoint, as its thread.
+    let first = get "/first"
+    Assert.Equal(("breakpoint", 1), stoppedThread client)
+    // The second comes while the first is stopped, and waits its turn, as a thread with no frames yet.
+    let second = get "/second"
+    Assert.Equal(2, (client.Event "thread").["threadId"].GetValue<int>())
+    let threads =
+        (client.Request("threads")).["threads"].AsArray()
+        |> Seq.map (fun thread -> thread.["id"].GetValue<int>(), thread.["name"].GetValue<string>())
+        |> List.ofSeq
+    Assert.Equal<(int * string) list>([ 1, "GET /first"; 2, "GET /second" ], threads)
+    let frames (thread: int) =
+        (client.Request("stackTrace", [ "threadId", Dap.number thread ])).["stackFrames"].AsArray()
+        |> Seq.map (fun frame -> frame.["name"].GetValue<string>(), frame.["line"].GetValue<int>())
+        |> List.ofSeq
+    Assert.Equal(("main", 5), (frames 1).Head)
+    Assert.Empty(frames 2)
+    Assert.False(second.IsCompleted, "The second request was answered while the first was stopped")
+
+    // Going on answers the first, then the second stops in its turn.
+    client.Resume "continue"
+    Assert.Equal("seen /first", first.GetAwaiter().GetResult().Content.ReadAsStringAsync().GetAwaiter().GetResult())
+    Assert.Equal(("breakpoint", 2), stoppedThread client)
+    client.Resume "continue"
+    Assert.Equal("seen /second", second.GetAwaiter().GetResult().Content.ReadAsStringAsync().GetAwaiter().GetResult())
+
+    // A crash stops its request where it crashed; going on answers it with a 500, and the server carries on.
+    let crashing = get "/crash"
+    Assert.Equal(("breakpoint", 3), stoppedThread client)
+    client.Resume "continue"
+    let reason, thread = stoppedThread client
+    Assert.Equal(("exception", 3), (reason, thread))
+    client.Resume "continue"
+    Assert.Equal(Net.HttpStatusCode.InternalServerError, crashing.GetAwaiter().GetResult().StatusCode)
+    let after = get "/after"
+    Assert.Equal(("breakpoint", 4), stoppedThread client)
+    client.Resume "continue"
+    Assert.Equal("seen /after", after.GetAwaiter().GetResult().Content.ReadAsStringAsync().GetAwaiter().GetResult())
+
+    // Ending the session stops serving: it answers once the program has ended.
+    client.Request "terminate" |> ignore
+    Assert.ThrowsAny<Net.Http.HttpRequestException>(fun () -> http.GetAsync("/gone").GetAwaiter().GetResult() |> ignore) |> ignore

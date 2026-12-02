@@ -306,7 +306,27 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             | Some (Ok qualified) -> inferExpr env (AttachedContextDefs.record expr.Id qualified state) { expr with Kind = IdentifierExpr qualified }
             | Some (Error errors) -> Error errors
             | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
-    | SpreadSyntax.Call parts -> RecordSpread.infer inferExpr env state expr parts
+    // A call of the function that gives a parameter's default, which a direct call fills in (see `FieldDefaults`).
+    | FunctionCall(_, _, []) when state.DefaultCalls.Contains expr.Id ->
+        let ty, next = FieldDefaults.defaultCallType state expr
+        Ok (mkTypedExpr expr ty None None None, next)
+    // `x? = o` that no optional field of a type expected here takes (see `FieldDefaults.optionalArguments`).
+    | OptionalFieldSyntax.Given _ ->
+        let message =
+            "`x? = ...` gives an option as it is to a field or a parameter marked optional with `?`, and this isn't one: write `x = ...` to give a value of its type"
+        Error [ Diagnostics.at DiagnosticCodes.NotAnOptionalField expr.Span message ]
+    | SpreadSyntax.Call parts ->
+        let parts, state =
+            match FieldDefaults.expectedWithOptionals state expr with
+            | Some info ->
+                let fields = parts |> List.map (function SpreadRecord record -> PositionalField record | SpreadField(name, value) -> NamedField(name, value))
+                let fields, state = FieldDefaults.optionalArguments state info.OptionalFields fields
+                fields |> List.map (function PositionalField record -> SpreadRecord record | NamedField(name, value) -> SpreadField(name, value)), state
+            | None -> parts, state
+        RecordSpread.infer inferExpr env state expr parts
+        |> Result.map (fun (typed, next) ->
+            let recordTy, next = FieldDefaults.fillLiteral next expr typed.Type
+            { typed with Type = recordTy }, next)
     // A loop over a map or a set run by a builder's `for`, which takes a list (see `WorkflowMembers.loopOverStore`).
     | FunctionCall(name, spanOpt, (iterable :: others as args)) when name = WorkflowSyntax.forMember && state.WorkflowMemberPlaces.ContainsKey expr.Id ->
         WorkflowMembers.loopOverStore inferExpr env state expr iterable others
@@ -324,6 +344,13 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             match ExpectedLiterals.lambdaTypeOf state expr with
             | Some (TyFunc(input, ret, _)) -> Some input, Some ret
             | _ -> None, None
+        // The value of a def without a signature whose lambda writes defaults or `?` takes those parameters by name.
+        let expectedInput, state =
+            match expectedInput, state.LambdaDefaults |> Map.tryFind expr.Id with
+            | None, Some parameters ->
+                let input, state = FieldDefaults.lambdaInput (inferExpr env) state parameters
+                Some input, state
+            | _ -> expectedInput, state
         // Checked against a function type, as a record field's or a lambda's result, it can use the contexts that type
         // requires, as a lambda argument can (see `Contexts.extendEnvForLambdaArgument`).
         let expected = ExpectedLiterals.functionOf state expr
@@ -389,8 +416,15 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
     | TupleExpr items ->
         let state = ExpectedLiterals.intoRecordFields state expr (items |> List.map PositionalField)
         inferAll env state items
-        |> Result.map (fun (itemExprs, current) -> mkTypedExpr expr (tupleRecordType (itemExprs |> List.map _.Type)) None None None, current)
+        |> Result.map (fun (itemExprs, current) ->
+            let recordTy, current = FieldDefaults.fillLiteral current expr (tupleRecordType (itemExprs |> List.map _.Type))
+            mkTypedExpr expr recordTy None None None, current)
     | RecordExpr fields ->
+        // What it gives an optional field of the type expected of it is the option it is (see `FieldDefaults`).
+        let fields, state =
+            match FieldDefaults.expectedWithOptionals state expr with
+            | Some info -> FieldDefaults.optionalArguments state info.OptionalFields fields
+            | None -> fields, state
         let state = ExpectedLiterals.intoRecordFields state expr fields
         // The positional fields are inferred first, then the named ones, each in the order they are written.
         let positional = fields |> List.choose (function PositionalField value -> Some value | NamedField _ -> None)
@@ -411,6 +445,8 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
                     let reported = lazy (LambdaArguments.reportedSpan current expr.Span (List.map fst items) (List.map snd items) recordTy expectedTy)
                     { current with ArgumentSpans = current.ArgumentSpans |> Map.add expr.Span reported }
                 | None -> current
+            // The fields the defaults of the type expected of it fill in are of the types it declares them at.
+            let recordTy, current = FieldDefaults.fillLiteral current expr recordTy
             mkTypedExpr expr recordTy None None None, current)
     | ListExpr items ->
         // Checked against a `list(a)`, the items are checked against `a`, and the list is one (see `ExpectedLiterals`).
@@ -705,7 +741,9 @@ and private inferPipe (env: TypeEnv) (state: InferState) (expr: Expression) (val
             let current = checkArgumentsOnly ()
             Ok (mkTypedExpr expr Unifier.errorType None None None, { current with UnknownTypeUses = expr.Id :: current.UnknownTypeUses })
         else
-        match PipeLookups.misfit env nextState lookup (not args.IsEmpty) with
+        // A callee whose parameters have defaults takes the value as its first, as one given more arguments does.
+        let fillsDefaults = TypeEnv.tryFind name env |> Option.bind _.Symbol |> Option.exists nextState.ParameterDefaults.ContainsKey
+        match PipeLookups.misfit env nextState lookup (not args.IsEmpty || fillsDefaults) with
         | Some misfit ->
             // A plain function the value's type attaches nothing in place of, which does not take the value, is
             // the pipe's error, on its name, rather than the call's mismatch.

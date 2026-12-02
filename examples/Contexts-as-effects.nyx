@@ -74,7 +74,7 @@ def chisqr: list(float), list(float) -> float = { xs, ys ->
 def crack: string -> string = { s ->
   def table = freqs(s)
   def chitab = (0..25) \map { n -> chisqr(rotateList(table, n), english) }
-  def #some(best) = chitab \min except #emptyList -> #some(0.0)
+  def #some(best) = chitab \min except #empty -> #some(0.0)
   def #some(shift) = chitab \indexOf(best) except #notFound -> #some(0)
   rotate(s, 26 - shift)
 }

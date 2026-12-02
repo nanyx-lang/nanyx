@@ -1,5 +1,5 @@
 /// `[]` where nothing says what its elements are is a `list(undefined)` (#3129), and a top-level value nothing could make
-/// a value of a variable of is `undefined` there: such a list's head is `#emptyList`, and it is still given where a list
+/// a value of a variable of is `undefined` there: such a list's head is `#empty`, and it is still given where a list
 /// of any type is expected.
 module Nanyx.Compiler.Tests.Features.Types.EmptyList
 
@@ -13,9 +13,9 @@ let private typesIn (source: string) (names: string list) =
     names |> List.map (asciiTypeIn typed)
 
 [<Fact>]
-let ``An empty list nothing says the elements of is a list of undefined, whose head is #emptyList`` () =
+let ``An empty list nothing says the elements of is a list of undefined, whose head is #empty`` () =
     Assert.Equal<string list>(
-        [ "list(undefined)"; "#emptyList"; "() -> list(undefined)" ],
+        [ "list(undefined)"; "#empty"; "() -> list(undefined)" ],
         typesIn "def items = []\ndef first = items \\head\ndef empty = { [] }\n" [ "items"; "first"; "empty" ])
 
 [<Fact>]

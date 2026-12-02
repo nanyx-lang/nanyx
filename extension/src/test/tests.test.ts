@@ -3,6 +3,11 @@ import * as assert from "node:assert/strict";
 import * as path from "path";
 import {
   buildFailureMessage,
+  debugFailure,
+  debugRunArguments,
+  DiagnosticEvent,
+  failureShownAs,
+  hasEntry,
   isListed,
   mapLimited,
   ownerOf,
@@ -169,4 +174,60 @@ test("mapLimited runs at most its limit at once, and keeps the items' order", as
   });
   assert.deepEqual(results, [50, 10, 30, 20, 40]);
   assert.equal(most, 2);
+});
+
+test("failureShownAs describes a failed listing by its first error, and opens the manifest at it", () => {
+  const manifest = path.resolve("pkg", "bad.nyxp");
+  const shown = failureShownAs({
+    error: `${manifest}:2:19: error NYX0054: The host 'nanyx.console' is now 'nanyx.cli.host'`,
+    manifest,
+    errors: [
+      { code: "NYX0054", message: "The host 'nanyx.console' is now 'nanyx.cli.host'", file: manifest, line: 2, column: 19 },
+      { code: "NYX0029", message: "Another", file: manifest, line: 3, column: 1 }
+    ]
+  });
+  assert.equal(shown.description, "error NYX0054: The host 'nanyx.console' is now 'nanyx.cli.host'");
+  assert.equal(
+    shown.message,
+    `The tests can't be listed:\n${manifest}:2:19: error NYX0054: The host 'nanyx.console' is now 'nanyx.cli.host'\n${manifest}:3:1: error NYX0029: Another`
+  );
+  assert.deepEqual(shown.place, { path: manifest, line: 1, character: 18 });
+});
+
+test("failureShownAs falls back to the reason, and the manifest's top, when no error has a place", () => {
+  const manifest = path.resolve("pkg", "bad.nyxp");
+  const shown = failureShownAs({ error: "The lockfile can't be read\nmore", manifest, errors: [] });
+  assert.equal(shown.description, "The lockfile can't be read");
+  assert.equal(shown.message, "The tests can't be listed: The lockfile can't be read\nmore");
+  assert.deepEqual(shown.place, { path: manifest, line: 0, character: 0 });
+  assert.equal(failureShownAs({ error: "No manifest", errors: [] }).place, undefined);
+});
+
+test("debugRunArguments debugs what runArguments runs, on a port written to the port file", () => {
+  assert.deepEqual(debugRunArguments("/pkg", { kind: "tests", names: ["prices.adds"] }, "/tmp/p.port"), [
+    "test",
+    "/pkg",
+    "--format",
+    "json",
+    "--test",
+    "prices.adds",
+    "--debug",
+    "--dap-port",
+    "0",
+    "--dap-port-file",
+    "/tmp/p.port"
+  ]);
+});
+
+test("hasEntry finds a def marked @entry, and only that", () => {
+  assert.equal(hasEntry("module main\n\n@entry\ndef main = {\n}\n"), true);
+  assert.equal(hasEntry("@test\ndef `adds` = {\n  -- @entry\n}\n"), false);
+});
+
+test("debugFailure says why a debug run didn't start: the first error, else the refusal, else what nanyx wrote", () => {
+  const error: DiagnosticEvent = { type: "diagnostic", severity: "error", code: "NYX0201", headline: "Type mismatch", message: "int isn't string", deferred: false };
+  assert.equal(debugFailure([error], "ignored", ""), "error NYX0201: Type mismatch: int isn't string");
+  assert.equal(debugFailure([], "NYX0045: nothing to run", ""), "NYX0045: nothing to run");
+  assert.equal(debugFailure([], undefined, "\nerror: --test names x\nmore"), "error: --test names x");
+  assert.equal(debugFailure([], undefined, ""), "nanyx ended before the debugger started");
 });

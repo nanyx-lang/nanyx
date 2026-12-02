@@ -54,6 +54,10 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   same PR: correct what a Deep dives page says about the code, mark plan items done, and move settled
   questions into the design. When something planned is built, describe it in Deep dives and cut the Work in
   progress page down to what is still open, or delete it. If you start on something that has no page, add one.
+- **Keep the README true.** The repository's `README.md` is the project's front door: what Nanyx is, how to install
+  and start, and its status. When a change makes something it says wrong (a command, an install step, a path, what is
+  built or what isn't, how CI or releases work), fix it in the same PR. A release checks its Status section. Keep it
+  short and link to the docs rather than repeating them; its ` ```nanyx ` blocks are checked as the docs' are.
 - **Keep the VS Code extension page up to date.** A change to the extension in `extension/` (a setting, a
   command, a feature, how it finds `nanyx`) updates
   [VS Code extension](docs/src/content/standard-tools/vs-code-extension.md) in the same PR.

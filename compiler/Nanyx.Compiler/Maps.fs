@@ -1,14 +1,14 @@
 namespace NyxCompiler
 
 /// The built-in `map(k, v)` type (see "Maps" in the docs' work in progress). A map literal, `[k => v, ...]`, is a call
-/// to the prelude's `__map` (see `MapSyntax`), and calling a map, `m(k)`, is a call to the prelude's `map.get`: what
+/// to the prelude's `__map` (see `MapSyntax`), and calling a map, `m(k)`, is a call to the prelude's `map.at`: what
 /// the map holds is the prelude's business, which reads and builds it through two intrinsics (see `Intrinsics`).
 module Maps =
     /// The type's name, as a type writes it, `map(string, int)`, and as the prelude's map functions are attached to it.
     let typeName = "map"
 
-    /// The function a call of a map is: `m(k)` is `map.get(m, k)`.
-    let lookup = typeName + ".get"
+    /// The function a call of a map is: `m(k)` is `map.at(m, k)`.
+    let lookup = typeName + ".at"
 
     /// The name of the type a map is held as, `__mapStore(k, v)`, which only the prelude writes.
     let storeName = "__mapStore"

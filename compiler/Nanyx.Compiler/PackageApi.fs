@@ -266,36 +266,86 @@ module PackageApi =
         | TypeWithContext(contexts, body) -> contexts, body
         | _ -> [], typeExpr
 
+    /// The defaults and `?` of `fields`, a record type's, by field: whether it is marked optional, and its default.
+    let private defaultsOf (fields: TypeRecordField list) : Map<string, bool * Expression option> =
+        fields
+        |> List.choose (function
+            | TypeField(name, _, Some fieldType, defaultValue) ->
+                match fieldType, defaultValue with
+                | OptionalFieldSyntax.Declared _ -> Some (name, (true, None))
+                | _ -> Some (name, (false, defaultValue))
+            | _ -> None)
+        |> Map.ofList
+
+    /// How the defaults and `?` of the fields both `oldFields` and `newFields` have changed, those of `what` (`the type
+    /// Options`, say), each written in `oldText` and `newText`: marking a field optional with `?`, or no longer, and
+    /// taking a default away, need a major bump, since a literal or a call that gave the field may no longer be one; adding a
+    /// default a minor one; and changing one, which changes what is filled in and nothing a build sees, a patch.
+    let private defaultChanges (what: string) (oldText: string) (newText: string) (oldFields: TypeRecordField list) (newFields: TypeRecordField list) : ApiChange list =
+        let written (text: string) (value: Expression) = if SourceSpan.isNone value.Span then "#none" else SourceSpan.textIn text value.Span
+        let olds, news = defaultsOf oldFields, defaultsOf newFields
+        olds
+        |> Map.toList
+        |> List.choose (fun (field, (wasOptional, oldDefault)) ->
+            match news |> Map.tryFind field with
+            | None -> None
+            | Some (isOptional, newDefault) ->
+                match wasOptional, isOptional, oldDefault, newDefault with
+                | false, true, _, _ -> Some { Bump = MajorBump; Description = $"the {field} of {what} was marked optional with `?`, so `{field} = #some(...)` gives an option where its type is wanted" }
+                | true, false, _, _ -> Some { Bump = MajorBump; Description = $"the {field} of {what} is no longer marked optional with `?`" }
+                | _, _, None, Some value -> Some { Bump = MinorBump; Description = $"the {field} of {what} was given the default {written newText value}" }
+                | _, _, Some value, None -> Some { Bump = MajorBump; Description = $"the default of the {field} of {what}, {written oldText value}, was taken away, so a literal or a call that leaves it out no longer is one" }
+                | _, _, Some oldValue, Some newValue when oldValue <> newValue ->
+                    Some { Bump = PatchBump; Description = $"the default of the {field} of {what} changed from {written oldText oldValue} to {written newText newValue}" }
+                | _ -> None)
+
+    /// `fields` without their defaults, and each marked optional with `?` written as the union it is: what a record of
+    /// them is, as a type.
+    let private withoutDefaults (fields: TypeRecordField list) =
+        fields |> List.map (function TypeField(name, mutability, fieldType, _) -> TypeField(name, mutability, fieldType, None) | other -> other)
+
+    /// The fields of the record the def's type `typeExpr`'s function takes, after any contexts.
+    let private parameterFields (typeExpr: TypeExpr) =
+        match (splitContexts typeExpr |> snd).Kind with
+        | TypeFunc({ Kind = TypeRecord fields }, _) -> fields
+        | _ -> []
     /// How the def `name`'s type changed from `oldSignature` to `newSignature`: no change another package can see, a
     /// requirement dropped or a type made more general, which needs a minor bump, or anything else, which needs a major
     /// one.
-    let private defChanges (name: string) (oldSignature: string) (newSignature: string) : ApiChange list =
+    let rec private defChanges (name: string) (oldSignature: string) (newSignature: string) : ApiChange list =
         let changed = { Bump = MajorBump; Description = $"the type of {name} changed from {oldSignature} to {newSignature}" }
+        // The text each signature is parsed from, as `parseType` writes it, where its defaults are.
+        let parsedText (signature: string) = $"def api: {signature}"
         match parseType oldSignature, parseType newSignature with
         | Some oldType, Some newType ->
-            let oldContexts, oldBody = splitContexts oldType
-            let newContexts, newBody = splitContexts newType
-            match matching Map.empty newBody oldBody with
-            | None -> [ changed ]
-            | Some bound ->
-                let written (contexts: TypeExpr list) = contexts |> List.map (fun context -> context.Kind)
-                let newContexts = newContexts |> List.map (substitute bound) |> written
-                let oldContexts = written oldContexts
-                let required = newContexts |> List.filter (fun context -> not (List.contains context oldContexts))
-                let dropped = oldContexts |> List.filter (fun context -> not (List.contains context newContexts))
-                let isRenaming =
-                    let targets = bound |> Map.values |> List.ofSeq
-                    targets |> List.forall (function TypeVar _ -> true | _ -> false) && (List.distinct targets).Length = targets.Length
-                if not required.IsEmpty then
-                    [ { Bump = MajorBump; Description = $"{name} requires a context it didn't: its type changed from {oldSignature} to {newSignature}" } ]
-                elif not dropped.IsEmpty then
-                    [ { Bump = MinorBump; Description = $"{name} no longer requires a context: its type changed from {oldSignature} to {newSignature}" } ]
-                elif not isRenaming then
-                    [ { Bump = MinorBump; Description = $"the type of {name} was made more general, from {oldSignature} to {newSignature}" } ]
-                else
-                    []
+            defaultChanges name (parsedText oldSignature) (parsedText newSignature) (parameterFields oldType) (parameterFields newType)
+            @ typeChangesOf name oldSignature newSignature oldType newType changed
         | _ when oldSignature = newSignature -> []
         | _ -> [ changed ]
+
+    /// How the def `name`'s type, parsed as `oldType` and `newType`, changed, but for its parameters' defaults and `?`.
+    and private typeChangesOf (name: string) (oldSignature: string) (newSignature: string) (oldType: TypeExpr) (newType: TypeExpr) (changed: ApiChange) : ApiChange list =
+        let oldContexts, oldBody = splitContexts oldType
+        let newContexts, newBody = splitContexts newType
+        match matching Map.empty newBody oldBody with
+        | None -> [ changed ]
+        | Some bound ->
+            let written (contexts: TypeExpr list) = contexts |> List.map (fun context -> context.Kind)
+            let newContexts = newContexts |> List.map (substitute bound) |> written
+            let oldContexts = written oldContexts
+            let required = newContexts |> List.filter (fun context -> not (List.contains context oldContexts))
+            let dropped = oldContexts |> List.filter (fun context -> not (List.contains context newContexts))
+            let isRenaming =
+                let targets = bound |> Map.values |> List.ofSeq
+                targets |> List.forall (function TypeVar _ -> true | _ -> false) && (List.distinct targets).Length = targets.Length
+            if not required.IsEmpty then
+                [ { Bump = MajorBump; Description = $"{name} requires a context it didn't: its type changed from {oldSignature} to {newSignature}" } ]
+            elif not dropped.IsEmpty then
+                [ { Bump = MinorBump; Description = $"{name} no longer requires a context: its type changed from {oldSignature} to {newSignature}" } ]
+            elif not isRenaming then
+                [ { Bump = MinorBump; Description = $"the type of {name} was made more general, from {oldSignature} to {newSignature}" } ]
+            else
+                []
 
     /// The names of the fields of `fields`.
     let private fieldNames (fields: TypeRecordField list) =
@@ -328,9 +378,17 @@ module PackageApi =
                 // A parameter renamed is the same type.
                 let renamed = List.zip newParameters (oldParameters |> List.map TypeVar) |> Map.ofList
                 let newShape = substitute renamed newShape
+                // A field's default and `?` are compared apart from what the type is (see `defaultChanges`).
+                let defaults, oldShape, newShape =
+                    match oldShape.Kind, newShape.Kind with
+                    | TypeRecord oldFields, TypeRecord newFields ->
+                        defaultChanges name oldDefinition newDefinition oldFields newFields,
+                        { oldShape with Kind = TypeRecord(withoutDefaults oldFields) },
+                        { newShape with Kind = TypeRecord(withoutDefaults newFields) }
+                    | _ -> [], oldShape, newShape
                 let shapes =
                     match oldShape.Kind, newShape.Kind with
-                    | _ when oldShape = newShape -> []
+                    | _ when oldShape = newShape -> defaults
                     | (TypeRecord oldFields | TypeOpenRecord(oldFields, _)), (TypeRecord newFields | TypeOpenRecord(newFields, _)) ->
                         let oldNames, newNames = fieldNames oldFields, fieldNames newFields
                         let removed = oldNames |> List.filter (fun field -> not (List.contains field newNames))

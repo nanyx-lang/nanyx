@@ -39,6 +39,9 @@ type SourceText(source: string) =
     /// Whether the list at `span` is written as a table (see `TableSyntax`).
     member _.IsTable (span: SourceSpan) = valid span && TableSyntax.startsAt source span.Start
 
+    /// The field names of the header of the table at `span`, as they are written.
+    member _.TableHeader (span: SourceSpan) = TableSyntax.headerAt source span.Start
+
     /// The character at `offset`, or `'\000'` outside the source.
     member _.CharAt offset = if offset >= 0 && offset < source.Length then source[offset] else '\000'
     /// The offsets between `start` and `finish` where `word` is written as a word of its own, in order.
@@ -58,6 +61,14 @@ type SourceText(source: string) =
         while i < source.Length && Char.IsWhiteSpace source[i] do
             i <- i + 1
         if i >= 0 && i < source.Length then source[i] else '\000'
+
+    /// Whether a line break comes after `offset` before anything but spaces: whether the bracket before `offset` ends
+    /// its line.
+    member _.LineBreakAt offset =
+        let mutable i = offset
+        while i >= 0 && i < source.Length && (source[i] = ' ' || source[i] = '\t') do
+            i <- i + 1
+        i >= 0 && i < source.Length && (source[i] = '\n' || source[i] = '\r')
 
     /// The last character before `offset` that is not whitespace.
     member _.PreviousChar offset =

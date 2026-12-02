@@ -486,16 +486,24 @@ and private lambdaBody (c: Cursor) : Expression =
         blockOf c start (List.ofSeq statements)
 
 /// A lambda parameter: a name and its type if written, `x` or `x: int`, noted as declared by
-/// the lambda.
+/// the lambda, with a default, `x = 3`, or `?`, `x?`, if it has one (see `LambdaDefaultSyntax`).
 and private parameter (c: Cursor) (annotation: Cursor -> TypeExpr) : Identifier * TypeExpr option =
     let name, span = identifierWithSpan c
     c.NoteName name span
+    let isOptional = c.Adjacent && c.Is(Operator, "?")
+    if isOptional then c.Take() |> ignore
     let typeOpt =
         if c.Is Colon && c.OnSameLine then
             c.Take() |> ignore
             Some(annotation c)
         else None
-    name, typeOpt
+    let defaultValue =
+        if not isOptional && c.Is Equals && c.OnSameLine then
+            c.Take() |> ignore
+            Some(expression Crossing c)
+        else None
+    if isOptional || defaultValue.IsSome then name, Some(LambdaDefaultSyntax.parameterType typeOpt defaultValue)
+    else name, typeOpt
 
 /// A parameter in brackets, `(x: int -> int)`, whose type may be a function type without brackets of its own.
 and private bracketedParameter (c: Cursor) =

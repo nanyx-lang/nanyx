@@ -14,7 +14,7 @@ open NyxCompiler.Contexts
 open NyxCompiler.ContextInstances
 
 /// The function a call of a value of the type `ty` is read as, when the value is a map or an array, as far as `state`
-/// knows yet: `m(k)` is `map.get(m, k)` and `xs(i)` is `array.at(xs, i)`.
+/// knows yet: `m(k)` is `map.at(m, k)` and `xs(i)` is `array.at(xs, i)`.
 let private lookupOf (state: InferState) (ty: Ty) =
     match Unifier.unalias (resolveSoFar state ty) with
     | Maps.MapType _ -> Some Maps.lookup
@@ -22,7 +22,7 @@ let private lookupOf (state: InferState) (ty: Ty) =
     | _ -> None
 
 /// `expr`, a call of the map or array `collection` with `args`: a lookup, read as the call of `lookupName`,
-/// `map.get(m, args...)` or `array.at(xs, args...)` (see `lookupOf`), and recorded in `ReadAs` to be written as it. The
+/// `map.at(m, args...)` or `array.at(xs, args...)` (see `lookupOf`), and recorded in `ReadAs` to be written as it. The
 /// call keeps the node of `expr`, which is what its types and the instances it finds are recorded by.
 let private inferLookup
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
@@ -158,7 +158,10 @@ let rec internal inferCall
                                 errors <- errors @ [ NameSuggestions.unknown DiagnosticCodes.UnknownMember nameSpan $"The record has no member '{fieldName}' to update" fields.Keys fieldName ]
                             | Some fieldTy ->
                                 match inferExpr env current valueExpr with
-                                | Ok (typedValue, next) -> current <- addConstraintAt valueExpr.Span typedValue.Type fieldTy next
+                                | Ok (typedValue, next) ->
+                                    match FieldDefaults.valueForOptional next typedBase baseExpr fieldName valueExpr typedValue with
+                                    | Some error -> errors <- errors @ [ error ]
+                                    | None -> current <- addConstraintAt valueExpr.Span typedValue.Type fieldTy next
                                 | Error err -> errors <- errors @ err
                         | PositionalField valueExpr -> errors <- errors @ [ Diagnostics.at DiagnosticCodes.InvalidRecordUpdate valueExpr.Span "This field has no name, and `with` updates fields by name: write `name = value`" ]
                     if errors.IsEmpty then Ok (mkTypedExpr expr typedBase.Type None None None, current)
@@ -205,6 +208,15 @@ let rec internal inferCall
     | CollectionSyntax.Construct(typeName, _, _) when (TypeEnv.tryFind name env).IsNone ->
         Error [ CollectionLiterals.noFromArray calleeSpan typeName ]
     | _ ->
+    // A direct call of a def or a context's member whose parameters have defaults is read with them filled in, and with
+    // what it gives an optional parameter as the option it is (see `FieldDefaults.fillParameters`).
+    let args, state =
+        match TypeEnv.tryFind name env with
+        | Some { Symbol = Some symbol; Type = calleeTy } when state.ParameterDefaults.ContainsKey symbol ->
+            match Unifier.unalias calleeTy with
+            | TyFunc(input, _, _) -> FieldDefaults.fillParameters state expr state.ParameterDefaults.[symbol] input args
+            | _ -> args, state
+        | _ -> args, state
     // A call that gives its callee another number of arguments than it takes says so, and is checked no further: what
     // else it reports, such as a context the callee requires, would only be about the wrong call (see `ArgumentCount`).
     // One argument given for several is inferred to see whether it is a tuple of them, and what inferring it found is
@@ -477,6 +489,9 @@ let rec internal inferCall
                 // What a bounded type's constructor makes must be within its bound, once its arguments are known.
                 if not info.Bound.IsEmpty then
                     current <- { current with PendingBounds = (expr.Span, info, madeTy) :: current.PendingBounds }
+                // What the call gives an optional field is the option it is (see `FieldDefaults`).
+                let args, optioned = FieldDefaults.optionalCallArguments current info args
+                current <- optioned
                 let argResults =
                     args
                     |> List.map (fun arg ->
@@ -522,6 +537,7 @@ let rec internal inferCall
                     | None ->
                     let argTys = typedArgs |> List.map (fun typedExpr -> typedExpr.Type)
                     let inputTy, fitted = UseDischarge.fit env current expr underlying args (inputTypeFromArgs argTys)
+                    let inputTy, fitted = FieldDefaults.fillCall fitted expr info underlying args inputTy
                     ScopedTypes.requireContext env (addAssignableConstraint inputTy underlying fitted) expr name info calleeSpan
                     |> Result.map (fun next -> mkTypedExpr expr madeTy None None None, next)
                 else

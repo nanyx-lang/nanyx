@@ -142,6 +142,9 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         | FunctionCall(n, _, [ Kind (RecordExpr fields) ]) when n = SpreadSyntax.builtIn -> recordFieldsDoc true e.Span.Start e.Span.End fields
         | AssignSyntax.Call(target, value) -> cat [ expr operandPosition target; text " := "; expr { full with Tail = position.Tail } value ]
         | CellPassingSyntax.Argument cell -> cat [ text "mut "; expr full cell ]
+        // `Options(...o, timeout = 5)`: arguments that start with a spread are a record with spreads, in the call's brackets.
+        | FunctionCall(n, _, [ { Kind = FunctionCall(spread, _, [ Kind (RecordExpr fields) ]) } as record ]) when spread = SpreadSyntax.builtIn ->
+            cat [ text (Names.written n); recordFieldsDoc true record.Span.Start record.Span.End fields ]
         | FunctionCall(n, nameSpan, args) ->
             let written = Names.written n
             cat [ text written; callArguments e (nameEnd nameSpan (e.Span.Start + written.Length)) args ]
@@ -561,9 +564,10 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
     ///     | #rectangle(width: float, height: float)
     ///
     /// A union written on one line that fits stays on it. The comments among a union's cases stay where they were written
-    /// (see `unionPerLine`). A record of more than three fields, or with a comment among
-    /// them, or too long for one line, has one field per line, named fields separated by newlines and positional ones
-    /// followed by commas (the parser takes nothing else after them):
+    /// (see `unionPerLine`). A record written with a line break right after its `(`, or with a comment among its fields,
+    /// or too long for one line, has one field per line, named fields separated by newlines and positional ones followed
+    /// by commas (the parser takes nothing else after them). One written with a field after its `(` that fits stays on
+    /// one line, however its fields were broken:
     ///
     ///   type Product = (
     ///     sku: string
@@ -580,7 +584,10 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         let hasAttribute fields = fields |> List.exists (function TypeFieldAttribute _ -> true | _ -> false)
         let afterEquals = cat [ for m in modifiers -> cat [ text " "; m ] ]
         match body.Kind with
-        | TypeRecord fields when fields.Length > 3 || hasAttribute fields || (sourceText.Valid body.Span && hasCommentsIn body.Span.Start body.Span.End) ->
+        | TypeRecord fields when
+            hasAttribute fields
+            || (sourceText.Valid body.Span && (sourceText.LineBreakAt(body.Span.Start + 1) || hasCommentsIn body.Span.Start body.Span.End))
+            ->
             cat [ afterEquals; text " "; recordPerLine body fields ]
         // Laying the record out one field per line places the comments up to the end of its line, so it is only offered
         // where the line has none.
@@ -634,7 +641,7 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
     and recordPerLine (body: TypeExpr) (fields: TypeRecordField list) : Doc =
         let isPositional field =
             match field with
-            | TypeField(n, false, Some _, None) -> n.Length > 0 && Seq.forall Char.IsDigit n
+            | TypeField(n, false, Some _, _) -> n.Length > 0 && Seq.forall Char.IsDigit n
             | _ -> false
         // A field's own text is not kept; its type's span stands in for where it is.
         let spanOf field =

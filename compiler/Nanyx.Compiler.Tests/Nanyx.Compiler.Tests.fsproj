@@ -45,6 +45,8 @@
     <Compile Include="Features\Calls\CallCheckTimeTests.fs" />
     <Compile Include="Features\Calls\FunctionFieldCallTests.fs" />
     <Compile Include="Features\Calls\BuiltInCallTests.fs" />
+    <Compile Include="Features\Calls\ParameterDefaultTests.fs" />
+    <Compile Include="Features\Calls\LambdaDefaultTests.fs" />
     <Compile Include="Features\Chars\CharLiteralTests.fs" />
     <Compile Include="Features\Units\UnitsFixture.fs" />
     <Compile Include="Features\Units\UnitLiteralTests.fs" />
@@ -204,6 +206,7 @@
     <Compile Include="Features\Linters\RedundantTypeNameTests.fs" />
     <Compile Include="Features\Linters\UndefinedPayloadArmTests.fs" />
     <Compile Include="Features\Linters\UnconstructibleTypeTests.fs" />
+    <Compile Include="Features\Linters\DuplicateItemsTests.fs" />
     <Compile Include="Features\Linters\AllowTests.fs" />
     <Compile Include="Features\Loops\ForLoopTests.fs" />
     <Compile Include="Features\Loops\WhileLoopTests.fs" />
@@ -246,6 +249,7 @@
     <Compile Include="Features\Packages\PackageTests.fs" />
     <Compile Include="Features\Packages\PathDependencyTests.fs" />
     <Compile Include="Features\Packages\SemanticVersioningTests.fs" />
+    <Compile Include="Features\Packages\DefaultVersioningTests.fs" />
     <Compile Include="Features\Packages\ShippedPackageTests.fs" />
     <Compile Include="Features\Packages\SeededPackageTests.fs" />
     <Compile Include="Features\Packages\VersionResolutionTests.fs" />
@@ -273,6 +277,7 @@
     <Compile Include="Features\Refactorings\NamedParameterTests.fs" />
     <Compile Include="Features\Refactorings\OrganiseImportsTests.fs" />
     <Compile Include="Features\Refactorings\MoveToModuleTests.fs" />
+    <Compile Include="Features\Refactorings\MoveFileTests.fs" />
     <Compile Include="Features\Refactorings\PackageRenameTests.fs" />
     <Compile Include="Features\Refactorings\RenameTests.fs" />
     <Compile Include="Features\Refactorings\SelectionRangeTests.fs" />
@@ -283,12 +288,15 @@
     <Compile Include="Features\Refactorings\ImplementContextTests.fs" />
     <Compile Include="Features\Refactorings\WriteHoleTypesTests.fs" />
     <Compile Include="Features\Refactorings\WriteInferredTypeTests.fs" />
+    <Compile Include="Features\Refactorings\FillInFieldsTests.fs" />
     <Compile Include="Features\Tooling\CompletionTests.fs" />
     <Compile Include="Features\Tooling\ContextFlowTests.fs" />
     <Compile Include="Features\Tooling\DocumentationTests.fs" />
     <Compile Include="Features\Tooling\EvaluationTests.fs" />
     <Compile Include="Features\Tooling\HoverTests.fs" />
+    <Compile Include="Features\Tooling\DefaultHoverTests.fs" />
     <Compile Include="Features\Tooling\LibrarySearchTests.fs" />
+    <Compile Include="Features\Tooling\LibrarySearchTimeTests.fs" />
     <Compile Include="Features\Tooling\OutlineTests.fs" />
     <Compile Include="Features\Tooling\DbgSiteTests.fs" />
     <Compile Include="Features\Tooling\LiveModeTests.fs" />
@@ -329,6 +337,8 @@
     <Compile Include="Features\Types\UnknownTypeNameTests.fs" />
     <Compile Include="Features\Types\UnionsTests.fs" />
     <Compile Include="Features\Types\UnionAliasNamesTests.fs" />
+    <Compile Include="Features\Types\FieldDefaultTests.fs" />
+    <Compile Include="Features\Types\OptionalFieldTests.fs" />
     <Compile Include="Features\Workflows\LoweredTests.fs" />
     <Compile Include="Features\Workflows\WorkflowTests.fs" />
     <Compile Include="Features\Workflows\WorkflowLoopTests.fs" />

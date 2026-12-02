@@ -15,6 +15,18 @@ type RequestTracing =
     { Start: string
       Save: string -> string -> Entry list -> unit }
 
+/// What the debugger is given of a served program it debugs (`nanyx run --debug`, see `WasmServer.serveDebugging`): the
+/// listener that answers the probes of the request being answered, and what it is told as requests come and go, each by
+/// its number, from 1, in the order they came.
+type ServingDebugger =
+    { Listener: IProbeListener
+      /// A request has come, named by its method and path, `GET /todos/3`, and waits its turn.
+      Arrived: int -> string -> unit
+      /// The request's turn has come: its instance is about to run, the one before it gone.
+      Starting: int -> unit
+      /// The request is answered, or the server stopped before it was.
+      Answered: int -> unit }
+
 /// Serving a program whose host answers HTTP requests, as the HTTP host (`nanyx.http.host`) does, for local development.
 /// Such a host imports the runtime's own `nanyx:serve`: each request is answered by a fresh instance of the program,
 /// whose start function runs the host's `run`, which takes the request through `nanyx:serve` and gives back the
@@ -72,9 +84,10 @@ module WasmServer =
     /// Answers `request`, a request written as `nanyx.http/wire` reads it, with a fresh instance of `module'`, run with
     /// the standard streams `io` and the command-line arguments `arguments`, and the key-value store `keyValue`, its places
     /// in `table`, its calls dealt with as `answering` says, and each `dbg` it reaches given to `dbg`. `gate` is held while
-    /// what the instance wrote to redirected streams is copied to them. Gives how it ended, the response it gave, if it gave
-    /// one, and its calls, ended by how it ended, when they were recorded.
-    let private answerRequest engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (answering: Answering) (dbg: DbgHit -> bool) (request: byte array) =
+    /// what the instance wrote to redirected streams is copied to them. Under the debugger, its probes and its crash are
+    /// given to `listener`. Gives how it ended, the response it gave, if it gave one, and its calls, ended by how it ended,
+    /// when they were recorded.
+    let private answerRequest engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (answering: Answering) (listener: IProbeListener option) (dbg: DbgHit -> bool) (request: byte array) =
         let response = ref None
         let mutable finish = ignore
         use recorded = new MemoryStream()
@@ -116,9 +129,9 @@ module WasmServer =
                     HttpImport.define linker waits
                     TcpImport.define linker waits connections
                     defineServe linker
-                Probing.define linker table None
+                Probing.define linker table listener
                 let reported = ref None
-                CrashImport.define linker reported (ref false)
+                CrashImport.defineWith linker reported (ref false) (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
                 Probing.defineDbg linker dbg
                 finish <- WasmRunner.configureIo io arguments [] store
                 try
@@ -165,14 +178,15 @@ module WasmServer =
     /// the command-line arguments `arguments`, and the key-value store `keyValue`; a request it doesn't answer is a 500,
     /// and why is given to `report`, as is what its `dbg`s print. With `tracing`, its calls are recorded, and its trace
     /// given to `tracing.Save`. `gate` is held while what the instance wrote to redirected streams is copied to them.
-    let private answer engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (context: HttpListenerContext) =
+    /// Under the debugger, its probes are given to `listener`.
+    let private answer engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (listener: IProbeListener option) (context: HttpListenerContext) =
         let what = $"{context.Request.HttpMethod} {context.Request.Url.PathAndQuery}"
         let answering = match tracing with Some tracing -> Traced tracing.Start | None -> Untraced
         // What the handler's `dbg` prints goes to the server's log, with the request, and never into the response.
         let dbg (hit: DbgHit) =
             if hit.Kind <> FunctionEntered then report $"dbg ({what}): {hit}"
             true
-        let outcome, response, calls = answerRequest engine module' table io arguments keyValue gate answering dbg (incoming context)
+        let outcome, response, calls = answerRequest engine module' table io arguments keyValue gate answering listener dbg (incoming context)
         // The request's trace, however it ended.
         match tracing, calls with
         | Some tracing, Some calls -> tracing.Save context.Request.HttpMethod context.Request.Url.PathAndQuery calls
@@ -209,7 +223,7 @@ module WasmServer =
                 lock hits (fun () -> hits.Add hit)
                 true
             let outcome, response, _ =
-                ProgramStack.run (fun () -> answerRequest engine module' (WasmRunner.spanTable program) io arguments (KeyValueImport.Store.InMemory()) (obj ()) (ReplayedFrom(start, entries)) dbg [||])
+                ProgramStack.run (fun () -> answerRequest engine module' (WasmRunner.spanTable program) io arguments (KeyValueImport.Store.InMemory()) (obj ()) (ReplayedFrom(start, entries)) None dbg [||])
             Ok { Outcome = outcome; Response = response |> Option.bind HttpImport.responseOf; Dbg = List.ofSeq hits }
 
     /// Serves `program` on `port` of this machine until `stop` is cancelled, answering each request with a fresh
@@ -252,12 +266,69 @@ module WasmServer =
                             // the stack a program runs with (see `ProgramStack`).
                             let task =
                                 Task.Factory.StartNew(
-                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report tracing context)),
+                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report tracing None context)),
                                     TaskCreationOptions.LongRunning)
                             answering.TryAdd(task, ()) |> ignore
                             task.ContinueWith(fun (finished: Task) -> answering.TryRemove finished |> ignore) |> ignore
                     with :? OperationCanceledException -> ()
                 finally
                     Task.WaitAll(answering.Keys |> Array.ofSeq, TimeSpan.FromSeconds 5.0) |> ignore
+                    listener.Stop()
+                Ok()
+
+    /// `serve`, under the debugger (`nanyx run --debug`): `program`, built with debug probes, is served on `port` until
+    /// `stop` is cancelled, and its requests are answered one at a time, on the thread that calls it, in the order they
+    /// came, the others waiting their turn, so that a request stopped at a breakpoint never has another run beside it.
+    /// Each request's probes and crash are given to `debugger.Listener`, and `debugger` is told as each comes, starts and
+    /// is answered. No request is traced. What the debugger raises in a probe, to end the session, stops serving and is
+    /// raised again.
+    let serveDebugging
+        (io: ProgramIo)
+        (arguments: string list)
+        (program: Program)
+        (keyValue: KeyValueImport.Store)
+        (port: int)
+        (stop: CancellationToken)
+        (listening: string -> unit)
+        (report: string -> unit)
+        (debugger: ServingDebugger)
+        : Result<unit, RunError> =
+        use engine = ProgramStack.engine id
+        match WasmRunner.compile engine program with
+        | Error error -> Error error
+        | Ok module' ->
+            use module' = module'
+            use listener = new HttpListener()
+            let address = $"http://localhost:{port}/"
+            listener.Prefixes.Add address
+            match (try listener.Start(); None with :? HttpListenerException as ex -> Some ex.Message) with
+            | Some reason -> Error(CannotServe(port, reason))
+            | None ->
+                listening address
+                let gate = obj ()
+                let table = WasmRunner.spanTable program
+                use waiting = new Collections.Concurrent.BlockingCollection<int * HttpListenerContext>()
+                // The requests are taken as they come, each told to the debugger then, and answered in turn below.
+                let accepting =
+                    Thread(
+                        (fun () ->
+                            let mutable number = 0
+                            try
+                                while not stop.IsCancellationRequested do
+                                    let context = listener.GetContextAsync().WaitAsync(stop).GetAwaiter().GetResult()
+                                    number <- number + 1
+                                    debugger.Arrived number $"{context.Request.HttpMethod} {context.Request.Url.PathAndQuery}"
+                                    waiting.Add((number, context))
+                            with _ -> ()),
+                        IsBackground = true)
+                accepting.Start()
+                try
+                    try
+                        for number, context in waiting.GetConsumingEnumerable stop do
+                            debugger.Starting number
+                            try ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report None (Some debugger.Listener) context)
+                            finally debugger.Answered number
+                    with :? OperationCanceledException -> ()
+                finally
                     listener.Stop()
                 Ok()

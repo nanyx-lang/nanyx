@@ -159,10 +159,13 @@ let rec private doubleQuoted (c: Cursor) : Expression =
     if parts |> Seq.exists (function StringExpr _ -> true | StringText _ -> false) then Expression.at span (InterpolatedString(List.ofSeq parts))
     else Expression.at span (LiteralExpr(StringLit(parts |> Seq.choose (function StringText text -> Some text | StringExpr _ -> None) |> String.concat "")))
 
-/// `name = value` or `value`, a field of a record or tuple, or an argument.
+/// `name = value` or `value`, a field of a record or tuple, or an argument. `name? = value` gives an optional field an
+/// option as it is (see `OptionalFieldSyntax`).
 and private recordField (c: Cursor) : RecordField =
     let named () =
         let fieldName, nameSpan = name c
+        let isOptional = c.Adjacent && c.Is(Operator, "?")
+        if isOptional then c.Take() |> ignore
         c.Expect Equals |> ignore
         // A value on the lines after the `=`, indented further, is a block the layout pass opens, as a def's is (rule 2):
         // its single expression, or its statements.
@@ -174,6 +177,7 @@ and private recordField (c: Cursor) : RecordField =
                 | { Kind = Block [ { Kind = ExprStatement single } ] } -> single
                 | block -> block
             | _ -> expression Crossing c
+        let value = if isOptional then OptionalFieldSyntax.given value else value
         c.Declare NamedFieldValue value.Id [ fieldName, nameSpan ]
         NamedField(fieldName, value)
     // `named` takes a name and then expects `=`: where a name has no `=` after it, it would fail there, and is not tried.
@@ -181,6 +185,7 @@ and private recordField (c: Cursor) : RecordField =
         if c.Is BacktickedName then true
         elif not (c.Is Name || c.Is Keyword) then false
         elif c.IsAt(1, Equals) then true
+        elif c.AdjacentAt 1 && c.IsAt(1, Operator, "?") && c.IsAt(2, Equals) then true
         else
             c.NoteAt(1, "`=`")
             false
@@ -205,8 +210,10 @@ and internal unbracketedFields (c: Cursor) : RecordField list * SourceSpan =
     fields, c.SpanFrom start
 
 /// `(args)`, as a call's arguments: none, one, a tuple of them, or a record, and the lambda after them on the line,
-/// a trailing one, if there is one.
+/// a trailing one, if there is one. Arguments that start with a spread, `T(...t, x = 1)`, are a record with spreads
+/// (see `SpreadSyntax`), as they are in brackets alone.
 and private callArguments (c: Cursor) : Expression list =
+    if c.Is LeftParen && c.IsAt(1, Ellipsis) then [ bracketed c ] else
     let fields =
         if c.Is LeftParen && (match c.At 1 with Code next -> next.Kind = RightParen | _ -> false) then
             c.Take() |> ignore
@@ -396,7 +403,8 @@ and private bracketItems (c: Cursor) : Choice<Choice<Expression list, Expression
 /// A table (see `TableSyntax`): a header row of field names, `| a | b |`, and then rows of cells, each on a line of its
 /// own and spanning its `|`s, in `[` and `]`: the list of a record for each row, with the header's fields. The header
 /// row starts on the line after the `[` and the `]` goes on a line of its own, or the header follows the `[` straight
-/// away, `[| a | b |`, and the `]` the last row's `|`.
+/// away, `[| a | b |`, and the `]` the last row's `|`. A blank cell, `|  |`, leaves its field out of its row's record,
+/// so that the field takes its default, or none for an optional one.
 and private table (c: Cursor) : Expression =
     let start = c.Start
     c.Expect LeftBracket |> ignore
@@ -412,16 +420,20 @@ and private table (c: Cursor) : Expression =
         c.Take() |> ignore
         let cells = ResizeArray()
         while c.OnSameLine && not (c.Is RightBracket) do
-            cells.Add(expression Crossing c)
-            if not c.OnSameLine then raise NoMatch
+            if c.Is Bar then cells.Add None
+            else
+                cells.Add(Some(expression Crossing c))
+                if not c.OnSameLine then raise NoMatch
             c.Expect Bar |> ignore
         if cells.Count <> header.Count then
-            c.Report rowStart $"This row has {cells.Count} cells, but the table's header names {header.Count} fields: each row has a value for each field"
+            c.Report rowStart $"This row has {cells.Count} cells, but the table's header names {header.Count} fields: each row has a cell for each field, left blank to leave the field out"
         let fields =
             Seq.zip header cells
-            |> Seq.map (fun ((field, fieldSpan), value) ->
-                c.Declare NamedFieldValue value.Id [ field, fieldSpan ]
-                NamedField(field, value))
+            |> Seq.choose (fun ((field, fieldSpan), cell) ->
+                cell
+                |> Option.map (fun value ->
+                    c.Declare NamedFieldValue value.Id [ field, fieldSpan ]
+                    NamedField(field, value)))
             |> List.ofSeq
         rows.Add(Expression.at (c.SpanFrom rowStart) (RecordExpr fields))
     if rows.Count = 0 then c.Report c.LastEnd "A table literal has a row of values under its header"

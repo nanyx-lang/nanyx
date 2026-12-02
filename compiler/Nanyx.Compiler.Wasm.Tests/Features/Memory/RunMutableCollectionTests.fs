@@ -27,7 +27,7 @@ def main = {
   println(result)
 }
 """
-    runSource (source.ReplaceLineEndings "\n") |> assertRan "(#some(b), #some(a), 1, #some(a), #none, true, [1, 2])\n"
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "(#some(b), #some(a), 1, #some(a), #empty, true, [1, 2])\n"
 
 [<Fact>]
 let ``Run - a reverse Polish calculator keeps its numbers on a stack`` () =
@@ -60,7 +60,11 @@ def evaluate: string -> #some(float) | #none = { text ->
                 | #some(answer) -> stack \push(answer)
                 | #none -> ok := false
             | _ -> ok := false
-    if ok and MStack.length(stack) == 1 then stack \pop else #none
+    if ok and MStack.length(stack) == 1 then
+      match stack \pop
+        | #some(answer) -> #some(answer)
+        | #empty -> #none
+    else #none
   }
 }
 

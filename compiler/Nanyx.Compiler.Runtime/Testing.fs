@@ -114,8 +114,9 @@ module WasmTester =
     /// test marked `@test(#io)` runs in `directory`, which it may read and write, with the environment variables
     /// `variables`; any other reaches no directory and sees none. A build that exports its start function, by `start`,
     /// has it called once it is instantiated, and its calls of what is outside it go through the wrappers `recording`
-    /// asks for, defined before then, as `nanyx run --record` and `--replay` define them.
-    let private runOne (engine: Engine) (module': Module) (table: SpanTable option) (directory: string) (variables: (string * string) list) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (index: int) (test: ListedTest) =
+    /// asks for, defined before then, as `nanyx run --record` and `--replay` define them. A test run under the debugger has its
+    /// probes answered by `listener`, and is never stopped for running long, since the debugger stops it.
+    let private runOne (engine: Engine) (module': Module) (table: SpanTable option) (directory: string) (variables: (string * string) list) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (index: int) (test: ListedTest) =
         ProgramStack.run <| fun () ->
             let output = StringBuilder()
             let hits = ResizeArray<DbgHit>()
@@ -149,7 +150,7 @@ module WasmTester =
                         linker.DefineWasi()
                         AsyncImport.define linker (AsyncImport.Waits())
                     define linker index test seed output
-                    Probing.define linker table None
+                    Probing.define linker table listener
                     Probing.defineDbg linker (fun hit ->
                         lock output (fun () ->
                             // A function's entry has no text to write.
@@ -157,13 +158,13 @@ module WasmTester =
                             hits.Add hit)
                         true)
                     let reported = ref None
-                    CrashImport.define linker reported deferred
+                    CrashImport.defineWith linker reported deferred (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
                     // What a `#io` test's `Console` writes goes to its standard output, which is kept with its output.
                     let variables, directories = if test.Io then variables, [ directory ] else [], []
                     finish <- WasmRunner.configureIo (Redirected(input, printed, errors, variables)) [ test.FullName ] directories store
                     // The store is interrupted at the next epoch, which the timer starts once the test has had its time.
                     store.SetEpochDeadline 1UL
-                    use _ = new Timer((fun _ -> engine.IncrementEpoch()), null, timeout, Timeout.InfiniteTimeSpan)
+                    use _ = if listener.IsSome then null else new Timer((fun _ -> engine.IncrementEpoch()), null, timeout, Timeout.InfiniteTimeSpan)
                     try
                         let instance = linker.Instantiate(store, module')
                         session |> Option.iter (RecordedImports.connect engine store module' instance connections ignore)
@@ -196,14 +197,8 @@ module WasmTester =
               Dbg = lock output (fun () -> List.ofSeq hits)
               Calls = calls }
 
-    /// Runs the tests of the test build `wasm` (see `TestTable`) that `selected` chooses, one at a time and each in an
-    /// instance of its own, with `seed` for their `Random`, stopping each that runs for longer than `timeout`, and gives
-    /// each to `report` as it ends; a `#io` test runs in `directory`, the package's or the script's, with the environment
-    /// variables `variables`. A build that exports its start function gives its name, `start`, and its tests' calls go
-    /// as `recording` says: recorded, for each test's trace, unless the build makes a call a recording can't hold (see
-    /// `RecordedImports.unsupported`), when they are made unrecorded; or answered from a trace. Gives the runs, in the
-    /// order of their indexes, or why the build can't be run.
-    let run (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+    /// `run`, with each test's probes answered by `listener`, if there is one, and `starting` called before each test.
+    let private runAll (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
         use engine = ProgramStack.engine (fun config -> config.WithEpochInterruption true)
         match WasmRunner.compile engine (Binary wasm) with
         | Error error -> Error error
@@ -215,7 +210,24 @@ module WasmTester =
             |> List.indexed
             |> List.filter (snd >> selected)
             |> List.map (fun (index, test) ->
-                let run = runOne engine module' table directory variables seed timeout start recording index test
+                starting ()
+                let run = runOne engine module' table directory variables seed timeout start recording listener index test
                 report run
                 run)
             |> Ok
+
+    /// Runs the tests of the test build `wasm` (see `TestTable`) that `selected` chooses, one at a time and each in an
+    /// instance of its own, with `seed` for their `Random`, stopping each that runs for longer than `timeout`, and gives
+    /// each to `report` as it ends; a `#io` test runs in `directory`, the package's or the script's, with the environment
+    /// variables `variables`. A build that exports its start function gives its name, `start`, and its tests' calls go
+    /// as `recording` says: recorded, for each test's trace, unless the build makes a call a recording can't hold (see
+    /// `RecordedImports.unsupported`), when they are made unrecorded; or answered from a trace. Gives the runs, in the
+    /// order of their indexes, or why the build can't be run.
+    let run (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+        runAll wasm directory variables selected seed timeout start recording None ignore report
+
+    /// `run`, for a build with debug probes, under the debugger (`nanyx test --debug`): each test's probes are answered by
+    /// `listener`, `starting` is called before each test starts, its frames being new, and no test is stopped for running
+    /// long. Its calls of what is outside it are made, and not recorded.
+    let runListening (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (listener: IProbeListener) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+        runAll wasm directory variables selected seed defaultTimeout None Unrecorded (Some listener) starting report

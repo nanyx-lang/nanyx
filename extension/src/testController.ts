@@ -1,16 +1,26 @@
 import { spawn } from "child_process";
+import { randomUUID } from "crypto";
+import * as fs from "fs";
+import * as os from "os";
 import { LanguageClient } from "vscode-languageclient/node";
 import * as path from "path";
 import * as vscode from "vscode";
 import { testHits } from "./dbgValues";
 import { DbgView } from "./dbgView";
+import { portWritten } from "./debugger";
 import {
   buildFailureMessage,
+  debugFailure,
+  debugRunArguments,
   DiagnosticEvent,
+  failureShownAs,
+  hasEntry,
   isListed,
   LineSplitter,
   ListedTest,
   Listing,
+  ListingError,
+  ListingFailure,
   mapLimited,
   ModuleTests,
   moduleId,
@@ -34,15 +44,32 @@ interface ServerListing {
   built: boolean;
   tests: ListedTest[];
   error?: string;
+  manifest?: string;
+  errors?: ListingError[];
 }
 
 /** The command a "Run test" link runs, with the test item's ID. */
 export const COMMAND_RUN_TEST = "nanyx.runTest";
 
+/** The command a "Debug test" link runs, with the test item's ID. */
+export const COMMAND_DEBUG_TEST = "nanyx.debugTest";
+
+/** How long a debug run waits for `nanyx test --debug` to say which port it listens on: long enough for a first build. */
+const listenWithin = 120_000;
+
 /** How many of a run's tests passed, and how many didn't. */
 export interface TestCounts {
   passed: number;
   failed: number;
+}
+
+/** The text of `file`, or `fallback` when it can't be read. */
+function readOr(file: string, fallback: string): string {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return fallback;
+  }
 }
 
 /** What the explorer knows of a package, or a script: where `nanyx test` runs it, and its modules' tests. */
@@ -93,6 +120,9 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
       await this.run(request, token);
     }, true);
+    this.controller.createRunProfile("Debug", vscode.TestRunProfileKind.Debug, async (request, token) => {
+      await this.run(request, token, false, true);
+    }, true);
     const watcher = vscode.workspace.createFileSystemWatcher("**/*.{nyx,nyxp}");
     const later = (uri: vscode.Uri) => this.refreshLater(uri.fsPath);
     this.disposables.push(
@@ -104,7 +134,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       watcher.onDidDelete(later),
       vscode.workspace.onDidOpenTextDocument((document) => document.languageId === "nanyx" && document.uri.scheme === "file" && later(document.uri)),
       vscode.languages.registerCodeLensProvider({ language: "nanyx" }, this),
-      vscode.commands.registerCommand(COMMAND_RUN_TEST, (id: string) => this.runOne(id))
+      vscode.commands.registerCommand(COMMAND_RUN_TEST, (id: string) => this.runOne(id)),
+      vscode.commands.registerCommand(COMMAND_DEBUG_TEST, (id: string) => this.runOne(id, true))
     );
   }
 
@@ -184,6 +215,10 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     this.roots.clear();
     const items: vscode.TestItem[] = [];
     for (const { target, directory, listing } of this.listings.values()) {
+      if (listing.failure) {
+        items.push(this.failedItem(target, listing.failure));
+        continue;
+      }
       if (listing.tests.length === 0) {
         continue;
       }
@@ -197,7 +232,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
 
   /**
    * The listing of `target`'s tests, as the language server's `nanyx/tests` gives it from a check in its own process,
-   * which reuses the modules it has checked already: none when it can't list them, which it logs.
+   * which reuses the modules it has checked already: none when it can't list them, which it logs, and for a package
+   * whose manifest it can't read, why.
    */
   private async list(client: LanguageClient, target: string, token: vscode.CancellationToken): Promise<Listing> {
     try {
@@ -205,7 +241,10 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       if (listed.error) {
         this.log(`Listing the tests of ${target}: ${listed.error}`);
       }
-      return { built: listed.built, tests: listed.tests };
+      const failure: ListingFailure | undefined = listed.error
+        ? { error: listed.error, manifest: listed.manifest ?? undefined, errors: listed.errors ?? [] }
+        : undefined;
+      return { built: listed.built, tests: listed.tests, failure };
     } catch (error) {
       if (!token.isCancellationRequested) {
         this.log(`Listing the tests of ${target}: ${error instanceof Error ? error.message : String(error)}`);
@@ -231,14 +270,32 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     return item;
   }
 
-  /** A "Run test" link above each test of `document`. */
+  /**
+   * The item of the package `target`, whose tests couldn't be listed for `failure`: marked errored, with its first error
+   * as its description and every error in its message, and opening the manifest at the first error when clicked.
+   */
+  private failedItem(target: string, failure: ListingFailure): vscode.TestItem {
+    const shown = failureShownAs(failure);
+    const item = this.controller.createTestItem(rootId(target), path.basename(target), shown.place && vscode.Uri.file(shown.place.path));
+    if (shown.place) {
+      item.range = new vscode.Range(shown.place.line, shown.place.character, shown.place.line, shown.place.character);
+    }
+    item.description = shown.description;
+    item.error = shown.message;
+    return item;
+  }
+
+  /** A "Run test" link and a "Debug test" link above each test of `document`. */
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const lenses: vscode.CodeLens[] = [];
     this.controller.items.forEach((root) =>
       root.children.forEach((module) =>
         module.children.forEach((test) => {
           if (test.uri?.fsPath === document.uri.fsPath && test.range) {
-            lenses.push(new vscode.CodeLens(test.range, { title: "Run test", command: COMMAND_RUN_TEST, arguments: [test.id] }));
+            lenses.push(
+              new vscode.CodeLens(test.range, { title: "Run test", command: COMMAND_RUN_TEST, arguments: [test.id] }),
+              new vscode.CodeLens(test.range, { title: "Debug test", command: COMMAND_DEBUG_TEST, arguments: [test.id] })
+            );
           }
         })
       )
@@ -246,22 +303,38 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     return lenses;
   }
 
-  /** Runs the test whose item has the ID `id`, as its "Run test" link does. */
-  private async runOne(id: string): Promise<void> {
+  /** Runs the test whose item has the ID `id`, as its "Run test" link does, or debugs it, as its "Debug test" link does. */
+  private async runOne(id: string, debug = false): Promise<void> {
     let found: vscode.TestItem | undefined;
     this.controller.items.forEach((root) => root.children.forEach((module) => (found ??= module.children.get(id))));
     if (found) {
       const cancel = new vscode.CancellationTokenSource();
-      await this.run(new vscode.TestRunRequest([found]), cancel.token);
+      await this.run(new vscode.TestRunRequest([found]), cancel.token, false, debug);
       cancel.dispose();
     }
   }
 
   /**
-   * Runs what `request` chooses, a run of `nanyx test` for each package or script it chooses from, and gives how many
-   * of its tests passed and how many didn't.
+   * Debugs the tests written in `file`, a full path, as **Nanyx: Debug the current file** does for a test file: one
+   * with tests, as last listed, and no `@entry`, which is a program, debugged as one. Gives whether it is such a file.
    */
-  private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, filesInMemory = false): Promise<TestCounts> {
+  debugFile(file: string): boolean {
+    const found = this.testsIn(file);
+    const text = vscode.workspace.textDocuments.find((document) => document.fileName === file)?.getText() ?? readOr(file, "");
+    if (!found || hasEntry(text)) {
+      return false;
+    }
+    const items = found.names.map((name) => this.itemOf(found.root, name)).filter((item): item is vscode.TestItem => item !== undefined);
+    const cancel = new vscode.CancellationTokenSource();
+    void this.run(new vscode.TestRunRequest(items), cancel.token, false, true).finally(() => cancel.dispose());
+    return true;
+  }
+
+  /**
+   * Runs what `request` chooses, a run of `nanyx test` for each package or script it chooses from, under the debugger
+   * when `debug` is set, and gives how many of its tests passed and how many didn't.
+   */
+  private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, filesInMemory = false, debug = false): Promise<TestCounts> {
     const executable = this.compiler();
     const run = this.controller.createTestRun(request);
     const counts: TestCounts = { passed: 0, failed: 0 };
@@ -276,7 +349,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
         }
         const root = this.roots.get(id);
         if (root) {
-          await this.runRoot(executable, run, root, chosen, token, counts, filesInMemory);
+          await this.runRoot(executable, run, root, chosen, token, counts, filesInMemory, debug);
         }
       }
     } finally {
@@ -333,7 +406,11 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     return chosen;
   }
 
-  /** Runs the items `chosen` of `root` in `run`, each test's result shown as its object arrives. */
+  /**
+   * Runs the items `chosen` of `root` in `run`, each test's result shown as its object arrives. With `debug`, they run
+   * under the debugger, `nanyx test --debug`, which a debug session connects to once it listens; one that ends before
+   * then says why in a notification.
+   */
   private async runRoot(
     executable: string,
     run: vscode.TestRun,
@@ -341,7 +418,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     chosen: vscode.TestItem[],
     token: vscode.CancellationToken,
     counts: TestCounts,
-    filesInMemory: boolean
+    filesInMemory: boolean,
+    debug: boolean
   ): Promise<void> {
     const rootChosen = chosen.some((item) => item.id === rootId(root.target));
     const chosenModules = root.modules.filter((module) => chosen.some((item) => item.id === moduleId(root.target, module.module))).map((module) => module.module);
@@ -355,7 +433,10 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
 
     // The values of the tests' dbgs replace those of the run before, in each file they reach.
     const dbgRun = this.dbg.beginRun();
-    const process = spawn(executable, runArguments(root.target, selection, filesInMemory), { cwd: root.directory });
+    const portFile = path.join(os.tmpdir(), `nanyx-debug-${randomUUID()}.port`);
+    const process = spawn(executable, debug ? debugRunArguments(root.target, selection, portFile) : runArguments(root.target, selection, filesInMemory), {
+      cwd: root.directory
+    });
     const cancelled = token.onCancellationRequested(() => process.kill());
     const diagnostics: DiagnosticEvent[] = [];
     const splitter = new LineSplitter();
@@ -396,12 +477,47 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     process.stderr.setEncoding("utf8");
     process.stderr.on("data", (chunk: string) => (errors += chunk));
     process.on("error", (error) => (errors += error.message));
-    await new Promise<void>((resolve) => {
+    let closed = false;
+    const exited = new Promise<void>((resolve) => {
       process.on("close", () => resolve());
       process.on("error", () => resolve());
+    }).then(() => {
+      closed = true;
     });
+    let refused: string | undefined;
+    let listened = false;
+    if (debug) {
+      const written = await portWritten(portFile, listenWithin, () => closed);
+      fs.rmSync(portFile, { force: true });
+      if (written && "port" in written) {
+        listened = true;
+        const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root.directory)), {
+          type: "nanyx",
+          request: "launch",
+          name: `Debug ${chosen.length === 1 ? chosen[0].label : path.basename(root.target)}`,
+          program: root.target,
+          port: written.port
+        });
+        if (!started) {
+          process.kill();
+        }
+      } else {
+        refused = written && "refused" in written ? written.refused : undefined;
+        if (!closed) {
+          process.kill();
+        }
+      }
+    }
+    await exited;
     splitter.end().forEach(take);
     cancelled.dispose();
+    // A debug run that ended before its debugger listened says why, as its build's first error, beside the items it marks.
+    if (debug && !listened && !token.isCancellationRequested) {
+      const why = debugFailure(diagnostics, refused, errors);
+      void vscode.window
+        .showErrorMessage(`Nanyx: the tests couldn't be debugged: ${why}`, "Show Output")
+        .then((choice) => choice && vscode.commands.executeCommand("testing.showMostRecentOutput"));
+    }
     if (errors.trim() !== "") {
       run.appendOutput(errors.replace(/\r?\n/g, "\r\n"));
     }

@@ -19,7 +19,7 @@ println(prices("pie"))
 -- #notFound
 ```
 
-A literal whose items are all `key => value` is a `map(k, v)`. A key written twice in a literal holds the value written last. `[]` is the empty list unless a map is expected, as in `def none: map(string, int) = []`; `map.empty` is the empty map anywhere. `for prices | name, price -> ...` walks a map's entries.
+A literal whose items are all `key => value` is a `map(k, v)`. A key written twice in a literal holds the value written last, and the official linter reports it ([`duplicateItems`](../standard-tools/official-linter#item-written-twice-in-a-set-or-map)). `[]` is the empty list unless a map is expected, as in `def none: map(string, int) = []`; `map.empty` is the empty map anywhere. `for prices | name, price -> ...` walks a map's entries.
 
 A map's keys need an [`Eq`](../advanced/contexts#eqa) and a [`Hash`](../advanced/contexts#hasha) of their type, so every function that looks one up requires `[Eq(k), Hash(k)]`. Numbers, strings, tags, records, tuples and lists can all be keys, and so can a nominal type that attaches its own `==` and `hash`; a type that holds a function cannot, and nor can a nominal type that attaches `==` without `hash`. When the keys are tags of different names, write the key type, as in `def lights: map(#red | #green, string) = ...`: inference does not yet join the tags of separate keys. Two maps are `==` when they hold the same keys, each with an equal value, whatever order the keys were added in; the values are compared by their own `Eq`. Maps cannot be ordered with `<`, or be keys themselves, yet.
 
@@ -119,13 +119,22 @@ def map.loop: [c] map(k, v), ([c] (k, v) -> #continue | r) -> #done | r
 other than `#continue`, which is the result; `#done` when it reaches the end. A map is
 `Iterable` by it.
 
+## `map.at`
+
+```nanyx fragment
+def map.at: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound
+```
+
+The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
+
 ## `map.get`
 
 ```nanyx fragment
 def map.get: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound
 ```
 
-The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
+[`map.at`](#mapat), by the name it had before. It goes once the packages that still call it, `nanyx.json` and
+`nanyx.redis`, are published again calling `map.at` ([#3530](https://github.com/nanyx-lang/nanyx/issues/3530)).
 
 ## `map.containsKey`
 
@@ -213,11 +222,11 @@ runs to the end gives `#some(acc)`. `step` isn't called again after it stops.
 ## `map.reduce`
 
 ```nanyx fragment
-def map.reduce: [c] map(k, v), ([c] (v, v) -> v) -> #some(v) | #none
+def map.reduce: [c] map(k, v), ([c] (v, v) -> v) -> #some(v) | #empty
 ```
 
 The values of `m` combined with `f`, in the order of [`map.toList`](#maptolist), starting from the first: `["a" => 4, "b" => 5]
-\map.reduce { * }` is `#some(20)`, and an empty map, having no first value, gives `#none`. To
+\map.reduce { * }` is `#some(20)`, and an empty map, having no first value, gives `#empty`. To
 start from another value, use [`map.fold`](#mapfold).
 
 ## `map.map`
@@ -263,6 +272,36 @@ def map.all: [c] map(k, v), ([c] (k, v) -> bool) -> bool
 
 Whether `test` holds for every key and its value (so `true` for an empty map). It stops at the
 first entry it fails for.
+
+## `map.find`
+
+```nanyx fragment
+def map.find: [c] map(k, v), ([c] (k, v) -> bool) -> #some(k, v) | #notFound
+```
+
+An entry of `m` whose key and value pass `test`, as a key-value pair, or `#notFound`. Which entry,
+when several pass, is unspecified: a program should not rely on the order of a map's entries.
+
+## `map.select`
+
+```nanyx fragment
+def map.select: [Eq(j), Hash(j), c] map(k, v), ([c, Emit((j, w))] (k, v) -> ()) -> map(j, w)
+```
+
+The map of the key-value pairs `f` emits for each entry in turn, each entry a key-value pair,
+through `Emit`, as in [`list.select`](prelude-lists#listselect). Of two pairs with the same key, the one emitted later
+wins, in an order a program should not rely on.
+
+## `map.selectOne`
+
+```nanyx fragment
+def map.selectOne: [c, d] map(k, v), ([c] (k, v) -> [d] seq(b)) -> #some(b) | #notFound
+```
+
+A value `f` yields, running it on the entries of `m` in turn, each a key-value pair, or
+`#notFound` when it yields none: it stops at the first yield, as [`list.selectOne`](prelude-lists#listselectone) does. Which
+value, when `f` could yield for several entries, is unspecified: a program should not rely on the
+order of a map's entries.
 
 ## `map.update`
 
@@ -420,11 +459,11 @@ end gives `#some(acc)`. `step` isn't called again after it stops.
 ## `set.reduce`
 
 ```nanyx fragment
-def set.reduce: [c] set(a), ([c] (a, a) -> a) -> #some(a) | #none
+def set.reduce: [c] set(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `s` combined with `f`, in the order of [`set.toList`](#settolist), starting from the first: `set[1, 2, 3, 4, 5]
-\set.reduce { * }` is `#some(120)`, and an empty set, having no first element, gives `#none`. To
+\set.reduce { * }` is `#some(120)`, and an empty set, having no first element, gives `#empty`. To
 start from another value, use [`set.fold`](#setfold).
 
 ## `set.map`
@@ -480,6 +519,25 @@ def set.all: [c] set(a), ([c] a -> bool) -> bool
 
 Whether `test` holds for every element (so `true` for an empty set). It stops at the first
 element it fails for.
+
+## `set.find`
+
+```nanyx fragment
+def set.find: [c] set(a), ([c] a -> bool) -> #some(a) | #notFound
+```
+
+An element of `s` that passes `test`, or `#notFound`. Which element, when several pass, is
+unspecified: a program should not rely on the order of a set's elements.
+
+## `set.selectOne`
+
+```nanyx fragment
+def set.selectOne: [c, d] set(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+```
+
+A value `f` yields, running it on the elements of `s` in turn, or `#notFound` when it yields
+none: it stops at the first yield, as [`list.selectOne`](prelude-lists#listselectone) does. Which value, when `f` could yield
+for several elements, is unspecified: a program should not rely on the order of a set's elements.
 
 ## `set.isSubset`
 

@@ -18,6 +18,35 @@ println("{2.0 ** -1} {F32.fromInt(4) ** -2} {math.pow(10.0, -2)} {inverse(0.5)}"
 """
     runSource source |> assertRan "0.5 0.0625 0.01 2.0\n"
 
+/// Each program raises to a negative power only through a function generic over `Num`, with nothing else that
+/// specialises `__pow` at the same type (#3461).
+[<Theory>]
+[<InlineData("", "g(2.0, -2)")>]
+[<InlineData("", "g(F32.fromInt(2), -2)")>]
+[<InlineData("import nanyx/math\n", "g(2.0, -2)")>]
+[<InlineData("import nanyx/math\n", "g(F32.fromInt(2), -2)")>]
+[<InlineData("", "pow(2.0, -2)")>]
+[<InlineData("import nanyx/math\n", "pow(2.0, -2)")>]
+[<InlineData("import nanyx/math as math\n", "math.pow(2.0, -2)")>]
+let ``Run - a negative power in a function generic over Num is one over the positive power`` (imports: string, expression: string) =
+    let source = $"""{imports}
+def g: [Num(a)] a, int -> a = {{ b, e -> b ** e }}
+
+println({expression})
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "0.25\n"
+
+[<Fact>]
+let ``Run - a negative int power in a function generic over Num stops the program`` () =
+    let source =
+        normalized """def g: [Num(a)] a, int -> a = { b, e -> b ** e }
+
+println(g(2, -1))
+"""
+    let outcome = runSource source
+    Assert.Equal(message, withoutStack outcome.StandardError)
+    Assert.Equal(1, outcome.ExitCode)
+
 [<Fact>]
 let ``Run - an int raised to a negative power stops the program with a message`` () =
     let source =

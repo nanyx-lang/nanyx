@@ -131,7 +131,7 @@ let ``A manifest without its brackets may write its fields on one line, separate
 [<Fact>]
 let ``A problem with a manifest without its brackets is reported at its field`` () =
     let error = errorOf "-- Demo.\npackage = (name = \"demo\")\n"
-    Assert.Equal(DiagnosticCodes.MissingManifestField.Code, error.Code)
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code)
     Assert.Equal((1, 10), (error.Span.Value.StartLine, error.Span.Value.StartColumn))
 
 [<Fact>]
@@ -193,41 +193,78 @@ let ``An empty manifest is an error`` () =
     Assert.Equal(DiagnosticCodes.CodeInManifest.Code, error.Code)
     Assert.Equal("this file is empty, but it should hold one value written as data", error.Message)
 
-[<Fact>]
-let ``An unknown field is an error at its name`` () =
-    let text = "(\n  package = (name = \"demo\", version = \"0.1.0\", colour = \"red\")\n  extras = []\n)"
-    let errors =
-        match check text with
-        | Result.Error errors -> errors
-        | Result.Ok _ -> failwith "Expected errors"
-    Assert.Equal<string list>([ DiagnosticCodes.UnknownManifestField.Code; DiagnosticCodes.UnknownManifestField.Code ], errors |> List.map _.Code)
-    Assert.Equal<string list>(
-        [ "The manifest has no field 'extras': its fields are 'package', 'dependencies', 'modules', 'linters', 'lint', 'host', 'formatter'"
-          "Package has no field 'colour': its fields are 'name', 'version', 'sources', 'tests', 'description', 'license', 'repository', 'nanyx', 'host', 'hostLibrary', 'linter'" ],
-        errors |> List.map _.Message
-    )
-    let extras = errors.[0].Span.Value
-    Assert.Equal((2, 2), (extras.StartLine, extras.StartColumn))
-    Assert.Equal("extras", text.Substring(extras.Start, extras.End - extras.Start))
-    Assert.EndsWith("demo.nyxp:3:3: error NYX0021: The manifest has no field 'extras': its fields are 'package', 'dependencies', 'modules', 'linters', 'lint', 'host', 'formatter'", Manifest.describe errors.[0])
+/// The one problem with the manifest `text`, as its code and the text its span covers.
+let private placedErrorOf (text: string) =
+    let error = errorOf text
+    let span = error.Span.Value
+    error.Code, text.Substring(span.Start, span.End - span.Start)
 
 [<Fact>]
-let ``A missing package, name or version is an error`` () =
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code, "The manifest has no `package`, which needs at least a name and a version" ],
-        errorsOf "(linters = [])"
-    )
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code, "Package has no name, which it needs"
-          DiagnosticCodes.MissingManifestField.Code, "Package has no version, which it needs" ],
-        errorsOf "(package = (sources = []))"
-    )
+let ``The defaults of nanyx/manifest's types are data, so reading a manifest runs nothing`` () =
+    let result = Compiler.compile "import nanyx/manifest as manifest\n"
+    let defaults =
+        result.Typed.Value.TypeDefs.Values
+        |> Seq.collect (fun info -> info.DefaultTexts.Values)
+        |> List.ofSeq
+    Assert.NotEmpty(defaults)
+    for text in defaults do
+        Assert.True((Parser.Program.DataValues.DataValue.read "default.nyxp" text).IsOk, $"The default `{text}` is code, not data")
+[<Theory>]
+[<InlineData("", "Manifest")>]
+[<InlineData("package", "Package")>]
+[<InlineData("dependencies", "Dependency")>]
+[<InlineData("modules", "GitHubModule")>]
+[<InlineData("linters", "Linter")>]
+[<InlineData("host", "HostEntry")>]
+let ``The editor's manifest fields are those of nanyx/manifest's types, each with its doc comment, and settings`` (path: string, typeName: string) =
+    let typeDefs = (Compiler.compile "import nanyx/manifest as manifest\n").Typed.Value.TypeDefs
+    let info = typeDefs |> Map.toSeq |> Seq.find (fun (name, _) -> name = typeName || name.EndsWith $".{typeName}") |> snd
+    let typed =
+        match Unifier.unalias info.Underlying with
+        | TyRecord(fields, _) -> fields.Keys |> Set.ofSeq
+        | other -> failwith $"%A{other}"
+    let rec recordsIn (shape: ManifestShape) =
+        match shape with
+        | FieldsOf fields -> fields
+        | ListOf element -> recordsIn element
+        | _ -> []
+    let fields =
+        if path = "" then ManifestFields.manifest.Value
+        else ManifestFields.manifest.Value |> List.find (fun field -> field.Name = path) |> _.Shape |> recordsIn
+    Assert.Equal<Set<string>>(typed, fields |> List.map _.Name |> Set.ofList |> Set.remove "settings")
+    Assert.All(fields, fun field -> Assert.False(field.Description = "", $"{typeName}.{field.Name} has no doc comment"))
+// A manifest is a literal of `nanyx/manifest`'s `Manifest`, so what is wrong with its shape is a type error.
 
 [<Fact>]
-let ``A host without a package is an error`` () =
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code, "The host has no package, which it needs" ],
-        errorsOf $"""(package = (name = "demo", version = "0.1.0"), host = (from = #version("{Toolchain.version}")))"""
+let ``An unknown field is a type error at its name`` () =
+    let text = "(\n  package = (name = \"demo\", version = \"0.1.0\")\n  extras = []\n)"
+    let error = errorOf text
+    let span = error.Span.Value
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code)
+    Assert.Equal((2, 2), (span.StartLine, span.StartColumn))
+    Assert.Equal("extras", text.Substring(span.Start, span.End - span.Start))
+    Assert.EndsWith("where only the first has 'extras'", error.Message)
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "colour"), placedErrorOf """(package = (name = "demo", version = "0.1.0", colour = "red"))""")
+
+[<Fact>]
+let ``A field misspelt is a type error that names the field it is likely to be`` () =
+    let error = errorOf """(package = (name = "demo", version = "0.1.0"), lint = (unusedAlows = #off))"""
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code)
+    Assert.Equal("'unusedAlows' is not a field of LintChecks: did you mean 'unusedAllows'?", error.Message)
+
+[<Fact>]
+let ``A missing package, name or version is a type error`` () =
+    let text = "(linters = [])"
+    let code, written = placedErrorOf text
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, text), (code, written))
+    Assert.EndsWith("where only the second has 'package'", (errorOf text).Message)
+    Assert.EndsWith("where only the second has 'name', 'version'", (errorOf "(package = (sources = []))").Message)
+
+[<Fact>]
+let ``A host without a package is a type error`` () =
+    Assert.Equal(
+        (DiagnosticCodes.TypeMismatch.Code, """(from = #version("1.0.0"))"""),
+        placedErrorOf """(package = (name = "demo", version = "0.1.0"), host = (from = #version("1.0.0")))"""
     )
 
 [<Fact>]
@@ -240,7 +277,8 @@ let ``A host or linter the compiler ships, without a from, is the compiler's own
 [<Fact>]
 let ``A host the compiler doesn't ship needs a from`` () =
     Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.MissingManifestField.Code, "The host 'acme.host' has no `from`: give the directory its package is in, `from = #path(\"../server\")`, or the version to download, `from = #version(\"1.0.0\")`" ],
+        [ DiagnosticCodes.InvalidManifestValue.Code,
+          "The compiler doesn't ship the host 'acme.host', so it needs a `from`: give the directory its package is in, `from = #path(\"../server\")`, or the version to download, `from = #version(\"1.0.0\")`" ],
         errorsOf """(package = (name = "demo", version = "0.1.0"), host = (package = "acme.host"))"""
     )
 
@@ -255,8 +293,26 @@ let ``A dependency on a package the compiler ships, without a from, is the compi
 [<Fact>]
 let ``A dependency the compiler doesn't ship needs a from`` () =
     let code, message = Assert.Single(errorsOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "acme.util")])""")
-    Assert.Equal(DiagnosticCodes.MissingManifestField.Code, code)
-    Assert.StartsWith("A dependency has no `from`", message)
+    Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, code)
+    Assert.StartsWith("The compiler doesn't ship the dependency 'acme.util', so it needs a `from`", message)
+
+[<Fact>]
+let ``A table of dependencies leaves a shipped package's from blank`` () =
+    let manifest =
+        okOf
+            """
+package = (name = "demo", version = "0.1.0")
+dependencies = [
+  | package     | from            |
+  | "acme.core" | #version("1.2") |
+  | "nanyx.fs"  |                 |
+]
+"""
+    Assert.Equal<(string * DependencySource) list>(
+        [ "acme.core", FromIndex (VersionRequirement.tryParse "1.2").Value
+          "nanyx.fs", FromIndex (VersionRequirement.tryParse Toolchain.version).Value ],
+        manifest.Dependencies |> List.map (fun dependency -> dependency.Name, dependency.Source)
+    )
 
 // Where a package is found: one `from` tag per entry.
 
@@ -288,10 +344,10 @@ let ``A module from GitHub is listed in modules, by its name`` () =
         okOf $"""(package = (name = "demo", version = "0.1.0"), modules = [(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", commit = "{commit}"))])"""
     let file = Assert.Single manifest.Files
     Assert.Equal(("retry", "acme/snippets/retry.nyx", commit), (file.Module, string file.Reference, file.Reference.Commit))
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.InvalidManifestValue.Code,
-          "A module is a file on GitHub, `from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"<SHA>\")`: a package in a directory or from the package index is a dependency" ],
-        errorsOf """(package = (name = "demo", version = "0.1.0"), modules = [(name = "retry", from = #path("../retry"))])"""
+    // A module is a file on GitHub, which is the only place its type says it can be.
+    Assert.Equal(
+        (DiagnosticCodes.TypeMismatch.Code, "#path(\"../retry\")"),
+        placedErrorOf """(package = (name = "demo", version = "0.1.0"), modules = [(name = "retry", from = #path("../retry"))])"""
     )
 
 [<Fact>]
@@ -300,66 +356,26 @@ let ``A host and a linter are found by a path or a version, not on GitHub`` () =
         okOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "acme.lint", from = #path("../lint"))], host = (package = "acme.server.host", from = #version("1.0.0")))"""
     Assert.Equal(Some(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath "demo.nyxp"), "../lint"))), (Assert.Single manifest.LinterPackages).Path)
     Assert.Equal(Some "1.0.0", manifest.Host |> Option.bind _.Version |> Option.map string)
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.InvalidManifestValue.Code, "The linter 'acme.lint' must be found by its path, `#path`, or from the package index, `#version`, not on GitHub" ],
-        errorsOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "acme.lint", from = #github(repo = "acme/lint", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"))])"""
-    )
+    let error = errorOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "acme.lint", from = #github(repo = "acme/lint", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"))])"""
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'#github' is not one of the union's tags: '#path' or '#version'"), (error.Code, error.Message))
 
 [<Fact>]
-let ``A from that is not one of its tags is an error saying what it must be`` () =
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.InvalidManifestValue.Code,
-          "A dependency's `from` must be `#path(\"../core\")`, `#version(\"1.2\")` or `#github(repo = \"acme/web\", commit = \"<SHA>\")`, not the string \"../core\"" ],
-        errorsOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "acme.core", from = "../core")])"""
-    )
-
-[<Theory>]
-[<InlineData("""(package = "acme.core", path = "../core")""", "path", """`from = #path("../core")`""")>]
-[<InlineData("""(package = "acme.web", version = "1.2")""", "version", """`from = #version("1.2")`""")>]
-[<InlineData("""(package = "acme.web", github = "acme/web", rev = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")""", "github", """`from = #github(repo = "acme/web", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")`""")>]
-[<InlineData("""(package = "acme.web", github = "acme/web", rev = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")""", "rev", """`from = #github(repo = "acme/web", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f")`""")>]
-let ``A dependency's old field is an error that gives the from to write`` (entry: string, field: string, from: string) =
-    let errors = errorsOf $"""(package = (name = "demo", version = "0.1.0"), dependencies = [{entry}])"""
-    let code, message = errors |> List.find (fun (_, message) -> message.StartsWith $"A dependency has no field '{field}'")
-    Assert.Equal(DiagnosticCodes.UnknownManifestField.Code, code)
-    Assert.Equal($"A dependency has no field '{field}': where a package is found is its `from`: {from}", message.Replace(", where `commit` is a full commit SHA", ""))
+let ``A from that is not one of its tags is a type error`` () =
+    let error = errorOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "acme.core", from = "../core")])"""
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'string' vs 'Source'"), (error.Code, error.Message))
 
 [<Fact>]
-let ``A module dependency is an error that says it is listed in modules`` () =
-    let commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"
-    let errors = errorsOf $"""(package = (name = "demo", version = "0.1.0"), dependencies = [(module = "retry", github = "acme/snippets/retry.nyx", rev = "{commit}")])"""
-    Assert.Contains(
-        (DiagnosticCodes.UnknownManifestField.Code,
-         $"A dependency has no field 'module': a file from GitHub is a module of the package, listed in the manifest's `modules`: `modules = [(name = \"retry\", from = #github(repo = \"acme/snippets/retry.nyx\", commit = \"{commit}\"))]`"),
-        errors)
+let ``A value of the wrong type is a type error`` () =
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "[]"), placedErrorOf "(package = [])")
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "[]"), placedErrorOf "[]")
+    Assert.Equal("'int' vs 'string'", (errorOf """(package = (name = "demo", version = 1))""").Message)
 
 [<Fact>]
-let ``A host's and a linter's old fields are errors that give the from to write`` () =
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.UnknownManifestField.Code, """The host has no field 'path': where a package is found is its `from`: `from = #path("../server")`"""
-          DiagnosticCodes.MissingManifestField.Code,
-          "The host 'acme.server.host' has no `from`: give the directory its package is in, `from = #path(\"../server\")`, or the version to download, `from = #version(\"1.0.0\")`" ],
-        errorsOf """(package = (name = "demo", version = "0.1.0"), host = (package = "acme.server.host", path = "../server"))"""
-    )
-    Assert.Contains(
-        (DiagnosticCodes.UnknownManifestField.Code, """A linter has no field 'version': where a package is found is its `from`: `from = #version("1.0.0")`"""),
-        errorsOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "acme.lint", version = "1.0.0")])""")
-
-[<Fact>]
-let ``A value of the wrong kind is an error saying what it must be`` () =
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.InvalidManifestValue.Code, "Package must be a record, `(name = value, ...)`, not a list" ],
-        errorsOf "(package = [])"
-    )
+let ``A value of the right type that can't be used is an error saying what it must be`` () =
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.InvalidManifestValue.Code, """Package's name "Demo" must be lower case, with words separated by dots, as `acme.web`"""
-          DiagnosticCodes.InvalidManifestValue.Code, "Package's version must be a string, not 1"
-          DiagnosticCodes.InvalidManifestValue.Code, "Package's sources must be a list of strings, not the string \"src\"" ],
-        errorsOf """(package = (name = "Demo", version = 1, sources = "src"))"""
-    )
-    Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.InvalidManifestValue.Code, "The manifest must be a record, `(name = value, ...)`, not a list" ],
-        errorsOf "[]"
+          DiagnosticCodes.InvalidManifestValue.Code, """Package's version "1" must be a semantic version, `1.2.0`""" ],
+        errorsOf """(package = (name = "Demo", version = "1"))"""
     )
 
 [<Fact>]
@@ -369,7 +385,7 @@ let ``An unknown rule or severity of the official linter is an error`` () =
     use package = new TempPackage([ "demo.nyxp", text ])
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.UnknownManifestField.Code,
-          "The rules of 'nanyx.lint' has no field 'noSuchRule': its fields are 'unusedBindings', 'nonTailRecursion', 'unreachableArms', 'unusedImports', 'noTagInCommon', 'unusedPrivateDefinitions', 'unreachableCode', 'useInBraces', 'strayDocComments', 'unannotatedExports', 'resultOnlyTypeVariable', 'unusedResults', 'uselessExpressions', 'unawaitedTask', 'shadowedPreludeNames', 'semicolons', 'unconstructibleType', 'unusedContexts', 'repeatedPulls', 'redundantTypeName', 'undefinedPayloadArm', 'linterFailed'"
+          "The rules of 'nanyx.lint' has no field 'noSuchRule': its fields are 'unusedBindings', 'nonTailRecursion', 'unreachableArms', 'unusedImports', 'noTagInCommon', 'unusedPrivateDefinitions', 'unreachableCode', 'useInBraces', 'strayDocComments', 'unannotatedExports', 'resultOnlyTypeVariable', 'unusedResults', 'uselessExpressions', 'unawaitedTask', 'shadowedPreludeNames', 'semicolons', 'unconstructibleType', 'unusedContexts', 'repeatedPulls', 'redundantTypeName', 'undefinedPayloadArm', 'duplicateItems', 'linterFailed'"
           DiagnosticCodes.InvalidManifestValue.Code, "The rule unusedBindings must be #error, #warning, #info, #hint, #off, not the string \"error\"" ],
         (Package.compileManifestFrom (SeededPackages.user ()) (Path.Combine(package.Root, "demo.nyxp")) text).Diagnostics
         |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message)
@@ -488,4 +504,4 @@ let ``A package's nanyx must be a version, or its first numbers, or one compiler
     )
     // One compiler is named by its whole version.
     Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, (errorOf """(package = (name = "demo", version = "0.1.0", nanyx = "=0.43"))""").Code)
-    Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, (errorOf """(package = (name = "demo", version = "0.1.0", nanyx = 32))""").Code)
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, (errorOf """(package = (name = "demo", version = "0.1.0", nanyx = 32))""").Code)

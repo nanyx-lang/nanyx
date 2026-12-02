@@ -37,12 +37,45 @@ Settled with the maintainer on 26 November 2026 ([#2936](https://github.com/nany
 - **Live mode and the importing modules' tests.** Live mode re-runs a saved file's tests, but not the tests of the
   modules that import it: knowing them needs the package's imports, which `nanyx test --list` doesn't give.
 
+# Tests from a table
+
+Planned in [#3597](https://github.com/nanyx-lang/nanyx/issues/3597). A test that checks one function against many inputs
+is written today as a loop that prints a line per row. `@test(#cases(rows))` runs the test once per row instead, and
+reports each row as a test of its own:
+
+```
+def tests = [
+  | input    | expected |
+  | "+ 2 x"  | 5.0      |
+  | "42"     | 42.0     |
+]
+
+@test(#cases(tests))
+def `polish notation` = { (input, expected) ->
+  assert(polishFunctional(input) == #some(expected))
+}
+```
+
+Decided with the maintainer on 2 December 2026:
+
+- **The rows are a list of records,** a def's name or a list written in the attribute, so a
+  [table literal](../getting-started/basics#table-literals) is one as it is. The test takes one parameter, the record a
+  row is, and takes it apart by field name. A row type that doesn't fit is a type error at `#cases`.
+- **Each row is a test.** It runs in its own instance, passes or fails on its own, and keeps its own trace.
+- **A row is named by its index,** `polish notation [2]`, with its values shown beside the name: after it in
+  `nanyx test`'s report, and as the description of the row's item in VS Code's Testing view, which shows it greyed
+  beside the label `[2]`. A failure shows the row's values with the `assert` message.
+- **One line per row** in the report, however many rows there are.
+- **No generated rows yet.** Property-based testing, below, is left for later.
+
+Open: whether `#cases` combines with `#io` and `#crashes` in one attribute, and how.
+
 # Left for later
 
 These fit the design but are not part of the first version:
 
-- **Parametrised tests.** A loop inside a test covers this for now, and `assert` prints the loop variable when the expression reads it.
-- **Property-based testing.** A library, with a context that generates values, rather than a language feature.
+- **Property-based testing.** A library, with a context that generates values, rather than a language feature. It
+  could feed `#cases` from a generator.
 - **Snapshot tests**, which compare a value's printed form with one stored in a file.
 - **Virtual time.** The test host providing an `Async`, in place of the real one every test has now, and a `Clock` whose `sleep` advances at once, with tasks run in a
   fixed order, so tests of `sleep`, `race` and timeouts run instantly and the same way every time.
@@ -68,6 +101,7 @@ These fit the design but are not part of the first version:
 | 4a. Defer a type error in an imported module: built ([Test builds](../deep-dives/test-builds#running-one)) | [#2967](https://github.com/nanyx-lang/nanyx/issues/2967) |
 | 5. A context the test host lacks, and `@test(#io)`: built ([`@test`](../tour/attributes#test)) | [#2935](https://github.com/nanyx-lang/nanyx/issues/2935) |
 | 6. Virtual time, editors, `@test(#crashes)` and later items: editors and `@test(#crashes)` built | [#2932](https://github.com/nanyx-lang/nanyx/issues/2932) |
+| 7. Tests from a table, `@test(#cases(rows))` | [#3597](https://github.com/nanyx-lang/nanyx/issues/3597) |
 
 # Open questions
 

@@ -8,6 +8,86 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.70.0
+
+*1 December 2026*
+
+Defaults are complete: a field can be optional, a function's named parameters can have defaults, and the editor shows
+and fills them in. A manifest is checked by the type checker, and an empty collection's case has one tag.
+
+**Language**
+
+- A named field can be optional, `repository?: string`, which is `#some(string) | #none` defaulting to `#none`, given
+  as `repository = "acme/web"` or passed on as `repository? = maybe` ([Records](../tour/records)).
+- A def's named parameters can have defaults and `?`, in its signature or in its lambda when it has none,
+  `def join: (list(string), sep: string = ", ") -> string`. A direct call or a pipe fills in those it leaves out
+  ([Functions](../tour/functions)).
+
+**Standard library**
+
+- Every function that has nothing to give because its collection is empty gives `#empty`: `head`, `last`, `min`,
+  `max`, `minBy`, `maxBy`, `peek`, `pop` and `reduce`, on every collection. **This breaks code** that matches
+  `#emptyList`, or `#none` from those functions. A lookup or search that finds nothing still gives `#notFound`.
+- `nanyx/manifest` declares a manifest's types, `Manifest`, `Package`, `Dependency` and the rest, with their defaults
+  and doc comments ([manifest](../stdlib/manifest)).
+
+**Tools**
+
+- A `.nyxp` manifest is checked by the type checker against `nanyx/manifest`'s types, so a field misspelt, missing or
+  of the wrong type is an ordinary type error with its suggestions. `NYX0022` is gone, and `NYX0021` now covers only a
+  host's or linter's `settings` ([Packages](../tour/packages)).
+- In the editor: signature help shows a call's signature with its defaults and the named parameters still to give;
+  completion offers a call's or a literal's named arguments not given yet, with their defaults; fixes and a refactoring
+  fill in the fields a literal or call leaves out; and hover, field errors and opt-in inlay hints show defaults
+  ([VS Code extension](../standard-tools/vs-code-extension)).
+- `nanyx bump` records defaults and `?` in a package's API, and classifies adding, removing or changing one.
+
+# 0.69.0
+
+*1 December 2026*
+
+Strings can be matched and read by templates with typed holes, so a program can parse a line or route a request by its
+path in a pattern, and a record type's fields may have defaults.
+
+**Language**
+
+- A string with holes is a pattern: `"{name}: {age:d}"` matches a string and binds `name` and `age`, an `int`, wherever a
+  pattern can go, a list of segments among them. A hole is read through `FromString`, or through the new `Scan` context
+  when it has a spec ([String patterns](../advanced/string-patterns)).
+- `scan(text, "...")` reads a string by a template into a record of its holes, giving `#some(record)` or a `#badScan`
+  that says where and what it expected ([`scan`](../advanced/string-patterns#scan)). `list.scan`, `seq.scan` and
+  `array.scan` are unchanged.
+- A named field of a top-level `type` may have a default, `type Options = (url: string, timeout: int = 30)`, filled in
+  at a call of the type's constructor and at a record literal whose expected type is the type
+  ([Fields with defaults](../tour/records#fields-with-defaults)).
+
+**Standard library**
+
+- `map.get` is now `map.at`, and `Trie.get` and `StringTrie.get` are `at`, giving `#notFound` rather than `#none`.
+  **This breaks code** that calls `Trie.get` or `StringTrie.get`; `map.get` stays for now as an alias of `map.at`. Maps
+  also gain `map.select`, and sets and maps gain `find` and `selectOne` ([map.at](../stdlib/prelude-maps#mapat),
+  [trie](../stdlib/trie)).
+- `Request.segments` in `nanyx.http` is a request's path split at its slashes, each segment decoded, so a handler routes
+  by matching it with string patterns ([Request.segments](../stdlib/request#requestsegments)).
+
+**Tools**
+
+- Search by type in the VS Code extension also searches the packages the document depends on, and counts a context as
+  satisfied where the compiler would derive its instance from the type's parts, as `ToString(list(int))` from
+  `ToString(int)` ([VS Code extension](../standard-tools/vs-code-extension)).
+- The info view lists the types and contexts a file declares, and shows a `memory` block as a scope of its own; the
+  library browser marks protected and private types. Hover and the info view give a union tag's and a record field's
+  doc comment, and an imported definition's even when its file is gone
+  ([Info view](../standard-tools/vs-code-extension#info-view)).
+
+**Fixes**
+
+- Raising a value to a negative power in a function generic over `Num` gives one over the positive power, where it
+  crashed or gave `0.0`.
+- `x ?? crash("message")` stops with the message, where it trapped with an indirect call type mismatch.
+- A `for` loop over an expression whose body waits, such as one calling a Redis pipeline for each item, compiles, where
+  the backend emitted WebAssembly that read an undeclared local.
+
 # 0.68.0
 
 *1 December 2026*

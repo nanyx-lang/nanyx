@@ -372,41 +372,31 @@ To fix it, write the value itself: `lineWidth = 100`.
 
 # NYX0021: Unknown manifest field
 
-A record in the manifest has a field it doesn't take: the manifest itself, its `package`, a linter or host entry, a
-linter's `settings`, or its `rules`. The message lists the fields it takes.
+A linter's or a host's `settings` in the manifest names something it doesn't take: a rule the linter doesn't have, or a
+setting the host doesn't take. The message lists those it does. The rest of a manifest is checked by its type, so a
+field it doesn't have anywhere else is a type error, `NYX0201`.
 
 ```nanyx
 -- file: demo.nyxp
-package = (name = "demo", version = "0.1.0", src = ["*.nyx"])  -- error NYX0021: Package has no field 'src': its fields are 'name', 'version', 'sources', 'tests', 'description', 'license', 'repository', 'nanyx', 'host', 'hostLibrary'
+package = (name = "demo", version = "0.1.0")
+linters = [(package = "nanyx.lint", settings = (rules = (unusedBindngs = #error)))]  -- error NYX0021
 ```
 
-To fix it, correct the field's name, or remove it.
-
-# NYX0022: Missing manifest field
-
-The manifest has no `package`, its `package` has no `name` or `version`, or a linter or host entry has no `package`
-or `version`.
-
-```nanyx
--- file: demo.nyxp
-package = (name = "demo")  -- error NYX0022: Package has no version, which it needs
-```
-
-To fix it, add the field: `version = "0.1.0"`.
+To fix it, correct the name, or remove it.
 
 # NYX0023: Invalid manifest value
 
-A field of the manifest has a value of the wrong kind, such as a string where a list is expected, or a value its rule
-does not allow: a package name that isn't lower case with words separated by dots, a version that isn't a semantic
-version, a severity that isn't `#error`, `#warning`, `#info`, `#hint` or `#off`, or a linter or host package the
-compiler doesn't have. A package listed twice in `dependencies` is one too, at the repeat.
+A field of the manifest is of the right type but has a value that can't be used: a package name that isn't lower case
+with words separated by dots, a version that isn't a semantic version, a repository that isn't `owner/name`, or an
+entry for a package the compiler doesn't ship that has no `from`. A package listed twice in `dependencies` is one too,
+at the repeat. A value of the wrong type, such as a string where a list goes, is a type error, `NYX0201`.
 
 ```nanyx
 -- file: demo.nyxp
-package = (name = "demo", version = "0.1.0", sources = "*.nyx")  -- error NYX0023: Package's sources must be a list of strings, not the string "*.nyx"
+package = (name = "Demo", version = "0.1.0")  -- error NYX0023: Package's name "Demo" must be lower case, with words separated by dots, as `acme.web`
 ```
 
-To fix it, write the value the message asks for: `sources = ["*.nyx"]`.
+To fix it, write the value the message asks for: `name = "demo"`.
 
 # NYX0024: Manifest field not supported yet
 
@@ -910,8 +900,8 @@ package cache and locked as any package from the index is, with the SHA-256 of i
 packs to another SHA-256 than the one the package index records for the same version, the copy its release attached:
 
 ```text
-warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.68.0'
-  = This compiler's nanyx.cli 0.68.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
+warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.70.0'
+  = This compiler's nanyx.cli 0.70.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
 ```
 
 The compiler builds with its own copy, which a lockfile it writes locks, so another machine that downloads the version
@@ -924,8 +914,8 @@ A warning, not an error: the build goes on. The package cache held a copy of a p
 compiler's version, that wasn't this compiler's, and the compiler replaced it with its own:
 
 ```text
-warning NYX0308: Stale copy of a shipped package replaced 'nanyx.cli.host 0.68.0'
-  = The package cache held a copy of nanyx.cli.host 0.68.0, in '…/.nanyx/packages/nanyx.cli.host/0.68.0', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. …
+warning NYX0308: Stale copy of a shipped package replaced 'nanyx.cli.host 0.70.0'
+  = The package cache held a copy of nanyx.cli.host 0.70.0, in '…/.nanyx/packages/nanyx.cli.host/0.70.0', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. …
 ```
 
 A compiler of the same version built from other sources leaves such a copy behind: one built from source whose
@@ -948,7 +938,7 @@ write to.
 # NYX0052: Package that needs another compiler
 
 The package's manifest says, with `nanyx` in its `package`, that it builds with a compiler newer than the one running,
-or with one compiler only, as `nanyx = "=0.68.0"`, which isn't the one running. The message names both versions:
+or with one compiler only, as `nanyx = "=0.70.0"`, which isn't the one running. The message names both versions:
 
 ```nanyx
 -- file: demo.nyxp
@@ -983,7 +973,7 @@ the new one. `nanyx.http` is the library's name now, so it is an error only wher
 ```nanyx
 -- file: demo.nyxp
 package = (name = "demo", version = "0.1.0")
-dependencies = [(package = "nanyx.console.core", from = #version("0.68.0"))]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
+dependencies = [(package = "nanyx.console.core", from = #version("0.70.0"))]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
 ```
 
 To fix it, write the new name, and change the imports of its modules to match: `nanyx.console.core/console` is
@@ -3138,6 +3128,93 @@ def split = { (s: string) ->
 
 To fix it, put text between the holes, `"{first} {rest}"`, or give the first a width in its spec, which it then reads
 exactly that many characters of: `"{year:04d}{month:02d}"` reads `"202611"`.
+
+# NYX0329: Default that needs a context
+
+A [field's default](../tour/records#fields-with-defaults) calls something that needs a context. A literal that leaves
+the field out would then do something it doesn't write, such as print or read the clock:
+
+```nanyx
+type Job = (name: string, started: () = println("started"))  -- error NYX0329: A default can't need a context, since a literal or a call that leaves it out would then do what it doesn't write, and this one needs 'Console': ...
+```
+
+To fix it, make the value where the record is made, and pass it.
+
+# NYX0330: Default on a positional field
+
+A positional field has a default. A positional field is always given, so its default would never be used:
+
+```nanyx
+type Labelled = (int = 0, label: string)  -- error NYX0330: Only a named field or parameter can have a default: ...
+```
+
+To fix it, give the field a name, `(count: int = 0, label: string)`, or leave its default out.
+
+# NYX0331: Default without a type's name
+
+A default is written on a field of a record type that no `type` declares: in a field's own type, in a record type an
+annotation writes, or in a type declared in a block. A default belongs to the name of the type that declares it, so
+only the fields of a top-level `type` have them:
+
+```nanyx
+type Server = (name: string, limits: (requests: int = 100, bytes: int))  -- error NYX0331: Only a field of a type that a `type` declares, or a def's parameter, can have a default, ...
+```
+
+To fix it, declare a type with the field, `type Limits = (requests: int = 100, bytes: int)`, write the default there,
+and use the type: `limits: Limits`.
+
+# NYX0332: Option given to a field that isn't optional
+
+`x? = o` gives an option to a [field marked optional](../tour/records#fields-that-may-be-absent) with `?` as it is, and
+the field it names isn't one, or the record has no type that says which fields are:
+
+```nanyx
+type Pet = (name: string, nickname?: string)
+
+def rex = Pet(name? = #some("Rex"))  -- error NYX0332: `x? = ...` gives an option as it is to a field or a parameter marked optional with `?`, and this isn't one: ...
+```
+
+To fix it, give the field a value of its type, `name = "Rex"`.
+
+# NYX0333: Optional field set in a with
+
+`with` sets an optional field to a value that isn't an option. `with` sets a field to what it is given as it is, since
+the record it updates may not carry its type's name, so it doesn't wrap the value in `#some` as a literal of the type
+does:
+
+```nanyx
+type Pet = (name: string, nickname?: string)
+
+def rex = Pet(name = "Rex")
+def named = rex with (nickname = "Rexy")  -- error NYX0333: 'nickname' is marked optional with `?`, so it holds `#some(...)` or `#none`, ...
+```
+
+To fix it, give it an option, `rex with (nickname = #some("Rexy"))`, or make the record with the type's constructor and
+a spread, `Pet(...rex, nickname = "Rexy")`, which wraps the value.
+
+# NYX0334: Default in the lambda of a def with a signature
+
+The lambda that is the value of a def with a signature writes a default, or `?`, on a parameter. The signature says
+what the def's parameters are, defaults and `?` among them, so they are written there:
+
+```nanyx
+def scale: (int, by: int) -> int = { n, by = 2 -> n * by }  -- error NYX0334: The def has a signature, which writes its parameters' defaults and `?`, so its lambda can't write a default: ...
+```
+
+To fix it, write the default in the signature, `(int, by: int = 2) -> int`, and take it out of the lambda. The fix
+the editor offers does both.
+
+# NYX0335: Default in a lambda that isn't a def's
+
+A lambda that isn't a def's value writes a default, or `?`, on a parameter. What a call fills in belongs to the name it
+calls, and nothing calls this lambda by a name:
+
+```nanyx
+def doubled = [1, 2] \list.map { n = 0 -> n * 2 }  -- error NYX0335: Only the lambda that is a def's value can write a default on a parameter, ...
+```
+
+To fix it, leave the default out, or make the lambda a def's value and call the def.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

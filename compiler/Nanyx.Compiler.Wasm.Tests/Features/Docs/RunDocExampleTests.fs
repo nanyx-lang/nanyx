@@ -3,7 +3,8 @@
 /// example it is; the conventions are in docs/src/content/deep-dives/compilation.md#docs-examples. A standard-library
 /// page's generated reference is left out: its blocks are signatures, and its doc comments' examples are checked where
 /// they are written. So is the error reference, whose examples report errors (`ErrorReferenceTests.fs`). The home page's
-/// examples (docs/src/home/*.nyx) are whole programs, run as they are.
+/// examples (docs/src/home/*.nyx) are whole programs, run as they are. The repository's README's blocks are checked as
+/// the pages' are.
 module TranspilerWasmTests.Features.Docs.RunDocExamples
 
 open System
@@ -107,11 +108,8 @@ let private errorCodes (code: string) =
     |> List.distinct
     |> List.sort
 
-/// Compiles and runs the example at `line` of `page` in `section`, and checks it prints what it says, or reports the
-/// errors it says.
-let check (section: string) (page: string) (line: int) =
-    let example = examplesOf section page |> Map.find line
-    let page = $"{section}/{page}"
+/// Compiles and runs `example`, at `line` of `page`, and checks it prints what it says, or reports the errors it says.
+let private checkExample (page: string) (line: int) (example: DocExample) =
     match example.Kind, expectedErrors example.Code with
     | Fragment, _
     | Skip _, _
@@ -127,6 +125,20 @@ let check (section: string) (page: string) (line: int) =
         Assert.Equal(outcome.ExitCode, notInlined.ExitCode)
         Assert.Equal(outcome.StandardOutput, notInlined.StandardOutput)
     | Program, expected -> Assert.Equal<string list>(expected, errorCodes example.Code)
+
+/// Compiles and runs the example at `line` of `page` in `section`, as `checkExample` does.
+let check (section: string) (page: string) (line: int) =
+    checkExample $"{section}/{page}" line (examplesOf section page |> Map.find line)
+
+/// The repository's README, whose examples are checked as the docs' are, so that they show what the compiler does.
+let private readme = Path.GetFullPath(Path.Combine(docsContentDirectory, "..", "..", "..", "README.md"))
+
+let readmeExamples () : obj array seq = docExamplesOf readme |> Map.keys |> Seq.map (fun line -> [| box line |])
+
+[<Theory>]
+[<MemberData(nameof readmeExamples)>]
+let ``README example compiles and runs`` (line: int) =
+    checkExample "README.md" line (docExamplesOf readme |> Map.find line)
 
 /// A home page example runs as it is, with no import added, since the page's "Run in the playground" link opens it so,
 /// and prints what its last comments say.

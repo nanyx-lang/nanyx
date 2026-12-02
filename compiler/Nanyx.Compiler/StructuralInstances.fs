@@ -295,6 +295,14 @@ module internal StructuralInstances =
     let variables (rigid: Set<int>) (ctxName: Identifier) (ty: Ty) : TyVar list option =
         derivable rigid ctxName ty |> Option.map (fun (_, _, vars) -> vars)
 
+    /// Whether an instance of `ctxName` is derived for `ty`, a type with no variables left: one the compiler derives
+    /// (see `derives`), for a structure each of whose parts has an instance of its own, as `partHas` says.
+    let derivedFor (ctxName: Identifier) (partHas: Ty -> bool) (ty: Ty) : bool =
+        derives ctxName
+        && match derivable Set.empty ctxName ty with
+           | Some (_, shape, []) -> partsOf shape |> List.forall partHas
+           | _ -> false
+
     let private valueName = "__v"
 
     let private partName (index: int) = $"__p{index}"

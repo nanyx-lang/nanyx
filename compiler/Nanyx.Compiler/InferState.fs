@@ -361,6 +361,43 @@ type InferState =
             /// as: `0` in `x + 0`, where `x` is of a type variable `a` of a function that requires `Add(a)`, is `zero`,
             /// and `x ** n` is `__pow(x, n)` (see `ArithmeticOperators`).
             ReadAs: Map<NodeId, Expression>;
+            /// The fields a literal or a constructor call leaves out that its type's defaults fill in, by the node of the literal
+            /// or call, each with the call of the function that gives its default (see `FieldDefaults`).
+            FilledDefaults: Map<NodeId, (Identifier * Expression) list>;
+            /// The values a literal or a constructor call gives its type's optional fields, by node: one written `x = v`,
+            /// wrapped in the `#some` at the node given, and one written `x? = o`, given as it is, with none (see
+            /// `FieldDefaults.optionalArguments`).
+            OptionalArguments: Map<NodeId, NodeId option>;
+            /// The defaults of the parameters each def declares, by the node of its value, and of each context's member, by
+            /// the node of the context's body and the member's name, as the module's annotations write them (see
+            /// `FieldDefaults.parameterDefaultsOf`). A def's or a member's symbol takes them when it is declared.
+            DeclaredParameterDefaults: Map<NodeId * string, NamedDefaults>;
+            /// The source text of each default the module writes, on a type's field or a parameter, by the node of the default,
+            /// as a reader is shown it (see `FieldDefaults.defaultTexts`).
+            DefaultTexts: Map<NodeId, string>;
+            /// What each literal or direct call that leaves out fields or parameters with defaults fills in, by where it is
+            /// written, each as `x = default`, for an editor to show after it (see `FieldDefaults.fill`).
+            DefaultHints: Map<SourceSpan, string list>;
+            /// The named type each record literal is expected to be, where what it is written in says, by the literal's node:
+            /// what completion offers its fields from (see `FieldDefaults.fillLiteral`).
+            NamedLiterals: Map<NodeId, string>;
+            /// What each record literal or call of a named type, or direct call of a def, leaves out, by where it is written:
+            /// the named fields or parameters it must give, and each with a default as `x = default` (see
+            /// `FieldDefaults.noteMissing`), for the fixes that fill them in.
+            MissingFields: Map<SourceSpan, string list * string list>;
+            /// The defaults of the parameters of each def and context's member that has some, by its symbol: those of the
+            /// module's own, and of those it imports (see `FieldDefaults.fillParameters`).
+            ParameterDefaults: Map<SymbolId, NamedDefaults>;
+            /// The calls of the functions that give parameters' defaults that a direct call fills in, each of the type
+            /// expected of it (see `FieldDefaults.fillParameters`).
+            DefaultCalls: Set<NodeId>;
+            /// The parameters of each lambda that is the value of a def without a signature and writes defaults or `?`, by
+            /// the lambda's node: it is checked against an input that names those parameters (see
+            /// `FieldDefaults.lambdaInput`).
+            LambdaDefaults: Map<NodeId, (Identifier * LambdaParameter) list>;
+            /// The arguments each direct call that leaves out parameters with defaults is read with, by its node, which
+            /// `FieldDefaults.writeFilled` writes it with.
+            FilledArguments: Map<NodeId, Expression list>;
             /// The calls of the built-in `assert`, by node, which the compiler writes out with what their message needs
             /// once the module is typed (see `Asserts`).
             Asserts: Set<NodeId>;
@@ -607,6 +644,17 @@ let emptyState =
             OperatorCalls = Map.empty;
             OperatorInstances = Map.empty;
             ReadAs = Map.empty;
+            FilledDefaults = Map.empty;
+            OptionalArguments = Map.empty;
+            DeclaredParameterDefaults = Map.empty;
+            DefaultTexts = Map.empty;
+            DefaultHints = Map.empty;
+            NamedLiterals = Map.empty;
+            MissingFields = Map.empty;
+            ParameterDefaults = Map.empty;
+            DefaultCalls = Set.empty;
+            LambdaDefaults = Map.empty;
+            FilledArguments = Map.empty;
             Asserts = Set.empty;
             Inferred = Map.empty;
             BuiltInProperties = Map.empty;
@@ -720,11 +768,21 @@ let internal declareSymbol (declarer: Declarer) (holder: NodeId) (name: string) 
                 match scopeEnd with
                 | Some scopeEnd -> Scope.until scopeEnd span
                 | None -> Scope.wholeModule span.File
+            // A def's or a context member's parameters' defaults are its symbol's (see `DeclaredParameterDefaults`).
+            let parameterDefaults =
+                match declarer with
+                | DefValue -> state.DeclaredParameterDefaults |> Map.tryFind (holder, "")
+                | RecordTypeFields -> state.DeclaredParameterDefaults |> Map.tryFind (holder, name)
+                | _ -> None
             Some symbol.Id,
             { state with
                 DeclarationSymbols = state.DeclarationSymbols |> Map.add key symbol.Id
                 Symbols = state.Symbols |> Map.add symbol.Id symbol
-                Scopes = state.Scopes |> Map.add symbol.Id scope }
+                Scopes = state.Scopes |> Map.add symbol.Id scope
+                ParameterDefaults =
+                    match parameterDefaults with
+                    | Some defaults -> state.ParameterDefaults |> Map.add symbol.Id defaults
+                    | None -> state.ParameterDefaults }
 
 /// Records that the function `name` requires `contexts`, and the type it declares without them, if it writes one.
 let internal registerContextRequirement (state: InferState) (name: Identifier) (contexts: TypeExpr list) (signature: TypeExpr option) =

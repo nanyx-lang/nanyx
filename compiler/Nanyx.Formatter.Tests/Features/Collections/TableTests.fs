@@ -64,6 +64,22 @@ let ``A cell is printed as its expression is`` () =
 ]"""
 
 [<Fact>]
+let ``A blank cell is kept, lined up with its column`` () =
+    """def t = [
+  | name | note | age |
+  | "Alex" |  | 22 |
+  | "Taylor" | "new" | |
+  | | | |
+]"""
+    |> formatsTo
+        """def t = [
+  | name     | note  | age |
+  | "Alex"   |       | 22  |
+  | "Taylor" | "new" |     |
+  |          |       |     |
+]"""
+
+[<Fact>]
 let ``A table in a block or a call keeps its layout`` () =
     """def main = {
   def rows = [

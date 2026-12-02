@@ -4,16 +4,27 @@ description: "Fields and parameters that a literal or a call may leave out, and 
 order: 38
 ---
 
-> **Status: decided; not built.** The manifest's `from` tags
-> ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)) are built. The rest is filed in stages:
+> **Status: decided; all but settings built.** The manifest's `from` tags
+> ([#3388](https://github.com/nanyx-lang/nanyx/issues/3388)), defaults on a type's fields
+> ([#3387](https://github.com/nanyx-lang/nanyx/issues/3387), [Fields with defaults](../tour/records#fields-with-defaults)),
+> optional fields ([#3513](https://github.com/nanyx-lang/nanyx/issues/3513),
+> [Fields that may be absent](../tour/records#fields-that-may-be-absent)) and defaults on a def's parameters
+> ([#3514](https://github.com/nanyx-lang/nanyx/issues/3514), [Defaults](../tour/functions#defaults)), the tools and
+> `nanyx bump`, and the type-checked manifest are built, with
+> [a Deep dive](../deep-dives/field-defaults). A host's and a linter's [settings](#settings) are what is left. The
+> stages:
 >
-> 1. Defaults on a type's fields, [#3387](https://github.com/nanyx-lang/nanyx/issues/3387).
-> 2. Optional fields, `x?: T`, [#3513](https://github.com/nanyx-lang/nanyx/issues/3513).
-> 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514).
+> 1. Defaults on a type's fields, [#3387](https://github.com/nanyx-lang/nanyx/issues/3387): built.
+> 2. Optional fields, `x?: T`, [#3513](https://github.com/nanyx-lang/nanyx/issues/3513): built.
+> 3. Defaults and `?` on a def's parameters, [#3514](https://github.com/nanyx-lang/nanyx/issues/3514): built
+>    ([Defaults](../tour/functions#defaults)).
 > 4. The tools, [#3515](https://github.com/nanyx-lang/nanyx/issues/3515), and `nanyx bump`,
->    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516).
-> 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389), then a host's
->    and a linter's settings, [#2746](https://github.com/nanyx-lang/nanyx/issues/2746).
+>    [#3516](https://github.com/nanyx-lang/nanyx/issues/3516): built. Hover, signature help, completion, the fill-in-fields
+>    fixes and **Write out the defaults**, the opt-in inlay hints, `api.json` and the generated reference show defaults and
+>    `?` ([VS Code extension](../standard-tools/vs-code-extension), [Versions](../tour/packages#versions)).
+> 5. The manifest as a type-checked record, [#3389](https://github.com/nanyx-lang/nanyx/issues/3389): built
+>    ([`nanyx/manifest`](../stdlib/manifest)).
+> 6. A host's and a linter's settings, [#2746](https://github.com/nanyx-lang/nanyx/issues/2746): open.
 >
 > Code in plain blocks is proposed syntax, which the compiler does not read.
 
@@ -24,9 +35,9 @@ nothing to say is a union, such as `#some(string) | #none`, and is still written
 ([Fields that may be absent](../tour/records#fields-that-may-be-absent)). A function with options takes each one at
 every call.
 
-A package manifest is described as a Nanyx record, but it isn't one: most of its fields may be left out, and
-`sources` has a default. The compiler checks it by hand, in `Manifest.fs`, not with the type checker. Defaults close
-that gap for the manifest, for any other configuration-like record, and for functions with options.
+A package manifest was described as a Nanyx record, but it wasn't one: most of its fields may be left out, and
+`sources` has a default, so the compiler checked it by hand, not with the type checker. Defaults close that gap for
+the manifest, for any other configuration-like record, and for functions with options.
 
 Optional fields have been in the language before and were removed. `name?: T` meant `T | #none`, which didn't fit
 the `#some(T) | #none` the rest of the language uses ([#171](https://github.com/nanyx-lang/nanyx/issues/171)).
@@ -63,7 +74,8 @@ A default needs a name to belong to, so it is written only where a name declares
   fills in the same values whichever instance it reaches.
 
 Anywhere else a default is an error at it: an anonymous record type, a function type, a lambda that isn't a def's
-value. A tag is structural, so its payload has no defaults of its own, but a payload whose expected type is a named
+value. So far a `type` declared in a block can't have one either: its default would need a function declared in the
+block, which the first stage doesn't do. A tag is structural, so its payload has no defaults of its own, but a payload whose expected type is a named
 record type is filled in as any nested literal is.
 
 **Only a named field or parameter has a default.** A positional argument is always passed, so the positional part of a
@@ -189,21 +201,15 @@ The manifest gets there in two steps.
 ([Package dependencies](../tour/packages#package-dependencies)). Before, entries were told apart by which fields they
 had, which no record type can say.
 
-**Then the manifest is a literal of record types declared in Nanyx**
-([#3389](https://github.com/nanyx-lang/nanyx/issues/3389)), checked by the ordinary type checker. A misspelt or a
-missing field is then a type error like any other. What a type can't say stays a check after type checking: a package
-name's form, a semantic version, a commit SHA, a dependency listed twice, and a shipped package at the compiler's
-version. A manifest is still data only, read without running anything.
-
-- **The types are a standard library module, `nanyx/manifest`,** exporting `Package` and the types of its entries,
-  with doc comments, so the Packages reference is generated from them. A shipped package can't hold them: a manifest
-  names its dependencies, so it is read before any package is resolved. An optional field is `?`, so a manifest
-  writes `repository = "acme/web"`.
-- **Their defaults are constant data,** which a test checks, so reading a manifest runs nothing. `sources` is
-  `sources?: list(string)`, and what `#none` means, `[]` for a package with tests and `["**/*.nyx"]` otherwise, stays
-  a check after type checking.
-- **The manifest's own diagnostics go.** `UnknownManifestField`, `MissingManifestField` and `InvalidManifestValue`
-  become the type checker's errors, and only the checks a type can't make keep codes of their own.
+**Then the manifest is a literal of record types declared in Nanyx**, which is built
+([#3389](https://github.com/nanyx-lang/nanyx/issues/3389)): the standard library's
+[`nanyx/manifest`](../stdlib/manifest) declares them, with their defaults, `?` and doc comments, and the compiler
+checks a manifest as the value of a def annotated with its `Manifest` (`ManifestTypes.fs`). A misspelt or a missing
+field is a type error like any other, `NYX0201`. What a type can't say stays a check after type checking, as
+`NYX0023`: a package name's form, a semantic version, a commit SHA, a dependency listed twice, and an entry for a
+package the compiler doesn't ship that has no `from`. `MissingManifestField` is gone. Until settings have types of
+their own, a host's and a linter's `settings` are left out of the types and checked as before, as
+`UnknownManifestField`. The defaults are constant data, which a test checks, so reading a manifest runs nothing.
 
 ## Settings
 

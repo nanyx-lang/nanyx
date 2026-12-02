@@ -17,7 +17,7 @@ public sealed class SemanticTokensTests : LanguageServerTestBase
         var legend = _client.ServerSettings.Capabilities.SemanticTokensProvider?.Legend;
         Assert.NotNull(legend);
         Assert.Equal(
-            ["function", "parameter", "variable", "property", "enumMember", "type", "interface", "namespace", "operator", "keyword", "unresolved"],
+            ["function", "parameter", "variable", "property", "enumMember", "type", "interface", "namespace", "operator", "keyword", "unresolved", "unit"],
             legend.TokenTypes.Select(type => type.ToString()));
         Assert.Equal(
             ["declaration", "readonly", "defaultLibrary", "mutable", "nominal", "private"],
@@ -271,6 +271,105 @@ public sealed class SemanticTokensTests : LanguageServerTestBase
             (await TokensIn(uri, source))
                 .Where(token => token.Modifiers.Contains("nominal"))
                 .Select(token => (token.Line, token.Character, token.Text, token.Modifiers.Replace("declaration ", ""))));
+    }
+
+    [Fact]
+    public async Task A_dimension_is_a_type_and_a_unit_has_a_token_of_its_own_in_its_declaration_and_in_a_number()
+    {
+        // A dimension is a private type, as its declaration makes it.
+        var uri = DocumentUri.FromFileSystemPath(TempPath("measures.nyx"));
+        var source = """
+            dimension Length(float)
+
+            @baseUnit unit m: Length
+            unit km: Length = 1_000m
+
+            def walk = 2km + 350m
+            def trip: Length = walk + 1km
+            def t: Time(int) = 5ms
+            """.ReplaceLineEndings("\n") + "\n";
+        Open(uri, source);
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        Assert.Equal(
+            [
+                (0, 10, "Length", "type", "declaration nominal private"),
+                (2, 15, "m", "unit", "declaration"),
+                (2, 18, "Length", "type", "nominal private"),
+                (3, 5, "km", "unit", "declaration"),
+                (3, 9, "Length", "type", "nominal private"),
+                (3, 23, "m", "unit", ""),
+                (5, 12, "km", "unit", ""),
+                (5, 20, "m", "unit", ""),
+                (6, 10, "Length", "type", "nominal private"),
+                (6, 27, "km", "unit", ""),
+                (7, 7, "Time", "type", "defaultLibrary nominal private"),
+                (7, 20, "ms", "unit", "defaultLibrary")
+            ],
+            (await TokensIn(uri, source))
+                .Where(token => token.Type is "type" or "unit")
+                .Select(token => (token.Line, token.Character, token.Text, token.Type, token.Modifiers)));
+    }
+
+    [Fact]
+    public async Task A_patterns_declaration_has_tokens_only_for_its_tags_and_what_it_names()
+    {
+        // A pattern's def has a made-up name, which its declaration doesn't write; it once took a token over the end of
+        // the declaration's signature, `at -> float) | _`, which covered the colours the grammar gives it.
+        var uri = DocumentUri.FromFileSystemPath(TempPath("patterns.nyx"));
+        var source = """
+            pattern string -> #Even | #Odd = { s -> if s.length % 2 == 0 then #Even else #Odd }
+
+            def polishFunctional = { input ->
+              type Err = #invalidToken(string) | #malformed
+              type State = #some(list(float)) | Err
+
+              pattern string -> #Op(float, float -> float) | _ = {
+                | "+" -> #Op({ + })
+                | _ -> _
+              }
+
+              pattern string -> #Num(float) | _ = { s ->
+                match s \float.fromString
+                  | #some(f) -> #Num(f)
+                  | _ -> _
+              }
+              input
+            }
+            """.ReplaceLineEndings("\n") + "\n";
+        Open(uri, source);
+        await NextPublished(uri);
+        Assert.Equal(
+            [
+                (0, "#Even", "enumMember", ""),
+                (0, "#Odd", "enumMember", ""),
+                (0, "s", "parameter", "declaration"),
+                (0, "s", "parameter", ""),
+                (0, "length", "property", ""),
+                (0, "#Even", "enumMember", ""),
+                (0, "#Odd", "enumMember", ""),
+                (2,"polishFunctional", "function", "declaration"),
+                (2, "input", "parameter", "declaration"),
+                (3, "Err", "type", "declaration"),
+                (3, "#invalidToken", "enumMember", ""),
+                (3, "#malformed", "enumMember", ""),
+                (4, "State", "type", "declaration"),
+                (4, "#some", "enumMember", ""),
+                (4, "Err", "type", ""),
+                (6, "#Op", "enumMember", ""),
+                (7, "#Op", "enumMember", ""),
+                (11, "#Num", "enumMember", ""),
+                (11, "s", "parameter", "declaration"),
+                (12, "s", "parameter", ""),
+                (12, "float", "type", ""),
+                (12, "fromString", "function", "defaultLibrary"),
+                (13, "#some", "enumMember", ""),
+                (13, "f", "variable", "declaration readonly"),
+                (13, "#Num", "enumMember", ""),
+                (13, "f", "variable", "readonly"),
+                (16, "input", "parameter", "")
+            ],
+            (await TokensIn(uri, source)).Select(token => (token.Line, token.Text, token.Type, token.Modifiers)));
     }
 
     /// <summary>The document's tokens, decoded: each one's line, character, text and modifiers.</summary>

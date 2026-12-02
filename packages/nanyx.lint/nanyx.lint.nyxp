@@ -1,8 +1,8 @@
 package = (
   name = "nanyx.lint"
-  version = "0.68.0"
+  version = "0.70.0"
   repository = "nanyx-lang/nanyx"
-  nanyx = "0.68"
+  nanyx = "0.70"
   sources = ["src/**/*.nyx"]
   linter = (
     root = "lint"
@@ -142,8 +142,14 @@ package = (
         unnecessary = true
         description = "A match arm for a tag whose payload is `undefined`, such as `#some(x)` on the head of a `list(undefined)`: no value has that tag, so the arm can never match."
       )
+      (
+        id = "duplicateItems"
+        title = "Item written twice in a set or map literal"
+        severity = #error
+        description = "A set literal with two equal items, such as `[#read, #read]` where a `set` is expected, or a map literal with two equal keys, such as `[\"a\" => 1, \"a\" => 2]`, where the later entry replaces the earlier. Only constants are compared: literals, and tags whose payloads are constants."
+      )
     ]
   )
 )
 
-dependencies = [(package = "nanyx.analysis", from = #version("0.68.0"))]
+dependencies = [(package = "nanyx.analysis", from = #version("0.70.0"))]

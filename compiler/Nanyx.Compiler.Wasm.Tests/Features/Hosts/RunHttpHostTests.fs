@@ -11,6 +11,7 @@ open System.Net.Sockets
 open System.Threading
 open System.Threading.Tasks
 open Xunit
+open Nanyx.Runtime.Debugging
 open TranspilerWasmTestHelpers
 
 /// The program of the HTTP server cookbook page, its ```nanyx block that is the module `main`: a fragment there, since
@@ -62,21 +63,46 @@ def main: Request -> Response = { request ->
     Assert.Contains("error: the program stopped while answering GET /divide", outcome.StandardError)
 
 [<Fact>]
-let ``Debugging a served program is refused, and an editor waiting on the port file is told why there`` () =
+let ``Debugging a served program serves it, its address in the program's terminal, until the session ends`` () =
     use directory = new TempDirectory()
-    writeHttpHostPackage directory.Path (freePort ()) """module main
+    let port = freePort ()
+    writeHttpHostPackage directory.Path port """module main
 
 @entry
 def main: Request -> Response = { request -> Response.text(200, "ok") }
 """
     let portFile = Path.Combine(directory.Path, "debug.port")
-    // As the editor starts it: a process of its own, with the program last.
-    let outcome = nanyxProcess [ "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile; Path.Combine(directory.Path, "src", "main.nyx") ]
-    let refusal = "--debug runs a program that runs once, and this one is served: debugging a served program isn't supported yet."
-    Assert.Equal(2, outcome.ExitCode)
-    Assert.Contains($"error: {refusal}", outcome.StandardError)
-    // In place of a port, for the editor, which shows it rather than only that the process ended.
-    Assert.StartsWith($"error: {refusal} Replay one of its requests instead", File.ReadAllText portFile)
+    // As the editor starts it: a process of its own, with the program last, which the session connects to.
+    let host = Environment.GetEnvironmentVariable "DOTNET_HOST_PATH" |> Option.ofObj |> Option.defaultValue "dotnet"
+    let start = Diagnostics.ProcessStartInfo(host, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = directory.Path)
+    for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile; Path.Combine(directory.Path, "src", "main.nyx") ] do
+        start.ArgumentList.Add argument
+    use program = Diagnostics.Process.Start start
+    let errors = Text.StringBuilder()
+    program.ErrorDataReceived.Add(fun line -> if not (isNull line.Data) then lock errors (fun () -> errors.AppendLine line.Data |> ignore))
+    program.BeginErrorReadLine()
+    let deadline = DateTime.UtcNow.AddSeconds 120.0
+    while not (File.Exists portFile) && DateTime.UtcNow < deadline && not program.HasExited do
+        Thread.Sleep 50
+    use session = new TcpClient("127.0.0.1", int (File.ReadAllText portFile))
+    let stream = session.GetStream()
+    let request (sequence: int) (command: string) =
+        Dap.write stream (Dap.object [ "seq", Dap.number sequence; "type", Dap.string "request"; "command", Dap.string command; "arguments", Dap.object [] ])
+    request 1 "initialize"
+    request 2 "launch"
+    request 3 "configurationDone"
+    use client = new HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 60.0)
+    let rec answered (tries: int) =
+        try get client "/"
+        with :? HttpRequestException when tries > 0 ->
+            Thread.Sleep 200
+            answered (tries - 1)
+    Assert.Equal((200, "ok"), answered 300)
+    // Ending the session stops serving, and the process with it.
+    request 4 "disconnect"
+    Assert.True(program.WaitForExit 30_000, "nanyx kept serving after the session ended")
+    Assert.Equal(0, program.ExitCode)
+    Assert.Contains($"Serving http://localhost:{port}/ under the debugger", lock errors (fun () -> errors.ToString()))
 
 [<Fact>]
 let ``A handler that crashes answers with a 500, and the server's log says where it crashed and why`` () =

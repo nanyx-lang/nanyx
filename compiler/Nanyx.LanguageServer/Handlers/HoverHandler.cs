@@ -5,7 +5,6 @@ using CompilerHover = NyxCompiler.Hover;
 using Definition = NyxCompiler.Definition;
 using LambdaCaptureHover = NyxCompiler.LambdaCaptureHover;
 using ManifestEditing = NyxCompiler.ManifestEditing;
-using ManifestSchema = NyxCompiler.ManifestSchema;
 
 namespace Nanyx.LanguageServer.Handlers;
 
@@ -17,13 +16,15 @@ namespace Nanyx.LanguageServer.Handlers;
 /// shows the type's definition instead, even inside an expression, and for a nominal type a sentence that says whether
 /// it is protected or private and which module declares it. Nothing is shown in a top-level item edited since
 /// that compile, nor in a document that has never been typed (see <see cref="OpenDocument.LastGood"/>). Below the
-/// type comes the doc comment of the name there, if it has one, as Markdown (see <see cref="NyxCompiler.Documentation.Reader"/>).
+/// type comes the doc comment of the name there, if it has one, as Markdown (see <see cref="NyxCompiler.Documentation.Reader"/>):
+/// on a record's field or a union's tag, the one its type's definition gives it.
 /// On a module's name, in the document's <c>module</c> line, an import or an alias that qualifies a name, it shows
 /// <c>module name</c> and the module's doc comment. On a dimension, in a type or its own declaration, it shows the
 /// dimension's declaration and the units that make values of it, from the smallest to the largest; so does a measured
 /// value's type. On the unit of a number with a unit, <c>ms</c> in <c>500ms</c>, or a unit's declaration, it shows the
 /// unit's declaration, how many of its dimension's default storage units it is, and the dimension's units. In a
-/// <c>.nyxp</c> manifest, on a field's name, it shows what the field is (see <see cref="ManifestSchema"/>).
+/// <c>.nyxp</c> manifest, on a field's name, it shows the field and its type, and its doc comment, as <c>nanyx/manifest</c>'s
+/// types declare it (see <see cref="NyxCompiler.ManifestFields"/>).
 /// </summary>
 public sealed class HoverHandler : HoverHandlerBase
 {
@@ -76,10 +77,13 @@ public sealed class HoverHandler : HoverHandlerBase
         // On a lambda's `{` or its parameters, what it captures (#1651).
         var captures = compiled.Syntax?.Value is { } syntax ? LambdaCaptureHover.at(syntax, offset)?.Value : null;
 
-        // The doc comment of the name there, if it has one.
+        // The doc comment of the name there, if it has one: a field's or a tag's is its type's definition's.
+        var reader = lastGood.DocReader(request.TextDocument.Uri, offset, _standardLibrary);
         var docs = Definition.symbolAt(lastGood.FileName, compiled, offset) is { } symbol
-            ? lastGood.DocReader(request.TextDocument.Uri, offset, _standardLibrary).ForSymbol(symbol.Value)?.Value
-            : null;
+            ? reader.ForSymbol(symbol.Value)?.Value
+            : (CompilerHover.fieldAt(compiled, offset) ?? CompilerHover.tagAt(compiled, offset))?.Value is { } part
+                ? reader.ForPart(part.Item1, part.Item2)?.Value
+                : null;
         return new Hover
         {
             Contents = new MarkedStringsOrMarkupContent(new MarkupContent
@@ -119,7 +123,7 @@ public sealed class HoverHandler : HoverHandlerBase
 
     /// <summary>
     /// The hover on a field's name in a manifest (see <see cref="ManifestEditing.hoverAt"/>): the field, with the fields
-    /// it is in, then what it is.
+    /// it is in, and its type, then its doc comment.
     /// </summary>
     private static Hover? ManifestHover(OpenDocument document, int offset) =>
         ManifestEditing.hoverAt(document.Positions.NormalizedText, offset)?.Value is { } field
@@ -128,7 +132,8 @@ public sealed class HoverHandler : HoverHandlerBase
                 Contents = new MarkedStringsOrMarkupContent(new MarkupContent
                 {
                     Kind = MarkupKind.Markdown,
-                    Value = $"```nanyx\n{field.Name}\n```\n\n---\n\n{field.Description}"
+                    Value = $"```nanyx\n{field.Name}{(field.Type?.Value is { } type ? $": {type}" : "")}\n```"
+                        + (string.IsNullOrEmpty(field.Description) ? "" : $"\n\n---\n\n{field.Description}")
                 }),
                 Range = document.Positions.ToRange(field.Start, field.End)
             }

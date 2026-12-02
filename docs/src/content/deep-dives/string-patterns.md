@@ -114,6 +114,11 @@ Each type's `tryScan` in `prelude-scan.nyx` reads the text loosely, then writes 
 rule, with no second reader of each spec to keep in step with the writer. Where the two differ, `BadScan.at` is the first
 byte at which they do.
 
+A spec for `f`, `e` or `%` that names no precision writes as many digits as the value needs (`fmtShortestPlaces`), so
+it doesn't say how many the text has. `scanAnyPlaces` writes the value again with the text's own count of digits after
+the point put in the spec, `.3f` for `"5.000"`, and keeps it if that gives the text back, so such a spec reads any
+number of them.
+
 Reading loosely, a number's padding, sign, base prefix and grouping are taken off (`scanNumber`), and the digits read in
 the spec's base, or as a float with `float.fromString`, a percentage a hundredth of what it writes. Padding with a digit
 can't be told from the number's own digits: `"42000"` written by `0<5` is 42, and by `0>5` 42000. So `scanPadded` reads

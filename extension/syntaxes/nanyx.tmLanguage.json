@@ -191,6 +191,22 @@
           }
         },
         {
+          "comment": "dimension Name, dimension Name(float), dimension Speed = Length / Time",
+          "match": "\\b(dimension)\\s+([A-Z][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.nanyx" },
+            "2": { "name": "entity.name.type.nanyx" }
+          }
+        },
+        {
+          "comment": "unit km: Length = 1_000m. `unit` is also a type, so it is a keyword only before a name and a colon",
+          "match": "\\b(unit)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*:)",
+          "captures": {
+            "1": { "name": "keyword.declaration.nanyx" },
+            "2": { "name": "keyword.other.unit.nanyx" }
+          }
+        },
+        {
           "comment": "pattern declarations: only at the start of a line, since `pattern` is also a common identifier",
           "match": "^\\s*(pattern)\\b(?!\\s*[=:,)])",
           "captures": { "1": { "name": "keyword.declaration.nanyx" } }

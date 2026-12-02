@@ -6,9 +6,10 @@ order: 8
 
 What maps and sets do is described on [maps and sets](../stdlib/prelude-maps) and in
 [Collections](../tour/collections). This page says how the compiler builds them. What is still open is in issues: tag
-keys of different names in a chain of inserts ([#2757](https://github.com/nanyx-lang/nanyx/issues/2757)), a linter
-rule for a key written twice in a literal ([#2760](https://github.com/nanyx-lang/nanyx/issues/2760)), and whether a
-map can be passed where its lookup's function type is wanted ([#2763](https://github.com/nanyx-lang/nanyx/issues/2763)).
+keys of different names in a chain of inserts ([#2757](https://github.com/nanyx-lang/nanyx/issues/2757)), and whether
+a map can be passed where its lookup's function type is wanted
+([#2763](https://github.com/nanyx-lang/nanyx/issues/2763)). A key or an item written twice in a literal is reported by
+the official linter's [`duplicateItems`](../standard-tools/official-linter#item-written-twice-in-a-set-or-map).
 
 # How it works
 
@@ -21,7 +22,7 @@ map can be passed where its lookup's function type is wanted ([#2763](https://gi
   literal of an expected type, goes through `fromArray` ([Syntax](../tour/collections#syntax)).
 - **Keys need `Eq` and `Hash`**, as [Hash(a)](../advanced/contexts#hasha) describes: the hash finds a key's place in
   the trie, and `==` tells apart keys whose hashes are the same.
-- **Calling a map is a lookup.** The type checker types `m(k)` as the call to `map.get` (`inferLookup` in
+- **Calling a map is a lookup.** The type checker types `m(k)` as the call to `map.at` (`inferLookup` in
   `Infer.fs`, which reads a call of an array as `array.at` the same way) and records it in `ReadAs`, and `ExpressionRewrites.writeAsRead` writes it as that call for the backend.
   A call of a field that holds a function, `statement.setInt(position, value)`, is read the same way, as a block that
   keeps the field's value in a local and calls it (`FieldCalls`, [#1513](https://github.com/nanyx-lang/nanyx/issues/1513)).

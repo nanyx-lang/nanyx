@@ -42,6 +42,28 @@ public sealed class RenameTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Rename_renames_a_name_that_names_nothing_where_its_definition_writes_it()
+    {
+        var uri = DocumentUri.Parse("untitled:Untitled-rename-unresolved");
+        const string text = "def show = { (xs: list(string)) ->\n  for xs | input -> println(test ++ test)\n}\n";
+
+        Open(uri, text);
+        Assert.NotEmpty((await NextPublished(uri)).Diagnostics!);
+
+        var prepared = await _client.TextDocument.PrepareRename(
+            new PrepareRenameParams { TextDocument = new TextDocumentIdentifier(uri), Position = new Position(1, 29) },
+            _cancellation.Token);
+        Assert.Equal(("test", new Range(1, 28, 1, 32)), (prepared!.PlaceholderRange!.Placeholder, prepared.PlaceholderRange.Range));
+
+        var edit = await _client.TextDocument.RequestRename(
+            new RenameParams { TextDocument = new TextDocumentIdentifier(uri), Position = new Position(1, 29), NewName = "input" },
+            _cancellation.Token);
+        Assert.Equal(
+            "def show = { (xs: list(string)) ->\n  for xs | input -> println(input ++ input)\n}\n",
+            Applied(text, edit!.Changes![uri]));
+    }
+
+    [Fact]
     public async Task Rename_of_an_exported_name_edits_every_file_of_the_package_that_uses_it()
     {
         File.WriteAllText(TempPath("app.nyxp"), """

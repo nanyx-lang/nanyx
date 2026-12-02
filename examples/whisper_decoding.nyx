@@ -72,7 +72,7 @@ context Model = (
 )
 
 def argmax: list(float) -> int = { xs ->
-  def #some(top) = xs \max except #emptyList -> #some(0.0)
+  def #some(top) = xs \max except #empty -> #some(0.0)
   def #some(index) = xs \indexOf(top) except #notFound -> #some(0)
   index
 }
@@ -159,7 +159,7 @@ export def transcribe
         decoder
         filters
         sampleLen = sampleLen
-      ) \head except #emptyList -> #some([])
+      ) \head except #empty -> #some([])
 
       -- Skip the start sequence and drop everything from the end-of-transcript token on
       def text = decode(tokens \skip(sotSequence.length) \takeWhile { != eot })

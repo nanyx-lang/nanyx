@@ -52,7 +52,8 @@ public sealed record LibraryPackageItem
 /// <summary>
 /// A name a standard-library module exports. <see cref="Kind"/> is one of <c>function</c>, <c>value</c>, <c>type</c>,
 /// <c>context</c> and <c>attached</c>, a def attached to the type <see cref="AttachedTo"/> (<c>string.trim</c> to
-/// <c>string</c>). <see cref="Signature"/> is its declaration as hover writes it, <see cref="Documentation"/> its doc
+/// <c>string</c>). <see cref="Nominal"/> is <c>protected</c> or <c>private</c> for a nominal type or context, and else none.
+/// <see cref="Signature"/> is its declaration as hover writes it, <see cref="Documentation"/> its doc
 /// comment as Markdown, <see cref="Import"/> the import that brings it in (none for the prelude's), and
 /// <see cref="Location"/> where it is declared, in the copy of the library's source <see cref="StandardLibrarySource"/>
 /// writes.
@@ -62,6 +63,7 @@ public sealed record LibraryExportItem
     public required string Name { get; init; }
     public required string Kind { get; init; }
     public string? AttachedTo { get; init; }
+    public string? Nominal { get; init; }
     public required string Signature { get; init; }
     public string? Documentation { get; init; }
     public string? Import { get; init; }
@@ -160,6 +162,7 @@ public sealed class LibraryModuleHandler : IJsonRpcRequestHandler<LibraryModuleP
                     Name = export.Name,
                     Kind = KindOf(export.Kind),
                     AttachedTo = export.Kind is LibraryCatalog.ExportKind.Attached attached ? attached.attachedTo : null,
+                    Nominal = export.Nominal?.Value is { } nominal ? NyxCompiler.Definition.NominalKindModule.keyword(nominal) : null,
                     Signature = export.Signature,
                     Documentation = export.Doc?.Value,
                     Import = export.Import?.Value,
@@ -181,12 +184,14 @@ public sealed class LibraryModuleHandler : IJsonRpcRequestHandler<LibraryModuleP
 
 /// <summary>
 /// The parameters of <c>nanyx/librarySearch</c>: a name, a type written as a def's annotation is, or a name and a type
-/// with a colon between them (see <see cref="NyxCompiler.LibrarySearch.parse"/>).
+/// with a colon between them (see <see cref="NyxCompiler.LibrarySearch.parse"/>), and the document whose build's
+/// dependencies are searched too; none searches only the standard library.
 /// </summary>
 [Parallel, Method(LibrarySearchHandler.Method, Direction.ClientToServer)]
 public sealed record LibrarySearchParams : IRequest<LibrarySearchResult>
 {
     public required string Query { get; init; }
+    public TextDocumentIdentifier? TextDocument { get; init; }
 }
 
 /// <summary>What matches a search, best first, or why the query could not be read.</summary>
@@ -212,18 +217,23 @@ public sealed record LibrarySearchItem
 }
 
 /// <summary>
-/// <c>nanyx/librarySearch</c>: the standard library's exports that match a query by name, by type or both, for the
-/// extension's <em>Search library by type</em> (see <see cref="NyxCompiler.LibrarySearch"/>).
+/// <c>nanyx/librarySearch</c>: the exports of the standard library and of the packages the document's build depends on
+/// directly (see <see cref="LibraryPackagesHandler"/>) that match a query by name, by type or both, for the extension's
+/// <em>Search library by type</em> (see <see cref="NyxCompiler.LibrarySearch"/>).
 /// </summary>
 public sealed class LibrarySearchHandler : IJsonRpcRequestHandler<LibrarySearchParams, LibrarySearchResult>
 {
     public const string Method = "nanyx/librarySearch";
 
     private readonly StandardLibrarySource _standardLibrary;
+    private readonly DocumentStore _documents;
+    private readonly ServerSettings _settings;
 
-    public LibrarySearchHandler(StandardLibrarySource standardLibrary)
+    public LibrarySearchHandler(StandardLibrarySource standardLibrary, DocumentStore documents, ServerSettings settings)
     {
         _standardLibrary = standardLibrary;
+        _documents = documents;
+        _settings = settings;
     }
 
     public Task<LibrarySearchResult> Handle(LibrarySearchParams request, CancellationToken cancellationToken)
@@ -234,7 +244,11 @@ public sealed class LibrarySearchHandler : IJsonRpcRequestHandler<LibrarySearchP
             return Task.FromResult(new LibrarySearchResult { Matches = [], Error = query.ErrorValue });
         }
 
-        var matches = NyxCompiler.LibrarySearch.search(LibraryHandlers.LinkTo(_standardLibrary), query.ResultValue)
+        var matches = NyxCompiler.LibrarySearch.search(
+                LibraryHandlers.LinkTo(_standardLibrary),
+                Microsoft.FSharp.Collections.ListModule.OfSeq(LibraryHandlers.PackagesFor(_documents, _settings, request.TextDocument)
+                    .Where(package => package.Source.IsDependency)),
+                query.ResultValue)
             .Select(found => new LibrarySearchItem
             {
                 Name = found.Name,

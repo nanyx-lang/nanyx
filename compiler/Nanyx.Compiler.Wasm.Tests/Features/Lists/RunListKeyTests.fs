@@ -22,7 +22,7 @@ def people = [
 
 def nameOf = {
   | #some(p) -> p.name
-  | #emptyList -> "none"
+  | #empty -> "none"
 }
 
 def names = { ps -> string.join(list.map(ps, { p -> p.name }), ",") }

@@ -24,6 +24,6 @@ println(a < b)
 println([a, b] \list.sort \list.length)
 println([b] \list.contains(c))
 println(set[a, b, c] \set.length)
-println([a => "ada"] \map.get(c))
+println([a => "ada"] \map.at(c))
 """
     runSource source |> assertRan "true\ntrue\nfalse\n2\nfalse\n2\n#some(ada)\n"

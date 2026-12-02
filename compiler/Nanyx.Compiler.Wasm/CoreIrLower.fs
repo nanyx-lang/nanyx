@@ -362,6 +362,9 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | FunctionCall(name, _, args) when input.RecordConstructors.Contains name && not (scope.Vars.ContainsKey name) ->
             match SyntaxTree.flattenCallArgs args with
             | [ Kind (RecordExpr fields) ] -> this.Record scope (recordExprFields fields |> sortFields) (tyOf expr) k
+            // `T(...t, x = 1)`: a record with spreads, of the type the constructor makes.
+            | [ Kind (SpreadSyntax.Call parts) ] ->
+                CoreIrLowerSpread.record (fun ty -> newVar (uniqueName "__spread") Local ty) (this.Complex scope) (tyOf expr) parts k
             | _ -> cannot $"the type constructor '{name}' without a record of its fields"
         | FunctionCall(name, _, args) when scope.Members.ContainsKey (NamedMember name) && not (namesOwnDefinition input expr) ->
             // A context member in scope: a function value like any other.

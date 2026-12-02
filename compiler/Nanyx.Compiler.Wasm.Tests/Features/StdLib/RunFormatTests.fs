@@ -45,8 +45,8 @@ let ``Run - an int is written by fill, align, sign, base, grouping and width`` (
           "65535", "_x", "ffff"
           "1048575", "_x", "f_ffff"
           "7", ".2f", "7.00"
-          "7", "e", "7.000000e+00"
-          "7", "%", "700.000000%" ]
+          "7", "e", "7e+00"
+          "7", "%", "700%" ]
 
 [<Fact>]
 let ``Run - the widest ints, and a U64 past them, are written in each base`` () =
@@ -84,10 +84,10 @@ let ``Run - a float is written fixed, with an exponent, the shorter of those, or
           "9.995", ".2f", "9.99"
           "1.5", "#.0f", "2."
           "12345.678", ".3e", "1.235e+04"
-          "1234.5678", "e", "1.234568e+03"
+          "1234.5678", "e", "1.2345678e+03"
           "1234.5678", "10.2E", "  1.23E+03"
           "1.0e300", ".2e", "1.00e+300"
-          "0.0", "e", "0.000000e+00"
+          "0.0", "e", "0e+00"
           "123456789.0", "g", "1.23457e+08"
           "0.0001234", "g", "0.0001234"
           "100.0", "g", "100"
@@ -98,7 +98,12 @@ let ``Run - a float is written fixed, with an exponent, the shorter of those, or
           "123.456", "G", "123.456"
           "3.14159", "10.3", "      3.14"
           "0.25", ".0%", "25%"
-          "0.5", "%", "50.000000%"
+          "0.5", "%", "50%"
+          "0.123", "%", "12.3%"
+          "5.0", "f", "5"
+          "5.5", "f", "5.5"
+          "0.1 + 0.2", "f", "0.30000000000000004"
+          "1.0e-7", "f", "0.0000001"
           "F32.fromInt(3)", ".3f", "3.000" ]
 
 [<Fact>]
@@ -322,7 +327,7 @@ def n = -1234567
 println("{price:.2f}|{price:>9.3f}|{n:,}|{n:=+12_}|{255:#x}|{"ab":*^6}|{true:>5}|{price}")
 println("{Instant.epoch:%Y-%m-%d}|{n:}|{[1, 2] \list.length:03}|{price * 2.0:e}")
 """
-    |> assertRan "3.14|    3.142|-1,234,567|-  1_234_567|0xff|**ab**| true|3.14159\n1970-01-01|-1234567|002|6.283180e+00\n"
+    |> assertRan "3.14|    3.142|-1,234,567|-  1_234_567|0xff|**ab**| true|3.14159\n1970-01-01|-1234567|002|6.28318e+00\n"
 
 [<Fact>]
 let ``Run - a unit quantity is written in a composite of its base parts' units, whose powers make its dimension`` () =

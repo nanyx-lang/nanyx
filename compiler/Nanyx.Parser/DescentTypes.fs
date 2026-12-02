@@ -55,8 +55,9 @@ let private across (c: Cursor) (kind: TokenKind) (text: string option) =
 
 /// Whether the brackets that open at `offset` from the cursor may hold a named field, after the positional types that may
 /// come first: whether a field's start, an attribute, `mut`, or a name and a `:`, `::` or `?` after it, or something that
-/// can't start a type, is first in the brackets or after a `,` outside any brackets in them. Where none is, a reading as
-/// a record would read the types in them and be thrown away, and so is not tried (#2218).
+/// can't start a type, is first in the brackets or after a `,` outside any brackets in them, or whether a default's `=`,
+/// which only a field has, is in them outside any brackets. Where none is, a reading as a record would read the types in
+/// them and be thrown away, and so is not tried (#2218).
 let private mayHoldField (c: Cursor) (offset: int) =
     // The offset of the first code token at or after `i`, and the token.
     let rec code (i: int) =
@@ -81,6 +82,9 @@ let private mayHoldField (c: Cursor) (offset: int) =
         | LeftParen | LeftBracket -> depth <- depth + 1
         | RightParen | RightBracket when depth = 0 -> going <- false
         | RightParen | RightBracket -> depth <- depth - 1
+        | Equals when depth = 0 ->
+            found <- true
+            going <- false
         | Comma when depth = 0 ->
             let after, afterToken = code (i + 1)
             if startsField afterToken (after + 1) then
@@ -190,6 +194,14 @@ and private fieldAttribute (c: Cursor) =
     c.Across(fun c -> c.Token.IsSome) |> ignore
     TypeFieldAttribute(attributeName, argument, span)
 
+/// The default after a record type's field, `= expr`, if it has one.
+and private fieldDefault (c: Cursor) : Expression option =
+    if across c Equals None then
+        c.Take() |> ignore
+        c.Across(fun c -> c.Token.IsSome) |> ignore
+        Some(Forward.expression.Value c)
+    else None
+
 /// `name: T` in a record type, with its default after `=` if it has one, and the attributes before it, with the names
 /// it declares noted for the record (`declared`).
 and private typeField (c: Cursor) (declared: ResizeArray<Identifier * SourceSpan>) : TypeRecordField list =
@@ -202,7 +214,9 @@ and private typeField (c: Cursor) (declared: ResizeArray<Identifier * SourceSpan
         else false
     let fieldName, nameSpan = name c
     declared.Add((fieldName, nameSpan))
-    noOptionalMarker c (optionalField fieldName)
+    // `name?: T`, a field that may be absent (see `OptionalFieldSyntax`).
+    let isOptional = c.Adjacent && c.Is(Operator, "?")
+    if isOptional then c.Take() |> ignore
     if isMut then c.NoteDocumentable fieldStart nameSpan.Start
     if not c.OnSameLine || not (c.Is Colon || c.Is DoubleColon) then raise NoMatch
     c.Take() |> ignore
@@ -212,12 +226,15 @@ and private typeField (c: Cursor) (declared: ResizeArray<Identifier * SourceSpan
             let token = c.Take()
             TypeExpr.at (c.SpanOf token) TypeKeyword
         else typeExpr c
-    let defaultValue =
-        if across c Equals None then
-            c.Take() |> ignore
-            c.Across(fun c -> c.Token.IsSome) |> ignore
-            Some(Forward.expression.Value c)
-        else None
+    let defaultStart = c.Start
+    let defaultValue = fieldDefault c
+    let value, defaultValue =
+        if not isOptional then value, defaultValue
+        elif defaultValue.IsSome then
+            c.Report defaultStart $"A field marked optional with `?` has the default `#none` already: write `{Names.written fieldName}?: T` without one, or `{Names.written fieldName}: T = ...` without the `?`"
+        else
+            let optional, none = OptionalFieldSyntax.declared value
+            optional, Some none
     c.Declare NamedFieldValue value.Id [ fieldName, nameSpan ]
     attributes @ [ TypeField(fieldName, isMut, Some value, defaultValue) ]
 
@@ -232,14 +249,19 @@ and private typeRecord (c: Cursor) =
     let start = c.Start
     c.Expect LeftParen |> ignore
     c.NoteDocumentable start c.Start
+    // A positional field may have a default, which the compiler reports: a record with one is read as a record, its
+    // last field without a `,` after it, though it has no named fields.
+    let defaulted = ref false
     let positional =
         many c (fun () ->
             let item = typeExpr c
-            c.Expect Comma |> ignore
-            item)
-        |> List.mapi (fun index typeValue -> TypeField(string index, false, Some typeValue, None))
+            let defaultValue = fieldDefault c
+            if defaultValue.IsSome then defaulted.Value <- true
+            if not (defaulted.Value && c.Is RightParen) then c.Expect Comma |> ignore
+            item, defaultValue)
+        |> List.mapi (fun index (typeValue, defaultValue) -> TypeField(string index, false, Some typeValue, defaultValue))
     let declared = ResizeArray()
-    let named = namedTypeFields c declared
+    let named = if defaulted.Value && c.Is RightParen then [] else namedTypeFields c declared
     let others =
         c.Attempt(fun () ->
             if not (c.Skip Comma) && c.Adjacent then raise NoMatch
@@ -463,6 +485,8 @@ and internal typePostfix (c: Cursor) =
             let held = typeAtom c
             TypeExpr.at (c.SpanFrom start) (TypeApply(CellPassingSyntax.typeName, [ held ]))
         else typeAtom c
+    // `name?: T` is a field marked optional, which a reading of the brackets as a record reads.
+    if c.Adjacent && c.Is(Operator, "?") && c.IsAt(1, Colon) then raise NoMatch
     noOptionalMarker c "A type can't be marked optional with `?`: write a value that may be absent as `#some(T) | #none`"
     atom
 

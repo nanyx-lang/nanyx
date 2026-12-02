@@ -91,7 +91,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand(COMMAND_RUN, (uri?: vscode.Uri) => runCurrentFile(context, uri)),
     vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri?: vscode.Uri) => runCurrentPackage(context, uri)),
     ...watchPackageFiles(),
-    ...registerDebugger(() => compiler),
+    ...registerDebugger(() => compiler, (file) => testExplorer?.debugFile(file) ?? false),
     vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (
@@ -379,6 +379,12 @@ async function restartClient(context: vscode.ExtensionContext, executable: strin
   }
   if (!config.get<boolean>("inlayHints.patternVariables", true)) {
     args.push("--no-pattern-variable-type-hints");
+  }
+  if (config.get<boolean>("inlayHints.defaults", false)) {
+    args.push("--default-hints");
+  }
+  if (config.get<boolean>("inlayHints.parameterNames", false)) {
+    args.push("--parameter-name-hints");
   }
   if (!config.get<boolean>("formattingHints", true)) {
     args.push("--no-format-hints");

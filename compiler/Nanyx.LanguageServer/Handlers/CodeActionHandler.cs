@@ -320,6 +320,11 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             yield return offer;
         }
 
+        if (WriteDefaults.at(document.Text, compiled, start)?.Value is { } defaults)
+        {
+            yield return defaults;
+        }
+
         foreach (var write in WriteHoleTypes.at(options, document.FileName, document.Text, compiled, start, recompile))
         {
             yield return write;

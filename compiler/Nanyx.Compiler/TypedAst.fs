@@ -461,6 +461,14 @@ type TypeDefInfo =
       Doc: string
       /// The attributes written before each field of a record type's definition, by the field's name.
       FieldAttributes: Map<string, FieldAttribute list>
+      /// The function that gives the default of each named field of a record type's definition that has one, by the
+      /// field's name: its name where this module calls it (see `FieldDefaults`).
+      FieldDefaults: Map<string, string>
+      /// The source text of each of those defaults, by the field's name, as a reader is shown it.
+      DefaultTexts: Map<string, string>
+      /// The named fields of a record type's definition written `x?: T`, which a literal gives as `x = v` or `x? = o`
+      /// (see `OptionalFieldSyntax`). Each has the default `#none` too.
+      OptionalFields: Set<string>
       /// Declared `dimension Time` or `dimension Bytes(int)`: a kind of quantity, a private nominal type generic in the
       /// number that stores it unless constrained to one (see `Units`).
       IsDimension: bool }
@@ -472,6 +480,20 @@ module TypeDefInfo =
     /// What a nominal type `info` defines holds besides its identity (see `NominalFacts`).
     let facts (info: TypeDefInfo) : NominalFacts = { IsPrivate = info.IsPrivate; Variances = info.Variances }
 
+/// The defaults of the named parameters of a def or a context's member, and those of them marked optional with `?`
+/// (see `FieldDefaults`): the function that gives each default, by the parameter's name, where this module calls it.
+type NamedDefaults =
+    { Defaults: Map<string, string>
+      /// The source text of each default, by the parameter's name, as a reader is shown it.
+      Texts: Map<string, string>
+      Optional: Set<string> }
+/// A parameter of the lambda that is the value of a def without a signature, as its defaults make it (see
+/// `LambdaDefaultSyntax`): positional, named with a default, or named and marked optional with `?`, each with the type
+/// written for it, if any.
+type LambdaParameter =
+    | PositionalParameter of TypeExpr option
+    | DefaultedParameter of TypeExpr option * Expression
+    | OptionalParameter of TypeExpr option
 /// An attribute that marks a unit: `@storageUnit`, which sets its dimension's default storage unit by hand, or
 /// `@baseUnit`, which marks its default display unit (see `Units`).
 type UnitMark =
@@ -603,6 +625,35 @@ type ProvidedContext = { Context: Ty; Provider: ContextProvider }
 /// module's import path, `nanyx/text.nyx`), and the name its `module` line declares, if it has one.
 type ImportedFile = { File: string; Name: string option }
 
+/// The doc comments of what a module can name, each with what it documents, recorded when the module is checked: the
+/// tools read them here as they read types, rather than parse a file for them (see `Documentation.Reader`). A module
+/// checked for an import has those of its own file; the root module of a compile has those of every module the compile
+/// checked too (see `DocTables`).
+type DocTable =
+    { /// The doc comment of each symbol declared with one, by the symbol: a def, a type, a context and its members, a
+      /// dimension, a unit.
+      Symbols: Map<SymbolId, DocComment>
+      /// The doc comment of each field of a record type and each tag of a union type declared with one, which have no
+      /// symbols of their own, by the symbol of the type whose definition declares it and its name (a tag's without
+      /// its `#`).
+      Parts: Map<SymbolId * Identifier, DocComment>
+      /// The doc comment of each module that has one, by its file, as its spans name it.
+      Modules: Map<string, DocComment>
+      /// The names each file's top level declares, with where it declares them (see `FileDocComments.TopLevel`), by
+      /// the file: where a link in one of the file's doc comments is looked for first.
+      TopLevel: Map<string, (Identifier * SourceSpan) list> }
+
+module DocTable =
+    let empty: DocTable = { Symbols = Map.empty; Parts = Map.empty; Modules = Map.empty; TopLevel = Map.empty }
+
+    /// The doc comments of both tables, `table`'s where both have one.
+    let union (table: DocTable) (other: DocTable) : DocTable =
+        let add one two = Map.fold (fun acc key value -> Map.add key value acc) two one
+        { Symbols = add table.Symbols other.Symbols
+          Parts = add table.Parts other.Parts
+          Modules = add table.Modules other.Modules
+          TopLevel = add table.TopLevel other.TopLevel }
+
 /// `ExprTypes` holds the resolved type of every expression inference typed, and of every `_` written in a type that
 /// it read, by node; `CalleeTypes` the type of
 /// the function at each call or pipe, by the call's node; `SymbolTypes` the type of each declaration the module
@@ -686,6 +737,17 @@ type TypedModule =
       Scopes: Map<SymbolId, SourceSpan>
       ModuleNames: Map<string, SymbolId>
       ImportedTypes: Map<SymbolId, Ty>
+      /// The defaults and `?` of the parameters of each def and context's member that has some, the module's own and those it
+      /// imports, by its symbol (see `InferState.ParameterDefaults`).
+      ParameterDefaults: Map<SymbolId, NamedDefaults>
+      /// What each literal or direct call that leaves out fields or parameters with defaults fills in, by where it is
+      /// written, each as `x = default` (see `InferState.DefaultHints`).
+      DefaultHints: Map<SourceSpan, string list>
+      /// The named type each record literal is expected to be, where what it is written in says, by the literal's node.
+      NamedLiterals: Map<NodeId, string>
+      /// What each literal or call leaves out, by where it is written: the named fields or parameters it must give, and each
+      /// with a default as `x = default` (see `InferState.MissingFields`).
+      MissingFields: Map<SourceSpan, string list * string list>
       ContextInstances: Map<NodeId, ContextInstance option list>
       ContextProviders: Map<NodeId, ProvidedContext list>
       UseContexts: Map<NodeId, TypeExpr>
@@ -716,6 +778,12 @@ type TypedModule =
       /// The names the module's own nodes declare, as the parser recorded them, each where it is written: a record's
       /// fields and a context's members among them, which have no nodes of their own (see `DeclaredNames`).
       Declared: DeclaredNames
+      /// The doc comments of what the module can name (see `DocTable`), found the first time they are asked for.
+      Docs: Lazy<DocTable>
+      /// The names each def of the module whose value is a lambda gives its parameters, by the def's symbol, found the first
+      /// time they are asked for (see `ParameterNames`). A compile's root module has those of every module the compile
+      /// checked too.
+      ParameterNames: Lazy<Map<SymbolId, Identifier list>>
       /// The name each definition of `Module` is written by where its name differs, by the name the backend knows it by:
       /// `perimeter` for an import's `shapes.perimeter`, `helper` for a private `shapes.helper`, `twice` for a block's
       /// `lib.outer.twice`, `ignore` for a module's own `main.ignore` (see `ModuleLinking.nameAsWritten`). A stack names a

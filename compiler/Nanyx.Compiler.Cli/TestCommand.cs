@@ -30,6 +30,9 @@ internal static partial class CliCommands
     /// <param name="filesInMemory">Run each @test(#io) test with its files in memory, over the real ones: it reads the real files, and nothing it writes, appends, makes or deletes reaches the disk. The tests are built from the test host's root for this.</param>
     /// <param name="showOutput">Write what each test printed, each dbg it reached among it, under its line, a passing test's too. Without it, only a failing test's is written: a passing test's is dropped.</param>
     /// <param name="noTraces">Keep no traces of the tests' runs. Without it, each test's run is kept in the project's .nanyx/traces, to be shown and replayed in the editor, unless the CI environment variable is true.</param>
+    /// <param name="debug">Run the tests under the debugger, as nanyx run --debug runs a program: built with debug probes, it speaks the Debug Adapter Protocol on stdin and stdout, for an editor such as VS Code, which stops them at breakpoints in the tests and in the code they call. The report goes to stderr, and no test is stopped for running long, nor traced.</param>
+    /// <param name="dapPort">With --debug, speak the protocol on this port of 127.0.0.1 instead, and write the report to stdout: 0 has the system choose the port, which is written to stderr.</param>
+    /// <param name="dapPortFile">With --dap-port, write the port the debugger listens on to this file too, for the editor that started it.</param>
     [Consolo("test")]
     public static int Test(
         [Consolo("filter")] string? filter = null,
@@ -44,11 +47,16 @@ internal static partial class CliCommands
         [Consolo("files-in-memory")] bool filesInMemory = false,
         [Consolo("show-output")] bool showOutput = false,
         [Consolo("no-traces")] bool noTraces = false,
+        [Consolo("debug")] bool debug = false,
+        [Consolo("dap-port")] string? dapPort = null,
+        [Consolo("dap-port-file")] string? dapPortFile = null,
         params string[] path) =>
-        TestIn(Shell.Process, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces);
+        TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
+            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode))
+            : UsageError;
 
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -206,11 +214,12 @@ internal static partial class CliCommands
         // Each test's run is kept as a trace, recorded through its start function, which the build exports for it, unless
         // that is turned off, or the run is CI's, which leaves the project's files alone. A test replayed from a trace
         // (see `nanyx traces replay`) keeps none, and shows each value its project's own code binds or gives.
-        var traced = replaying is null && !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        // A run under the debugger keeps none either: its probes would be in the trace's code.
+        var traced = replaying is null && debug is null && !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
         // Under a package's root, or else beside the script.
         var tracesIn = packageRoot ?? directory;
         var shownFiles = replaying is null ? [] : OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!));
-        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles));
+        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles));
         var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
         var chosenSeed = givenSeed ?? Random.Shared.NextInt64();
         var tests = TestTable.read(wasm);
@@ -256,6 +265,12 @@ internal static partial class CliCommands
             }
 
             return 0;
+        }
+
+        if (debug is not null)
+        {
+            var deferredErrors = HasErrors(diagnostics) ? diagnostics.Count(diagnostic => diagnostic.Severity.IsError) : 0;
+            return DebugTests(shell, root.Value, wasm, selected, json, name, deferredErrors, chosenSeed, directory, packageRoot, packageRoot is null ? shell.FullPath(single!) : name, debug);
         }
 
         // The functions a replay may enter, for an editor to fade those it didn't.
@@ -451,7 +466,8 @@ internal static partial class CliCommands
     {
         if (programOption is not null)
         {
-            shell.Error.WriteLine($"error: {path} has no program, only tests, which `run` runs as `nanyx test` does: {programOption} is for a program.");
+            var instead = programOption == "--debug" ? $": debug its tests with `nanyx test --debug {path}`" : "";
+            shell.Error.WriteLine($"error: {path} has no program, only tests, which `run` runs as `nanyx test` does: {programOption} is for a program{instead}.");
             return UsageError;
         }
 

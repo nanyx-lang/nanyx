@@ -55,7 +55,7 @@ println(tree == tree)
 println(tree == x)
 println(x)
 def keyed = map.fromList([(x, "x"), (tree, "tree")])
-println(map.get(keyed, tree))
+println(map.at(keyed, tree))
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "true\nfalse\n(id = 1, kind = #name(x))\n#some(tree)\n"
 

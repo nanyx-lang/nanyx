@@ -95,7 +95,8 @@ type NameInScope = { Symbol: Symbol; Type: string option; IsFunction: bool; Cont
 let internal symbolType (typed: TypedModule) (symbol: Symbol) : Ty option =
     typed.SymbolTypes |> Map.tryFind symbol.Id |> Option.orElse (typed.ImportedTypes |> Map.tryFind symbol.Id)
 
-let private isFunction (ty: Ty) =
+/// Whether a value of type `ty` is a function.
+let internal isFunction (ty: Ty) =
     match Unifier.unalias ty with
     | TyFunc _ -> true
     | _ -> false
@@ -222,9 +223,10 @@ type MemberKind =
     /// A further prefix: `string` in `t.string.uppercase`.
     | Prefix
 
-/// What can follow a dot, with its type as hover writes it, if it has one, and the symbol of a definition. `Fit` is
-/// how its type fits the type expected of the path it ends, if it does.
-type Member = { Name: string; Kind: MemberKind; Type: string option; IsFunction: bool; Symbol: Symbol option; Fit: Fit option }
+/// What can follow a dot, with its type as hover writes it, if it has one, the symbol of a definition, and the type of
+/// the record a field is of, by which its doc comment is found (see `Documentation.Reader.ForPart`). `Fit` is how its
+/// type fits the type expected of the path it ends, if it does.
+type Member = { Name: string; Kind: MemberKind; Type: string option; IsFunction: bool; Symbol: Symbol option; Record: Ty option; Fit: Fit option }
 
 /// The fields of a record type, or of the record a named type stands for. An open record's are the ones it lists.
 let rec private recordFields (ty: Ty) : Map<string, Ty> option =
@@ -259,7 +261,7 @@ let private valueMembers (names: TypeNotation) (expected: Ty option) (valueType:
             |> Map.toList
             |> List.filter (fun (name, _) -> not (System.Char.IsDigit name.[0]))
             |> List.map (fun (name, ty) ->
-                { Name = name; Kind = Field; Type = typeOf ty; IsFunction = isFunction ty; Symbol = None; Fit = fitOf expected false (Some ty) }))
+                { Name = name; Kind = Field; Type = typeOf ty; IsFunction = isFunction ty; Symbol = None; Record = valueType; Fit = fitOf expected false (Some ty) }))
         |> Option.defaultValue []
     let properties =
         match valueType with
@@ -268,7 +270,7 @@ let private valueMembers (names: TypeNotation) (expected: Ty option) (valueType:
             |> List.choose (fun name ->
                 Infer.builtInProperty ty name
                 |> Option.map (fun (_, propertyTy) ->
-                    { Name = name; Kind = Property; Type = typeOf propertyTy; IsFunction = false; Symbol = None
+                    { Name = name; Kind = Property; Type = typeOf propertyTy; IsFunction = false; Symbol = None; Record = None
                       Fit = fitOf expected false (Some propertyTy) }))
         | None -> []
     fields @ properties |> List.sortBy (fun item -> item.Name)
@@ -301,8 +303,8 @@ let membersAt (names: TypeNotation) (result: CompileResult) (offset: int) (path:
                 | -1 ->
                     let ty = symbolType typed typed.Symbols.[id]
                     { Name = after; Kind = Definition; Type = ty |> Option.bind typeOf; IsFunction = ty |> Option.exists isFunction
-                      Symbol = Some typed.Symbols.[id]; Fit = fitOf expected true ty }
-                | dot -> { Name = after.Substring(0, dot); Kind = Prefix; Type = None; IsFunction = false; Symbol = None; Fit = None })
+                      Symbol = Some typed.Symbols.[id]; Record = None; Fit = fitOf expected true ty }
+                | dot -> { Name = after.Substring(0, dot); Kind = Prefix; Type = None; IsFunction = false; Symbol = None; Record = None; Fit = None })
             // A prefix shared by several names is offered once; a definition of the same name comes first.
             |> List.sortBy (fun item -> item.Name, item.Kind <> Definition)
             |> List.distinctBy (fun item -> item.Name)
