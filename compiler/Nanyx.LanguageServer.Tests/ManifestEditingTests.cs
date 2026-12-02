@@ -21,7 +21,7 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
     }
 
     [Fact]
-    public async Task Hover_on_a_field_says_what_it_is()
+    public async Task Hover_on_a_field_shows_its_type_and_the_doc_comment_nanyx_manifest_gives_it()
     {
         var uri = await OpenManifest("""
             package = (name = "demo", version = "0.1.0")
@@ -29,13 +29,14 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
             """);
 
         var name = await HoverAt(uri, 0, 13);
-        Assert.Equal(
-            "```nanyx\npackage.name\n```\n\n---\n\nThe package's name, lower case with words separated by dots, as `acme.web`. Code imports its modules by it: `import acme.web/http`.",
-            name?.Contents.MarkupContent?.Value);
+        Assert.StartsWith("```nanyx\npackage.name: string\n```\n\n---\n\nThe package's name, lower case", name?.Contents.MarkupContent?.Value);
+        Assert.Contains("import acme.web/http", name?.Contents.MarkupContent?.Value);
         Assert.Equal(new Range(0, 11, 0, 15), name?.Range);
+        // A record's field, which `nanyx/manifest` declares a type of its own.
+        Assert.StartsWith("```nanyx\npackage: Package\n```", (await HoverAt(uri, 0, 3))?.Contents.MarkupContent?.Value);
 
         var path = await HoverAt(uri, 1, 41);
-        Assert.StartsWith("```nanyx\ndependencies.from\n```", path?.Contents.MarkupContent?.Value);
+        Assert.StartsWith("```nanyx\ndependencies.from: Source\n```", path?.Contents.MarkupContent?.Value);
         Assert.Contains("relative to the manifest", path?.Contents.MarkupContent?.Value);
     }
 
@@ -51,14 +52,17 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
     }
 
     [Fact]
-    public async Task Completion_in_package_offers_the_fields_it_does_not_have_yet()
+    public async Task Completion_in_package_offers_the_fields_it_does_not_have_yet_with_their_types()
     {
         var uri = await OpenManifest("""
             package = (name = "demo", )
             """);
 
-        var labels = (await CompletionsAt(uri, 0, 26)).Select(item => item.Label).ToList();
-        Assert.Equal(["version", "sources", "tests", "description", "license", "repository", "nanyx", "host", "hostLibrary", "linter"], labels);
+        var items = await CompletionsAt(uri, 0, 26);
+        Assert.Equal(["version", "sources", "tests", "description", "license", "repository", "nanyx", "host", "hostLibrary", "linter"], items.Select(item => item.Label));
+        // Each with its type, as 
+anyx/manifest declares it.
+        Assert.Equal(("HostDeclaration", "list(string)"), (items.Single(item => item.Label == "host").Detail, items.Single(item => item.Label == "tests").Detail));
     }
 
     [Fact]

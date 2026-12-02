@@ -201,7 +201,7 @@
     <Compile Include="Lockfile.fs" />
     <Compile Include="PackageStore.fs" />
     <Compile Include="SpdxExpression.fs" />
-    <Compile Include="ManifestSchema.fs" />
+    <Compile Include="ManifestFields.fs" />
     <Compile Include="ManifestTypes.fs" />
     <Compile Include="Manifest.fs" />
     <Compile Include="HostSettings.fs" />

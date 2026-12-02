@@ -34,7 +34,7 @@ The Nanyx extension for Visual Studio Code highlights `.nyx` files and package m
 - the values a run's [`dbg`](../stdlib/console#dbg)s gave, at the end of their lines ([dbg values](#dbg-values))
 - [live mode](#live-mode), which re-runs a program on every save
 - the package's [tests](#testing) in VS Code's **Testing** view, with a **Run test** link above each one
-- in a `.nyxp` manifest, the problems with it as you type, each at the field it is about, and formatting; hover on a field's name, which says what the field is, as [Package manifests](../tour/packages#package-manifests) does; and completion, which offers the fields the record at the cursor may have and doesn't yet, the settings a host takes, with their defaults, in its `host`'s `settings`, and the severity tags, `#error` to `#off`, where a rule's severity goes
+- in a `.nyxp` manifest, the problems with it as you type, each at the field it is about, and formatting; hover on a field's name, which shows its type and its doc comment, as [`nanyx/manifest`](../stdlib/manifest)'s types declare them, as hover does on a field of a literal of a type; and completion, which offers the fields the record at the cursor may have and doesn't yet, each with its type, the settings a host takes, with their defaults, in its `host`'s `settings`, and the severity tags, `#error` to `#off`, where a rule's severity goes
 
 All of the settings below are under **Nanyx** in VS Code's settings, or can be written in `settings.json`. Changing any of them restarts the language server.
 

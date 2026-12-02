@@ -216,15 +216,23 @@ let ``The defaults of nanyx/manifest's types are data, so reading a manifest run
 [<InlineData("modules", "GitHubModule")>]
 [<InlineData("linters", "Linter")>]
 [<InlineData("host", "HostEntry")>]
-let ``The editor's manifest fields are those of nanyx/manifest's types, and settings`` (path: string, typeName: string) =
+let ``The editor's manifest fields are those of nanyx/manifest's types, each with its doc comment, and settings`` (path: string, typeName: string) =
     let typeDefs = (Compiler.compile "import nanyx/manifest as manifest\n").Typed.Value.TypeDefs
     let info = typeDefs |> Map.toSeq |> Seq.find (fun (name, _) -> name = typeName || name.EndsWith $".{typeName}") |> snd
     let typed =
         match Unifier.unalias info.Underlying with
         | TyRecord(fields, _) -> fields.Keys |> Set.ofSeq
         | other -> failwith $"%A{other}"
-    let schema = ManifestSchema.fieldsAt (if path = "" then [] else [ path ]) |> ManifestSchema.names |> Set.ofList
-    Assert.Equal<Set<string>>(typed, schema |> Set.remove "settings")
+    let rec recordsIn (shape: ManifestShape) =
+        match shape with
+        | FieldsOf fields -> fields
+        | ListOf element -> recordsIn element
+        | _ -> []
+    let fields =
+        if path = "" then ManifestFields.manifest.Value
+        else ManifestFields.manifest.Value |> List.find (fun field -> field.Name = path) |> _.Shape |> recordsIn
+    Assert.Equal<Set<string>>(typed, fields |> List.map _.Name |> Set.ofList |> Set.remove "settings")
+    Assert.All(fields, fun field -> Assert.False(field.Description = "", $"{typeName}.{field.Name} has no doc comment"))
 // A manifest is a literal of `nanyx/manifest`'s `Manifest`, so what is wrong with its shape is a type error.
 
 [<Fact>]
