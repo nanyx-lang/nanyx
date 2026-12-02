@@ -235,3 +235,6 @@ unused. Anything else a block uses, such as `nanyx/math`, it imports itself.
 The examples on the docs site's home page are files of their own, `docs/src/home/*.nyx`, which the page reads and
 highlights as the docs' code blocks are highlighted. The same test runs each as it is, with no import added, since the
 page's **Run in the playground** link opens it so, and checks it prints what its last comments say.
+
+The repository's `README.md` follows the same rules as a page: its ` ```nanyx ` blocks are compiled, run and checked
+for formatting as the pages' are.

@@ -1,187 +1,172 @@
 # Nanyx
 
-Nanyx is a statically-typed, functional-first programming language with Hindley-Milner type inference, structural records and tag unions, context-based effects, and a pipeline operator that keeps data flow reading left to right. It compiles to WebAssembly.
-
-The full documentation lives on the [docs site][docs]. This README gives a quick taste and then shows how to get going, whether you want to [write Nanyx programs](#writing-nanyx-programs) or [work on the language itself](#working-on-the-language).
+Nanyx is a statically typed, general-purpose functional programming language. Its types are inferred, its data is
+immutable, and a function's type says what it needs from the outside world. It compiles to WebAssembly and runs under a
+host, such as a console program or an HTTP server.
 
 ```nanyx
-module main
+type Payment =
+  | #card(brand: string, last4: string)
+  | #invoice(reference: string, days: int)
+  | #unpaid
 
-type Shape =
-  | #circle(radius: float)
-  | #rectangle(width: float, height: float)
-
-def area: Shape -> float = {
-  | #circle(radius) -> 3.14159 * radius * radius
-  | #rectangle(width, height) -> width * height
+def describe: Payment -> string = {
+  | #card(brand, last4) -> "{brand} ending {last4}"
+  | #invoice(reference, days) -> "invoice {reference}, due in {days} days"
+  | #unpaid -> "unpaid"
 }
 
-@entry
-def main = {
-  [#circle(radius = 1.0), #rectangle(width = 2.0, height = 3.0)]
-    \map(area)
-    \sum
-    \println
+def orders = [
+  (id = 1, total = 40.0, payment = #card(brand = "Visa", last4 = "4242"))
+  (id = 2, total = 15.5, payment = #invoice(reference = "A-17", days = 30))
+  (id = 3, total = 9.75, payment = #unpaid)
+]
+
+for orders | order -> println("Order {order.id}: {order.total}, {describe(order.payment)}")
+-- Order 1: 40.0, Visa ending 4242
+-- Order 2: 15.5, invoice A-17, due in 30 days
+-- Order 3: 9.75, unpaid
+```
+
+The orders are records that need no declaration, `Payment` is a union of tags, and the match must cover every tag.
+Only `describe` has a type written out, and it didn't need one.
+
+A function that reaches the outside world says so in its type, as a context. Whoever calls it decides what that
+context is, so a test can hand it a fake:
+
+```nanyx
+context Mailer = (send: (to: string, body: string) -> ())
+
+def notifyShipped: [Mailer] list(string) -> () = { customers ->
+  for customers | customer -> send(to = customer, body = "Your order has shipped")
 }
+
+use Mailer(send = { m -> println("Sending to {m.to}") }) in notifyShipped(["ann@example.com"])
+
+use Mailer(send = { m -> println("In a test: {m.to}") }) in notifyShipped(["bo@example.com"])
+
+-- Sending to ann@example.com
+-- In a test: bo@example.com
 ```
 
-## A taste of the language
+## Why Nanyx
 
-Everything is an expression, every binding is immutable, and braces always mean a function. The `\` pipe sends the value on the left into the function on the right, so a chain reads in the order it runs:
+- **Correct without ceremony.** Types are inferred, records are structural and tag unions are matched exhaustively, so
+  you write few annotations and the compiler still finds the mistakes. There is no null and no exception for an
+  ordinary failure.
+- **Effects you can see.** [Contexts][contexts] list what a function needs, such as a console, a clock or a database,
+  in its type. The same mechanism supplies typeclass-style constraints, and a [scoped context][memory] can't outlive
+  the scope that provides it.
+- **Immutable, without the copying.** Values never change under you, but memory is [reference counted][refcount] and
+  reused in place when nothing else holds it, and [scoped mutation][memory] lets an algorithm update cells and
+  collections where it needs to.
+- **Bugs you can replay.** A run can be [recorded][recording] and replayed exactly. Each test, and each request a
+  server answers, keeps a [trace][traces] that the editor shows and that can be replayed against code you've changed.
+  `nanyx run --debug`, and the VS Code extension, give you a [debugger][debugger].
+- **Unfinished programs still run.** A type error doesn't stop `nanyx run`: the program runs until it reaches the code
+  with the error. `--release` refuses any error.
+- **WebAssembly and hosts.** A program runs under a [host][hosts] that gives it the outside world. The compiler ships a
+  console host and an HTTP host, and you can write your own.
 
-```nanyx
-def adultNames = users
-  \filter { .age >= 18 }
-  \map { .name }
-  \sortBy { .length }
-```
+## Getting started
 
-Tags such as `#notFound` are values and types at once. They combine into unions, carry payloads, and are matched exhaustively, so there is no null and no exceptions for ordinary failures:
-
-```nanyx
-match findUser(id)
-  | #some(user) -> println("Found {user.name}")
-  | #notFound -> println("No such user")
-  | #error(e) -> println("Database error: {e}")
-```
-
-Effects and typeclass-style constraints share one mechanism, contexts, which are implicit parameters declared in a function's type:
-
-```nanyx
-context Console = (println: string -> ())
-
-def greet: [Console] string -> () = { name ->
-  println("Hello, {name}!")
-}
-```
-
-That is enough to recognise Nanyx code. The docs cover the rest, including [records][records], [pattern matching][patterns], [attached definitions][attached] in place of classes, [scoped mutation][memory] and [workflows][workflows]. If you are coming from another language, start with the [principles][principles] and the "coming from other languages" pages on [classes][classes], [overloading][overloading] and [currying][currying].
-
-## Writing Nanyx programs
-
-Nanyx is young: the compiler runs a small subset of the language the docs describe, and there is no standard library yet beyond a built-in `println`. The docs' [Hello, World!][hello] works today; the [Deep dives][compilation] section of the docs says what else does, and the [Work in progress][wip] section what is being designed.
-
-### 1. Get the `nanyx` tool
-
-`nanyx` compiles a `.nyx` file to WebAssembly and runs it on an embedded [Wasmtime](https://wasmtime.dev) engine, so it is the only thing you need to install.
-
-On Windows, install it with [Scoop](https://scoop.sh):
+Install the compiler, `nanyx`. On Windows, use [Scoop](https://scoop.sh):
 
 ```powershell
 scoop bucket add nanyx https://github.com/nanyx-lang/scoop-nanyx
 scoop install nanyx
 ```
 
-`scoop update nanyx` picks up new compiler releases.
+On macOS and Linux, download the archive for your platform from the
+[releases page](https://github.com/nanyx-lang/nanyx/releases), unpack it and put `nanyx` on your `PATH`. Each release is
+self-contained. If you use VS Code, the **Nanyx** extension (`nanyx.nanyx`) can download the compiler for you.
+[Installation][install] has the details.
 
-Otherwise, download the release for your platform from the [releases page](https://github.com/nanyx-lang/nanyx/releases): Windows (x64), Linux (x64, arm64) or macOS (x64, Apple Silicon). The executable is self-contained and needs no .NET runtime. Unzip it, on Linux and macOS run `chmod +x nanyx`, and put it on your `PATH`.
-
-If you would rather build it yourself, follow [Working on the language](#working-on-the-language) below; the result is the same binary.
-
-### 2. Run your first program
-
-Create `hello.nyx`:
-
-```nanyx
-println("Hello, Nanyx!")
-```
-
-and run it:
+Make a package and run it:
 
 ```bash
-nanyx run hello.nyx
-# Hello, Nanyx!
+nanyx new acme.hello
+cd hello
+nanyx run       # Hello, World!
+nanyx test
 ```
 
-`nanyx wasm hello.nyx` writes the WebAssembly text to `hello.wat` instead of running it, and `nanyx check hello.nyx` type-checks it and prints the type of each of its top-level definitions.
+`nanyx new acme.api --host nanyx.http.host` makes an HTTP server instead. Then take the [tour][tour], or see the
+[command line][cli] for the rest of what `nanyx` does.
 
-A type or name error does not stop `nanyx run`: the program runs, and reports the error if it reaches the code where it was found. `nanyx wasm` and `nanyx build` take `--release` to refuse any error.
+## Status
 
-### 3. Set up your editor
+Nanyx is in a closed alpha. Releases come often, and a release may change the language in ways that break programs.
+There are no deprecation periods.
 
-The Nanyx extension for VS Code (search for "Nanyx" in the Marketplace; its source is in `extension/`) gives you syntax highlighting and type errors as you type.
+- **The language.** The core design is settling: types, records, tags, pattern matching, contexts, workflows and scoped
+  mutation are all built. Smaller features are still added and changed; the [Work in progress][wip] section says what
+  is being designed.
+- **The compiler and runtime.** Everything the docs describe outside Work in progress compiles and runs: the site's
+  examples are compiled and run by the compiler's tests.
+- **The standard library.** The prelude, collections, strings, numbers, time, JSON, regular expressions and more, with a
+  [reference][stdlib] generated from the library's doc comments. Packages for the file system, HTTP and command-line
+  arguments ship with the compiler.
+- **Tools.** Windows, macOS and Linux builds; a formatter, linter, test runner, package manager and package index; a
+  VS Code extension with a language server, debugger and test explorer.
+- **Production use.** Not yet. There is no stability promise, and performance work is ongoing.
 
-### 4. Learn the language
+The [changelog][changelog] lists what each release changed.
 
-- [Hello, World!][hello], then the [language tour][tour]
-- [Files, packages and projects][packages]
-- [The standard library][stdlib], as designed; most of it is not implemented yet
-- `examples/` in this repository, for longer programs
+## Learn more
+
+- [The documentation][docs], starting with the [tour][tour]
+- [Principles][principles], and why there is [no overloading][overloading], [no currying][currying] and
+  [no `string | int`][unions]
+- [Deep dives][deepdives] into how the compiler and runtime work
+- [`examples/`](examples) in this repository, for longer programs
 
 ## Working on the language
 
-Nanyx is under active development and the language is still changing, so contributions, bug reports and documentation fixes are all welcome.
-
-### What is in this repository
+Contributions, bug reports and documentation fixes are welcome. Before changing anything, read
+[AGENTS.md](AGENTS.md): it says where code goes, how tests and docs are kept, and how releases work, for people and
+agents alike.
 
 | Path | Contents |
 |---|---|
-| `compiler/` | The compiler: an F# parser (a lexer and a recursive-descent parser), type checker and WebAssembly backend, a C# CLI (`nanyx`), and the runtime that embeds Wasmtime |
+| `compiler/` | The compiler: an F# parser, type checker and WebAssembly backend, the C# command-line tool (`nanyx`), the language server, and the runtime, which embeds Wasmtime |
+| `stdlib/` | The standard library, written in Nanyx |
+| `packages/` | The packages the compiler ships, such as the hosts and `nanyx.http` |
 | `docs/` | The documentation site, built with Astro |
-| `examples/` | Example Nanyx programs, also rendered into the docs |
-| `extension/` | The VS Code extension and its language server |
+| `examples/` | Example programs and packages |
+| `extension/` | The VS Code extension |
 
-### Prerequisites
-
-- The [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) for the compiler. `dotnet --version` should print `10.x`. Everything else, including Wasmtime, is restored from NuGet.
-- [Node.js](https://nodejs.org) (with npm) for the docs site and the VS Code extension.
-
-### The compiler
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), and [Node.js](https://nodejs.org) for
+the docs site and the extension. From `compiler/`:
 
 ```bash
-cd compiler
 dotnet build Nyx.Compiler.slnx
 dotnet test Nyx.Compiler.slnx
 dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj -- run hello.nyx
 ```
 
-The CLI has `run`, `wasm`, `check` and `parse` targets; `parse` prints the AST and is the quickest way to see what the parser makes of a file. The pipeline is parser (`Nanyx.Parser`) → type checker (`Nanyx.Compiler`) → WAT backend (`Nanyx.Compiler.Wasm`) → Wasmtime (`Nanyx.Compiler.Runtime`), and each stage has its own test project. The backend tests are snapshot fixtures (`.nyx` next to the expected `.wat`) plus execution tests that run the built CLI and check its output. See [`compiler/README.md`](compiler/README.md) for the layout and how to build, and [Compilation][compilation] in the docs for the current state of what compiles.
-
-### The docs site
-
-```bash
-cd docs
-npm install
-npm run dev      # http://localhost:4321
-```
-
-Pages are Markdown files under `docs/src/content/<section>/`. The site's own README explains how sections, code highlighting and the examples page are wired up. The language is specified by its documentation, so a language change usually starts with a docs change.
-
-### The VS Code extension
-
-```bash
-cd extension
-npm install
-npm run compile
-```
-
-Then press F5 in VS Code to launch an Extension Development Host. The extension's README covers its settings and how the language server calls the compiler.
-
-### Continuous integration and releases
-
-GitHub Actions build and test the compiler on Linux and Windows for every pull request. Merging a bump of `<Version>` in `compiler/Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj` releases the compiler: `main` tags the commit `compiler/<version>` and publishes the self-contained binaries it built to a GitHub release. The extension works the same way: merging a bump of `version` in `extension/package.json` tags the commit `extension/<version>` and publishes the package to the Marketplace, Open VSX and a GitHub release. The docs site is deployed to Vercel by hand; [docs/README.md](docs/README.md) says how.
-
-## Design
-
-Nanyx aims to feel small: few rules, few exceptions, and features that compose rather than special cases. The compiler emits only errors, never warnings, and a debug build still runs in the face of type errors so iteration stays fast; style and quality checks come from pluggable [linters][linters]. There is no function overloading, no currying by default, and no arbitrary unions, each for reasons written up in the docs.
-
-[Principles][principles] · [Why no overloading?][overloading] · [Why no currying?][currying] · [Why no `string | int`?][unions]
+[`compiler/README.md`](compiler/README.md) covers building and testing, [docs/README.md](docs/README.md) the docs
+site, and the extension's own README the extension. CI runs on `main` after a merge, not on pull requests, so run the
+tests before you merge. A change to `<Version>` in `compiler/Directory.Build.props` is a release
+([Releases][releases]).
 
 [docs]: https://nanyx.dev/docs
-[hello]: https://nanyx.dev/docs/getting-started/hello-world
 [tour]: https://nanyx.dev/docs/tour/variables
-[packages]: https://nanyx.dev/docs/tour/packages
-[records]: https://nanyx.dev/docs/tour/records
-[patterns]: https://nanyx.dev/docs/tour/pattern-matching
-[attached]: https://nanyx.dev/docs/advanced/attached-definitions
+[install]: https://nanyx.dev/docs/getting-started/installation
+[cli]: https://nanyx.dev/docs/standard-tools/command-line
+[contexts]: https://nanyx.dev/docs/advanced/contexts
 [memory]: https://nanyx.dev/docs/advanced/memory
-[workflows]: https://nanyx.dev/docs/advanced/workflows
-[linters]: https://nanyx.dev/docs/advanced/linters
+[refcount]: https://nanyx.dev/docs/deep-dives/reference-counting
+[recording]: https://nanyx.dev/docs/standard-tools/recording
+[traces]: https://nanyx.dev/docs/standard-tools/command-line#nanyx-traces
+[debugger]: https://nanyx.dev/docs/standard-tools/debugger
+[hosts]: https://nanyx.dev/docs/advanced/hosts
 [stdlib]: https://nanyx.dev/docs/stdlib/standard-library
+[changelog]: https://nanyx.dev/docs/overview/changelog
+[wip]: https://nanyx.dev/docs/work-in-progress/workstreams
+[deepdives]: https://nanyx.dev/docs/deep-dives/compilation
+[releases]: https://nanyx.dev/docs/deep-dives/releases
 [principles]: https://nanyx.dev/docs/meta/principles
-[classes]: https://nanyx.dev/docs/coming-from-other-languages/classes
 [overloading]: https://nanyx.dev/docs/coming-from-other-languages/overloading
 [currying]: https://nanyx.dev/docs/coming-from-other-languages/currying
 [unions]: https://nanyx.dev/docs/coming-from-other-languages/arbitrary-unions
-[wip]: https://nanyx.dev/docs/work-in-progress/workstreams
-[compilation]: https://nanyx.dev/docs/deep-dives/compilation
