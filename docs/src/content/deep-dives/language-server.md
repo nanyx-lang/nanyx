@@ -99,7 +99,11 @@ to its page there (`DocumentLinks.packagePage`). A manifest with errors has none
 
 Find References (`ReferencesHandler`) finds the symbol at the cursor with `Definition.symbolAt` and the names that refer
 to it with `Definition.referencesTo`, in every file of the package for a file in one (`Definition.referencesAcross`,
-which matches a symbol of one compile to the same one in another by `Definition.sameSymbol`). Highlighting the
+which matches a symbol of one compile to the same one in another by `Definition.sameSymbol`), and in every file of
+each package under the workspace folders that depends on it, directly or through others. Those packages are found by
+`Package.dependentsAmong`, which reads the manifest over each of the workspace's files (`WorkspaceIndex.Paths`) once a
+package; `DocumentStore.CompileWithDependents` compiles each of them as its own build checks it. Rename searches and
+recompiles the same files, so renaming an export edits its uses in a dependent package in the same `WorkspaceEdit`. Highlighting the
 occurrences of the name under the cursor (`NyxCompiler.Highlights` and `DocumentHighlightHandler`) reads the same, in
 the document alone, and adds what has no symbol, from the sites Rename finds (`Refactorings.FieldSites`): a record's
 field, wherever a record of the same type writes it, and a context's member where an instance of its context names it.

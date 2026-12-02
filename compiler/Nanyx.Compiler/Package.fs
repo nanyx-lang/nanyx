@@ -836,6 +836,33 @@ module Package =
         | Result.Ok (Some modules) -> Some (modules.Files |> List.map Path.GetFullPath)
         | _ -> None
 
+    /// A source file of each package among those `files` are source files of (the `.nyx` files under an editor's
+    /// workspace, say) that depends on the package the file at `filePath` is a source file of, directly or through other
+    /// packages, by a path dependency or any other found in `store`: a file `compilePackageReading` compiles that package
+    /// from, so that an editor finds a name's uses there too. Empty for a file in no package.
+    let dependentsAmong (store: PackageStore) (files: string seq) (filePath: string) : string list =
+        match modulesFor store filePath with
+        | Result.Ok (Some package) ->
+            let rec dependsOn (modules: PackageModules) =
+                modules.Dependencies
+                |> List.exists (fun dependency -> PackageModules.samePath dependency.Root package.Root || dependsOn dependency)
+            // Each package's manifest is read once, from the first of its source files.
+            let seen = Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            seen.Add package.Root |> ignore
+            files
+            |> Seq.choose (fun file ->
+                let directory = Path.GetDirectoryName(Path.GetFullPath file)
+                match if Directory.Exists directory then Manifest.tryFind directory else Result.Ok None with
+                | Result.Ok (Some manifestPath) when not (seen.Contains(Path.GetDirectoryName manifestPath)) ->
+                    match modulesFor store file with
+                    | Result.Ok (Some modules) ->
+                        seen.Add modules.Root |> ignore
+                        if dependsOn modules then Some (Path.GetFullPath file) else None
+                    | _ -> None
+                | _ -> None)
+            |> List.ofSeq
+        | _ -> []
+
     /// `compileSourceReading`, with the other source files read from disk.
     let compileSourceReporting (store: PackageStore) (listener: CompileListener) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         compileSourceReading store listener File.ReadAllText options filePath source
