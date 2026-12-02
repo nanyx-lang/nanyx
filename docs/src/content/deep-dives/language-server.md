@@ -84,6 +84,17 @@ Go to Type Definition (`Definition.typeDefinitionsAt` and `TypeDefinitionHandler
 goes to the definition of each nominal type, alias or context the type names, outside what those stand for: `list(Point)`
 gives `Point`, as `list` has no definition.
 
+# Document links
+
+Document links (`NyxCompiler.DocumentLinks` and `DocumentLinkHandler`) link a source file's imports from the last compile
+that type-checked: each import is a symbol whose declaration is the import as written, starting at its source, and
+`TypedModule.ImportedFiles` says which file it brought in, so `DocumentLinks.importsIn` links the source's text, a
+module's path to the next space or bracket or a quoted path to its closing quote, to that file. A standard-library file is
+named by its import path, and the handler links the copy of its source on disk (`StandardLibrarySource`), as go to
+definition does. A manifest's links are read from the manifest as `nanyx build` reads it (`Manifest.check`): a
+dependency in a directory links from its `#path` to the one manifest there, and one from the package index from its name
+to its page there (`DocumentLinks.packagePage`). A manifest with errors has none.
+
 # References and highlights
 
 Find References (`ReferencesHandler`) finds the symbol at the cursor with `Definition.symbolAt` and the names that refer
