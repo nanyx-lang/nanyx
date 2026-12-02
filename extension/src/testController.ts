@@ -7,10 +7,13 @@ import { DbgView } from "./dbgView";
 import {
   buildFailureMessage,
   DiagnosticEvent,
+  failureShownAs,
   isListed,
   LineSplitter,
   ListedTest,
   Listing,
+  ListingError,
+  ListingFailure,
   mapLimited,
   ModuleTests,
   moduleId,
@@ -34,6 +37,8 @@ interface ServerListing {
   built: boolean;
   tests: ListedTest[];
   error?: string;
+  manifest?: string;
+  errors?: ListingError[];
 }
 
 /** The command a "Run test" link runs, with the test item's ID. */
@@ -184,6 +189,10 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     this.roots.clear();
     const items: vscode.TestItem[] = [];
     for (const { target, directory, listing } of this.listings.values()) {
+      if (listing.failure) {
+        items.push(this.failedItem(target, listing.failure));
+        continue;
+      }
       if (listing.tests.length === 0) {
         continue;
       }
@@ -197,7 +206,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
 
   /**
    * The listing of `target`'s tests, as the language server's `nanyx/tests` gives it from a check in its own process,
-   * which reuses the modules it has checked already: none when it can't list them, which it logs.
+   * which reuses the modules it has checked already: none when it can't list them, which it logs, and for a package
+   * whose manifest it can't read, why.
    */
   private async list(client: LanguageClient, target: string, token: vscode.CancellationToken): Promise<Listing> {
     try {
@@ -205,7 +215,10 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       if (listed.error) {
         this.log(`Listing the tests of ${target}: ${listed.error}`);
       }
-      return { built: listed.built, tests: listed.tests };
+      const failure: ListingFailure | undefined = listed.error
+        ? { error: listed.error, manifest: listed.manifest ?? undefined, errors: listed.errors ?? [] }
+        : undefined;
+      return { built: listed.built, tests: listed.tests, failure };
     } catch (error) {
       if (!token.isCancellationRequested) {
         this.log(`Listing the tests of ${target}: ${error instanceof Error ? error.message : String(error)}`);
@@ -228,6 +241,21 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       }
       item.children.add(moduleItem);
     }
+    return item;
+  }
+
+  /**
+   * The item of the package `target`, whose tests couldn't be listed for `failure`: marked errored, with its first error
+   * as its description and every error in its message, and opening the manifest at the first error when clicked.
+   */
+  private failedItem(target: string, failure: ListingFailure): vscode.TestItem {
+    const shown = failureShownAs(failure);
+    const item = this.controller.createTestItem(rootId(target), path.basename(target), shown.place && vscode.Uri.file(shown.place.path));
+    if (shown.place) {
+      item.range = new vscode.Range(shown.place.line, shown.place.character, shown.place.line, shown.place.character);
+    }
+    item.description = shown.description;
+    item.error = shown.message;
     return item;
   }
 
