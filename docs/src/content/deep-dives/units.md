@@ -105,7 +105,7 @@ number of default storage units (`NumericLiterals.inStorageUnits`) is whole and 
 Literals with units that are of one storage are a `float` together if one of them is, or a plain `float` literal is of
 it, so that `2.0 * 1.5s` and `[0.5s, 0.25ns]` agree (`NumericLiterals.sharedDefaults`). A literal of the storage a `/`
 gives, as the last `1s` of `10m / 2s / 1s` is, is defaulted after the others and the fractions they make
-(`Fractions.settleLiterals`), so it takes the quotient's `fraction`: a `float` once `10m` and `2s` are `int`.
+(`OperatorResults.settleLiterals`), so it takes the quotient's `fraction`: a `float` once `10m` and `2s` are `int`.
 
 Once every type is known, `NumericLiterals.check` works out each one's number of default storage units exactly, the
 written number
