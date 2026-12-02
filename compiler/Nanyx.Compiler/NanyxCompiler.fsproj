@@ -237,6 +237,7 @@
     <Compile Include="InfoView.fs" />
     <Compile Include="ContextFlow.fs" />
     <Compile Include="Outline.fs" />
+    <Compile Include="Folding.fs" />
     <Compile Include="Refactorings/Refactoring.fs" />
     <Compile Include="Refactorings/SelectionRanges.fs" />
     <Compile Include="Refactorings/WriteInferredType.fs" />
