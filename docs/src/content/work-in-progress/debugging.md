@@ -74,21 +74,28 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
     old name.
 - **The console host first.** Debugging a request in the HTTP host comes next; the browser host later. A test is
   debugged from the editor, `nanyx test --debug` ([Testing](../standard-tools/vs-code-extension#testing)).
+- **Debugging a served program** (planned 2026-12-02). `nanyx run --debug` on a program whose host serves, such as
+  `nanyx.http.host`, serves it as `nanyx run` does, built with probes, and the session lasts until it is stopped:
+  - **Each request is a thread** of the session, named by its method and path, `GET /todos/3`, from when it arrives
+    until it is answered. The Call Stack view lists the requests in flight, and a breakpoint stops whichever request
+    reaches it.
+  - **One request at a time, first.** While a request is stopped, the others wait their turn, in the order they came,
+    so stopping one never leaves another half run beside it. Requests answered at once, each stopping on its own, come
+    after.
+  - **A crash stops its request** where it crashed, as a run's does; going on answers it with a 500, as `nanyx run`
+    does, and the server carries on.
+  - **No traces are kept** while debugging, as now. A request kept as a trace is debugged by replaying it under the
+    debugger, with stepping backwards, from the Traces view's **Debug** button or `nanyx traces replay --debug`.
+  - **Stopping the session stops serving**, and the server's address is in the program's terminal, as a run's is.
 
 # Open questions
 
-- **The locals of a frame further out,** and of the frame a crash stopped in. The debugger asks for a frame's locals
-  only where it stops, and keeps each frame's last ([Debugger](../standard-tools/debugger#the-stack-and-variables)),
-  since asking at every statement is unbounded when a local is large. Printers with a budget would make that linear,
-  and give every frame its locals as of its call ([#3253](https://github.com/nanyx-lang/nanyx/issues/3253)). A crash's
-  frame could have its locals from a probe of its own before each call that never returns
-  ([#3257](https://github.com/nanyx-lang/nanyx/issues/3257)).
 - **How tasks interleave in a recording,** once async has tasks and processes that run at once
   ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890), [#1891](https://github.com/nanyx-lang/nanyx/issues/1891)).
   Recording a served program's requests is built ([Recording and replay](../standard-tools/recording)).
 - **Snapshots for stepping backwards.** A step back runs the replay again from its start, which costs as long as the run
-  took to get there. Snapshots of the program's memory at intervals would let it start from the nearest one instead
-  ([#2043](https://github.com/nanyx-lang/nanyx/issues/2043)).
+  took to get there. Snapshots of the program's memory at intervals would let it start from the nearest one instead;
+  no issue yet.
 - **Every local of a long function.** A statement's probe writes the parameters and the 64 locals bound last (see
   [Debug probes](../deep-dives/debug-probes)), so a frame with more in scope shows only those. To show them all and stay
   linear, a probe could write each local once, where it is bound, with the runtime's frame keeping its text until its
@@ -122,8 +129,8 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Step | Issue | After |
 |---|---|---|
 | The debug adapter: breakpoints, stepping and variables, in VS Code, with the program in a terminal: built ([Debugger](../standard-tools/debugger), [VS Code](../standard-tools/vs-code-extension#debugging)) | [#2041](https://github.com/nanyx-lang/nanyx/issues/2041) | |
-| Every frame's locals as of its call, by printers with a budget | [#3253](https://github.com/nanyx-lang/nanyx/issues/3253) | #2041 |
-| The crashing frame's locals, from a probe before each call that never returns | [#3257](https://github.com/nanyx-lang/nanyx/issues/3257) | #2041 |
+| Every frame's locals as of its call, by printers with a budget: built ([The stack and variables](../standard-tools/debugger#the-stack-and-variables)) | [#3253](https://github.com/nanyx-lang/nanyx/issues/3253) | #2041 |
+| The crashing frame's locals, from a probe before each call that never returns: built ([Crashes](../standard-tools/debugger#crashes)) | [#3257](https://github.com/nanyx-lang/nanyx/issues/3257) | #2041 |
 | Recording a run's calls of WASI and replaying it, `nanyx run --record` and `--replay`: built ([Recording and replay](../standard-tools/recording)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | |
 | Recording HTTP requests and the scheduler's wait: built ([Recording and replay](../standard-tools/recording)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
 | The debugger on a recorded or replayed run, `nanyx run --debug --record` and `--replay`, with steps marked in the recording and a Calls scope: built ([A recorded run](../standard-tools/debugger#a-recorded-run)) | [#2042](https://github.com/nanyx-lang/nanyx/issues/2042) | the above |
@@ -142,4 +149,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Evaluating a pure expression in a script's frame, from its locals' printed text: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | #2041 |
 | Evaluating in a frame of the package's own files, in the module it stopped in: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | the above |
 | Hovering over a local or its fields while stopped, without compiling: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | the above |
+| A served program debugged, each request a thread, one at a time | [#3588](https://github.com/nanyx-lang/nanyx/issues/3588) | #2041 |
+| A served program's requests answered at once under the debugger, each stopping on its own | [#3589](https://github.com/nanyx-lang/nanyx/issues/3589) | #3588 |
+| A request's or a test's trace replayed under the debugger, with stepping backwards, from the Traces view | [#3590](https://github.com/nanyx-lang/nanyx/issues/3590) | #3313, #2043 |
 | Typed holes: a `???` says the type that goes there and what would fill it, in its error, on hover and as quick fixes: built ([Unimplemented code](../getting-started/basics#unimplemented-code)) | [#3200](https://github.com/nanyx-lang/nanyx/issues/3200) | |
