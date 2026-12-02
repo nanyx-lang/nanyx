@@ -83,18 +83,7 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
         return true;
     }
 
-    /// <summary>The workspace folders the client opened, or its root folder, as full paths.</summary>
-    private IEnumerable<string> WorkspaceFolders()
-    {
-        var settings = _server.ClientSettings;
-        var folders = settings.WorkspaceFolders?.Select(folder => folder.Uri).ToList() ?? [];
-        if (folders.Count == 0 && settings.RootUri is { } root)
-        {
-            folders.Add(root);
-        }
-
-        return folders.Where(uri => uri.Scheme == "file").Select(DocumentStore.FileNameOf);
-    }
+    private IEnumerable<string> WorkspaceFolders() => WorkspaceIndex.FoldersOf(_server);
 
     protected override WorkspaceSymbolRegistrationOptions CreateRegistrationOptions(
         WorkspaceSymbolCapability capability,

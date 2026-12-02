@@ -83,6 +83,19 @@ public sealed class WorkspaceIndex
         }
     }
 
+    /// <summary>The workspace folders the client of <paramref name="server"/> opened, or its root folder, as full paths.</summary>
+    public static IEnumerable<string> FoldersOf(OmniSharp.Extensions.LanguageServer.Protocol.Server.ILanguageServerFacade server)
+    {
+        var settings = server.ClientSettings;
+        var folders = settings.WorkspaceFolders?.Select(folder => folder.Uri).ToList() ?? [];
+        if (folders.Count == 0 && settings.RootUri is { } root)
+        {
+            folders.Add(root);
+        }
+
+        return folders.Where(uri => uri.Scheme == "file").Select(DocumentStore.FileNameOf);
+    }
+
     private static string ReadOrEmpty(string path)
     {
         try

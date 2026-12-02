@@ -185,6 +185,7 @@ straight away, so you can type the one you want.
 | **Import** a name | a name that is not in scope, from the **Refactor...** menu | Offers each import its error's quick fixes offer, as **Import `Money` from `billing`** or **Add `import nanyx/math`**. |
 | **Organize Imports** | anywhere (Shift+Alt+O) | Removes the imports nothing uses, and the names of a selection nothing uses, and writes the rest as one sorted import. |
 | **Rename Symbol** | a name (F2) | Renames it and every use of it, in every file of the package. |
+| **Moving a file** | a `.nyx` file or a folder, moved in the explorer | Rewrites each import of a moved script by its path, `import "../shapes" as shapes`, in every `.nyx` file under the workspace folders, and the moved files' own imports by path, from their new folder, keeping `./` and `.nyx` where they were written. An import by module name needs nothing, so moving a file of a package within it changes no import. Refused, with a message, for a move onto a file that is there and two files moved to one place; the files are moved all the same. |
 | **Expand Selection** / **Shrink Selection** | anywhere (Shift+Alt+Right, Shift+Alt+Left) | Grows the selection to the syntax around it, and back. |
 
 A refactoring is refused, among other cases:
