@@ -888,6 +888,7 @@ module Compiler =
                             lazy
                                 (let files = (checkedModules.FileName origin, docComments.Value) :: [ for file, docs in fragmentDocs -> file, docs.Value ]
                                  DocTables.ofModule files desugared state.Declared state.Symbols)
+                          ParameterNames = lazy (ParameterNames.ofModule desugared state.Symbols)
                           WrittenNames =
                             own
                             |> List.fold (fun acc item ->
@@ -1343,7 +1344,16 @@ module Compiler =
                             (imported
                              |> List.fold
                                  (fun table read -> match read.Value with Result.Ok m -> DocTable.union table m.Typed.Docs.Value | Result.Error _ -> table)
-                                 checkedModule.Typed.Docs.Value) }
+                                 checkedModule.Typed.Docs.Value)
+                    ParameterNames =
+                        lazy
+                            (imported
+                             |> List.fold
+                                 (fun names read ->
+                                     match read.Value with
+                                     | Result.Ok m -> Map.fold (fun acc id parameters -> if Map.containsKey id acc then acc else Map.add id parameters acc) names m.Typed.ParameterNames.Value
+                                     | Result.Error _ -> names)
+                                 checkedModule.Typed.ParameterNames.Value) }
                 // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
                 |> ShadowedContexts.ofInlined
                     (imported |> List.choose (fun read -> match read.Value with Result.Ok m -> Some m | Result.Error _ -> None))

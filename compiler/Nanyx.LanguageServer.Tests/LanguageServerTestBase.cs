@@ -233,6 +233,12 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
         await StopAsync();
         if (_tempDirectory is not null && Directory.Exists(_tempDirectory))
         {
+            // The standard library's copy of its source, which a test may keep here, is read-only.
+            foreach (var file in new DirectoryInfo(_tempDirectory).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                file.Attributes = FileAttributes.Normal;
+            }
+
             Directory.Delete(_tempDirectory, true);
         }
     }
