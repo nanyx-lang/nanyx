@@ -43,21 +43,21 @@ module internal ArithmeticInference =
     let private settleLiterals (generalizeDef: InferState -> TypeScheme * InferState) (generalising: Generalising) (state: InferState) =
         match generalising with
         | _ when state.UnsettledLiterals.IsEmpty && state.BottomGiven.IsEmpty -> state
-        | TopLevelDef _ -> Fractions.settleLiterals (fun _ -> true) state |> LowerBounds.settle (fun _ -> true)
+        | TopLevelDef _ -> OperatorResults.settleLiterals (fun _ -> true) state |> LowerBounds.settle (fun _ -> true)
         | LocalDef
         | InferredLocalDef ->
             let tentative, _ = generalizeDef state
             let isOwn = function TyVar v -> tentative.Quantified.Contains v.Id | _ -> false
-            Fractions.settleLiterals isOwn state |> LowerBounds.settle isOwn
+            OperatorResults.settleLiterals isOwn state |> LowerBounds.settle isOwn
 
     /// The type of the def about to be generalised, by `generalizeDef`, once the arithmetic operators left pending that
     /// the def settles (see `Generalising`) are read. An operator found to be on numbers constrains its operands, so
     /// the def is generalised again with them.
     ///
     /// A top-level def requires the contexts of each of its type variables its operators are on. Each `/` whose operands
-    /// have turned out to be of a number type gives that type's fraction (see `Fractions`).
+    /// have turned out to be of a number type gives that type's fraction (see `OperatorResults`).
     let generalize (generalizeDef: InferState -> TypeScheme * InferState) (generalising: Generalising) (state: InferState) : TypeScheme * InferState =
-        let generalizeDef = Fractions.settle >> generalizeDef
+        let generalizeDef = OperatorResults.settle >> generalizeDef
         let state = settleLiterals generalizeDef generalising state
         if state.PendingArithmetic.IsEmpty then generalizeDef state
         else
@@ -126,18 +126,18 @@ module internal ArithmeticInference =
 
     /// The arguments for the associated types of `context` (see `AssociatedTypes`), which the def requires of its
     /// variable `v`, whose operators are `onV`, and `state` with them. `Num`'s `fraction` is what the `/`s among them give,
-    /// which are made one type and are no longer pending (see `Fractions`); any other is a variable of its own.
+    /// which are made one type and are no longer pending (see `OperatorResults`); any other is a variable of its own.
     let private associatedArguments (state: InferState) (v: TyVar) (context: Identifier) (onV: PendingArithmetic list) : Ty list * InferState =
         let names = TypeResolution.tryFindTypeDef context state |> Option.map _.AssociatedTypes |> Option.defaultValue []
         names
         |> List.mapFold (fun (current: InferState) associatedName ->
             let divisions = onV |> List.filter (fun pending -> pending.MemberName = ArithmeticOperators.divide)
             match divisions with
-            | first :: others when context = Fractions.context && associatedName = Fractions.associatedType ->
+            | first :: others when context = OperatorResults.context && associatedName = OperatorResults.associatedType ->
                 let results = divisions |> List.map (fun pending -> resolveSoFar current pending.ResultTy) |> Set.ofList
                 let made = others |> List.fold (fun next pending -> addConstraintAt pending.At pending.ResultTy first.ResultTy next) current
                 first.ResultTy,
-                { made with PendingFractions = made.PendingFractions |> List.filter (fun pending -> not (results.Contains (resolveSoFar current pending.ResultTy))) }
+                { made with PendingResults = made.PendingResults |> List.filter (fun pending -> not (results.Contains (resolveSoFar current pending.ResultTy))) }
             | _ -> freshVar current) state
 
     /// The arithmetic operators `isOwn` picks out of those pending, of a def generalised as `scheme`, that are on its own
