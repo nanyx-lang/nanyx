@@ -1,0 +1,276 @@
+--| Immutable priority queues: the value with the smallest priority first.
+
+  A `PriorityQueue(p, v)` holds values, each with a priority, and gives back the one whose priority
+  is smallest first, as a scheduler, a simulation's events or Dijkstra's shortest paths need. The
+  priorities need an order, [`Ord`]; the values need nothing. [`PriorityQueue.push`] adds a value and
+  [`PriorityQueue.merge`] joins two queues, each in constant time, and [`PriorityQueue.pop`] takes the
+  first value off in time that grows with the log of the size, averaged over all the calls.
+  Values whose priorities are equal come out in an order that is not specified.
+
+  To take the largest first, give each value its priority negated, `push(q, -size, job)`. A value
+  whose own order is its priority is pushed as its own priority: `push(q, word, word)`.
+
+  It is a pairing heap: a tree whose root has the smallest priority, and whose children are
+  smaller heaps. Nothing about a queue changes once it is made: each function gives back a new
+  queue, which shares the trees it didn't change with the one it was made from, and the old one
+  still holds what it held.
+
+  Two queues are `==` when they hold the same values with the same priorities, however they were
+  built, and [`PriorityQueue.hash`] agrees. [`PriorityQueue.toString`] writes one as its entries,
+  the first first: `PriorityQueue[1 => "a", 2 => "b"]`.
+
+  Each function is attached to `PriorityQueue`, so with `import nanyx/collections` it is called as
+  `PriorityQueue.push(q, 3, "c")`, or as `q \push(3, "c")`. A literal of `priority => value`
+  entries makes one: `PriorityQueue[2 => "b", 1 => "a"]`.
+module priorityqueue
+
+-- A heap: empty, or the entry with the smallest priority and the heaps below it, none of them
+-- empty.
+type Heap(p, v) = #empty | #node(p, v, list(Heap(p, v)))
+
+export type PriorityQueue(p, v) = protected (heap: Heap(p, v), length: int)
+
+def emptyHeap: Heap(p, v) = #empty
+
+--| The heap whose root is `priority` and `value`, with `below` under it.
+def node: p, v, list(Heap(p, v)) -> Heap(p, v) = { priority, value, below ->
+  #node(priority, value, below)
+}
+
+--| `a` and `b` as one heap: the root with the smaller priority on top, and the other root the first
+  of its children. The root of `a` stays on top when the two are equal.
+def link: [Ord(p)] Heap(p, v), Heap(p, v) -> Heap(p, v) = { a, b ->
+  match a
+    | #empty -> b
+    | #node(pa, va, belowA) ->
+      match b
+        | #empty -> a
+        | #node(pb, vb, belowB) -> if pb < pa
+          then node(pb, vb, [a, ...belowB])
+          else node(pa, va, [b, ...belowA])
+}
+
+--| `heaps`, linked in pairs from the first, each pair put before `paired`: the first pass of
+  [`mergePairs`], which gives the pairs last first.
+def pairUp: [Ord(p)] list(Heap(p, v)), list(Heap(p, v)) -> list(Heap(p, v)) = { heaps, paired ->
+  match heaps
+    | [] -> paired
+    | [only] -> [only, ...paired]
+    | [a, b, ...rest] -> pairUp(rest, [link(a, b), ...paired])
+}
+
+--| The children of a root that was taken off, as one heap: linked in pairs from the first, then the
+  pairs linked into one from the last. Two passes keep the trees shallow, so that each pop costs
+  the log of the size, averaged over the calls.
+def mergePairs: [Ord(p)] list(Heap(p, v)) -> Heap(p, v) = { heaps ->
+  list.fold(pairUp(heaps, []), emptyHeap, { merged, heap -> link(heap, merged) })
+}
+
+--| The entries of `heap`, each root taken off in turn, the smallest priority first, after `taken`
+  reversed.
+def drained: [Ord(p)] Heap(p, v), list((p, v)) -> list((p, v)) = { heap, taken ->
+  match heap
+    | #empty -> list.reverse(taken)
+    | #node(priority, value, below) -> drained(mergePairs(below), [(priority, value), ...taken])
+}
+
+--| The queue with nothing in it.
+export def PriorityQueue.empty: PriorityQueue(p, v) = PriorityQueue(heap = emptyHeap, length = 0)
+
+--| A queue holding `entries`, each a priority and its value.
+export def PriorityQueue.fromList: [Ord(p)] list((p, v)) -> PriorityQueue(p, v) = { entries ->
+  list.fold(
+    entries
+    PriorityQueue.empty
+    { queue, entry -> PriorityQueue.push(queue, entry.0, entry.1) }
+  )
+}
+
+--| A queue holding `entries`, each a priority and its value. What a literal builds a queue with,
+  `PriorityQueue[2 => "b", 1 => "a"]`.
+export def PriorityQueue.fromArray: [Ord(p)] Array((p, v)) -> PriorityQueue(p, v) = { entries ->
+  PriorityQueue.fromList(list.fromArray(entries))
+}
+
+--| A queue holding the entries of `s`, each a priority and its value, pulled now. It requires the
+  contexts the sequence's steps do.
+export def PriorityQueue.fromSeq: [Ord(p), c] ([c] seq((p, v))) -> PriorityQueue(p, v) = { s ->
+  PriorityQueue.fromList(seq.toList(s))
+}
+
+--| A queue of the entries `block` emits, through [`Emit`], each a priority and its value. The same
+  as `list.build(block) \PriorityQueue.fromList`.
+export def PriorityQueue.build
+  : [Ord(p), c] ([c, Emit((p, v))] () -> ()) -> PriorityQueue(p, v)
+  = { block ->
+    PriorityQueue.fromList(list.build(block))
+  }
+
+--| `queue` with `value` in it at `priority`, in constant time: `PriorityQueue.empty \push(2, "b")
+  \push(1, "a")` gives `"a"` first.
+export def PriorityQueue.push
+  : [Ord(p)] PriorityQueue(p, v), p, v -> PriorityQueue(p, v)
+  = { queue, priority, value ->
+    PriorityQueue(heap = link(queue.heap, node(priority, value, [])), length = queue.length + 1)
+  }
+
+--| The value with the smallest priority in `queue`, its priority, and the queue of the rest, or
+  `#empty` when it is empty. It takes time that grows with the log of the size, averaged over all
+  the calls: `PriorityQueue[2 => "b", 1 => "a"] \pop` is `#some(1, "a", PriorityQueue[2 => "b"])`.
+export def PriorityQueue.pop
+  : [Ord(p)] PriorityQueue(p, v) -> #some(p, v, PriorityQueue(p, v)) | #empty
+  = { queue ->
+    match queue.heap
+      | #empty -> #empty
+      | #node(priority, value, below) -> #some(
+        priority
+        value
+        PriorityQueue(heap = mergePairs(below), length = queue.length - 1)
+      )
+  }
+
+--| The priority and value that [`PriorityQueue.pop`] would take off `queue`, in constant time, or
+  `#empty` when it is empty.
+export def PriorityQueue.peek: PriorityQueue(p, v) -> #some(p, v) | #empty = { queue ->
+  match queue.heap
+    | #empty -> #empty
+    | #node(priority, value, _) -> #some(priority, value)
+}
+
+--| One queue holding the entries of both `a` and `b`, in constant time.
+export def PriorityQueue.merge
+  : [Ord(p)] PriorityQueue(p, v), PriorityQueue(p, v) -> PriorityQueue(p, v)
+  = { a, b ->
+    PriorityQueue(heap = link(a.heap, b.heap), length = a.length + b.length)
+  }
+
+--| Whether `queue` has nothing in it.
+export def PriorityQueue.isEmpty: PriorityQueue(p, v) -> bool = { queue ->
+  queue.length == 0
+}
+
+--| How many values are in `queue`.
+export def PriorityQueue.length: PriorityQueue(p, v) -> int = { queue ->
+  queue.length
+}
+
+--| The entries of `queue`, each a priority and its value, the smallest priority first. It takes
+  each off in turn, so it takes time that grows with the size times its log.
+export def PriorityQueue.toList: [Ord(p)] PriorityQueue(p, v) -> list((p, v)) = { queue ->
+  drained(queue.heap, [])
+}
+
+--| The entries of `queue`, each a priority and its value, the smallest priority first, as a
+  sequence.
+export def PriorityQueue.toSeq: [Ord(p)] PriorityQueue(p, v) -> seq((p, v)) = { queue ->
+  list.toSeq(PriorityQueue.toList(queue))
+}
+
+--| `f` called on each priority and its value in `queue`, the smallest priority first, until it gives
+  something other than `#continue`, which is the result; `#done` when it reaches the end. Each
+  entry is taken off as it is reached, so a loop that stops early pays only for what it read. A
+  queue is [`Iterable`] by it, so a `for` loop walks one.
+export def PriorityQueue.loop
+  : [Ord(p), c] PriorityQueue(p, v), ([c] p, v -> #continue | r) -> #done | r
+  = { queue, f ->
+    loopFrom(queue.heap, f)
+  }
+
+def loopFrom: [Ord(p), c] Heap(p, v), ([c] p, v -> #continue | r) -> #done | r = { heap, f ->
+  match heap
+    | #empty -> #done
+    | #node(priority, value, below) ->
+      match f(priority, value)
+        | #continue -> loopFrom(mergePairs(below), f)
+        | stopped -> stopped
+}
+
+--| The entries at the front of `entries` whose priority is equal to `priority`, after `run`
+  reversed, and the entries after them.
+def runOf
+  : [Ord(p)] list((p, v)), p, list((p, v)) -> (list((p, v)), list((p, v)))
+  = { entries, priority, run ->
+    match entries
+      | [] -> (run, entries)
+      | [entry, ...rest] ->
+        match compare(entry.0, priority)
+          | #equal -> runOf(rest, priority, [entry, ...run])
+          | _ -> (run, entries)
+  }
+
+--| `xs` without the first element equal to `x`, or `#none` when none is, after `skipped` reversed.
+def withoutFirst: [Eq(a)] list(a), a, list(a) -> #some(list(a)) | #none = { xs, x, skipped ->
+  match xs
+    | [] -> #none
+    | [y, ...rest] -> if y == x
+      then #some(list.reverse(skipped) ++ rest)
+      else withoutFirst(rest, x, [y, ...skipped])
+}
+
+--| Whether `xs` and `ys` hold the same elements, as many times each, in any order.
+def sameElements: [Eq(a)] list(a), list(a) -> bool = { xs, ys ->
+  match xs
+    | [] -> list.isEmpty(ys)
+    | [x, ...rest] ->
+      match withoutFirst(ys, x, [])
+        | #some(others) -> sameElements(rest, others)
+        | #none -> false
+}
+
+--| Whether the sorted entries `xs` and `ys` are the same, comparing each run of equal priorities
+  in any order.
+def sameRuns: [Ord(p), Eq(p), Eq(v)] list((p, v)), list((p, v)) -> bool = { xs, ys ->
+  match xs
+    | [] -> list.isEmpty(ys)
+    | [first, ..._] ->
+      def (xRun, xRest) = runOf(xs, first.0, [])
+      def (yRun, yRest) = runOf(ys, first.0, [])
+
+      if sameElements(xRun, yRun) then sameRuns(xRest, yRest) else false
+}
+
+--| The hash of `x`: a function of one `Hash`, so that a caller that requires two, as [`hashRuns`]
+  does, calls each through the type of what it hashes.
+def hashOf: [Hash(a)] a -> int = { x ->
+  hash(x)
+}
+
+--| `seed` with the hash of each run of equal priorities in the sorted `entries` folded in, in turn:
+  a run's hash is the sum of its entries', so the order within it does not change it.
+def hashRuns: [Ord(p), Hash(p), Hash(v)] list((p, v)), int -> int = { entries, seed ->
+  match entries
+    | [] -> seed
+    | [first, ..._] ->
+      def (run, rest) = runOf(entries, first.0, [])
+
+      def runHash = list.fold(
+        run
+        0
+        { total, entry -> int.wrappingAdd(total, __hashCombine(hashOf(entry.0), hashOf(entry.1))) }
+      )
+
+      hashRuns(rest, __hashCombine(seed, runHash))
+}
+
+--| Whether `a` and `b` hold the same values with the same priorities, however they were built.
+  Values of equal priority may be in either order.
+export def PriorityQueue.`==`
+  : [Ord(p), Eq(p), Eq(v)] PriorityQueue(p, v), PriorityQueue(p, v) -> bool
+  = { a, b ->
+    a.length == b.length and sameRuns(PriorityQueue.toList(a), PriorityQueue.toList(b))
+  }
+
+--| The hash of the entries in `queue`: the same for any two queues `==` finds equal.
+export def PriorityQueue.hash: [Ord(p), Hash(p), Hash(v)] PriorityQueue(p, v) -> int = { queue ->
+  hashRuns(PriorityQueue.toList(queue), 0)
+}
+
+--| `queue` as its literal is written, the smallest priority first: `PriorityQueue[1 => "a",
+  2 => "b"]`, and `PriorityQueue[=>]` when it is empty.
+export def PriorityQueue.toString
+  : [Ord(p), ToString(p), ToString(v)] PriorityQueue(p, v) -> string
+  = { queue ->
+    match PriorityQueue.toList(queue)
+      | [] -> "PriorityQueue[=>]"
+      | entries -> "PriorityQueue{__listToString(entries, { entry -> "{entry.0} => {entry.1}" })}"
+  }

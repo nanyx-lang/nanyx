@@ -1,5 +1,6 @@
 --| Immutable collections: lists, maps, sets and sequences, which the prelude puts in scope everywhere,
-  and stacks, queues, tries, arrays and slices, which an import of this module brings in.
+  and stacks, queues, priority queues, tries, arrays and slices, which an import of this module
+  brings in.
 
   Each collection's functions are attached to its type, so with `import nanyx/collections` they are
   called as `Stack.push(s, 5)`, or as `s \push(5)`. For the collections that change in place, see
@@ -9,6 +10,7 @@ export module collections
 export nanyx/prelude (list, map, set, seq, Sequence)
 export nanyx/stack
 export nanyx/queue
+export nanyx/priorityqueue
 export nanyx/trie
 export nanyx/array
 export nanyx/slice
