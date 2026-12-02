@@ -1095,6 +1095,7 @@ internal static partial class CliCommands
     /// <param name="timings">Log how long each module took to check with each compile, as a tree of the modules each one imported, not only how long the compile took.</param>
     /// <param name="noFormatHints">Don't show where a document differs from what nanyx format would make of it.</param>
     /// <param name="defaultHints">Show an inlay hint after each record literal and call that leaves out fields or parameters with defaults, with what fills them in.</param>
+    /// <param name="parameterNameHints">Show an inlay hint naming the parameter before each argument of a call that is a literal, a tag or ().</param>
     [Consolo("lsp")]
     public static int Lsp(
         [Consolo("stdio")] bool stdio = false,
@@ -1105,7 +1106,8 @@ internal static partial class CliCommands
         [Consolo("no-pattern-variable-type-hints")] bool noPatternVariableTypeHints = false,
         [Consolo("timings")] bool timings = false,
         [Consolo("no-format-hints")] bool noFormatHints = false,
-        [Consolo("default-hints")] bool defaultHints = false)
+        [Consolo("default-hints")] bool defaultHints = false,
+        [Consolo("parameter-name-hints")] bool parameterNameHints = false)
     {
         Nanyx.LanguageServer.TopLevelTypeHints? topLevel = topLevelTypeHints switch
         {
@@ -1129,6 +1131,7 @@ internal static partial class CliCommands
             Timings: timings,
             FormattingHints: !noFormatHints,
             DefaultHints: defaultHints,
+            ParameterNameHints: parameterNameHints,
             LintRunner: LintRunners.Wasm);
         Nanyx.LanguageServer.NanyxLanguageServer.RunStdioAsync(settings).GetAwaiter().GetResult();
         return 0;

@@ -780,6 +780,10 @@ type TypedModule =
       Declared: DeclaredNames
       /// The doc comments of what the module can name (see `DocTable`), found the first time they are asked for.
       Docs: Lazy<DocTable>
+      /// The names each def of the module whose value is a lambda gives its parameters, by the def's symbol, found the first
+      /// time they are asked for (see `ParameterNames`). A compile's root module has those of every module the compile
+      /// checked too.
+      ParameterNames: Lazy<Map<SymbolId, Identifier list>>
       /// The name each definition of `Module` is written by where its name differs, by the name the backend knows it by:
       /// `perimeter` for an import's `shapes.perimeter`, `helper` for a private `shapes.helper`, `twice` for a block's
       /// `lib.outer.twice`, `ignore` for a module's own `main.ignore` (see `ModuleLinking.nameAsWritten`). A stack names a
