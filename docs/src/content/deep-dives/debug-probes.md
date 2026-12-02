@@ -103,6 +103,15 @@ grow. The server is its listener. It keeps the shadow stack and decides at each 
 - **The place it stopped at** isn't stopped at again until another probe has passed, so that resuming at a breakpoint
   goes on.
 
+A served program is served under the server instead of run (`DebugTarget.Serve`, `WasmServer.serveDebugging`): a thread
+takes the requests as they come, each told to the server, which sends a `thread` started event for it, numbered in the
+order they came and named by its method and path, and the program's thread answers them one at a time, in that order,
+each with a fresh instance whose probes the server answers. Since only one instance runs at once, the server keeps one
+run's state, the shadow stack, the frames' locals and how the program goes on, and drops it as each request starts, so
+that stepping stays in its request; the thread it stops is the request being answered, and a request waiting its turn
+has no frames. Answered, a request's thread exits. Ending the session cancels the serving, and a probe of the request
+being answered raises out of it.
+
 To stop, the probe answers for the locals in full, the program writes the frame's locals, and its `written` blocks the
 program's thread until the client resumes it. A probe in a file of the standard library or a package answers for none,
 and stops, when it does, in the probe itself: that code makes values a part at a time, an array with

@@ -47,7 +47,11 @@ internal static partial class CliCommands
 
         if (debugFrom is not null)
         {
-            return Debug(shell, result, wasm, wat, programArguments, directories, packageRoot, debugFrom, debugMode, errors, record, inlineCalls, yieldAtEveryWait);
+            // A served program is served under the debugger, keeping what its requests keep where a run keeps it.
+            var serve = WasmServer.serves(wat)
+                ? ServeDebugged(programArguments, wasm, KeyValueImport.Store.In(packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!), port, errors)
+                : null;
+            return Debug(shell, result, wasm, wat, programArguments, directories, packageRoot, debugFrom, debugMode, errors, record, inlineCalls, yieldAtEveryWait, serve: serve);
         }
 
         if (record is not null)
@@ -237,6 +241,35 @@ internal static partial class CliCommands
         }
     }
 
+    /// <summary>
+    /// How the served program <paramref name="wasm"/>, built with debug probes, is served under the debugger, with the
+    /// program's standard streams and the debugger the session gives: on <paramref name="port"/>, its requests answered
+    /// one at a time (see <c>WasmServer.serveDebugging</c>), what the server says written to <paramref name="errors"/>.
+    /// What the requests keep is kept in <paramref name="keyValue"/>.
+    /// </summary>
+    private static FSharpFunc<ProgramIo, FSharpFunc<ServingDebugger, FSharpFunc<CancellationToken, FSharpResult<Unit, RunError>>>> ServeDebugged(FSharpList<string> arguments, byte[] wasm, KeyValueImport.Store keyValue, int port, TextWriter errors)
+    {
+        var gate = new object();
+        void Report(string line)
+        {
+            lock (gate)
+            {
+                errors.WriteLine(line);
+            }
+        }
+
+        return FuncConvert.FromFunc<ProgramIo, ServingDebugger, CancellationToken, FSharpResult<Unit, RunError>>((io, debugger, stop) =>
+            WasmServer.serveDebugging(
+                io,
+                arguments,
+                Program.NewBinary(wasm),
+                keyValue,
+                port,
+                stop,
+                FuncConvert.FromAction<string>(address => Report($"Serving {address} under the debugger, a request at a time: stop the debug session to stop it")),
+                FuncConvert.FromAction<string>(Report),
+                debugger));
+    }
     /// <summary>
     /// How the requests of the served program <paramref name="result"/> are traced: each saved in the store of the project
     /// at <paramref name="root"/>, under the program's entry, the def its host's <c>run</c> is given, in its module, or a

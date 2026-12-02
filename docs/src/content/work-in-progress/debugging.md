@@ -72,21 +72,16 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
   - **Storage:** in the project, in a git-ignored `.nanyx/traces`, keeping the last 20 per function, with a command to
     pin a trace so it's kept. A function is its module's path and def name: a renamed function's traces stay under its
     old name.
-- **The console host first.** Debugging a request in the HTTP host comes next; the browser host later. A test is
-  debugged from the editor, `nanyx test --debug` ([Testing](../standard-tools/vs-code-extension#testing)).
-- **Debugging a served program** (planned 2026-12-02). `nanyx run --debug` on a program whose host serves, such as
-  `nanyx.http.host`, serves it as `nanyx run` does, built with probes, and the session lasts until it is stopped:
-  - **Each request is a thread** of the session, named by its method and path, `GET /todos/3`, from when it arrives
-    until it is answered. The Call Stack view lists the requests in flight, and a breakpoint stops whichever request
-    reaches it.
-  - **One request at a time, first.** While a request is stopped, the others wait their turn, in the order they came,
-    so stopping one never leaves another half run beside it. Requests answered at once, each stopping on its own, come
-    after.
-  - **A crash stops its request** where it crashed, as a run's does; going on answers it with a 500, as `nanyx run`
-    does, and the server carries on.
-  - **No traces are kept** while debugging, as now. A request kept as a trace is debugged by replaying it under the
-    debugger, with stepping backwards, from the Traces view's **Debug** button or `nanyx traces replay --debug`.
-  - **Stopping the session stops serving**, and the server's address is in the program's terminal, as a run's is.
+- **The console host first,** then the HTTP host; the browser host later. A test is debugged from the editor,
+  `nanyx test --debug` ([Testing](../standard-tools/vs-code-extension#testing)), and a served program's requests, one at
+  a time ([A served program](../standard-tools/debugger#a-served-program)).
+- **Debugging a served program** (decided 2026-12-02): built, each request a thread, answered one at a time, a crash
+  stopping its request and then answering 500 ([A served program](../standard-tools/debugger#a-served-program)). Still to
+  come:
+  - **Requests answered at once,** each stopping on its own, rather than waiting their turn
+    ([#3589](https://github.com/nanyx-lang/nanyx/issues/3589)).
+  - **Debugging a request kept as a trace,** by replaying it under the debugger, with stepping backwards, from the Traces
+    view's **Debug** button or `nanyx traces replay --debug` ([#3590](https://github.com/nanyx-lang/nanyx/issues/3590)).
 
 # Open questions
 
@@ -149,7 +144,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | Evaluating a pure expression in a script's frame, from its locals' printed text: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | #2041 |
 | Evaluating in a frame of the package's own files, in the module it stopped in: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | the above |
 | Hovering over a local or its fields while stopped, without compiling: built ([Evaluating at a breakpoint](../standard-tools/debugger#evaluating-at-a-breakpoint)) | | the above |
-| A served program debugged, each request a thread, one at a time | [#3588](https://github.com/nanyx-lang/nanyx/issues/3588) | #2041 |
+| A served program debugged, each request a thread, one at a time: built ([A served program](../standard-tools/debugger#a-served-program)) | [#3588](https://github.com/nanyx-lang/nanyx/issues/3588) | #2041 |
 | A served program's requests answered at once under the debugger, each stopping on its own | [#3589](https://github.com/nanyx-lang/nanyx/issues/3589) | #3588 |
 | A request's or a test's trace replayed under the debugger, with stepping backwards, from the Traces view | [#3590](https://github.com/nanyx-lang/nanyx/issues/3590) | #3313, #2043 |
 | Typed holes: a `???` says the type that goes there and what would fill it, in its error, on hover and as quick fixes: built ([Unimplemented code](../getting-started/basics#unimplemented-code)) | [#3200](https://github.com/nanyx-lang/nanyx/issues/3200) | |

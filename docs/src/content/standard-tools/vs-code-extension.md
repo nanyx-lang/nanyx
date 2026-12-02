@@ -479,8 +479,9 @@ session connects to it. With `"console": "debugConsole"`, what the program write
 its input is empty. Where there is no terminal to run it in, as in VS Code for the web, it runs that way, and the Debug
 Console says so. If the debugger doesn't start, because the program doesn't compile, say, a notification gives the
 compiler's first error, and its **Show Output** button shows the terminal, with all it wrote. A served
-program, such as one under the HTTP host, can't be debugged yet: the session says so, and to replay one of its requests
-in the [Traces](#traces) view instead.
+program, such as one under the HTTP host, is served under the debugger, its address in its terminal, until you stop the
+session: each request is a thread in the Call Stack view, named by its method and path, answered one at a time
+([A served program](./debugger#a-served-program)).
 
 A `launch.json` configuration of type `nanyx` names what to debug. Its snippets, **Nanyx: Debug the current file** and
 **Nanyx: Debug a package**, write one:

@@ -115,8 +115,8 @@ export function registerDebugger(compiler: () => string | undefined, debugTests:
             launchFailed(`the terminal "${name}" says why.`, () => terminal!.show());
           }
           if ("refused" in written) {
-            // Why it won't start, as `nanyx` wrote it in place of a port: its first error, or what can't be debugged yet,
-            // such as a served program, with what to do instead.
+            // Why it won't start, as `nanyx` wrote it in place of a port: its first error, or what can't be debugged, with
+            // what to do instead.
             launchFailed(written.refused, () => terminal!.show());
           }
           return new vscode.DebugAdapterServer(written.port, "127.0.0.1");

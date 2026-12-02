@@ -36,7 +36,10 @@ type DebugTarget =
       Evaluate: EvaluationRequest -> Result<string, string>
       /// For `nanyx test --debug`, how the tests run in place of a program, each in an instance of its own: given what to
       /// call before each test starts, and the listener to answer its probes (see `WasmTester.runListening`).
-      Tests: ((unit -> unit) -> IProbeListener -> Result<unit, RunError>) option }
+      Tests: ((unit -> unit) -> IProbeListener -> Result<unit, RunError>) option
+      /// For a served program, how it is served in place of a run, with its standard streams, until the token is
+      /// cancelled, each request a thread of the session (see `WasmServer.serveDebugging`).
+      Serve: (ProgramIo -> ServingDebugger -> CancellationToken -> Result<unit, RunError>) option }
 
 /// A frame where the program stopped, with the locals the debugger has for it and the line it had them at: the last
 /// time it asked for them, which for a frame it didn't stop in may be never (see `DebugServer`).
@@ -52,16 +55,24 @@ exception private Terminated
 /// stack is the shadow stack's, and a frame's variables are the locals its probes wrote, read into trees (see
 /// `ValueTree`). It asks for the locals only where it stops, so a frame further out has those of the last time the
 /// program stopped in it, and none if it never did. What the program writes is sent as `output` events, and its input is
-/// empty, but for one that runs in a terminal (`DebugTarget.InTerminal`), whose streams are the process's.
+/// empty, but for one that runs in a terminal (`DebugTarget.InTerminal`), whose streams are the process's. A run is the
+/// protocol's one thread; a served program's requests are its threads, each from when it comes until it is answered,
+/// numbered in the order they came, and answered one at a time, so that what the session keeps of a run is that of the
+/// request being answered.
 module DebugServer =
-    /// The thread the program runs on, the only one the protocol knows.
-    let private threadId = 1
+    /// The thread a run is, the only one the protocol knows of a program that isn't served.
+    let private runThread = 1
 
     /// Serves a session for `target` on `input` and `output`, and gives the exit code it ends with.
     let serve (input: Stream) (output: Stream) (target: DebugTarget) : int =
         let table = SpanTable.read target.Wasm
         let statements = table |> Option.map SpanTable.statementLines |> Option.defaultValue Map.empty
         let mutable sequence = 0
+        // The thread the program runs as: the run's, or the request being answered. A served program's requests in flight,
+        // by number, with their names, under `gate`, which stops serving when the session ends.
+        let threadId = ref runThread
+        let requests = Collections.Generic.SortedDictionary<int, string>()
+        use servingStopped = new CancellationTokenSource()
         let send (message: JsonObject) =
             message.["seq"] <- Dap.number (Interlocked.Increment(&sequence))
             Dap.write output message
@@ -185,7 +196,7 @@ module DebugServer =
             event
                 "stopped"
                 [ yield "reason", Dap.string reason
-                  yield "threadId", Dap.number threadId
+                  yield "threadId", Dap.number threadId.Value
                   yield "allThreadsStopped", Dap.boolean true
                   match description with
                   | Some text -> yield "text", Dap.string text
@@ -338,11 +349,31 @@ module DebugServer =
                 let starting () =
                     stack.Clear()
                     frameLocals.Clear()
-                match target.Tests, target.Recorded with
-                | Some runTests, _ -> runTests starting listener
-                | None, Some (mode, start) ->
+                match target.Serve, target.Tests, target.Recorded with
+                | Some serveIt, _, _ ->
+                    serveIt
+                        io
+                        { Listener = listener
+                          Arrived =
+                            fun number name ->
+                                lock gate (fun () -> requests.[number] <- name)
+                                event "thread" [ "reason", Dap.string "started"; "threadId", Dap.number number ]
+                          Starting =
+                            fun number ->
+                                starting ()
+                                // Stepping stays in the request it started in: the next request starts as a run does.
+                                lock gate (fun () ->
+                                    threadId.Value <- number
+                                    session <- { session with Resume = (Continue, 0); StoppedAt = None })
+                          Answered =
+                            fun number ->
+                                lock gate (fun () -> requests.Remove number |> ignore)
+                                event "thread" [ "reason", Dap.string "exited"; "threadId", Dap.number number ] }
+                        servingStopped.Token
+                | None, Some runTests, _ -> runTests starting listener
+                | None, None, Some (mode, start) ->
                     WasmRunner.runListeningRecorded io target.Arguments target.Directories target.Wasm start listener mode called (fun () -> steps >= echoFrom)
-                | None, None -> WasmRunner.runListening io target.Arguments target.Directories target.Wasm listener
+                | None, None, None -> WasmRunner.runListening io target.Arguments target.Directories target.Wasm listener
             with Terminated -> Ok()
         let run () =
             let mutable outcome = runOnce ()
@@ -402,6 +433,7 @@ module DebugServer =
                 lock gate (fun () ->
                     terminating <- true
                     Monitor.PulseAll gate)
+                servingStopped.Cancel()
                 serving <- false
             | Some request ->
                 let arguments = request.["arguments"]
@@ -444,9 +476,18 @@ module DebugServer =
                     if isNull program then
                         program <- Thread(run, IsBackground = true)
                         program.Start()
-                | "threads" -> respond request [ "threads", Dap.array [ Dap.object [ "id", Dap.number threadId; "name", Dap.string "main" ] ] ]
+                | "threads" ->
+                    let threads =
+                        if target.Serve.IsSome then lock gate (fun () -> requests |> Seq.map (fun request -> request.Key, request.Value) |> List.ofSeq)
+                        else [ runThread, "main" ]
+                    respond request [ "threads", Dap.array (threads |> List.map (fun (id, name) -> Dap.object [ "id", Dap.number id; "name", Dap.string name ] :> JsonNode)) ]
                 | "stackTrace" ->
-                    let frames = lock gate (fun () -> stopped)
+                    // A request waiting its turn has no frames yet.
+                    let frames =
+                        lock gate (fun () ->
+                            match Dap.integer "threadId" arguments with
+                            | Some asked when asked <> threadId.Value -> []
+                            | _ -> stopped)
                     respond
                         request
                         [ "stackFrames",
@@ -592,6 +633,7 @@ module DebugServer =
                     lock gate (fun () ->
                         terminating <- true
                         Monitor.PulseAll gate)
+                    servingStopped.Cancel()
                     if not (isNull program) then program.Join(TimeSpan.FromSeconds 10.0) |> ignore
                     respond request []
                     if request.["command"].GetValue<string>() = "disconnect" then serving <- false
