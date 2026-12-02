@@ -1,0 +1,143 @@
+--| Union-find: which of a number of elements have been joined into one group, changed in place.
+
+  An `MUnionFind` holds the elements `0` to `n - 1`, each in a group of its own at first.
+  [`MUnionFind.union`] joins the groups of two elements, and [`MUnionFind.find`] gives the element
+  that stands for an element's group, so two elements are in the same group when they give the same
+  one ([`MUnionFind.connected`]). It is what Kruskal's minimum spanning tree, connected components,
+  and finding which equations make two variables equal need.
+
+  Each group is a tree of its elements, each pointing at the one above it. `union` puts the smaller
+  tree under the larger, and `find` points each element it passes at the one two above it, so the
+  trees stay so shallow that each call takes time that, averaged over all of them, grows more
+  slowly than any log: in practice, constant time.
+
+  That needs the pointers to change as they are read, so an `MUnionFind` lives in a `memory` block:
+  every operation requires that block's `Memory`, and it can't leave the block. Give back what you
+  found, such as [`MUnionFind.groups`], instead. An element that is negative or not below the count
+  it was made with is a mistake in the program, and crashes it, saying which.
+
+  Each function is attached to `MUnionFind`, so with `import nanyx/collections.mutable` it is called
+  as `MUnionFind.union(groups, 1, 2)`, or as `groups \union(1, 2)`.
+module munionfind
+
+import nanyx/mref
+
+-- `parent` holds, for each element, the element above it in its group's tree, or itself at the
+-- root; `size` holds, for each root, how many elements its tree has; `groups` how many trees there
+-- are.
+export type MUnionFind = [Memory] private (
+  parent: marray(int)
+  size: marray(int)
+  groups: MRef(int)
+)
+
+--| A new union-find of the elements `0` to `count - 1`, each in a group of its own. A `count` of 0
+  or less makes one with no elements.
+export def MUnionFind.create: [Memory] int -> MUnionFind = { count ->
+  def length = if count < 0 then 0 else count
+  def parent = __nanyx_marray_new(length)
+  def size = __nanyx_marray_new(length)
+
+  startFrom(parent, size, 0)
+
+  MUnionFind(parent = parent, size = size, groups = MRef.new(length))
+}
+
+--| Sets each element from `i` to be its own root, with a tree of one.
+def startFrom: [Memory] marray(int), marray(int), int -> () = { parent, size, i ->
+  if i < __nanyx_marray_length(parent) then
+    __nanyx_marray_set(parent, i, i)
+    __nanyx_marray_set(size, i, 1)
+    startFrom(parent, size, i + 1)
+  else ()
+}
+
+--| `element`, crashing when it is not one of the elements of `uf`, naming `function`.
+def checked: [Memory] MUnionFind, int, string -> int = { uf, element, function ->
+  def count = __nanyx_marray_length(uf.parent)
+
+  if element >= 0 and element < count
+    then element
+    else crash("MUnionFind.{function}: {element} is not an element; there are {count}, from 0")
+}
+
+--| The root of the tree `element` is in, pointing each element on the way at the one two above it.
+def rootOf: [Memory] marray(int), int -> int = { parent, element ->
+  def above = __nanyx_marray_get(parent, element)
+
+  if above == element then element else
+    def twoAbove = __nanyx_marray_get(parent, above)
+
+    __nanyx_marray_set(parent, element, twoAbove)
+    rootOf(parent, twoAbove)
+}
+
+--| How many elements `uf` holds.
+export def MUnionFind.length: [Memory] MUnionFind -> int = { uf ->
+  __nanyx_marray_length(uf.parent)
+}
+
+--| How many groups the elements of `uf` are in: as many as there are elements at first, and one
+  fewer after each [`MUnionFind.union`] of two elements that were apart.
+export def MUnionFind.groupCount: [Memory] MUnionFind -> int = { uf ->
+  MRef.get(uf.groups)
+}
+
+--| The element that stands for the group `element` is in: the same for every element of a group,
+  until a [`MUnionFind.union`] joins it to another.
+export def MUnionFind.find: [Memory] MUnionFind, int -> int = { uf, element ->
+  rootOf(uf.parent, checked(uf, element, "find"))
+}
+
+--| Joins the groups of `a` and `b` into one: `true` when they were apart, and `false` when they
+  were already in the same group, and nothing changes.
+export def MUnionFind.union: [Memory] MUnionFind, int, int -> bool = { uf, a, b ->
+  def rootA = rootOf(uf.parent, checked(uf, a, "union"))
+  def rootB = rootOf(uf.parent, checked(uf, b, "union"))
+
+  if rootA == rootB then false else
+    def sizeA = __nanyx_marray_get(uf.size, rootA)
+    def sizeB = __nanyx_marray_get(uf.size, rootB)
+    def larger = if sizeA >= sizeB then rootA else rootB
+    def smaller = if sizeA >= sizeB then rootB else rootA
+
+    __nanyx_marray_set(uf.parent, smaller, larger)
+    __nanyx_marray_set(uf.size, larger, sizeA + sizeB)
+    MRef.set(uf.groups, MRef.get(uf.groups) - 1)
+    true
+}
+
+--| Whether `a` and `b` are in the same group.
+export def MUnionFind.connected: [Memory] MUnionFind, int, int -> bool = { uf, a, b ->
+  rootOf(uf.parent, checked(uf, a, "connected")) == rootOf(uf.parent, checked(uf, b, "connected"))
+}
+
+--| How many elements are in the group `element` is in, itself among them.
+export def MUnionFind.groupSize: [Memory] MUnionFind, int -> int = { uf, element ->
+  __nanyx_marray_get(uf.size, rootOf(uf.parent, checked(uf, element, "groupSize")))
+}
+
+--| The groups of `uf` now, each a list of its elements, smallest first, and the groups in the order
+  of their smallest elements: `[[0, 2], [1], [3, 4]]`.
+export def MUnionFind.groups: [Memory] MUnionFind -> list(list(int)) = { uf ->
+  def byRoot = gatherFrom(uf, __nanyx_marray_length(uf.parent) - 1, map.empty)
+
+  list.sortBy(map.values(byRoot), smallestOf)
+}
+
+--| The elements from `element` down to 0 put on the front of the lists in `byRoot`, each under its
+  root, so that each list ends up smallest first.
+def gatherFrom
+  : [Memory] MUnionFind, int, map(int, list(int)) -> map(int, list(int))
+  = { uf, element, byRoot ->
+    if element < 0 then byRoot else
+      def root = rootOf(uf.parent, element)
+      def before = map.at(byRoot, root) ?? []
+
+      gatherFrom(uf, element - 1, map.insert(byRoot, root, [element, ...before]))
+  }
+
+def smallestOf: list(int) -> int = {
+  | [first, ..._] -> first
+  | [] -> 0
+}

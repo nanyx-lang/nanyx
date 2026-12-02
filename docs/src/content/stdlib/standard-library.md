@@ -28,6 +28,7 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
   - [mstack](./mstack) — mutable stacks
   - [marray](./marray) — mutable arrays, fixed-length and changed in place
   - [mslice](./mslice) — views of part of a mutable array, changed in place
+  - [munionfind](./munionfind) — union-find: which elements are joined into one group
 - [memory](./memory) — [mref](./mref), mutable references, cells that are values (`nanyx/memory`)
 - [time](./time) — [`Time`](./prelude-time) and [`Instant`](./prelude-instant), which the prelude puts in scope
   everywhere (`nanyx/time`)
@@ -128,6 +129,7 @@ These exist today:
 - `MRef(a)` for a cell that is a value, inside a `memory` block ([mref](./mref))
 - `MStack(a)` and `MList(a)` for a stack and a list changed in place, inside a `memory` block ([mstack](./mstack), [mlist](./mlist))
 - `MArray(a)` for a fixed-length array changed in place, inside a `memory` block ([marray](./marray))
+- `MUnionFind` for joining elements into groups and asking which are together, inside a `memory` block ([munionfind](./munionfind))
 - `Slice(a)`, `MSlice(a)` and `StringSlice` for views of part of an array, a mutable array or a string, which share its storage ([slice](./slice), [mslice](./mslice), [text](./text#stringslice))
 - `Task(a)` for a computation started with `start!`, which runs while its starter does other things until it is awaited ([async](./async#task))
 

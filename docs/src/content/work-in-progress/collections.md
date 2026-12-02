@@ -116,7 +116,7 @@ The library is adding structures it lacks, one per PR. The maintainer chose the 
 |---|---|---|---|
 | [`PriorityQueue(p, v)`](../stdlib/priorityqueue) | the value with the smallest priority first: schedulers, Dijkstra | `Ord(p)`; pure | built: a pairing heap |
 | [`SortedMap(k, v)`, `SortedSet(a)`](../stdlib/sortedmap) | walks in key order, `first`/`last`, `floor`/`ceiling`, range queries, rank | `Ord`; pure | built: a weight-balanced tree |
-| Union-find | which items are joined: Kruskal, connected components | a `memory` block | planned, as `MUnionFind` over `MArray` |
+| [`MUnionFind`](../stdlib/munionfind) | which items are joined: Kruskal, connected components | a `memory` block | built: union by size, path halving |
 | Deque | push and pop at both ends | pure | planned, as two lists kept in balance |
 
 Later candidates, not yet chosen: a multimap (`map(k, set(v))`) and a bag (`map(a, int)`), a bitset over
