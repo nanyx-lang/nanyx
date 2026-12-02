@@ -103,20 +103,12 @@ internal static partial class CliCommands
     /// directory, or by their names alone for a script, and found again on disk by the files its code is in, or else in
     /// <paramref name="debugFrom"/>, the package's directory or the script's. With <paramref name="record"/>, the run is
     /// recorded or replayed, as <see cref="RunRecorded"/> does, built with <paramref name="inlineCalls"/> and
-    /// <paramref name="yieldAtEveryWait"/>. A served program can't be debugged yet: that is an error, which an editor
-    /// waiting on the port file is given too (see <see cref="Refuse"/>). With <paramref name="tests"/>, the build is a
-    /// test build, whose tests it runs in place of a program (see <see cref="DebugTests"/>).
+    /// <paramref name="yieldAtEveryWait"/>. With <paramref name="serve"/>, the program is served, each request a thread of
+    /// the session (see <see cref="ServeDebugged"/>). With <paramref name="tests"/>, the build is a test build, whose
+    /// tests it runs in place of a program (see <see cref="DebugTests"/>).
     /// </summary>
-    private static int Debug(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, string debugFrom, DebugMode? mode, TextWriter errors, RecordMode? record, bool inlineCalls, bool yieldAtEveryWait, FSharpFunc<FSharpFunc<Unit, Unit>, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>? tests = null)
+    private static int Debug(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, string debugFrom, DebugMode? mode, TextWriter errors, RecordMode? record, bool inlineCalls, bool yieldAtEveryWait, FSharpFunc<FSharpFunc<Unit, Unit>, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>? tests = null, FSharpFunc<ProgramIo, FSharpFunc<ServingDebugger, FSharpFunc<CancellationToken, FSharpResult<Unit, RunError>>>>? serve = null)
     {
-        if (tests is null && WasmServer.serves(wat))
-        {
-            return Refuse(
-                shell,
-                mode,
-                errors,
-                "--debug runs a program that runs once, and this one is served: debugging a served program isn't supported yet. Replay one of its requests instead: click it in the editor's Traces view, or run `nanyx traces replay <trace>`.");
-        }
 
         // A run recorded or replayed under the debugger, its calls marked with its steps (see `RecordedImports`).
         RecordingMode? recording = null;
@@ -171,7 +163,8 @@ internal static partial class CliCommands
             packageRoot is null
                 ? ScriptEvaluator(shell.Packages, result, Path.Combine(debugFrom, Path.GetFileName(arguments.Head)), shown => FileOf(shown))
                 : PackageEvaluator(shell.Packages, OwnSourceFiles(shell.Packages, packageRoot, codeFiles), shown => FileOf(shown), CompileListenerModule.none),
-            tests is null ? null : FSharpOption<FSharpFunc<FSharpFunc<Unit, Unit>, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>>.Some(tests));
+            tests is null ? null : FSharpOption<FSharpFunc<FSharpFunc<Unit, Unit>, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>>.Some(tests),
+            serve is null ? null : FSharpOption<FSharpFunc<ProgramIo, FSharpFunc<ServingDebugger, FSharpFunc<CancellationToken, FSharpResult<Unit, RunError>>>>>.Some(serve));
         if (mode?.Port is not { } port)
         {
             using var input = Console.OpenStandardInput();
