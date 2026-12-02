@@ -194,7 +194,9 @@ running past the time a test has.
 field name:
 
 ```nanyx
-def double: int -> int = { n -> n * 2 }
+def double: int -> int = { n ->
+  n * 2
+}
 
 def doubles = [
   | input | expected |
