@@ -4,6 +4,7 @@ using NyxCompiler;
 using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using OmniSharp.Extensions.LanguageServer.Protocol.Server;
 using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 using SymbolKind = OmniSharp.Extensions.LanguageServer.Protocol.Models.SymbolKind;
 
@@ -13,20 +14,30 @@ namespace Nanyx.LanguageServer.Handlers;
 /// The call hierarchy (see <see cref="CallHierarchy"/>): the def, local function or context member at the cursor, the
 /// defs whose bodies call it, and the defs its body calls, with where each call is written. A call is any name that
 /// refers to it, a pipe's or a function passed as a value among them, as Find References finds it: in every file of the
-/// package, for a file in one, and elsewhere in the document alone. A standard library def is an item, but its own calls
-/// are not looked for. Each item carries where its def is declared, by which the server finds it again.
+/// package, for a file in one, and of each package under the workspace folders that depends on it, and elsewhere in the
+/// document alone. A standard library def is an item, but its own calls are not looked for. Each item carries where its
+/// def is declared, by which the server finds it again.
 /// </summary>
 public sealed class CallHierarchyHandler : CallHierarchyHandlerBase
 {
     private readonly DocumentStore _documents;
     private readonly ServerSettings _settings;
     private readonly StandardLibrarySource _standardLibrary;
+    private readonly WorkspaceIndex _index;
+    private readonly ILanguageServerFacade _server;
 
-    public CallHierarchyHandler(DocumentStore documents, ServerSettings settings, StandardLibrarySource standardLibrary)
+    public CallHierarchyHandler(
+        DocumentStore documents,
+        ServerSettings settings,
+        StandardLibrarySource standardLibrary,
+        WorkspaceIndex index,
+        ILanguageServerFacade server)
     {
         _documents = documents;
         _settings = settings;
         _standardLibrary = standardLibrary;
+        _index = index;
+        _server = server;
     }
 
     /// <summary>A file searched for calls: its full path, its text and its compile.</summary>
@@ -76,11 +87,22 @@ public sealed class CallHierarchyHandler : CallHierarchyHandlerBase
         return Task.FromResult<Container<CallHierarchyOutgoingCall>?>(new Container<CallHierarchyOutgoingCall>(calls));
     }
 
-    /// <summary>The files searched from <paramref name="document"/>: every file of its package, or the document alone.</summary>
+    /// <summary>
+    /// The files searched from <paramref name="document"/>: every file of its package and of the packages under the
+    /// workspace folders that depend on it, or the document alone.
+    /// </summary>
     private IReadOnlyList<SearchedFile> FilesOf(OpenDocument document) =>
-        _documents.CompilePackage(document.FileName) is { } package
-            ? package.Select(file => new SearchedFile(file.Path, file.Source, file.Result)).ToList()
-            : document.Compiled is { } compiled ? [new SearchedFile(document.FileName, document.Text, compiled)] : [];
+        PackageFilesOf(document.FileName)
+        ?? (document.Compiled is { } compiled ? [new SearchedFile(document.FileName, document.Text, compiled)] : []);
+
+    /// <summary>
+    /// Every file of the package of the file at <paramref name="file"/> and of the packages under the workspace folders
+    /// that depend on it (see <see cref="DocumentStore.CompileWithDependents"/>); <c>null</c> for a file in no package.
+    /// </summary>
+    private IReadOnlyList<SearchedFile>? PackageFilesOf(string file) =>
+        _documents.CompileWithDependents(file, _index.Paths(() => WorkspaceIndex.FoldersOf(_server)))?
+            .Select(moduleFile => new SearchedFile(moduleFile.Path, moduleFile.Source, moduleFile.Result))
+            .ToList();
 
     private static FSharpList<Tuple<string, CompileResult>> Searched(IEnumerable<SearchedFile> files) =>
         ListModule.OfSeq(files.Select(file => Tuple.Create(file.Path, file.Result)));
@@ -98,7 +120,7 @@ public sealed class CallHierarchyHandler : CallHierarchyHandlerBase
 
         var files = _documents.TryGet(item.Uri) is { } document && document.FileName == file
             ? FilesOf(document)
-            : _documents.CompilePackage(file)?.Select(moduleFile => new SearchedFile(moduleFile.Path, moduleFile.Source, moduleFile.Result)).ToList();
+            : PackageFilesOf(file);
         if (files is null || CallHierarchy.symbolDeclaredAt(Searched(files), file, start, item.Name)?.Value is not { } symbol)
         {
             return null;

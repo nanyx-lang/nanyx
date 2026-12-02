@@ -90,4 +90,32 @@ public sealed class DependentPackageTests : LanguageServerTestBase
         // A package that doesn't depend on it keeps its own `shout`.
         Assert.False(edit.Changes.ContainsKey(other));
     }
+
+    [Fact]
+    public async Task An_exports_incoming_calls_include_the_defs_that_call_it_in_the_packages_that_depend_on_its_package()
+    {
+        var (strings, main, _) = await OpenWorkspace();
+
+        var item = (await _client.TextDocument.RequestCallHierarchyPrepare(
+            new CallHierarchyPrepareParams { TextDocument = new TextDocumentIdentifier(strings), Position = new Position(2, 13) },
+            _cancellation.Token))!.Single();
+        var incoming = await _client.TextDocument.RequestCallHierarchyIncoming(new CallHierarchyIncomingCallsParams { Item = item }, _cancellation.Token);
+
+        Assert.Equal(
+            [
+                ("twice", strings, new[] { new Range(3, 44, 3, 49), new Range(3, 50, 3, 55) }),
+                ("loud", main, new[] { new Range(4, 11, 4, 16) })
+            ],
+            incoming!.Select(call => (call.From.Name, call.From.Uri, call.FromRanges.ToArray())).ToList(),
+            new CallComparer());
+    }
+
+    /// <summary>Compares incoming calls by their def, its file and their ranges, so a failure prints both.</summary>
+    private sealed class CallComparer : IEqualityComparer<(string Name, DocumentUri Uri, Range[] Ranges)>
+    {
+        public bool Equals((string Name, DocumentUri Uri, Range[] Ranges) x, (string Name, DocumentUri Uri, Range[] Ranges) y) =>
+            x.Name == y.Name && x.Uri == y.Uri && x.Ranges.SequenceEqual(y.Ranges);
+
+        public int GetHashCode((string Name, DocumentUri Uri, Range[] Ranges) obj) => obj.Name.GetHashCode();
+    }
 }
