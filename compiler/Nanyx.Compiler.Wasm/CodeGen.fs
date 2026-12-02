@@ -388,8 +388,9 @@ let private localContextsOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>)
     |> Map.ofSeq
 
 /// The other names a function can call the members of the contexts it requires by, each with the key it stands
-/// for: a member of a parameterised context (`show` of `Show(a)`) by its own name (`show`), as the type checker
-/// allows, when no other context the function declares has a member of that name.
+/// for: a member (`show` of `Show(a)`, `write` of `Console`) by its own name (`show`, `write`), as the type checker
+/// allows, when no other context the function declares has a member of that name. A call of a name two of them have
+/// finds the member of the context the type checker found for it (see `LowerInput.CallContexts`).
 let private contextMemberAliases
     (functionContextRequirements: Map<string, ContextMemberKey list>)
     (functionContextTypes: Map<string, TypeExpr list>)
@@ -402,14 +403,16 @@ let private contextMemberAliases
     |> Option.defaultValue []
     |> List.collect (fun ctxType ->
         match ctxType.Kind with
-        | TypeApply(baseName, _) ->
+        | TypeApply(baseName, _)
+        | TypeName baseName ->
             layoutOf typeLayouts baseName |> Option.defaultValue []
             |> List.map (fun memberName -> memberName, contextMemberKey (Some ctxType) memberName)
         | _ -> [])
+    |> List.distinct
     |> List.groupBy fst
     |> List.choose (fun (memberName, aliased) ->
         match aliased with
-        | [ (_, key) ] when List.contains key keys && not (List.contains (NamedMember memberName) keys) -> Some (memberName, key)
+        | [ (_, key) ] when List.contains key keys -> Some (memberName, key)
         | _ -> None)
 
 /// The members of the contexts `name` requires, as the core IR takes them: each with its type, from the context's
@@ -653,9 +656,12 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     // Lambda lifting made those wrappers only where something may need them.
     let ambientContextMembers =
         typed.AmbientMembers
-        |> List.distinctBy _.Member
+        |> List.distinctBy (fun ambient -> plainContextName ambient.Context, ambient.Member)
         |> List.filter (fun ambient -> not (functionContextRequirements.ContainsKey ambient.Definition))
-        |> List.choose (fun ambient -> functionWrappers |> Map.tryFind ambient.Definition |> Option.map (fun wrapper -> NamedMember ambient.Member, wrapper))
+        |> List.choose (fun ambient ->
+            functionWrappers
+            |> Map.tryFind ambient.Definition
+            |> Option.map (fun wrapper -> PlainMember(plainContextName ambient.Context, ambient.Member), wrapper))
         |> Map.ofList
 
     // Every definition that is not generic, the start function, and the specialisations and lifted functions they
@@ -727,6 +733,14 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
               AmbientMembers = ambientContextMembers
               UseKeys = useKeys
               UseBindingContexts = useBindingContexts
+              CallContexts =
+                typed.ContextProviders
+                |> Map.map (fun _ provided ->
+                    provided
+                    |> List.choose (fun p ->
+                        match Unifier.unalias p.Context with
+                        | TyApply(contextName, []) -> Some (plainContextName contextName)
+                        | _ -> None))
               BuiltInHoles =
                 contextInstances |> Map.filter (fun _ found -> found = [ Some InstanceBuiltIn ]) |> Map.keys |> Set.ofSeq
               TopLevelReferences =

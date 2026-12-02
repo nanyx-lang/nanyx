@@ -64,6 +64,13 @@ contexts the variable stands for at each call, which it takes after its other pa
 value it calls. So `apply(say, "hi")` and `apply(double, 2)` call two specialisations of `apply`, one of which takes
 `Console`'s members.
 
+The backend keys a context's members by the context as well as by their names (`ContextMemberKey`): `Console-write` for
+`write` of `Console`, and `Show_Point_show` for `show` of `Show(Point)`. So two contexts can each have a member of the
+same name, and a function such as `println`, written on `Console`'s `write`, is passed `Console`'s wherever it is called,
+whatever other `write` the caller has in scope ([#3480](https://github.com/nanyx-lang/nanyx/issues/3480)). A function's
+body calls a member by its own name where no other context it requires has a member of that name. Where two do, a call
+finds the member of the context the type checker found for it (`LowerInput.CallContexts`).
+
 A name that a member in scope has calls that member, unless the type checker found it to name one of the module's own
 top-level defs, declared in the file the name is written in (`LowerInput.TopLevelReferences`): a script's `def write = ...` shadows `Console`'s `write`, and
 its calls run the def, though the script's statements run in `Console`

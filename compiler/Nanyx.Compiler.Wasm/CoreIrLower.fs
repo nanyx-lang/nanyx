@@ -366,10 +366,10 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             | [ Kind (SpreadSyntax.Call parts) ] ->
                 CoreIrLowerSpread.record (fun ty -> newVar (uniqueName "__spread") Local ty) (this.Complex scope) (tyOf expr) parts k
             | _ -> cannot $"the type constructor '{name}' without a record of its fields"
-        | FunctionCall(name, _, args) when scope.Members.ContainsKey (NamedMember name) && not (namesOwnDefinition input expr) ->
+        | FunctionCall(name, _, args) when (this.MemberNamed scope expr name).IsSome && not (namesOwnDefinition input expr) ->
             // A context member in scope: a function value like any other.
             let ty = tyOf expr
-            this.CallValue scope expr.Id scope.Members.[NamedMember name] args ty k
+            this.CallValue scope expr.Id (snd (this.MemberNamed scope expr name).Value) args ty k
         | FunctionCall(name, _, [ value ]) when Intrinsics.reinterpretations.Contains name && not (scope.Vars.ContainsKey name) ->
             // A map and the list of its entries are held the same way: the value is its argument.
             this.Complex scope value k
@@ -519,6 +519,29 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | Lambda _ -> cannot "a lambda"
         | _ -> cannot "this kind of expression"
 
+    /// The context member in scope that `name`, written at `expr`, calls or names, with its key: the member of the
+    /// context the type checker found for it, where two contexts in scope have a member of that name (see
+    /// `CoreIrLowerInput.CallContexts`), or else the one in scope by that name, by its plain context's key where it has
+    /// one.
+    member private this.MemberNamed (scope: Scope) (expr: Expression) (name: string) : (ContextMemberKey * Var) option =
+        let chosen =
+            input.CallContexts
+            |> Map.tryFind expr.Id
+            |> Option.defaultValue []
+            |> List.tryPick (fun context ->
+                let key = PlainMember(context, name)
+                scope.Members |> Map.tryFind key |> Option.map (fun var -> key, var))
+        match chosen with
+        | Some found -> Some found
+        | None ->
+            scope.Members
+            |> Map.tryFind (NamedMember name)
+            |> Option.map (fun var ->
+                let plainKey =
+                    scope.Members
+                    |> Map.tryFindKey (fun key bound -> bound.Id = var.Id && (match key with PlainMember _ -> true | _ -> false))
+                plainKey |> Option.defaultValue (NamedMember name), var)
+
     /// The context member of the key `key`, `memberVar` in scope, named as a value at `expr`. A function member requires
     /// its context where it is called, so it is a closure that calls the member it is then passed, and holds nothing of
     /// this instance (see `CoreIrLowerLifted.memberCalling`).
@@ -548,8 +571,9 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 CoreIrLowerMembers.coerce this.MemberTools scope (AVar var) expected (fun atom -> k (Expr.make (Atom atom) expected))
             | _ -> k (Expr.make (Atom(AVar var)) var.Type)
         // A context member in scope, named as a value (`` `0` ``, or a function member passed on).
-        | None when scope.Members.ContainsKey (NamedMember name) && not (namesOwnDefinition input expr) ->
-            this.MemberValue expr (NamedMember name) scope.Members.[NamedMember name] k
+        | None when (this.MemberNamed scope expr name).IsSome && not (namesOwnDefinition input expr) ->
+            let key, memberVar = (this.MemberNamed scope expr name).Value
+            this.MemberValue expr key memberVar k
         | None when definitions.ContainsKey name && not (isFunction name) ->
             // A top-level value is compiled to a function of no parameters: evaluate it. One of a type generic in
             // contexts named where one that carries more is expected is made at its own type, and adapted (see
@@ -1041,7 +1065,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 let value =
                     match scope.Vars |> Map.tryFind name with
                     | Some var -> Some var
-                    | None -> scope.Members |> Map.tryFind (NamedMember name)
+                    | None -> this.MemberNamed scope call name |> Option.map snd
                 let tupleNotNamed (var: Var) =
                     match var.Type, SyntaxTree.flattenCallArgs args with
                     | IrFunction _, [ { Kind = IdentifierExpr _ } ] -> false

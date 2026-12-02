@@ -185,6 +185,7 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
     let fieldName (key: ContextMemberKey) =
         match key with
         | NamedMember name -> name
+        | PlainMember _
         | InstanceMember _ ->
             let name = ContextMemberKey.text key
             useKeys.[name] <- key
@@ -197,10 +198,6 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
     /// is called is among them, and from `body`, the body lifted. The members of the keys in `passed`, which each call
     /// passes the lambda (see `passedMembers`), are not among them.
     let withMembers (passed: Set<ContextMemberKey>) (written: Expression) (body: Expression) (captured: string list) =
-        let memberName (key: ContextMemberKey) =
-            match key with
-            | NamedMember name
-            | InstanceMember(_, name) -> name
         let mentioned =
             SyntaxTree.expressionsWithin written @ SyntaxTree.expressionsWithin body
             |> List.choose (fun expr ->
@@ -217,12 +214,12 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
         let usedMembers =
             useMembers
             |> List.filter (fun (local, keys) ->
-                callsContexts || mentioned.Contains local || keys |> List.exists (function NamedMember name -> mentioned.Contains name | InstanceMember _ -> false))
+                callsContexts || mentioned.Contains local || keys |> List.exists (function NamedMember name -> mentioned.Contains name | PlainMember _ | InstanceMember _ -> false))
             |> List.filter (fun (_, keys) -> not (keys |> List.exists passed.Contains))
             |> List.map fst
         let ownerMembers =
             ownerMembers
-            |> List.filter (fun (_, key) -> not (passed.Contains key) && (callsContexts || mentioned.Contains (memberName key)))
+            |> List.filter (fun (_, key) -> not (passed.Contains key) && (callsContexts || mentioned.Contains (ContextMemberKey.memberName key)))
             |> List.map fst
         captured @ (ownerMembers @ usedMembers |> List.filter (fun name -> not (List.contains name captured)))
 
@@ -237,10 +234,10 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
         let passed = passedMembers local lambda
         // A member the lambda is passed is found by its name too, so a `use` around it of the same context at other
         // type arguments doesn't bind that name over it (#2570).
-        let passedNames = passed |> Seq.choose (function InstanceMember(_, memberName) -> Some memberName | NamedMember _ -> None) |> Set.ofSeq
+        let passedNames = passed |> Seq.choose (function InstanceMember(_, memberName) -> Some memberName | NamedMember _ | PlainMember _ -> None) |> Set.ofSeq
         let rebound (key: ContextMemberKey) =
             not (passed.Contains key)
-            && (match key with NamedMember name -> not (passedNames.Contains name) | InstanceMember _ -> true)
+            && (match key with NamedMember name -> not (passedNames.Contains name) | PlainMember _ | InstanceMember _ -> true)
         let useBinding =
             useMembers
             |> List.filter (fun (local, _) -> List.contains local captured)
@@ -450,7 +447,7 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
         // so one captures them as it captures a `use`'s, from the parameters they come in: by key, and by name where no
         // other has that name.
         let instanceMembers =
-            let keys = passedMembers local lambda |> Set.toList |> List.choose (function InstanceMember(_, memberName) as key -> Some (key, memberName) | NamedMember _ -> None)
+            let keys = passedMembers local lambda |> Set.toList |> List.choose (function InstanceMember(_, memberName) as key -> Some (key, memberName) | NamedMember _ | PlainMember _ -> None)
             keys
             |> List.map (fun (key, memberName) ->
                 let unique = keys |> List.filter (snd >> (=) memberName) |> List.length = 1

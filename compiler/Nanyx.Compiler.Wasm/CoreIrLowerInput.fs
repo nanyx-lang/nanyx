@@ -107,6 +107,10 @@ type LowerInput =
       /// The plain context each local a `use` binding is evaluated into binds a member of, where the `use` names it
       /// (`use Proc(...)`), by the local's name (see `LambdaLifting.lift`).
       UseBindingContexts: Map<string, string>
+      /// The plain contexts the type checker found what each call requires in, by the call's node, by their names
+      /// unqualified (see `TypedModule.ContextProviders`): among them the context of a member the call calls, so a call of
+      /// a name two contexts in scope have a member of finds the one the type checker chose (#3480).
+      CallContexts: Map<NodeId, string list>
       /// The calls of interpolation holes that use the compiler's own `ToString` (see `InterpolationHoles`), by node: the
       /// value is written into the string as it is.
       BuiltInHoles: Set<NodeId>

@@ -400,6 +400,7 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       AmbientMembers = Map.empty
       UseKeys = Map.empty
       UseBindingContexts = Map.empty
+      CallContexts = Map.empty
       BuiltInHoles = Set.empty
       TopLevelReferences = Map.empty
       DefinitionSpans = Map.empty

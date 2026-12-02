@@ -183,7 +183,8 @@ let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<stri
             | _ -> None)
     { Plain =
         declared false
-        |> List.map (fun (name, _, members) -> name, members |> List.map (fun (memberName, ty) -> contextMemberKey None memberName, CoreIrLowerTypes.boxOwnVariables ty))
+        |> List.map (fun (name, _, members) ->
+            name, members |> List.map (fun (memberName, ty) -> PlainMember(plainContextName name, memberName), CoreIrLowerTypes.boxOwnVariables ty))
         |> Map.ofList
       Parameterised = declared true |> List.map (fun (name, info, members) -> name, (info.Parameters, members)) |> Map.ofList
       Waiting =

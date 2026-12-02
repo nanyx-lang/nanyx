@@ -27,11 +27,18 @@ let rec private typeKeyOf (t: TypeExpr) =
     | TypeFunc(input, output) -> TypeKey("->", [ typeKeyOf input; typeKeyOf output ])
     | _ -> TypeKey("unknown", [])
 
-/// The key a context member is known by in the backend: the member's name for a plain context, and the instance's
-/// member for an instance of a parameterised one (`toString` of `ToString(int)`).
+/// The name of the context `name` names, without the alias of the import it comes through (`Console` for
+/// `c.Console`): the name the backend knows its members by.
+let plainContextName (name: string) =
+    if name.Contains '.' then name.Substring(name.LastIndexOf '.' + 1) else name
+
+/// The key a context member is known by in the backend: the context's member for a plain context (`write` of
+/// `Console`), the instance's member for an instance of a parameterised one (`toString` of `ToString(int)`), and the
+/// member's name alone for a record a `use` loads, which has no context's name.
 let contextMemberKey (contextType: TypeExpr option) (memberName: string) =
     match contextType with
     | Some ({ TypeExpr.Kind = TypeApply _ } as applied) -> InstanceMember(typeKeyOf applied, memberName)
+    | Some { TypeExpr.Kind = TypeName contextName } -> PlainMember(plainContextName contextName, memberName)
     | _ -> NamedMember memberName
 
 /// `ty` as a type key, as `typeKeyOf` keys the type an annotation would write for it (`Show(Point)`); none for a type
