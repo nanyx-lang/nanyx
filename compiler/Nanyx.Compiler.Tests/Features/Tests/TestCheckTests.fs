@@ -20,7 +20,9 @@ let ``A test may call another test`` () =
 let ``A test that takes an argument is NYX0310 at the test`` () =
     let code, message, _ = onlyDiagnostic "@test\ndef takesOne: int -> () = { n -> assert(n > 0) }\n"
     Assert.Equal(DiagnosticCodes.NotATest.Code, code)
-    Assert.Equal("A test takes no arguments and gives back `()`, as `{ assert(...) }` does, but 'takesOne' has the type int -> ()", message)
+    Assert.Equal(
+        "A test takes no arguments and gives back `()`, as `{ assert(...) }` does, but 'takesOne' has the type int -> (); to run it for each row of a table, mark it `@test(#cases(rows))`",
+        message)
 
 [<Fact>]
 let ``Code that isn't a test referring to one is NYX0311 at the reference`` () =

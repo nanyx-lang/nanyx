@@ -10,6 +10,8 @@ import { DbgView } from "./dbgView";
 import { portWritten } from "./debugger";
 import {
   buildFailureMessage,
+  caseTestOf,
+  chosenNames,
   debugFailure,
   debugRunArguments,
   DiagnosticEvent,
@@ -30,6 +32,7 @@ import {
   positionOf,
   resultOf,
   rootId,
+  rowLabel,
   runArguments,
   selectionOf,
   testId,
@@ -253,17 +256,33 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     }
   }
 
-  /** The tree of `root`: the package or script, each module, and each test, where it is written. */
+  /**
+   * The tree of `root`: the package or script, each module, and each test, where it is written. Each row of a test
+   * marked `@test(#cases(rows))` is a child of its test, labelled with its number, `[2]`, with its values as its
+   * description, so that it can be run or debugged alone, and its test runs every row.
+   */
   private rootItem(root: Root): vscode.TestItem {
     const item = this.controller.createTestItem(rootId(root.target), path.basename(root.target), vscode.Uri.file(root.target));
     for (const module of root.modules) {
       const moduleItem = this.controller.createTestItem(moduleId(root.target, module.module), module.module);
       for (const test of module.tests) {
         const at = positionOf(root.directory, test.file, test.line, test.column);
-        const testItem = this.controller.createTestItem(testId(root.target, test.name), test.test, vscode.Uri.file(at.path));
-        testItem.range = new vscode.Range(at.line, at.character, at.line, at.character);
-        testItem.tags = [...(test.io ? [this.ioTag] : []), ...(test.crashes ? [this.crashesTag] : [])];
-        moduleItem.children.add(testItem);
+        const testItem = (id: string, label: string) => {
+          const created = this.controller.createTestItem(id, label, vscode.Uri.file(at.path));
+          created.range = new vscode.Range(at.line, at.character, at.line, at.character);
+          created.tags = [...(test.io ? [this.ioTag] : []), ...(test.crashes ? [this.crashesTag] : [])];
+          return created;
+        };
+        if (test.row === undefined) {
+          moduleItem.children.add(testItem(testId(root.target, test.name), test.test));
+          continue;
+        }
+        const ofCase = testId(root.target, caseTestOf(test));
+        const caseItem = moduleItem.children.get(ofCase) ?? testItem(ofCase, test.test);
+        moduleItem.children.add(caseItem);
+        const rowItem = testItem(testId(root.target, test.name), rowLabel(test.row));
+        rowItem.description = test.values;
+        caseItem.children.add(rowItem);
       }
       item.children.add(moduleItem);
     }
@@ -423,7 +442,10 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   ): Promise<void> {
     const rootChosen = chosen.some((item) => item.id === rootId(root.target));
     const chosenModules = root.modules.filter((module) => chosen.some((item) => item.id === moduleId(root.target, module.module))).map((module) => module.module);
-    const chosenTests = root.modules.flatMap((module) => module.tests).filter((test) => chosen.some((item) => item.id === testId(root.target, test.name))).map((test) => test.name);
+    const chosenTests = chosenNames(
+      root.modules.flatMap((module) => module.tests),
+      (name) => chosen.some((item) => item.id === testId(root.target, name))
+    );
     const selection = selectionOf(rootChosen, root.modules, chosenModules, chosenTests);
     const tests = root.modules
       .flatMap((module) => module.tests)
@@ -494,7 +516,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
         const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root.directory)), {
           type: "nanyx",
           request: "launch",
-          name: `Debug ${chosen.length === 1 ? chosen[0].label : path.basename(root.target)}`,
+          name: `Debug ${chosen.length === 1 ? this.labelOf(root, chosen[0]) : path.basename(root.target)}`,
           program: root.target,
           port: written.port
         });
@@ -525,10 +547,19 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     items.forEach((item, name) => item && !ended.has(name) && run.skipped(item));
   }
 
-  /** The item of the test of the full name `name` in `root`. */
+  /** What `item` of `root` is called in a debug session's name: a row with its test's label, `doubles each [2]`. */
+  private labelOf(root: Root, item: vscode.TestItem): string {
+    return item.parent && item.parent.id.startsWith(testId(root.target, "")) ? `${item.parent.label} ${item.label}` : item.label;
+  }
+
+  /** The item of the test of the full name `name` in `root`: a module's child, or a row's, its test's child. */
   private itemOf(root: Root, name: string): vscode.TestItem | undefined {
+    const id = testId(root.target, name);
     let found: vscode.TestItem | undefined;
-    this.controller.items.get(rootId(root.target))?.children.forEach((module) => (found ??= module.children.get(testId(root.target, name))));
+    this.controller.items.get(rootId(root.target))?.children.forEach((module) => {
+      found ??= module.children.get(id);
+      module.children.forEach((test) => (found ??= test.children.get(id)));
+    });
     return found;
   }
 

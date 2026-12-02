@@ -3,6 +3,8 @@ import * as assert from "node:assert/strict";
 import * as path from "path";
 import {
   buildFailureMessage,
+  caseTestOf,
+  chosenNames,
   debugFailure,
   debugRunArguments,
   DiagnosticEvent,
@@ -19,6 +21,7 @@ import {
   positionOf,
   resultOf,
   rootId,
+  rowLabel,
   runArguments,
   selectionOf,
   testId,
@@ -90,6 +93,28 @@ test("what is chosen becomes a run of all tests, one module's, or tests by name"
   assert.deepEqual(selectionOf(false, modules, ["geometry"], ["shapes.squares"]), { kind: "tests", names: ["shapes.squares", "geometry.adds"] });
 });
 
+const rowOf = (row: number, values: string) =>
+  listed(`geometry.\`doubles each\` [${row}]`, "geometry", "doubles each", 9, { row, values });
+
+test("the rows of a test marked #cases are listed by their numbers, and each names its test, which another test doesn't", () => {
+  const tests = [rowOf(2, "(input = 21, expected = 42)"), rowOf(1, "(input = 1, expected = 2)"), listed("geometry.adds", "geometry", "adds", 6)].map(testOf);
+  const [module] = modulesOf(tests);
+  assert.deepEqual(module.tests.map((t) => [t.name, t.row, t.values]), [
+    ["geometry.adds", undefined, undefined],
+    ["geometry.`doubles each` [1]", 1, "(input = 1, expected = 2)"],
+    ["geometry.`doubles each` [2]", 2, "(input = 21, expected = 42)"]
+  ]);
+  assert.deepEqual(module.tests.map(caseTestOf), ["geometry.adds", "geometry.`doubles each`", "geometry.`doubles each`"]);
+  assert.equal(rowLabel(2), "[2]");
+});
+
+test("choosing a test marked #cases chooses every row, and choosing a row chooses it alone", () => {
+  const tests = [rowOf(1, "(a = 1)"), rowOf(2, "(a = 2)"), listed("geometry.adds", "geometry", "adds", 6)].map(testOf);
+  assert.deepEqual(chosenNames(tests, (name) => name === "geometry.`doubles each`"), ["geometry.`doubles each` [1]", "geometry.`doubles each` [2]"]);
+  assert.deepEqual(chosenNames(tests, (name) => name === "geometry.`doubles each` [2]"), ["geometry.`doubles each` [2]"]);
+  assert.deepEqual(chosenNames(tests, (name) => name === "geometry.adds"), ["geometry.adds"]);
+});
+
 const ran = (extra: Partial<TestRunEvent>): TestRunEvent =>
   ({ type: "test", name: "geometry.halves", module: "geometry", test: "halves", file: "src/geometry.nyx", line: 11, column: 1, io: false, crashes: null, output: "halving", errors: "", ...extra }) as TestRunEvent;
 
@@ -114,6 +139,12 @@ test("a test that crashed fails with the crash's message, place and stack", () =
   assert.deepEqual(result.place, { file: "src/geometry.nyx", line: 13, column: 3 });
   assert.equal(result.stack.length, 1);
   assert.equal(result.output, "halving");
+});
+
+test("a row that fails says its values before why", () => {
+  const result = resultOf(ran({ row: 2, values: "(input = 2, expected = 5)", outcome: "failed", failure: { kind: "crashed", message: "assert(double(input) == expected)" } }));
+  assert.equal(result.message, "(input = 2, expected = 5)\nassert(double(input) == expected)");
+  assert.equal(resultOf(ran({ row: 1, values: "(input = 1, expected = 2)", outcome: "passed" })).message, undefined);
 });
 
 test("a failure with no message says what it wrote, or what kind it was", () => {

@@ -228,6 +228,21 @@ in the package's directory or the script's, with the environment's variables; th
 finishes, it fails with `It finished, and was expected to crash`, and if it crashes with a message that doesn't contain
 the text `#crashes("text")` gives, it fails saying so, with the crash.
 
+A test marked [`@test(#cases(rows))`](../tour/attributes#tests-from-a-table) is a test for each of its rows, each run,
+reported, listed and traced on its own, and named by its number, from 1, with its values after its name:
+
+```text
+PASS geometry.`doubles each` [1] (input = 1, expected = 2)
+FAIL geometry.`doubles each` [2] (input = 2, expected = 5)  src/geometry.nyx:9:1
+  src/geometry.nyx:10:3: assert(double(input) == expected)
+    double(input) = 4
+    expected = 5
+    input = 2
+    doubles each (src/geometry.nyx:10)
+```
+
+`--test` takes a row's name, `` geometry.`doubles each` [2] ``, to run that row, or the test's, to run every row.
+
 `nanyx test` exits with 0 when every test passes, and 1 when one fails or the tests can't be built. It is a debug build,
 as `run` is: a type or name error in any module is reported, and fails only the tests that reach it, with its message,
 while the others pass or fail on their own ([Deferred errors](../tour/error-handling#deferred-errors)). An error that
@@ -248,7 +263,7 @@ project's files as they were.
 | `--no-traces` | Keeps no trace of the tests' runs. |
 | `--show-output` | Shows what each test printed, each `dbg` it reached among it, under its line, a passing test's too. Without it, only a failing test's is shown. |
 | `--files-in-memory` | Runs each `@test(#io)` test with its files in memory, over the real ones, as [`nanyx run --files-in-memory`](#nanyx-run) runs a program: it reads the real files, and nothing it writes, appends, makes or deletes reaches the disk. Its `Console` and `Env` are still the real ones. The tests are built from the test host's root for this, `test.host.memory`, and a test build without the flag is built as before. The editor's live mode runs tests so. |
-| `--list` | Lists the tests that would run, each with where it is written, and runs none. |
+| `--list` | Lists the tests that would run, each with where it is written, and runs none. A row of a test marked `#cases` is listed with its values. |
 | `--seed <number>` | Seeds each test's `Random` with the number. Without it, the seed is chosen at random, and printed when a test fails. |
 | `--timeout <seconds>` | How long a test may run before it is stopped, and fails: 10 seconds by default. |
 | `--release` | Refuses any error, and compiles the tests as a release build does. |
@@ -269,7 +284,8 @@ With `--format json`, `nanyx test` writes one JSON object on each line of standa
   are.
 - **`test`**, for each test as it ends: its full `name`, as the text report shows it, its `module` and own name
   (`test`), the `file`, `line` and `column` it is written at, whether it is `io`, the crash it expects (`crashes`:
-  `null`, `{}` for `@test(#crashes)`, or `{"text": ...}`), its `outcome` (`passed`, `failed`, `timedOut` with
+  `null`, `{}` for `@test(#crashes)`, or `{"text": ...}`), for a row of a test marked `@test(#cases(rows))` its
+  number, from 1 (`row`), and its `values` as they are written, `(input = 1, expected = 2)`, its `outcome` (`passed`, `failed`, `timedOut` with
   `timeoutSeconds`, `didNotCrash`, or `crashedOtherwise` with the text it `expected`), what it printed (`output`),
   what it wrote to its standard error (`errors`), and each [`dbg`](../stdlib/console#dbg) it reached, in order (`dbg`),
   with its `file`, `line`, `column`, `value` and `kind`, `dbg` or, in a replay, `value`, which `output` has too. A test that failed or crashed otherwise has a `failure`: its `kind` (`crashed`, `trapped`, `arithmetic`, `stackOverflow`, `outOfMemory`,
@@ -290,7 +306,8 @@ A project keeps traces of its functions' calls, each the call's values and what 
 the editor. [`nanyx test`](#nanyx-test) keeps each test's run, and `nanyx run` each request a served program answers,
 under the program's entry. They are in `.nanyx/traces` under the project's root, its manifest's directory, or the
 current directory for a script, which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
-pinned.
+pinned. Each row of a test marked [`@test(#cases(rows))`](../tour/attributes#tests-from-a-table) is a function of its
+own here, `` `doubles each` [2] ``, so each row keeps as many, and a row's trace replays that row alone.
 
 - **`nanyx traces list`** lists them by function, newest first, each with when it was made, what made it, a test or a
   request, whether it is pinned, and its file. With a function, as `shapes.measure`, or ``geometry.`adds points` ``

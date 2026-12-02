@@ -64,7 +64,7 @@ module internal Units =
 
     /// The prelude's contexts every dimension has an instance of: its storage's, since a measured value is its storage
     /// at run time. It has no `Num`: `Num`'s `*` takes two values of one type, and a `Time` times a `Time` is no `Time`.
-    let contexts = set [ "Add"; "Sub" ]
+    let contexts = set [ "Add"; "Sub"; "Negate" ]
 
     /// `argTys`, the arguments of the context `ctxName` that a call finds an instance of, with a measured value read as
     /// its storage where the context is one every dimension has (see `contexts`).

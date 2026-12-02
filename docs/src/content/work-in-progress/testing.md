@@ -4,8 +4,9 @@ description: "Writing tests with @test and assert, and running them with nanyx t
 order: 7
 ---
 
-Writing tests, asserting, test files and test packages, `@test(#io)`, `@test(#crashes)`, `nanyx test` and the editor's
-test explorer are built: see [`@test`](../tour/attributes#test), [Test files](../tour/packages#test-files),
+Writing tests, asserting, test files and test packages, `@test(#io)`, `@test(#crashes)`, tests from a table
+(`@test(#cases(rows))`), `nanyx test` and the editor's test explorer are built: see [`@test`](../tour/attributes#test),
+[Tests from a table](../tour/attributes#tests-from-a-table), [Test files](../tour/packages#test-files),
 [`assert`](../stdlib/console#assert), [`nanyx test`](../standard-tools/command-line#nanyx-test),
 [Testing](../standard-tools/vs-code-extension#testing) in the VS Code extension, and
 [Test builds](../deep-dives/test-builds). This page keeps the decisions behind them and what is still open.
@@ -39,36 +40,20 @@ Settled with the maintainer on 26 November 2026 ([#2936](https://github.com/nany
 
 # Tests from a table
 
-Planned in [#3597](https://github.com/nanyx-lang/nanyx/issues/3597). A test that checks one function against many inputs
-is written today as a loop that prints a line per row. `@test(#cases(rows))` runs the test once per row instead, and
-reports each row as a test of its own:
+Built in [#3597](https://github.com/nanyx-lang/nanyx/issues/3597): see
+[Tests from a table](../tour/attributes#tests-from-a-table). Decided with the maintainer on 2 December 2026: the rows
+are a list of records, each row is a test of its own, named by its number with its values beside it, one report line
+per row, and no generated rows yet.
 
-```
-def tests = [
-  | input    | expected |
-  | "+ 2 x"  | 5.0      |
-  | "42"     | 42.0     |
-]
+What was open, and how the first version settles it:
 
-@test(#cases(tests))
-def `polish notation` = { (input, expected) ->
-  assert(polishFunctional(input) == #some(expected))
-}
-```
-
-Decided with the maintainer on 2 December 2026:
-
-- **The rows are a list of records,** a def's name or a list written in the attribute, so a
-  [table literal](../getting-started/basics#table-literals) is one as it is. The test takes one parameter, the record a
-  row is, and takes it apart by field name. A row type that doesn't fit is a type error at `#cases`.
-- **Each row is a test.** It runs in its own instance, passes or fails on its own, and keeps its own trace.
-- **A row is named by its index,** `polish notation [2]`, with its values shown beside the name: after it in
-  `nanyx test`'s report, and as the description of the row's item in VS Code's Testing view, which shows it greyed
-  beside the label `[2]`. A failure shows the row's values with the `assert` message.
-- **One line per row** in the report, however many rows there are.
-- **No generated rows yet.** Property-based testing, below, is left for later.
-
-Open: whether `#cases` combines with `#io` and `#crashes` in one attribute, and how.
+- **`#cases` with `#io` and `#crashes`.** They combine in one tuple, `@test(#io, #cases(rows))`, in any order, and
+  each row runs with the real contexts or expects the crash, as any test so marked does. A row is a test like any other.
+- **Rows the editor can list.** The rows must be written out, in the attribute or as the value of a def of the same
+  module, so that `nanyx test --list` and the editor know them from a check, without running anything. Rows a function
+  builds, and rows from another module, are `NYX0013` for now; allowing them would need the runner to ask the build
+  for its rows, and the editor to list them only after a run.
+- **Numbered from 1,** as a table's rows are counted, so `[2]` is the second row.
 
 # Left for later
 
@@ -101,7 +86,7 @@ These fit the design but are not part of the first version:
 | 4a. Defer a type error in an imported module: built ([Test builds](../deep-dives/test-builds#running-one)) | [#2967](https://github.com/nanyx-lang/nanyx/issues/2967) |
 | 5. A context the test host lacks, and `@test(#io)`: built ([`@test`](../tour/attributes#test)) | [#2935](https://github.com/nanyx-lang/nanyx/issues/2935) |
 | 6. Virtual time, editors, `@test(#crashes)` and later items: editors and `@test(#crashes)` built | [#2932](https://github.com/nanyx-lang/nanyx/issues/2932) |
-| 7. Tests from a table, `@test(#cases(rows))` | [#3597](https://github.com/nanyx-lang/nanyx/issues/3597) |
+| 7. Tests from a table, `@test(#cases(rows))`: built ([Tests from a table](../tour/attributes#tests-from-a-table)) | [#3597](https://github.com/nanyx-lang/nanyx/issues/3597) |
 
 # Open questions
 

@@ -1,0 +1,186 @@
+---
+title: "Intervals and ranges"
+description: "One generic type for a stretch of any ordered values, with ranges as the intervals you can count through"
+order: 3
+---
+
+> **Status: decided, being built.** The design below was settled on 2026-12-02. Only `Negate` is built so far;
+> [Build order](#build-order) says what comes first, and [Open ideas](#open-ideas) what is left for later.
+
+The standard library will have one type for a stretch of ordered values, `Interval(a)`: the instants between two times,
+the numbers between 0 and 1, the versions from 2.0 up. It is generic over any type with an order, so the library needs
+no type of its own for a window of time. A range, `1..10`, is an interval you can count through: there is no `Range`
+type, and "range" stays the name of the `..` syntax.
+
+**Decided 2026-12-02:** one type, named `Interval`. Ranges are not a second type: counting through an interval comes
+from a context of its element type. The name has no clash: `nanyx.analysis` exports a `Span`, its place in the source,
+and .NET's `TimeSpan` is a length of time, not a window.
+
+# The type
+
+Most of what you do with an interval only compares its ends, so it needs only `Ord`. It is a
+[bounded type](../advanced/contexts#bounded-types), and a plain record: it is made and taken apart like any other.
+
+```nanyx fragment
+type Bound(a) = #including(a) | #excluding(a) | #open
+
+type [Ord(a)] Interval(a) = (start: Bound(a), end: Bound(a))
+```
+
+Either end can be included, left out or open, at the start as at the end. An open end is below or above every value.
+
+| Operation | Needs |
+| --- | --- |
+| `contains`, `overlaps`, `intersect`, `hull` (the smallest interval covering two), `clamp`, `isEmpty` | `Ord(a)` |
+| `length`: the end less the start | `Sub(a)`, with its `delta` |
+| `shift` by an amount | `Offset(a)` |
+| Counting through it in steps, `\by(15min)` | `Offset(a)` |
+| Counting through it with no step written, as `for 1..10` does | `Enumerable(a)`, its `succ` |
+
+Those are the first operations to build. `union`, which gives a list, comes later.
+
+**Decided 2026-12-02:** `length` is `#some(d) | #unbounded`, `#unbounded` when an end is open. An empty interval's length
+is its start less its start, so it needs no `zero`.
+
+# Writing one
+
+- `a..b` includes both ends, as ranges do today.
+- `a..<b` leaves the end out. 9:00..<10:00 and 10:00..<11:00 share no instant and tile a day, and `0..<n` counts `n`
+  indices.
+- `a..` has an open end.
+
+There is no syntax for leaving out the start, and no `..=`: a language that designs its ranges for slicing makes `..`
+leave the end out, and Nanyx's `..` is for counting. Named constructors make the rest: `Interval.after(x)` leaves `x`
+out and has an open end, `Interval.before(x)` has an open start and leaves `x` out, and `Interval.all` is open at both.
+
+**Decided 2026-12-02:** `..` and `..<`.
+
+## A start after the end
+
+An interval whose start is after its end is empty, as in F#: counting through `10..1` gives nothing, and it contains
+nothing. So does `5..<5`. Every operation reads it the same way, so `contains`, `overlaps` and `intersect` never
+reorder the ends, and `intersect` of two intervals that don't overlap is an empty interval, not a failure. To count
+down, reverse a range.
+
+**Decided 2026-12-02:** empty. Counting down and sorting the ends were both weighed: counting down makes `10..1` mean one
+thing to a loop and another to `contains`, and sorting makes `for n..0` with a negative `n` run, can't make an empty
+interval with both ends included, and can't swap an open end.
+
+# Points and differences
+
+`length`, `shift` and `\by` need a point type and a difference type that can differ: an `Instant` less an `Instant` is a
+`Time`, an `int` less an `int` is an `int`. `Sub`'s `-` gives the difference, through an associated type, and what
+adds a difference to a point is a small context beside it:
+
+```nanyx fragment
+context Sub(a) = (
+  delta: type
+  `-`: a, a -> delta
+)
+
+context Negate(a) = (negate: a -> a)
+
+context Offset(a) = (
+  delta: type
+  offset: a, delta -> a
+  scale: delta, int -> delta
+)
+```
+
+So `Instant - Instant` is a `Time` through the prelude's own operator, as `Instant.`-`` already gives one. `negate`
+moves out of `Sub` into `Negate`, since a point has none: there is no `-instant`. `int`, `float` and `Time` attach
+`negate` already. `Num` keeps `-` giving its own type, a `Sub` whose `delta` is `a`.
+
+Unary `-x` is then read through `Negate`, the smallest context that has it
+([Operators find their context](../advanced/contexts#operators-find-their-context)), so `{ x -> -x }` is
+`[Negate(a)] a -> a`. The prelude's check for ties (`NYX0006`) has to agree.
+
+**Decided 2026-12-02:** `Sub` grows the associated type, rather than a `Diff` context with a second subtraction under
+another name; `negate` moves to `Negate`.
+
+# Counting through one
+
+An interval is [`Iterable`](../stdlib/prelude-sequences) when its element type is `Enumerable`, by an attached `loop` that
+requires it:
+
+```nanyx fragment
+def Interval.loop
+  : [Enumerable(a), k] Interval(a), ([k] a -> #continue | r) -> #done | r
+```
+
+[Context synthesis](../advanced/contexts#context-synthesis) already lets an attached definition require contexts of its
+own, so `Iterable(Interval(int))` and `Iterable(Interval(char))` exist and a `for` over an `Interval(float)` says that
+`Enumerable(float)` is missing. No new language feature is needed. An attached `Interval.toSeq` reads one lazily, which a
+range with an open end needs.
+
+- An open end counts forever, as `0..` does today, so a `for` loop walks it in step with something that ends, or until
+  its body returns.
+- An open start can't be counted from: counting through one crashes, saying so, as `succ` of the last `char` does. No
+  literal makes one; only `Interval.before`, `Interval.all` and `intersect` do.
+
+Counting through an interval of a type with no `succ` takes a step: `(9am..<5pm) \by(15min)` is every quarter of an hour
+of the working day. The `n`th value is the start offset by `scale(step, n)`, not the last value offset once more, so
+floats don't drift, and the end is included or left out as the interval says: `(0.0..<1.0) \by(0.1)` is ten floats and
+`(0.0..1.0) \by(0.1)` eleven.
+
+**Decided 2026-12-02:** `\by` reads the interval's ends, and `scale` is part of `Offset`.
+
+## Cost
+
+A range of `int`s or `char`s written in place in a `for` stays a counting loop, making no interval. A `for` over an
+`Interval(int)` or `Interval(char)` value is lowered to a counting loop too, as a range is in `CoreIrLowerLoops` today,
+not read through `Iterable`, so passing a range around doesn't make it slower to walk.
+
+# Collection literals
+
+A range alone in a square-bracket literal is expanded: `[1..5]` is the list `[1, 2, 3, 4, 5]`, and `Array[1..5]` and
+`seq[1..5]` are an array and a sequence of the same. It is `[...(1..5)]` without the dots, as
+[spreads](../standard-tools/errors#nyx0258) take anything `Iterable`. `seq[0..]` is lazy and endless.
+
+So `1..10` is always an interval, whatever is expected where it is written, and a collection of its values is asked for
+by name:
+
+```nanyx fragment
+def evens = seq[1..10] \seq.filter { x -> x % 2 == 0 }
+```
+
+A range beside other elements, `[0, 2..4]`, is an error for now, as is `[1..5, 7..9]`: whether that is the elements or
+two intervals isn't decided. Write `[0] ++ [2..4]`.
+
+**Decided 2026-12-02:** a range alone in a literal is expanded, and a range beside other elements is an error.
+
+# Patterns
+
+A range pattern keeps literal bounds, `| 1..9 ->`, and gains `..<`, `| 0..<10 ->`. In a list pattern it is still one
+element: `| [1..9] ->` matches a list of one number from 1 to 9, not the expanded list.
+
+# Build order
+
+1. **Points and differences.** `Sub` gets its `delta`, and `Offset` is added, with instances for `int`, `float`, `Time`
+   and `Instant`. `Negate` is split out already (#3608): `-x` reads through it, and every dimension has one.
+2. **The type.** `Bound`, `Interval` and the first operations in the prelude, with `Interval.loop`, `Interval.toSeq` and
+   `\by`.
+3. **Collection literals.** A range alone in a square-bracket literal is expanded, and one beside other elements is an
+   error. This lands before ranges change, so the docs' `seq[1..10] \seq.map` works on both sides of it.
+4. **`..` and `..<` make intervals.** The lexer and parser read `..<`, `__range` makes an `Interval`, `for` lowers an
+   interval of `int`s or `char`s to a counting loop, and range patterns take `..<`.
+5. **Docs.** The [Ranges](../tour/ranges) tour page, the lazy sequences deep dive and the standard library's pages say
+   what is so, and this page is cut down to what is still open.
+
+# Open ideas
+
+These are not decided.
+
+- **Intervals beside each other in a literal.** Whether `[1..5, 7..9]` is ten numbers or two intervals.
+- **`Interval.spanning(x, y)`**, which sorts its two values, for two instants in either order.
+- **Deriving `Negate`** from `Add`'s `zero` and `Sub`'s `-`, as `zero - x`, which type-checks only when `delta` is the
+  type itself. Synthesis builds an instance from a type's attached definitions, not from other instances, so this would
+  be a new kind of synthesis.
+- **Counting down**, by a `pred` beside `succ`, for `\reverse` of an interval or `\by` with a negative step.
+- **Range patterns with bounds that aren't literals**, matching by `contains`.
+
+# Related
+
+- [Ranges](../tour/ranges) today: `x..y` is a `seq(a)` of an `Enumerable` and `Ord` type.
+- [Bounded type parameters](./bounded-type-parameters), which `Interval(a)`'s `Ord` bound is.
+- [Units of measure](../advanced/units-of-measure): `Instant` and `Time`, the points and differences of time.

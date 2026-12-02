@@ -16,7 +16,7 @@ let ``An operator on a private type that has none says so, and how to give it on
         [ "a - b", "'Money' has no `-`: attach one, as in ``def Money.`-` = ...``, or load an instance, `use Sub(Money)(...)`"
           "a + b", "'Money' has no `+`: attach one, as in ``def Money.`+` = ...``, or load an instance, `use Add(Money)(...)`"
           "a * b", "'Money' has no `*`: attach one, as in ``def Money.`*` = ...``, or load an instance, `use Num(Money)(...)`"
-          "-a", "'Money' has no prefix `-`: attach `negate`, as in `def Money.negate = ...`, or load an instance, `use Sub(Money)(...)`" ]
+          "-a", "'Money' has no prefix `-`: attach `negate`, as in `def Money.negate = ...`, or load an instance, `use Negate(Money)(...)`" ]
     for operation, message in cases do
         let source = money + $"def f = {{ a: Money, b: Money -> {operation} }}\n"
         Assert.Equal((DiagnosticCodes.TypeMismatch.Code, message, operation), onlyDiagnostic source)

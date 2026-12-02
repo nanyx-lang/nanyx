@@ -65,7 +65,7 @@
     <Compile Include="NumericLiterals.fs" />
     <Compile Include="MeasuredText.fs" />
     <Compile Include="Units.fs" />
-    <Compile Include="Fractions.fs" />
+    <Compile Include="OperatorResults.fs" />
     <Compile Include="ArithmeticOperators.fs" />
     <Compile Include="MeasuredArithmetic.fs" />
     <Compile Include="AppendOperator.fs" />
@@ -141,6 +141,7 @@
     <Compile Include="Hosts.fs" />
     <Compile Include="Externs.fs" />
     <Compile Include="ComponentInterface.fs" />
+    <Compile Include="TestCases.fs" />
     <Compile Include="Attributes.fs" />
     <Compile Include="Scripts.fs" />
     <Compile Include="TaskScopes.fs" />

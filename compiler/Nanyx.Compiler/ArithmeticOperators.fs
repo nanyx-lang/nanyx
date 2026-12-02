@@ -3,12 +3,13 @@ namespace NyxCompiler
 open Parser.Program
 open NyxCompiler.InferState
 
-/// `+`, `-`, `*`, `/`, `//` and `%`, and prefix `-` (see "Add(a)", "Sub(a)" and "Num(a)" on the docs' Contexts page).
-/// On `int` and `float` they are the built-in operators. Each reads the context member of its name, and prefix `-` reads
-/// `negate`, through the prelude's smallest context that has it (see `OperatorContexts`): `+` through `Add`, whose
-/// members are `zero` and `` `+` ``, `-` and prefix `-` through `Sub`, whose members are `` `-` `` and `negate`, and
-/// `*`, `/`, `//` and `%` through `Num`, which has `Add`'s and `Sub`'s members and those four, and `fromInt`. Each gives
-/// a value of its operands' type, but `/`, which gives their `fraction` (see `Fractions`). On a type that attaches the member, or a type variable of a function that
+/// `+`, `-`, `*`, `/`, `//` and `%`, and prefix `-` (see "Add(a)", "Sub(a)", "Negate(a)" and "Num(a)" on the docs'
+/// Contexts page). On `int` and `float` they are the built-in operators. Each reads the context member of its name, and
+/// prefix `-` reads `negate`, through the prelude's smallest context that has it (see `OperatorContexts`): `+` through
+/// `Add`, whose members are `zero` and `` `+` ``, `-` through `Sub`, whose member is `` `-` ``, prefix `-` through
+/// `Negate`, whose member is `negate`, and `*`, `/`, `//` and `%` through `Num`, which has `Add`'s, `Sub`'s and
+/// `Negate`'s members and those four, and `fromInt`. Each gives
+/// a value of its operands' type, but `/`, which gives their `fraction` (see `OperatorResults`). On a type that attaches the member, or a type variable of a function that
 /// requires the context of it, the operator calls the member (see `OperatorCalls`). The compiler's own instances for
 /// `int` and `float` are the members the prelude attaches to them, which are what generic code is passed.
 ///
@@ -21,7 +22,7 @@ module internal ArithmeticOperators =
     /// `Num`'s member that any other integer literal is given to there.
     let fromInt = "fromInt"
 
-    /// `Sub`'s member that prefix `-` reads.
+    /// `Negate`'s member that prefix `-` reads.
     let negate = "negate"
 
     /// The operator for powers. It is not a member: `x ** n` is a call to the prelude's `powerFunction`.
@@ -34,7 +35,7 @@ module internal ArithmeticOperators =
     /// The arithmetic operators.
     let operators = [ "+"; "-"; "*"; "/"; "//"; "%" ]
 
-    /// The operator that divides with a fraction, whose value is of its operands' `fraction` (see `Fractions`).
+    /// The operator that divides with a fraction, whose value is of its operands' `fraction` (see `OperatorResults`).
     let divide = "/"
 
     /// Whether `op` is an arithmetic operator.
@@ -60,8 +61,8 @@ module internal ArithmeticOperators =
         | _ -> None
 
     /// The context the operator `op` needs of a type variable it is used on, the prelude's smallest with the member it
-    /// reads, and what the operator does: `Add` for `+`, `Sub` for `-` and prefix `-`, and `Num` for `*`, `/`, `//`
-    /// and `%`. A module checked without the prelude has no context to require.
+    /// reads, and what the operator does: `Add` for `+`, `Sub` for `-`, `Negate` for prefix `-`, and `Num` for `*`, `/`,
+    /// `//` and `%`. A module checked without the prelude has no context to require.
     let private contextFor (state: InferState) (op: string) =
         match does op, OperatorContexts.smallest state (memberOf op) with
         | Some does, Some context -> Some (context, does)
@@ -111,9 +112,9 @@ module internal ArithmeticOperators =
         | _ -> Ok (addConstraint leftTy numberTy state)
 
     /// The type of `expr`, the built-in arithmetic operator `op` on operands of the type `operandTy`, and `state` with it
-    /// recorded: that type, or its `fraction` for `/` (see `Fractions`).
+    /// recorded: that type, or its `fraction` for `/` (see `OperatorResults`).
     let resultOf (state: InferState) (expr: Expression) (op: string) (operandTy: Ty) : Ty * InferState =
-        if op = divide then Fractions.resultOf state expr.Span operandTy else operandTy, state
+        if op = divide then OperatorResults.resultOf state expr.Span operandTy else operandTy, state
 
     /// What a literal operand of an arithmetic operator or a comparison is, where it is not the literal it would be
     /// elsewhere.

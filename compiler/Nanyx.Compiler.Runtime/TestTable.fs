@@ -9,9 +9,13 @@ type ExpectedCrash =
     /// A crash whose message contains the text: `@test(#crashes("too big"))`.
     | CrashContaining of text: string
 
+/// The row a test marked `@test(#cases(rows))` runs, which is a test of its own (see `ListedTest.Row`): its number, from
+/// 1, and its values as they are written, `(input = "42", expected = 42.0)`.
+type ListedRow = { Number: int; Values: string }
+
 /// A test of a test build, as its module's `nanyx.tests` section lists it (see `Transpiler.Wasm.WasmBinary.withTests`):
 /// the module it is in, its name there, the file, line and column, each from 1, it is written at, whether it is `#io`,
-/// and the crash it expects.
+/// the crash it expects, and the row it runs.
 type ListedTest =
     { Module: string
       Name: string
@@ -22,10 +26,16 @@ type ListedTest =
       /// in the package's directory.
       Io: bool
       /// The crash it is marked to expect, `@test(#crashes)`, if it is: it passes only by reaching one (#3078).
-      Crashes: ExpectedCrash option }
+      Crashes: ExpectedCrash option
+      /// The row it runs, if it is a row of a test marked `@test(#cases(rows))` (#3597).
+      Row: ListedRow option }
 
-    /// Its full name, the module's and its own, as they are declared: `geometry.adds points`.
-    member this.FullName = $"{this.Module}.{this.Name}"
+    /// Its full name, the module's and its own, as they are declared, and its row's number: `geometry.adds points`,
+    /// `geometry.polish notation [2]`.
+    member this.FullName =
+        match this.Row with
+        | Some row -> $"{this.Module}.{this.Name} [{row.Number}]"
+        | None -> $"{this.Module}.{this.Name}"
 
 module TestTable =
     /// The name of the section, as `WasmBinary.testTableName` names it.
@@ -52,10 +62,16 @@ module TestTable =
                 let file = text ()
                 let line = number ()
                 let column = number ()
-                // 1 for `#io`, 2 for a crash it expects, and 4 for a text that crash's message must contain, which follows.
+                // 1 for `#io`, 2 for a crash it expects, 4 for a text that crash's message must contain, which follows, and
+                // 8 for a row, whose number and values follow that.
                 let flags = number ()
                 let crashes =
                     if flags &&& 4 <> 0 then Some(CrashContaining(text ()))
                     elif flags &&& 2 <> 0 then Some AnyCrash
                     else None
-                { Module = moduleName; Name = name; File = file; Line = line; Column = column; Io = flags &&& 1 <> 0; Crashes = crashes })
+                let row =
+                    if flags &&& 8 <> 0 then
+                        let rowNumber = number ()
+                        Some { Number = rowNumber; Values = text () }
+                    else None
+                { Module = moduleName; Name = name; File = file; Line = line; Column = column; Io = flags &&& 1 <> 0; Crashes = crashes; Row = row })

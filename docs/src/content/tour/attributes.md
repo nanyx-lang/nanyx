@@ -187,6 +187,43 @@ An error the compiler found and deferred, such as a type error or a `match` that
 crash a test can expect, and fails it as it fails any test, and so do a runtime error, such as an integer overflow, and
 running past the time a test has.
 
+### Tests from a table
+
+`@test(#cases(rows))` runs a test once for each row of a list of records, such as a
+[table literal](../getting-started/basics#table-literals). The test takes one argument, the row, and takes it apart by
+field name:
+
+```nanyx
+def double: int -> int = { n ->
+  n * 2
+}
+
+def doubles = [
+  | input | expected |
+  | 1     | 2        |
+  | 21    | 42       |
+]
+
+@test(#cases(doubles))
+def `doubles each` = { (input, expected) ->
+  assert(double(input) == expected)
+}
+```
+
+Each row is a test of its own: it runs in an instance of its own, passes or fails alone, and keeps a trace of its own.
+It is named by its number, from 1, with its values after it, as `nanyx test` reports it:
+
+```
+PASS main.`doubles each` [1] (input = 1, expected = 2)
+PASS main.`doubles each` [2] (input = 21, expected = 42)
+```
+
+The rows are written out, so that `nanyx test --list` and the editor list them without running anything: a list in the
+attribute, `@test(#cases([(word = "a", length = 1)]))`, or the name of a def of the same module whose value is one.
+Anything else, such as a list a function builds, is an error (`NYX0013`). A row the test can't take is a type error at
+`#cases`. `#cases` goes with `#io` and `#crashes`, `@test(#io, #cases(rows))`, and each row then runs with the real
+contexts, or expects the crash.
+
 ## `@allow(...)`
 
 Lets a definition break [linter](../standard-tools/official-linter) rules: before a def, a local one too, or a top-level type, it suppresses the diagnostics of the rules it names inside that definition. Each rule is written as its linter and its name, with no spaces around the `/`, and several are separated by commas. It is the only attribute a block can hold.

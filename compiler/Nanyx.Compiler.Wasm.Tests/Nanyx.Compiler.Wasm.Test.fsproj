@@ -373,6 +373,7 @@
     <Compile Include="Features\Tests\RunTestsTests.fs" />
     <Compile Include="Features\Tests\TestCommandTests.fs" />
     <Compile Include="Features\Tests\ExpectedCrashTests.fs" />
+    <Compile Include="Features\Tests\TestCaseRunTests.fs" />
     <Compile Include="Features\Tests\TestJsonFormatTests.fs" />
     <Compile Include="Features\Tests\TestDbgOutputTests.fs" />
     <Compile Include="Features\Tests\TestTracesTests.fs" />

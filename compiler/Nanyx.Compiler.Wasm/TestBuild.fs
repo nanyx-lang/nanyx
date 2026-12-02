@@ -24,4 +24,5 @@ let assemble (options: WasmOptions) (typed: TypedModule) : byte array =
               Line = test.Span.StartLine + 1
               Column = test.Span.StartColumn + 1
               Io = test.Io
-              Crashes = test.Crashes }))
+              Crashes = test.Crashes
+              Row = test.Row }))

@@ -868,14 +868,20 @@ module Compiler =
                           Tests =
                             let own =
                                 components.Tests
-                                |> List.map (fun test ->
-                                    { Module = moduleName
-                                      Name = test.Name
-                                      Definition = ownRenames |> Map.tryFind test.Name |> Option.defaultValue test.Name
-                                      Span = test.Span
-                                      Io = test.Io
-                                      Crashes = test.Crashes })
-                            own @ merged.Tests |> List.distinctBy (fun test -> test.Module, test.Name)
+                                |> List.collect (fun test ->
+                                    let run row =
+                                        { Module = moduleName
+                                          Name = test.Name
+                                          Definition = ownRenames |> Map.tryFind test.Name |> Option.defaultValue test.Name
+                                          Span = test.Span
+                                          Io = test.Io
+                                          Crashes = test.Crashes
+                                          Row = row }
+                                    match test.Cases with
+                                    | None -> [ run None ]
+                                    | Some cases ->
+                                        cases.Rows |> List.mapi (fun index row -> run (Some { Number = index + 1; Values = TestCases.valuesOf (normalizeSource source) row })))
+                            own @ merged.Tests |> List.distinctBy (fun test -> test.Module, test.Name, test.Row)
                           ImportedFiles = merged.ImportedFiles
                           // Filled in for the root module only, by `compileChecked`.
                           InlinedExprTypes = Map.empty

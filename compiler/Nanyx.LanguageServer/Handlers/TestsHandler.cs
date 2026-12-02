@@ -23,7 +23,8 @@ public sealed record ExpectedCrashResult
 
 /// <summary>
 /// A test as <c>nanyx test --list --format json</c> writes it: its full name, its module, its own name, the full path of
-/// its file and the line and column it is written at, from 1, whether it is <c>#io</c>, and the crash it expects.
+/// its file and the line and column it is written at, from 1, whether it is <c>#io</c>, the crash it expects, and for a
+/// row of a test marked <c>@test(#cases(rows))</c>, the row's number, from 1, and its values as they are written.
 /// </summary>
 public sealed record ListedTestResult
 {
@@ -35,6 +36,8 @@ public sealed record ListedTestResult
     public required int Column { get; init; }
     public required bool Io { get; init; }
     public ExpectedCrashResult? Crashes { get; init; }
+    public int? Row { get; init; }
+    public string? Values { get; init; }
 }
 
 /// <summary>
@@ -142,7 +145,9 @@ public sealed class TestsHandler : IJsonRpcRequestHandler<TestsParams, TestsResu
         Built = listing.Built,
         Tests = listing.Tests.Select(test => new ListedTestResult
         {
-            Name = TestListing.fullName(test.Module, test.Name),
+            Name = Microsoft.FSharp.Core.FSharpOption<TestRow>.get_IsSome(test.Row)
+                ? TestListing.rowName(test.Module, test.Name, test.Row.Value.Number)
+                : TestListing.fullName(test.Module, test.Name),
             Module = test.Module,
             Test = test.Name,
             File = test.Span.File,
@@ -151,7 +156,9 @@ public sealed class TestsHandler : IJsonRpcRequestHandler<TestsParams, TestsResu
             Io = test.Io,
             Crashes = Microsoft.FSharp.Core.FSharpOption<ExpectedCrash>.get_IsNone(test.Crashes)
                 ? null
-                : new ExpectedCrashResult { Text = test.Crashes.Value is ExpectedCrash.CrashContaining containing ? containing.text : null }
+                : new ExpectedCrashResult { Text = test.Crashes.Value is ExpectedCrash.CrashContaining containing ? containing.text : null },
+            Row = test.Row?.Value.Number,
+            Values = test.Row?.Value.Values
         }).ToList()
     };
 }

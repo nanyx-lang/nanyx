@@ -5,14 +5,15 @@ open Parser.Program
 /// The `@attribute` lines of a module, which the compiler resolves before inference.
 module Attributes =
     /// A def marked `@test`: its name, where it is written, where its attribute is, whether the attribute is
-    /// `@test(#io)` (see `ioTestArgument`), and the crash it expects, if it is `@test(#crashes)` (see
-    /// `crashesTestArgument`).
+    /// `@test(#io)` (see `ioTestArgument`), the crash it expects, if it is `@test(#crashes)` (see
+    /// `crashesTestArgument`), and its rows, if it is `@test(#cases(rows))` (see `TestCases`).
     type MarkedTest =
         { Name: string
           Span: SourceSpan
           Attribute: SourceSpan
           Io: bool
-          Crashes: ExpectedCrash option }
+          Crashes: ExpectedCrash option
+          Cases: TestCases.Cases option }
 
     /// The defs of a module marked `@component`, which a component exports, and `@import`, which it imports, each by name
     /// with where it is written; and those marked `@test`.
@@ -40,22 +41,33 @@ module Attributes =
     /// only if it crashes with a message that contains the text (#3078).
     let crashesTestArgument = "crashes"
 
-    /// What `@test`'s argument, `argument`, asks for: whether the test is `#io`, and the crash it expects. It is `#io`,
-    /// `#crashes`, `#crashes("text")`, or a tuple of `#io` and one of the others, in either order; none for any other.
-    let private testArguments (argument: Expression option) : (bool * ExpectedCrash option) option =
+    /// What `@test`'s argument asks for, as `testArguments` reads it.
+    type private TestArguments =
+        { Io: bool
+          Crashes: ExpectedCrash option
+          /// `#cases(rows)` and its argument, the rows (see `TestCases`).
+          Cases: (Expression * Expression) option }
+
+    /// What `@test`'s argument, `argument`, asks for: whether the test is `#io`, the crash it expects, and the rows it runs
+    /// for. It is `#io`, `#crashes`, `#crashes("text")`, `#cases(rows)`, or a tuple of two or three of them, each kind once,
+    /// in any order; none for any other. A test for each row is a test like any other, so each row runs with the
+    /// contexts of `#io` and expects the crash of `#crashes`.
+    let private testArguments (argument: Expression option) : TestArguments option =
+        let none = { Io = false; Crashes = None; Cases = None }
         let one (argument: Expression) =
             match argument.Kind with
-            | TagExpr(tag, None) when tag = ioTestArgument -> Some(true, None)
-            | TagExpr(tag, None) when tag = crashesTestArgument -> Some(false, Some AnyCrash)
-            | TagExpr(tag, Some (Kind (LiteralExpr(StringLit text)))) when tag = crashesTestArgument -> Some(false, Some(CrashContaining text))
+            | TagExpr(tag, None) when tag = ioTestArgument -> Some { none with Io = true }
+            | TagExpr(tag, None) when tag = crashesTestArgument -> Some { none with Crashes = Some AnyCrash }
+            | TagExpr(tag, Some (Kind (LiteralExpr(StringLit text)))) when tag = crashesTestArgument -> Some { none with Crashes = Some(CrashContaining text) }
+            | TagExpr(tag, Some rows) when tag = TestCases.argument -> Some { none with Cases = Some(argument, rows) }
             | _ -> None
+        let combined (first: TestArguments) (second: TestArguments) =
+            if (first.Io && second.Io) || (first.Crashes.IsSome && second.Crashes.IsSome) || (first.Cases.IsSome && second.Cases.IsSome) then None
+            else Some { Io = first.Io || second.Io; Crashes = Option.orElse second.Crashes first.Crashes; Cases = Option.orElse second.Cases first.Cases }
         match argument with
-        | None -> Some(false, None)
-        | Some (Kind (TupleExpr [ first; second ])) ->
-            match one first, one second with
-            | Some(true, None), Some(false, Some crash)
-            | Some(false, Some crash), Some(true, None) -> Some(true, Some crash)
-            | _ -> None
+        | None -> Some none
+        | Some (Kind (TupleExpr ([ _; _ ] | [ _; _; _ ] as parts))) ->
+            parts |> List.fold (fun acc part -> acc |> Option.bind (fun acc -> one part |> Option.bind (combined acc))) (Some none)
         | Some argument -> one argument
 
     /// The def a test build adds to each of its program's modules that has tests, which the build's root calls to run
@@ -64,40 +76,38 @@ module Attributes =
     let testDispatcher = "__tests"
 
     /// `export def __tests = { index -> if index < 1 then (if index == 0 then t0() else ()) else ... }` for the tests
-    /// `tests`, each with where it is written, which is where its part of the def is (see `testDispatcher`): the tests
-    /// halved at each `if`, so that the body is only as deep as the logarithm of their number, and lowering it doesn't
-    /// recurse once for each test (#3317). Its type, and the contexts it requires, which are its tests', are inferred, as
-    /// a def's written without a type are.
-    let private dispatcherOf (tests: (string * SourceSpan) list) : TopLevelItem =
-        let index = "index"
-        let span = snd tests.Head
-        let compared (at: SourceSpan) (operator: string) (position: int) =
-            let expr kind = Expression.at at kind
-            expr (BinaryOp(operator, None, expr (IdentifierExpr index), expr (LiteralExpr(IntLit(bigint position)))))
-        let rec dispatch (tests: (int * (string * SourceSpan)) list) =
-            match tests with
-            | [ position, (test, at) ] -> Expression.at at (IfExpr(compared at "==" position, Expression.at at (FunctionCall(test, None, [])), Expression.at at UnitExpr))
-            | _ ->
-                let lower, upper = List.splitAt (tests.Length / 2) tests
-                let first, (_, at) = upper.Head
-                Expression.at at (IfExpr(compared at "<" first, dispatch lower, dispatch upper))
-        let body = dispatch (List.indexed tests)
-        TopLevelItem.at span (Def (ValueDef(true, testDispatcher, None, Expression.at span (Lambda([ index, None ], body, false)))))
+    /// `tests`, each at the index of its first run, which is where its part of the def is (see `testDispatcher`): the
+    /// tests halved at each `if` (see `TestCases.byIndex`). A test marked `@test(#cases(rows))` is run once for each row, at
+    /// an index of its own, by its `TestCases.helper`: `__cases0(1)`. Its type, and the contexts it requires, which are
+    /// its tests', are inferred, as a def's written without a type are.
+    let private dispatcherOf (tests: MarkedTest list) : TopLevelItem =
+        let span = tests.Head.Span
+        let runs =
+            tests
+            |> List.collect (fun test ->
+                let call name arguments = test.Span, Expression.at test.Span (FunctionCall(name, None, arguments))
+                match test.Cases with
+                | None -> [ call test.Name [] ]
+                | Some cases -> cases.Rows |> List.mapi (fun row _ -> call cases.Helper [ Expression.at test.Span (LiteralExpr(IntLit(bigint row))) ]))
+        let body = TestCases.byIndex "index" true runs
+        TopLevelItem.at span (Def (ValueDef(true, testDispatcher, None, Expression.at span (Lambda([ "index", None ], body, false)))))
 
     /// `declared`, the names `module'` declares as the parser found them, with those of the `testDispatcher` a test build
-    /// gave it, if it did: its name, at the first test, and its parameter. Inference finds a def's symbol, and the
-    /// contexts an unannotated one requires, by where it is declared.
+    /// gave it, if it did, at the first test, and of each `TestCases.helper`, where its attribute's argument starts, with
+    /// nothing written there, so that the editor shows it nowhere: each def's name and its parameter. Inference finds a
+    /// def's symbol, and the contexts an unannotated one requires, by where it is declared.
     let withDispatcherDeclared (declared: DeclaredNames) (module': Module) : DeclaredNames =
         module'
-        |> List.tryPick (function
+        |> List.choose (function
             | Kind (Def (ValueDef(_, name, _, ({ Kind = Lambda(parameters, _, _) } as value)))) when name = testDispatcher ->
-                Some (value, parameters)
+                Some (name, value.Id, value.Span, parameters)
+            | Kind (Def (ValueDef(_, name, _, ({ Kind = Lambda(parameters, _, _) } as value)))) when TestCases.isHelper name ->
+                Some (name, value.Id, { value.Span with End = value.Span.Start }, parameters)
             | _ -> None)
-        |> Option.map (fun (value, parameters) ->
+        |> List.fold (fun declared (name, id, span, parameters) ->
             declared
-            |> Map.add (value.Id, DefValue) [ testDispatcher, value.Span ]
-            |> Map.add (value.Id, LambdaParameters) (parameters |> List.map (fun (parameter, _) -> parameter, value.Span)))
-        |> Option.defaultValue declared
+            |> Map.add (id, DefValue) [ name, span ]
+            |> Map.add (id, LambdaParameters) (parameters |> List.map (fun (parameter, _) -> parameter, span))) declared
 
     /// The attribute that marks an exported definition as one a component built from the program exports:
     /// `@component export def area: Shape -> float = ...`, in the WIT interface its module names (see
@@ -479,9 +489,10 @@ module Attributes =
     /// console host for a file in no package. A package with no host is a library, so an `@entry` in it is an error. With the module, each entry point (see `EntryPoint`) and each def marked `@component`. An attribute before
     /// a member of a context declaration is checked here too, and stays where it is (see `fieldAttributeErrors`), as is
     /// one in a block (see `statementAttributeErrors`). `@allow` is for the linters: it is checked and left out (see
-    /// `withoutAllows`). `@test` marks a test, which is left as it is and given back by name, with where it is written; in
-    /// a test build, `testBuild`, a module with tests also gets its `testDispatcher`, and an `@entry` is a def like any
-    /// other.
+    /// `withoutAllows`). `@test` marks a test, which is left as it is and given back by name, with where it is written;
+    /// one marked `@test(#cases(rows))` takes its row apart by the rows' fields (`TestCases.withRowFields`) and gets the
+    /// def that runs it with them (`TestCases.helper`). In a test build, `testBuild`, a module with tests also gets its
+    /// `testDispatcher`, and an `@entry` is a def like any other.
     let applyAttributes (host: Host option) (testBuild: bool) (module': Module) : Result<Module * EntryPoint list * ComponentDefs, Diagnostic list> =
         // The defs marked `@component` and `@import`, each with where it is written, as `loop` finds them.
         let components = ResizeArray<string * SourceSpan>()
@@ -496,13 +507,28 @@ module Attributes =
                     Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument argument.Span
                         ($"It takes no argument; `#{ioTestArgument}`, to run the test with the console host's real `Console`, `Env` and `FileSystem`; "
                          + $"`#{crashesTestArgument}`, to pass it only if it crashes, or `#{crashesTestArgument}(\"text\")`, only if it crashes with a message that "
-                         + $"contains the text; or `(#{ioTestArgument}, #{crashesTestArgument})`")
+                         + $"contains the text; `#{TestCases.argument}(rows)`, to run it for each row of a list of records; or a tuple of them, as `(#{ioTestArgument}, #{crashesTestArgument})`")
                     |> Diagnostics.about $"@{name}"
                 loop rest acc entries externs (error :: errors)
             | Kind (Attribute(name, argument)) as attribute :: (Kind (Def (ValueDef(_, defName, _, _))) as def) :: rest when name = testAttribute ->
-                let io, crashes = testArguments argument |> Option.defaultValue (false, None)
-                tests.Add({ Name = defName; Span = def.Span; Attribute = attribute.Span; Io = io; Crashes = crashes })
-                loop rest (def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ errors)
+                let arguments = testArguments argument |> Option.defaultValue { Io = false; Crashes = None; Cases = None }
+                let cases, helper, casesErrors =
+                    match arguments.Cases with
+                    | None -> None, [], []
+                    | Some (tag, written) ->
+                        match TestCases.rowsIn module' written with
+                        | Ok rows ->
+                            let cases = { TestCases.Helper = TestCases.helperName tests.Count; TestCases.Written = written; TestCases.Rows = rows }
+                            Some cases, [ TestCases.helper cases defName tag.Span ], []
+                        | Error message ->
+                            None, [], [ Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument written.Span message |> Diagnostics.about $"#{TestCases.argument}" ]
+                let def =
+                    match cases, def.Kind with
+                    | Some cases, Def (ValueDef(isExport, _, typeOpt, value)) ->
+                        { def with Kind = Def (ValueDef(isExport, defName, typeOpt, TestCases.withRowFields cases.Rows value)) }
+                    | _ -> def
+                tests.Add({ Name = defName; Span = def.Span; Attribute = attribute.Span; Io = arguments.Io; Crashes = arguments.Crashes; Cases = cases })
+                loop rest (helper @ def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ casesErrors @ errors)
             | Kind (Attribute(name, Some argument)) :: rest when name = componentAttribute ->
                 let error = Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument argument.Span "It takes no argument" |> Diagnostics.about $"@{name}"
                 loop rest acc entries externs (error :: errors)
@@ -599,6 +625,6 @@ module Attributes =
                 let entryImport = match host with Some host when not entries.IsEmpty || provided.Count > 0 -> [ hostImport host ] | _ -> []
                 let wrappers = provided |> Seq.map fst |> List.ofSeq
                 let components = { Exports = List.ofSeq components; Imports = List.ofSeq imports; Provided = provided |> Seq.map snd |> List.ofSeq; Tests = List.ofSeq tests }
-                let dispatcher = if testBuild && tests.Count > 0 then [ dispatcherOf (tests |> Seq.map (fun test -> test.Name, test.Span) |> List.ofSeq) ] else []
+                let dispatcher = if testBuild && tests.Count > 0 then [ dispatcherOf (List.ofSeq tests) ] else []
                 Ok (entryImport @ items @ wrappers @ dispatcher @ List.map snd entries, List.map fst entries, components)
             | errors -> Error errors

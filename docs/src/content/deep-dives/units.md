@@ -105,7 +105,7 @@ number of default storage units (`NumericLiterals.inStorageUnits`) is whole and 
 Literals with units that are of one storage are a `float` together if one of them is, or a plain `float` literal is of
 it, so that `2.0 * 1.5s` and `[0.5s, 0.25ns]` agree (`NumericLiterals.sharedDefaults`). A literal of the storage a `/`
 gives, as the last `1s` of `10m / 2s / 1s` is, is defaulted after the others and the fractions they make
-(`Fractions.settleLiterals`), so it takes the quotient's `fraction`: a `float` once `10m` and `2s` are `int`.
+(`OperatorResults.settleLiterals`), so it takes the quotient's `fraction`: a `float` once `10m` and `2s` are `int`.
 
 Once every type is known, `NumericLiterals.check` works out each one's number of default storage units exactly, the
 written number
@@ -138,7 +138,7 @@ Beside a value of a generic storage, a number with a unit is its number of defau
 `zero`, and a plain number that scales a measured value is read as beside its storage
 (`ArithmeticOperators.readLiterals`), so `t + 5ms` and `t * 2` hold in a `[Num(a)] Time(a)` function.
 
-Every dimension has `Add` and `Sub`, `Units.contexts`, and a call finds a dimension's instance of them at its storage
+Every dimension has `Add`, `Sub` and `Negate`, `Units.contexts`, and a call finds a dimension's instance of them at its storage
 (`Units.storageArguments`), so `[Add(a)] a, a -> a` sums times and `zero` is the zero of a dimension. It has no `Num`.
 Equality and ordering compare a measured value as its storage (see `WellKnownContexts`); at a generic storage they
 need the storage's `Eq` or `Ord`, which a signature writes.
