@@ -96,7 +96,7 @@ export function portIn(text: string): number | undefined {
 
 /**
  * Why the debugger won't start, if `nanyx` wrote that to its port file, `text`, in place of a port: `error: ` and the
- * reason, as for a served program, which can't be debugged yet.
+ * reason, the program's first error, say.
  */
 export function refusalIn(text: string): string | undefined {
   const written = text.trim();
