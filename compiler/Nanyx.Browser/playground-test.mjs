@@ -35,6 +35,12 @@ const tourHelloWorld = () => {
   return page.match(/```nanyx\n(module main\n\n@entry\n[^`]*?)```/)[1];
 };
 
+/** The files of the package `examples/greeter`, each `{ path, text }`. */
+const greeter = () => {
+  const root = join(here, "..", "..", "examples", "greeter");
+  return ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"].map((path) => ({ path, text: readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n") }));
+};
+
 /** A program that echoes each line it reads, until its input ends. */
 const echo = `def echo: [Console] () -> () = { _ ->
   match readLine()
@@ -152,6 +158,33 @@ match readToEnd()
     assert.equal(source.slice(diagnostic.from, diagnostic.to), "unused");
     // Each compile lints in an instance of its own, with the build compiled once.
     assert.equal((await playground(source)).diagnostics.length, 1);
+  }],
+  ["a package of several files, examples/greeter, builds from its files under the playground host and runs", async (playground) => {
+    const result = await playground(greeter());
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.stdout, "Hello, Ada!\nHello, Grace!\nHello, Barbara!\nGoodbye, everyone.\n");
+    assert.deepEqual(result.exit, { code: 0 });
+  }],
+  ["a package's diagnostics name their file, and Check places them in it", async (playground, page) => {
+    const files = greeter().map((file) => (file.path === "src/greetings.nyx" ? { ...file, text: file.text.replace('"Hello, " ++ p.name', '"Hello, " ++ 1') } : file));
+    const result = await playground(files);
+    assert.equal(result.exit, null);
+    assert.match(result.diagnostics[0], /^src\/greetings\.nyx: NYX\d{4}: /);
+    const diagnostics = await page.evaluate((files) => window.playground.checkFiles(files), files);
+    const inGreetings = diagnostics.find((diagnostic) => diagnostic.file === "src/greetings.nyx");
+    assert.ok(inGreetings, JSON.stringify(diagnostics));
+    const text = files.find((file) => file.path === "src/greetings.nyx").text;
+    assert.match(text.slice(inGreetings.from, inGreetings.to), /1/);
+  }],
+  ["one file, given as files, runs as a script", async (playground) => {
+    const result = await playground([{ path: "main.nyx", text: 'println("one file")\n' }]);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.stdout, "one file\n");
+  }],
+  ["several files with no manifest don't compile, saying a package needs one", async (playground) => {
+    const result = await playground([{ path: "a.nyx", text: 'println("a")\n' }, { path: "b.nyx", text: 'println("b")\n' }]);
+    assert.equal(result.exit, null);
+    assert.match(result.diagnostics[0], /needs a manifest/);
   }],
   ["Stop ends a program that never does", async (_, page) => {
     const result = await page.evaluate(() => window.playground.runAndStopAfter("def spin: int -> int = { n -> spin(n + 1) }\n\nprintln(spin(0))\n", 500));
