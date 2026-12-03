@@ -1,8 +1,9 @@
 // The headless test of the playground page (#2153) and the tour's runnable examples (#2248): it serves the built site as Vercel does, with the playground
 // cross-origin isolated (`vercel.json`), opens `/playground` in headless Chromium, and checks that the page loads the
 // compiler, runs hello world, gives a program its input, keeps each run's output, shows the official linter's warnings
-// for a program that turns it on, runs tasks that take turns where one sleeps, and opens share links and the
-// tour's links without running them; and that every example in its menu that it can run, the tour's runnable ones and
+// for a program that turns it on, runs tasks that take turns where one sleeps, opens a package of several files in
+// its tree, edits a second file, runs it, shares it and reopens it, makes a script a package with + File, and opens
+// share links and the tour's links without running them; and that every example in its menu that it can run, the tour's runnable ones and
 // those in the repository's `examples` directory, and every example that an "Open in the playground" link on another
 // page opens, runs under the playground host, and that the menu's others open read-only, saying why; and that a tour page loads the compiler only on an example's first Run, runs an example where it is,
 // edits and runs it again, and opens it in the playground as edited; and that an example that only declares things gets
@@ -103,13 +104,15 @@ await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin }
 /** What the page fetched of the compiler, to check that a tour page fetches nothing of it until Run. */
 const compilerRequests = [];
 const errors = [];
+/** What the test answers the page's next question for a file's path, `+ File` and Rename asking one. */
+let pathAnswer = null;
 const watch = (watched) => {
   watched.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/playground/compiler/")) compilerRequests.push(request.url());
   });
   watched.on("pageerror", (error) => errors.push(String(error)));
-  // Choosing an example over changed code asks first; the test says yes.
-  watched.on("dialog", (dialog) => dialog.accept());
+  // Choosing an example over changed code asks first, as adding a file does; the test says yes, and gives a path.
+  watched.on("dialog", (dialog) => (dialog.type() === "prompt" ? dialog.accept(pathAnswer ?? dialog.defaultValue()) : dialog.accept()));
 };
 let page = await context.newPage();
 watch(page);
@@ -199,7 +202,7 @@ const onPages = async (items, each) => {
 
 /**
  * The code each "Open in the playground" link on the built pages outside the tour opens, which the tour's are in the
- * playground's menu: each link's fragment, decoded as the playground decodes it.
+ * playground's menu: each link's fragment, and its code, decoded as the playground decodes it.
  */
 const otherPagesExamples = () => {
   const pages = (/** @type {string} */ directory) =>
@@ -210,17 +213,30 @@ const otherPagesExamples = () => {
     .filter((file) => !file.startsWith(join(dist, "docs", "tour") + sep))
     .sort()
     .flatMap((file) =>
-      [...readFileSync(file, "utf8").matchAll(/class="tour-run-open" href="\/playground#code=([\w-]+)"/g)].map((link) => ({
+      [...readFileSync(file, "utf8").matchAll(/class="tour-run-open" href="\/playground#(code=([\w-]+))"/g)].map((link) => ({
         page: file.slice(dist.length + 1),
-        code: inflateRawSync(Buffer.from(link[1], "base64url")).toString("utf8"),
+        fragment: link[1],
+        code: inflateRawSync(Buffer.from(link[2], "base64url")).toString("utf8"),
       })),
     );
 };
 /** What the playground page holds: its examples, by group, and the one it starts with. */
 const playgroundData = JSON.parse(readFileSync(join(dist, "playground.html"), "utf8").match(/<script id="playground-data" type="application\/json">(.*?)<\/script>/s)[1]);
-const helloWorld = playgroundData.defaultExample.code;
+const helloWorld = playgroundData.defaultExample.files[0].text;
 /** The examples in the menu: the tour's, and those in the repository's `examples` directory. */
 const menuExamples = playgroundData.groups.flatMap((group) => group.examples);
+/** The files of the menu's example `id`, each `{ path, text }`. */
+const exampleFiles = (id) => menuExamples.find((example) => example.id === id).files;
+/** The paths of the files the tree lists, in its order, and the one open. */
+const treeOf = async (target) => ({
+  files: await target.locator("[data-files] .pg-file").evaluateAll((all) => all.map((button) => button.dataset.file)),
+  open: await target.locator('[data-files] .pg-file[aria-current="true"]').getAttribute("data-file"),
+});
+/** Opens the file `path` from the tree, and waits for the editor to show it. */
+const openFile = async (target, path) => {
+  await target.click(`[data-files] [data-file="${path}"]`);
+  await target.waitForSelector(`[data-files] [data-file="${path}"][aria-current="true"]`);
+};
 
 const tests = [
   ["the editor takes typing while the compiler loads and compiles its warm-up, in a worker of its own", async () => {
@@ -342,12 +358,72 @@ const tests = [
     assert.equal(await opened.locator(".pg-stdout").count(), 0);
     await opened.close();
   }],
+  ["a package of several files opens with its files in the tree, runs, edits a second file and runs again", async () => {
+    await page.selectOption("[data-examples]", "example-greeter");
+    await idle();
+    assert.deepEqual(await treeOf(page), { files: ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"], open: "src/main.nyx" });
+    assert.match(await editorText(), /^module main/);
+    await runToTheEnd();
+    assert.match(await page.locator(".pg-run").last().innerText(), /Hello, Ada![\s\S]*Goodbye, everyone\./);
+    await openFile(page, "src/greetings.nyx");
+    const greetings = exampleFiles("example-greeter").find((file) => file.path === "src/greetings.nyx").text;
+    await setEditor(greetings.replace('"Hello, "', '"Hi, "'));
+    await runToTheEnd();
+    assert.match(await page.locator(".pg-run").last().innerText(), /Hi, Ada![\s\S]*Goodbye, everyone\./);
+    // The other files are as they were.
+    await openFile(page, "src/main.nyx");
+    assert.match(await editorText(), /^module main/);
+  }],
+  ["Share copies a link to every file of a package, which opens them all", async () => {
+    await page.click("[data-share]");
+    await page.waitForFunction(() => document.querySelector("[data-share]")?.dataset.link?.includes("#files="));
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(link, /\/playground#files=[\w-]+$/);
+    const opened = await context.newPage();
+    watch(opened);
+    await opened.goto(link);
+    await opened.waitForFunction(() => document.querySelector("[data-log]")?.textContent?.includes("Opened the code from a link"));
+    assert.deepEqual((await treeOf(opened)).files, ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"]);
+    await openFile(opened, "src/greetings.nyx");
+    assert.match(await linesOf(opened), /"Hi, "/);
+    await readyOn(opened);
+    await runToTheEndOn(opened);
+    assert.match(await opened.locator(".pg-run").last().innerText(), /Hi, Ada!/);
+    await opened.close();
+  }],
+  ["a package's diagnostic names its file, which a click opens, and the tree marks it", async () => {
+    await openFile(page, "src/greetings.nyx");
+    const greetings = exampleFiles("example-greeter").find((file) => file.path === "src/greetings.nyx").text;
+    await setEditor(greetings.replace('"Hello, " ++ p.name', '"Hello, " ++ 1'));
+    await openFile(page, "src/main.nyx");
+    await run();
+    const link = page.locator(".pg-run").last().locator(".pg-file-link").first();
+    assert.equal(await link.innerText(), "src/greetings.nyx");
+    await link.click();
+    assert.equal((await treeOf(page)).open, "src/greetings.nyx");
+    if (await canCheck()) await page.locator('[data-file="src/greetings.nyx"] .pg-file-error').waitFor({ timeout: 60_000 });
+  }],
+  ["+ File makes a script a package, its statements its @entry, and adds the file", async () => {
+    await page.selectOption("[data-examples]", menuExamples.find((example) => example.files.length === 1 && !example.readOnly).id);
+    await setEditor('println("still runs")\n');
+    pathAnswer = "src/shapes.nyx";
+    await page.click("[data-add-file]");
+    pathAnswer = null;
+    assert.deepEqual(await treeOf(page), { files: ["playground.nyxp", "src/main.nyx", "src/shapes.nyx"], open: "src/shapes.nyx" });
+    assert.match(await editorText(), /^module shapes/);
+    await openFile(page, "src/main.nyx");
+    assert.match(await editorText(), /^module main\n\n@entry\ndef main = \{\n {2}println\("still runs"\)\n\}/);
+    await run();
+    assert.match(await page.locator(".pg-run").last().innerText(), /still runs/);
+    assert.equal(await page.locator(".pg-run").last().locator(".pg-diagnostic").count(), 0);
+  }],
   ["a link that doesn't decode opens hello world and says so", async () => {
     // From another page, since going from the playground to it changes only the fragment.
     await page.goto("about:blank");
     await page.goto(`${origin}/playground#code=not-a-link`);
     await page.waitForFunction(() => document.querySelector("[data-log]")?.textContent?.includes("couldn't be read"));
     assert.equal(await editorText(), helloWorld.trimEnd());
+    assert.equal(await page.locator("[data-files]").isHidden(), true, "a program of one file has no tree");
   }],
   ["reloading keeps the code last written", async () => {
     await ready();
@@ -390,9 +466,9 @@ const tests = [
       assert.equal(await page.locator("[data-read-only]").innerText(), example.readOnly, example.id);
       assert.equal(await page.locator("[data-run]").isHidden(), true, `${example.id} has no Run`);
       assert.equal(await page.locator(".cm-content").getAttribute("contenteditable"), "false", `${example.id} is read-only`);
-      // The editor draws only the lines in view, so a long example's text is the start of its code.
+      // The editor draws only the lines in view, so a long example's text is the start of its code, of the file open.
       const shown = await editorText();
-      assert.ok(shown.length > 0 && example.code.startsWith(shown), `${example.id} shows its code`);
+      assert.ok(shown.length > 0 && example.files.some((file) => file.text.startsWith(shown)), `${example.id} shows its code`);
     }
     // An example it can run gives Run back, and its code can be edited.
     await page.selectOption("[data-examples]", "example-nim");
@@ -405,8 +481,10 @@ const tests = [
     await ready();
     const examples = otherPagesExamples();
     assert.ok(examples.length > 150, `the pages outside the tour have ${examples.length} runnable examples`);
-    const failed = await onPages(examples, async (target, { page: from, code }) => {
-      await setEditorOn(target, code);
+    const failed = await onPages(examples, async (target, { page: from, fragment, code }) => {
+      // As its link opens it, whatever the page had open.
+      await target.evaluate((fragment) => (location.hash = fragment), fragment);
+      await target.waitForFunction(() => location.hash === "", null, { polling: 100 });
       await runToTheEndOn(target);
       const problems = await target.locator(".pg-run").last().locator(".pg-diagnostic, .pg-stderr, .pg-end").allInnerTexts();
       return problems.length > 0 ? `${from}: ${problems.join(" ").trim()}\n${code}` : undefined;

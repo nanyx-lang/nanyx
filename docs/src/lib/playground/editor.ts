@@ -2,7 +2,7 @@
 // own whose keywords are the TextMate grammar's (`extension/syntaxes/nanyx.tmLanguage.json`), coloured as the docs'
 // code blocks are, in the site's light and dark themes.
 
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, StreamLanguage, bracketMatching, indentUnit, syntaxHighlighting } from "@codemirror/language";
@@ -125,9 +125,28 @@ export interface CodeDiagnostic {
 }
 
 /**
+ * What each editor is made of, so that a state for another of its files is made the same way (`stateFor`): its
+ * extensions given what fills its compartments, and what fills them now.
+ */
+const editors = new WeakMap<EditorView, { extensions: (filled: Extension[]) => Extension[]; readOnly: Extension; checks: Extension }>();
+
+/** What fills the compartments of `view`'s editor now, in the order its extensions take them. */
+function filled(view: EditorView) {
+  const made = editors.get(view)!;
+  return [made.readOnly, made.checks];
+}
+
+/** Fills the compartments of the state `view` shows as they are filled now. */
+function refill(view: EditorView) {
+  const [readOnly, checking] = filled(view);
+  view.dispatch({ effects: [editable.reconfigure(readOnly), checks.reconfigure(checking)] });
+}
+
+/**
  * Checks the editor's code a short pause after each change with `check`, which runs in the compiler's worker, so that
  * typing never waits on it, and underlines each diagnostic where it is, its headline and body shown on hover, as the
  * editor extension shows them. One with no place in the code, as in a package it imports, is left to a Run to show.
+ * Every state of the editor (`stateFor`) is checked so.
  */
 export function enableChecks(view: EditorView, check: (code: string) => Promise<CodeDiagnostic[]>) {
   const source = async (current: EditorView): Promise<Diagnostic[]> => {
@@ -149,7 +168,8 @@ export function enableChecks(view: EditorView, check: (code: string) => Promise<
       ];
     });
   };
-  view.dispatch({ effects: checks.reconfigure(linter(source, { delay: 500 })) });
+  editors.get(view)!.checks = linter(source, { delay: 500 });
+  refill(view);
 }
 
 /**
@@ -161,41 +181,52 @@ export function createEditor(
   code: string,
   { onRun, onChange, numbered = true }: { onRun: () => void; onChange: (code: string) => void; numbered?: boolean },
 ) {
-  return new EditorView({
-    parent,
-    state: EditorState.create({
-      doc: code,
-      extensions: [
-        ...(numbered ? [lineNumbers(), highlightActiveLineGutter(), highlightActiveLine()] : []),
-        drawSelection(),
-        history(),
-        bracketMatching(),
-        indentUnit.of("  "),
-        EditorState.tabSize.of(2),
-        keymap.of([
-          {
-            key: "Mod-Enter",
-            run: () => {
-              onRun();
-              return true;
-            },
-          },
-          indentWithTab,
-          ...defaultKeymap,
-          ...historyKeymap,
-        ]),
-        nanyx(),
-        editable.of([]),
-        checks.of([]),
-        syntaxHighlighting(highlighting),
-        theme,
-        EditorView.contentAttributes.of({ "aria-label": "Code" }),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged) onChange(update.state.doc.toString());
-        }),
-      ],
+  const extensions = ([readOnly, checking]: Extension[]): Extension[] => [
+    ...(numbered ? [lineNumbers(), highlightActiveLineGutter(), highlightActiveLine()] : []),
+    drawSelection(),
+    history(),
+    bracketMatching(),
+    indentUnit.of("  "),
+    EditorState.tabSize.of(2),
+    keymap.of([
+      {
+        key: "Mod-Enter",
+        run: () => {
+          onRun();
+          return true;
+        },
+      },
+      indentWithTab,
+      ...defaultKeymap,
+      ...historyKeymap,
+    ]),
+    nanyx(),
+    editable.of(readOnly),
+    checks.of(checking),
+    syntaxHighlighting(highlighting),
+    theme,
+    EditorView.contentAttributes.of({ "aria-label": "Code" }),
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) onChange(update.state.doc.toString());
     }),
-  });
+  ];
+  const view = new EditorView({ parent, state: EditorState.create({ doc: code, extensions: extensions([[], []]) }) });
+  editors.set(view, { extensions, readOnly: [], checks: [] });
+  return view;
+}
+
+/**
+ * A state of `view`'s editor holding `code`, as another file's, with an undo history of its own: `showState` shows it
+ * in the editor, which keeps the state it showed before as it was, to be shown again.
+ */
+export function stateFor(view: EditorView, code: string) {
+  return EditorState.create({ doc: code, extensions: editors.get(view)!.extensions(filled(view)) });
+}
+
+/** Shows `state`, one `stateFor` made, in `view`'s editor, read-only and checked as the editor is now. */
+export function showState(view: EditorView, state: EditorState) {
+  view.setState(state);
+  refill(view);
 }
 
 /** Replaces the editor's code with `code`, as one change that Undo takes back. */
@@ -205,5 +236,6 @@ export function setCode(view: EditorView, code: string) {
 
 /** Makes the editor's code read-only, as an example the playground can't run is shown, or editable again. */
 export function setReadOnly(view: EditorView, readOnly: boolean) {
-  view.dispatch({ effects: editable.reconfigure(readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []) });
+  editors.get(view)!.readOnly = readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [];
+  refill(view);
 }
