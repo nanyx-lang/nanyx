@@ -66,7 +66,7 @@ Most of the time, Nanyx programs don't care very much about the specific impleme
 | `Stack(a)` | - | Last in, first out (`import nanyx/collections`) |
 | `Queue(a)` | - | First in, first out (`import nanyx/collections`) |
 | `Trie(k, v)`, `StringTrie(v)` | - | Lookup by a sequence of keys, and every key that starts with a prefix (`import nanyx/collections`) |
-| `Sequence(a)` | `seq(a)` | Lazy sequences, which may never end, such as the range `0..` ([sequences](../stdlib/prelude-sequences)) |
+| `Sequence(a)` | `seq(a)` | Lazy sequences, which may never end, such as `seq[0..]` ([sequences](../stdlib/prelude-sequences)) |
 
 ```nanyx
 def lookup = ["a" => 1, "b" => 2]
@@ -93,7 +93,7 @@ This prints `10`, `#some(120)`, `#empty` and `24`.
 Each collection is made from a [sequence](../stdlib/prelude-sequences) with `fromSeq`, which pulls the whole sequence, and from a block that `emit`s its elements with `build`, which adds each element as it is emitted ([Building a collection](../advanced/sequences-and-queries#building-a-collection)):
 
 ```nanyx
-def squares = (1..4) \seq.map { n -> n * n } \Array.fromSeq
+def squares = seq[1..4] \seq.map { n -> n * n } \Array.fromSeq
 def withZero = true
 
 def numbers = Array.build {
@@ -104,10 +104,10 @@ def numbers = Array.build {
 
 println(squares)
 println(numbers)
-println(seq.take(0.., 3) \set.fromSeq)
+println(seq.take(seq[0..], 3) \set.fromSeq)
 ```
 
-This prints `[1, 4, 9, 16]`, `[1, 2, 0]` and `[0, 1, 2]`. An endless sequence such as `0..` must be cut with `seq.take` first. When the sequence's steps need a context, so does making the collection: `fromSeq` of a `[Console] seq(int)` requires `Console`.
+This prints `[1, 4, 9, 16]`, `[1, 2, 0]` and `[0, 1, 2]`. An endless sequence such as `seq[0..]` must be cut with `seq.take` first. When the sequence's steps need a context, so does making the collection: `fromSeq` of a `[Console] seq(int)` requires `Console`.
 
 ```nanyx
 import nanyx/collections

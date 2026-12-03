@@ -24,18 +24,28 @@ let private readsThroughIterable (env: TypeEnv) (current: InferState) (var: TyVa
         | AmbientScope -> current.CarriedFrom.IsSome
         | _ -> false)
 
+/// `state` where `iterable`, a `for` loop's input, if it is a range written in place, is read as the sequence of its
+/// values, not as an interval (see `InferCalls.inferRange`), so that it is walked in step with the others as a sequence
+/// is, and one with no end is pulled only as far as the loop goes.
+let rangeAsSequence (iterable: Expression) (state: InferState) : InferState =
+    match iterable.Kind with
+    | RangeSyntax.Call _ -> { state with RangesAsSequences = state.RangesAsSequences.Add iterable.Id }
+    | _ -> state
+
 /// `for xs, ys | arms`, at `expr`: the parser passes the iterables and a lambda of one element of each. Each iterable
 /// is anything `Iterable`, and the loop is unit. A `list(a)`, an `Array(a)`, a `seq(a)`, a `map(k, v)` and a `set(a)` are walked as
 /// they are; anything else is read as the prelude's `__toSeq(xs)`, its sequence. So is a type nothing has settled where
 /// something can require `Iterable` of it (see `readsThroughIterable`): an unannotated def that loops over its
 /// parameter, `{ xs -> for xs | x -> ... }`, requires `Iterable` of it. Anywhere else such a type is a list. The loop
-/// stops when the shortest iterable does, so a range with no end, `0..`, is only walked in step with one that ends.
+/// stops when the shortest iterable does, so a range with no end, `0..`, is only walked in step with one that ends. A
+/// range written as an iterable is read as the sequence of its values, not as the interval it is anywhere else.
 let inferFor
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
     (inferLambdaWithExpected: TypeEnv -> InferState -> Expression -> (Identifier * TypeExpr option) list -> Expression -> Ty option -> Ty option -> Result<TypedExpr * InferState, Diagnostic list>)
     (env: TypeEnv) (state: InferState) (expr: Expression)
     (iterables: Expression list) (lambdaExpr: Expression) (lambdaArgs: (Identifier * TypeExpr option) list) (lambdaBody: Expression) =
     let elementOf (current: InferState) (iterable: Expression) =
+        let current = rangeAsSequence iterable current
         inferExpr env current iterable
         |> Result.bind (fun (typedIterable, afterIterable) ->
             // A range of `int`s the loop walks is counted through with its bounds, not read as the sequence it is (see
@@ -48,7 +58,7 @@ let inferFor
             | Lists.ListType elementTy -> Ok ((elementTy, false), afterIterable)
             // An array is walked by index, as a list by its cells (#2207).
             | Arrays.ArrayType elementTy -> Ok ((elementTy, false), afterIterable)
-            | Seqs.SeqType elementTy -> Ok ((elementTy, (match iterable.Kind with RangeSyntax.Call(_, None) -> true | _ -> false)), afterIterable)
+            | Seqs.SeqType elementTy -> Ok ((elementTy, (match iterable.Kind with RangeSyntax.Call(_, RangeEnd.Open) -> true | _ -> false)), afterIterable)
             // A map's elements are its entries, each a key and its value, and a set's its elements: the backend walks
             // the store (see `StoreWalk`).
             | Maps.MapType(key, value) -> Ok ((tupleRecordType [ key; value ], false), afterIterable)

@@ -15,8 +15,8 @@ let private singleCode (source: string) =
 [<Fact>]
 let ``a range without an end is a seq of ints`` () =
     let types = definedTypes "def naturals = 0..\ndef later = 1 + 2.."
-    Assert.Equal("seq(int)", Unifier.tyToString types.["naturals"])
-    Assert.Equal("seq(int)", Unifier.tyToString types.["later"])
+    Assert.Equal("Interval(int)", Unifier.tyToString types.["naturals"])
+    Assert.Equal("Interval(int)", Unifier.tyToString types.["later"])
 
 [<Fact>]
 let ``each arm of a zipped loop matches one element of each iterable`` () =

@@ -60,6 +60,19 @@ def width: Span(a) -> a = { s -> s.end.base - s.start.base }
     Assert.StartsWith("This type writes 'Span' at string, which has no instance of 'Num' of its own", diagnostic.Message)
 
 [<Fact>]
+let ``A bounded type at a type with the compiler's own instance and no attached member is within its bound`` () =
+    // `char` attaches no `==` or `compare`: asking whether its parts have their own once asked about `char` forever.
+    let source = """
+type [Ord(a)] Ordered(a) = (value: a)
+type [Eq(a)] Compared(a) = (value: a)
+
+def f: Ordered(char), Compared(char), Interval(char) -> bool = { o, c, i -> true }
+"""
+    Assert.Empty(codesOf source)
+    let diagnostic = Assert.Single (Compiler.compile (normalized (source + "\ndef g: Ordered(int -> int) -> () = { o -> () }\n"))).Diagnostics
+    Assert.Equal(DiagnosticCodes.TypeArgumentOutsideBound.Code, diagnostic.Code)
+
+[<Fact>]
 let ``A type written with an argument outside its type's bound is an error at the type`` () =
     let source = length + "\ndef f: Length(string) -> string = { l -> l.base }\n"
     let diagnostic = Assert.Single (Compiler.compile (normalized source)).Diagnostics

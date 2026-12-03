@@ -197,7 +197,7 @@ def second = xs \ list.at(1)"""
 [<Fact>]
 let ``list.get and seq.get are gone: the indexed read is at`` () =
     assertReports DiagnosticCodes.UnknownFunction (Compiler.compile """def second = list.get([1, 2], 1)""")
-    assertReports DiagnosticCodes.UnknownFunction (Compiler.compile """def second = seq.get(1..3, 1)""")
+    assertReports DiagnosticCodes.UnknownFunction (Compiler.compile """def second = seq.get(seq[1..3], 1)""")
 
 [<Fact>]
 let ``A module's own definition wins over the prelude's`` () =

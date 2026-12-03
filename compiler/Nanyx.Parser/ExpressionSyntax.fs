@@ -212,21 +212,40 @@ module SpreadSyntax =
             |> Some
         | _ -> None
 
+/// Where a range ends: at a value it includes, `a..b`, at one it leaves out, `a..<b`, or nowhere, `a..`.
+[<RequireQualifiedAccess>]
+type RangeEnd =
+    | Through of Expression
+    | Before of Expression
+    | Open
+
 /// `a..b` (see the ranges page): a call to the built-in "__range" with its bounds, or with only its start for the
-/// unbounded `a..`.
+/// unbounded `a..`; `a..<b`, which leaves its end out, a call to "__rangeBefore".
 module RangeSyntax =
     let builtIn = "__range"
+    let beforeBuiltIn = "__rangeBefore"
 
     /// The name the type checker gives a range's bound, the first (`0`) or the last (`1`), once it is inferred, to call
     /// the function the range is read as with it (see `InferCalls`).
     let bound (index: int) = $"__rangeBound{index}"
 
-    /// A range's start, and its end when it has one.
+    /// Whether `name` is a range's built-in.
+    let isBuiltIn (name: Identifier) = name = builtIn || name = beforeBuiltIn
+
+    /// A range's start, and where it ends.
     let (|Call|_|) (kind: ExpressionKind) =
         match kind with
-        | FunctionCall(name, _, [ first; last ]) when name = builtIn -> Some (first, Some last)
-        | FunctionCall(name, _, [ first ]) when name = builtIn -> Some (first, None)
+        | FunctionCall(name, _, [ first; last ]) when name = builtIn -> Some (first, RangeEnd.Through last)
+        | FunctionCall(name, _, [ first; last ]) when name = beforeBuiltIn -> Some (first, RangeEnd.Before last)
+        | FunctionCall(name, _, [ first ]) when name = builtIn -> Some (first, RangeEnd.Open)
         | _ -> None
+
+    /// The value a range ends at, if it has an end.
+    let last (rangeEnd: RangeEnd) =
+        match rangeEnd with
+        | RangeEnd.Through last
+        | RangeEnd.Before last -> Some last
+        | RangeEnd.Open -> None
 
 /// `x \toString`, `x \tryFormat(spec)`, `x \hash` and `x \compare(y)` on a value whose type attaches no such function,
 /// as a list, a record, a tag or a unit quantity does not: the pipe calls the prelude's wrapper of the context's member,

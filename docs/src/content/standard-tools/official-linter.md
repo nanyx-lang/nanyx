@@ -342,7 +342,7 @@ Its fix in a set removes the later item. In a map, it removes the earlier entry,
 context Log = (log: string -> ())
 
 def numbers: [Log] () -> [Log] seq(int) = { () ->
-  seq.map(1..3) { x ->
+  seq.map(seq[1..3]) { x ->
     log("making {x}")
     x
   }

@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - a for loop over a seq value runs the body for each element`` () =
     let source =
-        normalized """def evens = (0..10) \seq.filter { x -> x % 2 == 0 }
+        normalized """def evens = seq[0..10] \seq.filter { x -> x % 2 == 0 }
 
 for evens | x -> println(x)
 """
@@ -23,7 +23,7 @@ let ``Run - a for loop over a seq that prints pulls each element just before the
 
 @entry
 def main: [Console] () -> () = {
-  def loud = (1..3) \seq.map { x ->
+  def loud = seq[1..3] \seq.map { x ->
     println("pull {x}")
     x * 10
   }
@@ -36,9 +36,9 @@ def main: [Console] () -> () = {
 [<Fact>]
 let ``Run - a for loop walks a list and a seq in step, ending with the shorter`` () =
     let source =
-        normalized """def doubled = (1..) \seq.map { x -> x * 2 }
+        normalized """def doubled = seq[1..] \seq.map { x -> x * 2 }
 
 for ["a", "b", "c"], doubled | x, y -> println("{x}{y}")
-for (1..2) \seq.map { x -> "{x}" }, ["p", "q", "r"], 10.. | x, y, z -> println("{x}{y}{z}")
+for seq[1..2] \seq.map { x -> "{x}" }, ["p", "q", "r"], 10.. | x, y, z -> println("{x}{y}{z}")
 """
     runSource source |> assertRan "a2\nb4\nc6\n1p10\n2q11\n"

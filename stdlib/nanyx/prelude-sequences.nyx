@@ -12,8 +12,8 @@
 --| A lazy sequence of `a`s: a function that, when called, gives back the first element and the rest
   of the sequence, `#next(x, rest)`, or `#done`. Calling it changes nothing, so a sequence can be
   pulled again, and does its work again. A sequence whose steps need contexts says so in its type,
-  `[Console] seq(int)`, and the rest of it needs them too. Ranges are sequences: `1..10` is
-  `seq.range(1, 10)` and `0..` is `seq.from(0)`.
+  `[Console] seq(int)`, and the rest of it needs them too. A range is an [`Interval`], and the
+  sequence of its values is `seq[1..10]`, `seq.range(1, 10)`, or `seq[0..]`, `seq.from(0)`.
 export type Sequence(a) = [k] protected (next: [k] () -> #next(a, Sequence(a)) | #done)
 
 --| The sequence of no elements.
@@ -59,8 +59,9 @@ export def seq: ([c] () -> [d] seq(a)) -> [c, d] seq(a) = { block ->
 }
 
 --| The values that come one after another, so that a range of them can be counted through: `succ`
-  gives the value after `x`. A range, `first..last`, takes the values from `first` up to `last` in
-  steps of `succ`, and stops by their [`Ord`]. A type gets it by attaching `succ`, as `int` does.
+  gives the value after `x`. A range, `first..last`, is an [`Interval`], counted through from
+  `first` up to `last` in steps of `succ`, stopping by their [`Ord`]. A type gets it by attaching
+  `succ`, as `int` does.
 export context Enumerable(a) = (succ: a -> a)
 
 --| The value after `n`: `n + 1`. `int`'s [`Enumerable`], which counts a range of `int`s.
@@ -68,9 +69,9 @@ export def int.succ: int -> int = { n ->
   n + 1
 }
 
---| The values from `first` up to `last`, both included, each the `succ` of the one before: `1..10`.
-  Empty when `last` is less than `first`. It takes no `succ` of `last`, so a range can end at a
-  value that has none, such as the last char.
+--| The values from `first` up to `last`, both included, each the `succ` of the one before, as
+  `seq[first..last]` gives them. Empty when `last` is less than `first`. It takes no `succ` of
+  `last`, so a range can end at a value that has none, such as the last char.
 export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
   Sequence(
     next = {
@@ -82,17 +83,29 @@ export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
   )
 }
 
---| The values from `first` up, each the `succ` of the one before, without end: `0..`.
+--| The values from `first` up to `last`, which it leaves out, each the `succ` of the one before, as
+  `seq[first..<last]` gives them. Empty when `last` is not more than `first`.
+export def seq.until: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
+  Sequence(next = { if first < last then #next(first, seq.until(succ(first), last)) else #done })
+}
+
+--| The values from `first` up, each the `succ` of the one before, without end, as `seq[first..]`
+  gives them.
 export def seq.from: [Enumerable(a)] a -> seq(a) = { first ->
   Sequence(next = { #next(first, seq.from(succ(first))) })
 }
 
---| [`seq.range`] of `int`s, which counts: what `1..10` calls.
+--| [`seq.range`] of `int`s, which counts: what `seq[1..10]` calls.
 export def __intRange: int, int -> seq(int) = { first, last ->
   Sequence(next = { if first > last then #done else #next(first, __intRange(first + 1, last)) })
 }
 
---| [`seq.from`] of an `int`, which counts: what `0..` calls.
+--| [`seq.until`] of `int`s, which counts: what `seq[0..<10]` calls.
+export def __intUntil: int, int -> seq(int) = { first, last ->
+  Sequence(next = { if first >= last then #done else #next(first, __intUntil(first + 1, last)) })
+}
+
+--| [`seq.from`] of an `int`, which counts: what `seq[0..]` calls.
 export def __intFrom: int -> seq(int) = { first ->
   Sequence(next = { #next(first, __intFrom(first + 1)) })
 }
@@ -206,7 +219,7 @@ export def seq.fromArray: array(a) -> seq(a) = { xs ->
   array.toSeq(xs)
 }
 
---| `f` applied to each element of `s`, when it is pulled: `(1..3) \seq.map { * 2 }` gives `2`, `4`
+--| `f` applied to each element of `s`, when it is pulled: `seq[1..3] \seq.map { * 2 }` gives `2`, `4`
   and `6`.
 export def seq.map: ([c] seq(a)), ([d] a -> b) -> [c, d] seq(b) = { s, f ->
   Sequence(
@@ -246,7 +259,7 @@ export def seq.append: ([c] seq(a)), ([d] seq(a)) -> [c, d] seq(a) = { s, t ->
 }
 
 --| The elements of the sequences `f` gives for each element of `s`, one after another, when it is
-  pulled: `(1..3) \seq.flatMap { n -> seq.range(1, n) }` gives `1`, `1`, `2`, `1`, `2` and `3`. Lazy:
+  pulled: `seq[1..3] \seq.flatMap { n -> seq.range(1, n) }` gives `1`, `1`, `2`, `1`, `2` and `3`. Lazy:
   `f` runs on an element only when the sequence is pulled that far.
 export def seq.flatMap: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b) = { s, f ->
   Sequence(next = { flatMapNext(s, f) })
@@ -293,7 +306,7 @@ export def seq.select: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b) = { 
 }
 
 --| The payload of each `#some` that `f` gives for the elements of `s`, skipping each `#skip`:
-  `(1..6) \seq.filterMap { n -> if n % 2 == 0 then #some(n * 10) else #skip }` gives `20`, `40` and
+  `seq[1..6] \seq.filterMap { n -> if n % 2 == 0 then #some(n * 10) else #skip }` gives `20`, `40` and
   `60`. Lazy: pulling it pulls `s` until `f` gives a `#some`, in constant stack.
 export def seq.filterMap: ([c] seq(a)), ([d] a -> #some(b) | #skip) -> [c, d] seq(b) = { s, f ->
   Sequence(
@@ -327,7 +340,7 @@ export def seq.mapIndexed: ([c] seq(a)), ([d] int, a -> b) -> [c, d] seq(b) = { 
   seq.mapIndexedFrom(s, f, 0)
 }
 
---| `s` from the first element for which `predicate` is false: `(1..5) \seq.skipWhile { < 3 }` gives
+--| `s` from the first element for which `predicate` is false: `seq[1..5] \seq.skipWhile { < 3 }` gives
   `3`, `4` and `5`. Lazy: the elements it skips are pulled when the sequence is first pulled.
 export def seq.skipWhile: ([c] seq(a)), ([d] a -> bool) -> [c, d] seq(a) = { s, predicate ->
   Sequence(
@@ -344,7 +357,7 @@ export def seq.skipWhile: ([c] seq(a)), ([d] a -> bool) -> [c, d] seq(a) = { s, 
 }
 
 --| The running totals of a fold: `initial`, then each value [`seq.fold`] passes along:
-  `(1..3) \seq.scan(0) { + }` gives `0`, `1`, `3` and `6`. Lazy: each total is worked out when it is
+  `seq[1..3] \seq.scan(0) { + }` gives `0`, `1`, `3` and `6`. Lazy: each total is worked out when it is
   pulled, so it works on an endless sequence.
 export def seq.scan: ([c] seq(a)), b, ([d] b, a -> b) -> [c, d] seq(b) = { s, initial, step ->
   Sequence(
@@ -366,14 +379,14 @@ export def seq.scan: ([c] seq(a)), b, ([d] b, a -> b) -> [c, d] seq(b) = { s, in
 }
 
 --| `f` applied to the elements of `s` and `t` in pairs, ending when either ends, as [`seq.zip`] does:
-  `seq.zipWith(1.., 10..12, { + })` gives `11`, `13` and `15`. Lazy.
+  `seq.zipWith(seq[1..], seq[10..12], { + })` gives `11`, `13` and `15`. Lazy.
 export def seq.zipWith
   : ([c] seq(a)), ([d] seq(b)), ([e] a, b -> f) -> [c, d, e] seq(f)
   = { s, t, f ->
     seq.map(seq.zip(s, t), { (x, y) -> f(x, y) })
   }
 
---| `s` with `separator` between each pair of neighbouring elements: `(1..3) \seq.intersperse(0)`
+--| `s` with `separator` between each pair of neighbouring elements: `seq[1..3] \seq.intersperse(0)`
   gives `1`, `0`, `2`, `0` and `3`. Lazy.
 export def seq.intersperse: ([c] seq(a)), a -> [c] seq(a) = { s, separator ->
   Sequence(
@@ -395,7 +408,7 @@ def seq.takeList: [c] ([c] seq(a)), int, list(a) -> (list(a), ([c] seq(a))) = { 
 }
 
 --| `s` cut into lists of `size` elements, in order; the last is shorter when the sequence ends part
-  way through one: `(1..5) \seq.chunks(2)` gives `[1, 2]`, `[3, 4]` and `[5]`. Lazy: each list is
+  way through one: `seq[1..5] \seq.chunks(2)` gives `[1, 2]`, `[3, 4]` and `[5]`. Lazy: each list is
   pulled when it is. A `size` below 1 crashes.
 export def seq.chunks: ([c] seq(a)), int -> [c] seq(list(a)) = { s, size ->
   if size < 1 then crash("seq.chunks: the size must be 1 or more, but is {size}")
@@ -424,7 +437,7 @@ def seq.windowsAfter: ([c] seq(a)), int, list(a) -> [c] seq(list(a)) = { s, size
   )
 }
 
---| Every run of `size` neighbouring elements, in order: `(1..4) \seq.windows(2)` gives `[1, 2]`,
+--| Every run of `size` neighbouring elements, in order: `seq[1..4] \seq.windows(2)` gives `[1, 2]`,
   `[2, 3]` and `[3, 4]`, and a sequence shorter than `size` has none. Lazy: each window pulls one
   more element. A `size` below 1 crashes.
 export def seq.windows: ([c] seq(a)), int -> [c] seq(list(a)) = { s, size ->
@@ -523,7 +536,7 @@ export def seq.filter: ([c] seq(a)), ([d] a -> bool) -> [c, d] seq(a) = { s, pre
 }
 
 --| The first `count` elements of `s`, or all of them if it has fewer. It pulls no more of `s` than
-  that, so it ends an endless sequence: `(0..) \seq.take(3)` is `0`, `1` and `2`.
+  that, so it ends an endless sequence: `seq[0..] \seq.take(3)` is `0`, `1` and `2`.
 export def seq.take: ([c] seq(a)), int -> [c] seq(a) = { s, count ->
   Sequence(
     next = {
@@ -577,7 +590,7 @@ export def seq.fold: [c, d] ([c] seq(a)), b, ([d] b, a -> b) -> b = { s, initial
 --| [`seq.fold`] that can stop part-way: `step` gives `#some(acc)` to go on to the next element, and
   anything else it gives ends the fold there and is its result, as it is. A fold that runs to the end
   gives `#some(acc)`. It pulls no element after it stops, so it ends on an endless sequence that
-  stops: `(1..) \seq.foldWhile(0, { total, n -> if total + n > 10 then #full(total) else
+  stops: `seq[1..] \seq.foldWhile(0, { total, n -> if total + n > 10 then #full(total) else
   #some(total + n) })` is `#full(10)`.
 export def seq.foldWhile
   : [c, d] ([c] seq(a)), b, ([d] b, a -> #some(b) | r) -> #some(b) | r
@@ -590,7 +603,7 @@ export def seq.foldWhile
       | #done -> #some(initial)
   }
 
---| The elements of `s`, pulled now, combined with `f`, in order, starting from the first: `(1..5)
+--| The elements of `s`, pulled now, combined with `f`, in order, starting from the first: `seq[1..5]
   \seq.reduce { * }` is `#some(120)`, and an empty sequence, having no first element, gives `#empty`.
   To start from another value, use [`seq.fold`].
 export def seq.reduce: [c, d] ([c] seq(a)), ([d] a, a -> a) -> #some(a) | #empty = { s, f ->
@@ -599,13 +612,13 @@ export def seq.reduce: [c, d] ([c] seq(a)), ([d] a, a -> a) -> #some(a) | #empty
     | #done -> #empty
 }
 
---| The elements of `s`, pulled now, as a list: `(1..3) \seq.toList` is `[1, 2, 3]`. Stack-safe, but
+--| The elements of `s`, pulled now, as a list: `seq[1..3] \seq.toList` is `[1, 2, 3]`. Stack-safe, but
   an endless sequence never ends.
 export def seq.toList: [c] ([c] seq(a)) -> list(a) = { s ->
   seq.fold(s, [], { acc, x -> [x, ...acc] }) \list.reverse
 }
 
---| The elements of `s`, pulled now, as a list: `(1..3) \list.fromSeq` is `[1, 2, 3]`. It requires
+--| The elements of `s`, pulled now, as a list: `seq[1..3] \list.fromSeq` is `[1, 2, 3]`. It requires
   the contexts the sequence's steps do. An endless sequence never ends: cut it with [`seq.take`].
 export def list.fromSeq: [c] ([c] seq(a)) -> list(a) = { s ->
   seq.toList(s)
@@ -614,7 +627,7 @@ export def list.fromSeq: [c] ([c] seq(a)) -> list(a) = { s ->
 -- Reading a sequence until the answer is known. These pull `s` now, and stop at the first element
 -- that settles the answer, so they end on an endless sequence that has one.
 
---| The first element of `s` for which `matches` is true, or `#notFound`: `(1..) \seq.find { n -> n * n
+--| The first element of `s` for which `matches` is true, or `#notFound`: `seq[1..] \seq.find { n -> n * n
   > 50 }` is `#some(8)`. It pulls `s` up to that element.
 export def seq.find: [c, d] ([c] seq(a)), ([d] a -> bool) -> #some(a) | #notFound = { s, matches ->
   match s.next()
@@ -769,7 +782,7 @@ export def seq.minBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #e
   seq.bestOf(s, { x, y -> key(x) < key(y) })
 }
 
---| The elements of `s` added up, from the element type's zero: `(1..4) \seq.sum` is `10`. It pulls
+--| The elements of `s` added up, from the element type's zero: `seq[1..4] \seq.sum` is `10`. It pulls
   the whole of `s`.
 export def seq.sum: [Add(a), c] ([c] seq(a)) -> a = { s ->
   seq.fold(s, zero, { total, x -> total + x })

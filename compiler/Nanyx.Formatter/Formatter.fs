@@ -130,9 +130,10 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
                     |> mapDoc items.Span
                 | segments -> listDoc items.Span segments
             cat [ text typeName; bracketsDoc ]
-        | RangeSyntax.Call(a, Some b) ->
-            cat [ expr { position with Tail = false; Prec = rangePrecedence + 1 } a; text ".."; expr { position with Prec = rangePrecedence + 1 } b ]
-        | RangeSyntax.Call(a, None) -> cat [ expr { position with Tail = false; Prec = rangePrecedence + 1 } a; text ".." ]
+        | RangeSyntax.Call(a, (RangeEnd.Through b | RangeEnd.Before b as rangeEnd)) ->
+            let dots = match rangeEnd with RangeEnd.Before _ -> "..<" | _ -> ".."
+            cat [ expr { position with Tail = false; Prec = rangePrecedence + 1 } a; text dots; expr { position with Prec = rangePrecedence + 1 } b ]
+        | RangeSyntax.Call(a, RangeEnd.Open) -> cat [ expr { position with Tail = false; Prec = rangePrecedence + 1 } a; text ".." ]
         // The updates, `record with (x = 1, y = 2)`, laid out as a record's fields are.
         | WithSyntax.Call(record, updates) -> cat [ expr operandPosition record; text " with "; exprBare full updates ]
         | ForSyntax.Call(iterables, loop, parameters, _) when parameters = List.init iterables.Length (fun index -> (ForSyntax.element (index + 1), None)) ->

@@ -11,19 +11,19 @@ let ``Run - the lazy functions work on endless sequences cut with take`` () =
     let source = """
 @entry
 def main = {
-  println((0..) \seq.flatMap { n -> seq.range(n, n + 1) } \seq.take(5) \seq.toList)
-  println((0..) \seq.filterMap { n -> if n % 2 == 0 then #some(n * 10) else #skip } \seq.take(3) \seq.toList)
-  println((0..) \seq.select { n -> seq { if n % 3 == 0 then yield n } } \seq.take(3) \seq.toList)
-  println((0..) \seq.mapIndexed { i, x -> i + x } \seq.take(3) \seq.toList)
-  println((0..) \seq.skipWhile { n -> n < 3 } \seq.take(2) \seq.toList)
-  println((1..) \seq.scan(0) { total, n -> total + n } \seq.take(4) \seq.toList)
-  println(seq.zipWith(1.., 10.., { a, b -> a + b }) \seq.take(3) \seq.toList)
-  println((1..) \seq.intersperse(0) \seq.take(5) \seq.toList)
-  println((1..) \seq.chunks(2) \seq.take(2) \seq.toList)
-  println((0..) \seq.windows(3) \seq.take(2) \seq.toList)
-  println((0..) \seq.map { n -> n % 3 } \seq.distinct \seq.take(3) \seq.toList)
-  println((0..) \seq.distinctBy { n -> n % 2 } \seq.take(2) \seq.toList)
-  println((0..) \seq.map { n -> (0..n) } \seq.flatten \seq.take(4) \seq.toList)
+  println(seq[0..] \seq.flatMap { n -> seq.range(n, n + 1) } \seq.take(5) \seq.toList)
+  println(seq[0..] \seq.filterMap { n -> if n % 2 == 0 then #some(n * 10) else #skip } \seq.take(3) \seq.toList)
+  println(seq[0..] \seq.select { n -> seq { if n % 3 == 0 then yield n } } \seq.take(3) \seq.toList)
+  println(seq[0..] \seq.mapIndexed { i, x -> i + x } \seq.take(3) \seq.toList)
+  println(seq[0..] \seq.skipWhile { n -> n < 3 } \seq.take(2) \seq.toList)
+  println(seq[1..] \seq.scan(0) { total, n -> total + n } \seq.take(4) \seq.toList)
+  println(seq.zipWith(seq[1..], seq[10..], { a, b -> a + b }) \seq.take(3) \seq.toList)
+  println(seq[1..] \seq.intersperse(0) \seq.take(5) \seq.toList)
+  println(seq[1..] \seq.chunks(2) \seq.take(2) \seq.toList)
+  println(seq[0..] \seq.windows(3) \seq.take(2) \seq.toList)
+  println(seq[0..] \seq.map { n -> n % 3 } \seq.distinct \seq.take(3) \seq.toList)
+  println(seq[0..] \seq.distinctBy { n -> n % 2 } \seq.take(2) \seq.toList)
+  println(seq[0..] \seq.map { n -> seq[0..n] } \seq.flatten \seq.take(4) \seq.toList)
 }
 """
     runSource (source.ReplaceLineEndings "\n")
@@ -41,8 +41,8 @@ def main = {
   def (numbers, letters) = seq.unzip(list.toSeq([(1, "a"), (2, "b")]))
   println((seq.toList(numbers), seq.toList(letters)))
   println([[1, 2], [3]] \list.map(list.toSeq) \list.toSeq \seq.flatten \seq.toList)
-  println((1..5) \seq.chunks(2) \seq.toList)
-  println((1..2) \seq.windows(3) \seq.toList)
+  println(seq[1..5] \seq.chunks(2) \seq.toList)
+  println(seq[1..2] \seq.windows(3) \seq.toList)
 }
 """
     runSource (source.ReplaceLineEndings "\n")
@@ -53,16 +53,16 @@ let ``Run - the functions that stop early find their answer in an endless sequen
     let source = """
 @entry
 def main = {
-  println((1..) \seq.find { n -> n * n > 50 })
-  println((1..) \seq.findIndex { n -> n > 4 })
-  println((1..) \seq.indexOf(7))
-  println((1..) \seq.contains(7))
-  println((1..) \seq.any { n -> n > 100 })
-  println((1..) \seq.all { n -> n < 5 })
-  println((1..) \seq.head)
-  println((1..) \seq.at(4))
-  println((1..) \seq.isEmpty)
-  println((1..) \seq.selectOne { n -> seq { if n > 9 then yield n * 2 } })
+  println(seq[1..] \seq.find { n -> n * n > 50 })
+  println(seq[1..] \seq.findIndex { n -> n > 4 })
+  println(seq[1..] \seq.indexOf(7))
+  println(seq[1..] \seq.contains(7))
+  println(seq[1..] \seq.any { n -> n > 100 })
+  println(seq[1..] \seq.all { n -> n < 5 })
+  println(seq[1..] \seq.head)
+  println(seq[1..] \seq.at(4))
+  println(seq[1..] \seq.isEmpty)
+  println(seq[1..] \seq.selectOne { n -> seq { if n > 9 then yield n * 2 } })
 }
 """
     runSource (source.ReplaceLineEndings "\n")
@@ -77,8 +77,8 @@ def main = {
   println(none \seq.find { n -> n > 0 })
   println(none \seq.head)
   println(none \seq.isEmpty)
-  println((1..3) \seq.at(9))
-  println((1..3) \seq.at(-1))
+  println(seq[1..3] \seq.at(9))
+  println(seq[1..3] \seq.at(-1))
   println(none \seq.all { n -> n > 0 })
   println(none \seq.selectOne { n -> seq { yield n } })
 }
@@ -91,16 +91,16 @@ let ``Run - the functions that read the whole sequence`` () =
     let source = """
 @entry
 def main = {
-  println((1..10) \seq.count { n -> n % 2 == 0 })
-  println((1..10) \seq.length)
-  println((1..10) \seq.last)
+  println(seq[1..10] \seq.count { n -> n % 2 == 0 })
+  println(seq[1..10] \seq.length)
+  println(seq[1..10] \seq.last)
   println(seq.empty() \seq.last)
   println([3, 9, 2, 9] \list.toSeq \seq.max)
   println([3, 9, 2] \list.toSeq \seq.min)
   println(["aa", "b", "ccc"] \list.toSeq \seq.maxBy { s -> string.length(s) })
   println(["aa", "b", "ccc", "d"] \list.toSeq \seq.minBy { s -> string.length(s) })
-  println((1..4) \seq.sum)
-  println((1..6) \seq.partition { n -> n % 2 == 0 })
+  println(seq[1..4] \seq.sum)
+  println(seq[1..6] \seq.partition { n -> n % 2 == 0 })
 }
 """
     runSource (source.ReplaceLineEndings "\n")
@@ -110,7 +110,7 @@ def main = {
 let ``Run - a lazy function pulls only what is needed from a sequence whose steps print`` () =
     let source = """
 def noisy: [Console] () -> [Console] seq(int) = { _ ->
-  seq.map(0.., { n ->
+  seq.map(seq[0..], { n ->
     println("pulled {n}")
     n
   })
@@ -132,7 +132,7 @@ let ``Run - flatMap, filterMap and find read as the editor's search for a line d
 def isSignificant: string -> bool = { line -> string.trim(line) != "" }
 
 def iterLinesOutwards: list(string), int -> seq((#some(string) | #none, #some(string) | #none)) = { lines, at ->
-  (1..) \seq.map { step -> (lines \list.at(at - step) \option, lines \list.at(at + step) \option) }
+  seq[1..] \seq.map { step -> (lines \list.at(at - step) \option, lines \list.at(at + step) \option) }
 }
 
 def option: (#some(string) | #notFound) -> #some(string) | #none = {

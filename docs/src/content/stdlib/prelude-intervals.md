@@ -118,8 +118,26 @@ Every value, with neither start nor end: what [`Interval.intersect`](#intervalin
 def Interval.contains: [Ord(a)] Interval(a), a -> bool
 ```
 
-Whether `i` contains `x`: `Interval.of(1, 10) \contains(10)` is `true`, and
-`Interval.between(1, 10) \contains(10)` is `false`.
+Whether `i` contains `x`: `(1..10) \contains(10)` is `true`, and
+`(1..<10) \contains(10)` is `false`.
+
+## `Interval.startsAfter`
+
+```nanyx fragment
+def Interval.startsAfter: [Ord(a)] Interval(a), a -> bool
+```
+
+Whether `i` starts after `x`, so that `x` is before every value it contains:
+`Interval.after(5) \startsAfter(5)` is `true`.
+
+## `Interval.endsBefore`
+
+```nanyx fragment
+def Interval.endsBefore: [Ord(a)] Interval(a), a -> bool
+```
+
+Whether `i` ends before `x`, so that `x` is after every value it contains:
+`(1..<10) \endsBefore(10)` is `true`.
 
 ## `Interval.isEmpty`
 
@@ -138,7 +156,7 @@ def Interval.intersect: [Ord(a)] Interval(a), Interval(a) -> Interval(a)
 ```
 
 The values both `i` and `j` contain: empty if they share none.
-`Interval.of(1, 10) \intersect(Interval.of(5, 20))` is `Interval.of(5, 10)`.
+`(1..10) \intersect(5..20)` is `5..10`.
 
 ## `Interval.overlaps`
 
@@ -155,7 +173,7 @@ def Interval.hull: [Ord(a)] Interval(a), Interval(a) -> Interval(a)
 ```
 
 The smallest interval that contains both `i` and `j`, and the values between them:
-`Interval.of(1, 3) \hull(Interval.of(7, 9))` is `Interval.of(1, 9)`. An empty one adds nothing.
+`(1..3) \hull(7..9)` is `1..9`. An empty one adds nothing.
 
 ## `Interval.clamp`
 
@@ -173,7 +191,7 @@ def Interval.length: [Sub(a, delta = b), Ord(a)] Interval(a) -> #some(b) | #unbo
 ```
 
 How far `i` reaches: its end less its start, `#unbounded` when either is open. An empty one's
-is its start less its start, nothing. `Interval.of(1, 10) \length` is `#some(9)`, and an
+is its start less its start, nothing. `(1..10) \length` is `#some(9)`, and an
 interval of instants' length is a `Time`.
 
 ## `Interval.toString`
@@ -191,7 +209,7 @@ its constructor writes it, `Interval(start = #excluding(1), end = #open)`.
 def Interval.shift: [Offset(a, delta = b), Ord(a)] Interval(a), b -> Interval(a)
 ```
 
-`i` with both its ends moved by `d`: `Interval.of(1, 3) \shift(10)` is `Interval.of(11, 13)`.
+`i` with both its ends moved by `d`: `(1..3) \shift(10)` is `11..13`.
 
 ## `Interval.toSeq`
 
@@ -199,7 +217,7 @@ def Interval.shift: [Offset(a, delta = b), Ord(a)] Interval(a), b -> Interval(a)
 def Interval.toSeq: [Enumerable(a), Ord(a)] Interval(a) -> seq(a)
 ```
 
-The values of `i`, from its start, each the `succ` of the one before: `Interval.of(1, 5) \toSeq`
+The values of `i`, from its start, each the `succ` of the one before: `(1..5) \toSeq`
 is 1, 2, 3, 4 and 5. One with no end goes on without end, and one with no start crashes, as it
 has no first value.
 
@@ -220,7 +238,7 @@ def Interval.by: [Offset(a, delta = b), Ord(a)] Interval(a), b -> seq(a)
 ```
 
 The values of `i` in steps of `step` from its start: `day \by(15min)` is every quarter of an
-hour of an interval of instants, `day`, and `Interval.of(0.0, 1.0) \by(0.1)` is eleven
+hour of an interval of instants, `day`, and `(0.0..1.0) \by(0.1)` is eleven
 floats. The `n`th value is the start moved by `step` taken `n` times, so floats don't drift. A
 start left out is stepped past. A step that doesn't move forward crashes, as does an interval
 with no start.
