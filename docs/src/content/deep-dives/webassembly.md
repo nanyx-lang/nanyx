@@ -28,7 +28,9 @@ The backend writes one core module for a program ([Compilation](./compilation#wh
 1. **Inlining.** A module's imports, the standard library and its host included, are inlined into it, so the backend
    sees the whole program, and every generic function's body is there to specialise.
 2. **Core IR.** It lowers the typed module to the core IR ([Memory management](./memory-management#core-ir)), where
-   generic code is monomorphised and reference counts are inserted.
+   generic code is monomorphised and reference counts are inserted. A debug build of the compiler writes it as text
+   with `nanyx wasm --ir` ([`nanyx wasm`](../standard-tools/command-line#nanyx-wasm)): each function the program runs,
+   after inlining and reference counting, as `CoreIr.Print` shows it, with every intermediate value named by a `let`.
 3. **WebAssembly text.** It writes WebAssembly text from the core IR, only for the functions the start function
    reaches through calls and closures.
 4. **The binary format.** The compiler's own assembler, `WasmBinary.fs`, turns the text into the binary format for

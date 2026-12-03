@@ -256,8 +256,10 @@ let private command (arguments: string list) : Shell -> int =
         fun shell -> CliCommands.BuildIn(shell, outputPath, release, path, timings, host, not noInline, (if wat then ProgramFormat.Text else ProgramFormat.Binary), locked, core)
     | "wasm" :: inputFile :: rest ->
         let wat, rest = takeFlag "--wat" rest
+        let ir, rest = takeFlag "--ir" rest
         let outputPath, release, _, _, _ = options (null, false, false, null, []) rest
-        fun shell -> CliCommands.WasmIn(shell, inputFile, outputPath, release, (if wat then ProgramFormat.Text else ProgramFormat.Binary))
+        let format = if ir then ProgramFormat.CoreIr elif wat then ProgramFormat.Text else ProgramFormat.Binary
+        fun shell -> CliCommands.WasmIn(shell, inputFile, outputPath, release, format)
     | "migrate" :: rest ->
         let name, path =
             match rest with

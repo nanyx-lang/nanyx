@@ -962,6 +962,7 @@ module Print =
         | Atom a -> atom a
         | Prim(Binary op, [ left; right ]) -> $"{atom left} {op} {atom right}"
         | Prim(Binary op, operands) -> $"({op} {atoms operands})"
+        | Prim(FloatBinary op, [ left; right ]) -> $"{atom left} {op}. {atom right}"
         | Prim(FloatBinary op, operands) -> $"(float {op} {atoms operands})"
         | Prim(Not, operands) -> $"not({atoms operands})"
         | Call(name, args) -> $"{name}({atoms args})"

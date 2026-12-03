@@ -192,6 +192,10 @@ accepts the version locked), `nanyx build` and `nanyx run` choose versions again
 (`-o`). With `--wat` it writes WebAssembly text, `file.wat`, instead. Like `build`, it is a debug build unless you pass
 `--release`.
 
+A debug build of the compiler itself, one run with `dotnet run` from `compiler/`, also takes `--ir`, which writes the
+program's [core IR](../deep-dives/webassembly#one-module-per-program), `file.ir`, in place of the module: for working on
+the compiler. The released `nanyx` doesn't have it.
+
 ## `nanyx test`
 
 `nanyx test` runs the tests of a package, the defs marked [`@test`](../tour/attributes#test) beside its code and in the

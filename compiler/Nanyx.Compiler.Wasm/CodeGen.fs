@@ -933,21 +933,19 @@ let private contextPrelude (functionTable: FunctionTable) =
     |> String.concat "\n"
 
 /// `typed` as WebAssembly text compiled with `options`, and the functions it was compiled into.
-let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
-    let lowered = lowerTypedModule options typed
-    let defs = lowered.Definitions
-    let functionContextRequirements = lowered.ContextRequirements
-    let lowered = lowered.Lowered
+/// The module lowered to the core IR, before it is optimised: its definitions, the functions they lowered to, the start
+/// function, the top-level values built once, and the functions a component exports.
+type private Prepared =
+    { Lowered: LoweredModule
+      DefinitionFunctions: CoreIr.Function list
+      StartFunction: CoreIr.Function option
+      CachedNames: Set<string>
+      ExportTargets: Map<string, string> }
 
-    let functionTable: FunctionTable =
-        { Values = System.Collections.Generic.Dictionary<string, ContextFn>()
-          NextSlot = 0
-          IndirectSignatures = System.Collections.Generic.HashSet<string list * string>() }
-
-    let recordTable: RecordTable =
-        { LayoutIds = System.Collections.Generic.Dictionary<string list, int>() }
-
-    let usedHelpers = System.Collections.Generic.HashSet<string>()
+let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
+    let loweredModule = lowerTypedModule options typed
+    let defs = loweredModule.Definitions
+    let lowered = loweredModule.Lowered
 
     // Each definition that is not generic, followed by the specialisations of it: a generic definition has only those.
     // Then the adapters between function types that require different contexts (see `coerce` in `CoreIrLowerMembers.fs`).
@@ -985,6 +983,32 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
             | Some (target, _) -> func.Export.Definition, target.Name
             | None -> CoreIr.internalError $"no function for the component's export '{func.Export.Definition}'")
         |> Map.ofList
+
+    { Lowered = loweredModule
+      DefinitionFunctions = definitionFunctions
+      StartFunction = startFunction
+      CachedNames = cachedNames
+      ExportTargets = exportTargets }
+
+let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
+    let prepared = prepared options typed
+    let defs = prepared.Lowered.Definitions
+    let functionContextRequirements = prepared.Lowered.ContextRequirements
+    let lowered = prepared.Lowered.Lowered
+    let definitionFunctions = prepared.DefinitionFunctions
+    let startFunction = prepared.StartFunction
+    let cachedNames = prepared.CachedNames
+    let exportTargets = prepared.ExportTargets
+
+    let functionTable: FunctionTable =
+        { Values = System.Collections.Generic.Dictionary<string, ContextFn>()
+          NextSlot = 0
+          IndirectSignatures = System.Collections.Generic.HashSet<string list * string>() }
+
+    let recordTable: RecordTable =
+        { LayoutIds = System.Collections.Generic.Dictionary<string list, int>() }
+
+    let usedHelpers = System.Collections.Generic.HashSet<string>()
 
     // The name each function of a definition is written by, where a stack would show another (see `CoreIrEmit.nameMarker`):
     // of those inlining leaves out too, which the places of the code inlined from them name.
@@ -1449,6 +1473,20 @@ let tryTranspileTypedModuleWith (options: WasmOptions) (typed: TypedModule) : Re
     Nanyx.LargeStack.run <| fun () ->
     try
         Ok (transpileTypedModuleWithOptions options typed |> fst)
+    with
+    | BackendFailure diagnostic -> Error diagnostic
+    | CoreIr.InternalError reason -> Error (internalErrorDiagnostic reason None)
+    | ex -> Error (internalErrorDiagnostic ex.Message None)
+
+/// `typed`'s core IR, as text (see `CoreIr.Print`): each function the program runs, after inlining, pruning and
+/// reference counting, just before it is emitted. For working on the compiler: `nanyx wasm --ir` in a debug build.
+let tryCoreIrWith (options: WasmOptions) (typed: TypedModule) : Result<string, Diagnostic> =
+    Nanyx.LargeStack.run <| fun () ->
+    try
+        let prepared = prepared options typed
+        let definitionFunctions, startFunction, _, _ =
+            optimised options prepared.CachedNames (prepared.ExportTargets |> Map.values |> List.ofSeq) prepared.DefinitionFunctions prepared.StartFunction
+        definitionFunctions @ Option.toList startFunction |> List.map CoreIr.Print.func |> String.concat "\n\n" |> Ok
     with
     | BackendFailure diagnostic -> Error diagnostic
     | CoreIr.InternalError reason -> Error (internalErrorDiagnostic reason None)
