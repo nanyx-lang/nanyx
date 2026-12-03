@@ -13,7 +13,13 @@ enum ProgramFormat
     Binary,
 
     /// <summary>WebAssembly text, <c>.wat</c>, for reading.</summary>
-    Text
+    Text,
+
+    /// <summary>
+    /// The compiler's core IR, <c>.ir</c>, as it is just before it is emitted: for working on the compiler, from
+    /// <c>nanyx wasm --ir</c> in a debug build.
+    /// </summary>
+    CoreIr
 }
 
 enum Target
@@ -210,14 +216,24 @@ internal static partial class CliCommands
     /// <param name="outputPath">Where to write the program; the default is the input's name with .wasm (or .wat), beside it.</param>
     /// <param name="release">Refuse any error. Without it, type and name errors are deferred: the program is written, and reports one if it reaches it.</param>
     /// <param name="wat">Write WebAssembly text (.wat) rather than the binary format (.wasm).</param>
+#if DEBUG
+    /// <param name="ir">Write the compiler's core IR (.ir), as it is after inlining and reference counting, just before it is emitted: for working on the compiler. Only a debug build of the compiler has it.</param>
+#endif
     [Consolo("wasm")]
     public static int Wasm(
         string inputFile,
         [Consolo("out", Alias = "o")] string? outputPath = null,
         [Consolo("release")] bool release = false,
+#if DEBUG
+        [Consolo("ir")] bool ir = false,
+#endif
         [Consolo("wat")] bool wat = false)
     {
-        return WasmIn(Shell.Process, inputFile, outputPath, release, wat ? ProgramFormat.Text : ProgramFormat.Binary);
+        var format = wat ? ProgramFormat.Text : ProgramFormat.Binary;
+#if DEBUG
+        format = ir ? ProgramFormat.CoreIr : format;
+#endif
+        return WasmIn(Shell.Process, inputFile, outputPath, release, format);
     }
 
     /// <summary>What <c>nanyx wasm</c> does, run in <paramref name="shell"/>.</summary>
@@ -578,8 +594,14 @@ internal static partial class CliCommands
         return TryAssemble(shell.Error, wat, out var wasm) ? WriteOutput(shell, fullPath, path => File.WriteAllBytes(path, wasm)) : null;
     }
 
-    /// <summary>The extension of a program written in <paramref name="format"/>: <c>.wasm</c> or <c>.wat</c>.</summary>
-    private static string Extension(ProgramFormat format) => format == ProgramFormat.Binary ? ".wasm" : ".wat";
+    /// <summary>The extension of a program written in <paramref name="format"/>: <c>.wasm</c>, <c>.wat</c> or <c>.ir</c>.</summary>
+    private static string Extension(ProgramFormat format) =>
+        format switch
+        {
+            ProgramFormat.Binary => ".wasm",
+            ProgramFormat.Text => ".wat",
+            _ => ".ir"
+        };
 
     /// <summary>"Checked greeter (3 files)": what a package build that wrote nothing says.</summary>
     private static string Checked(Package package) => $"Checked {package.Manifest.Name} ({FileCount(package)})";
@@ -1473,7 +1495,13 @@ internal static partial class CliCommands
     private static int RunWasm(Shell shell, CompileResult result, string inputFile, string? outputPath, bool release, ProgramFormat format)
     {
         var deferred = !release && ErrorsDeferred(result);
-        if (!TryEmitWat(shell, result, shell.Out, out var wat, new CodeGen.WasmOptions(false, true, release, SourceRoot(null), true, false, crashToRuntime: false, dbgToEmbedder: false, exportStart: false, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty), deferred))
+        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(null), true, false, crashToRuntime: false, dbgToEmbedder: false, exportStart: false, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty);
+        if (format == ProgramFormat.CoreIr)
+        {
+            return RunCoreIr(shell, result, inputFile, outputPath, options, deferred);
+        }
+
+        if (!TryEmitWat(shell, result, shell.Out, out var wat, options, deferred))
         {
             return 1;
         }
