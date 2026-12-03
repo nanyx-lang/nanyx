@@ -58,6 +58,9 @@ let lowerMatch (tools: MatchTools) (scope: Scope) (expr: Expression) (values: Ex
                 armVars <- armVars |> Map.add name var
                 PBind var
             | LiteralPattern(IntLit value) -> PInt(intBits value)
+            // `| 1..9 ->`, or `| 0..<10 ->`, whose end is left out: the parser takes only integer literals for its ends.
+            | RangePattern(Kind (LiteralExpr(IntLit low)), Kind (LiteralExpr(IntLit high)), includesEnd) ->
+                PIntRange(intBits low, intBits (if includesEnd then high else high - 1I))
             | LiteralPattern(StringLit value) when valueTy = IrSized SizedInteger.U32 ->
                 match Chars.scalarOf value with
                 | Some scalar -> PInt(int64 scalar)

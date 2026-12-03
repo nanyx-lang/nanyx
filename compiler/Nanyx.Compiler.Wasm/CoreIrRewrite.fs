@@ -95,6 +95,7 @@ let rec mapVarsAndPlaces (var: Var -> Var) (depth: int -> int) (place: Place opt
         | PList(elements, rest) -> PList(List.map pattern elements, Option.map pattern rest)
         | PWildcard
         | PInt _
+        | PIntRange _
         | PFloat _
         | PBool _
         | PString _ -> p

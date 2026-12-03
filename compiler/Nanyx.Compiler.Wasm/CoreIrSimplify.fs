@@ -410,6 +410,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         | PWildcard, _ -> Matches []
         | PBind var, _ -> Matches [ var, value ]
         | PInt expected, (AInt actual | ASized(_, actual)) -> if expected = actual then Matches [] else Fails
+        | PIntRange(low, high), AInt actual -> if low <= actual && actual <= high then Matches [] else Fails
         | PBool expected, ABool actual -> if expected = actual then Matches [] else Fails
         | PString expected, AString actual -> if expected = actual then Matches [] else Fails
         | PTag(name, inner), _ ->

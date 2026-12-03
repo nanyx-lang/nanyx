@@ -168,8 +168,8 @@ module PatternSpace =
         | LiteralPattern (IntLit value) when fitsInt value -> Ints(int64 value, int64 value)
         | LiteralPattern (BoolLit value) -> Bool value
         | LiteralPattern literal -> Lit literal
-        | RangePattern(low, high) ->
-            match intOf low, intOf high with
+        | RangePattern(low, high, includesEnd) ->
+            match intOf low, intOf high |> Option.map (fun high -> if includesEnd then high else high - 1L) with
             | Some low, Some high when low <= high -> Ints(low, high)
             | _ -> uncertain
         | TagPattern(name, payload) -> Tag(name, payload |> Option.map (spaceOf certain) |> Option.defaultValue Any)

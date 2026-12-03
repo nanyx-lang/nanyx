@@ -134,7 +134,7 @@ let internal inferMatch
                             |> Result.map (fun (nextEnv, nextState, _) -> nextEnv, nextState))
                     List.fold step (Ok (env', state')) parts
                     |> Result.map (fun (nextEnv, nextState) -> nextEnv, nextState, mkTypedPattern pattern scrutineeTy)
-            | RangePattern(startExpr, endExpr) ->
+            | RangePattern(startExpr, endExpr, _) ->
                 match inferExpr env' state' startExpr with
                 | Error err -> Error err
                 | Ok (startTyped, nextState) ->

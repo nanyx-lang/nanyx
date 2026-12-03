@@ -94,7 +94,7 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | RecordMemberPattern(fields, hasRest) -> RecordMemberPattern(fields |> List.map (fun (n, p) -> n, pattern p), hasRest)
             | ListPattern(ps, rest) -> ListPattern(List.map pattern ps, Option.map pattern rest)
             | ListSplatMiddle(before, after) -> ListSplatMiddle(List.map pattern before, List.map pattern after)
-            | RangePattern(a, b) -> RangePattern(expr a, expr b)
+            | RangePattern(a, b, includesEnd) -> RangePattern(expr a, expr b, includesEnd)
             | GuardPattern predicate -> GuardPattern(expr predicate)
             | TagPattern(n, payload) -> TagPattern(n, Option.map pattern payload)
             | ArgumentTagPattern(n, args, payload) -> ArgumentTagPattern(n, expr args, Option.map pattern payload)

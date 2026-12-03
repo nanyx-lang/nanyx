@@ -169,11 +169,12 @@ A pattern.
 ## `PatternKind`
 
 ```nanyx fragment
-type PatternKind = #literal(Literal) | #name(string) | #wildcard | #unit | #else | #tuple(items: list(member5), hasRest: bool) | #constructor(name: string, patterns: list(member5)) | #members(members: list((string, member5)), hasRest: bool) | #list(items: list(member5), rest: #some(member5) | #none) | #listMiddle(before: list(member5), after: list(member5)) | #range(from: member10, to: member10) | #guard(member10) | #tag(name: string, payload: #some(member5) | #none) | #argumentTag(name: string, arguments: member10, payload: #some(member5) | #none) | #and(list(member5)) | #template(list(member3))
+type PatternKind = #literal(Literal) | #name(string) | #wildcard | #unit | #else | #tuple(items: list(member5), hasRest: bool) | #constructor(name: string, patterns: list(member5)) | #members(members: list((string, member5)), hasRest: bool) | #list(items: list(member5), rest: #some(member5) | #none) | #listMiddle(before: list(member5), after: list(member5)) | #range(from: member10, to: member10, includesEnd: bool) | #guard(member10) | #tag(name: string, payload: #some(member5) | #none) | #argumentTag(name: string, arguments: member10, payload: #some(member5) | #none) | #and(list(member5)) | #template(list(member3))
 ```
 
 What a pattern is. A list pattern's `rest` is the pattern after `...` at its end, and a
-`#listMiddle` has its `...` between the patterns before it and those after.
+`#listMiddle` has its `...` between the patterns before it and those after. A `#range` is
+`from..to`, or `from..<to` when it doesn't include its end.
 
 ## `TemplatePart`
 

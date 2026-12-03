@@ -114,14 +114,17 @@ let stringTemplatePattern (c: Cursor) =
     Pattern.at (c.SpanFrom start) (StringTemplatePattern parts)
 
 /// An integer and `..` and another, a range, or a literal alone. Only integers make ranges, so that `1.` is a float.
+/// `..<`, the `<` written straight after the dots, leaves the end out, as it does in an expression.
 let private literalOrRangePattern (c: Cursor) =
     let start = c.Start
     let integerOrRange () =
         let low, lowSpan = intLiteral c
         if c.Adjacent && c.Is DotDot then
             c.Take() |> ignore
+            let before = c.Adjacent && c.Is(Operator, "<")
+            if before then c.Take() |> ignore
             let high, highSpan = intLiteral c
-            Pattern.at (c.SpanFrom start) (RangePattern(Expression.at lowSpan (LiteralExpr low), Expression.at highSpan (LiteralExpr high)))
+            Pattern.at (c.SpanFrom start) (RangePattern(Expression.at lowSpan (LiteralExpr low), Expression.at highSpan (LiteralExpr high), not before))
         else Pattern.at (c.SpanFrom start) (LiteralPattern low)
     match c.Attempt integerOrRange with
     | Some pattern -> pattern

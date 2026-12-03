@@ -356,7 +356,7 @@ module SyntaxTree =
     and referencedNamesInPattern (pattern: Pattern) : string list =
         match pattern.Kind with
         | GuardPattern predicate -> referencedNames predicate
-        | RangePattern(startValue, endValue) -> referencedNames startValue @ referencedNames endValue
+        | RangePattern(startValue, endValue, _) -> referencedNames startValue @ referencedNames endValue
         | TagPattern(_, Some payload) -> referencedNamesInPattern payload
         | ArgumentTagPattern(_, arguments, payload) -> referencedNames arguments @ (payload |> Option.toList |> List.collect referencedNamesInPattern)
         | TuplePattern(patterns, _)

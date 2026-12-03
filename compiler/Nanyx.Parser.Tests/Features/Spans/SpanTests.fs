@@ -269,7 +269,7 @@ and private expressionsOfPattern (pattern: Pattern) =
     | RecordMemberPattern(members, _) -> members |> List.collect (snd >> expressionsOfPattern)
     | ListPattern (patterns, rest) -> (patterns @ Option.toList rest) |> List.collect expressionsOfPattern
     | ListSplatMiddle (before, after) -> (before @ after) |> List.collect expressionsOfPattern
-    | RangePattern (low, high) -> expressions low @ expressions high
+    | RangePattern (low, high, _) -> expressions low @ expressions high
     | GuardPattern predicate -> expressions predicate
     | TagPattern (_, payload) -> payload |> Option.toList |> List.collect expressionsOfPattern
     | ArgumentTagPattern (_, arguments, payload) -> expressions arguments @ (payload |> Option.toList |> List.collect expressionsOfPattern)
@@ -612,7 +612,7 @@ let ``each pattern spans its text, and nested patterns span theirs`` () =
             textOf source last.Span |> should equal "last"
         | other -> failwith $"Expected a list pattern with a middle splat, got %A{other}"
         match range.Kind with
-        | RangePattern (low, high) ->
+        | RangePattern (low, high, _) ->
             textOf source low.Span |> should equal "1"
             textOf source high.Span |> should equal "10"
         | other -> failwith $"Expected a range pattern, got %A{other}"

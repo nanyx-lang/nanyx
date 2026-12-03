@@ -387,6 +387,9 @@ and Pattern =
     | PWildcard
     /// An integer equal to this one, in the bits it is held in (see `intBits`).
     | PInt of int64
+    /// An integer from the first to the second, both included, in the bits it is held in: a range pattern, `| 1..9 ->`,
+    /// or `| 0..<10 ->` with its end less one.
+    | PIntRange of int64 * int64
     /// A float equal to this literal, compared in the width the value is held in: an `f32` for an `F32`.
     | PFloat of float
     | PBool of bool
@@ -723,6 +726,7 @@ module Pattern =
         | PGuard _
         | PWildcard
         | PInt _
+        | PIntRange _
         | PFloat _
         | PBool _
         | PString _ -> []
@@ -739,6 +743,7 @@ module Pattern =
         | PGuard _
         | PWildcard
         | PInt _
+        | PIntRange _
         | PFloat _
         | PBool _
         | PString _ -> pattern
@@ -933,6 +938,7 @@ module Print =
         match p with
         | PWildcard -> "_"
         | PInt value -> string value
+        | PIntRange(low, high) -> $"{low}..{high}"
         | PFloat value -> string value
         | PBool value -> if value then "true" else "false"
         | PTag(name, Some payload) -> $"#{name}({pattern indent payload})"
