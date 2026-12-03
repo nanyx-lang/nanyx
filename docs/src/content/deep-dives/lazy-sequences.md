@@ -163,7 +163,7 @@ computation lazy without saying so; and it is subtyping by another name, which c
 A range is an [interval](../stdlib/prelude-intervals): `a..b` is read as the prelude's `Interval.of(a, b)`, `a..<b` as
 `Interval.between(a, b)` and `a..` as `Interval.from(a)` (`InferCalls.inferRange`, `Seqs`). One written as a `for`'s
 input, or alone in `seq[...]`, is read as a sequence instead (`InferState.RangesAsSequences`): `seq.range(a, b)`,
-`seq.until(a, b)` or `seq.from(a)`, of any type with an `Enumerable` (its `succ`) and an `Ord`, and for `int`s the
+`seq.until(a, b)` or `seq.from(a)`, of any type with an `Enumerable` (its `next`) and an `Ord`, and for `int`s the
 prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed no instances. `seq[a..b]` is read as
 `__seqItself` of the range, so `seq[0..]` is pulled only as far as it is. The bounds are inferred once, before either call, which is checked with each bound by a name of its own
 (`RangeSyntax.bound`), so a range in a range's bound is not inferred again for each call
@@ -267,8 +267,10 @@ element of `seq[1..n]` makes four blocks: the `Sequence` record, the closure its
 and where it ends), and the `#next(x, rest)` it gives, a tag box and its payload tuple. Each stage of `seq.map` or
 `seq.filter` makes two more per element, its own `Sequence` record and closure for the rest. The `#next` it gives costs
 nothing: the stage's `match` arm takes the `#next` it pulled apart and builds its own of the same size, so it writes
-into the same blocks ([Reuse in place](reference-counting#reuse-in-place)). So `seq.range(1, n) \seq.toList` makes five
-blocks per element, the list's cell included, and a `seq.filter` and a `seq.map` folded with `seq.fold` seven.
+into the same blocks ([Reuse in place](reference-counting#reuse-in-place)). `seq.range(1, n)`, which steps by
+`Enumerable`'s `next` rather than counting as `seq[1..n]` does, makes one more, the `#some(x)` that `next` gives. So
+`seq.range(1, n) \seq.toList` makes six blocks per element, the list's cell included, and a `seq.filter` and a `seq.map`
+folded with `seq.fold` seven.
 
 A `yield` block costs what its calls do. `seq { for 1..n | i -> yield i }` is a map, so it makes six blocks per
 element, as `seq.map` over the range does: four for the range and two for the map's step. A loop whose body yields

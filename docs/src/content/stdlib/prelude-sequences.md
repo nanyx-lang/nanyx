@@ -75,22 +75,33 @@ sequence is pulled that far.
 
 ```nanyx fragment
 context Enumerable(a) = (
-  succ: a -> a
+  next: a -> #some(a) | #last
 )
 ```
 
-The values that come one after another, so that a range of them can be counted through: `succ`
-gives the value after `x`. A range, `first..last`, is an `Interval`, counted through from
-`first` up to `last` in steps of `succ`, stopping by their `Ord`. A type gets it by attaching
-`succ`, as `int` does.
+The values that come one after another, so that a range of them can be counted through: `next`
+gives the value after `x`, `#some(y)`, or `#last` when `x` is the last value of its type, as
+`true` is of `bool`'s and U+10FFFF of `char`'s. A range, `first..last`, is an `Interval`,
+counted through from `first` up to `last` in steps of `next`, stopping by their `Ord`, or at
+the last value. A type gets it by attaching `next`, as `int` does.
 
-## `int.succ`
+## `int.next`
 
 ```nanyx fragment
-def int.succ: int -> int
+def int.next: int -> #some(int) | #last
 ```
 
-The value after `n`: `n + 1`. `int`'s [`Enumerable`](#enumerable), which counts a range of `int`s.
+The value after `n`, `#some(n + 1)`, or `#last` for the largest `int`. `int`'s [`Enumerable`](#enumerable),
+which counts a range of `int`s.
+
+## `bool.next`
+
+```nanyx fragment
+def bool.next: bool -> #some(bool) | #last
+```
+
+The value after `b`: `#some(true)` after `false`, and `#last` after `true`. `bool`'s
+[`Enumerable`](#enumerable), so that `false..` is both.
 
 ## `seq.range`
 
@@ -98,9 +109,9 @@ The value after `n`: `n + 1`. `int`'s [`Enumerable`](#enumerable), which counts 
 def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a)
 ```
 
-The values from `first` up to `last`, both included, each the `succ` of the one before, as
-`seq[first..last]` gives them. Empty when `last` is less than `first`. It takes no `succ` of
-`last`, so a range can end at a value that has none, such as the last char.
+The values from `first` up to `last`, both included, each the `next` of the one before, as
+`seq[first..last]` gives them. Empty when `last` is less than `first`. It takes no `next` of
+`last`, so a range that ends at the last value of its type asks for nothing past it.
 
 ## `seq.until`
 
@@ -108,7 +119,7 @@ The values from `first` up to `last`, both included, each the `succ` of the one 
 def seq.until: [Enumerable(a), Ord(a)] a, a -> seq(a)
 ```
 
-The values from `first` up to `last`, which it leaves out, each the `succ` of the one before, as
+The values from `first` up to `last`, which it leaves out, each the `next` of the one before, as
 `seq[first..<last]` gives them. Empty when `last` is not more than `first`.
 
 ## `seq.from`
@@ -117,8 +128,8 @@ The values from `first` up to `last`, which it leaves out, each the `succ` of th
 def seq.from: [Enumerable(a)] a -> seq(a)
 ```
 
-The values from `first` up, each the `succ` of the one before, without end, as `seq[first..]`
-gives them.
+The values from `first` up, each the `next` of the one before, until the last value of their
+type, as `seq[first..]` gives them.
 
 ## `seq.unfold`
 
