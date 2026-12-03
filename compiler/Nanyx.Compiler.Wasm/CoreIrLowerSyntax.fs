@@ -38,6 +38,8 @@ and private storesBeforeValueOf callStores found (expr: Expression) =
     // intrinsic holds the box, or what it holds, in one (see `CoreIrRegions`).
     | FunctionCall(name, _, _) when name = CellSyntax.box || name = Intrinsics.boxNew || CoreIrRegions.isMutableArrayIntrinsic name -> true
     | FunctionCall(_, _, args) -> callStores expr || args |> List.exists storesBeforeValue
+    // A pipe is lowered as the call it stands for, `x \dbg` as `dbg(x)` (see `Complex`), so it stores if that does.
+    | Pipe(value, name, range, args) -> storesBeforeValueOf callStores found { expr with Kind = FunctionCall(name, range, pipeCallArguments value args) }
     | TupleExpr items
     | ListExpr items -> items |> List.exists storesBeforeValue
     | RecordExpr fields ->
