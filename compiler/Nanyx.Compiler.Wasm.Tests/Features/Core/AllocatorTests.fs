@@ -178,6 +178,21 @@ let ``Allocator - a string grown by copying reuses the copies it frees`` () =
     // The heap holds at most about two copies of the string, not every copy there was.
     Assert.True(acc - first < 3 * 20040, $"the last copy starts {acc - first} bytes past the first")
 
+[<Theory>]
+// Rounded up to a multiple of 4, each of these wraps around to 0, which `alloc` once took for a request of 0 (#3644).
+[<InlineData(-1)>]
+[<InlineData(-2)>]
+[<InlineData(-3)>]
+let ``Allocator - a size that wraps around when rounded up traps rather than giving a small block (#3644)`` (size: int) =
+    use allocator = instantiate ()
+    let trap = Assert.Throws<TrapException>(fun () -> allocator.Alloc size |> ignore)
+    Assert.Equal(TrapCode.Unreachable, trap.Type)
+
+[<Fact>]
+let ``Allocator - a request of 0 bytes is given a block of 4`` () =
+    use allocator = instantiate ()
+    Assert.Equal(4, allocator.BlockSize(allocator.Alloc 0))
+
 [<Fact>]
 let ``Allocator - grows the memory when the heap runs out`` () =
     use allocator = instantiate ()

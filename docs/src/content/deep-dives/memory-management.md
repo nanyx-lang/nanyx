@@ -190,6 +190,18 @@ words, so a few small classes cover them; larger objects (long strings, wide rec
   failing, and traps with `unreachable`. It writes no message itself, so a module that never prints imports nothing
   for it; `nanyx run` reports an `unreachable` in `__nanyx_alloc` as `Runtime error: out of memory`. A host other
   than the CLI does the same in its own runtime.
+- **Sizes that do not fit.** A size has to fit in 32 bits before `alloc` sees it, or a wrapped size gives a block
+  smaller than its object records ([#3644](https://github.com/nanyx-lang/nanyx/issues/3644)). `alloc` rounds a size up
+  to a multiple of 4, and the last 3 sizes below 4 GB wrap to 0, so where the rounded size is 0 it traps unless 0 was
+  asked for. That test runs only when the rounded size is 0, so it costs a block of any other size nothing.
+  Each helper that adds to a size first compares it with the largest it can add to (`WasmAllocator.outOfMemoryPast`):
+  `newCell` and `newObject` adding the header, `__nanyx_alloc_aligned8` its 12 bytes, `stringAlloc` the terminating
+  byte, and `stringConcat` the two lengths. A size past it is out of memory: the helper asks `alloc` for 4 GB less a
+  byte (`WasmAllocator.outOfMemory`), which traps, and is reported as any other trap in `alloc` is. An `int` that
+  becomes a size is checked as an `int`, before it is cut to 32 bits: `__nanyx_array_new` checks that the array's
+  block, its length times the size of an element and its length word, fits in 32 bits, and `__nanyx_string_new`,
+  which takes its length as an `i64`, that the length fits in a signed `i32`, as the string helpers read it. A
+  length of 0 or less is still an empty array or string.
 
 Small free blocks are never joined, with each other or with large ones, and the heap never shrinks: memory once
 grown is not given back to the host. `alloc` still searches the large list first-fit, so many large free blocks too

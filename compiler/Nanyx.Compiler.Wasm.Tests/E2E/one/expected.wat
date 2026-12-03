@@ -50,13 +50,14 @@
 
   (global $heap_ptr (mut i32) (i32.const 4356))
 
-  (func $__nanyx_alloc (param $size i32) (result i32)
+  (func $__nanyx_alloc (param $requested i32) (result i32)
+    (local $size i32)
     (local $link i32)
     (local $ptr i32)
     (local $found i32)
     (local $rest i32)
     (local $next i32)
-    local.get $size
+    local.get $requested
     i32.const 3
     i32.add
     i32.const -4
@@ -64,25 +65,21 @@
     local.tee $size
     i32.eqz
     if
+      local.get $requested
+      if
+        unreachable
+      end
       i32.const 4
       local.set $size
     end
     local.get $size
     i32.const 256
     i32.le_u
-    if (result i32)
+    if
       i32.const 4092
       local.get $size
       i32.add
-    else
-      i32.const 4352
-    end
-    local.set $link
-    local.get $size
-    i32.const 256
-    i32.le_u
-    if
-      local.get $link
+      local.tee $link
       i32.load
       local.tee $ptr
       if
@@ -94,6 +91,8 @@
         return
       end
     else
+      i32.const 4352
+      local.set $link
       block $empty
         loop $search
           local.get $link
@@ -417,6 +416,14 @@
   (func $__nanyx_new_object (param $size i32) (param $info i32) (result i32)
     (local $block i32)
     local.get $size
+    i32.const -9
+    i32.gt_u
+    if
+      i32.const -1
+      call $__nanyx_alloc
+      drop
+    end
+    local.get $size
     i32.const 8
     i32.add
     call $__nanyx_alloc
@@ -475,6 +482,14 @@
   )
   (func $__nanyx_string_alloc (param $len i32) (result i32)
     (local $s i32)
+    local.get $len
+    i32.const -2
+    i32.gt_u
+    if
+      i32.const -1
+      call $__nanyx_alloc
+      drop
+    end
     local.get $len
     i32.const 1
     i32.add
