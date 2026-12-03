@@ -69,6 +69,9 @@ let ``The HTTP host is shipped beside the compiler, and takes a port, 3000 by de
 let ``The playground host is shipped beside the compiler, and depends only on the console's interface package`` () =
     let host = (manifestOf "nanyx.playground.host").Declares.Value
     Assert.Equal(("playground.host", Some "playground.prelude"), (host.Module, host.Prelude))
+    // Its runner, the page's script and the worker's, is found as any host's is (#3680).
+    Assert.Equal(Some(System.IO.Path.Combine(ShippedPackages.directoryOf "nanyx.playground.host", "runner")), host.Runner)
+    Assert.True(System.IO.File.Exists(System.IO.Path.Combine(host.Runner.Value, "playground.js")))
     let manifest = manifestOf "nanyx.playground.host"
     Assert.Equal(("nanyx.playground.host", Toolchain.version), (manifest.Name, manifest.Version))
     Assert.Equal<string list>([ "nanyx.cli" ], manifest.Dependencies |> List.map _.Name)

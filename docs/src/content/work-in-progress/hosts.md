@@ -191,11 +191,6 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
   declares in its manifest, with their defaults: a misspelt key is an error, and so is a value of another kind than its
   default. Whether to check them against a record type the host exports, as Nanyx types are checked, is open
   ([#2746](https://github.com/nanyx-lang/nanyx/issues/2746)).
-- **Host code in another language.** A browser host needs JavaScript beside the module. How does a host package carry
-  it, and how does the build write it out? The playground host ships its runner in `packages/nanyx.playground.host/runner`,
-  outside its `sources`, which the compiler built for the browser publishes with the page; a general mechanism is open.
-  The proposal is a runner directory the host's manifest names, which `nanyx build` writes beside the module
-  ([#3680](https://github.com/nanyx-lang/nanyx/issues/3680)).
 - **Composing hosts.** Language-level, or a dedicated host? See [Composing hosts](#composing-hosts).
 - **Loading a host extension's native code** under `nanyx run`, and its imports in a component. See
   [Host extensions](#host-extensions-for-what-needs-native-code).

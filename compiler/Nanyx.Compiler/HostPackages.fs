@@ -6,7 +6,8 @@ open Parser.Program.DataValues
 /// Packages that are hosts. A host package says so in its own manifest, in its `package`'s `host` field:
 /// `host = (root = "cli.host", prelude = "cli.prelude")` names its root module, which exports `run`, and the
 /// module whose exports every module of a program it runs sees without importing them, if it has one, and
-/// `settings = (port = 3000)`, if it takes any, the settings a program may give it, with their defaults.
+/// `settings = (port = 3000)`, if it takes any, the settings a program may give it, with their defaults, and
+/// `runner = "runner"`, if it has one, the directory of files that `nanyx build` writes beside the module.
 /// `Manifest.check` checks the field; this reads it. A program names its host in its own manifest's `host` (see
 /// `Manifest.HostEntry`).
 module HostPackages =
@@ -37,6 +38,10 @@ module HostPackages =
     /// `settings = (port = 3000)`.
     let settingsField = "settings"
 
+    /// The field of a host's declaration that names the directory, relative to its manifest, of the files that run a
+    /// program built for it, which `nanyx build` writes beside the module: `runner = "runner"` (see `Host.Runner`).
+    let runnerField = "runner"
+
     let private text (fields: DataField list) (name: string) =
         match DataValue.field name fields with
         | Some { DataField.Value = { DataValue.Data = DataString text } } -> Some text
@@ -61,10 +66,22 @@ module HostPackages =
                             | Some { DataField.Value = { DataValue.Data = DataRecord built } } ->
                                 Option.map2 (fun componentRoot world -> { Root = componentRoot; World = world; Library = text built libraryField; CoreRoot = root }) (text built rootField) (text built worldField)
                             | _ -> None
-                        { Package = name; Module = root; Prelude = text host preludeField; Directory = directory; Settings = settings; Component = built; FilesInMemory = text host filesInMemoryField })
+                        let runner = text host runnerField |> Option.map (fun runner -> Path.GetFullPath(Path.Combine(directory, runner)))
+                        { Package = name; Module = root; Prelude = text host preludeField; Directory = directory; Settings = settings; Component = built; FilesInMemory = text host filesInMemoryField; Runner = runner })
                 | _ -> None
             | _ -> None
         | _ -> None
+
+    /// Writes the files of `host`'s runner, if it has one, into `directory`, beside the module built for it, each at its
+    /// path in the runner and over any file there.
+    let writeRunner (host: Host) (directory: string) =
+        match host.Runner with
+        | Some runner ->
+            for file in Directory.GetFiles(runner, "*", SearchOption.AllDirectories) do
+                let target = Path.Combine(directory, Path.GetRelativePath(runner, file))
+                Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
+                File.Copy(file, target, true)
+        | None -> ()
 
     /// The error for naming the package `name` as a host when its manifest doesn't declare it one.
     let notAHost (name: string) =

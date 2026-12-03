@@ -6,8 +6,8 @@ open System.IO.Compression
 open System.Security.Cryptography
 
 /// The `.nyxpkg` format, a package as it is published and downloaded: a zip of its manifest, at the zip's root, its
-/// readme and licence if it has them (see `documents`), and the source files its `sources` select, at their paths
-/// relative to it. Packing is deterministic, whatever machine packs:
+/// readme and licence if it has them (see `documents`), the source files its `sources` select, and a host's runner (see
+/// `Host.Runner`), at their paths relative to it. Packing is deterministic, whatever machine packs:
 /// each file is written as UTF-8 with LF line endings and no byte-order mark, the entries are in order of their paths,
 /// stored rather than compressed, and they all have the same time, permissions and platform, so the same commit packs to
 /// the same bytes, and the same SHA-256, from a Windows checkout with CRLF line endings as from a Linux one. Stored,
@@ -73,9 +73,22 @@ module PackageArchive =
     /// by any of the names a licence is usually given.
     let documents = [ "README.md"; "LICENSE"; "LICENSE.md"; "LICENSE.txt" ]
 
-    /// The bytes of `package`'s manifest, each of its `documents` that is there, and each of its source files, each at
-    /// its path relative to the manifest, as a packed package holds them (see `normalizedText`); or an error at each that
-    /// isn't UTF-8.
+    /// The files of a host's runner, if `package` is a host with one (see `Host.Runner`), each at its path relative to
+    /// the package's manifest and its bytes: as `normalizedText` writes it if it is UTF-8 text, and as it is if it isn't,
+    /// as an image is.
+    let private runnerFiles (package: Package) : (string * byte array) list =
+        match package.Manifest.Declares |> Option.bind _.Runner with
+        | Some runner when Directory.Exists runner ->
+            Directory.GetFiles(runner, "*", SearchOption.AllDirectories)
+            |> List.ofArray
+            |> List.map (fun file ->
+                let bytes = File.ReadAllBytes file
+                PackageModules.relativePath package.Manifest.Root file, defaultArg (normalizedText bytes) bytes)
+        | _ -> []
+
+    /// The bytes of `package`'s manifest, each of its `documents` that is there, each of its source files, and its
+    /// runner's files if it is a host with one, each at its path relative to the manifest, as a packed package holds them
+    /// (see `normalizedText`); or an error at each source file or document that isn't UTF-8.
     let private packedFiles (package: Package) : Result<(string * byte array) list, Diagnostic list> =
         let root = package.Manifest.Root
         let present = documents |> List.map (fun name -> Path.Combine(root, name)) |> List.filter File.Exists
@@ -83,7 +96,7 @@ module PackageArchive =
             package.Manifest.Path :: present @ package.Sources
             |> List.map (fun file -> PackageModules.relativePath root file, normalizedText (File.ReadAllBytes file))
         match files |> List.filter (snd >> Option.isNone) with
-        | [] -> Result.Ok(files |> List.map (fun (name, bytes) -> name, bytes.Value))
+        | [] -> Result.Ok((files |> List.map (fun (name, bytes) -> name, bytes.Value)) @ runnerFiles package |> List.distinctBy fst)
         | notText ->
             notText
             |> List.map (fun (name, _) ->
