@@ -74,16 +74,23 @@ worker/wrapper does for a function that returns a constructed value (`CoreIrTagR
 - **A call that takes the tag apart at once**, `let t = f(args)` followed by a `match t` that reads `t` nowhere else,
   calls the second version, and each arm reads the payload from its slot before anything else, so that no other call
   can overwrite it. An arm that names no payload takes it too, so that it is dropped. A call whose `match` binds the
-  whole value, tests the payload against a pattern, or has a wildcard that can match a tag with a payload, keeps the
+  whole value, tests the payload against a pattern (`#some(x, rest)`'s tuple, or `#some(3)`), has a wildcard that can
+  match a tag with a payload, or tests a tag the function never gives, as an arm case-of-case copied in can, keeps the
   cell, and calls the function itself.
 - **The function itself** becomes a wrapper that calls its second version and builds the cell, for every other use:
   a result that is kept or passed on, a closure over the function, and an export. A function no call takes apart
   keeps its own body, and has no second version.
 - **Not every function.** Only one whose result is a union of tags some of which have payloads, and not a state machine
-  ([Async](./async)), whose result its caller reads only once it carries on, nor a cached value's.
+  ([Async](./async)), whose result its caller reads only once it carries on, nor a cached value's. Nor one that gives a
+  value of another union held alike where its own is given, with a tag whose payload is held otherwise: `allSome` gives
+  an element of a `list(#some(int) | #none)`, a `#none`, as its own `#some(list(int)) | #none`, whose `#some` would leave
+  an `i64` where its caller takes an `i32`. Leaving one out takes apart the tail calls to it in the others.
+- **Only after inlining.** With `--no-inline` no function has a second version, so the two can be compared.
 
 A loop of 1,000 calls of a recursive `half: int -> #some(int) | #none` matched at once allocates nothing, and nor do
-1,000 `map.get`s that find their keys (`TagReturnTests.fs`).
+1,000 `map.get`s that find their keys (`TagReturnTests.fs`). A `map.get` that finds its key went from 1,513 fuel and
+one allocation to 1,315 and none, and a `list.find` in a list of ten from 1,380 and two to 663 and one
+(`TagReturnBenchmarks.fs`).
 
 ## Value representation
 
