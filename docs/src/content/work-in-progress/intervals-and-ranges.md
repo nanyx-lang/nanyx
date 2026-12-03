@@ -112,9 +112,10 @@ not read through `Iterable`, so passing a range around doesn't make it slower to
 
 # Collection literals
 
-A range alone in a square-bracket literal is expanded: `[1..5]` is the list `[1, 2, 3, 4, 5]`, and `Array[1..5]` and
-`seq[1..5]` are an array and a sequence of the same. It is `[...(1..5)]` without the dots, as
-[spreads](../standard-tools/errors#nyx0258) take anything `Iterable`. `seq[0..]` is lazy and endless.
+**Built**, but for `seq[0..]`: a range alone in a square-bracket literal is expanded, `[1..5]` is the list
+`[1, 2, 3, 4, 5]`, and `Array[1..5]` and `seq[1..5]` are an array and a sequence of the same
+([Ranges](../tour/ranges)). It is `[...(1..5)]` without the dots, as [spreads](../standard-tools/errors#nyx0258) take
+anything `Iterable`. `seq[0..]` is to be lazy and endless, which comes with step 4: today it collects its values.
 
 So `1..10` is always an interval, whatever is expected where it is written, and a collection of its values is asked for
 by name:
@@ -123,8 +124,9 @@ by name:
 def evens = seq[1..10] \seq.filter { x -> x % 2 == 0 }
 ```
 
-A range beside other elements, `[0, 2..4]`, is an error for now, as is `[1..5, 7..9]`: whether that is the elements or
-two intervals isn't decided. Write `[0] ++ [2..4]`.
+A range beside other elements, `[0, 2..4]`, is an error for now ([NYX0336](../standard-tools/errors#nyx0336)), as is
+`[1..5, 7..9]`: whether that is the elements or two intervals isn't decided. Write `[0] ++ [2..4]`. Parentheses don't
+make a range a value here, since the parser keeps none: `[(1..5)]` is expanded too.
 
 **Decided 2026-12-02:** a range alone in a literal is expanded, and a range beside other elements is an error.
 
@@ -139,10 +141,11 @@ element: `| [1..9] ->` matches a list of one number from 1 to 9, not the expande
    instances for `int`, `float`, every dimension and `Instant`.
 2. **The type.** Done: `Bound`, `Interval` and the first operations, with `Interval.loop`, `Interval.toSeq`, `\by` and
    `Interval.toString`, are in the prelude ([prelude: intervals](../stdlib/prelude-intervals)).
-3. **Collection literals.** A range alone in a square-bracket literal is expanded, and one beside other elements is an
-   error. This lands before ranges change, so the docs' `seq[1..10] \seq.map` works on both sides of it.
+3. **Collection literals.** Done: a range alone in a square-bracket literal is expanded, and one beside other elements
+   is NYX0336. `seq[a..]` stays to do with step 4.
 4. **`..` and `..<` make intervals.** The lexer and parser read `..<`, `__range` makes an `Interval`, `for` lowers an
-   interval of `int`s or `char`s to a counting loop, and range patterns take `..<`.
+   interval of `int`s or `char`s to a counting loop, `seq[a..b]` is the interval's `toSeq`, lazy, and range patterns
+   take `..<`.
 5. **Slicing by interval.** The standard library's slicing functions, of arrays, slices, lists and strings, take an
    interval of indices, `xs \slice(2..<5)`, with an open end for the rest, `xs \slice(2..)`.
 6. **Docs.** The [Ranges](../tour/ranges) tour page, the lazy sequences deep dive and the standard library's pages say

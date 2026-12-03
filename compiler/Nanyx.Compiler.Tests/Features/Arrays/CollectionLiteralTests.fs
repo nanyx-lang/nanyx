@@ -167,3 +167,27 @@ def spread: Array(int) = [...ys]
 let ``A literal ending a lambda whose result is a type variable stays a list`` () =
     let typeOf = asciiTypeIn (compileClean "def mk = { -> [1, 2] }\n")
     Assert.Equal("() -> list(int)", typeOf "mk")
+
+[<Fact>]
+let ``A range alone in a literal is its values, of the type the literal builds`` () =
+    let source =
+        normalized """def xs = [1..5]
+def a = Array[1..3]
+def s = set[1..3]
+def built: Array(int) = [1..3]
+def counted = seq[1..3]
+"""
+    Assert.Equal<string list>(
+        [ "list(int)"; "array(int)"; "set(int)"; "array(int)"; "seq(int)" ],
+        typesOf source [ "xs"; "a"; "s"; "built"; "counted" ])
+
+[<Fact>]
+let ``A range beside other items in a literal is NYX0336, at the range`` () =
+    let cases =
+        [ "def xs = [0, 2..4]\n", "2..4"
+          "def xs = { ys: list(int) -> [1..5, ...ys] }\n", "1..5"
+          "def xs = Array[2..4, 9]\n", "2..4" ]
+    for source, range in cases do
+        let code, _, text = onlyDiagnostic (normalized source)
+        Assert.Equal(DiagnosticCodes.RangeBesideItems.Code, code)
+        Assert.Equal(range, text)

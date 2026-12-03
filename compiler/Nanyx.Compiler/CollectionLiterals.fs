@@ -44,6 +44,12 @@ let inferSpread (infer: Infer) (env: TypeEnv) (state: InferState) (expr: Express
             Error [ Diagnostics.at DiagnosticCodes.InvalidCollectionSpread operand.Span
                         $"A spread in a square-bracket literal takes something that can be iterated, such as a list, an array, a set or a sequence, not a '{Unifier.typeText state.TypeDefs ty}'" ]
 
+/// `literal`, whose items are `segments`, inferred as the list of them with each spread read as `inferSpread` reads it,
+/// which is recorded in `ReadAs` to be written as it.
+let private asSpread (infer: Infer) (env: TypeEnv) (state: InferState) (literal: Expression) (segments: Choice<Expression list, Expression> list) =
+    let list = { literal with Kind = (CollectionSyntax.listOf literal.Span segments).Kind }
+    infer env state list |> Result.map (fun (typed, next) -> typed, { next with ReadAs = next.ReadAs |> Map.add literal.Id list })
+
 /// `literal`, a list literal with a spread in it, `[a, ...xs]`, which the parser writes `[a] ++ xs`, when one of its
 /// spreads is not a list: inferred as the list of its items with each spread read as `inferSpread` reads it, which is
 /// recorded in `ReadAs` to be written as it. None when every spread is a list, or a type nothing has settled, so the
@@ -56,11 +62,29 @@ let spreading (infer: Infer) (env: TypeEnv) (state: InferState) (literal: Expres
             | Ok (typed, seen) -> spreadFunction (Unifier.unalias (resolveSoFar seen typed.Type)) = Some CollectionSyntax.spreadList
             | Error _ -> true
         let spreads = segments |> List.choose (function Choice2Of2 operand -> Some operand | Choice1Of2 _ -> None)
-        if spreads |> List.forall isList then None
-        else
-            let list = { literal with Kind = (CollectionSyntax.listOf literal.Span segments).Kind }
-            Some (infer env state list |> Result.map (fun (typed, next) -> typed, { next with ReadAs = next.ReadAs |> Map.add literal.Id list }))
+        if spreads |> List.forall isList then None else Some (asSpread infer env state literal segments)
     | None -> None
+
+/// `literal`, `[a..b]`, read as the spread of the range, `[...(a..b)]`, which makes a list of its values (see
+/// `CollectionSyntax.LoneRange`). None for any other expression.
+let expandedRange (infer: Infer) (env: TypeEnv) (state: InferState) (literal: Expression) : Result<TypedExpr * InferState, Diagnostic list> option =
+    match literal.Kind, CollectionSyntax.segments literal with
+    | CollectionSyntax.LoneRange _, Some segments -> Some (asSpread infer env state literal segments)
+    | _ -> None
+
+/// The error for a range written beside other items in `literal`, `[0, 2..4]` or `[1..5, ...xs]`: whether it stands for
+/// its values or for the interval isn't decided, so neither is written yet. None when it has none.
+let rangeBesideItems (literal: Expression) : Diagnostic option =
+    match literal.Kind with
+    | CollectionSyntax.LoneRange _ -> None
+    | _ ->
+        CollectionSyntax.segments literal
+        |> Option.bind (List.tryPick (function
+            | Choice1Of2 items -> items |> List.tryFind (fun item -> match item.Kind with RangeSyntax.Call _ -> true | _ -> false)
+            | Choice2Of2 _ -> None))
+        |> Option.map (fun range ->
+            Diagnostics.at DiagnosticCodes.RangeBesideItems range.Span
+                "A range in a square-bracket literal is expanded only when it is the literal's one item, as in `[1..5]`: join two literals with `++`, as in `[0] ++ [2..4]`")
 
 /// Whether a literal of `ty`, expected where `literal` is written, is built through the type's `fromArray`: a list's
 /// items stay a list, and a map's entries a map, as does anything without a name a definition can be attached to.

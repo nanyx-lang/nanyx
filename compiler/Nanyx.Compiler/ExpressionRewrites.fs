@@ -85,6 +85,12 @@ module internal ExpressionRewrites =
                 match kind with
                 | FunctionCall(name, _, [ operand ]) when name = CollectionSyntax.spread -> spreadAsRead node operand
                 | other -> other)
+        // The items of `current`, a literal, whose items are rewritten as `kind`: `[a..b]` is a spread of its range as
+        // written, though its range is rewritten as the call it is read as (see `CollectionSyntax.LoneRange`).
+        let segmentsOf (current: Expression) (kind: ExpressionKind) =
+            match current.Kind, kind with
+            | CollectionSyntax.LoneRange _, ListExpr [ range ] -> Some [ Choice1Of2 []; Choice2Of2 range ]
+            | _ -> CollectionSyntax.segments { current with Kind = kind }
         if readAs.IsEmpty then
             expr
         else
@@ -95,15 +101,15 @@ module internal ExpressionRewrites =
                 // A literal read as the call that builds the type expected of it (see `CollectionLiterals.targeted`) takes
                 // its items as they are rewritten, in the list of them the call is given, whose spreads are read too.
                 | _, Some { Kind = CollectionSyntax.Construct _ & FunctionCall(callee, span, [ { Kind = FunctionCall(arrayOf, arraySpan, [ items ]) } as array ]) }
-                    when (CollectionSyntax.segments { current with Kind = kind }).IsSome ->
-                    let written = CollectionSyntax.withSegments items (CollectionSyntax.segments { current with Kind = kind }).Value |> spreadsAsRead
+                    when (segmentsOf current kind).IsSome ->
+                    let written = CollectionSyntax.withSegments items (segmentsOf current kind).Value |> spreadsAsRead
                     FunctionCall(callee, span, [ { array with Kind = FunctionCall(arrayOf, arraySpan, [ written ]) } ])
                 // A list literal read as the list of its items with its spreads read (see `CollectionLiterals.spreading`)
                 // takes its items as they are rewritten, and its spreads are read too. The typed tree can hold that list
                 // already, as it does in a top-level def's value, whose spreads are rewritten as they are.
                 | BinaryOp(_, _, left, right), Some { Kind = BinaryOp(_, _, readLeft, readRight) } when left.Id = readLeft.Id && right.Id = readRight.Id -> kind
-                | _, Some ({ Kind = BinaryOp _ } as read) when (CollectionSyntax.segments { current with Kind = kind }).IsSome ->
-                    (CollectionSyntax.withSegments read (CollectionSyntax.segments { current with Kind = kind }).Value |> spreadsAsRead).Kind
+                | _, Some ({ Kind = BinaryOp _ } as read) when (segmentsOf current kind).IsSome ->
+                    (CollectionSyntax.withSegments read (segmentsOf current kind).Value |> spreadsAsRead).Kind
                 // `a ?? b` is read as a call that takes `b` in a lambda (see `CoalesceOperator`), which keeps its node.
                 | CoalesceOperator.Call(left, right), Some { Kind = FunctionCall(callee, span, [ _; Kind (Lambda(parameters, _, takesUnit)) as fallback ]) } ->
                     FunctionCall(callee, span, [ left; { fallback with Kind = Lambda(parameters, right, takesUnit) } ])

@@ -294,9 +294,17 @@ module CollectionSyntax =
     let spreadSeq = "__spreadSeq"
     let spreadIterable = "__spreadIterable"
 
+    /// `[a..b]`, a literal whose one item is a range: its values, as the spread `[...(a..b)]` would give them (see the
+    /// Intervals and ranges page). A range beside other items is no such literal.
+    let (|LoneRange|_|) (kind: ExpressionKind) =
+        match kind with
+        | ListExpr [ { Kind = RangeSyntax.Call _ } as range ] -> Some range
+        | _ -> None
+
     /// The items of a literal as the parser writes it, each a run of elements or a spread: `[a, b]` is one run,
     /// `[a, ...xs]` is `[a] ++ xs`, whose list runs span the whole literal, and `[k => v]` is a call to `__map` with a
-    /// list of the entries as tuples (see `MapSyntax`). None for any other expression.
+    /// list of the entries as tuples (see `MapSyntax`). `[a..b]` is read as the spread `[...(a..b)]`, which the parser
+    /// writes `[] ++ (a..b)` (see `LoneRange`). None for any other expression.
     let segments (literal: Expression) : Choice<Expression list, Expression> list option =
         let segment (x: Expression) =
             match x.Kind with
@@ -307,6 +315,7 @@ module CollectionSyntax =
             | BinaryOp("++", None, a, b) when x.Span = literal.Span -> segment a :: flatten b
             | _ -> [ segment x ]
         match literal.Kind with
+        | LoneRange range -> Some [ Choice1Of2 []; Choice2Of2 range ]
         | ListExpr items -> Some [ Choice1Of2 items ]
         | BinaryOp("++", None, _, _) -> Some (flatten literal)
         | FunctionCall(name, _, [ Kind (ListExpr entries) ]) when name = MapSyntax.builtIn -> Some [ Choice1Of2 entries ]
