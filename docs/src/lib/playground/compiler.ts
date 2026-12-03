@@ -167,6 +167,8 @@ export async function compileAndRun(
   const outcome = await compiler.compile(files);
   if (!outcome.wasm) {
     terminal.diagnostics(outcome.diagnostics, "diagnostic");
+    // A compile that gives no program says why; one that doesn't is the compiler's mistake, which isn't left silent.
+    if (outcome.diagnostics.length === 0) terminal.notice("The compiler gave no program, and said nothing of why.", "diagnostic");
     return null;
   }
   terminal.diagnostics(outcome.diagnostics, "warning");
