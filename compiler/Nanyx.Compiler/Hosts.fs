@@ -39,7 +39,11 @@ type Host =
       Component: HostComponent option
       /// The root whose `run` runs the entry point with its files in memory, over the real ones, if it has one: what
       /// `nanyx run --files-in-memory` builds a program from (see `InMemory`).
-      FilesInMemory: string option }
+      FilesInMemory: string option
+      /// Whether a core module built under it exports its start as `__nanyx_start`, for whatever runs it to call once
+      /// it has the instance, rather than running it when the module is instantiated: the browser host's page has to
+      /// read the module's memory while the program runs (`start = #exported` in its manifest).
+      ExportsStart: bool }
 
     /// The host's root module as an import names it: `nanyx.cli.host/cli.host`.
     member host.Import = $"{host.Package}/{host.Module}"

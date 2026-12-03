@@ -70,7 +70,8 @@ and three clicks went round `update` and were drawn. It needed no change to the 
 
 - **The start has to be exported.** A core module runs its entry from its start section, during
   `WebAssembly.instantiate`, before the page has the instance, so `render` has no memory to read the tree from. The
-  playground's build exports the start instead (`WasmOptions.ExportStart`); `nanyx build` has no way to ask for it.
+  playground's build exports the start instead. A host now asks for that with `start = #exported` in its manifest
+  ([Writing a host](../advanced/hosts)), which the browser host will.
 - **The runner has nowhere to live.** The page's script and the worker's are a host's, but a host package can't ship
   them for `nanyx build` to write out (see [Hosts](./hosts#open-questions)).
 - **A view written with tags directly doesn't check.** A tag in a lambda's body doesn't get its payload's type from the
@@ -95,7 +96,8 @@ The browser host's prelude re-exports it.
 # Plan
 
 1. **What the host needs from the toolchain**, which can be done in either order:
-   - A host's manifest asks for its program's start to be exported ([#3679](https://github.com/nanyx-lang/nanyx/issues/3679)).
+   - A host's manifest asks for its program's start to be exported: built
+     ([#3679](https://github.com/nanyx-lang/nanyx/issues/3679)).
    - A host package ships a runner directory that `nanyx build` writes beside the module
      ([#3680](https://github.com/nanyx-lang/nanyx/issues/3680)).
    - `nanyx.html` ([#3681](https://github.com/nanyx-lang/nanyx/issues/3681)).
