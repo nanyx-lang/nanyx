@@ -986,6 +986,32 @@ let rec internal resolveValueInstances (env: TypeEnv) (state: InferState) (value
     | RecordExpr fields -> fields |> List.map (function NamedField(_, item) | PositionalField item -> item) |> resolveEach
     | _ -> Ok state
 
+/// The type `ty` of `name`, a def named as a value at `span`, whose type before it was instantiated is `generalTy`,
+/// requiring too each parameterised context its type writes that a host provides and that no instance where it is
+/// named does: its callers pass it, as the host passes the `update` of a browser app's entry the `Later(Msg)` its `run`
+/// loads with a `use` (#3703). Any other parameterised context is found where the def is named, as before (see
+/// `ofNamedValue`).
+let internal withHostInstancesCarried (env: TypeEnv) (state: InferState) (name: Identifier) (span: SourceSpan) (generalTy: Ty) (ty: Ty) : Ty * InferState =
+    match Unifier.unalias ty, contextRequirementsOf env state name with
+    | TyFunc(input, output, own), Some contexts ->
+        let signature = contextSignatureOf env state name
+        let carried, next =
+            contexts
+            |> List.fold (fun (carried, current) ctx ->
+                match ctx.Kind with
+                | TypeApply(ctxName, args) when current.HostContexts.Contains ctxName && isParameterizedContext current ctx ->
+                    let argTys, argTysAsRead, _, read = contextArgTysAtCall current Map.empty signature generalTy ty args
+                    // An instance in scope, or one in scope for arguments still open, which this settles, as a call does.
+                    if (instanceInScope env read ctxName argTys).IsSome then carried, current
+                    else
+                        match settleInstanceInScope env read ctxName argTys span with
+                        | Some settled -> carried, settled
+                        | None -> carried @ [ TyApply(ctxName, argTysAsRead) ], read
+                | _ -> carried, current) ([], state)
+        if carried.IsEmpty then ty, state
+        else TyFunc(input, output, own @ carried |> List.distinct), next
+    | _ -> ty, state
+
 /// `resolveValueInstances` for each argument of `call`, once the call has settled its type: `apply(println, 7)` passes
 /// `println` with `ToString(int)`, and `fold(xs, 0, math.max)` passes `math.max` with `Ord(int)`.
 let internal resolveReferenceInstances (env: TypeEnv) (state: InferState) (call: Expression) : Result<InferState, Diagnostic list> =
