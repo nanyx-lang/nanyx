@@ -1,0 +1,228 @@
+---
+title: "prelude: intervals"
+description: The values of an ordered type between two ends, and counting through them
+order: 7.6
+---
+
+`Interval(a)` is the values of an ordered type between a start and an end: the numbers from 1 to 10, the instants of a
+working day, the strings before `"m"`. It is in the [prelude](prelude), so no import is needed. Each end includes its
+value, leaves it out, or is open, and an interval whose start is after its end is empty.
+
+```nanyx
+def day = Interval.between(Instant.epoch, Instant.epoch \shift(1d))
+
+println(Interval.of(1, 10) \Interval.contains(10))
+println(Interval.between(1, 10) \Interval.contains(10))
+println(Interval.of(1, 10) \Interval.intersect(Interval.of(5, 20)))
+println(day \Interval.length)
+println(day \Interval.by(6 * 60min) \seq.toList \list.length)
+
+for Interval.of(1, 3) | n -> println(n)
+-- true
+-- false
+-- 5..10
+-- #some(1d)
+-- 4
+-- 1
+-- 2
+-- 3
+```
+
+An interval of a type whose values come one after another, an `Enumerable` one such as `int` or `char`, is
+[`Iterable`](prelude-sequences), so a `for` loop counts through it. One of any type a difference moves, an
+[`Offset`](../advanced/contexts#offseta) one such as `float` or `Instant`, is counted through in steps with
+[`Interval.by`](#intervalby).
+
+# Reference
+
+<!-- The reference below is generated from the doc comments in stdlib/ and packages/ by `nanyx stdlib-docs`: edit those, not this. -->
+
+## `Bound`
+
+```nanyx fragment
+type Bound(a) = #including(a) | #excluding(a) | #open
+```
+
+One end of an [`Interval`](#interval): a value it includes, a value it leaves out, or none, at the start
+of an interval that has no start or the end of one that has no end.
+
+## `Interval`
+
+```nanyx fragment
+type Interval(a) = (start: Bound(a), end: Bound(a))
+```
+
+The values of an ordered type between a start and an end: the instants of a working day, the
+numbers from 0 to 1, the versions from 2.0 up. Either end includes its value, leaves it out, or
+is open, so that the interval goes on without end that way. One whose start is after its end is
+empty, and contains nothing.
+
+`Interval.of(1, 10)` includes both ends and `Interval.between(start, end)` leaves its end out,
+so that intervals that meet, as an hour's and the next hour's do, share no value. An interval of a type whose values come one after another,
+an `Enumerable` one such as `int` or `char`, can be counted through, as a `for` loop does;
+one of any type that a difference moves, an `Offset` one, can be counted through in steps
+with [`Interval.by`](#intervalby).
+
+## `Interval.of`
+
+```nanyx fragment
+def Interval.of: [Ord(a)] a, a -> Interval(a)
+```
+
+The values from `first` to `last`, both included.
+
+## `Interval.between`
+
+```nanyx fragment
+def Interval.between: [Ord(a)] a, a -> Interval(a)
+```
+
+The values from `first` up to `last`, which it leaves out, so that `between(a, b)` and
+`between(b, c)` share no value. `between(a, a)` is empty.
+
+## `Interval.from`
+
+```nanyx fragment
+def Interval.from: [Ord(a)] a -> Interval(a)
+```
+
+The values from `first` up, without end.
+
+## `Interval.after`
+
+```nanyx fragment
+def Interval.after: [Ord(a)] a -> Interval(a)
+```
+
+The values after `x`, which it leaves out, without end.
+
+## `Interval.before`
+
+```nanyx fragment
+def Interval.before: [Ord(a)] a -> Interval(a)
+```
+
+The values before `x`, which it leaves out, without start.
+
+## `Interval.all`
+
+```nanyx fragment
+def Interval.all: Interval(a)
+```
+
+Every value, with neither start nor end: what [`Interval.intersect`](#intervalintersect) starts from.
+
+## `Interval.contains`
+
+```nanyx fragment
+def Interval.contains: [Ord(a)] Interval(a), a -> bool
+```
+
+Whether `i` contains `x`: `Interval.of(1, 10) \contains(10)` is `true`, and
+`Interval.between(1, 10) \contains(10)` is `false`.
+
+## `Interval.isEmpty`
+
+```nanyx fragment
+def Interval.isEmpty: [Ord(a)] Interval(a) -> bool
+```
+
+Whether `i` contains no value: its start is after its end, or at it with either left out. An
+interval of a type with values between any two, such as `float`, is empty only then; one of
+`int`s that leaves out both 1 and 2 is empty too, which this doesn't see.
+
+## `Interval.intersect`
+
+```nanyx fragment
+def Interval.intersect: [Ord(a)] Interval(a), Interval(a) -> Interval(a)
+```
+
+The values both `i` and `j` contain: empty if they share none.
+`Interval.of(1, 10) \intersect(Interval.of(5, 20))` is `Interval.of(5, 10)`.
+
+## `Interval.overlaps`
+
+```nanyx fragment
+def Interval.overlaps: [Ord(a)] Interval(a), Interval(a) -> bool
+```
+
+Whether `i` and `j` share a value.
+
+## `Interval.hull`
+
+```nanyx fragment
+def Interval.hull: [Ord(a)] Interval(a), Interval(a) -> Interval(a)
+```
+
+The smallest interval that contains both `i` and `j`, and the values between them:
+`Interval.of(1, 3) \hull(Interval.of(7, 9))` is `Interval.of(1, 9)`. An empty one adds nothing.
+
+## `Interval.clamp`
+
+```nanyx fragment
+def Interval.clamp: [Ord(a)] Interval(a), a -> a
+```
+
+`x` moved into `i`: the value at its start if `x` is before it, the value at its end if `x` is
+after it, and `x` itself otherwise. An end that leaves out its value still moves `x` to it.
+
+## `Interval.length`
+
+```nanyx fragment
+def Interval.length: [Sub(a, delta = b), Ord(a)] Interval(a) -> #some(b) | #unbounded
+```
+
+How far `i` reaches: its end less its start, `#unbounded` when either is open. An empty one's
+is its start less its start, nothing. `Interval.of(1, 10) \length` is `#some(9)`, and an
+interval of instants' length is a `Time`.
+
+## `Interval.toString`
+
+```nanyx fragment
+def Interval.toString: [ToString(a), Ord(a)] Interval(a) -> string
+```
+
+`i` as a range writes it, `1..10`, `1..<10` or `1..`, each end written by `show`; any other as
+its constructor writes it, `Interval(start = #excluding(1), end = #open)`.
+
+## `Interval.shift`
+
+```nanyx fragment
+def Interval.shift: [Offset(a, delta = b), Ord(a)] Interval(a), b -> Interval(a)
+```
+
+`i` with both its ends moved by `d`: `Interval.of(1, 3) \shift(10)` is `Interval.of(11, 13)`.
+
+## `Interval.toSeq`
+
+```nanyx fragment
+def Interval.toSeq: [Enumerable(a), Ord(a)] Interval(a) -> seq(a)
+```
+
+The values of `i`, from its start, each the `succ` of the one before: `Interval.of(1, 5) \toSeq`
+is 1, 2, 3, 4 and 5. One with no end goes on without end, and one with no start crashes, as it
+has no first value.
+
+## `Interval.loop`
+
+```nanyx fragment
+def Interval.loop: [Enumerable(a), k, Ord(a)] Interval(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each value of `i`, as [`Interval.toSeq`](#intervaltoseq) gives them, until it gives something
+other than `#continue`, which is the result; `#done` when it reaches the end. An interval of an
+`Enumerable` type is `Iterable` by it, so a `for` loop counts through one.
+
+## `Interval.by`
+
+```nanyx fragment
+def Interval.by: [Offset(a, delta = b), Ord(a)] Interval(a), b -> seq(a)
+```
+
+The values of `i` in steps of `step` from its start: `day \by(15min)` is every quarter of an
+hour of an interval of instants, `day`, and `Interval.of(0.0, 1.0) \by(0.1)` is eleven
+floats. The `n`th value is the start moved by `step` taken `n` times, so floats don't drift. A
+start left out is stepped past. A step that doesn't move forward crashes, as does an interval
+with no start.
+
+<!-- End of the generated reference. -->

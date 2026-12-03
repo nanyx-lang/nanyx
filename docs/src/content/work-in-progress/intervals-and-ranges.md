@@ -4,9 +4,9 @@ description: "One generic type for a stretch of any ordered values, with ranges 
 order: 3
 ---
 
-> **Status: decided, being built.** The design below was settled on 2026-12-02. Only its points and differences are
-> built so far;
-> [Build order](#build-order) says what comes first, and [Open ideas](#open-ideas) what is left for later.
+> **Status: decided, being built.** The design below was settled on 2026-12-02. Its points and differences and the
+> [`Interval` type](../stdlib/prelude-intervals) are built; `..` doesn't make one yet. [Build order](#build-order) says
+> what is left, and [Open ideas](#open-ideas) what is for later.
 
 The standard library will have one type for a stretch of ordered values, `Interval(a)`: the instants between two times,
 the numbers between 0 and 1, the versions from 2.0 up. It is generic over any type with an order, so the library needs
@@ -137,8 +137,8 @@ element: `| [1..9] ->` matches a list of one number from 1 to 9, not the expande
 
 1. **Points and differences.** Done: `Negate` is split out of `Sub` (#3608), `Sub` has its `delta`, and `Offset` has
    instances for `int`, `float`, every dimension and `Instant`.
-2. **The type.** `Bound`, `Interval` and the first operations in the prelude, with `Interval.loop`, `Interval.toSeq` and
-   `\by`.
+2. **The type.** Done: `Bound`, `Interval` and the first operations, with `Interval.loop`, `Interval.toSeq`, `\by` and
+   `Interval.toString`, are in the prelude ([prelude: intervals](../stdlib/prelude-intervals)).
 3. **Collection literals.** A range alone in a square-bracket literal is expanded, and one beside other elements is an
    error. This lands before ranges change, so the docs' `seq[1..10] \seq.map` works on both sides of it.
 4. **`..` and `..<` make intervals.** The lexer and parser read `..<`, `__range` makes an `Interval`, `for` lowers an
