@@ -332,7 +332,7 @@ module internal ImportMerging =
                 HostContexts =
                     if merged.ProvidesContexts importedOrigin then
                         exportedTypeDefs
-                        |> Map.filter (fun name info -> info.IsContext && info.Parameters.IsEmpty && isSelected name)
+                        |> Map.filter (fun name info -> info.IsContext && isSelected name)
                         |> Map.keys
                         |> Seq.fold (fun acc name -> acc |> Set.add (ModuleLinking.importedName qualifier name)) state.HostContexts
                     else state.HostContexts

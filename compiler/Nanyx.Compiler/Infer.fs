@@ -248,7 +248,8 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             // host provides that an unannotated function was inferred to require, once it is inferred (`f >> shout` is
             // a `[Console]` function); any other ambient context it requires, a module's own instance or `Memory`'s
             // scope, is found where it is named. A parameterised context is found where it is named, but by type, once
-            // a call settles it (see `resolveCallInstances`).
+            // a call settles it (see `resolveCallInstances`), but for one a host provides that nothing there does, which
+            // its callers pass too (see `withHostInstancesCarried`).
             let inferredAmbient =
                 inferredAmbientContexts env state (canonicalName env state name)
                 |> Option.filter (fun contexts -> Set.isSubset contexts state.HostContexts)
@@ -279,6 +280,7 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
                     match contextRequirementsOf env state name with
                     | Some written -> ContextVariables.ofNamedValue written scheme.Type ty next
                     | None -> ty, next
+                let ty, next = withHostInstancesCarried env next name expr.Span scheme.Type ty
                 // Each by the name its module declares it under, as the signatures of the functions it is passed to
                 // write it (`Console` for `c.Console`), and a scoped one of a scope of its own.
                 let ty, next =

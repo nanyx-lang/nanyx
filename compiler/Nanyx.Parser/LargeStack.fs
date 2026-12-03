@@ -8,7 +8,7 @@ module Nanyx.LargeStack
 let private size = 1024 * 1024 * 1024
 
 /// Runs `action` on a thread with a stack of `stackSize` bytes, waiting for it, and gives its result or raises what it
-/// raised.
+/// raised, with the stack it raised it with.
 let runWithStack (stackSize: int) (action: unit -> 'T) : 'T =
     let mutable result = Unchecked.defaultof<'T>
     let mutable error: exn option = None
@@ -21,7 +21,10 @@ let runWithStack (stackSize: int) (action: unit -> 'T) : 'T =
     thread.Start()
     thread.Join()
     match error with
-    | Some ex -> raise ex
+    // Raised again with the stack it was thrown with, which names where in the work it failed.
+    | Some ex ->
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex).Throw()
+        result
     | None -> result
 
 /// Runs `action` on a thread with a large stack, waiting for it, and gives its result or raises what it raised. In the
