@@ -70,7 +70,8 @@ the playground host from a seed the page gives it; the browser host would provid
 
 # Plan
 
-1. **The page version**, on the browser host: the menus, human moves, the "Check moves" switch and the scoreboard.
+1. **The page version**, on the [browser host](./browser-host): the menus, human moves, the "Check moves" switch and
+   the scoreboard ([#3685](https://github.com/nanyx-lang/nanyx/issues/3685)).
 2. **The game tree view**, and the source pane with its playground link.
 
 # Open questions

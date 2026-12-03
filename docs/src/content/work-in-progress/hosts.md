@@ -14,7 +14,7 @@ Each host takes one entry shape and provides a set of contexts:
 
 | Host | Entry shape | Provides |
 | --- | --- | --- |
-| Browser host | a record of `init`, `update` and `view` | `Dom & Fetch & Clock & Log` |
+| Browser host | a record of `init`, `update` and `view` | `Clock & Log & Random` |
 | Plugin / sandbox host | host-defined | only what the embedder grants |
 | Test host | test functions | fakes or recorders of the contexts the code under test requires |
 
@@ -25,29 +25,10 @@ browser app needs a host of its own.
 
 ## A browser host
 
-A browser app is a different host, because the browser owns the main loop. The entry can't run to completion and exit:
-it returns, and the browser calls back into the module for each event. So the entry shape is a description of the app
-rather than a procedure, as in Elm:
-
-```nanyx fragment
-module main
-
-@entry
-def main = (
-  init = Model(count = 0)
-  update = { model, message -> ... }
-  view = { model -> ... }
-)
-```
-
-Decided: **a host whose platform can't block is Elm-style for now.** Effects such as fetching and timers come back to
-`update` as messages. A host that can't suspend doesn't provide `Async`, so a program whose entry needs it is an error
-there.
-
-The host provides contexts for what a page can do (`Dom`, `Fetch`, `Clock`, `Log`) and none for what it can't
-(`FileSystem`, `Env`). A library that requires `[FileSystem]` is then a compile error under the browser host, by the
-same check as for any other host. It provides `Random` from `crypto.getRandomValues`. How it picks up a change to the
-code without losing its model is on [Hot reloading](./hot-reloading).
+A browser app is a different host, because the browser owns the main loop: the page has to go on handling events while
+the program runs. So the entry is a description of the app rather than a procedure, as in Elm: a record of `init`,
+`update` and `view`. The host runs it in a web worker, which can block waiting for the page's next event, and
+provides contexts only for what a page can do. The design and its plan are on [Browser host](./browser-host).
 
 Unlike the WASI worlds, this host's imports have no standard on the other side. The host package has to ship the
 JavaScript that implements them, and `nanyx build` has to write that file out beside the module (see
@@ -194,8 +175,8 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 
 # Plan
 
-1. **The browser host**: `init`, `update` and `view`, with `Dom`, `Clock` and `Log`, and the JavaScript it ships
-   beside the module. The [Nim demo](./nim-demo) is its first user.
+1. **The browser host**: `init`, `update` and `view`, and the JavaScript it ships beside the module, as
+   [Browser host](./browser-host#plan) plans. The [Nim demo](./nim-demo) is its first user.
 2. **The test host**: built ([Test builds](../deep-dives/test-builds)).
 3. **The rest of [Serving HTTP](#serving-http).** The HTTP host's component root, exporting `wasi:http/handler`, is
    built ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)).
@@ -213,6 +194,8 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 - **Host code in another language.** A browser host needs JavaScript beside the module. How does a host package carry
   it, and how does the build write it out? The playground host ships its runner in `packages/nanyx.playground.host/runner`,
   outside its `sources`, which the compiler built for the browser publishes with the page; a general mechanism is open.
+  The proposal is a runner directory the host's manifest names, which `nanyx build` writes beside the module
+  ([#3680](https://github.com/nanyx-lang/nanyx/issues/3680)).
 - **Composing hosts.** Language-level, or a dedicated host? See [Composing hosts](#composing-hosts).
 - **Loading a host extension's native code** under `nanyx run`, and its imports in a component. See
   [Host extensions](#host-extensions-for-what-needs-native-code).
