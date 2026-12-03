@@ -9,3 +9,8 @@ export nanyx.html/attribute (Attribute, property, flag, style, class, id, value,
 
 export nanyx/random (Random)
 export nanyx/clock (Clock)
+export nanyx/async (Async)
+export nanyx.http/client (Http, HttpError)
+export nanyx.http/request (Request, Method)
+export nanyx.http/response (Response)
+export browser.host (Later, later)
