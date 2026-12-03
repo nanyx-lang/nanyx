@@ -338,9 +338,13 @@ type private Inliner
                 | None -> nested loopDepth last
             Chain.rebuild (fun rebuild next -> rebuild next) (List.ofSeq rebuilt) last
 
-        // An expression that is not a chain, with the sequences inside it gone over.
+        // A link's value, with the sequences inside it gone over. A chain is a temporary's value when it is the subject of
+        // a match that is an argument of a tag, tuple or record being built, and is evaluated where it is used, so the
+        // calls in it are inlined there, as in a branch (#3638).
         and nested (loopDepth: int) (e: Expr) : Expr =
             match e.Kind with
+            | Let _
+            | Do _ -> sequence loopDepth e
             | If(condition, ifTrue, ifFalse) -> { e with Kind = If(condition, sequence loopDepth ifTrue, sequence loopDepth ifFalse) }
             | Match(scrutinees, arms) ->
                 { e with Kind = Match(scrutinees, arms |> List.map (fun arm -> { arm with Body = sequence loopDepth arm.Body })) }

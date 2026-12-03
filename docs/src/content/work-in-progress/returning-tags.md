@@ -26,12 +26,9 @@ def after: int -> int = { n ->
 }
 ```
 
-compiles to a compare and an add. The allocation is left where the call is not inlined:
+compiles to a compare and an add, and so does such a `match` in a tag's or tuple's arguments, as `seq.range` writes
+`#next(first, match next(first) ...)`. The allocation is left where the call is not inlined:
 
-- **Where the inliner doesn't reach.** A call that is the subject of a `match` inside a tag's or tuple's arguments is
-  not inlined, though the same call bound with `def` first is. `seq.range`, `seq.until` and `seq.from` build
-  `#next(first, match next(first) ...)`, so since `Enumerable`'s member became `next: a -> #some(a) | #last`, each of
-  their steps allocates a `#some`.
 - **Where members aren't known.** A `for` over an interval reaches `loopUpTo` through `Iterable`, which is not
   specialised on `Enumerable` and `Ord`, so it calls `next` through a closure.
 - **A recursive function, or one over the size limit.** No inlining helps: every `map.get` that finds its key
@@ -65,9 +62,10 @@ benchmark.
 # The plan
 
 1. **Inline a call in a constructor's argument**
-   ([#3638](https://github.com/nanyx-lang/nanyx/issues/3638)). A call whose value a `match` takes apart inside a tag's,
-   tuple's or record's arguments is inlined as a `let`'s value is. This takes the `#some` out of `seq.range`,
-   `seq.until` and `seq.from`, and out of anyone's code written the same way.
+   ([#3638](https://github.com/nanyx-lang/nanyx/issues/3638)). Done: a call in a chain that is a temporary's value is
+   inlined where the temporary is evaluated ([Inlining](../deep-dives/inlining#inlining)). `seq.range(1, n)` folded
+   went from 1,435 fuel and 5 allocations a value to 1,216 and 4, and `seq.from(1)` taken and folded from 2,246 and 7
+   to 2,027 and 6.
 2. **Count through an interval without a tag**
    ([#3639](https://github.com/nanyx-lang/nanyx/issues/3639)). A `for` over an interval is specialised on its
    `Enumerable` and `Ord` members, as `Interval.loop` called directly is, and `loopUpTo` and `countedUpTo` carry the
