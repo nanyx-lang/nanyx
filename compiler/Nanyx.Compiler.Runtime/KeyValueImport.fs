@@ -28,15 +28,18 @@ module KeyValueImport =
     let directoryIn (root: string) = Path.Combine(root, ".nanyx", "keyvalue")
 
     /// The store's entries, which every request's instance shares, kept in the file `file` when it is given: read from it
-    /// when the store is made, and written to it after each change, so that they outlive the server.
+    /// when the store is made, and written to it after each change, so that they outlive the server. The file is one JSON
+    /// object of strings, read and written without `JsonSerializer`, whose reflection the published `nanyx` is trimmed
+    /// without.
     type Store(file: string option) =
         let entries = SortedDictionary<string, string>(StringComparer.Ordinal)
         do
             file
             |> Option.filter File.Exists
             |> Option.iter (fun file ->
-                for KeyValue(key, value) in JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText file) do
-                    entries.[key] <- value)
+                use document = JsonDocument.Parse(File.ReadAllText file)
+                for property in document.RootElement.EnumerateObject() do
+                    entries.[property.Name] <- property.Value.GetString())
 
         /// Writes the entries to the file, through another beside it, so that a server stopped while it writes leaves the
         /// file as it was.
@@ -48,7 +51,13 @@ module KeyValueImport =
                 let gitignore = Path.Combine(directory, ".gitignore")
                 if not (File.Exists gitignore) then File.WriteAllText(gitignore, "# What this project's KeyValue keeps under nanyx run, kept out of git.\n*\n")
                 let written = file + ".new"
-                File.WriteAllText(written, JsonSerializer.Serialize(entries, JsonSerializerOptions(WriteIndented = true)))
+                do
+                    use stream = File.Create written
+                    use writer = new Utf8JsonWriter(stream, JsonWriterOptions(Indented = true))
+                    writer.WriteStartObject()
+                    for KeyValue(key, value) in entries do
+                        writer.WriteString(key, value)
+                    writer.WriteEndObject()
                 File.Move(written, file, true))
 
         /// A store kept in the project with root `root`, in `store.json` in `directoryIn root`.
