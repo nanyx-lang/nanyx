@@ -21,6 +21,7 @@ const escapeControls = (json) =>
  * program ends, with `trap`, the trap's message, if it trapped.
  */
 export async function start(container) {
+  reloadOnRebuild();
   if (!globalThis.crossOriginIsolated) {
     container.textContent =
       "This page has to be served cross-origin isolated, with the headers Cross-Origin-Opener-Policy: same-origin " +
@@ -86,6 +87,30 @@ export async function start(container) {
   };
   worker.postMessage({ module, shared });
   return done;
+}
+
+/** Where `nanyx run` answers the number of the build it serves, which goes up each time it builds the program again. */
+const reloadPath = "/__nanyx/reload";
+
+/**
+ * Reloads the page when `nanyx run` has built the program again: asks for the build's number twice a second, and
+ * reloads when it changes. Served any other way, nothing answers there, and the page never asks again.
+ */
+async function reloadOnRebuild() {
+  const ask = async () => {
+    try {
+      const response = await fetch(reloadPath, { cache: "no-store" });
+      return response.ok ? (await response.text()).trim() : null;
+    } catch {
+      return null;
+    }
+  };
+  const served = await ask();
+  if (served === null) return;
+  setInterval(async () => {
+    const now = await ask();
+    if (now !== null && now !== served) location.reload();
+  }, 500);
 }
 
 /** The key of `view`, if it is an element that has one. */

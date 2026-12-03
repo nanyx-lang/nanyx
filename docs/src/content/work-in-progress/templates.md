@@ -6,7 +6,7 @@ order: 3.5
 
 `nanyx new` makes a console program today: a manifest with the console host and the official linter, and a
 `src/main.nyx` that prints "Hello, World!". With `--host nanyx.http.host` it makes a server instead, whose `@entry`
-answers `/` and `/hello/<name>` ([`nanyx new`](../standard-tools/command-line#nanyx-new)). Anything more starts by
+answers `/` and `/hello/<name>`, and with `--host nanyx.browser.host` a counter in a web page ([`nanyx new`](../standard-tools/command-line#nanyx-new)). Anything more starts by
 editing that: the [Simple HTTP Server](../walkthroughs/http-server) walkthrough, for one, has you add `nanyx.redis` and write
 the handlers that keep state before the server does anything of its own. A template goes further: it scaffolds a whole
 starting point, ready to run and to test.
@@ -60,7 +60,7 @@ host for those who write them.
 
   (c) is the likely answer. It starts small and leaves room for others' templates, but whether templates written by
   others are wanted at all is open.
-- **How `--template` and `--host` meet.** `--host` chooses the host, of the two the compiler ships that a program runs under, and writes the smallest `@entry` that fits it (`NewPackage.starters`). Does
+- **How `--template` and `--host` meet.** `--host` chooses the host, of the three the compiler ships that a program runs under, and writes the smallest `@entry` that fits it (`NewPackage.starters`). Does
   `--template http` replace it, or do both stay, with `--template` taking the host it names and `--host` an error
   beside a template that names one?
 - **Choosing one when none is given.** Does `nanyx new` with no `--template` ask which one, when it runs in a

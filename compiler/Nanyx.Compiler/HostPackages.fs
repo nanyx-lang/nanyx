@@ -95,7 +95,16 @@ module HostPackages =
                 let target = Path.Combine(directory, Path.GetRelativePath(runner, file))
                 Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
                 File.Copy(file, target, true)
-            let program = System.Text.Json.JsonSerializer.Serialize(dict [ "module", moduleFile ])
+            // Written without `JsonSerializer`, whose reflection the published nanyx, which is trimmed, turns off.
+            let program =
+                use buffer = new MemoryStream()
+                (
+                    use writer = new System.Text.Json.Utf8JsonWriter(buffer)
+                    writer.WriteStartObject()
+                    writer.WriteString("module", moduleFile)
+                    writer.WriteEndObject()
+                )
+                System.Text.Encoding.UTF8.GetString(buffer.ToArray())
             File.WriteAllText(Path.Combine(directory, programFile), program + "\n")
         | None -> ()
 

@@ -66,6 +66,11 @@ type Host =
 
     /// The directory of the WIT the host's component root is written against.
     member host.WitDirectory = System.IO.Path.Combine(host.Directory, "wit")
+
+    /// Whether a program built for the host runs in a web page: its runner has an `index.html`, the page, as the browser
+    /// host's has. `nanyx run` builds such a program and serves the directory it wrote, rather than running it.
+    member host.RunsInPage = host.Runner |> Option.exists (fun runner -> System.IO.File.Exists(System.IO.Path.Combine(runner, "index.html")))
+
 /// A definition marked `@entry`, and the call of its host's `run` with it that `Attributes.applyAttributes` made up.
 type EntryPoint =
     { /// The node of the `@entry` attribute.
@@ -114,6 +119,10 @@ module Hosts =
     /// The package of the HTTP host the compiler ships, whose entry point answers a request: what `nanyx new --host`
     /// can name in place of the console host.
     let httpPackage = "nanyx.http.host"
+
+    /// The package of the browser host the compiler ships, whose entry point is an app's `init`, `update` and `view`: what
+    /// `nanyx new --host` can name in place of the console host.
+    let browserPackage = "nanyx.browser.host"
 
     /// The package of the playground host the compiler ships, a stand-in for the console host in a web page: what a
     /// script runs under in the compiler built for the browser (`Nanyx.Browser`), unless it names another.

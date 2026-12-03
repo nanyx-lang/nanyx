@@ -182,10 +182,10 @@ internal static partial class CliCommands
     }
 
     /// <summary>
-    /// Make a new package: a .nyxp manifest and src/main.nyx, whose @entry prints a greeting, or with --host nanyx.http.host answers a request.
+    /// Make a new package: a .nyxp manifest and src/main.nyx, whose @entry prints a greeting, with --host nanyx.http.host answers a request, or with --host nanyx.browser.host is a counter in a web page.
     /// </summary>
     /// <param name="name">The package's name: lower case, with words separated by dots, as in acme.web.</param>
-    /// <param name="host">The host the package runs under: nanyx.cli.host, the console host, which is the default, or nanyx.http.host, the HTTP host.</param>
+    /// <param name="host">The host the package runs under: nanyx.cli.host, the console host, which is the default; nanyx.http.host, the HTTP host; or nanyx.browser.host, the browser host.</param>
     /// <param name="directory">Where to make it, which must be new or empty; the default is the name's last segment.</param>
     [Consolo("new")]
     public static int New(string name, [Consolo("host")] string? host = null, params string[] directory) => NewIn(Shell.Process, name, directory, host);
@@ -356,6 +356,15 @@ internal static partial class CliCommands
         if (NoProgramInTestPackage(shell, package) is { } testPackage)
         {
             return testPackage;
+        }
+
+        // A program that runs in a web page is built and served, for the browser to run.
+        if (package.Host is { } pageHost && pageHost.Value.RunsInPage)
+        {
+            var pageRefused = memoryCheck == MemoryCheck.Check ? "--check-memory" : memoryCheck == MemoryCheck.Report ? "--memory"
+                : profile is not null ? "--profile" : dbgTo is not null ? "--dbg-to" : filesInMemory ? "--files-in-memory"
+                : debug is not null ? "--debug" : record is not null ? (record.Record is not null ? "--record" : "--replay") : null;
+            return ServePage(shell, package, single is null ? [] : [single], host, pageRefused);
         }
 
         if (filesInMemory)

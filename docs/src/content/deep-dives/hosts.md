@@ -277,7 +277,8 @@ in progress.
   serves the compiler's page; `canReadInput` says whether it is, and when it isn't, the worker gets no buffer and a
   program's input has ended before it starts.
 - **The browser host.** `packages/nanyx.browser.host` declares itself a host with `host = (root = "browser.host",
-  prelude = "browser.prelude", start = #exported, runner = "runner")`, and depends on `nanyx.html`. Its `run` takes
+  prelude = "browser.prelude", settings = (port = 3000), start = #exported, runner = "runner")`, and depends on
+  `nanyx.html`. Its `run` takes
   `(init: m, update: [Clock, Random] (m, a) -> m, view: [Clock, Random] m -> Html(a))`, `use`s `Random` and `Clock` on
   its imports, and loops for ever: it calls `view`, writes the view as JSON and gives it to `nanyx:browser`'s `render`,
   numbering the view's handlers in the order it writes them; then `nextEvent` blocks until the page says which handler
@@ -301,6 +302,17 @@ in progress.
   number when the event fires; an event that comes while the program is busy waits, and is given once the next view is
   drawn, resolved against that view, with a later input of the same element replacing one that waits.
   `RunBrowserHostTests.fs` builds apps under the host and runs the loop against a page of its own in Wasmtime.
+- **Serving a page.** A host whose runner has an `index.html` runs its programs in a web page (`Host.RunsInPage`), so
+  `nanyx run` of a package under it doesn't run the program: `CliCommands.ServePage` builds it as `nanyx build --core`
+  does, into `out/`, and serves that with `SiteServer.serve` (`Nanyx.Compiler.Runtime/SiteServer.fs`) on the host's
+  `port` setting. Every answer has `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy:
+  require-corp` and `Cache-Control: no-store`; a path names a file of `out/` (a directory its `index.html`), never one
+  outside it, and a file is read when it is asked for. A `FileSystemWatcher` on the package's directory sees a change
+  to a `.nyx` file or the manifest outside `out/` and `.nanyx/`, and, once the writes have stopped for 200 ms, builds
+  again; each build that succeeds adds one to the number `SiteServer.reloadPath`, `/__nanyx/reload`, answers. The
+  runner's page asks for that number when it starts, and, when it gets one, asks twice a second and reloads when it
+  changes; served by anything else, it gets no number and never asks again. Options that change how a program runs
+  (`--debug`, `--check-memory`, `--profile`, `--record` and the like) are refused for such a package.
 - **The browser's default host.** `Script.compileUnder` compiles a script that runs under a shipped host of the
   caller's choosing unless its `::host` names another (`Script.readFromUnder`, and `Package.scriptModules`, which take
   the default host); `nanyx run` and the language server pass the console host. `BrowserCompiler.Compile`
