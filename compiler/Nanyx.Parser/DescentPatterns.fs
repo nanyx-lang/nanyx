@@ -89,17 +89,8 @@ let private templateBinder (c: Cursor) : Pattern * TypeExpr option =
 /// hole binds, with its type and spec where they are written.
 let stringTemplatePattern (c: Cursor) =
     let start = c.Start
-    let parts = ResizeArray<TemplatePart>()
-    // Each run of text that isn't empty is noted, as an expression's are.
-    let addText (token: Token) =
-        let written = c.Text token
-        let text = written.Substring(1, written.Length - 2)
-        if text <> "" then
-            c.NoteStringText (token.Start + 1) (token.End - 1)
-            match StringEscapes.decode text with
-            | Some value -> parts.Add(TemplateText value)
-            | None -> reportBadEscape c (token.Start + 1) text
-    addText (c.Expect StringStart)
+    let pieces = ResizeArray [ c.Expect StringStart ]
+    let holes = ResizeArray<TemplatePart>()
     let mutable going = true
     while going do
         let binder, typeExpr = templateBinder c
@@ -110,12 +101,17 @@ let stringTemplatePattern (c: Cursor) =
                 let span = { written with Start = written.Start + 1; StartColumn = written.StartColumn + 1 }
                 Some (SourceSpan.textIn c.Source span, span)
             else None
-        parts.Add(TemplateHole(binder, typeExpr, spec))
-        if c.Is StringMiddle then addText (c.Take())
+        holes.Add(TemplateHole(binder, typeExpr, spec))
+        if c.Is StringMiddle then pieces.Add(c.Take())
         else
-            addText (c.Expect StringEnd)
+            pieces.Add(c.Expect StringEnd)
             going <- false
-    Pattern.at (c.SpanFrom start) (StringTemplatePattern(List.ofSeq parts))
+    // Each text that isn't empty, as an expression's are, with the hole after it.
+    let parts =
+        [ for index, text in List.indexed (stringTexts c (List.ofSeq pieces)) do
+              if text <> "" then TemplateText text
+              if index < holes.Count then holes[index] ]
+    Pattern.at (c.SpanFrom start) (StringTemplatePattern parts)
 
 /// An integer and `..` and another, a range, or a literal alone. Only integers make ranges, so that `1.` is a float.
 let private literalOrRangePattern (c: Cursor) =

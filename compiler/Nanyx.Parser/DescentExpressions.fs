@@ -117,28 +117,16 @@ let private fieldsToExpr (fields: RecordField list) (span: SourceSpan) =
         Expression.at span (TupleExpr(fields |> List.choose (function PositionalField e -> Some e | NamedField _ -> None)))
     | _ -> Expression.at span (RecordExpr fields)
 
-/// A double-quoted string: its text decoded, with each hole's expression, or a literal when it has none.
+/// A double-quoted or `"""` string: its text, with each hole's expression, or a literal when it has none.
 let rec private doubleQuoted (c: Cursor) : Expression =
     let start = c.Start
-    let decoded (offset: int) (text: string) =
-        match StringEscapes.decode text with
-        | Some value -> value
-        | None -> reportBadEscape c offset text
-    let parts = ResizeArray<StringPart>()
-    // Each run of text that isn't empty is noted.
-    let addText (token: Token) =
-        let written = c.Text token
-        let text = written.Substring(1, written.Length - 2)
-        if text <> "" then
-            c.NoteStringText (token.Start + 1) (token.End - 1)
-            parts.Add(StringText(decoded (token.Start + 1) text))
     // A string with no holes is read the same way.
     if c.Is StringLiteral then
-        addText (c.Take())
-        let text = parts |> Seq.choose (function StringText text -> Some text | StringExpr _ -> None) |> String.concat ""
-        Expression.at (c.SpanFrom start) (LiteralExpr(StringLit text))
+        let token = c.Take()
+        Expression.at (c.SpanFrom start) (LiteralExpr(StringLit (stringTexts c [ token ]).Head))
     else
-    addText (c.Expect StringStart)
+    let pieces = ResizeArray [ c.Expect StringStart ]
+    let holes = ResizeArray<StringPart>()
     let mutable going = true
     while going do
         let hole = try expression Crossing c with NoMatch -> c.GiveUp "a hole that doesn't read, which is a mistake"
@@ -148,16 +136,20 @@ let rec private doubleQuoted (c: Cursor) : Expression =
             let written = c.SpanOf token
             let span = { written with Start = written.Start + 1; StartColumn = written.StartColumn + 1 }
             let spec = Expression.at span (LiteralExpr(StringLit(SourceSpan.textIn c.Source span)))
-            parts.Add(StringExpr(Expression.at (c.SpanFrom hole.Span.Start) (FunctionCall(FormatSyntax.builtIn, None, [ hole; spec ]))))
-        else parts.Add(StringExpr hole)
+            holes.Add(StringExpr(Expression.at (c.SpanFrom hole.Span.Start) (FunctionCall(FormatSyntax.builtIn, None, [ hole; spec ]))))
+        else holes.Add(StringExpr hole)
         if not (c.Is StringMiddle || c.Is StringEnd) then c.GiveUp "a hole that doesn't read, which is a mistake"
-        if c.Is StringMiddle then addText (c.Take())
+        if c.Is StringMiddle then pieces.Add(c.Take())
         else
-            addText (c.Expect StringEnd)
+            pieces.Add(c.Expect StringEnd)
             going <- false
-    let span = c.SpanFrom start
-    if parts |> Seq.exists (function StringExpr _ -> true | StringText _ -> false) then Expression.at span (InterpolatedString(List.ofSeq parts))
-    else Expression.at span (LiteralExpr(StringLit(parts |> Seq.choose (function StringText text -> Some text | StringExpr _ -> None) |> String.concat "")))
+    // Each text that isn't empty, with the hole after it.
+    let texts = stringTexts c (List.ofSeq pieces)
+    let parts =
+        [ for index, text in List.indexed texts do
+              if text <> "" then StringText text
+              if index < holes.Count then holes[index] ]
+    Expression.at (c.SpanFrom start) (InterpolatedString parts)
 
 /// `name = value` or `value`, a field of a record or tuple, or an argument. `name? = value` gives an optional field an
 /// option as it is (see `OptionalFieldSyntax`).

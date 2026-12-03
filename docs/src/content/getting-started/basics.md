@@ -78,7 +78,7 @@ For operator behavior, see [Operators](../tour/operators). For range syntax, see
 
 # Strings
 
-There are two kinds of string literal. Double-quoted strings support interpolation with `{...}`:
+There are two kinds of string literal, each of which can also be [triple-quoted](#triple-quoted-strings). Double-quoted strings support interpolation with `{...}`:
 
 ```nanyx
 def name = "Alex"
@@ -136,6 +136,48 @@ Single-quoted strings are _raw_: nothing inside them is interpolated or escaped,
 ```nanyx
 def json = '{"name": "Alice", "age": 30}'
 def emailPattern = '[^@]+@\w+\.\w+'
+```
+
+## Triple-quoted strings
+
+Three or more quotes open a _triple-quoted_ string, and the same number close it. It has no escapes, so quotes and
+backslashes in it are text, as in C#'s raw string literals. `"""` is the double-quoted kind, with holes and format
+specs, and `'''` is the raw kind, with none:
+
+```nanyx
+def name = "Alex"
+def greeting = """Hello, "{name}"!"""
+def path = '''C:\Users\{name}'''
+```
+
+A triple-quoted string can run across lines. Its opening quotes then end their line and its closing quotes start a line
+of their own, and neither of those line breaks is part of the string. The indentation before the closing quotes is
+trimmed from every line, so the string is indented with the code around it, and its text keeps only the indentation
+its lines have beyond that:
+
+```nanyx
+def name = "Alex"
+
+def letter = """
+  Dear "{name}",
+    Thanks for writing.
+  """
+```
+
+`letter` is `Dear "Alex",\n  Thanks for writing.`. A line indented less than the closing quotes is an error
+([NYX0057](../standard-tools/errors#nyx0057)), but for a blank one, which is empty. More quotes let the text hold a run
+of fewer: `""""` opens a string that can hold `"""`.
+
+In a `"""` string, `{` always opens a hole, since there are no escapes. Text with braces of its own, such as JSON, goes
+in a `'''` string:
+
+```nanyx
+def json = '''
+  {
+    "name": "Alice",
+    "tags": ["a", "b"]
+  }
+  '''
 ```
 
 For library string operations (`length`, `split`, `trim`, etc.), see [text](../stdlib/text).

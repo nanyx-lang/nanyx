@@ -38,8 +38,8 @@ let private foundText (source: string) (token: Token) =
 /// token the headline can name is left out of the message; any other is said there, as "the end of the file".
 let private expectedAt (source: string) (span: SourceSpan) (token: Token) (expected: string) : ParseError =
     match foundText source token with
-    | Some _ as found -> { Message = expected; Span = span; Found = found }
-    | None -> { Message = $"{expected}, found {describeToken source token}"; Span = span; Found = None }
+    | Some _ as found -> { Message = expected; Span = span; Found = found; Mistake = SyntaxMistake }
+    | None -> { Message = $"{expected}, found {describeToken source token}"; Span = span; Found = None; Mistake = SyntaxMistake }
 
 /// How a token kind reads as what was expected.
 let private describeKind (kind: TokenKind) =
@@ -223,11 +223,11 @@ type Cursor(file: string, source: string, laid: Laid array) =
 
     /// Reports the mistake `message` at `offset` (see `Reported`).
     member _.Report (offset: int) (message: string) : 'a =
-        raise (Reported { Message = message; Span = lines.Span file offset (min source.Length (offset + 1)); Found = None })
+        raise (Reported { Message = message; Span = lines.Span file offset (min source.Length (offset + 1)); Found = None; Mistake = SyntaxMistake })
 
     /// Reports the mistake `message` at the text from `start` to `finish` (see `Reported`).
     member _.ReportBetween (start: int) (finish: int) (message: string) : 'a =
-        raise (Reported { Message = message; Span = lines.Span file start finish; Found = None })
+        raise (Reported { Message = message; Span = lines.Span file start finish; Found = None; Mistake = SyntaxMistake })
 
     /// Reports `expected` at `token`, which is not it: the message says what was expected, and the error names the
     /// token found (see `ParseError.Found`).
@@ -244,8 +244,8 @@ type Cursor(file: string, source: string, laid: Laid array) =
         let token = match laid[i] with Code token -> token | _ -> { Kind = EndOfFile; Start = source.Length; End = source.Length; Leading = []; Trailing = [] }
         let span = lines.Span file token.Start (min source.Length (max (token.Start + 1) token.End))
         match expected with
-        | [] when token.Kind = EndOfFile -> { Message = "Unexpected end of the file"; Span = span; Found = None }
-        | [] -> { Message = "It can't come here"; Span = span; Found = foundText source token }
+        | [] when token.Kind = EndOfFile -> { Message = "Unexpected end of the file"; Span = span; Found = None; Mistake = SyntaxMistake }
+        | [] -> { Message = "It can't come here"; Span = span; Found = foundText source token; Mistake = SyntaxMistake }
         | [ single ] -> expectedAt source span token $"Expected {single}"
         | several -> expectedAt source span token $"""Expected {String.concat ", " (List.take (several.Length - 1) several)} or {List.last several}"""
 
@@ -468,6 +468,25 @@ let reportBadEscape (c: Cursor) (offset: int) (text: string) : 'a =
         c.Report at
             $"{message}: the escapes in a double-quoted string are {StringEscapes.written}, so write a backslash as `\\\\`, or use a single-quoted string, which is raw"
     | None -> c.GiveUp "a string whose escapes don't decode"
+
+/// The text each of `pieces`, a string's tokens, first to last, holds (see `StringPieces`): a triple-quoted string's
+/// with its indentation trimmed, a double-quoted one's with its escapes decoded, and a single-quoted one's as it is
+/// written. The text of each that isn't empty is noted.
+let stringTexts (c: Cursor) (pieces: Token list) : string list =
+    let written = pieces |> List.map c.Text
+    let bounds = StringPieces.bounds written
+    List.iter2 (fun (piece: Token) (start, finish) -> if finish > start then c.NoteStringText (piece.Start + start) (piece.Start + finish)) pieces bounds
+    if StringPieces.isTripleQuoted written.Head then StringPieces.tripleQuotedTexts written
+    else
+        List.map3
+            (fun (piece: Token) (text: string) (start, finish) ->
+                let inner = text.Substring(start, finish - start)
+                if written.Head.StartsWith "'" then inner
+                else
+                    match StringEscapes.decode inner with
+                    | Some decoded -> decoded
+                    | None -> reportBadEscape c (piece.Start + start) inner)
+            pieces written bounds
 
 /// Reports a `$` before a type's name at the cursor, the way a nominal type's name was written before `protected`
 /// declared one (`ParseState.typeNameIdentifier`).

@@ -143,19 +143,11 @@ let private unitLiteral (c: Cursor) : Literal * SourceSpan =
           Decimal = text.IndexOfAny [| '.'; 'e'; 'E' |] >= 0 }
     UnitLit(number, c.Source.Substring(numberEnd, token.End - numberEnd)), c.SpanFrom start
 
-/// A string with no holes, double-quoted with its escapes decoded, or single-quoted and raw.
+/// A string with no holes: double-quoted with its escapes decoded, single-quoted and raw, or triple-quoted with its
+/// indentation trimmed (see `stringTexts`).
 let stringLiteral (c: Cursor) : Literal * SourceSpan =
     let token = c.Expect StringLiteral
-    let text = c.Text token
-    let inner = text.Substring(1, text.Length - 2)
-    c.NoteStringText (token.Start + 1) (token.End - 1)
-    let value =
-        if text.StartsWith "'" then inner
-        else
-            match StringEscapes.decode inner with
-            | Some decoded -> decoded
-            | None -> reportBadEscape c (token.Start + 1) inner
-    StringLit value, c.SpanOf token
+    StringLit (stringTexts c [ token ]).Head, c.SpanOf token
 
 /// A literal: an integer, a float, a number with a unit, `true` or `false`, or a string with no holes.
 let literal (c: Cursor) : Literal * SourceSpan =

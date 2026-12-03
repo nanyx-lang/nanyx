@@ -45,41 +45,79 @@ let private toStringOf (typed: TypedModule) (expr: Expression) =
     | FunctionCall(_, _, [ value ]) when callsToString () -> Some value
     | _ -> None
 
-/// What `operand` of a `++` chain is in an interpolated string: the text between the quotes of a string, or a hole.
-let private partOf (source: string) (typed: TypedModule) (operand: Expression) =
+/// A part of an interpolated string: text, the value it holds and how it is written between double quotes, escapes
+/// and all, or a hole, its expression and what is written between its braces.
+type private Part =
+    | Text of value: string * written: string
+    | Hole of Expression * written: string
+
+/// Whether the string `expr` is written triple-quoted.
+let private isTripleQuoted (source: string) (expr: Expression) = StringPieces.isTripleQuoted (SourceSpan.textIn source expr.Span)
+
+/// The parts of the interpolated string `expr`, with `parts`, as they are written in `source`: each text between its
+/// holes, as it is written in a double-quoted string, and written with escapes from a triple-quoted one, and each hole.
+let private writtenParts (source: string) (expr: Expression) (parts: StringPart list) =
+    let holeText (hole: Expression) =
+        let opening = source.LastIndexOf('{', hole.Span.Start - 1)
+        let closing = source.IndexOf('}', hole.Span.End)
+        opening, closing, source.Substring(opening + 1, closing - opening - 1)
+    if isTripleQuoted source expr then
+        parts
+        |> List.map (function
+            | StringText value -> Text(value, StringEscapes.escape value)
+            | StringExpr hole -> let _, _, written = holeText hole in Hole(hole, written))
+    else
+        let holes = parts |> List.choose (function StringExpr hole -> Some hole | StringText _ -> None)
+        let text (written: string) = Text(StringEscapes.decode written |> Option.defaultValue written, written)
+        let finish, written =
+            holes
+            |> List.fold
+                (fun (from: int, written) (hole: Expression) ->
+                    let opening, closing, inner = holeText hole
+                    closing + 1, written @ [ text (source.Substring(from, opening - from)); Hole(hole, inner) ])
+                (expr.Span.Start + 1, [])
+        written @ [ text (source.Substring(finish, expr.Span.End - 1 - finish)) ]
+        |> List.filter (function Text(_, "") -> false | _ -> true)
+
+/// What `operand` of a `++` chain is in an interpolated string: the parts of a string, or a hole.
+let private partsOf (source: string) (typed: TypedModule) (operand: Expression) =
     let text = SourceSpan.textIn source operand.Span
     match operand.Kind with
     | LiteralExpr(StringLit _) when text.StartsWith "'" -> Error "It has a raw (single-quoted) string, which can't be interpolated"
-    | LiteralExpr(StringLit _)
-    | InterpolatedString _ when text.Contains '\n' -> Error "It has a string of several lines"
-    | LiteralExpr(StringLit _)
-    | InterpolatedString _ -> Ok (text.Substring(1, text.Length - 2))
+    | LiteralExpr(StringLit value) when isTripleQuoted source operand -> Ok [ Text(value, StringEscapes.escape value) ]
+    | LiteralExpr(StringLit value) -> Ok [ Text(value, text.Substring(1, text.Length - 2)) ]
+    | InterpolatedString parts -> Ok(writtenParts source operand parts)
     | _ ->
         let value = toStringOf typed operand |> Option.defaultValue operand
-        Ok $"{{{SourceSpan.textIn source value.Span}}}"
+        Ok [ Hole(value, SourceSpan.textIn source value.Span) ]
 
-/// The parts of the interpolated string `expr` as they are written in `source`: each text between its holes, and each
-/// hole's expression.
-let private writtenParts (source: string) (expr: Expression) (parts: StringPart list) =
-    let holes = parts |> List.choose (function StringExpr hole -> Some hole | StringText _ -> None)
-    let finish, written =
-        holes
-        |> List.fold
-            (fun (from: int, written) (hole: Expression) ->
-                let opening = source.LastIndexOf('{', hole.Span.Start - 1)
-                let closing = source.IndexOf('}', hole.Span.End)
-                closing + 1, written @ [ Choice1Of2 (source.Substring(from, opening - from)); Choice2Of2 hole ])
-            (expr.Span.Start + 1, [])
-    written @ [ Choice1Of2 (source.Substring(finish, expr.Span.End - 1 - finish)) ]
-    |> List.filter (function Choice1Of2 "" -> false | _ -> true)
+/// The interpolated string with `parts`, from the `++` chain whose operands are `operands`: double-quoted, or
+/// triple-quoted where an operand is triple-quoted or runs across lines, across lines where its text does, or where it
+/// starts or ends with a quote. Refused for a `"""` string whose text holds a `{`, which only opens a hole there.
+let private interpolatedText (source: string) (operands: Expression list) (parts: Part list) =
+    let triple = operands |> List.exists (fun operand -> isTripleQuoted source operand || (SourceSpan.textIn source operand.Span).Contains '\n')
+    let written (part: Part) =
+        match part with
+        | Text(value, written) -> if triple then value else written
+        | Hole(_, written) -> $"{{{written}}}"
+    let text = parts |> List.map written |> String.concat ""
+    if not triple then Ok $"\"{text}\""
+    elif parts |> List.exists (function Text(value, _) -> value.Contains '{' | Hole _ -> false) then
+        Error "It has a `{` in a text, which a triple-quoted string can only write as a hole"
+    else
+        // Enough quotes to hold the longest run of them in the text.
+        let longestRun = System.Text.RegularExpressions.Regex.Matches(text, "\"+") |> Seq.map _.Length |> Seq.fold max 0
+        let quotes = System.String('"', max 3 (longestRun + 1))
+        if text.Contains '\n' || text.StartsWith "\"" || text.EndsWith "\"" then Ok $"{quotes}\n{text}\n{quotes}"
+        else Ok $"{quotes}{text}{quotes}"
 
 /// The `++` chain the interpolated string `expr` is, each hole that is not a string converted with `toString`.
 let private concatenation (source: string) (typed: TypedModule) (expr: Expression) (parts: StringPart list) =
     writtenParts source expr parts
     |> List.map (function
-        | Choice1Of2 text -> $"\"{text}\""
-        | Choice2Of2 hole when isString typed hole -> bracketed hole (SourceSpan.textIn source hole.Span)
-        | Choice2Of2 hole -> $"{bracketed hole (SourceSpan.textIn source hole.Span)} \\toString")
+        | Text(_, written) -> $"\"{written}\""
+        | Hole(hole, _) when isString typed hole -> bracketed hole (SourceSpan.textIn source hole.Span)
+        | Hole(hole, _) -> $"{bracketed hole (SourceSpan.textIn source hole.Span)} \\toString")
     |> String.concat " ++ "
 
 /// The refactoring at `offset` in `source`, the text of the root module of `result` compiled as `file`, laid out with
@@ -88,11 +126,12 @@ let private concatenation (source: string) (typed: TypedModule) (expr: Expressio
 /// Anywhere in a chain of `++` whose value is a string, converting the whole chain to an interpolated string: each
 /// string's text goes in as it is written, escapes and all, a call of `toString` (`x \toString`, `toString(x)`,
 /// `int.toString(x)`) becomes a hole on `x`, as interpolation converts a hole with its `ToString` instance, and any
-/// other operand is a hole as it is. Refused for a raw (single-quoted) string, which can't interpolate, and a string
-/// of several lines.
+/// other operand is a hole as it is. Where an operand is a triple-quoted string, or a string of several lines, the
+/// result is a `"""` string holding the texts' values (see `interpolatedText`). Refused for a raw (single-quoted) string,
+/// which can't interpolate.
 ///
 /// In an interpolated string, converting it to a `++` chain of its texts and holes, writing `toString` for each hole
-/// whose value is not a string. Where the cursor is in both, the smaller is converted: an interpolated string that is
+/// whose value is not a string, and a triple-quoted string's texts with escapes. Where the cursor is in both, the smaller is converted: an interpolated string that is
 /// an operand of a chain, or a chain in an interpolated string's hole.
 ///
 /// As `recompile` compiles a text of the module as `result` was compiled, either is refused where its result would not
@@ -136,12 +175,15 @@ let at
                 | None -> Available { Title = title; Kind = RefactoringKind.Rewrite; Edits = [ difference file source after ]; Rename = None })
         match chain, interpolated with
         | Some chain, _ when isString typed chain ->
-            let parts = operands chain |> List.map (partOf source typed)
-            match parts |> List.tryPick (function Error reason -> Some reason | Ok _ -> None) with
-            | Some reason -> [ Refused(toInterpolated, RefactoringKind.Rewrite, reason) ]
-            | None ->
-                let text = parts |> List.choose (function Ok part -> Some part | Error _ -> None) |> String.concat ""
-                [ offer toInterpolated chain $"\"{text}\"" ]
+            let operands = operands chain
+            let parts = operands |> List.map (partsOf source typed)
+            let text =
+                match parts |> List.tryPick (function Error reason -> Some reason | Ok _ -> None) with
+                | Some reason -> Error reason
+                | None -> parts |> List.collect (function Ok parts -> parts | Error _ -> []) |> interpolatedText source operands
+            match text with
+            | Error reason -> [ Refused(toInterpolated, RefactoringKind.Rewrite, reason) ]
+            | Ok text -> [ offer toInterpolated chain text ]
         | Some _, _ -> []
         | None, Some ({ Kind = InterpolatedString parts } as expr) ->
             [ offer toConcatenation expr $"({concatenation source typed expr parts})" ]
