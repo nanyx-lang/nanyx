@@ -1,0 +1,244 @@
+--| HTML views as values, for the browser host to draw and for any program to write out as text.
+
+  An [`Html`] is a text node or an element, made with [`text`], with a function for a common
+  element, as `div([class("todo")], [text("Milk")])`, or with [`element`] for any other. Its
+  attributes come from `nanyx.html/attribute`. [`Html.map`] turns a part's messages into its
+  parent's, and [`Html.toString`] writes a view as HTML.
+export module html
+
+import nanyx.html/attribute as (Attribute)
+
+--| A view whose handlers give messages of type `a`: a text node, with its text, or an element,
+  with its tag, its attributes and its children.
+export type Html(a) = #text(string) | #element(string, list(Attribute(a)), list(Html(a)))
+
+--| The text node `content`. `Html.toString` escapes it.
+export def text: string -> Html(a) = { content ->
+  #text(content)
+}
+
+--| The element `tag`, with `attributes` and `children`: `element("article", [], [text("...")])`,
+  for an element that has no function of its own. A void element, such as `br`, has no children
+  and no end tag, so `Html.toString` leaves out any it is given.
+export def element
+  : string, list(Attribute(a)), list(Html(a)) -> Html(a)
+  = { tag, attributes, children ->
+    #element(tag, attributes, children)
+  }
+
+--| A `div`: a block that groups its children.
+export def div: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("div", attributes, children)
+}
+
+--| A `span`: an inline element that groups its children.
+export def span: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("span", attributes, children)
+}
+
+--| A paragraph, `p`.
+export def p: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("p", attributes, children)
+}
+
+--| A heading of the first level, `h1`.
+export def h1: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("h1", attributes, children)
+}
+
+--| A heading of the second level, `h2`.
+export def h2: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("h2", attributes, children)
+}
+
+--| A heading of the third level, `h3`.
+export def h3: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("h3", attributes, children)
+}
+
+--| A link, `a`, which goes where its `href` says.
+export def a: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("a", attributes, children)
+}
+
+--| A `button`.
+export def button: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("button", attributes, children)
+}
+
+--| A `form`.
+export def form: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("form", attributes, children)
+}
+
+--| A `label` for an input.
+export def label: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("label", attributes, children)
+}
+
+--| A list whose items are not numbered, `ul`.
+export def ul: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("ul", attributes, children)
+}
+
+--| A list whose items are numbered, `ol`.
+export def ol: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("ol", attributes, children)
+}
+
+--| An item of a list, `li`.
+export def li: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("li", attributes, children)
+}
+
+--| A `section` of a page.
+export def section: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("section", attributes, children)
+}
+
+--| A `header`, of a page or a section.
+export def header: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("header", attributes, children)
+}
+
+--| A `footer`, of a page or a section.
+export def footer: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("footer", attributes, children)
+}
+
+--| A block of links that find the way around, `nav`.
+export def nav: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("nav", attributes, children)
+}
+
+--| Text that is important, `strong`.
+export def strong: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("strong", attributes, children)
+}
+
+--| Text that is stressed, `em`.
+export def em: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("em", attributes, children)
+}
+
+--| A piece of `code`.
+export def code: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("code", attributes, children)
+}
+
+--| Text whose spaces and line breaks are kept, `pre`.
+export def pre: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
+  #element("pre", attributes, children)
+}
+
+--| An `input`, which has no children.
+export def input: list(Attribute(a)) -> Html(a) = { attributes ->
+  #element("input", attributes, [])
+}
+
+--| An image, `img`, which has no children.
+export def img: list(Attribute(a)) -> Html(a) = { attributes ->
+  #element("img", attributes, [])
+}
+
+--| A line break, `br`.
+export def br: list(Attribute(a)) -> Html(a) = { attributes ->
+  #element("br", attributes, [])
+}
+
+--| A thematic break between paragraphs, `hr`.
+export def hr: list(Attribute(a)) -> Html(a) = { attributes ->
+  #element("hr", attributes, [])
+}
+
+--| `html` with each message its handlers give turned by `f`, so that a part's view, as
+  `Html(TodoMsg)`, can be a child of its parent's, as `Html(Msg)`:
+  `Html.map(todo.view(item), { msg -> #todo(item.id, msg) })`.
+export def Html.map: Html(a), (a -> b) -> Html(b) = { html, f ->
+  match html
+    | #text(content) -> #text(content)
+    | #element(tag, attributes, children) ->
+      #element(
+        tag
+        attributes \map { attribute -> Attribute.map(attribute, f) }
+        children \map { child -> Html.map(child, f) }
+      )
+}
+
+--| The tags of the void elements, which have no children and no end tag.
+def voidTags = [
+  "area"
+  "base"
+  "br"
+  "col"
+  "embed"
+  "hr"
+  "img"
+  "input"
+  "link"
+  "meta"
+  "source"
+  "track"
+  "wbr"
+]
+
+--| `content` with `&`, `<` and `>` written as character references, to be read as text.
+def escapeText: string -> string = { content ->
+  content
+    \string.replace(pattern = "&", replacement = "&amp;")
+    \string.replace(pattern = "<", replacement = "&lt;")
+    \string.replace(pattern = ">", replacement = "&gt;")
+}
+
+--| `value` escaped as `escapeText` escapes text, and with `"` as `&quot;`, to be read inside a
+  property's quotes.
+def escapeValue: string -> string = { value ->
+  escapeText(value) \string.replace(pattern = "\"", replacement = "&quot;")
+}
+
+--| The CSS declaration of `style`, if it is one.
+def declarationOf: Attribute(a) -> #some(string) | #skip = { attribute ->
+  match attribute
+    | #style(name, value) -> #some("{name}: {value}")
+    | _ -> #skip
+}
+
+--| Emits `attributes` as they are written in a start tag: each property and each flag that is
+  there, in order, then the styles together in one `style` property.
+def emitAttributes: [Emit(string)] list(Attribute(a)) -> () = { attributes ->
+  for attributes | attribute ->
+    match attribute
+      | #property(name, value) -> emit(" {name}=\"{escapeValue(value)}\"")
+      | #flag(name, true) -> emit(" {name}")
+      | _ -> ()
+
+  def declarations = attributes \filterMap(declarationOf)
+
+  if not list.isEmpty(declarations) then
+    emit(" style=\"{escapeValue(string.join(declarations, "; "))}\"")
+}
+
+--| Emits `html`, written as HTML.
+def emitHtml: [Emit(string)] Html(a) -> () = { html ->
+  match html
+    | #text(content) -> emit(escapeText(content))
+    | #element(tag, attributes, children) ->
+      emit("<{tag}")
+      emitAttributes(attributes)
+      emit(">")
+
+      if not list.contains(voidTags, tag) then
+        for children | child -> emitHtml(child)
+        emit("</{tag}>")
+}
+
+--| `html` written as HTML: `<li class="done">Milk &amp; eggs</li>`. Its text is escaped, `&`, `<`
+  and `>` as character references, and a property's value too, with `"` as well. A flag that is
+  there is written as its bare name, as `disabled`, and one that isn't is left out. Its styles
+  are written together in one `style` property, after its other properties, in the order they
+  were given. A void element, such as `input`, `br` or `img`, is written with no end tag and no
+  children. Handlers and keys are left out, so that an HTTP handler can write the views the
+  browser host draws.
+export def Html.toString: Html(a) -> string = { html ->
+  string.build({ emitHtml(html) })
+}

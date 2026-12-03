@@ -1,0 +1,7 @@
+package = (
+  name = "nanyx.html"
+  version = "0.70.0"
+  repository = "nanyx-lang/nanyx"
+  nanyx = "0.70"
+  sources = ["src/**/*.nyx"]
+)
