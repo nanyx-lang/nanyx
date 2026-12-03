@@ -123,13 +123,14 @@ and how many spaces one level of indentation is.
 ## `HostDeclaration`
 
 ```nanyx fragment
-type HostDeclaration = (root: string, prelude?: string, component?: Component, filesInMemory?: string)
+type HostDeclaration = (root: string, prelude?: string, component?: Component, filesInMemory?: string, start: #onInstantiate | #exported = #onInstantiate)
 ```
 
 Declares the package a host: its `root` module, which exports `run`; the module whose exports
 every module of a program it runs sees, its `prelude`; the `component` root a WASI 0.3
-component is built from; and the root that runs a program with its files in memory. The
-`settings` it takes, each with its default, are checked as values.
+component is built from; the root that runs a program with its files in memory; and when a
+core module runs its program. The `settings` it takes, each with its default, are checked as
+values.
 
 ## `Component`
 

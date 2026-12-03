@@ -37,6 +37,12 @@ module HostPackages =
     /// `settings = (port = 3000)`.
     let settingsField = "settings"
 
+    /// The field of a host's declaration that says when its program's start runs: `start = #exported` exports it from
+    /// a core module, rather than running it when the module is instantiated (see `Host.ExportsStart`).
+    let startField = "start"
+
+    let exportedStart = "exported"
+
     let private text (fields: DataField list) (name: string) =
         match DataValue.field name fields with
         | Some { DataField.Value = { DataValue.Data = DataString text } } -> Some text
@@ -61,7 +67,11 @@ module HostPackages =
                             | Some { DataField.Value = { DataValue.Data = DataRecord built } } ->
                                 Option.map2 (fun componentRoot world -> { Root = componentRoot; World = world; Library = text built libraryField; CoreRoot = root }) (text built rootField) (text built worldField)
                             | _ -> None
-                        { Package = name; Module = root; Prelude = text host preludeField; Directory = directory; Settings = settings; Component = built; FilesInMemory = text host filesInMemoryField })
+                        let exportsStart =
+                            match DataValue.field startField host with
+                            | Some { DataField.Value = { DataValue.Data = DataTag(tag, None) } } -> tag = exportedStart
+                            | _ -> false
+                        { Package = name; Module = root; Prelude = text host preludeField; Directory = directory; Settings = settings; Component = built; FilesInMemory = text host filesInMemoryField; ExportsStart = exportsStart })
                 | _ -> None
             | _ -> None
         | _ -> None
