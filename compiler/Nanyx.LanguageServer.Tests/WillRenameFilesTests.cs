@@ -65,15 +65,27 @@ public sealed class WillRenameFilesTests : LanguageServerTestBase
         Assert.Null(await WillMove((TempPath("shapes.nyx"), TempPath("other.nyx"))));
     }
 
-    private async Task<WorkspaceEdit?> WillMove(params (string From, string To)[] moves) =>
+    [Fact]
+    public async Task A_move_named_by_a_relative_uri_makes_no_edits()
+    {
+        File.WriteAllText(TempPath("shapes.nyx"), "export def sides: int = 4\n");
+        File.WriteAllText(TempPath("main.nyx"), "import \"./shapes\" as shapes\n\nprintln(\"{shapes.sides}\")\n");
+        await RestartInFolderAsync(Path.GetDirectoryName(TempPath("main.nyx"))!);
+
+        var edit = await WillMove((new Uri("shapes.nyx", UriKind.Relative), new Uri("geometry/shapes.nyx", UriKind.Relative)));
+
+        Assert.Null(edit);
+    }
+
+    /// <summary>Asks the server for the edits of moving each file or folder to its new path, named as an editor names them, by <c>file:</c> URIs.</summary>
+    private Task<WorkspaceEdit?> WillMove(params (string From, string To)[] moves) =>
+        WillMove(moves.Select(move => (DocumentUri.FromFileSystemPath(move.From).ToUri(), DocumentUri.FromFileSystemPath(move.To).ToUri())).ToArray());
+
+    private async Task<WorkspaceEdit?> WillMove(params (Uri From, Uri To)[] moves) =>
         await _client
             .SendRequest("workspace/willRenameFiles", new WillRenameFilesParams
             {
-                Files = new Container<FileRename>(moves.Select(move => new FileRename
-                {
-                    OldUri = new Uri(move.From),
-                    NewUri = new Uri(move.To)
-                }))
+                Files = new Container<FileRename>(moves.Select(move => new FileRename { OldUri = move.From, NewUri = move.To }))
             })
             .Returning<WorkspaceEdit?>(_cancellation.Token);
 }

@@ -35,7 +35,7 @@ public sealed class WillRenameFilesHandler : WillRenameFilesHandlerBase
     private WorkspaceEdit? Compute(WillRenameFilesParams request)
     {
         var moves = request.Files
-            .Where(file => file.OldUri.Scheme == "file" && file.NewUri.Scheme == "file")
+            .Where(file => IsFile(file.OldUri) && IsFile(file.NewUri))
             .SelectMany(file => Moved(DocumentStore.FileNameOf(file.OldUri), DocumentStore.FileNameOf(file.NewUri)))
             .ToList();
         if (moves.Count == 0)
@@ -82,6 +82,12 @@ public sealed class WillRenameFilesHandler : WillRenameFilesHandlerBase
 
         return changes.Count == 0 ? null : new WorkspaceEdit { Changes = changes };
     }
+
+    /// <summary>
+    /// Whether <paramref name="uri"/> is a <c>file:</c> URI. A relative one, as a bare path such as <c>/tmp/a.nyx</c>
+    /// is read on Linux, has no scheme, and asking for it throws.
+    /// </summary>
+    private static bool IsFile(Uri uri) => uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeFile;
 
     /// <summary>
     /// The files moving <paramref name="from"/> to <paramref name="to"/> moves: the file, or each <c>.nyx</c> file
