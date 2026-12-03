@@ -82,6 +82,15 @@ let elementOf (state: InferState) (expr: Expression) : Ty option =
 let payloadOf (state: InferState) (expr: Expression) (name: string) : Ty option =
     expectedOf state expr |> Option.bind (Unifier.payloadOfTag name)
 
+/// `state` with both sides of the `++` the list literal `expr` that spreads is written as (see
+/// `CollectionSyntax.segments`) checked against the list expected of it, if one is: so that a run of items before a
+/// spread, `[#d(n), ...hs]`, is a list of the union expected, not of its own tags (#3692).
+let intoSpreadRuns (state: InferState) (expr: Expression) : InferState =
+    match expr.Kind, expectedOf state expr with
+    | BinaryOp(_, None, left, right), Some (Lists.ListType _ as expected) when (CollectionSyntax.segments expr).IsSome ->
+        expect expected (expect expected state left) right
+    | _ -> state
+
 /// `state` with each value of the map literal `expr` checked against the value type of the map expected of it, if
 /// `expr` is a map literal and one is.
 let intoMapEntries (state: InferState) (expr: Expression) : InferState =

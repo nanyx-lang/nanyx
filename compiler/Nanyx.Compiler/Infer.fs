@@ -386,6 +386,7 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
     | CollectionSyntax.LoneRange _ -> (CollectionLiterals.expandedRange inferExpr env state expr).Value
     // A list literal that spreads a set, a sequence or anything else `Iterable` (see `CollectionLiterals.spreading`).
     | BinaryOp(_, _, left, right) ->
+        let state = ExpectedLiterals.intoSpreadRuns state expr
         CollectionLiterals.spreading inferExpr env state expr
         |> Option.defaultWith (fun () -> inferOperator env state expr left right)
     | Pipe(value, name, spanOpt, args) -> inferPipe env state expr value name spanOpt args
@@ -503,7 +504,7 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
         match inferExpr env state condition with
         | Error err -> Error err
         | Ok (condExpr, next) ->
-            let withConstraint = addConstraint condExpr.Type (primitiveType "bool") next
+            let withConstraint = addConstraint condExpr.Type (primitiveType "bool") next |> TypeMatches.expectBranches expr [ thenExpr; elseExpr ]
             match inferExpr env withConstraint thenExpr with
             | Error err -> Error err
             | Ok (thenExprTyped, nextState) ->
