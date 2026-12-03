@@ -27,12 +27,9 @@ def after: int -> int = { n ->
 ```
 
 compiles to a compare and an add, and so does such a `match` in a tag's or tuple's arguments, as `seq.range` writes
-`#next(first, match next(first) ...)`. The allocation is left where the call is not inlined:
-
-- **Where members aren't known.** A `for` over an interval reaches `loopUpTo` through `Iterable`, which is not
-  specialised on `Enumerable` and `Ord`, so it calls `next` through a closure.
-- **A recursive function, or one over the size limit.** No inlining helps: every `map.get` that finds its key
-  allocates a `#some` ([#2312](https://github.com/nanyx-lang/nanyx/issues/2312)).
+`#next(first, match next(first) ...)`. The allocation is left where the call is not inlined: in a recursive function,
+or one over the size limit. Every `map.get` that finds its key allocates a `#some`
+([#2312](https://github.com/nanyx-lang/nanyx/issues/2312)).
 
 # Where it costs
 
@@ -67,9 +64,13 @@ benchmark.
    went from 1,435 fuel and 5 allocations a value to 1,216 and 4, and `seq.from(1)` taken and folded from 2,246 and 7
    to 2,027 and 6.
 2. **Count through an interval without a tag**
-   ([#3639](https://github.com/nanyx-lang/nanyx/issues/3639)). A `for` over an interval is specialised on its
-   `Enumerable` and `Ord` members, as `Interval.loop` called directly is, and `loopUpTo` and `countedUpTo` carry the
-   current value rather than `#some(a) | #last`, matching `next(x)` at once.
+   ([#3639](https://github.com/nanyx-lang/nanyx/issues/3639)). Done: a `for` over an interval calls `Interval.loop`
+   specialised on its `Enumerable` and `Ord` members
+   ([Specialising on known members](../deep-dives/context-calls#specialising-on-known-members)), and the prelude counts
+   with the current value rather than a `#some(a) | #last`, matching `next(x)` at once. `Iterable`'s `loop` over an
+   interval, as a `for` calls it, went from 405 fuel and 1 allocation a value to 166 and none; `Interval.loop` from 233
+   to 180; and `Interval.toSeq` folded from 1,634 and 5 to 1,301 and 4. A `for` that writes a `mut` went from 2,131 and
+   6 to 1,886 and 5, and [#3521](https://github.com/nanyx-lang/nanyx/issues/3521) is the rest of its cost.
 3. **A second version that returns the tag's parts**
    ([#2312](https://github.com/nanyx-lang/nanyx/issues/2312)). For what inlining can't reach.
 

@@ -47,11 +47,35 @@ let wrapperClosure (tools: MemberTools) (wrapper: string) (memberTy: Ty option) 
     let name = tools.Request (SpecKey.plain wrapper (wrapperTypeArguments tools.Input tools.ToIrType wrapped at)) (tools.Subst ()) (WrapperCalling(wrapped, at, []))
     AStaticClosure(name, IrType.closureArity (tools.ParameterNames wrapper) (tools.ToIrType at), tools.ToIrType at)
 
+/// The type a closure over the wrapper of `wrapped`, a definition derived from the parts of a type, is at as a context
+/// member of type `memberTy`: `memberTy`, or, where the context's annotation does not give it (`ToString(#x(a) | r)`),
+/// the definition's own.
+let private derivedMemberTy (tools: MemberTools) (wrapped: string) (memberTy: Ty option) : Ty =
+    match memberTy, tools.Input.DefinitionTypes |> Map.tryFind wrapped with
+    | Some memberTy, _ -> unconstrainedAsUnit memberTy
+    | None, Some (TyFunc(input, output, _)) -> unconstrainedAsUnit (TyFunc(input, output, []))
+    | None, _ -> internalError $"the derived definition '{wrapped}' has no function type"
+
+/// A closure over `wrapper`, the wrapper of the derived definition `wrapped`, at `memberTy`, which captures `captured`,
+/// the members of the contexts `wrapped` requires, passed to `k`.
+let private derivedClosureOver (tools: MemberTools) (wrapper: string) (wrapped: string) (memberTy: Ty) (captured: (ContextMemberKey * Atom) list) (k: Atom -> Expr) : Expr =
+    let ty = tools.ToIrType memberTy
+    let name = tools.Request (SpecKey.plain wrapper [ ty ]) (tools.Subst ()) (WrapperCalling(wrapped, memberTy, captured |> List.map (fun (key, atom) -> key, atomType atom)))
+    match closureOver name (IrType.closureArity (tools.ParameterNames wrapper) ty) (List.map snd captured) ty with
+    | { Kind = Atom atom } -> k atom
+    | closure -> tools.BindTemp closure k
+
 /// The value of a known member, passed to `k`: the closure over a function's wrapper or a lambda, or a top-level value,
 /// evaluated.
-let valueOfKnown (tools: MemberTools) (knownMember: KnownMember) (k: Atom -> Expr) : Expr =
+let rec valueOfKnown (tools: MemberTools) (knownMember: KnownMember) (k: Atom -> Expr) : Expr =
     match knownMember with
     | KnownFunction(wrapper, _, at) -> k (wrapperClosure tools wrapper (Some at))
+    | KnownDerived(wrapper, wrapped, at, inner) ->
+        let rec values (remaining: (ContextMemberKey * KnownMember) list) (acc: (ContextMemberKey * Atom) list) =
+            match remaining with
+            | [] -> derivedClosureOver tools wrapper wrapped at (List.rev acc) k
+            | (key, knownMember) :: rest -> valueOfKnown tools knownMember (fun atom -> values rest ((key, atom) :: acc))
+        values inner []
     | KnownLambda(_, closure) -> k closure
     | KnownLambdaOver lifted -> internalError $"the value of a closure over '{lifted}', which is passed, not known"
     | KnownValue(definition, ty) -> tools.BindTemp (Expr.make (Call(tools.Callee definition ty, [])) (tools.ToIrType ty)) k
@@ -65,14 +89,35 @@ let private memberTypes (tools: MemberTools) (name: string) (node: NodeId) (inst
     contextParameters, contextParameters |> List.map (fun parameter -> parameter.Type |> Option.map (substitute bindings >> substitute (tools.Subst ())))
 
 /// The members of the contexts `name` declares that a call to it at the node `node` knows (see `CoreIrLowerKnown`).
-/// What cannot be found is left to `contextMembers` to report.
-let knownMembers (tools: MemberTools) (scope: Scope) (name: string) (node: NodeId) (instanceTy: Ty) =
+/// What cannot be found is left to `contextMembers` to report. A member that is a closure over a derived definition is
+/// known when every member of the contexts that definition requires is known where the type checker found it, and the
+/// definition has no context variables to be given members for (see `KnownDerived`).
+let rec knownMembers (tools: MemberTools) (scope: Scope) (name: string) (node: NodeId) (instanceTy: Ty) =
     let contextParameters, memberTys = memberTypes tools name node instanceTy
     match tools.Input.ContextArguments name node (scope.Members |> Map.keys |> Set.ofSeq) Set.empty with
     | Ok arguments when arguments.Length = contextParameters.Length ->
         let inScope key = scope.Members |> Map.tryFind key |> Option.bind tools.KnownOf
-        knownAmong tools.Input contextParameters arguments memberTys inScope
+        let known = knownAmong tools.Input contextParameters arguments memberTys inScope
+        let derived =
+            List.zip3 contextParameters arguments memberTys
+            |> List.choose (fun (parameter, argument, memberTy) ->
+                match argument with
+                | DerivedClosure(wrapper, at) -> knownDerived tools scope wrapper at memberTy |> Option.map (fun derived -> parameter.Key, derived)
+                | _ -> None)
+        known @ derived
     | _ -> []
+
+/// The derived definition `wrapper` wraps as a known member at `memberTy`, found for a call to it at the node `at`, if
+/// every member of the contexts it requires is known there (see `KnownDerived`).
+and private knownDerived (tools: MemberTools) (scope: Scope) (wrapper: string) (at: NodeId) (memberTy: Ty option) : KnownMember option =
+    let wrapped = tools.WrappedOf wrapper
+    let memberTy = derivedMemberTy tools wrapped memberTy
+    let required = tools.Input.ContextParameters |> Map.tryFind wrapped |> Option.map fst |> Option.defaultValue []
+    let inner = knownMembers tools scope wrapped at memberTy
+    let variables = tools.VariableMembers wrapped (tools.BindingsAt at wrapped memberTy)
+    if variables.IsEmpty && inner.Length = required.Length && inner |> List.forall (snd >> KnownMember.isPassed >> not) then
+        Some (KnownDerived(wrapper, wrapped, memberTy, inner))
+    else None
 
 /// Whether a value of `given` must be adapted to be a value of `wanted` because, somewhere in it, a function requires
 /// other contexts' members: in a record's fields, a tag's payload, a function's input or result, or the body of a
@@ -224,18 +269,8 @@ and private argumentAtom (tools: MemberTools) (scope: Scope) (argument: ContextA
 /// definition requires, found as for a call to it at the node `at`.
 and private derivedClosure (tools: MemberTools) (scope: Scope) (wrapper: string) (at: NodeId) (memberTy: Ty option) (k: Atom -> Expr) : Expr =
     let wrapped = tools.WrappedOf wrapper
-    // A member whose type the context's annotation does not give (`ToString(#x(a) | r)`) is at the definition's own.
-    let memberTy =
-        match memberTy, tools.Input.DefinitionTypes |> Map.tryFind wrapped with
-        | Some memberTy, _ -> unconstrainedAsUnit memberTy
-        | None, Some (TyFunc(input, output, _)) -> unconstrainedAsUnit (TyFunc(input, output, []))
-        | None, _ -> internalError $"the derived definition '{wrapped}' has no function type"
-    let ty = tools.ToIrType memberTy
-    contextMembers tools scope wrapped at memberTy Set.empty [] (fun captured ->
-        let name = tools.Request (SpecKey.plain wrapper [ ty ]) (tools.Subst ()) (WrapperCalling(wrapped, memberTy, captured |> List.map (fun (key, atom) -> key, atomType atom)))
-        match closureOver name (IrType.closureArity (tools.ParameterNames wrapper) ty) (List.map snd captured) ty with
-        | { Kind = Atom atom } -> k atom
-        | closure -> tools.BindTemp closure k)
+    let memberTy = derivedMemberTy tools wrapped memberTy
+    contextMembers tools scope wrapped at memberTy Set.empty [] (fun captured -> derivedClosureOver tools wrapper wrapped memberTy captured k)
 
 /// The members of the contexts `name` requires, where it is called, or named as a value, at the node `node` and the
 /// type `instanceTy`, each with its key: those of the contexts it declares, each found where the type checker found

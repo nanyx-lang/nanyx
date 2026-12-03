@@ -889,6 +889,9 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 match knownOf closure, closure.Type with
                 | Some (KnownFunction(wrapper, wrapped, at)), IrFunction(input, _, _, _) ->
                     directArguments bindTemp (parameterNames wrapper).Tail.Length input atoms (fun atoms -> k (Expr.make (Call(callee wrapped at, atoms)) ty))
+                // A derived definition whose contexts' members are all known is called specialised on them, and passed none.
+                | Some (KnownDerived(wrapper, wrapped, at, inner)), IrFunction(input, _, _, _) ->
+                    directArguments bindTemp (parameterNames wrapper).Tail.Length input atoms (fun atoms -> k (Expr.make (Call(calleeKnowing None wrapped at inner, atoms)) ty))
                 // A lambda that captures nothing is called as a call through its closure calls it, with the closure as
                 // its environment.
                 | Some (KnownLambda(lifted, closure)), IrFunction(_, output, [], _)
