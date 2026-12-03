@@ -87,7 +87,7 @@ def main = (init = 0, update = { n, _ -> n + 1 }, view = view)
         // The context a function of the record requires is why it doesn't fit, as it is for an entry that is a function.
         Assert.Equal(
             """It doesn't fit the host 'nanyx.browser.host/browser.host'
-  expected: (init: a, update: ([Clock, Random] (a, b) -> a), view: ([Clock, Random] a -> Html(b)))
+  expected: (init: a, update: ([Async, Clock, Http, Random, Later(b)] (a, b) -> a), view: ([Clock, Random] a -> Html(b)))
   found:    (init: int, update: ((int, c) -> int), view: ([Console] int -> Html(#tick)))
   it doesn't provide 'Console'""".ReplaceLineEndings "\n",
             diagnostic.Message)

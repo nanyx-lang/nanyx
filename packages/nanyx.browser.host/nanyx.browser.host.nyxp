@@ -13,4 +13,7 @@ package = (
   )
 )
 
-dependencies = [(package = "nanyx.html", from = #version("0.70.0"))]
+dependencies = [
+  (package = "nanyx.html", from = #version("0.70.0"))
+  (package = "nanyx.http", from = #version("0.70.0"))
+]

@@ -309,7 +309,46 @@ def main = (init = 0, update = update, view = view)
 
 with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brings `nanyx.html`'s elements and
 attributes into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
-browser's time, to `update` and `view`, and nothing else: no `Console`, `FileSystem`, `Http` or `Async`.
+browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and `Later`, below. It provides no
+`Console`, `Env` or `FileSystem`.
+
+## Effects in `update`
+
+`update` does effects through contexts, as code under any host does: a request is `Http`'s, from `nanyx.http`, so a
+library written for a server works in an app unchanged, and `update`'s type says what it may do. But a request made in
+`update` itself would hold up the app until it was answered. So what `update` shouldn't wait for it starts with
+`later`, which runs it as a task and gives back at once; what the task gives back is a message, which comes to
+`update` when the task is done, as a handler's does, while the app goes on handling events:
+
+```nanyx fragment
+import nanyx.http/client as http
+
+type Msg = #load | #loaded(string) | #tick
+
+def update: [Async, Clock, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
+  match msg
+    | #load ->
+      later({
+        match http.get("/todos")
+          | #some(response) -> #loaded(response.body)
+          | _ -> #loaded("")
+      })
+
+      later({
+        sleep(500ms)
+        #tick
+      })
+
+      model with (loading = true)
+    | #loaded(body) -> model with (loading = false, todos = body)
+    | #tick -> model
+}
+```
+
+The messages come in the order the tasks finish. `Later(Msg)` in `update`'s type is the host's, at the app's own
+messages, so a task can only give a message `update` takes. A request's URL may be relative, which is read against the
+page's, and the page sends it with `fetch`, so a server other than the page's must allow it (CORS). `sleep` waits on
+the page's timers.
 
 `nanyx new acme.counter --host nanyx.browser.host` starts such a package, with the counter above.
 
@@ -320,7 +359,7 @@ run` runs, and the page keeps the last one. The model starts again from `init` o
 
 `nanyx build` writes the module and, beside it, the host's runner: `index.html`, the page's script and the worker's,
 and `program.json`, which names the module. Serve `out/` as it is. The program runs in a web worker, which waits for
-the page's next event, so the page has to be cross-origin isolated, served with `Cross-Origin-Opener-Policy:
+the page's next event, a request's answer or a timer, so the page has to be cross-origin isolated, served with `Cross-Origin-Opener-Policy:
 same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, as `nanyx run` serves it; a page that isn't says so in
 place of the app. What the
 program's `dbg`s print goes to the browser's console. How the host and its runner work is in
