@@ -23,7 +23,7 @@ export const sections = [
   { title: "Standard Library", dir: "stdlib", icon: "Library" },
   { title: "Standard tools", dir: "standard-tools", icon: "Wrench" },
   { title: "Meta", dir: "meta", icon: "Fingerprint" },
-  { title: "Cookbook", dir: "cookbook", icon: "BookOpen" },
+  { title: "Walkthroughs", dir: "walkthroughs", icon: "BookOpen" },
   { title: "Examples", dir: "examples", icon: "Code", firstPage: EXAMPLES_OVERVIEW_SLUG },
   { title: "Deep dives", dir: "deep-dives", icon: "Cpu" },
   { title: "Work in progress", dir: "work-in-progress", icon: "Construction" },

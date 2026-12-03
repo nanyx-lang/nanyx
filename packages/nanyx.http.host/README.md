@@ -30,4 +30,4 @@ def main: Request -> Response = { request ->
 ## Documentation
 
 [The HTTP host](https://nanyx.dev/docs/advanced/hosts#the-http-host) on the Hosts page, and the
-[HTTP server](https://nanyx.dev/docs/cookbook/http-server) cookbook recipe.
+[HTTP server](https://nanyx.dev/docs/walkthroughs/http-server) walkthrough.

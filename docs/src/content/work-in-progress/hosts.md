@@ -63,7 +63,7 @@ The [HTTP host](../advanced/hosts#the-http-host) is built: its entry is a `Reque
   module; moved into the [host library](../advanced/hosts#host-libraries) `nanyx.wasi`, they could be shared. It won't
   provide `Console` or `FileSystem`.
 - **Route patterns.** A `#Path` pattern would match a path and bind its parts. It isn't built; the
-  [HTTP server cookbook](../cookbook/http-server) splits the path and matches the parts with a list pattern:
+  [HTTP server walkthrough](../walkthroughs/http-server) splits the path and matches the parts with a list pattern:
 
   ```nanyx fragment
   @entry
