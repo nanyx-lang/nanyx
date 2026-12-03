@@ -30,11 +30,11 @@ println(list.length((1..0) \seq.toList))
     |> assertRan "[]\n0\n"
 
 [<Fact>]
-let ``Run - a range of a type with an attached succ and compare`` () =
+let ``Run - a range of a type with an attached next and compare`` () =
     let source = """
 type Point = protected (x: int, y: int)
 
-def Point.succ: Point -> Point = { p -> Point(x = p.x + 1, y = p.y + 1) }
+def Point.next: Point -> #some(Point) | #last = { p -> #some(Point(x = p.x + 1, y = p.y + 1)) }
 
 def Point.compare: Point, Point -> #less | #equal | #greater = { p1, p2 ->
   int.compare(p1.x + p1.y, p2.x + p2.y)
@@ -65,20 +65,20 @@ println((beforeSurrogates..afterSurrogates) \seq.map { c -> char.toInt(c) } \seq
 def nextToLast: char = "\u{10FFFE}"
 def last: char = "\u{10FFFF}"
 println((nextToLast..last) \seq.map { c -> char.toInt(c) } \seq.toList)
-println(char.succ(e))
+println(char.next(e))
 """
     runSource (source.ReplaceLineEndings "\n")
-    |> assertRan "a\nb\nc\nd\ne\n[55294, 55295, 57344, 57345]\n[1114110, 1114111]\nf\n"
+    |> assertRan "a\nb\nc\nd\ne\n[55294, 55295, 57344, 57345]\n[1114110, 1114111]\n#some(f)\n"
 
 [<Fact>]
-let ``Run - the last char has no succ`` () =
+let ``Run - the last char has no next, and a range from it ends there`` () =
     let source = """
 def last: char = "\u{10FFFF}"
-println(char.succ(last))
+println(char.next(last))
+println((last..) \seq.map { c -> char.toInt(c) } \seq.toList)
 """
-    let outcome = runSource (source.ReplaceLineEndings "\n")
-    Assert.Equal(1, outcome.ExitCode)
-    Assert.Contains("the last char, U+10FFFF, has no succ", outcome.StandardError)
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRan "#last\n[1114111]\n"
 
 [<Fact>]
 let ``Run - a function that requires Enumerable and Ord makes a range of its type variable`` () =
@@ -87,7 +87,7 @@ def between: [Enumerable(a), Ord(a)] a, a -> list(a) = { first, last -> (first..
 
 type Day = protected (n: int)
 
-def Day.succ: Day -> Day = { d -> Day(n = d.n + 1) }
+def Day.next: Day -> #some(Day) | #last = { d -> #some(Day(n = d.n + 1)) }
 
 def Day.compare: Day, Day -> #less | #equal | #greater = { a, b -> int.compare(a.n, b.n) }
 
@@ -98,7 +98,7 @@ println(between(Day(n = 1), Day(n = 3)) \list.map { d -> d.n })
     |> assertRan "[3, 4, 5]\n[1, 2, 3]\n"
 
 [<Fact>]
-let ``A range of a type with no succ is missing its Enumerable`` () =
+let ``A range of a type with no next is missing its Enumerable`` () =
     let source = """
 type Name = protected (s: string)
 
@@ -125,7 +125,7 @@ println((0..) \seq.take(2) \seq.toList)
     let wat = transpileWatNotInlined (source.ReplaceLineEndings "\n")
     Assert.Equal(0, countOccurrences "call $Seq_range" wat)
     Assert.Equal(0, countOccurrences "call $Seq_from" wat)
-    Assert.Equal(0, countOccurrences "succ" wat)
+    Assert.Equal(0, countOccurrences "Int_next" wat)
     // The `for` loop counts: only `sumTo`'s range is made.
     Assert.Equal(1, countOccurrences "call $__intRange" (functionText "sumTo" wat))
     Assert.Equal(0, countOccurrences "call $__intRange" (functionText "count" wat))

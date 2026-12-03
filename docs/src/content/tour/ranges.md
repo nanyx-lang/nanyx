@@ -50,13 +50,13 @@ println([0] ++ [2..4])
 
 # Types and ranges
 
-A range can be of any type whose values come one after another: one with an `Enumerable`, the prelude's context of `succ`, which gives the value after `x`, and an `Ord`, which says when the range has reached its end. `int` has both. A type of your own gets an `Enumerable` by attaching `succ`, and an `Ord` by attaching `compare`:
+A range can be of any type whose values come one after another: one with an `Enumerable`, the prelude's context of `next`, which gives the value after `x`, and an `Ord`, which says when the range has reached its end. `int` has both. `next` gives `#some(y)`, or `#last` when `x` is the last value of its type, and a range stops there: `false..` is `false` and `true`, and a range from the last `char` is that char alone. A type of your own gets an `Enumerable` by attaching `next`, and an `Ord` by attaching `compare`:
 
 ```nanyx
 type Point = protected (x: int, y: int)
 
-def Point.succ: Point -> Point = { p ->
-  Point(x = p.x + 1, y = p.y + 1)
+def Point.next: Point -> #some(Point) | #last = { p ->
+  #some(Point(x = p.x + 1, y = p.y + 1))
 }
 
 def Point.compare: Point, Point -> #less | #equal | #greater = { p1, p2 ->
@@ -68,7 +68,7 @@ def points = Point(x = 1, y = 1)..Point(x = 8, y = 8)
 for points | p -> println("({p.x}, {p.y})")
 ```
 
-A range of a type with no `succ` is an error that says so: `Enumerable` is missing, as any context a call needs is.
+A range of a type with no `next` is an error that says so: `Enumerable` is missing, as any context a call needs is.
 
 A `char` has both too, so a range of characters counts through the Unicode scalar values, skipping the surrogates. A
 string literal is a `char` where one is expected: in a range expected to be a `seq(char)`, or beside a bound that is a
@@ -89,7 +89,9 @@ def range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { start, end ->
   seq {
     if start <= end then
       yield start
-      for range(succ(start), end) | x -> yield x
+      match next(start)
+        | #some(after) -> for range(after, end) | x -> yield x
+        | #last -> ()
   }
 }
 

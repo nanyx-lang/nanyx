@@ -13,10 +13,10 @@ println((1..10) \seq.map { * 2 } \seq.toList)
     |> assertRan "[2, 4, 6, 8, 10, 12, 14, 16, 18, 20]\n"
 
 [<Fact>]
-let ``Run - a range of a number other than int counts with its succ`` () =
+let ``Run - a range of a number other than int counts with its next`` () =
     runSource """
-def U8.succ: U8 -> U8 = { n -> n + 1 }
-def float.succ: float -> float = { x -> x + 1.0 }
+def U8.next: U8 -> #some(U8) | #last = { n -> #some(n + 1) }
+def float.next: float -> #some(float) | #last = { x -> #some(x + 1.0) }
 def bytes = { first: U8, last: U8 -> first..last }
 def sumBytes: seq(U8) -> U8 = { xs -> seq.fold(xs, 0, { a, b -> a + b }) }
 def countInts = { xs: seq(I64) -> seq.length(xs) }

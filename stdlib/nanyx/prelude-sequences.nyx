@@ -58,33 +58,58 @@ export def seq: ([c] () -> [d] seq(a)) -> [c, d] seq(a) = { block ->
   seq.delay(block)
 }
 
---| The values that come one after another, so that a range of them can be counted through: `succ`
-  gives the value after `x`. A range, `first..last`, takes the values from `first` up to `last` in
-  steps of `succ`, and stops by their [`Ord`]. A type gets it by attaching `succ`, as `int` does.
-export context Enumerable(a) = (succ: a -> a)
+--| The values that come one after another, so that a range of them can be counted through: `next`
+  gives the value after `x`, `#some(y)`, or `#last` when `x` is the last value of its type, as
+  `true` is of `bool`'s and U+10FFFF of `char`'s. A range, `first..last`, takes the values from
+  `first` up to `last` in steps of `next`, and stops by their [`Ord`], or at the last value. A
+  type gets it by attaching `next`, as `int` does.
+export context Enumerable(a) = (next: a -> #some(a) | #last)
 
---| The value after `n`: `n + 1`. `int`'s [`Enumerable`], which counts a range of `int`s.
-export def int.succ: int -> int = { n ->
-  n + 1
+--| The value after `n`, `#some(n + 1)`, or `#last` for the largest `int`. `int`'s [`Enumerable`],
+  which counts a range of `int`s.
+export def int.next: int -> #some(int) | #last = { n ->
+  if n == int.maxValue then #last else #some(n + 1)
 }
 
---| The values from `first` up to `last`, both included, each the `succ` of the one before: `1..10`.
-  Empty when `last` is less than `first`. It takes no `succ` of `last`, so a range can end at a
-  value that has none, such as the last char.
+--| The value after `b`: `#some(true)` after `false`, and `#last` after `true`. `bool`'s
+  [`Enumerable`], so that `Interval.from(false)` is both.
+export def bool.next: bool -> #some(bool) | #last = { b ->
+  if b then #last else #some(true)
+}
+
+--| The values from `first` up to `last`, both included, each the `next` of the one before: `1..10`.
+  Empty when `last` is less than `first`. It takes no `next` of `last`, so a range that ends at the
+  last value of its type asks for nothing past it.
 export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
   Sequence(
     next = {
       match compare(first, last)
         | #greater -> #done
         | #equal -> #next(first, seq.empty())
-        | #less -> #next(first, seq.range(succ(first), last))
+        | #less ->
+          #next(
+            first
+            match next(first)
+              | #some(x) -> seq.range(x, last)
+              | #last -> seq.empty()
+          )
     }
   )
 }
 
---| The values from `first` up, each the `succ` of the one before, without end: `0..`.
+--| The values from `first` up, each the `next` of the one before, until the last value of their
+  type: `0..`.
 export def seq.from: [Enumerable(a)] a -> seq(a) = { first ->
-  Sequence(next = { #next(first, seq.from(succ(first))) })
+  Sequence(
+    next = {
+      #next(
+        first
+        match next(first)
+          | #some(x) -> seq.from(x)
+          | #last -> seq.empty()
+      )
+    }
+  )
 }
 
 --| [`seq.range`] of `int`s, which counts: what `1..10` calls.
