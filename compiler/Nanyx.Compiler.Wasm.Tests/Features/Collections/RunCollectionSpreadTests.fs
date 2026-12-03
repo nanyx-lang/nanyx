@@ -43,7 +43,7 @@ import nanyx/collections
 
 def s = set[1, 2]
 
-println(Array[...s, ...Array.slice(Array[7, 8, 9], 1, 3)])
+println(Array[...s, ...Array.slice(Array[7, 8, 9], 1..<3)])
 println(set[...(5..7), 5])
 """
     |> assertRan "[1, 2, 8, 9]\n[5, 6, 7]\n"
@@ -65,7 +65,7 @@ def main: [Console] () -> () = {
   println([...loud, 0])
   memory {
     def m = MArray[1, 2, 3]
-    println(Array[...MArray.slice(m, 0, 2)])
+    println(Array[...MArray.slice(m, 0..<2)])
   }
 }
 """

@@ -131,13 +131,13 @@ import nanyx/collections.mutable
 
 def sorted = memory {
   def ys = MArray.fromArray(Array[3, 1, 2])
-  MSlice.sort(ys \slice(0, 3))
+  MSlice.sort(ys \slice(0..<3))
   MArray.toArray(ys)
 }
 
 def leaks = memory {
   def ys = MArray.fromArray(Array[3, 1, 2])
-  ys \slice(0, 2)
+  ys \slice(0..<2)
 }
 """
     Assert.Equal<string list>([ DiagnosticCodes.ScopedContextEscapes.Code ], codes source)

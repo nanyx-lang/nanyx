@@ -10,8 +10,8 @@ open TranspilerWasmTestHelpers
 
 let private slices = """import nanyx/collections
 
-def part = Array[9, 4, 7, 2, 8, 3] \slice(1, 5)
-def none = Array[9, 4, 7] \slice(2, 2)
+def part = Array[9, 4, 7, 2, 8, 3] \slice(1..<5)
+def none = Array[9, 4, 7] \slice(2..<2)
 """
 
 let private runWithSlices (body: string) = runSource (slices + body.ReplaceLineEndings "\n")
@@ -90,7 +90,7 @@ println("{Slice.toArray(part)}")
 let ``Run - Slice.sortBy is stable`` () =
     runWithSlices
         """
-def words = Array["xx", "bb", "a", "cc", "d"] \slice(1, 5)
+def words = Array["xx", "bb", "a", "cc", "d"] \slice(1..<5)
 
 println("{Slice.sortBy(words, string.length)}")
 """
@@ -125,7 +125,7 @@ def source: int -> Array(int) = { n -> array.init(n, { i -> i }) }
 
 def sliced: int -> int = { n ->
   def s = Slice.fromArray(source(n))
-  Slice.length(Slice.slice(Slice.slice(s, 10, n), 0, 500))
+  Slice.length(Slice.slice(Slice.slice(s, 10..), 0..<500))
 }
 
 def takenAndSkipped: int -> int = { n ->
