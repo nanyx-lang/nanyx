@@ -7,7 +7,9 @@ order: 25
 This page keeps what is still to do and open about how the WebAssembly backend lays values out, counts references and
 reuses memory. How it works today is in [Memory management](../deep-dives/memory-management) in the Deep dives
 section, and what a user sees in [Reference counting](../deep-dives/reference-counting). It is part of the
-[compilation](./compilation) workstream, and its issues carry the `compilation` and `wasm backend` labels.
+[compilation](./compilation) workstream, and its issues carry the `compilation` and `wasm backend` labels. The plan
+for giving a tag with a payload from a function without allocating it is on
+[Returning tags without allocating](./returning-tags).
 
 # Open questions
 
