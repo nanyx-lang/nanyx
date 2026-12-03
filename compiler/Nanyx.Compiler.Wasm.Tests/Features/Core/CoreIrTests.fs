@@ -54,7 +54,7 @@ type Nest(a) = #leaf(a) | #deeper(Nest(list(a)))
 def depth: Nest(int) -> int = { t -> 1 }
 """
     Assert.Equal(
-        "It can't compile a recursive type that holds itself at other type arguments yet",
+        "It can't compile 'Nest(int)', a nested type, which holds itself at larger type arguments, yet",
         backendError (source.ReplaceLineEndings "\n"))
 
 /// The functions in `report` but the printers `dbg` prints through.
