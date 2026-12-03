@@ -151,6 +151,7 @@
     <Compile Include="Features\Hosts\ConsoleHostTests.fs" />
     <Compile Include="Features\Hosts\ExternTests.fs" />
     <Compile Include="Features\Hosts\PlaygroundHostTests.fs" />
+    <Compile Include="Features\Hosts\BrowserHostTests.fs" />
     <Compile Include="Features\Hosts\ScriptEntryTests.fs" />
     <Compile Include="Features\Hosts\UnprovidedContextTests.fs" />
     <Compile Include="Features\Imports\ImportTests.fs" />

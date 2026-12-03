@@ -7,7 +7,7 @@ order: 3
 This page proposes a small demo: the game of Nim, played in the browser, with each player's strategy chosen from a
 menu. It shows what contexts are for better than any explanation does: the game's rules are written once, and a
 strategy, including a human clicking buttons, is a context the game is run with. Its first version runs in the
-[playground](../standard-tools/playground), and its full version needs the [browser host](./hosts#a-browser-host).
+[playground](../standard-tools/playground), and its full version needs the [browser host](../advanced/hosts#the-browser-host).
 
 # Where it starts
 
@@ -64,7 +64,7 @@ This is a useful thing for the demo to show in itself: the strategies don't chan
 only the loop around them.
 
 **`Random` in a page.** The console and HTTP hosts provide [`Random`](../stdlib/random) from the operating system, and
-the playground host from a seed the page gives it; the browser host would provide it from `crypto.getRandomValues`.
+the playground host from a seed the page gives it; the browser host provides it from `crypto.getRandomValues`.
 
 **Small pieces of `Dom` and `Clock`**: buttons, text, a few shapes for the sticks and the tree, and a timer.
 

@@ -278,6 +278,46 @@ script runs under it with `::host nanyx.playground.host`. The package ships the 
 worker and passes what it prints, and what its `dbg`s print, to the page. Reading a line waits for a line typed in the
 page, and gives `#endOfInput` once the input has ended.
 
+# The browser host
+
+The browser host, `nanyx.browser.host`, runs an app in a web page, as Elm does. A program's entry point is a record of
+`init`, the model it starts with, `view`, which draws a model as an `Html` of [`nanyx.html`](../stdlib/html), and
+`update`, which gives the next model from a model and the message one of the view's handlers gave:
+
+```nanyx fragment
+module main
+
+type Msg = #increment | #decrement
+
+def update: int, Msg -> int = { count, msg ->
+  match msg
+    | #increment -> count + 1
+    | #decrement -> count - 1
+}
+
+def view: int -> Html(Msg) = { count ->
+  div([], [
+    button([onClick(#decrement)], [text("-")])
+    text("{count}")
+    button([onClick(#increment)], [text("+")])
+  ])
+}
+
+@entry
+def main = (init = 0, update = update, view = view)
+```
+
+with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brings `nanyx.html`'s elements and
+attributes into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
+browser's time, to `update` and `view`, and nothing else: no `Console`, `FileSystem`, `Http` or `Async`.
+
+`nanyx build` writes the module and, beside it, the host's runner: `index.html`, the page's script and the worker's,
+and `program.json`, which names the module. Serve `out/` as it is. The program runs in a web worker, which waits for
+the page's next event, so the page has to be cross-origin isolated, served with `Cross-Origin-Opener-Policy:
+same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; a page that isn't says so in place of the app. What the
+program's `dbg`s print goes to the browser's console. How the host and its runner work is in
+[Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section.
+
 # The test host
 
 The test host, `nanyx.test.host`, runs one test of a program's: a test build runs under it in place of the program's own
@@ -510,7 +550,9 @@ The compiler ships the packages every program needs beside itself, in a `package
 - `nanyx.http`, the interface package of HTTP, which declares `Http`, `Request`, `Response` and the functions on them;
 - `nanyx.http.host`, the HTTP host;
 - `nanyx.wasi`, the [host library](#host-libraries) the console and HTTP hosts are written on: the console's `Console`, `Env` and `FileSystem` on WASI preview 1, WASI's random source and clocks, the runtime's `nanyx:http`, `nanyx:keyvalue` and `nanyx:tcp`, and the component model's canonical ABI and WASI 0.3 interfaces their component roots use;
+- `nanyx.html`, HTML views as values, which the browser host draws and any program can write out as text;
 - `nanyx.playground.host`, the playground host, which runs a console program in a web page;
+- `nanyx.browser.host`, the browser host, which runs an app of `init`, `update` and `view` in a web page;
 - `nanyx.test.host`, the test host, which runs one test of a program's in a test build.
 
 A package the compiler ships is a package from the [package index](../tour/packages#package-dependencies) like any other: a manifest names it at a version, and the lockfile locks it with its SHA-256. The compiler seeds the version it ships into the package cache, so that version needs no download, and a build with no network finds it. A host, and the host library hosts are written on, build with the compiler they ship with only. In a `::host` or `::install` directive a package the compiler ships needs no version at all, `::install nanyx.cli`, which is the version it ships. The standard library, `nanyx/...`, is built into the compiler and is never listed as a dependency.

@@ -1,10 +1,10 @@
 ---
 title: "Hosts"
-description: "Hosts still to come (a browser host, a test host, composite hosts), what the HTTP host still needs, and the open questions"
+description: "Hosts still to come (a sandbox host, composite hosts), what the HTTP host still needs, and the open questions"
 order: 3
 ---
 
-The console, HTTP and playground hosts are built. How to choose, use and write a host is in [Hosts](../advanced/hosts),
+The console, HTTP, playground and browser hosts are built. How to choose, use and write a host is in [Hosts](../advanced/hosts),
 and how the compiler builds hosts, and why they have the shape they do, is in [Hosts](../deep-dives/hosts) in the Deep
 dives section. This page keeps the hosts still to come, what the built ones still lack, and the open questions.
 
@@ -14,25 +14,19 @@ Each host takes one entry shape and provides a set of contexts:
 
 | Host | Entry shape | Provides |
 | --- | --- | --- |
-| Browser host | a record of `init`, `update` and `view` | `Clock & Log & Random` |
 | Plugin / sandbox host | host-defined | only what the embedder grants |
 | Test host | test functions | fakes or recorders of the contexts the code under test requires |
 
 # Running in a browser
 
-A console program already runs in a page, under the [playground host](../advanced/hosts#the-playground-host). A
-browser app needs a host of its own.
+A console program runs in a page under the [playground host](../advanced/hosts#the-playground-host).
 
 ## A browser host
 
-A browser app is a different host, because the browser owns the main loop: the page has to go on handling events while
-the program runs. So the entry is a description of the app rather than a procedure, as in Elm: a record of `init`,
-`update` and `view`. The host runs it in a web worker, which can block waiting for the page's next event, and
-provides contexts only for what a page can do. The design and its plan are on [Browser host](./browser-host).
-
-Unlike the WASI worlds, this host's imports have no standard on the other side. The host package has to ship the
-JavaScript that implements them, and `nanyx build` has to write that file out beside the module (see
-[Open questions](#open-questions)).
+A browser app runs under the [browser host](../advanced/hosts#the-browser-host), which is built. The browser owns the
+main loop, so the entry is a description of the app rather than a procedure, as in Elm: a record of `init`, `update`
+and `view`, which the host runs in a web worker that blocks waiting for the page's next event. What it still lacks is
+on [Browser host](./browser-host).
 
 # Serving HTTP
 
@@ -175,8 +169,8 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 
 # Plan
 
-1. **The browser host**: `init`, `update` and `view`, and the JavaScript it ships beside the module, as
-   [Browser host](./browser-host#plan) plans. The [Nim demo](./nim-demo) is its first user.
+1. **The browser host**: built. What it still lacks is on [Browser host](./browser-host#plan). The
+   [Nim demo](./nim-demo) is its first user.
 2. **The test host**: built ([Test builds](../deep-dives/test-builds)).
 3. **The rest of [Serving HTTP](#serving-http).** The HTTP host's component root, exporting `wasi:http/handler`, is
    built ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)).
