@@ -38,3 +38,49 @@ let ``A module that gives dbg to the embedder imports nanyx:debug's dbg alone, w
 let ``A module that gives dbg to the embedder imports nothing for it when it has no dbg`` () =
     let wat = transpileWatWith { WasmOptions.Default with DbgToEmbedder = true } (normalized "println(2)\n")
     Assert.DoesNotContain("nanyx:debug", wat)
+
+/// The text of the core module `nanyx build --core --wat` writes of a program under a host, `acme.page.host`, whose
+/// manifest's declaration ends with `declared` (#3679).
+let private builtUnderHostDeclaring (declared: string) =
+    use host = new TempDirectory()
+    let hostManifest =
+        $"""(package = (name = "acme.page.host", version = "0.1.0", host = (root = "page.host"{declared})))"""
+    File.WriteAllText(Path.Combine(host.Path, "acme.page.host.nyxp"), hostManifest + "\n")
+    let root =
+        """export module page.host
+
+import nanyx/host
+
+@extern("acme:page", "show")
+def show: [HostRuntime] I32 -> ()
+
+export def run: [HostRuntime] (() -> int) -> () = { entry ->
+  match int.toI32(entry())
+    | #some(n) -> show(n)
+    | _ -> ()
+}
+"""
+    File.WriteAllText(Path.Combine(host.Path, "page.host.nyx"), root.ReplaceLineEndings "\n")
+    use app = new TempDirectory()
+    Directory.CreateDirectory(Path.Combine(app.Path, "src")) |> ignore
+    let hostPath = host.Path.Replace("\\", "/")
+    let manifest =
+        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.page.host", from = #path("{hostPath}")))"""
+    File.WriteAllText(Path.Combine(app.Path, "app.nyxp"), manifest + "\n")
+    File.WriteAllText(Path.Combine(app.Path, "src", "main.nyx"), "module main\n\n@entry\ndef main = { -> 1 }\n")
+    let built = nanyxIn app.Path [ "build"; "--core"; "--wat" ]
+    Assert.True(0 = built.ExitCode, built.StandardOutput + built.StandardError)
+    File.ReadAllText(Path.Combine(app.Path, "out", "app.wat"))
+
+[<Fact>]
+let ``A host whose manifest says start = #exported has its programs built with their start exported`` () =
+    let wat = builtUnderHostDeclaring ", start = #exported"
+    Assert.Contains($"""(export "{CheckedExports.start}" (func """, wat)
+    Assert.DoesNotContain("(start ", wat)
+
+[<Fact>]
+let ``A host whose manifest doesn't say when the start runs has its programs run it when instantiated`` () =
+    for declared in [ ""; ", start = #onInstantiate" ] do
+        let wat = builtUnderHostDeclaring declared
+        Assert.Contains("(start ", wat)
+        Assert.DoesNotContain($"""(export "{CheckedExports.start}" """, wat)

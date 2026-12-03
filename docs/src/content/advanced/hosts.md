@@ -356,6 +356,11 @@ holding `index.html` and `js/page.js`, `out/` holds the module, `index.html` and
 as it is. A runner that isn't a directory in the package is an error at it. The playground host's runner is its
 `runner` directory, the page's script and the worker's.
 
+A core module runs its program as it is instantiated, from its start function. A host whose imports read the module's
+memory while the program runs, as a page's do, needs the instance before that: with `start = #exported`, beside
+`root`, a core module built under it with `nanyx build --core` or `nanyx wasm` exports its start as `__nanyx_start`
+instead, for what instantiated it to call. The playground host says so. The default is `start = #onInstantiate`.
+
 A host's roots may also export `provide`, which takes a function of the shape `run` does, calls it under the contexts
 the host provides, and gives back what it returns: `export def provide: [HostRuntime] ([Log] () -> a) -> a`. A
 component's export that requires contexts, an [`@component`](../tour/attributes#component) def such as

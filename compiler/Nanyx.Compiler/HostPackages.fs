@@ -42,6 +42,12 @@ module HostPackages =
     /// program built for it, which `nanyx build` writes beside the module: `runner = "runner"` (see `Host.Runner`).
     let runnerField = "runner"
 
+    /// The field of a host's declaration that says when its program's start runs: `start = #exported` exports it from
+    /// a core module, rather than running it when the module is instantiated (see `Host.ExportsStart`).
+    let startField = "start"
+
+    let exportedStart = "exported"
+
     let private text (fields: DataField list) (name: string) =
         match DataValue.field name fields with
         | Some { DataField.Value = { DataValue.Data = DataString text } } -> Some text
@@ -67,7 +73,11 @@ module HostPackages =
                                 Option.map2 (fun componentRoot world -> { Root = componentRoot; World = world; Library = text built libraryField; CoreRoot = root }) (text built rootField) (text built worldField)
                             | _ -> None
                         let runner = text host runnerField |> Option.map (fun runner -> Path.GetFullPath(Path.Combine(directory, runner)))
-                        { Package = name; Module = root; Prelude = text host preludeField; Directory = directory; Settings = settings; Component = built; FilesInMemory = text host filesInMemoryField; Runner = runner })
+                        let exportsStart =
+                            match DataValue.field startField host with
+                            | Some { DataField.Value = { DataValue.Data = DataTag(tag, None) } } -> tag = exportedStart
+                            | _ -> false
+                        { Package = name; Module = root; Prelude = text host preludeField; Directory = directory; Settings = settings; Component = built; FilesInMemory = text host filesInMemoryField; Runner = runner; ExportsStart = exportsStart })
                 | _ -> None
             | _ -> None
         | _ -> None

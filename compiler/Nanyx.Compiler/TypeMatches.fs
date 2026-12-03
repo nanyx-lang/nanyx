@@ -64,13 +64,16 @@ let private narrowEnv (state: InferState) (target: Ty) (narrowed: Ty) (env: Type
 
 /// `state` with the type the match that ends `body`, a lambda's, gives expected to be `expected`, the lambda's
 /// declared result, so that its arms are checked against it narrowed (see `infer`), and so the record or tuple literal
-/// that ends it, so that its fields are checked against the record's (see `ExpectedLiterals.intoRecordFields`), and the
-/// square-bracket literal that ends it, so that it builds the result's type (see `ExpectedLiterals.expectLiteralResult`).
+/// that ends it, so that its fields are checked against the record's (see `ExpectedLiterals.intoRecordFields`), the tag
+/// that ends it, so that its payload is checked against what the result's tag holds (see `ExpectedLiterals.payloadOf`),
+/// and the square-bracket literal that ends it, so that it builds the result's type (see
+/// `ExpectedLiterals.expectLiteralResult`).
 let rec expectResult (body: Expression) (expected: Ty) (state: InferState) : InferState =
     match body.Kind with
     | Match _
     | RecordExpr _
-    | TupleExpr _ -> ExpectedLiterals.expect expected state body
+    | TupleExpr _
+    | TagExpr(_, Some _) -> ExpectedLiterals.expect expected state body
     | Block statements ->
         match SyntaxTree.blockValue statements with
         | Some last -> expectResult last expected state
