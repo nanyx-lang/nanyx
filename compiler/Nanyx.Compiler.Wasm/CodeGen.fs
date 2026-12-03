@@ -546,9 +546,13 @@ let private coreIrContextParameters
 
 // A specialisation is only called by the functions compiled with it; a definition that is not generic is exported,
 // unless the function is one of its specialisations on known context members (see `CoreIrLowerKnown`), or the
-// definition declares contexts, whose members no host could pass.
+// definition declares contexts, whose members no host could pass, or the function is a second version that gives a tag's
+// parts (see `CoreIrTagReturns`), which only the module's own code calls.
 let private exportNameOf (functionContextRequirements: Map<string, ContextMemberKey list>) (specialisations: Set<string>) (func: CoreIr.Function) =
-    if func.TypeArguments.IsEmpty && not (specialisations.Contains func.Name) && not (functionContextRequirements.ContainsKey func.Source) then
+    if func.TypeArguments.IsEmpty
+       && not (specialisations.Contains func.Name)
+       && not (functionContextRequirements.ContainsKey func.Source)
+       && not (CoreIrTagReturns.isPartsName func.Name) then
         Some func.Source
     else None
 
@@ -809,6 +813,14 @@ let private optimised (options: WasmOptions) (cachedNames: Set<string>) (exporte
         if options.Inline then
             let inlined = CoreIrInline.inlineCalls (startFunction |> Option.map _.Name) exported cachedNames (definitionFunctions @ Option.toList startFunction)
             List.take definitionFunctions.Length inlined, startFunction |> Option.map (fun _ -> List.last inlined)
+        else definitionFunctions, startFunction
+
+    // A second version of each function that gives a tag with a payload, for the calls that take it apart at once (see
+    // `CoreIrTagReturns`), but not of a function that can stop, nor of a cached value's.
+    let definitionFunctions, startFunction =
+        if options.Inline then
+            let machines = CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName (definitionFunctions @ Option.toList startFunction)
+            CoreIrTagReturns.split (machines + cachedNames) definitionFunctions startFunction
         else definitionFunctions, startFunction
 
     // Only what the program can run (see `CoreIrReach`): a function inlined wherever it is called is not reached.
@@ -1422,7 +1434,11 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let probeGlobal =
         [ if facts.UsesProbes then $"  (global ${CoreIrEmitImports.probing} (mut i32) (i32.const 0))"
           // What a debug build's printers may still write, no limit but while a probe writes a local (see `CoreIrLowerDbg`).
-          if usedHelperSet.Contains Helpers.showSpent then $"  (global ${Helpers.showBudget} (mut i32) (i32.const -1))" ]
+          if usedHelperSet.Contains Helpers.showSpent then $"  (global ${Helpers.showBudget} (mut i32) (i32.const -1))"
+          // The slots second versions of functions leave payloads in (see `CoreIrTagReturns`).
+          for width in Helpers.returnSlotWidths do
+              if usedHelperSet.Contains(Helpers.returnSlotSet width) || usedHelperSet.Contains(Helpers.returnSlotTake width) then
+                  $"  (global ${Helpers.returnSlot width} (mut {width}) ({width}.const 0))" ]
         |> String.concat "\n"
 
     let allImports =
