@@ -35,7 +35,8 @@ which the [playground host](../advanced/hosts#the-playground-host) provides.
 Examples menu under "Examples: Contexts and effects", as every program in the repository's `examples` directory is. You
 edit a strategy, press Run and see who wins, the game tree and the scoreboard.
 
-**In a page of its own** (a browser app): `nanyx.dev/demos/nim`.
+**In a page of its own** (a browser app): `nanyx.dev/demos/nim`. Decided: **demos live on the docs site under
+`/demos`**, built with it, for now.
 
 - A heap of sticks, and a menu for each player: Perfect, Random, Cheating or Human.
 - A human player takes 1, 2 or 3 sticks with buttons; a computer player moves after a short pause, so you can follow
@@ -57,16 +58,19 @@ click. So the page version is a state machine:
 - The model is the heap, whose turn it is, both players' strategies and the scores.
 - `update` handles a click on a stick button as the human's move, and a timer message as a computer player's move. A
   computer move still comes from the same strategies, given to the game with `use Move(...)` inside `update`.
-- The rules (whose turn is next, when the game ends, what counts as cheating) stay as they are in the example and are
-  shared by both versions.
+- The rules (whose turn is next, when the game ends, what counts as cheating) are written again in the page version, as
+  they are in the console one.
 
-This is a useful thing for the demo to show in itself: the strategies don't change between the console and the page,
-only the loop around them.
+Decided: **the console and page versions are two programs**, each written for its host, rather than one module of
+rules that both import. The page version still shows that a strategy is a context: the same strategies are given to
+the game with `use Move(...)`, only the loop around them differs.
 
 **`Random` in a page.** The console and HTTP hosts provide [`Random`](../stdlib/random) from the operating system, and
 the playground host from a seed the page gives it; the browser host provides it from `crypto.getRandomValues`.
 
-**Small pieces of `Dom` and `Clock`**: buttons, text, a few shapes for the sticks and the tree, and a timer.
+**Views and a timer**: buttons, text and a few shapes for the sticks and the tree, from
+[`nanyx.html`](../stdlib/html), and a computer player's pause, a task `later` starts
+([Browser host](./browser-host#effects-in-update)).
 
 # Plan
 
@@ -76,8 +80,8 @@ the playground host from a seed the page gives it; the browser host provides it 
 
 # Open questions
 
-- **Where demos live.** Pages on the docs site under `/demos`, built with it, or a repository of their own that the site
-  links to.
-- **How it draws.** Plain DOM elements are enough for sticks and buttons. The game tree may want SVG.
-- **One program or two.** Whether the console version and the page version share a module of rules that both import,
-  which also shows modules and packages, or are two files.
+- **How it draws.** Plain DOM elements are enough for sticks and buttons. The game tree may want SVG, which
+  `nanyx.html` has no elements for yet.
+- **How `/demos` is built.** The docs site builds the demo's package with the compiler it already fetches for the
+  playground, and serves the page with the cross-origin isolation headers the browser host needs, as it serves the
+  playground's route.
