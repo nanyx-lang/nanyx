@@ -217,9 +217,9 @@ def Interval.shift: [Offset(a, delta = b), Ord(a)] Interval(a), b -> Interval(a)
 def Interval.toSeq: [Enumerable(a), Ord(a)] Interval(a) -> seq(a)
 ```
 
-The values of `i`, from its start, each the `succ` of the one before: `(1..5) \toSeq`
-is 1, 2, 3, 4 and 5. One with no end goes on without end, and one with no start crashes, as it
-has no first value.
+The values of `i`, from its start, each the `next` of the one before: `(1..5) \toSeq` is 1, 2,
+3, 4 and 5. One with no end goes on to the last value of its type, without end if it has none,
+and one with no start crashes, as it has no first value.
 
 ## `Interval.loop`
 

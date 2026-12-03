@@ -60,6 +60,55 @@ println(Interval.of(3, 1) \Interval.toSeq \seq.toList)
     runSource source |> assertRan "1\n2\n3\na\nb\nc\n[1, 2, 3]\n[2, 3, 4]\n[]\n"
 
 [<Fact>]
+let ``Run - an interval of a tag union walks every value and stops at the last`` () =
+    let source =
+        normalized """type Day = protected #mon | #tue | #wed
+
+def Day.rank: Day -> int = { d ->
+  match d
+    | Day(#mon) -> 0
+    | Day(#tue) -> 1
+    | Day(#wed) -> 2
+}
+
+def Day.toString: Day -> string = { d -> list.at(["mon", "tue", "wed"], Day.rank(d)) \orCrash("no such day") }
+
+def Day.next: Day -> #some(Day) | #last = { d ->
+  match d
+    | Day(#mon) -> #some(Day(#tue))
+    | Day(#tue) -> #some(Day(#wed))
+    | Day(#wed) -> #last
+}
+
+def Day.compare: Day, Day -> #less | #equal | #greater = { a, b -> int.compare(Day.rank(a), Day.rank(b)) }
+
+for Interval.from(Day(#mon)) | d -> println(d)
+println(Interval.after(Day(#mon)) \Interval.toSeq \seq.toList)
+println(Interval.after(Day(#wed)) \Interval.toSeq \seq.toList)
+println(seq[Day(#tue)..] \seq.toList)
+"""
+    runSource source |> assertRan "mon\ntue\nwed\n[tue, wed]\n[]\n[tue, wed]\n"
+
+[<Fact>]
+let ``Run - an interval of bools from false is both values`` () =
+    let source =
+        normalized """println(Interval.from(false) \Interval.toSeq \seq.toList)
+for Interval.of(false, true) | b -> println(b)
+println(Interval.after(true) \Interval.toSeq \seq.toList)
+"""
+    runSource source |> assertRan "[false, true]\nfalse\ntrue\n[]\n"
+
+[<Fact>]
+let ``Run - an interval from the last char or int ends there without crashing`` () =
+    let source =
+        normalized """def last: char = "\u{10FFFF}"
+for Interval.from(last) | c -> println(char.toInt(c))
+println(Interval.after(last) \Interval.toSeq \seq.toList)
+println(Interval.from(int.maxValue - 1) \Interval.toSeq \seq.toList)
+"""
+    runSource source |> assertRan "1114111\n[]\n[9223372036854775806, 9223372036854775807]\n"
+
+[<Fact>]
 let ``Run - an interval is counted through in steps from its start, without drift`` () =
     let source =
         normalized """def start = Instant.epoch

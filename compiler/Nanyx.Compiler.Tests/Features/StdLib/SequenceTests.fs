@@ -33,7 +33,7 @@ let ``A range nested 20 deep in its own bound is a seq of ints`` () =
     Assert.Equal("Interval(int)", asciiTypeIn typed "ranged")
 
 /// `U8` and `float` made `Enumerable`, so that ranges of them can be written.
-let private enumerableNumbers = "def U8.succ: U8 -> U8 = { n -> n + 1 }\ndef float.succ: float -> float = { x -> x + 1.0 }\n"
+let private enumerableNumbers = "def U8.next: U8 -> #some(U8) | #last = { n -> #some(n + 1) }\ndef float.next: float -> #some(float) | #last = { x -> #some(x + 1.0) }\n"
 
 [<Fact>]
 let ``A range's bounds are of their own type, whatever the range is used as`` () =

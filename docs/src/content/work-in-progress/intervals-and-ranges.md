@@ -36,7 +36,7 @@ Either end can be included, left out or open, at the start as at the end. An ope
 | `length`: the end less the start | `Sub(a)`, with its `delta` |
 | `shift` by an amount | `Offset(a)` |
 | Counting through it in steps, `\by(15min)` | `Offset(a)` |
-| Counting through it with no step written, as `for 1..10` does | `Enumerable(a)`, its `succ` |
+| Counting through it with no step written, as `for 1..10` does | `Enumerable(a)`, its `next` |
 
 Those are the first operations to build. `union`, which gives a list, comes later.
 
@@ -92,12 +92,13 @@ own, so `Iterable(Interval(int))` and `Iterable(Interval(char))` exist and a `fo
 `Enumerable(float)` is missing. No new language feature is needed. An attached `Interval.toSeq` reads one lazily, which a
 range with an open end needs.
 
-- An open end counts forever, as `0..` does today, so a `for` loop walks it in step with something that ends, or until
-  its body returns.
-- An open start can't be counted from: counting through one crashes, saying so, as `succ` of the last `char` does. No
-  literal makes one; only `Interval.before`, `Interval.all` and `intersect` do.
+- An open end counts to the last value of its type, where `next` gives `#last`: `Interval.from(false)` is `false` and
+  `true`, and one from the last `char` is that char alone. A type with no last value, as `0..` shows, counts forever, so
+  a `for` loop walks it in step with something that ends, or until its body returns.
+- An open start can't be counted from: counting through one crashes, saying so. No literal makes one; only
+  `Interval.before`, `Interval.all` and `intersect` do.
 
-Counting through an interval of a type with no `succ` takes a step: `(9am..<5pm) \by(15min)` is every quarter of an hour
+Counting through an interval of a type with no `next` takes a step: `(9am..<5pm) \by(15min)` is every quarter of an hour
 of the working day. The `n`th value is the start offset by `scale(step, n)`, not the last value offset once more, so
 floats don't drift, and the end is included or left out as the interval says: `(0.0..<1.0) \by(0.1)` is ten floats and
 `(0.0..1.0) \by(0.1)` eleven.
@@ -163,7 +164,9 @@ These are not decided.
 - **Deriving `Negate`** from `Add`'s `zero` and `Sub`'s `-`, as `zero - x`, which type-checks only when `delta` is the
   type itself. Synthesis builds an instance from a type's attached definitions, not from other instances, so this would
   be a new kind of synthesis.
-- **Counting down**, by a `pred` beside `succ`, for `\reverse` of an interval or `\by` with a negative step.
+- **Counting down**, by a `previous` beside `next`, for `\reverse` of an interval or `\by` with a negative step.
+- **Counting from an open start**, by a first value of the type beside `next`, so that `Interval.all` of `bool`s or of a
+  tag union is every value.
 - **Range patterns with bounds that aren't literals**, matching by `contains`.
 
 # Related

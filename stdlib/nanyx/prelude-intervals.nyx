@@ -218,36 +218,46 @@ export def Interval.shift: [Offset(a)] Interval(a), delta -> Interval(a) = { i, 
   Interval(start = shiftedBound(i.start, d), end = shiftedBound(i.end, d))
 }
 
--- The first value an interval whose start is `start` contains, counting by `next`.
-def firstCounted: Bound(a), (a -> a) -> a = { start, next ->
+-- The first value an interval whose start is `start` contains, `#last` if its start leaves out the
+-- last value of its type.
+def firstCounted: [Enumerable(a)] Bound(a) -> #some(a) | #last = { start ->
   match start
-    | #including(s) -> s
+    | #including(s) -> #some(s)
     | #excluding(s) -> next(s)
     | #open -> crash("An interval with no start can't be counted through: give it a start")
 }
 
--- The values from `x` on up to `end`, each `next` of the one before.
-def countedUpTo: [Ord(a)] a, Bound(a), (a -> a) -> seq(a) = { x, end, next ->
+-- The values from `at` on up to `end`, each the `next` of the one before, until the last value of
+-- their type.
+def countedUpTo: [Enumerable(a), Ord(a)] (#some(a) | #last), Bound(a) -> seq(a) = { at, end ->
   Sequence(
-    next = { if atOrBeforeEnd(end, x) then #next(x, countedUpTo(next(x), end, next)) else #done }
+    next = {
+      match at
+        | #some(x) -> (if atOrBeforeEnd(end, x) then #next(x, countedUpTo(next(x), end)) else #done)
+        | #last -> #done
+    }
   )
 }
 
---| The values of `i`, from its start, each the `succ` of the one before: `(1..5) \toSeq`
-  is 1, 2, 3, 4 and 5. One with no end goes on without end, and one with no start crashes, as it
-  has no first value.
+--| The values of `i`, from its start, each the `next` of the one before: `(1..5) \toSeq` is 1, 2,
+  3, 4 and 5. One with no end goes on to the last value of its type, without end if it has none,
+  and one with no start crashes, as it has no first value.
 export def Interval.toSeq: [Enumerable(a)] Interval(a) -> seq(a) = { i ->
-  countedUpTo(firstCounted(i.start, succ), i.end, succ)
+  countedUpTo(firstCounted(i.start), i.end)
 }
 
--- `f` called on each value from `x` on up to `end`, each the `succ` of the one before.
+-- `f` called on each value from `at` on up to `end`, each the `next` of the one before, until the
+-- last value of their type.
 def loopUpTo
-  : [Enumerable(a), Ord(a), k] a, Bound(a), ([k] a -> #continue | r) -> #done | r
-  = { x, end, f ->
-    if not atOrBeforeEnd(end, x) then #done else
-      match f(x)
-        | #continue -> loopUpTo(succ(x), end, f)
-        | result -> result
+  : [Enumerable(a), Ord(a), k] (#some(a) | #last), Bound(a), ([k] a -> #continue | r) -> #done | r
+  = { at, end, f ->
+    match at
+      | #some(x) ->
+        if not atOrBeforeEnd(end, x) then #done else
+          match f(x)
+            | #continue -> loopUpTo(next(x), end, f)
+            | result -> result
+      | #last -> #done
   }
 
 --| `f` called on each value of `i`, as [`Interval.toSeq`] gives them, until it gives something
@@ -256,7 +266,7 @@ def loopUpTo
 export def Interval.loop
   : [Enumerable(a), k] Interval(a), ([k] a -> #continue | r) -> #done | r
   = { i, f ->
-    loopUpTo(firstCounted(i.start, succ), i.end, f)
+    loopUpTo(firstCounted(i.start), i.end, f)
   }
 
 -- The values `offset(first, scale(step, n))` from `n` on, up to `end`.

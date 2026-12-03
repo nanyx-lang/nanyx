@@ -69,14 +69,16 @@ for ["a", "b", "c"], 1.. | letter, n -> println("{n}. {letter}")
 
 A range can be of any type with an `Ord`, which says which of two values comes first: `0.0..1.0` is the floats between
 0 and 1, and a range of `Instant`s is a stretch of time. Counting through one takes a type whose values come one after
-another: one with an `Enumerable`, the prelude's context of `succ`, which gives the value after `x`. `int` and `char`
-have one. A type of your own gets an `Enumerable` by attaching `succ`, and an `Ord` by attaching `compare`:
+another: one with an `Enumerable`, the prelude's context of `next`, which gives the value after `x`. `int`, `char` and
+`bool` have one. `next` gives `#some(y)`, or `#last` when `x` is the last value of its type, and counting stops there:
+`false..` is `false` and `true`, and a range from the last `char` is that char alone. A type of your own gets an
+`Enumerable` by attaching `next`, and an `Ord` by attaching `compare`:
 
 ```nanyx
 type Point = protected (x: int, y: int)
 
-def Point.succ: Point -> Point = { p ->
-  Point(x = p.x + 1, y = p.y + 1)
+def Point.next: Point -> #some(Point) | #last = { p ->
+  #some(Point(x = p.x + 1, y = p.y + 1))
 }
 
 def Point.compare: Point, Point -> #less | #equal | #greater = { p1, p2 ->
@@ -88,7 +90,7 @@ def points = Point(x = 1, y = 1)..Point(x = 8, y = 8)
 for points | p -> println("({p.x}, {p.y})")
 ```
 
-Counting through a range of a type with no `succ` is an error that says so: `Enumerable` is missing, as any context a
+Counting through a range of a type with no `next` is an error that says so: `Enumerable` is missing, as any context a
 call needs is. A range of a type that a difference moves, such as `float` or `Instant`, is counted through in steps
 with `Interval.by`:
 
@@ -115,7 +117,10 @@ def range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { start, end ->
   seq {
     if start <= end then
       yield start
-      for range(succ(start), end) | x -> yield x
+
+      match next(start)
+        | #some(after) -> (for range(after, end) | x -> yield x)
+        | #last -> ()
   }
 }
 

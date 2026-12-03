@@ -68,8 +68,8 @@ let private perElement (name: string) (expected: int -> int) =
     (forTwoThousand - forThousand) / 1000
 
 [<Fact>]
-let ``seq.range into seq.toList makes a step's record, closure, tag and payload, and the list's cell, per element`` () =
-    Assert.Equal(5, perElement "rangeToList" id)
+let ``seq.range into seq.toList makes a step's record, closure, tag and payload, next's #some, and the list's cell, per element`` () =
+    Assert.Equal(6, perElement "rangeToList" id)
 
 [<Fact>]
 let ``A seq block with a for loop and a yield into seq.toList makes seven blocks per element, as seq.map does`` () =

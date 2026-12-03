@@ -368,6 +368,19 @@
     local.get $ptr
     i32.store
   )
+  (func $__nanyx_new_cell (param $size i32) (result i32)
+    (local $block i32)
+    local.get $size
+    i32.const 4
+    i32.add
+    call $__nanyx_alloc
+    local.tee $block
+    i32.const 1
+    i32.store
+    local.get $block
+    i32.const 4
+    i32.add
+  )
   (func $__nanyx_new_object (param $size i32) (param $info i32) (result i32)
     (local $block i32)
     local.get $size
@@ -429,6 +442,30 @@
     i64.store
     local.get $base
   )
+  (func $__nanyx_tag_box (param $code i32) (param $payload i32) (result i32)
+    (local $cell i32)
+    i32.const 8
+    call $__nanyx_new_cell
+    local.tee $cell
+    local.get $code
+    i32.store
+    local.get $cell
+    local.get $payload
+    i32.store offset=4
+    local.get $cell
+  )
+  (func $__nanyx_tag_box_i64 (param $code i32) (param $payload i64) (result i32)
+    (local $cell i32)
+    i32.const 12
+    call $__nanyx_new_cell
+    local.tee $cell
+    local.get $code
+    i32.store
+    local.get $cell
+    local.get $payload
+    i64.store offset=4
+    local.get $cell
+  )
   (func $__nanyx_int_add (param $a i64) (param $b i64) (result i64)
     (local $r i64)
     local.get $a
@@ -452,6 +489,137 @@
     end
     local.get $r
   )
+(func $__nanyx_u32_from_int (param $r i64) (result i32)
+  local.get $r
+  i64.const 4294967295
+  i64.gt_u
+  if
+    i64.const -9223372036854775808
+    i64.const -1
+    i64.div_s
+    drop
+  end
+  local.get $r
+  i32.wrap_i64
+)
+
+  (func $char_toInt (param $c i32) (result i64)
+    local.get $c
+    i64.extend_i32_u
+  )
+  (export "char.toInt" (func $char_toInt))
+
+  (func $char_next (param $c i32) (result i32) (local $n_i64 i64)
+    local.get $c
+    i64.extend_i32_u
+    local.set $n_i64
+    local.get $n_i64
+    i64.const 55295
+    i64.eq
+    (if (result i32)
+      (then
+        i32.const 5
+    i64.const 57344
+    call $__nanyx_u32_from_int
+    call $__nanyx_tag_box
+      )
+      (else
+        local.get $n_i64
+    i64.const 1114111
+    i64.ge_s
+    (if (result i32)
+      (then
+        i32.const 3
+      )
+      (else
+        i32.const 5
+    local.get $n_i64
+    i64.const 1
+    call $__nanyx_int_add
+    call $__nanyx_u32_from_int
+    call $__nanyx_tag_box
+      )
+    )
+      )
+    )
+  )
+  (export "char.next" (func $char_next))
+
+  (func $int_maxValue (result i64)
+    i64.const 9223372036854775807
+  )
+  (export "int.maxValue" (func $int_maxValue))
+
+  (func $int_next (param $n_i64 i64) (result i32) (local $__inlined5_i64 i64)
+    i64.const 9223372036854775807
+    local.set $__inlined5_i64
+    local.get $n_i64
+    local.get $__inlined5_i64
+    i64.eq
+    (if (result i32)
+      (then
+        i32.const 3
+      )
+      (else
+        i32.const 5
+    local.get $n_i64
+    i64.const 1
+    call $__nanyx_int_add
+    call $__nanyx_tag_box_i64
+      )
+    )
+  )
+  (export "int.next" (func $int_next))
+
+  (func $bool_next (param $b i32) (result i32)
+    local.get $b
+    (if (result i32)
+      (then
+        i32.const 3
+      )
+      (else
+        i32.const 5
+    i32.const 1
+    call $__nanyx_tag_box
+      )
+    )
+  )
+  (export "bool.next" (func $bool_next))
+
+  (func $I8_maxValue (result i32)
+    i32.const 127
+  )
+  (export "I8.maxValue" (func $I8_maxValue))
+
+  (func $I16_maxValue (result i32)
+    i32.const 32767
+  )
+  (export "I16.maxValue" (func $I16_maxValue))
+
+  (func $I32_maxValue (result i32)
+    i32.const 2147483647
+  )
+  (export "I32.maxValue" (func $I32_maxValue))
+
+  (func $U8_maxValue (result i32)
+    i32.const 255
+  )
+  (export "U8.maxValue" (func $U8_maxValue))
+
+  (func $U16_maxValue (result i32)
+    i32.const 65535
+  )
+  (export "U16.maxValue" (func $U16_maxValue))
+
+  (func $U32_maxValue (result i32)
+    i32.const 4294967295
+  )
+  (export "U32.maxValue" (func $U32_maxValue))
+
+  (func $U64_maxValue (result i64)
+    i64.const -1
+  )
+  (export "U64.maxValue" (func $U64_maxValue))
 
   (func $main (result i64) (local $r i32)
     i32.const 24
@@ -478,6 +646,210 @@
     call $__nanyx_int_add
   )
   (export "main" (func $main))
+
+  (func $__nanyx_drop_tags_last_some_U32 (param $p i32)
+    ;; #last | #some(U32)
+    local.get $p
+    i32.const 1
+    i32.and
+    if
+      return
+    end
+    local.get $p
+    i32.const 4
+    i32.sub
+    call $__nanyx_release
+    if
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_free
+    end
+  )
+
+  (func $__nanyx_dup_tags_last_some_U32 (param $p i32) (result i32)
+    block $shared
+      local.get $p
+      i32.const 1
+      i32.and
+      br_if $shared
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_retain
+    end
+    local.get $p
+  )
+
+  (func $__nanyx_drop_tags_some_U32 (param $p i32)
+    ;; #some(U32)
+    local.get $p
+    i32.const 1
+    i32.and
+    if
+      return
+    end
+    local.get $p
+    i32.const 4
+    i32.sub
+    call $__nanyx_release
+    if
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_free
+    end
+  )
+
+  (func $__nanyx_dup_tags_some_U32 (param $p i32) (result i32)
+    block $shared
+      local.get $p
+      i32.const 1
+      i32.and
+      br_if $shared
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_retain
+    end
+    local.get $p
+  )
+
+  (func $__nanyx_drop_tags_last_some_int (param $p i32)
+    ;; #last | #some(int)
+    local.get $p
+    i32.const 1
+    i32.and
+    if
+      return
+    end
+    local.get $p
+    i32.const 4
+    i32.sub
+    call $__nanyx_release
+    if
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_free
+    end
+  )
+
+  (func $__nanyx_dup_tags_last_some_int (param $p i32) (result i32)
+    block $shared
+      local.get $p
+      i32.const 1
+      i32.and
+      br_if $shared
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_retain
+    end
+    local.get $p
+  )
+
+  (func $__nanyx_drop_tags_some_int (param $p i32)
+    ;; #some(int)
+    local.get $p
+    i32.const 1
+    i32.and
+    if
+      return
+    end
+    local.get $p
+    i32.const 4
+    i32.sub
+    call $__nanyx_release
+    if
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_free
+    end
+  )
+
+  (func $__nanyx_dup_tags_some_int (param $p i32) (result i32)
+    block $shared
+      local.get $p
+      i32.const 1
+      i32.and
+      br_if $shared
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_retain
+    end
+    local.get $p
+  )
+
+  (func $__nanyx_drop_tags_last_some_bool (param $p i32)
+    ;; #last | #some(bool)
+    local.get $p
+    i32.const 1
+    i32.and
+    if
+      return
+    end
+    local.get $p
+    i32.const 4
+    i32.sub
+    call $__nanyx_release
+    if
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_free
+    end
+  )
+
+  (func $__nanyx_dup_tags_last_some_bool (param $p i32) (result i32)
+    block $shared
+      local.get $p
+      i32.const 1
+      i32.and
+      br_if $shared
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_retain
+    end
+    local.get $p
+  )
+
+  (func $__nanyx_drop_tags_some_bool (param $p i32)
+    ;; #some(bool)
+    local.get $p
+    i32.const 1
+    i32.and
+    if
+      return
+    end
+    local.get $p
+    i32.const 4
+    i32.sub
+    call $__nanyx_release
+    if
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_free
+    end
+  )
+
+  (func $__nanyx_dup_tags_some_bool (param $p i32) (result i32)
+    block $shared
+      local.get $p
+      i32.const 1
+      i32.and
+      br_if $shared
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_retain
+    end
+    local.get $p
+  )
 
   (func $__nanyx_drop_rec_0_int_last_int_middle_int (param $p i32)
     ;; (0: int, last: int, middle: int)
