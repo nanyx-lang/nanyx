@@ -351,6 +351,8 @@ let internal inferMatch
             |> List.choose (fun (index, _) -> restRowTy index)
             |> List.choose (function TyVar v -> Some v.Id | _ -> None)
             |> Set.ofList
+        // Each arm is checked against the type the match is expected to give, if it is.
+        current <- TypeMatches.expectBranches expr (List.map snd arms) current
         for (armIndex, (patterns, expr)) in List.indexed arms do
             if errors.IsEmpty then
                 let effectiveScrutineeTypes =
