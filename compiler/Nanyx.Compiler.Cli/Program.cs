@@ -209,6 +209,27 @@ internal static partial class CliCommands
         return 0;
     }
 
+#if DEBUG
+    /// <summary>
+    /// Compile a Nanyx source file to WebAssembly: a .wasm module, or WebAssembly text with --wat.
+    /// </summary>
+    /// <param name="inputFile">The .nyx file to compile.</param>
+    /// <param name="outputPath">Where to write the program; the default is the input's name with .wasm (or .wat, or .ir), beside it.</param>
+    /// <param name="release">Refuse any error. Without it, type and name errors are deferred: the program is written, and reports one if it reaches it.</param>
+    /// <param name="wat">Write WebAssembly text (.wat) rather than the binary format (.wasm).</param>
+    /// <param name="ir">Write the compiler's core IR (.ir), as it is after inlining and reference counting, just before it is emitted: for working on the compiler. Only a debug build of the compiler has it.</param>
+    [Consolo("wasm")]
+    public static int Wasm(
+        string inputFile,
+        [Consolo("out", Alias = "o")] string? outputPath = null,
+        [Consolo("release")] bool release = false,
+        [Consolo("wat")] bool wat = false,
+        [Consolo("ir")] bool ir = false)
+    {
+        var format = ir ? ProgramFormat.CoreIr : wat ? ProgramFormat.Text : ProgramFormat.Binary;
+        return WasmIn(Shell.Process, inputFile, outputPath, release, format);
+    }
+#else
     /// <summary>
     /// Compile a Nanyx source file to WebAssembly: a .wasm module, or WebAssembly text with --wat.
     /// </summary>
@@ -216,25 +237,16 @@ internal static partial class CliCommands
     /// <param name="outputPath">Where to write the program; the default is the input's name with .wasm (or .wat), beside it.</param>
     /// <param name="release">Refuse any error. Without it, type and name errors are deferred: the program is written, and reports one if it reaches it.</param>
     /// <param name="wat">Write WebAssembly text (.wat) rather than the binary format (.wasm).</param>
-#if DEBUG
-    /// <param name="ir">Write the compiler's core IR (.ir), as it is after inlining and reference counting, just before it is emitted: for working on the compiler. Only a debug build of the compiler has it.</param>
-#endif
     [Consolo("wasm")]
     public static int Wasm(
         string inputFile,
         [Consolo("out", Alias = "o")] string? outputPath = null,
         [Consolo("release")] bool release = false,
-#if DEBUG
-        [Consolo("ir")] bool ir = false,
-#endif
         [Consolo("wat")] bool wat = false)
     {
-        var format = wat ? ProgramFormat.Text : ProgramFormat.Binary;
-#if DEBUG
-        format = ir ? ProgramFormat.CoreIr : format;
-#endif
-        return WasmIn(Shell.Process, inputFile, outputPath, release, format);
+        return WasmIn(Shell.Process, inputFile, outputPath, release, wat ? ProgramFormat.Text : ProgramFormat.Binary);
     }
+#endif
 
     /// <summary>What <c>nanyx wasm</c> does, run in <paramref name="shell"/>.</summary>
     internal static int WasmIn(Shell shell, string inputFile, string? outputPath, bool release, ProgramFormat format = ProgramFormat.Binary) =>

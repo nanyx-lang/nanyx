@@ -1,4 +1,5 @@
 using Microsoft.FSharp.Collections;
+using NyxCompiler;
 using Transpiler.Wasm;
 
 /// <summary>
