@@ -1236,41 +1236,58 @@ module Compiler =
     /// as an import of it from a loose script does, and writes them to the file at `path` (see `CheckedLibrary`), with the
     /// library's exports and the module each file of those packages declares. Only the
     /// build of the compiler does, in a process of its own, before it checks anything else: the ids of what it checks
-    /// start at `CheckedLibrary.firstId`.
-    let writeCheckedLibrary (path: string) =
+    /// start at `CheckedLibrary.firstId`. A library with errors is not written: the errors are given back, for the build
+    /// to report and fail on (#3659), rather than a library whose broken module every program would then import.
+    let writeCheckedLibrary (path: string) : Diagnostic list =
         CheckedLibrary.reading <- false
         NodeId.startAt CheckedLibrary.firstId
         SymbolId.startAt CheckedLibrary.firstId
         Nanyx.LargeStack.run (fun () ->
             let checkedModules = CheckedModules(None)
-            for name in StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames do
-                let source = StandardLibrary.tryLoadSource name |> Option.defaultValue ""
-                typecheckImport checkedModules (StandardLibraryModule name) (fun () -> source) Set.empty |> ignore
-            let rec packages (modules: PackageModules) = modules :: List.collect packages modules.Dependencies
-            let shippedPackages = buildHostOf checkedModules |> snd |> Option.map packages |> Option.defaultValue []
-            let shippedFiles =
-                shippedPackages
-                // A module in several files is checked from its first, which brings in the others.
-                |> List.collect (fun modules -> modules.Modules |> Map.values |> Seq.choose List.tryHead |> List.ofSeq)
-                |> List.distinct
-            for file in shippedFiles do
-                typecheckImport checkedModules (SourceFile file) (fun () -> checkedModules.ReadFile file) Set.empty |> ignore
-            let shipped =
-                [ for file in shippedFiles do
-                      match checkedSourceFiles.TryGetValue(originKey (SourceFile file)) with
-                      | true, kept -> { CheckedShippedModule.Key = originKey (SourceFile file); Read = kept.Read; Module = kept.Module; Imports = kept.Imports }
-                      | false, _ -> () ]
-            let declarations =
-                [ for file in shippedPackages |> List.collect _.Files |> List.distinct do
-                      match PackageModules.declaration file with
-                      | Some declares -> { CheckedShippedFile.Path = file; Text = File.ReadAllText file; Declares = declares }
-                      | None -> () ]
-            CheckedLibrary.write
-                path
-                [ for KeyValue((key, source), checking) in checkedStandardLibrary -> key, source, checking.Value ]
-                shipped
-                ImportFixes.standardLibraryExports.Value
-                declarations)
+            let libraryErrors =
+                [ for name in StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames do
+                      let source = StandardLibrary.tryLoadSource name |> Option.defaultValue ""
+                      match typecheckImport checkedModules (StandardLibraryModule name) (fun () -> source) Set.empty with
+                      | Ok checked -> yield! checked.Errors
+                      | Error(_, errors) -> yield! errors ]
+            if not libraryErrors.IsEmpty then libraryErrors
+            else
+                let rec packages (modules: PackageModules) = modules :: List.collect packages modules.Dependencies
+                let shippedPackages = buildHostOf checkedModules |> snd |> Option.map packages |> Option.defaultValue []
+                let shippedFiles =
+                    shippedPackages
+                    // A module in several files is checked from its first, which brings in the others.
+                    |> List.collect (fun modules -> modules.Modules |> Map.values |> Seq.choose List.tryHead |> List.ofSeq)
+                    |> List.distinct
+                for file in shippedFiles do
+                    typecheckImport checkedModules (SourceFile file) (fun () -> checkedModules.ReadFile file) Set.empty |> ignore
+                let shipped =
+                    [ for file in shippedFiles do
+                          match checkedSourceFiles.TryGetValue(originKey (SourceFile file)) with
+                          | true, kept -> { CheckedShippedModule.Key = originKey (SourceFile file); Read = kept.Read; Module = kept.Module; Imports = kept.Imports }
+                          | false, _ -> () ]
+                let declarations =
+                    [ for file in shippedPackages |> List.collect _.Files |> List.distinct do
+                          match PackageModules.declaration file with
+                          | Some declares -> { CheckedShippedFile.Path = file; Text = File.ReadAllText file; Declares = declares }
+                          | None -> () ]
+                CheckedLibrary.write
+                    path
+                    [ for KeyValue((key, source), checking) in checkedStandardLibrary -> key, source, checking.Value ]
+                    shipped
+                    ImportFixes.standardLibraryExports.Value
+                    declarations
+                [])
+
+    /// `error`, one of the standard library's that `writeCheckedLibrary` gives back, as the line the compiler's build writes
+    /// for it: as MSBuild writes an error, `file(line,column): error NYX0113: message`, which the build's `Exec` reports as
+    /// one of its own, at its place; and the places it relates to, such as the first definition of a name defined again,
+    /// after its message.
+    let checkedLibraryError (error: Diagnostic) : string =
+        let place (span: SourceSpan) = $"{span.File}({span.StartLine + 1},{span.StartColumn + 1})"
+        let related = error.Related |> List.map (fun (span, message) -> $" ({message}: {place span})") |> String.concat ""
+        let at = error.Span |> Option.map (fun span -> place span + ": ") |> Option.defaultValue ""
+        $"{at}error {error.Code}: {error.Message}{related}"
 
     let parse (source: string) : Result<Module, Diagnostic list> =
         match parseModuleFileWithNames "" source with

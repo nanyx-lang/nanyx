@@ -266,6 +266,7 @@
     <Compile Include="Features\StdLib\SequenceTests.fs" />
     <Compile Include="Features\StdLib\StackSafetyTests.fs" />
     <Compile Include="Features\StdLib\StandardLibraryCacheTests.fs" />
+    <Compile Include="Features\StdLib\CheckedLibraryErrorTests.fs" />
     <Compile Include="Features\StdLib\ReduceTests.fs" />
     <Compile Include="Features\StdLib\PublicModuleTests.fs" />
     <Compile Include="Features\Strings\InterpolationTests.fs" />
