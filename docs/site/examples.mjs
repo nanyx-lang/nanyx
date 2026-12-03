@@ -1,8 +1,8 @@
-// The Examples section of the docs is generated from the `.nyx` files in the
-// repository's `examples` directory, so those files stay the single source of
-// truth. This module lists them, grouped by theme, with the title and
-// one-line description each page shows. Plain JS so that both
-// astro.config.mjs and the site code can import it.
+// The programs in the repository's `examples` directory, which stay the single
+// source of truth: the docs' Examples page lists them, each opening in the
+// playground, and so does the playground's Examples menu. This module lists
+// them, grouped by theme, with the title and one-line description each shows.
+// Plain JS so that both astro.config.mjs and the site code can import it.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,11 +10,12 @@ export const EXAMPLES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.
 
 export const EXAMPLES_SOURCE_URL = "https://github.com/nanyx-lang/nanyx/blob/main/examples";
 
-/** Slug of the generated page that lists every example. */
+/** Slug of the Examples section's one page, generated, which lists every example. */
 export const EXAMPLES_OVERVIEW_SLUG = "all-examples";
 
 /**
  * @typedef {{ file: string; slug: string; title: string; description: string; skip?: number }} Example
+ * `slug` names it in the playground's Examples menu, as `example-<slug>`.
  * An example the compiler gets wrong in the playground has `skip`, the issue that says so: the playground shows it
  * read-only, naming the issue, as a docs block fenced ```nanyx skip=#<issue> isn't run.
  * @typedef {{ title: string; description: string; examples: Example[] }} ExampleGroup
@@ -224,7 +225,7 @@ export const exampleGroups = [
 
 /**
  * The packages in the `examples` directory, each a directory with a manifest and its sources under `src`. The
- * playground's Examples menu lists them after the files; the Examples section has pages for the files only.
+ * playground's Examples menu and the Examples page list them after the files.
  *
  * @type {{ directory: string; title: string; description: string }[]}
  */
@@ -235,16 +236,3 @@ export const examplePackages = [
   { directory: "racers", title: "Racers", description: "A package whose race cancels the loser's sleep as soon as the winner wakes." },
   { directory: "todo.api", title: "Todo API", description: "A todo API under the HTTP host, with its routes matched on the path's parts, and its todos behind a context its tests keep in memory." },
 ];
-
-/** Every example in display order, with its page order and group. */
-export function allExamples() {
-  /** @type {(Example & { order: number; group: ExampleGroup })[]} */
-  const result = [];
-  let order = 1;
-  for (const group of exampleGroups) {
-    for (const example of group.examples) {
-      result.push({ ...example, order: order++, group });
-    }
-  }
-  return result;
-}

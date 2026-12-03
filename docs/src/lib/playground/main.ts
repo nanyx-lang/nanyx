@@ -281,7 +281,7 @@ async function openLink(hash: string, { atLoad }: { atLoad: boolean }) {
 
 /**
  * Why the playground shows `files` read-only, when they are an example it shows so, as the build writes the links that
- * open one in the Examples section: the program it can't run, opened read-only wherever it was opened from.
+ * open one from the Examples page: the program it can't run, opened read-only wherever it was opened from.
  */
 function readOnlyExample(files: ProgramFile[]): string | null {
   const key = JSON.stringify(ordered(files));

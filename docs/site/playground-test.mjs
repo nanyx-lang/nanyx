@@ -417,6 +417,23 @@ const tests = [
     assert.match(await page.locator(".pg-run").last().innerText(), /still runs/);
     assert.equal(await page.locator(".pg-run").last().locator(".pg-diagnostic").count(), 0);
   }],
+  ["the Examples section is one page, whose links open every example in examples/ as the menu does", async () => {
+    // The section's root redirects to its page, which a static build may write as an index of its own.
+    assert.deepEqual(readdirSync(join(dist, "docs", "examples")).filter((name) => name !== "index.html"), ["all-examples.html"]);
+    const html = readFileSync(join(dist, "docs", "examples", "all-examples.html"), "utf8");
+    const linked = [...html.matchAll(/href="\/playground#(code|files)=([\w-]+)"/g)].map(([, kind, data]) => {
+      const text = inflateRawSync(Buffer.from(data, "base64url")).toString("utf8");
+      return kind === "code" ? [{ path: "main.nyx", text }] : JSON.parse(text).map(([path, text]) => ({ path, text }));
+    });
+    const repository = playgroundData.groups.filter((group) => group.page.startsWith("examples-")).flatMap((group) => group.examples);
+    assert.deepEqual(linked, repository.map((example) => example.files));
+    const greeter = page.locator('.prose a[href^="/playground#files="]', { hasText: "Greeter" });
+    await page.goto(`${origin}/docs/examples/all-examples`);
+    assert.equal(await greeter.getAttribute("data-astro-reload"), "");
+    await greeter.click();
+    await page.waitForURL(/\/playground$/);
+    assert.deepEqual((await treeOf(page)).files, ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"]);
+  }],
   ["a link that doesn't decode opens hello world and says so", async () => {
     // From another page, since going from the playground to it changes only the fragment.
     await page.goto("about:blank");
