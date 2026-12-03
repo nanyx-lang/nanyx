@@ -39,6 +39,19 @@ for 1..3 | i ->
 """
 
 [<Fact>]
+let ``Run - dbg piped as the right operand of an operator holds the left one until it has printed`` () =
+    let source =
+        """
+def k: Time(float) = 1.5s
+
+println(2.0 * 3.0 \dbg)
+println(k * 3.0 \dbg)
+println(1 + (2 \dbg) + 3)
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRanWithDbg "6.0\n4.5s\n6\n" "[main.nyx:4] 3.0\n[main.nyx:5] 3.0\n[main.nyx:6] 2\n"
+
+[<Fact>]
 let ``Run - dbg prints ints, floats and bools as their literals`` () =
     """
 def flag = 1 < 2
