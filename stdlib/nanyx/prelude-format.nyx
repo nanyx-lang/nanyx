@@ -899,6 +899,310 @@ def fmtUnitList: list(string) -> string = {
   | [name, ...names] -> "`{name}`, {fmtUnitList(names)}"
 }
 
+-- Segment lists
+
+--| One segment of a segment list, `"g [hr:]min:s"`: the unit it writes a number of, that unit's
+  scale in default storage units, whether it is left out while it is zero, written in `[` and `]`,
+  and the separator written after it, which starts at the spec's byte `afterAt`.
+type FmtSegment = (name: string, scale: float, optional: bool, after: string, afterAt: int)
+
+--| Whether `byte` is part of a unit's name in a segment list: a letter, a digit, `_`, or a byte of a
+  character past ASCII.
+def fmtIsNameByte: int -> bool = { byte ->
+  fmtIsNameStart(byte) or fmtIsDigit(byte) or byte == 95
+}
+
+--| Whether `byte` starts a unit's name in a segment list: a letter, or a byte past ASCII.
+def fmtIsNameStart: int -> bool = { byte ->
+  byte >= 97 and byte <= 122 or byte >= 65 and byte <= 90 or byte >= 128
+}
+
+--| Where the name of a unit in `text` that starts at the byte `at` ends.
+def fmtSegmentNameEnd: string, int -> int = { text, at ->
+  if fmtIsNameByte(fmtByte(text, at)) then fmtSegmentNameEnd(text, at + 1) else at
+}
+
+--| Where the separator in `text` that starts at the byte `at` ends: at the next name, `[`, `]` or the
+  end.
+def fmtSeparatorEnd: string, int -> int = { text, at ->
+  def byte = fmtByte(text, at)
+
+  if byte == -1 or byte == 91 or byte == 93 or fmtIsNameByte(byte)
+    then at
+    else fmtSeparatorEnd(text, at + 1)
+}
+
+--| Whether `text` from the byte `at` has a `[`, or two or more names and no `*` or `/`, as a list of
+  segments has and a composite unit doesn't, after `names` names so far.
+def fmtLooksSegmented: string, int, int -> bool = { text, at, names ->
+  def byte = fmtByte(text, at)
+
+  if byte == -1
+    then names >= 2
+    else if byte == 91
+      then true
+      else if byte == 42 or byte == 47
+        then false
+        else if fmtIsNameStart(byte)
+          then fmtLooksSegmented(text, fmtSegmentNameEnd(text, at), names + 1)
+          else fmtLooksSegmented(text, at + 1, names)
+}
+
+--| The byte of the space in `spec`, from `at` on, after which its segment list starts, or -1 if it
+  has none: the first space with a unit's name or a `[` after it, and a list of segments from there.
+def fmtSegmentsStart: string, int -> int = { spec, at ->
+  def length = __nanyx_string_length(spec)
+
+  if at >= length
+    then -1
+    else if fmtByte(spec, at) != 32 then fmtSegmentsStart(spec, at + 1) else
+      def next = fmtByte(spec, at + 1)
+
+      if (fmtIsNameStart(next) or next == 91) and fmtLooksSegmented(spec, at + 1, 0)
+        then at
+        else fmtSegmentsStart(spec, at + 1)
+}
+
+--| The precision a segment list's number spec, `number`, gives its last segment, or -1 for none: a
+  precision, a type of `f`, `F`, `g` or `G`, or both, or neither.
+def fmtSegmentPrecision
+  : string, string, string -> #some(int) | #badFormat(BadFormat)
+  = { number, spec, of ->
+    def expected = "a precision and a type before the units of a segment list, as in `.1f`"
+    def dotted = fmtByte(number, 0) == 46
+    def digitsEnd = if dotted then fmtDigitsEnd(number, 1) else 0
+    def kind = fmtByte(number, digitsEnd)
+    def typed = kind == 102 or kind == 70 or kind == 103 or kind == 71
+    def end = if typed then digitsEnd + 1 else digitsEnd
+
+    if dotted and digitsEnd == 1
+      then fmtBad(spec, of, 1, "a digit after the `.`")
+      else if end < __nanyx_string_length(number)
+        then fmtBad(spec, of, end, expected)
+        else #some(if dotted then fmtDigitsValue(number, 1, digitsEnd, 0) else -1)
+  }
+
+--| The scale of the unit `name` among `names`, each `scales`, or `#none`.
+def fmtUnitScale: string, list(string), list(float) -> #some(float) | #none = {
+  | name, [each, ...names], [scale, ...scales] ->
+    if each == name then #some(scale) else fmtUnitScale(name, names, scales)
+  | _, _, _ -> #none
+}
+
+--| The segments of `text`, a segment list that starts at the spec's byte `base`, read from its byte
+  `at`, after `read`, the segments so far, last first, of which one that isn't optional is `required`.
+def fmtReadSegments
+  : string,
+    int,
+    int,
+    bool,
+    list(FmtSegment),
+    list(string),
+    list(float),
+    string,
+    string
+    -> #some(list(FmtSegment)) | #badFormat(BadFormat)
+  = { text, base, at, required, read, names, scales, spec, of ->
+    def optional = fmtByte(text, at) == 91
+    def nameAt = if optional then at + 1 else at
+    def nameEnd = fmtSegmentNameEnd(text, nameAt)
+    def name = __nanyx_string_slice(text, nameAt, nameEnd - nameAt)
+    def afterEnd = fmtSeparatorEnd(text, nameEnd)
+    def after = __nanyx_string_slice(text, nameEnd, afterEnd - nameEnd)
+    def length = __nanyx_string_length(text)
+
+    if optional and required then fmtBad(
+      spec
+      of
+      base + at
+      "a unit: a segment in `[` and `]` comes before the others"
+    ) else
+      match fmtUnitScale(name, names, scales)
+        | #none -> fmtBad(
+          spec
+          of
+          base + nameAt
+          "the name of a unit of {of}: {fmtUnitList(names)}"
+        )
+        | #some(scale) ->
+          def segment = FmtSegment(
+            name = name
+            scale = scale
+            optional = optional
+            after = after
+            afterAt = base + nameEnd
+          )
+
+          def smaller = match read
+            | [previous, ...] -> (if scale < previous.scale then "" else previous.name)
+            | [] -> ""
+
+          if smaller != ""
+            then fmtBad(spec, of, base + nameAt, "a unit smaller than `{smaller}`")
+            else if optional
+              then (if after == ""
+                then fmtBad(spec, of, base + nameEnd, "a separator after `{name}`, before the `]`")
+                else if fmtByte(text, afterEnd) != 93
+                  then fmtBad(spec, of, base + afterEnd, "a `]`")
+                  else fmtReadSegments(
+                    text
+                    base
+                    afterEnd + 1
+                    false
+                    [segment, ...read]
+                    names
+                    scales
+                    spec
+                    of
+                  ))
+              else if afterEnd >= length
+                then (if after == ""
+                  then #some(list.reverse([segment, ...read]))
+                  else fmtBad(spec, of, base + afterEnd, "a unit after the separator"))
+                else if after == ""
+                  then fmtBad(spec, of, base + nameEnd, "a separator after `{name}`")
+                  else fmtReadSegments(
+                    text
+                    base
+                    afterEnd
+                    true
+                    [segment, ...read]
+                    names
+                    scales
+                    spec
+                    of
+                  )
+  }
+
+--| Whether `text` is all spaces, from its byte `at`.
+def fmtAllSpaces: string, int -> bool = { text, at ->
+  def byte = fmtByte(text, at)
+  if byte == -1 then true else if byte == 32 then fmtAllSpaces(text, at + 1) else false
+}
+
+--| Whether every separator of `segments` is spaces, which writes each number with its unit's name.
+def fmtSeparatorsNamed: list(FmtSegment) -> bool = {
+  | [] -> true
+  | [segment, ...rest] -> fmtAllSpaces(segment.after, 0) and fmtSeparatorsNamed(rest)
+}
+
+--| How many decimal digits the whole number `v` has.
+def fmtDigitWidth: float -> int = { v ->
+  if v < 10.0 then 1 else 1 + fmtDigitWidth(__nanyx_float_floor(v / 10.0))
+}
+
+--| 10 to the power `n`, which is 0 or more.
+def fmtTenTo: int -> float = { n ->
+  if n <= 0 then 1.0 else 10.0 * fmtTenTo(n - 1)
+}
+
+--| `segments` each with its number of `m`, what is left of the ones before it: a whole number for each
+  but the last, which takes what is left.
+def fmtSegmentCounts: list(FmtSegment), float -> list((FmtSegment, float)) = {
+  | [], _ -> []
+  | [last], m -> [(last, m / last.scale)]
+  | [segment, ...rest], m ->
+    def count = __nanyx_float_floor(m / segment.scale)
+    [(segment, count), ...fmtSegmentCounts(rest, m - count * segment.scale)]
+}
+
+--| `counted` without its optional segments at the front that count 0.
+def fmtWithoutLeadingZeros: list((FmtSegment, float)) -> list((FmtSegment, float)) = {
+  | [(segment, count), ...rest] ->
+    if segment.optional and count == 0.0
+      then fmtWithoutLeadingZeros(rest)
+      else [(segment, count), ...rest]
+  | [] -> []
+}
+
+--| `reversed`, segments last first, without the ones at its front that count 0, but for its last.
+def fmtTrimZeroCounts: list((FmtSegment, float)) -> list((FmtSegment, float)) = {
+  | [(segment, count), next, ...rest] ->
+    if count == 0.0 then fmtTrimZeroCounts([next, ...rest]) else [(segment, count), next, ...rest]
+  | reversed -> reversed
+}
+
+--| `counted` without the segments at its end that count 0, but for its first.
+def fmtWithoutTrailingZeros: list((FmtSegment, float)) -> list((FmtSegment, float)) = { counted ->
+  list.reverse(fmtTrimZeroCounts(list.reverse(counted)))
+}
+
+--| The scale of the last of `segments`, or 1 for none.
+def fmtLastScale: list(FmtSegment) -> float = {
+  | [] -> 1.0
+  | [segment] -> segment.scale
+  | [_, ...rest] -> fmtLastScale(rest)
+}
+
+--| `count` of the last segment of a list, written with `precision` digits after its point, or as
+  many as it needs for -1: its whole part, and its point and fraction.
+def fmtLastCount: float, int -> (whole: string, rest: string) = { count, precision ->
+  def fixed = fmtFixed(count, if precision >= 0 then precision else fmtShortestPlaces(count, 0))
+  (whole = fixed.whole, rest = if fixed.fraction == "" then "" else ".{fixed.fraction}")
+}
+
+--| The segments `counted` written, after `previous`, the scale of the segment before the first of
+  them, or 0 for none: each but the last its whole number, the last by `precision` (see
+  [`__measuredTryFormat`]), with its unit's name if `named`, or else padded with zeros, unless it's
+  the first, to the digits the most it can count has; and each but the last with its separator after
+  it.
+def fmtWriteSegments
+  : list((FmtSegment, float)), float, int, bool -> string
+  = { counted, previous, precision, named ->
+    match counted
+      | [] -> ""
+      | [(segment, count), ...rest] ->
+        def last = rest == []
+
+        def body = if last
+          then fmtLastCount(count, precision)
+          else (whole = fmtFixed(count, 0).whole, rest = "")
+
+        def width = if named or previous == 0.0
+          then 0
+          else fmtDigitWidth(0.0 - __nanyx_float_floor(0.0 - previous / segment.scale) - 1.0)
+
+        def padded = zeroDigits(width - __nanyx_string_length(body.whole)) ++ body.whole ++
+          body.rest
+
+        def unit = if named then segment.name else ""
+        def separator = if last then "" else segment.after
+
+        padded ++ unit ++ separator ++ fmtWriteSegments(rest, segment.scale, precision, named)
+  }
+
+--| `x`, a number of default storage units, written by `spec`, whose segment list starts after its
+  space at `space` (see [`__measuredTryFormat`]), in the units `names`, each `scales`.
+def fmtSegmented
+  : float, string, int, list(string), list(float), string -> #some(string) | #badFormat(BadFormat)
+  = { x, spec, space, names, scales, of ->
+    def length = __nanyx_string_length(spec)
+    def text = __nanyx_string_slice(spec, space + 1, length - space - 1)
+
+    match fmtSegmentPrecision(__nanyx_string_slice(spec, 0, space), spec, of)
+      | #badFormat(bad) -> #badFormat(bad)
+      | #some(precision) ->
+        match fmtReadSegments(text, space + 1, 0, false, [], names, scales, spec, of)
+          | #badFormat(bad) -> #badFormat(bad)
+          | #some(segments) ->
+            -- `x - x` is NaN for NaN and the infinities, and 0 for every other float.
+            if x - x != 0.0 then #some(float.toString(x)) else
+              def named = fmtSeparatorsNamed(segments)
+              def negative = x < 0.0
+              def magnitude = if negative then 0.0 - x else x
+              def lastScale = fmtLastScale(segments)
+
+              -- Rounded to the precision of the last segment first, so that its rounding carries.
+              def m = if precision < 0 then magnitude else
+                def shift = fmtTenTo(precision)
+                __nanyx_float_floor(magnitude / lastScale * shift + 0.5) / shift * lastScale
+
+              def counted = fmtWithoutLeadingZeros(fmtSegmentCounts(segments, m))
+              def written = if named then fmtWithoutTrailingZeros(counted) else counted
+              def text = fmtWriteSegments(written, 0.0, precision, named)
+              #some(if negative and m != 0.0 then "-{text}" else text)
+  }
+
 --| What the derived `tryFormat` of a measured value calls: `x`, a number of its dimension's default
   storage units, written by `spec`, a float's spec (see [`float.tryFormat`]) then the name of a unit
   after a space, `".1f ms"`, or a float's spec alone. The number is written in the unit the spec
@@ -906,7 +1210,59 @@ def fmtUnitList: list(string) -> string = {
   each `pickScales`, that its `toString` writes it in, and the unit's name after it, `"500.0ms"`. A
   value of a dimension with no unit the module sees, `display` empty, is written between `before`
   and `after`. `of` names the dimension in a `BadFormat`.
+
+  A spec may instead name a segment list after its space: units of `names`, largest first, with a
+  separator between each two, and any at the front in `[` and `]`, `"g [hr:]min:s"`. The first
+  segment written has the whole of the value in its unit, each after it what is left, and the last
+  takes a fraction, with the precision of the spec before the space, a precision and a type of `f`,
+  `F`, `g` or `G` (see `fmtSegmented`). A segment in `[` and `]` is left out while it and those
+  before it count 0. Separators that are all spaces write each number with its unit's name, `1hr
+  30min`, leaving out the segments at the end that count 0; any others write a clock, the
+  separators as they are and each number but the first padded with zeros to the digits the most it
+  can count has, `1:05:30`.
 export def __measuredTryFormat
+  : float,
+    string,
+    list(string),
+    list(float),
+    list(string),
+    list(float),
+    string,
+    string,
+    string,
+    string,
+    list(string),
+    list(int),
+    list(float),
+    list(int),
+    list(string)
+    -> #some(string) | #badFormat(BadFormat)
+  = { x, spec, names, scales, picks, pickScales, display, before, after, of, partNames, partOf, partScales, powers, dimensions ->
+    def segmentsAt = fmtSegmentsStart(spec, 0)
+
+    if segmentsAt >= 0
+      then fmtSegmented(x, spec, segmentsAt, names, scales, of)
+      else fmtMeasuredUnit(
+        x
+        spec
+        names
+        scales
+        picks
+        pickScales
+        display
+        before
+        after
+        of
+        partNames
+        partOf
+        partScales
+        powers
+        dimensions
+      )
+  }
+
+--| `__measuredTryFormat` of a spec with no segment list: a float's spec, then a unit or none.
+def fmtMeasuredUnit
   : float,
     string,
     list(string),

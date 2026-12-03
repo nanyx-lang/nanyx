@@ -361,6 +361,40 @@ program compiles ([NYX0307](../standard-tools/errors#nyx0307)).
 Formatting needs the number as a float, so only a dimension stored as an `int`, a float or a sized integer narrower
 than 64 bits has it.
 
+## Segments
+
+After the space, a spec may name several units, largest first, with a separator between each two: a segment list. The
+first segment written holds the whole value in its unit, and each after it what is left, so `{t:g min:s}` writes two
+hours as `120:00`. Only the last segment has a fraction, and the spec before the space is its precision and type: `f`,
+`F`, `g` or `G`, a precision, both, or neither. A segment in `[` and `]` is left out while it, and every segment
+before it, counts 0.
+
+Separators that aren't all spaces make a clock. They are written as they are, and every number but the first is padded
+with zeros to the digits its unit can count up to, two for minutes in an hour and three for milliseconds in a second:
+
+```nanyx
+def clock: Time(int) -> string = { t ->
+  "{t:g [hr:]min:s}"
+}
+
+println("{clock(3127s)} {clock(6330s)} {clock(307s)}")
+println("{90061s:g [d ][hr:]min:s} {65250ms:.3f min:s} {7025ms:g s.ms}")
+-- 52:07 1:45:30 5:07
+-- 1 01:01:01 1:05.250 7.025
+```
+
+Separators that are all spaces write each number with its unit's name, as a value prints, and leave out the segments
+at the end that count 0:
+
+```nanyx
+println("{6330s:g hr min s}, {5400s:g hr min s}, {3127s:g [hr ]min s}")
+-- 1hr 45min 30s, 1hr 30min, 52min 7s
+```
+
+The last segment is rounded to its precision before the others are counted, so `{119960ms:.0f min:s}` writes `2:00`,
+not `1:60`. A negative value has one `-` in front. A unit that isn't one of the dimension's, or that is larger than
+the one before it, is an error as the program compiles, as any spec's is.
+
 # Time in the standard library
 
 `Clock`'s [`sleep`](../stdlib/clock) takes a `Time(int)`, `sleep(500ms)`, and waits at least that long, and `ticks()` is
