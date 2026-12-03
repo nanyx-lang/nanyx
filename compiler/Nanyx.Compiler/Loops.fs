@@ -32,9 +32,29 @@ let rangeAsSequence (iterable: Expression) (state: InferState) : InferState =
     | RangeSyntax.Call _ -> { state with RangesAsSequences = state.RangesAsSequences.Add iterable.Id }
     | _ -> state
 
+/// Whether a `for` loop reads `iterable` through its `Iterable`: it is not a list, an array, a sequence (a range written
+/// in place among them), a map or a set, nor a type nothing has settled where nothing can require `Iterable` of it.
+/// The inference is set aside.
+let private readsEachThroughIterable
+    (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
+    (env: TypeEnv) (state: InferState) (iterable: Expression) =
+    match inferExpr env (rangeAsSequence iterable state) iterable with
+    | Ok (typedIterable, afterIterable) ->
+        match Unifier.unalias (resolveSoFar afterIterable typedIterable.Type) with
+        | Lists.ListType _
+        | Arrays.ArrayType _
+        | Seqs.SeqType _
+        | Maps.MapType _
+        | Sets.SetType _ -> false
+        | TyVar var -> readsThroughIterable env afterIterable var
+        | _ -> true
+    | Error _ -> false
+
 /// `for xs, ys | arms`, at `expr`: the parser passes the iterables and a lambda of one element of each. Each iterable
 /// is anything `Iterable`, and the loop is unit. A `list(a)`, an `Array(a)`, a `seq(a)`, a `map(k, v)` and a `set(a)` are walked as
-/// they are; anything else is read as the prelude's `__toSeq(xs)`, its sequence. So is a type nothing has settled where
+/// they are. A loop over one of anything else is read as the prelude's `__forEach(__iterating(xs), { x -> ... })`, which calls the
+/// loop's lambda on each element through `Iterable`'s `loop`, so that nothing is made for each element (#3521); one
+/// that walks it beside others reads it as `__toSeq(xs)`, its sequence. So is a type nothing has settled where
 /// something can require `Iterable` of it (see `readsThroughIterable`): an unannotated def that loops over its
 /// parameter, `{ xs -> for xs | x -> ... }`, requires `Iterable` of it. Anywhere else such a type is a list. The loop
 /// stops when the shortest iterable does, so a range with no end, `0..`, is only walked in step with one that ends. A
@@ -44,6 +64,15 @@ let inferFor
     (inferLambdaWithExpected: TypeEnv -> InferState -> Expression -> (Identifier * TypeExpr option) list -> Expression -> Ty option -> Ty option -> Result<TypedExpr * InferState, Diagnostic list>)
     (env: TypeEnv) (state: InferState) (expr: Expression)
     (iterables: Expression list) (lambdaExpr: Expression) (lambdaArgs: (Identifier * TypeExpr option) list) (lambdaBody: Expression) =
+    match iterables with
+    | [ iterable ] when readsEachThroughIterable inferExpr env state iterable ->
+        // The loop's lambda is the function `__forEach` calls: what it uses is required where the loop is, through the
+        // contexts `__forEach` passes on to it. The iterable goes through `__iterating`, whose call finds its `Iterable`
+        // before the lambda is checked, so that the lambda takes the elements' type, as `p.x` on a record needs.
+        let iterating = Expression.from iterable (FunctionCall(ForSyntax.iterating, None, [ iterable ]))
+        inferAsCall (inferExpr env) state expr ForSyntax.forEach [ iterating; lambdaExpr ]
+        |> Result.map (fun (_, next) -> mkTypedExpr expr (TyPrimitive "unit") None None None, next)
+    | _ ->
     let elementOf (current: InferState) (iterable: Expression) =
         let current = rangeAsSequence iterable current
         inferExpr env current iterable

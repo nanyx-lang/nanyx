@@ -101,7 +101,7 @@ module InterpolationHoles =
         | [ ty ] when isHole calleeName -> $"Interpolating a value of type '{display ty}'"
         | ty :: _ when calleeName = StringPatternSyntax.hole || calleeName = StringPatternSyntax.fromString ->
             $"A string pattern's hole that reads a value of type '{display ty}'"
-        | ty :: _ when calleeName = ForSyntax.toSeq -> $"A `for` loop over a value of type '{display ty}'"
+        | ty :: _ when calleeName = ForSyntax.toSeq || calleeName = ForSyntax.iterating -> $"A `for` loop over a value of type '{display ty}'"
         | ty :: _ when calleeName = CollectionSyntax.spreadIterable -> $"Spreading a value of type '{display ty}' into a collection literal"
         | _ -> $"'{calleeName}'"
 

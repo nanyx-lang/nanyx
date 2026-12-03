@@ -14,9 +14,20 @@ module IfSyntax =
 module ForSyntax =
     let builtIn = "__for"
 
-    /// What an iterable that is not a list, a sequence, a map or a set is read as: the prelude's function that gives its
-    /// elements as a sequence, collected through its `Iterable`. A `for` loop in a sequence's block walks its iterable written as a call to it.
+    /// What an iterable that is not a list, a sequence, a map or a set is read as where a `for` loop walks it beside
+    /// others: the prelude's function that gives its elements as a sequence, collected through its `Iterable`. A `for`
+    /// loop in a sequence's block walks its iterable written as a call to it.
     let toSeq = "__toSeq"
+
+    /// What a `for` loop over one such iterable is read as: the prelude's function that calls the loop's lambda on each
+    /// element through the iterable's `Iterable`, there and then, so that nothing is made for each element (#3521). It is
+    /// given the iterable through `iterating`.
+    let forEach = "__forEach"
+
+    /// The prelude's function a `for` loop gives its iterable to `forEach` through: the iterable beside an empty list of
+    /// its elements' type, which its call fixes by finding the iterable's `Iterable`, so that the loop's lambda is checked
+    /// against the elements' type, as it is against a sequence's.
+    let iterating = "__iterating"
 
     /// What a sequence a `for` loop in a sequence's block walks, which is written `__toSeq(xs)`, is read as instead: the
     /// prelude's function that gives the sequence as it is, its steps' contexts and all.

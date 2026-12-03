@@ -25,7 +25,7 @@ and after them:
 | `Interval.toSeq` folded | 1,628 | 1,301 | 5 | 4 |
 | `Interval.loop` over `Interval.of(1, n)` | 233 | 180 | 0 | 0 |
 | `Iterable`'s `loop` over an interval, as a `for` calls it | 405 | 166 | 1 | 0 |
-| `for` over `Interval.of(1, n)` writing a `mut` | 2,128 | 1,886 | 6 | 5 |
+| `for` over `Interval.of(1, n)` writing a `mut` | 2,128 | 335 | 6 | 0 |
 | `for 1..n` (counts in place) | 48 | 48 | 0 | 0 |
 | `map.get` that finds its key | 1,513 | 1,315 | 1 | 0 |
 | `Deque.popFront` until empty | 709 | 709 | 2 | 2 |
@@ -33,8 +33,10 @@ and after them:
 | `list.toSeq` folded | 1,271 | 1,271 | 4 | 4 |
 | `array.at` (inlined) | 90 | 90 | 0 | 0 |
 
-The `Iterable` row was added with #3639, so its "before" is from just before that change. Fuel and allocations are what
-to compare; times vary by tens of nanoseconds from run to run on a busy machine.
+The `Iterable` row was added with #3639, so its "before" is from just before that change. The `for` loop that writes a
+`mut` is after [#3521](https://github.com/nanyx-lang/nanyx/issues/3521) too, which runs it through `loop` rather than
+collecting the interval into a list first. Fuel and allocations are what to compare; times vary by tens of nanoseconds
+from run to run on a busy machine.
 
 # Open questions
 
@@ -44,8 +46,6 @@ to compare; times vary by tens of nanoseconds from run to run on a busy machine.
   each value in a slot of its own.
 - **A pattern on the payload.** A `match` that tests a payload against a pattern, `#some(3)` or `#some([x, ...])`,
   keeps the cell. Binding the payload from its slot and matching the pattern on it would not.
-- **A `for` that writes a `mut`** collects its sequence into a list
-  ([#3521](https://github.com/nanyx-lang/nanyx/issues/3521)), which is most of that row's cost.
 - **Niches.** A `#some(p)` whose payload is a pointer could be `p` itself, since pointers are never odd, as Rust holds
   `Option<&T>` as a nullable pointer. It would save the cell everywhere, not only in returns, but it is a new layout in
   every place that reads a tag (the files [#2692](https://github.com/nanyx-lang/nanyx/issues/2692) lists), and

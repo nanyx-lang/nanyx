@@ -850,9 +850,11 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                                     HoleScopes = current.HoleScopes |> Map.add call.Id (env, annotatedDef) })
                         // Where an argument failed to check, as `1.5s / 1ms` does, its storages a `float` and an `int`,
                         // that is the error, reported where it is: the context of a type it left unsettled is not (#2852).
-                        // A `for` loop's `__toSeq(xs)` is left to fail: `inferExpr` reads it as the call it stands for (see `PipeTargets`).
+                        // A `for` loop's `__toSeq(xs)` or `__iterating(xs)` is left to fail: `inferExpr` reads it as the
+                        // call it stands for (see `PipeTargets`).
                         | Error _, _ when
                             name <> ForSyntax.toSeq
+                            && name <> ForSyntax.iterating
                             && argumentFailed.Value ->
                             Ok (found @ [ None ], current)
                         | Error errors, _ -> Error errors

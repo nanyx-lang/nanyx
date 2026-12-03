@@ -209,9 +209,33 @@ export def seq.fromIterable: [Iterable(c)] c -> seq(elem) = { xs ->
 }
 
 --| The sequence of `xs`, through its [`Iterable`]: what a `for` loop walks when `xs` is not a list, a
-  sequence, a map or a set.
+  sequence, a map or a set, and it walks other collections beside it.
 export def __toSeq: [Iterable(c)] c -> seq(elem) = { xs ->
   seq.fromIterable(xs)
+}
+
+--| `xs`, with an empty list of the type of its elements beside it, read through its [`Iterable`]:
+  what a `for` loop gives [`__forEach`], so that the type of the elements is known before the
+  loop's body is checked.
+export def __iterating: [Iterable(c)] c -> (c, list(elem)) = { xs ->
+  (xs, [])
+}
+
+--| `f` called on each element of the collection in `iterating`, which [`__iterating`] gives, in
+  order, through its [`Iterable`]: what a `for` loop over one collection runs when it is not a
+  list, an array, a sequence, a map or a set, so that it makes nothing for each element.
+export def __forEach: [Iterable(c), k] (c, list(elem)), ([k] elem -> r) -> () = { iterating, f ->
+  def (xs, _) = iterating
+
+  loop(
+    xs
+    { x ->
+      f(x)
+      #continue
+    }
+  )
+
+  ()
 }
 
 --| `s` as it is, its steps' contexts and all: what a `for` loop in a sequence's block walks when it
