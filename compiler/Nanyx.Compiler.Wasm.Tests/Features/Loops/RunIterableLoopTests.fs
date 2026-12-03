@@ -98,13 +98,15 @@ def showAll = { xs: list(int) -> for xs | x -> println(x) }
 show([1])
 showAll([2])
 """
+    Assert.DoesNotContain("__toSeq", transpileWatNotInlined direct)
     Assert.DoesNotContain("__forEach", transpileWatNotInlined direct)
+    // Its elements are of a type the def leaves open, so the loop walks the sequence (see `Loops.runsThroughLoop`).
     let throughIterable =
         normalized """def walk = { xs -> for xs | x -> println(x) }
 
 walk([1])
 """
-    Assert.Contains("__forEach", transpileWatNotInlined throughIterable)
+    Assert.Contains("__toSeq", transpileWatNotInlined throughIterable)
 
 /// A user's type whose `loop` counts down from `from` to 1, making nothing; `summed(n)` adds it up in a `for` loop that
 /// writes a `mut`, and `summedThrough(n)` through a function generic in `Iterable`.
