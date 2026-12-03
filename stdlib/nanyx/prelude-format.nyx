@@ -39,7 +39,7 @@ export type BadFormat = (
   - `grouping` is `,` or `_`, written between each three digits of a number's whole part, or `_`
     between each four of a binary, octal or hexadecimal one;
   - `precision` is a float's digits after its point (`f`, `e`, `%`) or its significant figures
-    (`g`, which must have one), or the most characters of a string, which is cut to them. With
+    (`g`), or the most characters of a string, which is cut to them. With
     none, `f`, `e` and `%` write as many digits after the point as the value needs to be read back
     exactly, and no point if it needs none: `format(5.0, "f")` is `"5"`, `format(5.5, "f")` is
     `"5.5"`, and `format(0.25, "%")` is `"25%"`. This is where it parts from Python's, whose
@@ -48,9 +48,11 @@ export type BadFormat = (
     hexadecimal, `e` and `E` with an exponent, `f` and `F` with a fixed point, `g` and `G` to the
     precision's significant figures, `format(1234.5678, ".3g")` is `"1.23e+03"` and
     `format(0.000123456, ".2g")` is `"0.00012"`, with a fixed point or an exponent, whichever is
-    shorter, `%` as a percentage. `g` with no precision is an error: to write a value as it is,
-    leave the spec out. An integer takes them all, and is written as a float
-    by `e`, `f`, `g` and `%`. A float takes `e` to `%`. A string, a char and a bool take `s`.
+    shorter, `%` as a percentage. `g` with no precision writes the number as it prints, as no type
+    does, `format(2.5, "8g")` is `"     2.5"`, and `G` the same with an `E`: it is there to have a
+    type to write before a unit, as in `"{distance:g km}"`. Python's writes 6 significant figures.
+    An integer takes them all, and is written as a float by `e`, `f`, `%` and a `g` with a
+    precision. A float takes `e` to `%`. A string, a char and a bool take `s`.
 
   A number is right-aligned and text left-aligned unless `align` says otherwise. A float is
   written to about 15 significant digits, as it is held, with the digits after those zeros, and is
@@ -337,10 +339,14 @@ def fmtIntegerKind
   = { spec, of, parsed ->
     def kind = parsed.kind
 
-    if kind == "e" or kind == "E" or kind == "f" or kind == "F" or kind == "g" or kind == "G" or
-      kind == "%"
+    -- A `g` with no precision writes the integer as it prints, in decimal.
+    def general = (kind == "g" or kind == "G") and parsed.precision < 0
+
+    if not general and
+      (kind == "e" or kind == "E" or kind == "f" or kind == "F" or kind == "g" or kind == "G" or
+        kind == "%")
       then #asFloat
-      else if kind == "" or kind == "d"
+      else if kind == "" or kind == "d" or general
         then #base(10, false)
         else if kind == "b"
           then #base(2, false)
@@ -616,6 +622,18 @@ def fmtTrimZeros: string -> string = { fraction ->
     else fraction
 }
 
+--| `text`, a float as it prints, with the `e` of its exponent, from `at` on, written `E`.
+def fmtUpperExponent: string, int -> string = { text, at ->
+  def length = __nanyx_string_length(text)
+
+  if at >= length
+    then text
+    else if __nanyx_string_byte_at(text, at) == 101
+      then __nanyx_string_slice(text, 0, at) ++ "E" ++
+        __nanyx_string_slice(text, at + 1, length - at - 1)
+      else fmtUpperExponent(text, at + 1)
+}
+
 --| Whether `text` has a digit that isn't 0.
 def fmtHasNonZero: string, int -> bool = { text, at ->
   if at >= __nanyx_string_length(text) then false else
@@ -693,38 +711,37 @@ def fmtFloatParsed
     def negative = x < 0.0 or x == 0.0 and 1.0 / x < 0.0
     def m = if negative then 0.0 - x else x
 
+    def general = kind == "" or kind == "g" or kind == "G"
+
     if not floatKind
       then fmtBad(spec, of, parsed.kindAt, "one of `e`, `E`, `f`, `F`, `g`, `G` or `%`")
-      else if (kind == "g" or kind == "G") and parsed.precision < 0
-        then fmtBad(
-          spec
-          of
-          parsed.kindAt
-          "a precision before it, the significant figures to write, as in `.3g`"
-        )
-        else if not finite then
-          def shown = if x != x
-            then (if upper then "NAN" else "nan")
-            else if upper then "INF" else "inf"
+      else if not finite then
+        def shown = if x != x
+          then (if upper then "NAN" else "nan")
+          else if upper then "INF" else "inf"
 
-          #some(fmtPad(fmtSign(x == x and x < 0.0, parsed), shown, parsed, ">"))
-        else if kind == "" and parsed.precision < 0 then
-          #some(
-            fmtPad(
-              fmtSign(negative and not (parsed.noNegativeZero and m == 0.0), parsed)
-              float.toString(m)
-              parsed
-              ">"
-            )
+        #some(fmtPad(fmtSign(x == x and x < 0.0, parsed), shown, parsed, ">"))
+      else if general and parsed.precision < 0 then
+        def shown = if kind == "G"
+          then fmtUpperExponent(float.toString(m), 0)
+          else float.toString(m)
+
+        #some(
+          fmtPad(
+            fmtSign(negative and not (parsed.noNegativeZero and m == 0.0), parsed)
+            shown
+            parsed
+            ">"
           )
-        else
-          def body = fmtFloatBody(m, parsed)
+        )
+      else
+        def body = fmtFloatBody(m, parsed)
 
-          def shownNegative = negative and
-            not (parsed.noNegativeZero and not fmtHasNonZero(body.whole ++ body.rest, 0))
+        def shownNegative = negative and
+          not (parsed.noNegativeZero and not fmtHasNonZero(body.whole ++ body.rest, 0))
 
-          def whole = fmtGroup(body.whole, parsed.grouping, 3)
-          #some(fmtPad(fmtSign(shownNegative, parsed), whole ++ body.rest, parsed, ">"))
+        def whole = fmtGroup(body.whole, parsed.grouping, 3)
+        #some(fmtPad(fmtSign(shownNegative, parsed), whole ++ body.rest, parsed, ">"))
   }
 
 --| `x` written by `spec` (see [`Format`]): `format(3.14159, ".2f")` is `"3.14"`, `format(1234.5,
