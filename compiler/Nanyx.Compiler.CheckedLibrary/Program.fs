@@ -15,7 +15,7 @@ let private writeLintBuilds (directory: string) =
         LintBuilds.writeShipped directory store runnerBuild runner linter
     | _, errors -> Error $"%A{errors}"
 
-/// Writes the checked standard library to the file the one argument names; or, with `--lint-builds`, the official
+/// Writes the checked standard library to the file the one argument names, or fails with the library's errors; or, with `--lint-builds`, the official
 /// linter's lint build to the directory after it. They are written apart, so that a change that can't change the lint
 /// build, as the formatter's, doesn't build it again; and a lint build whose inputs are as they were is kept.
 [<EntryPoint>]
@@ -28,8 +28,11 @@ let main argv =
             eprintfn $"The official linter's lint build can't be written: {reason}"
             1
     | [| path |] ->
-        Compiler.writeCheckedLibrary path
-        0
+        // Each module's check gives the errors of the modules it imports too, so each is written once.
+        let errors = Compiler.writeCheckedLibrary path |> List.distinct
+        for error in errors do
+            printfn $"{Compiler.checkedLibraryError error}"
+        if errors.IsEmpty then 0 else 1
     | _ ->
         eprintfn "usage: Nanyx.Compiler.CheckedLibrary <path> | Nanyx.Compiler.CheckedLibrary --lint-builds <directory>"
         2
