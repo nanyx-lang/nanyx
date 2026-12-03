@@ -3,10 +3,12 @@
     "Async",
     "Deque",
     "HostRuntime",
+    "Match",
     "Memory",
     "Path",
     "PriorityQueue",
     "Queue",
+    "Regex",
     "Sequence",
     "SortedMap",
     "SortedSet",
@@ -17,6 +19,7 @@
     "Trie"
   ],
   "private": [
+    "Decoder",
     "Instant",
     "MArray",
     "MList",
@@ -24,6 +27,7 @@
     "MSlice",
     "MStack",
     "MUnionFind",
+    "Member",
     "Slice",
     "StringSlice"
   ]

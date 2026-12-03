@@ -26,10 +26,11 @@ import nanyx/array
 export type Slice(a) = private (items: Array(a), start: int, length: int)
 
 --| The elements of the run of `length` of `items` from `start` at the indices `indices` takes of
-  it, clamped into it (see [`Interval.indicesIn`]).
+  it, clamped into it (see [`Interval.startIndexIn`] and [`Interval.endIndexIn`]).
 def within: Array(a), int, int, Interval(int) -> Slice(a) = { items, start, length, indices ->
-  def taken = Interval.indicesIn(indices, length)
-  Slice(items = items, start = start + taken.start, length = taken.end - taken.start)
+  def first = Interval.startIndexIn(indices, length)
+  def last = Interval.endIndexIn(indices, length)
+  Slice(items = items, start = start + first, length = if last > first then last - first else 0)
 }
 
 --| The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage: `xs \slice(1..<4)`

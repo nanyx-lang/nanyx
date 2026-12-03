@@ -4,13 +4,13 @@ description: Slices, views of part of an array that share its storage
 order: 10.52
 ---
 
-Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. Reach for a `Slice` to work on part of an array without copying it: `xs \slice(1, 4)` views the elements from index 1 up to 4, and a slice of a slice copies nothing either. `Slice.toArray` copies the run, which lets go of the larger array.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. Reach for a `Slice` to work on part of an array without copying it: `xs \slice(1..<4)` views the elements from index 1 up to but not including 4, and `xs \slice(1..)` all of them from 1, and a slice of a slice copies nothing either. `Slice.toArray` copies the run, which lets go of the larger array.
 
 ```nanyx
 import nanyx/collections
 
 def xs = Array[1, 2, 3, 4, 5]
-def middle = xs \slice(1, 4) -- 2, 3, 4
+def middle = xs \slice(1..<4) -- 2, 3, 4
 def first = Slice.at(middle, 0) -- #some(2)
 
 println(Slice.length(middle))

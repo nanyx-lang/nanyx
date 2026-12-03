@@ -4,14 +4,14 @@ description: Mutable slices, views of part of a mutable array, changed in place
 order: 10.56
 ---
 
-Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MSlice` to change part of an [`MArray`](marray) in place: `ys \slice(0, 3) \sort` sorts its first three elements and leaves the rest. Like the array it views, a slice belongs to the `memory` block it was made in, and can't leave it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MSlice` to change part of an [`MArray`](marray) in place: `ys \slice(0..<3) \sort` sorts its first three elements and leaves the rest. Like the array it views, a slice belongs to the `memory` block it was made in, and can't leave it.
 
 ```nanyx
 import nanyx/collections.mutable
 
 def sorted = memory {
   def ys = MArray.fromArray(Array[5, 3, 9, 1])
-  MSlice.sort(ys \slice(0, 3))
+  MSlice.sort(ys \slice(0..<3))
   MArray.toArray(ys) -- [3, 5, 9, 1]
 }
 ```

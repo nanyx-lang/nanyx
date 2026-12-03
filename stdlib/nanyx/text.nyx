@@ -632,10 +632,11 @@ export def string.fromUtf8: Array(U8) -> #some(string) | #invalidUtf8 = { bytes 
 export type StringSlice = private (text: string, start: int, length: int)
 
 --| The bytes of the run of `length` of `text` from `start` at the indices `indices` takes of it,
-  clamped into it (see [`Interval.indicesIn`]).
+  clamped into it (see [`Interval.startIndexIn`] and [`Interval.endIndexIn`]).
 def sliceWithin: string, int, int, Interval(int) -> StringSlice = { text, start, length, indices ->
-  def taken = Interval.indicesIn(indices, length)
-  StringSlice(text = text, start = start + taken.start, length = taken.end - taken.start)
+  def first = Interval.startIndexIn(indices, length)
+  def last = Interval.endIndexIn(indices, length)
+  StringSlice(text = text, start = start + first, length = if last > first then last - first else 0)
 }
 
 --| The bytes of `s` at the indices `indices` takes, as a slice that shares `s`: `s \slice(4..<9)`

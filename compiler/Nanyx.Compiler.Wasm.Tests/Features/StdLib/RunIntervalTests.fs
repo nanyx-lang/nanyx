@@ -40,14 +40,13 @@ println("{Interval.after(3)} {Interval.before(3)}")
 let ``Run - an interval's indices in a run start at the first it includes and end after the last, clamped into the run`` () =
     let source =
         normalized """def shown = { i ->
-  def taken = i \Interval.indicesIn(10)
-  "{taken.start}-{taken.end}"
+  "{i \Interval.startIndexIn(10)}-{i \Interval.endIndexIn(10)}"
 }
 
 println("{shown(2..<5)} {shown(2..5)} {shown(2..)} {shown(Interval.after(2))} {shown(Interval.before(3))} {shown(Interval.all)}")
 println("{shown(-5..<3)} {shown(8..20)} {shown(12..)} {shown(5..2)} {shown(Interval.after(9))} {shown(Interval.after(-3))}")
 """
-    runSource source |> assertRan "2-5 2-6 2-10 3-10 0-3 0-10\n0-3 8-10 10-10 5-5 10-10 0-10\n"
+    runSource source |> assertRan "2-5 2-6 2-10 3-10 0-3 0-10\n0-3 8-10 10-10 5-3 10-10 0-10\n"
 
 [<Fact>]
 let ``Run - an interval's length is its end less its start, and it shifts by a delta`` () =
