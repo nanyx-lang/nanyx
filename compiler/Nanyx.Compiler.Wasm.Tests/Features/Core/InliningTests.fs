@@ -24,6 +24,23 @@ println("{sum(3, 0)}")
     runSource source |> assertRan "12\n"
 
 [<Fact>]
+let ``A call that a match in a tuple's element takes apart is inlined, and its tag is never made`` () =
+    let nested =
+        normalized """def nested: int -> (int, int) = { n ->
+  (
+    n
+    match int.next(n)
+      | #some(x) -> x
+      | #last -> 0
+  )
+}
+"""
+    let body = functionText "nested" (transpileWat nested)
+    Assert.DoesNotContain("call $int_next", body)
+    Assert.DoesNotContain("tag_box", body)
+    runSource (nested + "\nprintln(nested(4))\nprintln(nested(int.maxValue).1)\n") |> assertRan "(4, 5)\n0\n"
+
+[<Fact>]
 let ``A recursive function is not inlined`` () =
     let source =
         normalized """def countdown: int -> int = { n -> if n == 0 then 0 else countdown(n - 1) }
