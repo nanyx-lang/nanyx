@@ -16,6 +16,14 @@ println("{Interval.before(Instant.epoch) \Interval.contains(Instant.epoch \shift
     runSource source |> assertRan "true false false\ntrue true false false\ntrue true\n"
 
 [<Fact>]
+let ``Run - an interval starts after a value before it and ends before a value after it`` () =
+    let source =
+        normalized """println("{Interval.of(5, 10) \Interval.startsAfter(4)} {Interval.of(5, 10) \Interval.startsAfter(5)} {Interval.after(5) \Interval.startsAfter(5)} {Interval.all \Interval.startsAfter(0)}")
+println("{Interval.of(1, 10) \Interval.endsBefore(11)} {Interval.of(1, 10) \Interval.endsBefore(10)} {Interval.between(1, 10) \Interval.endsBefore(10)} {Interval.from(1) \Interval.endsBefore(99)}")
+"""
+    runSource source |> assertRan "true false true false\ntrue false true false\n"
+
+[<Fact>]
 let ``Run - intervals intersect, overlap and join as their ends say`` () =
     let source =
         normalized """def i = Interval.of(1, 10)

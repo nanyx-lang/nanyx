@@ -4,17 +4,14 @@ description: "Design: `nanyx build` writes WASI 0.3 components, and the console 
 order: 4
 ---
 
+> **Stages 0 to 5 are built** and described on [Components](../deep-dives/components) in Deep dives: the core module,
+> the componentizer, both hosts' component roots, the callback ABI and a program's own exports and imports. What is left
+> here is the research and design that the last stage, one root per host, still rests on, and what is still open.
+
 This page is the design for [#2182](https://github.com/nanyx-lang/nanyx/issues/2182): emitting WebAssembly components
 that target WASI 0.3, so that what `nanyx build` writes runs under Wasmtime, or any runtime that implements WASI 0.3, and
-not only under `nanyx`'s own runtime. Stages 0 to 3 are built, and described on
-[Components](../deep-dives/components) in Deep dives: every console program builds as a component, and every HTTP
-handler as a `wasi:http/service` component. Stage 4 is built too: both entries are lifted with the callback ABI, so
-`start!` and `race` run concurrently in a component, and cancellation reaches the host. Stage 5 is built as well: a program exports functions marked `@component`,
-a package with no `@entry` builds as a library component, and a program imports other components' functions, marked
-`@import` ([A program's own exports](../deep-dives/components#a-programs-own-exports)). The page sets out what was found, the
-[design](#design) the maintainer settled on 2026-11-21, what is still [open](#open-questions), and the [plan](#plan),
-whose stages are filed as issues. The spike that tried wit-component, and the backend and componentizer it led to, are
-built and described on [Components](../deep-dives/components) in Deep dives, so they are no longer here.
+not only under `nanyx`'s own runtime. The page sets out what was found, the [design](#design) the maintainer settled on
+2026-11-21, what is still [open](#open-questions), and the [plan](#plan).
 
 # What was found
 
@@ -69,85 +66,6 @@ wasmtime-dotnet 50. Running a 0.3 component in-process would take one of these:
 - adding WASI 0.3 to Wasmtime's C API and to wasmtime-dotnet, upstream;
 - a native library of our own, in Rust on the `wasmtime` and `wasmtime-wasi` crates;
 - the `wasmtime` CLI as a child process.
-
-## What a component is, for our backend
-
-A component is a wrapper around the core module the backend writes already. It holds:
-
-- the component's types (its world);
-- the core module itself;
-- the canonical-ABI adapters (`canon lower` for each import, `canon lift` for each export);
-- the wiring between them.
-
-Nearly every language makes this wrapper the same way. It writes a core module that follows
-[wit-component](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-component)'s naming conventions,
-then has wit-component build the wrapper:
-
-- componentize-dotnet, through `wasm-component-ld`;
-- Go and MoonBit, through `wasm-tools component new`;
-- componentize-py and jco, which link wit-component directly.
-
-None of them that we looked at writes the component binary itself. The core module's half of the contract is:
-
-- **Imports** named for the interface and function: module `wasi:cli/stdout@0.3.0`, name `write-via-stream`.
-  - An import that is lowered async is prefixed `[async-lower]`.
-  - The canonical built-ins are imports too: `[stream-new-0]write-via-stream`, `[stream-write-0]…`, `[future-drop-readable-1]…`,
-    `[waitable-set-new]`, `[task-return]…`, `[subtask-drop]` and the rest
-    ([validation.rs](https://github.com/bytecodealliance/wasm-tools/blob/main/crates/wit-component/src/validation.rs)).
-- **Exports** named `wasi:cli/run@0.3.0#run`, plus `memory` and `cabi_realloc`, which the host allocates through. An export
-  lifted with the async callback ABI is `[async-lift]…`, with its callback `[callback][async-lift]…`.
-- **A `component-type` custom section** with the world's types, which wit-component writes from the WIT
-  (`embed_component_metadata`).
-
-At the boundary, each value is passed in the **canonical ABI**
-([CanonicalABI.md](https://github.com/WebAssembly/component-model/blob/main/design/mvp/CanonicalABI.md)):
-
-- a `string` is a pointer and a length in bytes, in UTF-8;
-- a `list` is a pointer and a count;
-- records and tuples are laid out field by field, aligned;
-- a variant is a discriminant and then its payload;
-- resources, streams and futures are `i32` handles.
-
-A function with more than 16 flat parameters, or more than one flat result, passes them through memory.
-
-**The callback (stackless) async ABI** works like this
-([Concurrency.md](https://github.com/WebAssembly/component-model/blob/main/design/mvp/Concurrency.md#async-abi)):
-
-- An export lifted `async (callback $cb)` gives its result by calling `task.return`, not by returning it. What it does
-  return is an `i32`:
-  - EXIT (0): done;
-  - YIELD (1): run me again soon;
-  - WAIT (2), with a waitable set's index in the upper 28 bits: call me back when something in that set is ready.
-- The host then calls `$cb(event, p1, p2)` with what happened, such as a subtask returning, a stream read or write
-  completing, or the task being cancelled. It keeps calling until the callback returns EXIT.
-- An import lowered async returns at once, with a status and a subtask handle, and the caller joins the subtask to a
-  waitable set.
-- Between turns of this loop, the instance can run other calls into it.
-
-This is the shape that compiling `Async` functions to state machines ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890))
-produces, as #2182 says. The scheduler that runs an instance's tasks returns WAIT when every task is waiting. The
-callback is the scheduler resuming the task whose wait finished. The stackful ABI (async with no callback, where a
-task blocks in `waitable-set.wait`) is the one that would need stack switching
-([#2164](https://github.com/nanyx-lang/nanyx/issues/2164)), and nothing here needs it.
-
-**A synchronous lift works too.** An `async func` export can be lifted without the async ABI, and the instance then
-blocks in each call it makes, as the console host does today. A console component's `run` is lifted this way, so
-components didn't have to wait for #1890. One detail matters here:
-
-- The synchronous forms of `stream.read` and `stream.write` are behind a feature that Wasmtime turns off by default.
-- So a blocking read or write is written as the async form, followed straight away by `waitable-set.wait` on its
-  handle, which runs with Wasmtime's defaults ([The core module](../deep-dives/components#the-core-module)).
-
-## Tooling
-
-- **wasm-tools 1.263 and wit-component 0.263** support every async name above, and validate what they build.
-- **The preview 1 adapter targets 0.2 only.** `wasi_snapshot_preview1.wasm`, which `wasm-tools component new --adapt`
-  uses to turn a preview 1 module into a component, is generated against `wasi:*@0.2.12`. There is no adapter from
-  preview 1 to 0.3, so a host has to be written against 0.3 to get a 0.3 component.
-- **No C API, and nothing in .NET.** wasm-tools's C API has nothing of wit-component's, and no .NET library encodes
-  components. WACS.ComponentModel on NuGet has a WIT parser and a runtime, but we didn't evaluate it.
-- **wit-component compiles to WebAssembly.** That is how jco ships wasm-tools to JavaScript, and it lets us run it
-  ourselves, as [the componentizer](../deep-dives/components#the-componentizer) does.
 
 # Design
 
@@ -228,25 +146,6 @@ Each import of the console and HTTP hosts maps onto a WASI 0.3 interface, or ont
 - **The playground keeps its own host.** Browsers don't run components, so `nanyx.playground.host` is unaffected
   ([#2150](https://github.com/nanyx-lang/nanyx/issues/2150)).
 
-## The backend
-
-The backend is built: it writes a core module in wit-component's conventions, and runs wit-component, compiled to
-WebAssembly, on the Wasmtime the runtime already embeds ([The core module](../deep-dives/components#the-core-module),
-[The componentizer](../deep-dives/components#the-componentizer)). Requiring `wasm-tools` on the user's PATH was
-rejected as one more thing to install at a matching version, and an encoder of our own in F# as a few thousand lines
-kept in step with a moving spec, with no validator of our own. An F# encoder can still replace wit-component later, once
-the format is settled, with wit-component's output to test it.
-
-## Async
-
-Built ([#2240](https://github.com/nanyx-lang/nanyx/issues/2240)): both entries are lifted with the callback ABI, the
-scheduler returning WAIT while every task waits on the host, waits in functions that require `Async` are async lowers
-joined to one waitable set, and cancellation reaches the host's subtasks
-([Running with the callback ABI](../deep-dives/components#running-with-the-callback-abi),
-[Waiting while other tasks run](../deep-dives/components#waiting-while-other-tasks-run)). The stackful ABI, which would
-need stack switching ([#2164](https://github.com/nanyx-lang/nanyx/issues/2164)), isn't needed for components: the
-callback ABI does the same job with the state machines.
-
 # Open questions
 
 - **Contexts for a user component's exports under the HTTP host.** User components (stage 5) are built and described in
@@ -265,15 +164,13 @@ callback ABI does the same job with the state machines.
 
 # Plan
 
-Each stage is an issue. A stage is marked done here when its issue closes.
+Each stage is an issue. Stages 0 to 5, the componentizer ([#2236](https://github.com/nanyx-lang/nanyx/issues/2236)),
+console components and files in them ([#2237](https://github.com/nanyx-lang/nanyx/issues/2237)), the HTTP client
+([#2238](https://github.com/nanyx-lang/nanyx/issues/2238)) and service ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)),
+async components ([#2240](https://github.com/nanyx-lang/nanyx/issues/2240)) and user components
+([#2241](https://github.com/nanyx-lang/nanyx/issues/2241), [#2326](https://github.com/nanyx-lang/nanyx/issues/2326)),
+are done ([Components](../deep-dives/components)). One is left:
 
 | Stage | What it builds | What users can do then |
 |---|---|---|
-| 0. The componentizer ([#2236](https://github.com/nanyx-lang/nanyx/issues/2236)), done | A small Rust crate on wit-component, built to `wasm32-wasip1` by Cargo when the runtime builds, and embedded in `Nanyx.Compiler.Runtime`. A `cabi_realloc` export. The entry exported under a world's name. The runtime's own imports on `wasi:cli` | Nothing visible yet |
-| 1a. Console components ([#2237](https://github.com/nanyx-lang/nanyx/issues/2237)), done | `nanyx.cli.host`'s component root on `wasi:cli`, `wasi:clocks` and `wasi:random`, lifted synchronously. `nanyx build` writes a component, `--core` a module. CI runs the example packages under `wasmtime run` | Build a command-line program that needs no `FileSystem` or `Http` once, and run it with `wasmtime run` or any WASI 0.3 runtime |
-| 1b. Files in components ([#2237](https://github.com/nanyx-lang/nanyx/issues/2237)), done | `FileSystem` on `wasi:filesystem`, in the console host's component root | The same, for programs that read and write files |
-| 2. HTTP client ([#2238](https://github.com/nanyx-lang/nanyx/issues/2238)), done | `Http` on `wasi:http/client`, with bodies over streams | Programs that make requests run outside `nanyx` too |
-| 3. HTTP service ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)), done | `nanyx.http.host`'s component root exports `wasi:http/handler` (world `wasi:http/service`), one request at a time per instance, no `Env` | Deploy a handler with `wasmtime serve`, or to a host that runs `wasi:http` components |
-| 4. Async components ([#2240](https://github.com/nanyx-lang/nanyx/issues/2240), after [#1890](https://github.com/nanyx-lang/nanyx/issues/1890)), done | Entries lifted with the callback ABI, waits as async lowers joined to a waitable set, cancellation | `start!` and `race` run concurrently in a component, with no thread per wait |
-| 5. User components ([#2241](https://github.com/nanyx-lang/nanyx/issues/2241), [#2326](https://github.com/nanyx-lang/nanyx/issues/2326)), done | WIT for a program's own exports and imports, and the canonical ABI generated for Nanyx types, with `out/wit`; library components; exports that require the host's contexts; a test in CI with Rust components under `wasmtime run` | Write plugins and libraries that other languages' components call, and call theirs |
 | 6. One root per host ([#2242](https://github.com/nanyx-lang/nanyx/issues/2242)) | Run 0.3 components in `nanyx run`, once an embedding supports it (upstream or our own), and delete the core roots | One implementation of each host |
