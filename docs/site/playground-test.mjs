@@ -413,8 +413,10 @@ const tests = [
     assert.match(await editorText(), /^module shapes/);
     await openFile(page, "src/main.nyx");
     assert.match(await editorText(), /^module main\n\n@entry\ndef main = \{\n {2}println\("still runs"\)\n\}/);
-    await run();
-    assert.match(await page.locator(".pg-run").last().innerText(), /still runs/);
+    await runToTheEnd();
+    const printed = await page.locator(".pg-run").last().innerText();
+    const kept = await page.evaluate(() => localStorage.getItem("nanyx.playground.files"));
+    assert.match(printed, /still runs/, `the program, as the page keeps it: ${kept}`);
     assert.equal(await page.locator(".pg-run").last().locator(".pg-diagnostic").count(), 0);
   }],
   ["a link that doesn't decode opens hello world and says so", async () => {
