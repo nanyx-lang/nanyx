@@ -60,11 +60,17 @@ let expectsChar (state: InferState) (expr: Expression) : bool =
     | Some Chars.CharType -> true
     | _ -> false
 
-/// Whether what `expr` is written in expects a sequence of `char`s of it, as of a range (see `InferCalls.inferRange`).
+/// Whether what `expr` is written in expects a sequence or an interval of `char`s of it, as of a range (see
+/// `InferCalls.inferRange`). `Interval` is an alias, so it is read before aliases are looked through.
 let expectsChars (state: InferState) (expr: Expression) : bool =
-    match expectedOf state expr with
-    | Some (Seqs.SeqType element) -> (match resolveSoFar state element |> Unifier.unalias with Chars.CharType -> true | _ -> false)
-    | _ -> false
+    let isChar (element: Ty) = match resolveSoFar state element |> Unifier.unalias with Chars.CharType -> true | _ -> false
+    match expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state) with
+    | Some (TyAlias(name, [ element ], _)) when name = Seqs.intervalTypeName -> isChar element
+    | Some expected ->
+        match Unifier.unalias expected with
+        | Seqs.SeqType element -> isChar element
+        | _ -> false
+    | None -> false
 
 /// The type the items of the list literal `expr` are checked against: the element type of the list expected of it.
 let elementOf (state: InferState) (expr: Expression) : Ty option =

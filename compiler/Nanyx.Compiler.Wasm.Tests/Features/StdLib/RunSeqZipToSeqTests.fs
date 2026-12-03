@@ -10,11 +10,11 @@ let ``Run - seq.zip stops at the shorter sequence, and ends an endless one`` () 
     let source =
         """@entry
 def main = {
-  println(seq.zip(1..5, list.toSeq(["a", "b", "c"])) \seq.toList)
-  println(seq.zip(list.toSeq(["a"]), 1..5) \seq.toList)
-  println(seq.zip(0.., list.toSeq(["a", "b"])) \seq.toList)
+  println(seq.zip(seq[1..5], list.toSeq(["a", "b", "c"])) \seq.toList)
+  println(seq.zip(list.toSeq(["a"]), seq[1..5]) \seq.toList)
+  println(seq.zip(seq[0..], list.toSeq(["a", "b"])) \seq.toList)
   def none: seq(int) = seq.empty()
-  println(seq.zip(none, 0..) \seq.toList)
+  println(seq.zip(none, seq[0..]) \seq.toList)
 }
 """
     runSource (source.ReplaceLineEndings "\n")

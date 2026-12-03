@@ -21,7 +21,7 @@ let private numbers =
     """context Log = (log: string -> ())
 
 def numbers: [Log] () -> [Log] seq(int) = { () ->
-  seq.map(1..3) { x ->
+  seq.map(seq[1..3]) { x ->
     log("x")
     x
   }
@@ -66,7 +66,7 @@ let ``Its fix pulls it once into a list, and passes the list as a sequence where
 
 [<Fact>]
 let ``A pure sequence pulled twice is not reported`` () =
-    Assert.Empty(reported "def main: () -> int = { () ->\n  def s = seq.map(1..3) { x -> x * 2 }\n  seq.length(s) + seq.length(s)\n}\n")
+    Assert.Empty(reported "def main: () -> int = { () ->\n  def s = seq.map(seq[1..3]) { x -> x * 2 }\n  seq.length(s) + seq.length(s)\n}\n")
 
 [<Fact>]
 let ``A sequence with effects pulled once through a chain of filter and map is not reported`` () =

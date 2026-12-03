@@ -60,7 +60,7 @@ An array of the elements of `xs`, in order.
 def array.fromSeq: [c] ([c] seq(a)) -> array(a)
 ```
 
-An array of the elements of `s`, pulled now, in order: `(1..5) \Array.fromSeq` is
+An array of the elements of `s`, pulled now, in order: `seq[1..5] \Array.fromSeq` is
 `[1, 2, 3, 4, 5]`. It requires the contexts the sequence's steps do. An endless sequence never
 ends: cut it with `seq.take`.
 

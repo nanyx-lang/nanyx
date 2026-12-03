@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 
 let private walks =
     normalized
-        """def entries = (0..9999) \seq.map { i -> (i, 1) } \seq.toList
+        """def entries = seq[0..9999] \seq.map { i -> (i, 1) } \seq.toList
 
 def m = map.fromList(entries)
 

@@ -15,8 +15,8 @@ import nanyx/collections
 def main = {
   def xs = [10, 20, 30]
   println((list.at(xs, 1), list.at(xs, -1), list.at(xs, 3), xs \at(0)))
-  def s = 10..12
-  println((seq.at(s, 2), seq.at(s, -1), seq.at(s, 3), (1..) \seq.at(4)))
+  def s = seq[10..12]
+  println((seq.at(s, 2), seq.at(s, -1), seq.at(s, 3), seq[1..] \seq.at(4)))
   def ys = Array[10, 20, 30]
   println((array.at(ys, 2), array.at(ys, -1), array.at(ys, 3), ys(0), ys(3)))
   def part = ys \slice(1, 3)

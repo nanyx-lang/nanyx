@@ -47,7 +47,7 @@ let ``A for loop in a seq block over a sequence whose steps need a context check
         normalized """context Log = (log: string -> ())
 
 def numbers: [Log] () -> [Log] seq(int) = { () ->
-  seq.map(1..3) { x ->
+  seq.map(seq[1..3]) { x ->
     log("x")
     x
   }

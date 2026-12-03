@@ -339,8 +339,8 @@ and ForSource =
     /// An array's elements, by index: the stream's `Cursor` is the address of the next element, and its `End` how many
     /// are left, read from the array's length once, since an `Array` can't change (#2207).
     | OverArray of Atom
-    /// The ints from the first to the second, both included.
-    | OverRange of Atom * Atom
+    /// The ints from the first to the second, which is included when `includesLast` says.
+    | OverRange of first: Atom * last: Atom * includesLast: bool
     /// The ints from the atom on, without end: only walked in step with a source that ends.
     | OverRangeFrom of Atom
     /// The entries of a map's store, or a set's elements, in the order of its trie (see `Maps.storeOf`), walked with the
@@ -697,7 +697,7 @@ module ForLoop =
             match stream.Source with
             | OverList list -> [ list ]
             | OverArray array -> [ array ]
-            | OverRange(first, last) -> [ first; last ]
+            | OverRange(first, last, _) -> [ first; last ]
             | OverRangeFrom first -> [ first ]
             | OverStore(store, _) -> [ store ])
 
@@ -994,7 +994,9 @@ module Print =
                 match stream.Source with
                 | OverList list -> atom list
                 | OverArray array -> atom array
-                | OverRange(first, last) -> $"{atom first}..{atom last}"
+                | OverRange(first, last, includesLast) ->
+                    let dots = if includesLast then ".." else "..<"
+                    $"{atom first}{dots}{atom last}"
                 | OverRangeFrom first -> $"{atom first}.."
                 | OverStore(store, _) -> atom store
             let elements = loop.Streams |> List.map _.Element.Name |> String.concat ", "

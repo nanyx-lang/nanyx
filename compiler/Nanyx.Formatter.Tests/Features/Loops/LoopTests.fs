@@ -103,3 +103,10 @@ let ``Loops over several iterables and ranges without an end are printed as writ
     unchanged "def naturals = 0..\n"
     unchanged "def later = n + 1.. \\take(3)\n"
     Assert.Equal("def later = n + 1..\n", format "def later = (n + 1)..")
+
+[<Fact>]
+let ``A range that leaves out its end is printed with ..<`` () =
+    unchanged "def digits = 0..<10\n"
+    unchanged "def upTo = { n -> 0..<n + 1 }\n"
+    unchanged "for 0..<3 | i -> println(i)\n"
+    Assert.Equal("def digits = 0..<10\n", format "def digits = 0 ..< 10")

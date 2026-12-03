@@ -1233,7 +1233,7 @@ type private FunctionEmitter(context: EmitContext) =
         // What each stream does before the loop, at the top of each time round, and at the bottom.
         let start (stream: ForStream) =
             match stream.Source with
-            | OverRange(first, last) -> [ atomCode first; $"local.set ${localName stream.Element}"; atomCode last; $"local.set ${localName stream.End}" ]
+            | OverRange(first, last, _) -> [ atomCode first; $"local.set ${localName stream.Element}"; atomCode last; $"local.set ${localName stream.End}" ]
             | OverRangeFrom first -> [ atomCode first; $"local.set ${localName stream.Element}" ]
             | OverList list -> [ atomCode list; $"local.set ${localName stream.Cursor}" ]
             // The array's length is the count left, and the cursor the address of its first element.
@@ -1253,7 +1253,9 @@ type private FunctionEmitter(context: EmitContext) =
         // element, and its count left goes down.
         let next (stream: ForStream) =
             match stream.Source with
-            | OverRange _ -> [ $"local.get ${localName stream.Element}"; $"local.get ${localName stream.End}"; "i64.gt_s"; done' ]
+            | OverRange(_, _, includesLast) ->
+                let past = if includesLast then "i64.gt_s" else "i64.ge_s"
+                [ $"local.get ${localName stream.Element}"; $"local.get ${localName stream.End}"; past; done' ]
             | OverRangeFrom _ -> []
             | OverList _ ->
                 let cursor = localName stream.Cursor

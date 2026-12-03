@@ -65,8 +65,8 @@ def atOrBeforeEnd: [Ord(a)] Bound(a), a -> bool = { end, x ->
     | #open -> true
 }
 
---| Whether `i` contains `x`: `Interval.of(1, 10) \contains(10)` is `true`, and
-  `Interval.between(1, 10) \contains(10)` is `false`.
+--| Whether `i` contains `x`: `(1..10) \contains(10)` is `true`, and
+  `(1..<10) \contains(10)` is `false`.
 export def Interval.contains: Interval(a), a -> bool = { i, x ->
   atOrAfterStart(i.start, x) and atOrBeforeEnd(i.end, x)
 }
@@ -78,7 +78,7 @@ export def Interval.startsAfter: Interval(a), a -> bool = { i, x ->
 }
 
 --| Whether `i` ends before `x`, so that `x` is after every value it contains:
-  `Interval.between(1, 10) \endsBefore(10)` is `true`.
+  `(1..<10) \endsBefore(10)` is `true`.
 export def Interval.endsBefore: Interval(a), a -> bool = { i, x ->
   not atOrBeforeEnd(i.end, x)
 }
@@ -140,7 +140,7 @@ def laterEnd: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
 }
 
 --| The values both `i` and `j` contain: empty if they share none.
-  `Interval.of(1, 10) \intersect(Interval.of(5, 20))` is `Interval.of(5, 10)`.
+  `(1..10) \intersect(5..20)` is `5..10`.
 export def Interval.intersect: Interval(a), Interval(a) -> Interval(a) = { i, j ->
   Interval(start = laterStart(i.start, j.start), end = earlierEnd(i.end, j.end))
 }
@@ -151,7 +151,7 @@ export def Interval.overlaps: Interval(a), Interval(a) -> bool = { i, j ->
 }
 
 --| The smallest interval that contains both `i` and `j`, and the values between them:
-  `Interval.of(1, 3) \hull(Interval.of(7, 9))` is `Interval.of(1, 9)`. An empty one adds nothing.
+  `(1..3) \hull(7..9)` is `1..9`. An empty one adds nothing.
 export def Interval.hull: Interval(a), Interval(a) -> Interval(a) = { i, j ->
   if Interval.isEmpty(i)
     then j
@@ -176,7 +176,7 @@ def valueAt: Bound(a), a -> a = { bound, otherwise ->
 }
 
 --| How far `i` reaches: its end less its start, `#unbounded` when either is open. An empty one's
-  is its start less its start, nothing. `Interval.of(1, 10) \length` is `#some(9)`, and an
+  is its start less its start, nothing. `(1..10) \length` is `#some(9)`, and an
   interval of instants' length is a `Time`.
 export def Interval.length: [Sub(a)] Interval(a) -> #some(delta) | #unbounded = { i ->
   match (i.start, i.end)
@@ -213,7 +213,7 @@ def shiftedBound: [Offset(a)] Bound(a), delta -> Bound(a) = { bound, d ->
     | #open -> #open
 }
 
---| `i` with both its ends moved by `d`: `Interval.of(1, 3) \shift(10)` is `Interval.of(11, 13)`.
+--| `i` with both its ends moved by `d`: `(1..3) \shift(10)` is `11..13`.
 export def Interval.shift: [Offset(a)] Interval(a), delta -> Interval(a) = { i, d ->
   Interval(start = shiftedBound(i.start, d), end = shiftedBound(i.end, d))
 }
@@ -239,9 +239,9 @@ def countedUpTo: [Enumerable(a), Ord(a)] (#some(a) | #last), Bound(a) -> seq(a) 
   )
 }
 
---| The values of `i`, from its start, each the `next` of the one before: `Interval.of(1, 5) \toSeq`
-  is 1, 2, 3, 4 and 5. One with no end goes on to the last value of its type, without end if it
-  has none, and one with no start crashes, as it has no first value.
+--| The values of `i`, from its start, each the `next` of the one before: `(1..5) \toSeq` is 1, 2,
+  3, 4 and 5. One with no end goes on to the last value of its type, without end if it has none,
+  and one with no start crashes, as it has no first value.
 export def Interval.toSeq: [Enumerable(a)] Interval(a) -> seq(a) = { i ->
   countedUpTo(firstCounted(i.start), i.end)
 }
@@ -279,7 +279,7 @@ def stepsUpTo: [Offset(a), Ord(a)] a, delta, int, Bound(a) -> seq(a) = { first, 
 }
 
 --| The values of `i` in steps of `step` from its start: `day \by(15min)` is every quarter of an
-  hour of an interval of instants, `day`, and `Interval.of(0.0, 1.0) \by(0.1)` is eleven
+  hour of an interval of instants, `day`, and `(0.0..1.0) \by(0.1)` is eleven
   floats. The `n`th value is the start moved by `step` taken `n` times, so floats don't drift. A
   start left out is stepped past. A step that doesn't move forward crashes, as does an interval
   with no start.

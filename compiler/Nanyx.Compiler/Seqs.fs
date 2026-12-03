@@ -2,9 +2,10 @@ namespace NyxCompiler
 
 /// The prelude's lazy sequence, `type Sequence(a) = [k] protected (next: [k] () -> #next(a, Sequence(a)) | #done)`, a type as
 /// any user's is (see the lazy sequences page of the docs). Its alias `seq` is written as it, as `list` is the built-in
-/// `List` (see `BuiltinTypeNames`), and it is shown by its alias, `seq(int)`. A range, `1..10` or `0..`, is one, made
-/// by the prelude's `seq.range` or `seq.from` from its bounds' `Enumerable`, but for a range of `int`s a `for` loop
-/// walks, which counts with its bounds (see `Loops`).
+/// `List` (see `BuiltinTypeNames`), and it is shown by its alias, `seq(int)`. A range, `1..10` or `0..`, is an
+/// `Interval`, but one a `for` loop walks or one alone in `seq[...]` is a sequence, made by the prelude's `seq.range`,
+/// `seq.until` or `seq.from` from its bounds' `Enumerable`; a `for` loop counts through a range of `int`s with its
+/// bounds (see `Loops`).
 module Seqs =
     /// The type's name, as the prelude declares it and definitions are attached to it: `Sequence.map`.
     let typeName = "Sequence"
@@ -31,16 +32,26 @@ module Seqs =
         | TyNominal(id, element :: _, _, _) when id = nominal -> Some element
         | _ -> None
 
-    /// The prelude's function a range with an end, `first..last`, is a call to.
+    /// The prelude's functions a range read as a sequence is a call to (see `InferCalls.inferRange`): `first..last`,
+    /// `first..<last` and `first..`.
     let rangeFunction = $"{typeName}.range"
-
-    /// The prelude's function a range with no end, `first..`, is a call to.
+    let untilFunction = $"{typeName}.until"
     let fromFunction = $"{typeName}.from"
 
-    /// The prelude's functions a range of `int`s is a call to instead, `first..last` and `first..`: they count, and
-    /// need no `Enumerable` passed.
+    /// The prelude's functions a range of `int`s read as a sequence is a call to instead, `first..last`, `first..<last`
+    /// and `first..`: they count, and need no `Enumerable` passed.
     let intRangeFunction = "__intRange"
+    let intUntilFunction = "__intUntil"
     let intFromFunction = "__intFrom"
+
+    /// The prelude's type of a range that isn't read as a sequence.
+    let intervalTypeName = "Interval"
+
+    /// The prelude's functions any other range is a call to, which make an `Interval`: `first..last`, `first..<last` and
+    /// `first..`.
+    let intervalOfFunction = $"{intervalTypeName}.of"
+    let intervalBetweenFunction = $"{intervalTypeName}.between"
+    let intervalFromFunction = $"{intervalTypeName}.from"
 
     /// The prelude's functions a lambda with a `yield` in it is rewritten into calls to (see `WorkflowDesugaring`):
     /// `yield x` with the rest of the block is `seq.cons(x, { rest })`, the block's end `seq.empty()`,

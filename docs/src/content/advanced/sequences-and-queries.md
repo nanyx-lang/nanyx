@@ -5,10 +5,10 @@ order: 6
 ---
 
 Nanyx has one lazy sequence type, `seq(a)`. A sequence is worked out only as far as it is pulled, so it may never end:
-the range `0..` counts up forever. Pulling one changes nothing, so it can be passed around, stored and pulled again.
+`seq[0..]`, the sequence of the numbers from 0, counts up forever. Pulling one changes nothing, so it can be passed around, stored and pulled again.
 
 ```nanyx
-def squares = 1.. \seq.map { x -> x * x }
+def squares = seq[1..] \seq.map { x -> x * x }
 
 println(squares \seq.take(4) \seq.toList) -- [1, 4, 9, 16]
 ```

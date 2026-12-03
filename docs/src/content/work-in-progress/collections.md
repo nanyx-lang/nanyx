@@ -125,10 +125,7 @@ by position.
 
 What is open on the sorted map and set:
 
-- **Range queries take two keys.** `between(m, low, high)` includes both. When
-  [`Interval(a)`](intervals-and-ranges) is built, it takes an interval instead, so that `m \between(10..<20)` leaves
-  out its end.
-- **`map`, `filter` and `between` build their result by inserting,** which takes time that grows with its size times
+- **`map`, `filter` and `range` build their result by inserting,** which takes time that grows with its size times
   its log. Building a balanced tree straight from entries already in order takes time in proportion to their number;
   without recursion outside tail position, which the library doesn't use, that needs a builder that keeps a stack of
   part-built trees.

@@ -107,16 +107,17 @@ floats don't drift, and the end is included or left out as the interval says: `(
 
 ## Cost
 
-A range of `int`s or `char`s written in place in a `for` stays a counting loop, making no interval. A `for` over an
-`Interval(int)` or `Interval(char)` value is lowered to a counting loop too, as a range is in `CoreIrLowerLoops` today,
-not read through `Iterable`, so passing a range around doesn't make it slower to walk.
+A range written in place in a `for`, `for 0..<n`, is read as a sequence, not an interval, and a range of `int`s there
+stays a counting loop that makes nothing (built in step 4). A `for` over an `Interval(int)` or `Interval(char)` value is
+still walked through `Interval.loop`, its `Iterable`: it is to be lowered to a counting loop too, so that passing a
+range around doesn't make it slower to walk ([#3627](https://github.com/nanyx-lang/nanyx/issues/3627)).
 
 # Collection literals
 
-**Built**, but for `seq[0..]`: a range alone in a square-bracket literal is expanded, `[1..5]` is the list
-`[1, 2, 3, 4, 5]`, and `Array[1..5]` and `seq[1..5]` are an array and a sequence of the same
-([Ranges](../tour/ranges)). It is `[...(1..5)]` without the dots, as [spreads](../standard-tools/errors#nyx0258) take
-anything `Iterable`. `seq[0..]` is to be lazy and endless, which comes with step 4: today it collects its values.
+**Built**: a range alone in a square-bracket literal is expanded, `[1..5]` is the list `[1, 2, 3, 4, 5]`, and
+`Array[1..5]` and `seq[1..5]` are an array and a sequence of the same ([Ranges](../tour/ranges)). It is `[...(1..5)]`
+without the dots, as [spreads](../standard-tools/errors#nyx0258) take anything `Iterable`, but for `seq[...]`, which is
+the range read as a sequence, lazy, so `seq[0..]` is endless.
 
 So `1..10` is always an interval, whatever is expected where it is written, and a collection of its values is asked for
 by name:
@@ -143,10 +144,12 @@ element: `| [1..9] ->` matches a list of one number from 1 to 9, not the expande
 2. **The type.** Done: `Bound`, `Interval` and the first operations, with `Interval.loop`, `Interval.toSeq`, `\by` and
    `Interval.toString`, are in the prelude ([prelude: intervals](../stdlib/prelude-intervals)).
 3. **Collection literals.** Done: a range alone in a square-bracket literal is expanded, and one beside other elements
-   is NYX0336. `seq[a..]` stays to do with step 4.
-4. **`..` and `..<` make intervals.** The lexer and parser read `..<`, `__range` makes an `Interval`, `for` lowers an
-   interval of `int`s or `char`s to a counting loop, `seq[a..b]` is the interval's `toSeq`, lazy, and range patterns
-   take `..<`.
+   is NYX0336.
+4. **`..` and `..<` make intervals.** Done, but for patterns and the lowering of an interval value: the parser reads
+   `..<`, a range is an `Interval` (`Interval.of`, `between` or `from`), and a range written in a `for` or alone in
+   `seq[...]` is a lazy sequence (`seq.range`, `seq.until` or `seq.from`), counted without one in a `for` over `int`s.
+   Still to do: range patterns take `..<`, and a `for` over an `Interval(int)` value lowers to a counting loop
+   ([Cost](#cost)).
 5. **Slicing by interval.** The standard library's slicing functions, of arrays, slices, lists and strings, take an
    interval of indices, `xs \slice(2..<5)`, with an open end for the rest, `xs \slice(2..)`.
 6. **Docs.** The [Ranges](../tour/ranges) tour page, the lazy sequences deep dive and the standard library's pages say
@@ -168,6 +171,6 @@ These are not decided.
 
 # Related
 
-- [Ranges](../tour/ranges) today: `x..y` is a `seq(a)` of an `Enumerable` and `Ord` type.
+- [Ranges](../tour/ranges) today: `x..y` is an `Interval(a)`, and a sequence of an `Enumerable` type where it is walked.
 - [Bounded type parameters](./bounded-type-parameters), which `Interval(a)`'s `Ord` bound is.
 - [Units of measure](../advanced/units-of-measure): `Instant` and `Time`, the points and differences of time.

@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - a range is mapped and made a list`` () =
     runSource """
-println((1..10) \seq.map { * 2 } \seq.toList)
+println(seq[1..10] \seq.map { * 2 } \seq.toList)
 """
     |> assertRan "[2, 4, 6, 8, 10, 12, 14, 16, 18, 20]\n"
 
@@ -17,21 +17,21 @@ let ``Run - a range of a number other than int counts with its next`` () =
     runSource """
 def U8.next: U8 -> #some(U8) | #last = { n -> #some(n + 1) }
 def float.next: float -> #some(float) | #last = { x -> #some(x + 1.0) }
-def bytes = { first: U8, last: U8 -> first..last }
+def bytes = { first: U8, last: U8 -> seq[first..last] }
 def sumBytes: seq(U8) -> U8 = { xs -> seq.fold(xs, 0, { a, b -> a + b }) }
 def countInts = { xs: seq(I64) -> seq.length(xs) }
 
-println((0.5..2.5) \seq.toList)
+println(seq[0.5..2.5] \seq.toList)
 println(bytes(250, 254) \seq.toList)
 println(sumBytes(bytes(1, 10)))
-println(countInts(1..5))
+println(countInts(seq[1..5]))
 """
     |> assertRan "[0.5, 1.5, 2.5]\n[250, 251, 252, 253, 254]\n55\n5\n"
 
 [<Fact>]
 let ``Run - a range without an end is cut short by take`` () =
     runSource """
-def naturals = 0..
+def naturals = seq[0..]
 
 println(naturals \seq.filter { x -> x % 3 == 0 } \seq.take(4) \seq.toList)
 println(naturals \seq.skip(5) \seq.takeWhile { x -> x < 9 } \seq.toList)
@@ -41,7 +41,7 @@ println(naturals \seq.skip(5) \seq.takeWhile { x -> x < 9 } \seq.toList)
 [<Fact>]
 let ``Run - a sequence is pulled only as far as it is needed, when it is`` () =
     runSource """
-def loud = (1..5) \seq.map { x ->
+def loud = seq[1..5] \seq.map { x ->
   println("pulling {x}")
   x * 10
 }
@@ -55,7 +55,7 @@ println(loud \seq.take(2) \seq.toList)
 let ``Run - a sequence is unfolded, folded and made from a list`` () =
     runSource """
 println(seq.unfold(1, { n -> if n > 50 then #done else #some(n, n * 3) }) \seq.toList)
-println((1..4) \seq.fold(0) { + })
+println(seq[1..4] \seq.fold(0) { + })
 println([5, 6, 7] \list.toSeq \seq.map { x -> x + 1 } \seq.toList)
 println(seq.empty() \seq.toList \list.length)
 """
@@ -70,7 +70,7 @@ def total: seq(int) -> int = { s ->
     | #done -> 0
 }
 
-println(total(1..100))
+println(total(seq[1..100]))
 """
     |> assertRan "5050\n"
 
@@ -87,7 +87,7 @@ let ``Run - a sequence made in a pure function runs its function's context when 
     // #1738
     runSource """
 def made: () -> [Console] seq(int) = {
-  (1..3) \seq.map { x ->
+  seq[1..3] \seq.map { x ->
     println("pull {x}")
     x * 10
   }
@@ -119,7 +119,7 @@ println(flat([1, 2], { x ->
 }))
 
 def pulled: () -> [Console] seq(int) = {
-  (1..2) \seq.map { x ->
+  seq[1..2] \seq.map { x ->
     println("pull {x}")
     x
   }
@@ -131,7 +131,7 @@ println(seq.cons(0, { pulled() }) \seq.append(list.toSeq([3])) \seq.toList)
 
 [<Fact>]
 let ``Run - a range in a range's bound, nested 20 deep, counts as the innermost range does`` () =
-    // `seq.length(1..seq.length(1..3))`, nested 20 deep: each range from 1 has as many elements as its end says.
-    let nested = [ 1..20 ] |> List.fold (fun inner _ -> $"seq.length(1..{inner})") "3"
-    runSource $"println(seq.length(1..seq.length(1..3)))\ndef deep = {nested}\nprintln(deep)\nprintln({nested})\n"
+    // `seq.length(seq[1..seq.length(seq[1..3])])`, nested 20 deep: each range from 1 has as many elements as its end says.
+    let nested = [ 1..20 ] |> List.fold (fun inner _ -> $"seq.length(seq[1..{inner}])") "3"
+    runSource $"println(seq.length(seq[1..seq.length(seq[1..3])]))\ndef deep = {nested}\nprintln(deep)\nprintln({nested})\n"
     |> assertRan "3\n3\n3\n"

@@ -286,15 +286,15 @@ let ``Run - a map is written as its literal is, each key and value by its own to
 /// A program whose functions build a map of `size` keys, and build one and then look up, insert and remove 100,000 of
 /// its keys, so that the work the lookups, inserts and removes take at a size is the one's less the other's.
 let private churnable =
-    normalized """def built: int -> map(int, int) = { size -> (0..size - 1) \seq.fold(map.empty, { m, k -> map.insert(m, k, k) }) }
+    normalized """def built: int -> map(int, int) = { size -> seq[0..size - 1] \seq.fold(map.empty, { m, k -> map.insert(m, k, k) }) }
 
 def building: int -> int = { size -> map.length(built(size)) }
 
 def churned: int -> int = { size ->
   def m = built(size)
-  def found = (0..99999) \seq.fold(0, { total, i -> total + (m(i % size) \someOr(0)) })
-  def changed = (0..99999) \seq.fold(m, { kept, i -> map.insert(kept, i % size, i) })
-  def removed = (0..99999) \seq.fold(changed, { kept, i -> map.remove(kept, i % size) })
+  def found = seq[0..99999] \seq.fold(0, { total, i -> total + (m(i % size) \someOr(0)) })
+  def changed = seq[0..99999] \seq.fold(m, { kept, i -> map.insert(kept, i % size, i) })
+  def removed = seq[0..99999] \seq.fold(changed, { kept, i -> map.remove(kept, i % size) })
   if found > 0 then map.length(changed) + map.length(removed) else -1
 }
 """
@@ -332,7 +332,7 @@ println(map.length(left \map.remove(Key("z"))))
 /// A program whose functions build a map of `n` keys and walk it once or twice with `for`, for counting what a walk
 /// allocates (see `StoreWalk`).
 let private walking =
-    normalized """def built: int -> map(int, int) = { n -> (0..n - 1) \seq.fold(map.empty, { m, k -> map.insert(m, k, k) }) }
+    normalized """def built: int -> map(int, int) = { n -> seq[0..n - 1] \seq.fold(map.empty, { m, k -> map.insert(m, k, k) }) }
 
 def walked: map(int, int) -> int = { m ->
   memory {
@@ -366,7 +366,7 @@ let ``Run - a for loop over a map allocates nothing for its entries, however man
 [<Fact>]
 let ``Run - a for loop over a map walks every entry of a deep trie once, nests, and walks in step with a list`` () =
     program
-        [ """def deep = (0..40) \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \map.fromList"""
+        [ """def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \map.fromList"""
           """def total: map(int, int) -> int = { m ->
   memory {
     mut sum = 0

@@ -36,8 +36,8 @@ def none: SortedMap(int, string) = SortedMap.empty
 println("{SortedMap.first(m)} {SortedMap.last(m)} {SortedMap.first(none)}")
 println("{SortedMap.floor(m, 25)} {SortedMap.floor(m, 20)} {SortedMap.floor(m, 5)}")
 println("{SortedMap.ceiling(m, 25)} {SortedMap.ceiling(m, 40)} {SortedMap.ceiling(m, 45)}")
-println("{SortedMap.range(m, Interval.of(15, 30))} {SortedMap.range(m, Interval.between(10, 40))} {SortedMap.range(m, Interval.of(31, 39))}")
-println("{SortedMap.range(m, Interval.from(25))} {SortedMap.range(m, Interval.after(30))} {SortedMap.range(m, Interval.of(30, 10))}")
+println("{SortedMap.range(m, 15..30)} {SortedMap.range(m, 10..<40)} {SortedMap.range(m, 31..39)}")
+println("{SortedMap.range(m, 25..)} {SortedMap.range(m, Interval.after(30))} {SortedMap.range(m, 30..10)}")
 println("{SortedMap.rank(m, 25)} {SortedMap.rank(m, 10)} {SortedMap.rank(m, 99)}")
 println("{SortedMap.entryAt(m, 0)} {SortedMap.entryAt(m, 3)} {SortedMap.entryAt(m, 4)} {SortedMap.entryAt(m, -1)}")
 """
@@ -99,7 +99,7 @@ def none: SortedSet(int) = SortedSet.empty
 
 println("{s} {SortedSet.length(s)} {SortedSet.contains(s, 3)} {SortedSet.contains(s, 4)} {SortedSet.remove(s, 5)}")
 println("{SortedSet.first(s)} {SortedSet.last(s)} {SortedSet.floor(s, 4)} {SortedSet.ceiling(s, 4)} {SortedSet.ceiling(s, 10)}")
-println("{SortedSet.range(s, Interval.between(2, 6))} {SortedSet.range(s, Interval.between(3, 5))} {SortedSet.rank(s, 5)} {SortedSet.at(s, 1)} {SortedSet.at(s, 4)}")
+println("{SortedSet.range(s, 2..<6)} {SortedSet.range(s, 3..<5)} {SortedSet.rank(s, 5)} {SortedSet.at(s, 1)} {SortedSet.at(s, 4)}")
 println("{SortedSet.union(s, SortedSet[2, 3])} {SortedSet.intersection(s, SortedSet[3, 9, 10])} {SortedSet.difference(s, SortedSet[3])}")
 println("{SortedSet.isSubset(SortedSet[1, 9], s)} {SortedSet.isSubset(SortedSet[1, 2], s)} {s == SortedSet[9, 5, 3, 1]}")
 println("{SortedSet.map(s, { x -> x % 2 })} {SortedSet.filter(s, { x -> x > 2 })} {SortedSet.hash(s) == SortedSet.hash(SortedSet[1, 3, 5, 9])}")
@@ -116,8 +116,8 @@ let ``Run - a sorted set stays sorted and the right size through 100,000 inserts
 import nanyx/collections
 
 -- 7919 and 31 have inverses modulo 100003, so each i gives a different element.
-def filled = (1..100000) \seq.fold(SortedSet.empty, { s, i -> SortedSet.insert(s, (i * 7919) % 100003) })
-def emptied = (1..60000) \seq.fold(filled, { s, i -> SortedSet.remove(s, (i * 31) % 100003) })
+def filled = seq[1..100000] \seq.fold(SortedSet.empty, { s, i -> SortedSet.insert(s, (i * 7919) % 100003) })
+def emptied = seq[1..60000] \seq.fold(filled, { s, i -> SortedSet.remove(s, (i * 31) % 100003) })
 def elements = SortedSet.toList(emptied)
 
 println("{SortedSet.length(filled)} {SortedSet.length(emptied) == list.length(elements)}")

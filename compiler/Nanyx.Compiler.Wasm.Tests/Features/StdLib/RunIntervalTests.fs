@@ -85,7 +85,7 @@ def Day.compare: Day, Day -> #less | #equal | #greater = { a, b -> int.compare(D
 for Interval.from(Day(#mon)) | d -> println(d)
 println(Interval.after(Day(#mon)) \Interval.toSeq \seq.toList)
 println(Interval.after(Day(#wed)) \Interval.toSeq \seq.toList)
-println((Day(#tue)..) \seq.toList)
+println(seq[Day(#tue)..] \seq.toList)
 """
     runSource source |> assertRan "mon\ntue\nwed\n[tue, wed]\n[]\n[tue, wed]\n"
 

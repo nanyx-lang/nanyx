@@ -108,7 +108,7 @@ let ``Run - a deque of 100,000 values pushed at the back gives them all out at t
         """
 import nanyx/collections
 
-def filled = (1..100000) \seq.fold(Deque.empty, Deque.pushBack)
+def filled = seq[1..100000] \seq.fold(Deque.empty, Deque.pushBack)
 
 def drained: Deque(int), int, int -> int = { d, expected, count ->
   match Deque.popFront(d)
