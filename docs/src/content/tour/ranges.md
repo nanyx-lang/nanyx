@@ -117,8 +117,9 @@ def range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { start, end ->
   seq {
     if start <= end then
       yield start
+
       match next(start)
-        | #some(after) -> for range(after, end) | x -> yield x
+        | #some(after) -> (for range(after, end) | x -> yield x)
         | #last -> ()
   }
 }
