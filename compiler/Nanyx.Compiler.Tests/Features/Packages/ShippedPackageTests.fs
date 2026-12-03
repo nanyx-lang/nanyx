@@ -85,7 +85,7 @@ let ``The playground host is shipped beside the compiler, and depends only on th
     Assert.Equal<string list>([ "nanyx.cli" ], manifest.Dependencies |> List.map _.Name)
 
 [<Fact>]
-let ``The browser host is shipped beside the compiler, with its runner, and depends on the HTML views package`` () =
+let ``The browser host is shipped beside the compiler, with its runner, and depends on the HTML views and HTTP packages`` () =
     let host = (manifestOf "nanyx.browser.host").Declares.Value
     Assert.Equal(("browser.host", Some "browser.prelude"), (host.Module, host.Prelude))
     // The page reads the module's memory while the program runs, so the program's start is exported (#3679).
@@ -94,7 +94,7 @@ let ``The browser host is shipped beside the compiler, with its runner, and depe
         Assert.True(System.IO.File.Exists(System.IO.Path.Combine(host.Runner.Value, file)), file)
     let manifest = manifestOf "nanyx.browser.host"
     Assert.Equal(("nanyx.browser.host", Toolchain.version), (manifest.Name, manifest.Version))
-    Assert.Equal<string list>([ "nanyx.html" ], manifest.Dependencies |> List.map _.Name)
+    Assert.Equal<string list>([ "nanyx.html"; "nanyx.http" ], manifest.Dependencies |> List.map _.Name)
 
 [<Fact>]
 let ``The test host is shipped beside the compiler, and depends on the console's interface package, the file system's and the host library it runs @test(#io) tests with`` () =

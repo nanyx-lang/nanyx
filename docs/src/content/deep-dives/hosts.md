@@ -278,30 +278,55 @@ in progress.
   program's input has ended before it starts.
 - **The browser host.** `packages/nanyx.browser.host` declares itself a host with `host = (root = "browser.host",
   prelude = "browser.prelude", settings = (port = 3000), start = #exported, runner = "runner")`, and depends on
-  `nanyx.html`. Its `run` takes
-  `(init: m, update: [Clock, Random] (m, a) -> m, view: [Clock, Random] m -> Html(a))`, `use`s `Random` and `Clock` on
-  its imports, and loops for ever: it calls `view`, writes the view as JSON and gives it to `nanyx:browser`'s `render`,
-  numbering the view's handlers in the order it writes them; then `nextEvent` blocks until the page says which handler
-  fired, and for an `onInput` handler `eventTextLength` and `takeEventText` give the input's text; it calls `update` with
-  the handler's message and goes round again. A number the view has no handler for draws the same model again. The model
-  is the loop's own variable, so nothing is kept in the module between calls into it, and the entry checks against
-  `run` as any entry does: an entry that is a record whose functions require a context the host doesn't provide names
-  it, as for a function (`Hosts.entryMismatch`). In the JSON a text node is a string and an element an array of its tag,
+  `nanyx.html` and `nanyx.http`. Its `run`, `[HostRuntime, Async]`, takes
+  `(init: m, update: [Async, Clock, Http, Random, Later(a)] (m, a) -> m, view: [Clock, Random] m -> Html(a))`, `use`s
+  `Random`, `Clock` and `Http` on its imports, and, in a `memory` block, `Later(a)` and `Finished(a)`, a context of its
+  own, and loops for ever: it calls `view`, writes the view as JSON and gives it to `nanyx:browser`'s `render`,
+  numbering the view's handlers in the order it writes them; then it takes the next message, and calls `update` with
+  it and goes round again. A number the view has no handler for draws the same model again. The model is the loop's own
+  variable, so nothing is kept in the module between calls into it, and the entry checks against `run` as any entry
+  does: an entry that is a record whose functions require a context the host doesn't provide names it, as for a
+  function (`Hosts.entryMismatch`). `update`'s `Later(a)` is at the app's own messages, and reaches it from `run`'s
+  `use` because a host's parameterised context a function named in the entry requires is carried in its type
+  (`ContextInstances.withHostInstancesCarried`).
+- **Effects in `update`.** `later(work)` calls `Later`'s `startLater`, whose `use` in `run` starts `work` with
+  `Async.start`, wrapped so that once `work` gives its message the task calls `nanyx:browser`'s `taskFinished(n)`, `n`
+  being the task's number, and keeps the task with its number in a cell of the `memory` block. To take the next message,
+  the loop (`nextMessage`) first asks `Finished`'s `finishedMessage`, which reads the number `finishedTask` gives, -1 for
+  none, and awaits that task, which has finished; else `nextEvent`, which gives a handler's number or -1 at once; and
+  with neither, waits with `host.async`'s `waitOnHost` and the page's `wait`, then looks again. The loop is the
+  program's main task, so while it waits the tasks `later` started run, and when every task waits the scheduler calls
+  the host's wait with the shortest timeout they gave. `Http`'s `sendRequest` is `sendThroughPage`, the console host's
+  `sendThroughRuntime` on `nanyx:browser`'s `fetchStart`, `fetchPoll`, `fetchForget` and `fetchReceive`, which take and
+  give the request and response as `nanyx.http/wire` writes them, so a request waits as it does under the console host.
+  `Clock`'s `sleep` is `sleepUntil`, which waits with the page's `wait` and the time left as its timeout, as
+  `nanyx.wasi`'s `sleepOnRuntime` does. In the JSON a text node is a string and an element an array of its tag,
   its properties as pairs, its flags that are there, its styles as one declaration list, its key or `null`, its handlers
   as pairs of event and number, and its children. The host escapes only `\` and `"`; the page escapes control
   characters before it parses.
 - **The browser host's runner.** `runner/index.html` imports `nanyx-page.js`, whose `start(container)` reads
   `program.json` (which `HostPackages.writeRunner` writes beside any host's runner, naming the module), compiles the
-  module and starts `nanyx-worker.js` with it and a `SharedArrayBuffer`: three `Int32`s (an event waits, its handler's
-  number, its text's length) and 64 KiB for the text. The worker implements `nanyx:browser` (`render` posts the view;
-  `nextEvent` waits with `Atomics.wait`; `randomBits` is `crypto.getRandomValues`; `now` and `ticks` as the playground's;
-  `sleep` waits with `Atomics.wait` on a buffer nothing wakes) and WASI's `fd_write`, to the browser's console, and
+  module and starts `nanyx-worker.js` with it and a `SharedArrayBuffer`: four `Int32`s (a counter the page adds one to,
+  and wakes the worker on, whenever an event comes or a request is answered; whether the page has answered the worker's
+  question; the answer's two numbers) and 64 KiB for an answer's text. The worker blocks while the program waits, so its
+  own event loop never runs: the page does the I/O. The worker asks the page a question, the next event, a request's
+  answer or a part of it, by posting it and waiting on the second number until the page has answered, which it does at
+  once. It implements `nanyx:browser`: `render` posts the view; `wait(timeout)` gives back at once when a task has
+  finished or the counter has moved since the program last looked, and otherwise waits on the counter with
+  `Atomics.wait` for the timeout; `nextEvent` asks the page for the next event its view still has a handler for;
+  `taskFinished` and `finishedTask` keep the finished tasks' numbers in the worker; `fetchStart` posts the request,
+  which the page sends with `fetch` (a relative URL read against the page's) and keeps the answer of, written as
+  `nanyx.http/wire` writes a response or as the console host's runtime writes why there is none; `fetchPoll` asks for
+  it, and `fetchReceive` copies it in parts of 64 KiB; `fetchForget` aborts it; `randomBits` is
+  `crypto.getRandomValues`; `now` and `ticks` as the playground's. And WASI's `fd_write`, to the browser's console, and
   `proc_exit`. The page patches the container's DOM to each view: an element with a key keeps its node among its
   siblings wherever it moves, one without reuses the next unkeyed node of the same tag, and an input's `value` is set only
   when it differs, which keeps the cursor. Each element listens once per event type and reads its current handler
-  number when the event fires; an event that comes while the program is busy waits, and is given once the next view is
-  drawn, resolved against that view, with a later input of the same element replacing one that waits.
-  `RunBrowserHostTests.fs` builds apps under the host and runs the loop against a page of its own in Wasmtime.
+  number when the event fires; an event waits until the program asks for one, which it does after drawing the view
+  before it, and is resolved against that view, with a later input of the same element replacing one that waits.
+  `RunBrowserHostTests.fs` builds apps under the host and runs the loop in Wasmtime against a page of its own, whose
+  clock moves only when the program waits, to the next event, request's answer or timeout, so requests and sleeps can
+  finish in any order the test gives.
 - **Serving a page.** A host whose runner has an `index.html` runs its programs in a web page (`Host.RunsInPage`), so
   `nanyx run` of a package under it doesn't run the program: `CliCommands.ServePage` builds it as `nanyx build --core`
   does, into `out/`, and serves that with `SiteServer.serve` (`Nanyx.Compiler.Runtime/SiteServer.fs`) on the host's

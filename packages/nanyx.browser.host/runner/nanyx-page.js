@@ -1,14 +1,19 @@
 // The page's side of the browser host's runner: `start` runs the program that `nanyx build` wrote beside this script
 // in a web worker (`nanyx-worker.js`), draws each view the program gives into a container, patching what is there,
-// and tells the program which handler fired when one does.
+// tells the program which handler fired when one does, and sends the requests the program makes with `fetch`, since
+// the worker, blocked while the program waits, can't. How the two share what passes between them is in
+// `nanyx-worker.js`.
 //
 // A view comes as JSON. A text node is a string; an element is an array of its tag, its properties as pairs, the names
 // of its flags that are there, its styles as one declaration list, its key or `null`, its handlers as pairs of event
 // and number, and its children. The numbers count the view's handlers in order, so they hold for that view only.
 
-/** Where the event's text starts in the shared buffer, after its numbers, and how much of it fits. */
-const header = 12;
+/** Where an answer's text starts in the shared buffer, after its numbers, and how much of it fits. */
+const header = 16;
 const textCapacity = 64 * 1024;
+
+/** What kind of answer a request had, as the host reads it: a response, or why there is none. */
+const answerKind = { response: 0, timeout: 1, connectionFailed: 2, invalidUrl: 3, other: 4 };
 
 const encoder = new TextEncoder();
 
@@ -32,35 +37,62 @@ export async function start(container) {
   const program = await (await fetch(new URL("program.json", base))).json();
   const module = await WebAssembly.compileStreaming(fetch(new URL(program.module, base)));
   const shared = new SharedArrayBuffer(header + textCapacity);
-  const numbers = new Int32Array(shared, 0, 3);
+  const numbers = new Int32Array(shared, 0, 4);
+  const answerText = new Uint8Array(shared, header, textCapacity);
   const worker = new Worker(new URL("nanyx-worker.js", base));
 
-  // Whether the program waits for an event, and the events that came while it didn't, which it gets one at a time.
-  let waiting = false;
-  const pending = [];
-
-  // Gives the program the next pending event whose element is still drawn and still has a handler for it.
-  const deliver = () => {
-    while (waiting && pending.length > 0) {
-      const { element, type } = pending.shift();
-      const number = element.isConnected ? element.__nanyx?.events[type] : undefined;
-      if (number === undefined) continue;
-      const text = type === "input" ? encoder.encode(element.value ?? "").subarray(0, textCapacity) : new Uint8Array();
-      new Uint8Array(shared, header, text.length).set(text);
-      Atomics.store(numbers, 1, number);
-      Atomics.store(numbers, 2, text.length);
-      Atomics.store(numbers, 0, 1);
-      Atomics.notify(numbers, 0);
-      waiting = false;
-    }
+  /** Tells the program something it may be waiting for has happened, waking the worker if it waits. */
+  const wake = () => {
+    Atomics.add(numbers, 0, 1);
+    Atomics.notify(numbers, 0);
   };
+
+  /** Answers the worker's question with `first` and `second`, and wakes it. */
+  const answer = (first, second) => {
+    Atomics.store(numbers, 2, first);
+    Atomics.store(numbers, 3, second);
+    Atomics.store(numbers, 1, 1);
+    Atomics.notify(numbers, 1);
+  };
+
+  // The events that came, which the program takes one at a time, after it has drawn the view before them.
+  const pending = [];
 
   // An event an element's handler is for: queued, with a later input of the same element taking the place of one
   // still waiting, since it reads the element's value when it is given.
   const fire = (element, type) => {
     if (type === "input" && pending.some((event) => event.element === element && event.type === type)) return;
     pending.push({ element, type });
-    deliver();
+    wake();
+  };
+
+  // The next pending event whose element is still drawn and still has a handler for it, as its handler's number and
+  // its text, written for the worker; or -1 when there is none.
+  const nextEvent = () => {
+    while (pending.length > 0) {
+      const { element, type } = pending.shift();
+      const number = element.isConnected ? element.__nanyx?.events[type] : undefined;
+      if (number === undefined) continue;
+      const text = type === "input" ? encoder.encode(element.value ?? "").subarray(0, textCapacity) : new Uint8Array();
+      answerText.set(text);
+      return answer(number, text.length);
+    }
+    answer(-1, 0);
+  };
+
+  // The requests the program started, by number: each one's `AbortController` while it is in flight, and its answer,
+  // as the host reads it, once it has one. And the answer the program is reading.
+  const requests = new Map();
+  let reading;
+
+  const send = async (request, wire) => {
+    const controller = new AbortController();
+    requests.set(request, { controller });
+    const answered = await answerTo(wire, controller);
+    // Forgotten meanwhile, as a request a cancelled task made is.
+    if (requests.get(request)?.controller !== controller) return;
+    requests.set(request, { answer: answered });
+    wake();
   };
 
   let finish;
@@ -69,8 +101,39 @@ export async function start(container) {
     switch (data.kind) {
       case "render":
         patchChildren(container, [JSON.parse(escapeControls(data.view))], fire);
-        waiting = true;
-        deliver();
+        break;
+      case "ask":
+        switch (data.question) {
+          case "event":
+            nextEvent();
+            break;
+          case "answer": {
+            const answered = requests.get(data.request)?.answer;
+            if (answered === undefined) answer(-1, 0);
+            else {
+              reading = { request: data.request, ...answered };
+              answer(answered.bytes.length, answered.kind);
+            }
+            break;
+          }
+          case "answerPart": {
+            const part = reading.bytes.subarray(data.offset, data.offset + textCapacity);
+            answerText.set(part);
+            answer(part.length, 0);
+            break;
+          }
+        }
+        break;
+      case "fetch":
+        send(data.request, data.wire);
+        break;
+      case "received":
+        requests.delete(reading.request);
+        reading = undefined;
+        break;
+      case "forget":
+        requests.get(data.request)?.controller?.abort();
+        requests.delete(data.request);
         break;
       case "stdout":
         console.log(data.text.replace(/\n$/, ""));
@@ -87,6 +150,45 @@ export async function start(container) {
   };
   worker.postMessage({ module, shared });
   return done;
+}
+
+/**
+ * The request `wire` says, written as `nanyx.http`'s `wire` writes one, sent with `fetch`, and its answer: a response,
+ * written the same way, or why there is none, as `{ kind, bytes }`. A URL that isn't absolute is read against the
+ * page's, so a program can ask its own server for `/todos`. `controller` aborts it.
+ */
+async function answerTo(wire, controller) {
+  const lines = wire.split("\n");
+  const [method, url, timeout, count] = lines;
+  const headers = new Headers();
+  for (let i = 0; i < Number(count); i++) headers.append(lines[4 + 2 * i], lines[5 + 2 * i]);
+  const body = lines.slice(4 + 2 * Number(count)).join("\n");
+  const failed = (kind, text = "") => ({ kind, bytes: encoder.encode(text) });
+  let target;
+  try {
+    target = new URL(url, location.href);
+  } catch {
+    return failed(answerKind.invalidUrl);
+  }
+  if (target.protocol !== "http:" && target.protocol !== "https:") return failed(answerKind.invalidUrl);
+  const signals = [controller.signal];
+  if (Number(timeout) > 0) signals.push(AbortSignal.timeout(Number(timeout)));
+  try {
+    const response = await fetch(target, {
+      method,
+      headers,
+      body: method === "GET" || method === "HEAD" ? undefined : body,
+      signal: AbortSignal.any(signals),
+    });
+    const text = await response.text();
+    const named = [...response.headers];
+    const written = named.map(([name, value]) => `${name}\n${value}\n`).join("");
+    return { kind: answerKind.response, bytes: encoder.encode(`${response.status}\n${named.length}\n${written}${text}`) };
+  } catch (error) {
+    if (error?.name === "TimeoutError") return failed(answerKind.timeout);
+    if (error instanceof TypeError) return failed(answerKind.connectionFailed, error.message);
+    return failed(answerKind.other, String(error));
+  }
 }
 
 /** Where `nanyx run` answers the number of the build it serves, which goes up each time it builds the program again. */

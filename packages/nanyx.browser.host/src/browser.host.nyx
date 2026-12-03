@@ -6,15 +6,21 @@
   gives the page the view, waits for the page to say which handler fired, calls `update` with its
   message, and goes round again, so the model is never kept anywhere but in its loop.
 
+  `update` may do what it shouldn't wait for in a task with [`later`]: what the task gives back is
+  a message, which comes back to `update` when the task is done, while the app goes on handling
+  events. The loop is a task too, so a request or a sleep a `later` started doesn't hold it up.
+
   The program runs in a web worker, and the page draws the views. `nanyx build` writes the page,
   `index.html`, and its scripts beside the module, from the host's runner. The worker waits for an
-  event with `Atomics.wait`, which a page can use only when it is cross-origin isolated: served
-  with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
+  event, a request's answer or a timer with `Atomics.wait`, which a page can use only when it is
+  cross-origin isolated: served with `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp`.
 
   It provides [`Random`], from the browser's `crypto.getRandomValues`, and [`Clock`], the
-  browser's time, to `init`'s, `update`'s and `view`'s callers. It provides no `Console`, `Env`,
-  `FileSystem` or `Http`, and no `Async`, so a program that needs one is an error naming this
-  host. Its imports are its own, from `nanyx:browser`, and the runner implements them.
+  browser's time, whose `sleep` waits on the page's timers, to `update` and `view`, and to
+  `update` also `Async`, [`Http`], whose requests the page sends with `fetch`, and [`Later`]. It
+  provides no `Console`, `Env` or `FileSystem`, so a program that needs one is an error naming
+  this host. Its imports are its own, from `nanyx:browser`, and the runner implements them.
 export module browser.host
 
 import (
