@@ -195,19 +195,30 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
             cat [ text keyword; expr full value ]
         | WorkflowReturnExpr value -> cat [ text (WorkflowSyntax.returnKeyword + " "); expr full value ]
         | InterpolatedString parts ->
+            // A spec is kept as it is written.
+            let hole (inner: Expression) =
+                match inner with
+                | { Kind = FormatSyntax.Call(value, spec, _) } -> cat [ text "{"; expr full value; text (":" + spec); text "}" ]
+                | _ -> cat [ text "{"; expr full inner; text "}" ]
+            if isTripleQuoted e.Span then
+                StringPrinter.tripleQuoted options.IndentSize source e.Span.Start e.Span.End
+                    (parts |> List.choose (function StringExpr inner -> Some(hole inner) | StringText _ -> None))
+            else
             // Each part of text starts after the opening quote or the hole before it.
             let part start p =
                 match p with
                 | StringText s -> sourceText.WrittenStringText start s, None
-                // A spec is kept as it is written.
-                | StringExpr({ Kind = FormatSyntax.Call(value, spec, _) } as inner) ->
-                    cat [ text "{"; expr full value; text (":" + spec); text "}" ], sourceText.AfterHole inner
-                | StringExpr inner -> cat [ text "{"; expr full inner; text "}" ], sourceText.AfterHole inner
+                | StringExpr inner -> hole inner, sourceText.AfterHole inner
             let opening = if sourceText.StartsWith e.Span "\"" then Some (e.Span.Start + 1) else None
             cat [ text "\""; cat (List.mapFold part opening parts |> fst); text "\"" ]
 
+    /// Whether the string at `span` is written triple-quoted.
+    and isTripleQuoted (span: SourceSpan) =
+        sourceText.Valid span && StringPieces.isTripleQuoted (source.Substring(span.Start, span.End - span.Start))
+
     and literalDoc (span: SourceSpan) (literal: Literal) : Doc =
-        if sourceText.Valid span && span.End > span.Start then
+        if isTripleQuoted span then StringPrinter.tripleQuoted options.IndentSize source span.Start span.End []
+        elif sourceText.Valid span && span.End > span.Start then
             Doc.textOrVerbatim (source.Substring(span.Start, span.End - span.Start))
         else
             match literal with

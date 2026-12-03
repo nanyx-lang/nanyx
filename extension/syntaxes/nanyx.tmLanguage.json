@@ -125,8 +125,33 @@
         }
       ]
     },
+    "interpolation": {
+      "name": "meta.embedded.interpolation.nanyx",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.nanyx" } },
+      "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.nanyx" } },
+      "patterns": [{ "include": "$self" }]
+    },
     "strings": {
       "patterns": [
+        {
+          "comment": "Triple-quoted strings open and close with the same number of quotes, three or more, and have no escapes; \"\"\" has {interpolation}",
+          "name": "string.quoted.triple.nanyx",
+          "begin": "(\"{3,})",
+          "end": "\\1",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.nanyx" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.nanyx" } },
+          "patterns": [{ "include": "#interpolation" }]
+        },
+        {
+          "comment": "''' strings are the raw triple-quoted strings: no escapes, no interpolation",
+          "name": "string.quoted.triple.raw.nanyx",
+          "begin": "('{3,})",
+          "end": "\\1",
+          "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.nanyx" } },
+          "endCaptures": { "0": { "name": "punctuation.definition.string.end.nanyx" } }
+        },
         {
           "comment": "Double-quoted strings support backslash escapes and {interpolation}; \\{ is a literal brace",
           "name": "string.quoted.double.nanyx",
@@ -136,14 +161,7 @@
           "endCaptures": { "0": { "name": "punctuation.definition.string.end.nanyx" } },
           "patterns": [
             { "name": "constant.character.escape.nanyx", "match": "\\\\u\\{[0-9A-Fa-f]*\\}|\\\\." },
-            {
-              "name": "meta.embedded.interpolation.nanyx",
-              "begin": "\\{",
-              "end": "\\}",
-              "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.nanyx" } },
-              "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.nanyx" } },
-              "patterns": [{ "include": "$self" }]
-            }
+            { "include": "#interpolation" }
           ]
         },
         {

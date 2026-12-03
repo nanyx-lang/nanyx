@@ -83,7 +83,7 @@ type PatternPrinter(source: string, sourceText: SourceText, literal: SourceSpan 
             cat [ text "["; commaJoin (List.map pattern ps @ restDoc); text "]" ]
         | ListSplatMiddle(before, after) ->
             cat [ text "["; commaJoin (List.map pattern before @ [ text "..." ] @ List.map pattern after); text "]" ]
-        | RangePattern(a, b) -> cat [ expression a; text ".."; expression b ]
+        | RangePattern(a, b, includesEnd) -> cat [ expression a; text (if includesEnd then ".." else "..<"); expression b ]
         // The bare `> 5` is kept bare: it is the shorthand lambda `{ > 5 }` without its braces.
         | GuardPattern(Kind (Lambda([ (only, None) ], body, _))) when
             only = implicitArgument && sourceText.Valid p.Span && p.Span.Start < source.Length && source[p.Span.Start] <> '{' ->

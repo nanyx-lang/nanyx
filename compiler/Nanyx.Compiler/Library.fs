@@ -23,9 +23,9 @@ module Compiler =
         let lookAlikes, rest = LookAlikes.diagnose filePath source error
         lookAlikes @ (rest |> Option.map syntaxError |> Option.toList)
 
-    /// Whether `diagnostic` reports a mistake in the syntax: a syntax error or a look-alike character.
+    /// Whether `diagnostic` reports a mistake in the syntax: a parse error or a look-alike character.
     let private isSyntaxError (diagnostic: Diagnostic) =
-        diagnostic.Code = DiagnosticCodes.SyntaxError.Code || diagnostic.Code = DiagnosticCodes.LookAlikeCharacter.Code
+        List.contains diagnostic.Code Diagnostics.parseErrorCodes || diagnostic.Code = DiagnosticCodes.LookAlikeCharacter.Code
 
     /// Whether the text `result` is the compile of has mistakes in its syntax, so the items they are in were left out
     /// of what was typed.

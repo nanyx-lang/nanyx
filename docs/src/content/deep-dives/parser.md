@@ -16,7 +16,10 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
   whatever the text. A string with holes is a `StringStart`, the hole's tokens, a `StringMiddle` between holes and a
   `StringEnd`. In a hole, a `:` outside the brackets and braces the hole opens starts its format spec, `"{price:.2f}"`,
   which is one `FormatSpec` token, the `:` and the text after it as written, to the hole's `}` on the same line; the
-  parser makes the hole a call to `__format` with the spec as a string written where it is (`FormatSyntax`). Operators come from `Operators.binaryOperators`, and keywords from `Keywords.reserved`, the one list of
+  parser makes the hole a call to `__format` with the spec as a string written where it is (`FormatSyntax`). A
+  triple-quoted string, `"""` or `'''`, is read the same way, from as many quotes as open it to as many again, with holes
+  only in a `"""` one; the lexer checks its lines against its closing quotes, and the parser trims them from its texts
+  (`StringPieces`, whose `stringTexts` in `DescentCursor` the parser reads every string's texts with). Operators come from `Operators.binaryOperators`, and keywords from `Keywords.reserved`, the one list of
   reserved words, so a keyword is never read as part of a longer name. A number with a unit straight after it, `500ms`
   or `1.5e3ms`, is one `Number` token, and `Lexer.numberEnd` says where its number ends; a hexadecimal, octal or
   binary number takes no unit, so a letter after one is an error.
@@ -68,7 +71,9 @@ tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
 - **Its errors.** A mistake the parser has a message of its own for is reported with that message where it is
   (`Reported`, raised by `Cursor.Report`): an operator that isn't spaced, `&&`, a prefix `!`, two operators that can't
   be written side by side, a `$` before a type's name, an escape that isn't one, a `_` not between two digits, and the
-  rest. The lexer's own mistakes (a string or a block comment never closed) are reported as the lexer words them.
+  rest. The lexer's own mistakes (a string or a block comment never closed) are reported as the lexer words them, and
+  a mistake in a triple-quoted string has a code of its own, `NYX0055` to `NYX0058`, which a `ParseError`'s `Mistake`
+  carries.
   Anything else is reported where the furthest reading failed, as what was expected there and what was found
   (`Cursor.Unexpected`): each reading notes what it expected when it fails (`Cursor.Fail`, and `Cursor.Expect` for a
   token), and those at the furthest token are listed. The token found is the error's `Found`, which a syntax error's

@@ -134,8 +134,9 @@ make a range a value here, since the parser keeps none: `[(1..5)]` is expanded t
 
 # Patterns
 
-A range pattern keeps literal bounds, `| 1..9 ->`, and gains `..<`, `| 0..<10 ->`. In a list pattern it is still one
-element: `| [1..9] ->` matches a list of one number from 1 to 9, not the expanded list.
+**Built**: a range pattern keeps literal bounds, `| 1..9 ->`, and takes `..<`, `| 0..<10 ->`
+([Pattern matching](../tour/pattern-matching#ranges)). In a list pattern it is still one element: `| [1..9] ->` matches
+a list of one number from 1 to 9, not the expanded list.
 
 # Build order
 
@@ -145,11 +146,10 @@ element: `| [1..9] ->` matches a list of one number from 1 to 9, not the expande
    `Interval.toString`, are in the prelude ([prelude: intervals](../stdlib/prelude-intervals)).
 3. **Collection literals.** Done: a range alone in a square-bracket literal is expanded, and one beside other elements
    is NYX0336.
-4. **`..` and `..<` make intervals.** Done, but for patterns and the lowering of an interval value: the parser reads
-   `..<`, a range is an `Interval` (`Interval.of`, `between` or `from`), and a range written in a `for` or alone in
-   `seq[...]` is a lazy sequence (`seq.range`, `seq.until` or `seq.from`), counted without one in a `for` over `int`s.
-   Still to do: range patterns take `..<`, and a `for` over an `Interval(int)` value lowers to a counting loop
-   ([Cost](#cost)).
+4. **`..` and `..<` make intervals.** Done, but for the lowering of an interval value: the parser reads `..<`, a range
+   is an `Interval` (`Interval.of`, `between` or `from`), and a range written in a `for` or alone in `seq[...]` is a
+   lazy sequence (`seq.range`, `seq.until` or `seq.from`), counted without one in a `for` over `int`s. Range patterns
+   take `..<`, and run. Still to do: a `for` over an `Interval(int)` value lowers to a counting loop ([Cost](#cost)).
 5. **Slicing by interval.** The standard library's slicing functions, of arrays, slices, lists and strings, take an
    interval of indices, `xs \slice(2..<5)`, with an open end for the rest, `xs \slice(2..)`.
 6. **Docs.** The [Ranges](../tour/ranges) tour page, the lazy sequences deep dive and the standard library's pages say

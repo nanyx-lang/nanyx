@@ -73,8 +73,28 @@ let ``A raw string is refused`` () =
         refusal "def path = { (s: string) -> 'C:\\' $$++ s }\n")
 
 [<Fact>]
-let ``A string of several lines is refused`` () =
-    Assert.Equal("It has a string of several lines", refusal "def text = { (s: string) -> \"one\ntwo \" $$++ s }\n")
+let ``A string of several lines makes a triple-quoted string across lines`` () =
+    Assert.Equal(
+        "def text = { (s: string) -> \"\"\"\n    one\n    two {s}\n    \"\"\"\n}\n",
+        converted "def text = { (s: string) -> \"one\ntwo \" $$++ s }\n")
+
+[<Fact>]
+let ``A triple-quoted string makes a triple-quoted string, with as many quotes as its text needs`` () =
+    Assert.Equal(
+        "def text = { (s: string) -> \"\"\"\"say \"\"\"hi\"\"\" to {s}\"\"\"\" }\n",
+        converted "def text = { (s: string) -> \"\"\"\"say \"\"\"hi\"\"\" to \"\"\"\" $$++ s }\n")
+
+[<Fact>]
+let ``A brace in a triple-quoted string's text is refused`` () =
+    Assert.Equal(
+        "It has a `{` in a text, which a triple-quoted string can only write as a hole",
+        refusal "def text = { (s: string) -> \"\\{\" ++ s $$++ \"\"\"x\"\"\" }\n")
+
+[<Fact>]
+let ``A triple-quoted string becomes a chain with escapes`` () =
+    Assert.Equal(
+        "def text = { (s: string) -> \"say \\\"\" ++ s ++ \"\\\"\\\\\" }\n",
+        converted "def text = { (s: string) -> \"\"\"say \"{$$s}\"\\\"\"\" }\n")
 
 [<Fact>]
 let ``A list's ++ is not offered`` () =

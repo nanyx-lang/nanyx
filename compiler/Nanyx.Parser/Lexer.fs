@@ -148,13 +148,28 @@ type private Piece =
     | TokenPiece of TokenKind * int * int
     | TriviaPiece of Trivia
 
+/// A triple-quoted string being read (see `StringPieces`): its quote, how many open it and where, whether it runs
+/// across lines, and where each of its lines after the first starts, last first.
+type private TripleQuoted =
+    { Quote: char
+      Quotes: int
+      Start: int
+      MultiLine: bool
+      LineStarts: int list }
+
+/// A hole of a string the text is in: how many brackets and braces are open in it, and the string, if it is
+/// triple-quoted.
+type private Hole = { Depth: int; Triple: TripleQuoted option }
+
 /// Reads `source` into pieces, in order, with the mistakes found.
 let private scan (filePath: string) (source: string) : Piece list * ParseError list =
     let lines = LineTable source
     let headerEnd = Directives.headerEnd source
     let pieces = Collections.Generic.List<Piece>()
     let errors = Collections.Generic.List<ParseError>()
-    let error (start: int) (finish: int) (message: string) = errors.Add { Message = message; Span = lines.Span filePath start finish; Found = None }
+    let errorOf (kind: ParseErrorKind) (start: int) (finish: int) (message: string) =
+        errors.Add { Message = message; Span = lines.Span filePath start finish; Found = None; Mistake = kind }
+    let error = errorOf SyntaxMistake
     let at (i: int) = if i < source.Length then source[i] else '\000'
     let isLineEnd (i: int) = i >= source.Length || source[i] = '\n' || source[i] = '\r'
     let lineEnd (i: int) =
@@ -163,8 +178,8 @@ let private scan (filePath: string) (source: string) : Piece list * ParseError l
             j <- j + 1
         j
     let lineBreakLength (i: int) = if at i = '\r' && at (i + 1) = '\n' then 2 elif isLineEnd i && i < source.Length then 1 else 0
-    // The holes of the strings the text is in, innermost first: how many brackets and braces are open in each.
-    let mutable holes: int list = []
+    // The holes of the strings the text is in, innermost first.
+    let mutable holes: Hole list = []
     // Whether only spaces and tabs come before the current offset on its line, and where that line starts.
     let mutable atLineStart = true
     let mutable lineStart = 0
@@ -199,9 +214,8 @@ let private scan (filePath: string) (source: string) : Piece list * ParseError l
                 | _ -> j <- j + 1
         result.Value
 
-    let doubleQuoted (from: int) (first: bool) =
-        let finish, opensHole = stringText from
-        if opensHole then holes <- 0 :: holes
+    /// A string's piece to `finish`, the first or one after a hole, which a hole follows if `opensHole`.
+    let stringPiece (first: bool) (opensHole: bool) (finish: int) =
         let kind =
             match first, opensHole with
             | true, false -> StringLiteral
@@ -209,6 +223,80 @@ let private scan (filePath: string) (source: string) : Piece list * ParseError l
             | false, true -> StringMiddle
             | false, false -> StringEnd
         token kind finish
+
+    let doubleQuoted (from: int) (first: bool) =
+        let finish, opensHole = stringText from
+        if opensHole then holes <- { Depth = 0; Triple = None } :: holes
+        stringPiece first opensHole finish
+
+    let quotesOf (string: TripleQuoted) = $"`{String(string.Quote, string.Quotes)}`"
+
+    /// Reports each line of the multi-line string `string` whose closing quotes are at `closing` that is indented less
+    /// than they are, but for a blank one.
+    let checkIndentation (string: TripleQuoted) (closing: int) =
+        let closingLine = string.LineStarts.Head
+        let indent = source.Substring(closingLine, closing - closingLine)
+        for lineStart in List.rev string.LineStarts.Tail do
+            let finish = lineEnd lineStart
+            let indented = lineStart + indent.Length <= finish && String.CompareOrdinal(source, lineStart, indent, 0, indent.Length) = 0
+            if not indented && not (StringPieces.isBlank source lineStart finish) then
+                let mutable text = lineStart
+                while at text = ' ' || at text = '\t' do
+                    text <- text + 1
+                errorOf LineLeftOfClosingQuotes lineStart (max text (lineStart + 1))
+                    "This line is indented less than the string's closing quotes: indent it at least as far as they are, since their indentation is trimmed from every line"
+
+    /// A triple-quoted string's piece, `string`, from `from`, after its opening quotes or a hole: its text to its closing
+    /// quotes, or to a hole's `{` in a `"""` string.
+    let tripleQuoted (string: TripleQuoted) (from: int) (first: bool) =
+        let mutable string = string
+        let mutable j = from
+        let mutable result = None
+        while result.IsNone do
+            if j >= source.Length then
+                let where = if string.MultiLine then " at the start of a line of its own" else ""
+                errorOf UnclosedTripleQuotedString string.Start (string.Start + string.Quotes)
+                    $"This string is never closed: end it with {quotesOf string}{where}"
+                result <- Some(source.Length, false)
+            elif isLineEnd j then
+                if not string.MultiLine then
+                    errorOf TextAfterOpeningQuotes (string.Start + string.Quotes) j
+                        $"A triple-quoted string not closed on its line runs across lines, and its text starts on the line after its opening quotes: end it with {quotesOf string} on this line, or move this text to the next line"
+                    string <- { string with MultiLine = true }
+                let next = j + lineBreakLength j
+                string <- { string with LineStarts = next :: string.LineStarts }
+                j <- next
+            elif source[j] = string.Quote then
+                let run = StringPieces.quoteRun source j
+                let startsLine = string.MultiLine && StringPieces.isBlank source string.LineStarts.Head j
+                if run < string.Quotes then j <- j + run
+                elif string.MultiLine && not startsLine then
+                    errorOf QuotesInTripleQuotedString j (j + run)
+                        $"A string that runs across lines is closed by {quotesOf string} at the start of a line of its own: to hold `{String(string.Quote, run)}` in its text, open and close it with {run + 1} quotes"
+                    j <- j + run
+                else
+                    if run > string.Quotes then
+                        errorOf QuotesInTripleQuotedString j (j + run)
+                            $"This string is closed by {quotesOf string}, not {run} quotes: to end its text with `{String(string.Quote, run - string.Quotes)}`, write it across lines, with its closing quotes on a line of their own"
+                    if string.MultiLine then checkIndentation string j
+                    result <- Some(j + run, false)
+            elif source[j] = '{' && string.Quote = '"' then result <- Some(j + 1, true)
+            else j <- j + 1
+        let finish, opensHole = result.Value
+        if opensHole then holes <- { Depth = 0; Triple = Some string } :: holes
+        stringPiece first opensHole finish
+
+    /// A triple-quoted string that opens at `i`, with `quotes` quotes.
+    let openTripleQuoted (quotes: int) =
+        let afterQuotes = i + quotes
+        let opensLine = lineEnd afterQuotes
+        let string =
+            { Quote = source[i]
+              Quotes = quotes
+              Start = i
+              MultiLine = opensLine < source.Length && StringPieces.isBlank source afterQuotes opensLine
+              LineStarts = [] }
+        tripleQuoted string afterQuotes true
 
     /// A `--` comment at `i`, which is a block or doc comment when it starts its line.
     let comment () =
@@ -276,6 +364,8 @@ let private scan (filePath: string) (source: string) : Piece list * ParseError l
                 token Number numberEnd
             else
                 token Number (unitEnd source numberEnd)
+        elif (c = '"' || c = '\'') && StringPieces.quoteRun source i >= 3 then
+            openTripleQuoted (StringPieces.quoteRun source i)
         elif c = '"' then
             doubleQuoted (i + 1) true
         elif c = '\'' then
@@ -293,10 +383,13 @@ let private scan (filePath: string) (source: string) : Piece list * ParseError l
             else
                 error i (i + 1) "This name in backticks is never closed: end it with a `` ` `` on the same line, before any `.`"
                 token Unknown (i + 1)
-        elif c = '}' && not holes.IsEmpty && holes.Head = 0 then
+        elif c = '}' && not holes.IsEmpty && holes.Head.Depth = 0 then
+            let hole = holes.Head
             holes <- holes.Tail
-            doubleQuoted (i + 1) false
-        elif c = ':' && not holes.IsEmpty && holes.Head = 0 then
+            match hole.Triple with
+            | Some string -> tripleQuoted string (i + 1) false
+            | None -> doubleQuoted (i + 1) false
+        elif c = ':' && not holes.IsEmpty && holes.Head.Depth = 0 then
             // A `:` outside any bracket the hole opens starts its format spec, which runs to the hole's `}`, though the
             // spec starts with `:` or `=`, as `"{x::^5}"` and `"{n:=+6}"` do.
             let mutable j = i + 1
@@ -308,11 +401,11 @@ let private scan (filePath: string) (source: string) : Piece list * ParseError l
             match symbols |> List.tryFind (fun (text, _) -> String.CompareOrdinal(source, i, text, 0, text.Length) = 0) with
             | Some(text, kind) ->
                 match kind, holes with
-                | (LeftBrace | LeftParen | LeftBracket), depth :: outer ->
-                    holes <- (depth + 1) :: outer
+                | (LeftBrace | LeftParen | LeftBracket), hole :: outer ->
+                    holes <- { hole with Depth = hole.Depth + 1 } :: outer
                     token kind (i + text.Length)
-                | (RightBrace | RightParen | RightBracket), depth :: outer ->
-                    holes <- max 0 (depth - 1) :: outer
+                | (RightBrace | RightParen | RightBracket), hole :: outer ->
+                    holes <- { hole with Depth = max 0 (hole.Depth - 1) } :: outer
                     token kind (i + text.Length)
                 | _ -> token kind (i + text.Length)
             | None ->
@@ -321,8 +414,11 @@ let private scan (filePath: string) (source: string) : Piece list * ParseError l
                 error i (i + width) $"'{character}' is not part of Nanyx's syntax"
                 token Unknown (i + width)
 
-    if not holes.IsEmpty then
-        error source.Length source.Length "A string's hole is never closed: end it with a `}`, then end the string with a `\"`"
+    match holes with
+    | hole :: _ ->
+        let closing = match hole.Triple with Some string -> quotesOf string | None -> "a `\"`"
+        error source.Length source.Length $"A string's hole is never closed: end it with a `}}`, then end the string with {closing}"
+    | [] -> ()
     List.ofSeq pieces, List.ofSeq errors
 
 /// The tokens of `source`, the text of the file at `filePath`, with the trivia around each and the mistakes found.

@@ -57,6 +57,9 @@ let ``An arm that an earlier one matches everything of is unreachable, at any po
     Assert.Equal<(string * string list) list>([ "_, true -> 4", [ "true, true"; "false, true" ] ], unreachableIn combinations)
     let ranges = "def f: int -> int = { n ->\n  match n\n    | 1..5 -> 1\n    | 6..10 -> 2\n    | 3..8 -> 3\n    | _ -> 0\n}"
     Assert.Equal<(string * string list) list>([ "3..8 -> 3", [ "1..5"; "6..10" ] ], unreachableIn ranges)
+    // `..<` leaves its end out: `0..<5` leaves 5 to the arm after it, and with `5..<10` it covers `0..9`.
+    let before = "def f: int -> int = { n ->\n  match n\n    | 0..<5 -> 1\n    | 5 -> 2\n    | 5..<10 -> 3\n    | 0..9 -> 4\n    | _ -> 0\n}"
+    Assert.Equal<(string * string list) list>([ "0..9 -> 4", [ "0..<5"; "5..<10" ] ], unreachableIn before)
 
 [<Fact>]
 let ``An arm is not unreachable after guards, partial patterns or other values`` () =

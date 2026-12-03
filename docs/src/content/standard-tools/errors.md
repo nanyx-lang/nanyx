@@ -980,6 +980,66 @@ To fix it, write the new name, and change the imports of its modules to match: `
 `nanyx.cli/console`, and `nanyx.http.core/request` is `nanyx.http/request`. An import that still names the old package
 is [`NYX0003`](#nyx0003), whose message gives the import by the new name.
 
+# NYX0055: Triple-quoted string never closed
+
+A [triple-quoted string](../getting-started/basics#triple-quoted-strings) ends with as many quotes as it opens with,
+and one across lines ends with them at the start of a line of their own. One that reaches the end of the file without
+them is an error at its opening quotes:
+
+```nanyx
+-- error NYX0055: This string is never closed: end it with `'''` at the start of a line of its own
+def notes = '''
+  first
+  second
+```
+
+To fix it, write the closing quotes, the same number as the opening ones, on a line of their own.
+
+# NYX0056: Text after the opening quotes of a string across lines
+
+A triple-quoted string is on one line, `"""text"""`, or across lines, where its text starts on the line after its
+opening quotes. One that holds text after its opening quotes and isn't closed on that line is an error at that text:
+
+```nanyx
+-- error NYX0056: A triple-quoted string not closed on its line runs across lines, and its text starts on the line after its opening quotes
+def notes = '''first
+  second
+  '''
+```
+
+To fix it, move the text to the next line, or close the string on its first line.
+
+# NYX0057: Line indented less than a string's closing quotes
+
+The indentation before a triple-quoted string's closing quotes is trimmed from every line of it, so each line that
+isn't blank must start with it. A line indented less is an error at its indentation:
+
+```nanyx
+-- error NYX0057: This line is indented less than the string's closing quotes
+def notes = '''
+    first
+  second
+    '''
+```
+
+To fix it, indent the line at least as far as the closing quotes, or move the closing quotes left.
+
+# NYX0058: Quotes a triple-quoted string can't hold
+
+A triple-quoted string ends at a run of as many quotes as it opens with, so it can't hold such a run in its text. In a
+string across lines, a run that doesn't start a line is an error, and so is a run of more quotes than the string
+opened with where it ends:
+
+```nanyx
+-- error NYX0058: A string that runs across lines is closed by `'''` at the start of a line of its own
+def notes = '''
+  it says ''' here
+  '''
+```
+
+To fix it, open and close the string with one quote more than the longest run in its text: `''''` holds `'''`. A
+string on one line can't end its text with a quote, so write one that does across lines.
+
 # NYX0101: Unknown identifier
 
 A name is used that nothing in scope defines. When a standard library module exports the name, the message says which
