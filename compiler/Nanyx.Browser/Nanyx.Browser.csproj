@@ -50,11 +50,12 @@
   <!--
     The list of the shipped packages' files the page hands the compiler (#2142): written from the packages/ directory as
     it is, so that a file added to a package is on the list without anyone listing it. One path a line, relative to the
-    page, with `/`.
+    page, with `/`. A host's runner is on it too: reading a host's manifest checks that its runner is a directory in the
+    package, as `runner = "runner"` names it in each host the compiler ships.
   -->
   <Target Name="ListPackageFiles" BeforeTargets="AssignTargetPaths">
     <ItemGroup>
-      <_PackageFile Include="..\..\packages\**\*.nyx;..\..\packages\**\*.nyxp" />
+      <_PackageFile Include="..\..\packages\**\*.nyx;..\..\packages\**\*.nyxp;..\..\packages\*\runner\**\*" />
       <_PackageFileLine Include="@(_PackageFile->'packages/%(RecursiveDir)%(Filename)%(Extension)'->Replace('\', '/'))" />
     </ItemGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)package-files.txt" Lines="@(_PackageFileLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
