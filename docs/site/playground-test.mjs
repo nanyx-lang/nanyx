@@ -429,8 +429,10 @@ const tests = [
     }
   }],
   ["the Examples section is one page, whose links open every example in examples/ as the menu does", async () => {
-    // The section's root redirects to its page, which a static build may write as an index of its own.
-    assert.deepEqual(readdirSync(join(dist, "docs", "examples")).filter((name) => name !== "index.html"), ["all-examples.html"]);
+    // Its pages, beside which the build writes each one's markdown; the section's root redirects to its page, which a
+    // static build may write as an index of its own.
+    const pages = readdirSync(join(dist, "docs", "examples")).filter((name) => name.endsWith(".html") && name !== "index.html");
+    assert.deepEqual(pages, ["all-examples.html"]);
     const html = readFileSync(join(dist, "docs", "examples", "all-examples.html"), "utf8");
     const linked = [...html.matchAll(/href="\/playground#(code|files)=([\w-]+)"/g)].map(([, kind, data]) => {
       const text = inflateRawSync(Buffer.from(data, "base64url")).toString("utf8");
