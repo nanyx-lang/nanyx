@@ -62,15 +62,16 @@ let private narrowEnv (state: InferState) (target: Ty) (narrowed: Ty) (env: Type
             else current
         | None -> current) env
 
-/// `state` with the type the match that ends `body`, a lambda's, gives expected to be `expected`, the lambda's
-/// declared result, so that its arms are checked against it narrowed (see `infer`), and so the record or tuple literal
-/// that ends it, so that its fields are checked against the record's (see `ExpectedLiterals.intoRecordFields`), the tag
-/// that ends it, so that its payload is checked against what the result's tag holds (see `ExpectedLiterals.payloadOf`),
-/// and the square-bracket literal that ends it, so that it builds the result's type (see
-/// `ExpectedLiterals.expectLiteralResult`).
+/// `state` with the type the match or `if` that ends `body`, a lambda's, gives expected to be `expected`, the lambda's
+/// declared result, so that its arms are checked against it narrowed (see `infer`) and each branch is checked against
+/// it (see `expectBranches`), and so the record or tuple literal that ends it, so that its fields are checked against
+/// the record's (see `ExpectedLiterals.intoRecordFields`), the tag that ends it, so that its payload is checked against
+/// what the result's tag holds (see `ExpectedLiterals.payloadOf`), and the square-bracket literal that ends it, so that
+/// it builds the result's type (see `ExpectedLiterals.expectLiteralResult`).
 let rec expectResult (body: Expression) (expected: Ty) (state: InferState) : InferState =
     match body.Kind with
     | Match _
+    | IfExpr _
     | RecordExpr _
     | TupleExpr _
     | TagExpr(_, Some _) -> ExpectedLiterals.expect expected state body
@@ -79,6 +80,15 @@ let rec expectResult (body: Expression) (expected: Ty) (state: InferState) : Inf
         | Some last -> expectResult last expected state
         | None -> state
     | _ -> ExpectedLiterals.expectLiteralResult body expected state
+
+/// `state` with each of `branches`, those of the `if` or the arms of the match `expr`, checked against the type `expr`
+/// is expected to give, if it is expected to give one, as a lambda's body is (see `expectResult`): so that arms that
+/// each build `[#tag, ...rest]` with another tag of the union build the union's list, rather than lists of their own
+/// tags that clash (#3692).
+let expectBranches (expr: Expression) (branches: Expression list) (state: InferState) : InferState =
+    match ExpectedLiterals.expectedOrBlockResultOf state expr with
+    | Some expected -> branches |> List.fold (fun state branch -> expectResult branch expected state) state
+    | None -> state
 
 /// The error for a pattern of a `Type` match that isn't one of its description's tags.
 let private wrongPattern (span: SourceSpan) (detail: string) =
