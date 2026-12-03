@@ -19,6 +19,7 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
   - [slice](./slice) — views of part of an array, which share its storage
   - [stack](./stack) — immutable stacks
   - [queue](./queue) — immutable queues
+  - [deque](./deque) — immutable double-ended queues
   - [priorityqueue](./priorityqueue) — immutable priority queues, the smallest priority first
   - [sortedmap](./sortedmap) — sorted maps and sets, with range queries
   - [trie](./trie) — maps whose keys are sequences, with prefix queries
@@ -123,6 +124,7 @@ These exist today:
 - `map(k, v)` for key/value lookup ([maps and sets](./prelude-maps))
 - `Array(a)` for fixed-length sequences read by index in constant time ([array](./array))
 - `Stack(a)` and `Queue(a)` for an immutable stack and queue ([stack](./stack), [queue](./queue))
+- `Deque(a)` for an immutable queue with both ends open ([deque](./deque))
 - `PriorityQueue(p, v)` for values taken out smallest priority first ([priorityqueue](./priorityqueue))
 - `SortedMap(k, v)` and `SortedSet(a)` for a map and a set kept in the order of their keys, with range queries ([sortedmap](./sortedmap))
 - `Trie(k, v)` and `StringTrie(v)` for maps whose keys are sequences, with prefix queries ([trie](./trie))

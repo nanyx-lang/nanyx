@@ -1,6 +1,7 @@
 {
   "protected": [
     "Async",
+    "Deque",
     "HostRuntime",
     "Match",
     "Memory",

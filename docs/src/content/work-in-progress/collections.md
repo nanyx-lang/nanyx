@@ -110,21 +110,16 @@ and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues
 
 # More data structures
 
-The library is adding structures it lacks, one per PR. The maintainer chose the first four:
-
-| Structure | What it is for | Needs | Status |
-|---|---|---|---|
-| [`PriorityQueue(p, v)`](../stdlib/priorityqueue) | the value with the smallest priority first: schedulers, Dijkstra | `Ord(p)`; pure | built: a pairing heap |
-| [`SortedMap(k, v)`, `SortedSet(a)`](../stdlib/sortedmap) | walks in key order, `first`/`last`, `floor`/`ceiling`, range queries, rank | `Ord`; pure | built: a weight-balanced tree |
-| [`MUnionFind`](../stdlib/munionfind) | which items are joined: Kruskal, connected components | a `memory` block | built: union by size, path halving |
-| Deque | push and pop at both ends | pure | planned, as two lists kept in balance |
+The library is adding structures it lacks, one per PR. The first four the maintainer chose are built:
+[`PriorityQueue`](../stdlib/priorityqueue), [`SortedMap` and `SortedSet`](../stdlib/sortedmap),
+[`MUnionFind`](../stdlib/munionfind) and [`Deque`](../stdlib/deque). Their pages say how each works.
 
 Later candidates, not yet chosen: a multimap (`map(k, set(v))`) and a bag (`map(a, int)`), a bitset over
 `Array(int)`, a graph module once the heap and union-find are in, a persistent vector (RRB) or a finger tree and a rope
 on it, an interval tree on the sorted map, an LRU cache, and a Bloom filter.
 
-`PriorityQueue` has `length`, `isEmpty`, `toList`, `fromList` and `fromArray` from the core set; which more it gets
-is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`. `SortedMap` and
+`PriorityQueue` and `Deque` have `length`, `isEmpty`, `toList`, `fromList` and `fromArray` from the core set; which
+more they get is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`. `SortedMap` and
 `SortedSet` have what `map` and `set` have of it but `filterMap`, `select` and `selectOne`, and `SortedSet` has `at`,
 by position.
 
