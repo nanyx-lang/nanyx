@@ -176,10 +176,12 @@ module Hosts =
                 | _ -> ty)
         // Shown together, so that the variables are named alike in both.
         let shown = Unifier.tysToDisplayStrings Source [ defaultArg expected unknown; defaultArg withRequired unknown ]
-        // The contexts the entry point requires that the host's `run` doesn't provide, by name.
-        let contextsOf (ty: Ty option) =
+        // The contexts the entry point requires that the host's `run` doesn't provide, by name. An entry that is a record,
+        // as the browser host's `init`, `update` and `view` are, requires those of its functions.
+        let rec contextsOf (ty: Ty option) =
             match ty |> Option.map Unifier.unalias with
             | Some(TyFunc(_, _, contexts)) -> contexts
+            | Some(TyRecord(fields, _)) -> fields.Values |> Seq.collect (Some >> contextsOf) |> List.ofSeq
             | _ -> []
         let provided = contextNames (contextsOf expected) |> Set.ofList
         let missing = contextNames (contextsOf found @ required) |> List.distinct |> List.filter (provided.Contains >> not)

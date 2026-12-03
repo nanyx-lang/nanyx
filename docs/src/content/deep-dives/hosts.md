@@ -276,6 +276,31 @@ in progress.
   `Cross-Origin-Embedder-Policy: require-corp`, as `docs/vercel.json` serves the playground's route and `serve.mjs`
   serves the compiler's page; `canReadInput` says whether it is, and when it isn't, the worker gets no buffer and a
   program's input has ended before it starts.
+- **The browser host.** `packages/nanyx.browser.host` declares itself a host with `host = (root = "browser.host",
+  prelude = "browser.prelude", start = #exported, runner = "runner")`, and depends on `nanyx.html`. Its `run` takes
+  `(init: m, update: [Clock, Random] (m, a) -> m, view: [Clock, Random] m -> Html(a))`, `use`s `Random` and `Clock` on
+  its imports, and loops for ever: it calls `view`, writes the view as JSON and gives it to `nanyx:browser`'s `render`,
+  numbering the view's handlers in the order it writes them; then `nextEvent` blocks until the page says which handler
+  fired, and for an `onInput` handler `eventTextLength` and `takeEventText` give the input's text; it calls `update` with
+  the handler's message and goes round again. A number the view has no handler for draws the same model again. The model
+  is the loop's own variable, so nothing is kept in the module between calls into it, and the entry checks against
+  `run` as any entry does: an entry that is a record whose functions require a context the host doesn't provide names
+  it, as for a function (`Hosts.entryMismatch`). In the JSON a text node is a string and an element an array of its tag,
+  its properties as pairs, its flags that are there, its styles as one declaration list, its key or `null`, its handlers
+  as pairs of event and number, and its children. The host escapes only `\` and `"`; the page escapes control
+  characters before it parses.
+- **The browser host's runner.** `runner/index.html` imports `nanyx-page.js`, whose `start(container)` reads
+  `program.json` (which `HostPackages.writeRunner` writes beside any host's runner, naming the module), compiles the
+  module and starts `nanyx-worker.js` with it and a `SharedArrayBuffer`: three `Int32`s (an event waits, its handler's
+  number, its text's length) and 64 KiB for the text. The worker implements `nanyx:browser` (`render` posts the view;
+  `nextEvent` waits with `Atomics.wait`; `randomBits` is `crypto.getRandomValues`; `now` and `ticks` as the playground's;
+  `sleep` waits with `Atomics.wait` on a buffer nothing wakes) and WASI's `fd_write`, to the browser's console, and
+  `proc_exit`. The page patches the container's DOM to each view: an element with a key keeps its node among its
+  siblings wherever it moves, one without reuses the next unkeyed node of the same tag, and an input's `value` is set only
+  when it differs, which keeps the cursor. Each element listens once per event type and reads its current handler
+  number when the event fires; an event that comes while the program is busy waits, and is given once the next view is
+  drawn, resolved against that view, with a later input of the same element replacing one that waits.
+  `RunBrowserHostTests.fs` builds apps under the host and runs the loop against a page of its own in Wasmtime.
 - **The browser's default host.** `Script.compileUnder` compiles a script that runs under a shipped host of the
   caller's choosing unless its `::host` names another (`Script.readFromUnder`, and `Package.scriptModules`, which take
   the default host); `nanyx run` and the language server pass the console host. `BrowserCompiler.Compile`

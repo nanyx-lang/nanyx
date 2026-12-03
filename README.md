@@ -2,7 +2,7 @@
 
 Nanyx is a statically typed, general-purpose functional programming language. Its types are inferred, its data is
 immutable, and a function's type says what it needs from the outside world. It compiles to WebAssembly and runs under a
-host, such as a console program or an HTTP server.
+host, such as a console program, an HTTP server or an app in a web page.
 
 ```nanyx
 type Payment =
@@ -66,7 +66,7 @@ use Mailer(send = { m -> println("In a test: {m.to}") }) in notifyShipped(["bo@e
 - **Unfinished programs still run.** A type error doesn't stop `nanyx run`: the program runs until it reaches the code
   with the error. `--release` refuses any error.
 - **WebAssembly and hosts.** A program runs under a [host][hosts] that gives it the outside world. The compiler ships a
-  console host and an HTTP host, and you can write your own.
+  console host, an HTTP host and a browser host, and you can write your own.
 
 ## Getting started
 

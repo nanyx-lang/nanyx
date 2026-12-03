@@ -516,7 +516,7 @@ internal static partial class CliCommands
         // The files that run a program built for the host, such as a page and its scripts, go beside the module.
         if (library is null && package.Host is { } programHost)
         {
-            HostPackages.writeRunner(programHost.Value, Path.GetDirectoryName(shell.FullPath(outputFile))!);
+            HostPackages.writeRunner(programHost.Value, Path.GetDirectoryName(shell.FullPath(outputFile))!, Path.GetFileName(outputFile));
         }
 
         var world = component is null ? null : functions.IsEmpty && imports.IsEmpty && library is null ? component.World : ComponentInterface.qualified(witPackage, ComponentInterface.worldName(functions));

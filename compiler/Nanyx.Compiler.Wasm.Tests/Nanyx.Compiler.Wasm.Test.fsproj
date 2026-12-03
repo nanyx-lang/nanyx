@@ -179,6 +179,7 @@
     <Compile Include="Features\Hosts\HostRunnerTests.fs" />
     <Compile Include="Features\Hosts\RunScriptTests.fs" />
     <Compile Include="Features\Hosts\RunHostImportNameTests.fs" />
+    <Compile Include="Features\Hosts\RunBrowserHostTests.fs" />
     <Compile Include="Features\Regex\RunRegexTests.fs" />
     <Compile Include="Features\Lists\RunListTests.fs" />
     <Compile Include="Features\Lists\RunListKeyTests.fs" />

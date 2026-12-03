@@ -1,0 +1,20 @@
+# nanyx.browser.host
+
+The browser host for [Nanyx](https://github.com/nanyx-lang/nanyx): it runs an app in a web page, as Elm does. A program's
+entry point is a record of `init`, the model it starts with, `update`, which gives the next model from a model and a
+message, and `view`, which draws a model with [`nanyx.html`](https://nanyx.dev/docs/stdlib/html).
+
+```nanyx fragment
+@entry
+def main = (init = 0, update = update, view = view)
+```
+
+`nanyx build` writes the module and the page that runs it, `index.html` and its scripts, into `out/`. Serve it
+cross-origin isolated, with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
+
+The compiler ships this package, and it builds with that compiler only (`nanyx = "=<version>"`), since a host uses the
+compiler's internals. A package names it as its host with `host = (package = "nanyx.browser.host")`.
+
+## Documentation
+
+[The browser host](https://nanyx.dev/docs/advanced/hosts#the-browser-host) on the Hosts page.

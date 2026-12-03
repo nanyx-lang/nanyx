@@ -49,18 +49,22 @@ let ``nanyx build writes the host's runner beside the module`` () =
     Assert.Equal("", built.StandardError)
     Assert.Equal(0, built.ExitCode)
     let out = Path.Combine(directory.Path, "app", "out")
-    Assert.Equal<string list>([ "app.wasm"; "icon.ico"; "index.html"; "js/page.js" ], filesIn out)
+    Assert.Equal<string list>([ "app.wasm"; "icon.ico"; "index.html"; "js/page.js"; "program.json" ], filesIn out)
     Assert.Equal("console.log(\"page\");\n", File.ReadAllText(Path.Combine(out, "js", "page.js")))
     Assert.Equal<byte array>([| 0uy; 0xFFuy; 0xFEuy; 1uy |], File.ReadAllBytes(Path.Combine(out, "icon.ico")))
+    // The runner is the same whatever the program is called, so the build names the module for it.
+    Assert.Equal("""{"module":"app.wasm"}""" + "\n", File.ReadAllText(Path.Combine(out, "program.json")))
 
 [<Fact>]
 let ``With --out, the runner is written beside the module where it goes`` () =
     use directory = new TempDirectory()
     writeHost directory ", runner = \"runner\""
     writeApp directory """(package = "acme.page.host", from = #path("../page.host"))"""
-    let built = nanyxIn (Path.Combine(directory.Path, "app")) [ "build"; "--out"; "site/app.wasm" ]
+    let built = nanyxIn (Path.Combine(directory.Path, "app")) [ "build"; "--out"; "site/web.wasm" ]
     Assert.Equal(0, built.ExitCode)
-    Assert.Equal<string list>([ "app.wasm"; "icon.ico"; "index.html"; "js/page.js" ], filesIn (Path.Combine(directory.Path, "app", "site")))
+    let site = Path.Combine(directory.Path, "app", "site")
+    Assert.Equal<string list>([ "icon.ico"; "index.html"; "js/page.js"; "program.json"; "web.wasm" ], filesIn site)
+    Assert.Equal("""{"module":"web.wasm"}""" + "\n", File.ReadAllText(Path.Combine(site, "program.json")))
 
 [<Fact>]
 let ``A host without a runner has only the module written`` () =
@@ -93,7 +97,7 @@ let ``A host's runner is packed with it, and written from the copy the app's bui
     Assert.Equal("", built.StandardError)
     Assert.Equal(0, built.ExitCode)
     let out = Path.Combine(app, "out")
-    Assert.Equal<string list>([ "app.wasm"; "icon.ico"; "index.html"; "js/page.js" ], filesIn out)
+    Assert.Equal<string list>([ "app.wasm"; "icon.ico"; "index.html"; "js/page.js"; "program.json" ], filesIn out)
     Assert.Equal<byte array>([| 0uy; 0xFFuy; 0xFEuy; 1uy |], File.ReadAllBytes(Path.Combine(out, "icon.ico")))
 
 [<Fact>]

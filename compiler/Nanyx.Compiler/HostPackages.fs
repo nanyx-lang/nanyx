@@ -82,15 +82,21 @@ module HostPackages =
             | _ -> None
         | _ -> None
 
-    /// Writes the files of `host`'s runner, if it has one, into `directory`, beside the module built for it, each at its
-    /// path in the runner and over any file there.
-    let writeRunner (host: Host) (directory: string) =
+    /// The file a runner reads to find what was built beside it: `program.json`, as `{"module": "app.wasm"}`.
+    let programFile = "program.json"
+
+    /// Writes the files of `host`'s runner, if it has one, into `directory`, beside the module built for it, whose file
+    /// is `moduleFile`, each at its path in the runner and over any file there; and `programFile`, which names the
+    /// module, since the runner's files are the same whatever the program is called.
+    let writeRunner (host: Host) (directory: string) (moduleFile: string) =
         match host.Runner with
         | Some runner ->
             for file in Directory.GetFiles(runner, "*", SearchOption.AllDirectories) do
                 let target = Path.Combine(directory, Path.GetRelativePath(runner, file))
                 Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
                 File.Copy(file, target, true)
+            let program = System.Text.Json.JsonSerializer.Serialize(dict [ "module", moduleFile ])
+            File.WriteAllText(Path.Combine(directory, programFile), program + "\n")
         | None -> ()
 
     /// The error for naming the package `name` as a host when its manifest doesn't declare it one.
