@@ -358,17 +358,34 @@ let private terminalSession (directory: string) (options: string list) (input: s
     for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile ] @ options @ [ "main.nyx" ] do
         start.ArgumentList.Add argument
     let program = startChild start
-    program.StandardInput.Write(input: string)
-    program.StandardInput.Close()
-    let deadline = DateTime.UtcNow.AddSeconds 60.0
-    while not (File.Exists portFile) && DateTime.UtcNow < deadline && not program.HasExited do
-        Thread.Sleep 50
-    if not (File.Exists portFile) then
+    try
+        program.StandardInput.Write(input: string)
+        program.StandardInput.Close()
+    with _ ->
         program.Dispose()
-        failwith "nanyx run --debug wrote no port"
-    let port = int (File.ReadAllText portFile)
-    let client = new Net.Sockets.TcpClient("127.0.0.1", port)
-    program, client
+        reraise ()
+    program, connectToDebugger program portFile 60.0
+
+[<Fact>]
+let ``A debugger the test can't connect to is killed, not left waiting, so that dotnet test ends`` () =
+    use directory = new TempDirectory()
+    directory.Write "main.nyx" "println(\"never\")\n"
+    let host = Environment.GetEnvironmentVariable "DOTNET_HOST_PATH" |> Option.ofObj |> Option.defaultValue "dotnet"
+    let start = Diagnostics.ProcessStartInfo(host, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = directory.Path)
+    for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "run"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; "port"; "main.nyx" ] do
+        start.ArgumentList.Add argument
+    let program = startChild start
+    let id = program.Id
+    // Waits on a file the debugger never writes, as a connection that fails under load would leave it.
+    let failure = Assert.ThrowsAny<exn>(fun () -> connectToDebugger program (Path.Combine(directory.Path, "elsewhere")) 2.0 |> ignore)
+    Assert.Contains("wrote no port", failure.Message)
+    // The helper has disposed of `program`, so the process is looked up again by its id.
+    let ended =
+        try
+            use left = Diagnostics.Process.GetProcessById id
+            left.WaitForExit 10_000
+        with :? ArgumentException -> true
+    Assert.True(ended, "nanyx run --debug is still running")
 
 [<Fact>]
 let ``With --dap-port 0, the debugger listens on a port of 127.0.0.1 it writes to a file, and the program has the process's own streams`` () =
