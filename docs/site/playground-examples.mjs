@@ -15,9 +15,13 @@ import { exampleGroups, examplePackages } from "./examples.mjs";
 import { isRunnable, playgroundCode, readsInput, runsCode } from "./playground-code.mjs";
 
 /**
- * @typedef {{ id: string; title: string; code: string; readOnly?: string }} PlaygroundExample
+ * @typedef {{ path: string; text: string }} ProgramFile
+ * @typedef {{ id: string; title: string; files: ProgramFile[]; readOnly?: string }} PlaygroundExample
  * @typedef {{ page: string; title: string; examples: PlaygroundExample[] }} PlaygroundExampleGroup
  */
+
+/** The name a program of one file has, as the playground page names it (`src/lib/playground/files.ts`). */
+const scriptName = "main.nyx";
 
 /**
  * The fragment of a share link to `code`: `code=` and the code, compressed with raw deflate and written in base64url.
@@ -28,6 +32,22 @@ import { isRunnable, playgroundCode, readsInput, runsCode } from "./playground-c
 export function shareFragment(code) {
   return "code=" + deflateRawSync(Buffer.from(code, "utf8"), { level: 9 }).toString("base64url");
 }
+
+/**
+ * The fragment of a share link to a program's `files`: `shareFragment` for a program of one file, `main.nyx`, and
+ * otherwise `files=` and a JSON array of `[path, text]` pairs, compressed and written as `shareFragment` writes code, as
+ * the playground page's Share writes them (`src/lib/playground/share.ts`).
+ *
+ * @param {ProgramFile[]} files
+ */
+export function filesFragment(files) {
+  if (files.length === 1 && files[0].path === scriptName) return shareFragment(files[0].text);
+  const json = JSON.stringify(files.map((file) => [file.path, file.text]));
+  return "files=" + deflateRawSync(Buffer.from(json, "utf8"), { level: 9 }).toString("base64url");
+}
+
+/** A program of one file, `main.nyx`, whose text is `code`. */
+const script = (/** @type {string} */ code) => [{ path: scriptName, text: code }];
 
 /** The link that opens `code`, a docs example, in the playground. */
 export function playgroundLink(/** @type {string} */ code) {
@@ -248,7 +268,7 @@ export function tourExampleGroups(tour) {
         const n = (seen.get(heading) ?? 0) + 1;
         seen.set(heading, n);
         const name = heading || title;
-        return { id: `${page}-${index + 1}`, title: counts.get(heading) > 1 ? `${name} (${n})` : name, code: playgroundCode(code) };
+        return { id: `${page}-${index + 1}`, title: counts.get(heading) > 1 ? `${name} (${n})` : name, files: script(playgroundCode(code)) };
       });
       return { page, title, examples };
     })
@@ -259,46 +279,53 @@ export function tourExampleGroups(tour) {
 const textOf = (/** @type {string} */ file) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 
 /**
- * The example `id`, `title`, of `code`, with why the playground can't run it, `readOnly`, when it can't (`whyNotInPlayground`)
- * or `cannot` says.
+ * The example `id`, `title`, of `files`, with why the playground can't run it, `readOnly`, when it can't (what
+ * `whyNotInPlayground` says of any of its source files) or `cannot` says.
  *
  * @param {string} id
  * @param {string} title
- * @param {string} code
+ * @param {ProgramFile[]} files
  * @param {string | null} cannot
  * @returns {PlaygroundExample}
  */
-function repositoryExample(id, title, code, cannot = null) {
-  const readOnly = cannot ?? whyNotInPlayground(code);
-  return readOnly ? { id, title, code, readOnly } : { id, title, code };
+function repositoryExample(id, title, files, cannot = null) {
+  const readOnly = cannot ?? files.filter((file) => file.path.endsWith(".nyx")).map((file) => whyNotInPlayground(file.text)).find((why) => why !== null) ?? null;
+  return readOnly ? { id, title, files, readOnly } : { id, title, files };
 }
 
 /**
- * The package in `examples/<directory>` as an example: its one source file, or each of its files under a
- * `-- file: <path>` line, read-only. One whose manifest names a host other than the console's or the playground's can't
- * run in the playground, and nor can one of several files, which the playground can't open yet.
+ * The package in `examples/<directory>` as an example: its manifest and its source files, which the playground builds
+ * as a package, under its own host in place of the console's. One whose manifest names another host can't run in the
+ * playground, and nor can one that depends on a package from the index, which the playground can't download.
  *
  * @param {{ directory: string; title: string }} example
  */
 function packageExample({ directory, title }) {
   const root = join(examplesDirectory, directory);
   const manifest = readdirSync(root).find((name) => name.endsWith(".nyxp"));
-  const host = manifest && /host\s*=\s*\(\s*package\s*=\s*"([^"]+)"/.exec(textOf(join(root, manifest)))?.[1];
+  if (!manifest) throw new Error(`examples/${directory} has no manifest.`);
+  const manifestText = textOf(join(root, manifest));
+  const host = /host\s*=\s*\(\s*package\s*=\s*"([^"]+)"/.exec(manifestText)?.[1];
+  const dependency = [...manifestText.matchAll(/\(\s*package\s*=\s*"([^"]+)"\s*,\s*from\s*=\s*#version/g)]
+    .map((match) => match[1])
+    .find((name) => !existsSync(join(repository, "packages", name)));
   const sources = (/** @type {string} */ folder) =>
     readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? sources(join(folder, entry.name)) : entry.name.endsWith(".nyx") ? [join(folder, entry.name)] : [],
     );
-  const files = sources(join(root, "src")).sort();
-  const named = files.map((file) => relative(root, file).replace(/\\/g, "/"));
-  const id = `example-${directory.replace(/\./g, "-")}`;
+  const files = [
+    { path: manifest, text: manifestText },
+    ...sources(join(root, "src"))
+      .sort()
+      .map((file) => ({ path: relative(root, file).replace(/\\/g, "/"), text: textOf(file) })),
+  ];
   const cannot =
     host && host !== "nanyx.cli.host" && host !== "nanyx.playground.host"
       ? `It runs under the host ${host}, and the playground has only its own.`
-      : files.length > 1
-        ? `It is a package of ${files.length} files, ${named.join(" and ")}, and the playground opens one file (#2844).`
+      : dependency
+        ? `It needs ${dependency}, a package from the index, which the playground can't download.`
         : null;
-  const code = files.length === 1 ? textOf(files[0]) : files.map((file, index) => `-- file: ${named[index]}\n${textOf(file)}`).join("\n");
-  return repositoryExample(id, title, code, cannot);
+  return repositoryExample(`example-${directory.replace(/\./g, "-")}`, title, files, cannot);
 }
 
 /**
@@ -322,7 +349,7 @@ export function repositoryExampleGroups() {
       repositoryExample(
         `example-${example.slug}`,
         example.title,
-        textOf(join(examplesDirectory, example.file)),
+        script(textOf(join(examplesDirectory, example.file))),
         example.skip ? `The compiler gets it wrong in the playground yet (#${example.skip}).` : null,
       ),
     ),
@@ -334,7 +361,7 @@ export function repositoryExampleGroups() {
 export function defaultExample(/** @type {PlaygroundExampleGroup[]} */ groups) {
   for (const group of groups) {
     for (const example of group.examples) {
-      if (/^@entry\s*\ndef main = \{\s*\n\s*println\("Hello, World!"\)/m.test(example.code)) return example;
+      if (example.files.length === 1 && /^@entry\s*\ndef main = \{\s*\n\s*println\("Hello, World!"\)/m.test(example.files[0].text)) return example;
     }
   }
   throw new Error("The tour has no hello world for the playground to start with (attributes.md, under @entry).");

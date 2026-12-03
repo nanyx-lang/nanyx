@@ -5,6 +5,7 @@
 
 import type { Exit, Terminal } from "./terminal";
 import type { EditorDiagnostic, FromCompiler, ToCompiler } from "./compile-worker";
+import type { ProgramFile } from "./files";
 
 export type { EditorDiagnostic };
 
@@ -16,12 +17,15 @@ export interface Compiled {
 }
 
 /**
- * The compiler, in its worker. `check` gives the diagnostics the editor shows as the code is typed; a compiler released
- * before it had it has none, nor gives a program's WebAssembly text.
+ * The compiler, in its worker, which compiles a program's files (see `files.ts`). `check` gives the diagnostics the
+ * editor shows as the code is typed; a compiler released before it had it has none, nor gives a program's WebAssembly
+ * text. `canCompileFiles` is whether it compiles a program of several files, which a compiler released before
+ * `BrowserCompiler.CompileFiles` doesn't: given several, it says so in its diagnostics.
  */
 export interface Compiler {
-  compile(source: string): Promise<Compiled>;
-  check: ((source: string) => Promise<EditorDiagnostic[]>) | null;
+  compile(files: ProgramFile[]): Promise<Compiled>;
+  check: ((files: ProgramFile[]) => Promise<EditorDiagnostic[]>) | null;
+  canCompileFiles: boolean;
 }
 
 export interface Running {
@@ -108,16 +112,17 @@ function startCompiler(warmUp: string | undefined): Promise<Compiler> {
       const message = event.data;
       if (message.kind === "loaded") {
         resolve({
-          compile: async (source) => {
-            const answer = await ask((id) => ({ kind: "compile", id, source }));
+          compile: async (files) => {
+            const answer = await ask((id) => ({ kind: "compile", id, files }));
             return answer.kind === "compiled" ? { wasm: answer.wasm, diagnostics: answer.diagnostics, wat: answer.wat } : { wasm: null, diagnostics: [], wat: null };
           },
           check: message.canCheck
-            ? async (source) => {
-                const answer = await ask((id) => ({ kind: "check", id, source }));
+            ? async (files) => {
+                const answer = await ask((id) => ({ kind: "check", id, files }));
                 return answer.kind === "checked" ? answer.diagnostics : [];
               }
             : null,
+          canCompileFiles: message.canCompileFiles,
         });
       } else if (message.kind === "failed") {
         reject(new Error(message.message));
@@ -146,22 +151,24 @@ export function releaseNotesUrl(release: string) {
 }
 
 /**
- * Compiles `source` and, when it compiles, runs it, showing what happens in `terminal` under a run of its own: its
- * diagnostics, what it writes, its input line while it reads, and how it ended. `onCompiling` is called before the
- * compile, which runs in the compiler's worker while the page goes on, and `onStarted` with the running program, for
- * Stop and input. Gives how the program ended, or `null` when it didn't compile.
+ * Compiles a program's `files` and, when it compiles, runs it, showing what happens in `terminal` under a run of its
+ * own: its diagnostics, what it writes, its input line while it reads, and how it ended. `onCompiling` is called before
+ * the compile, which runs in the compiler's worker while the page goes on, and `onStarted` with the running program,
+ * for Stop and input. Gives how the program ended, or `null` when it didn't compile.
  */
 export async function compileAndRun(
   { compiler, runner }: Playground,
   terminal: Terminal,
-  source: string,
+  files: ProgramFile[],
   { onCompiling = () => {}, onStarted = () => {} }: { onCompiling?: () => void; onStarted?: (running: Running) => void } = {},
 ): Promise<Exit | null> {
   terminal.beginRun();
   onCompiling();
-  const outcome = await compiler.compile(source);
+  const outcome = await compiler.compile(files);
   if (!outcome.wasm) {
     terminal.diagnostics(outcome.diagnostics, "diagnostic");
+    // A compile that gives no program says why; one that doesn't is the compiler's mistake, which isn't left silent.
+    if (outcome.diagnostics.length === 0) terminal.notice("The compiler gave no program, and said nothing of why.", "diagnostic");
     return null;
   }
   terminal.diagnostics(outcome.diagnostics, "warning");

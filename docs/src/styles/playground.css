@@ -105,10 +105,119 @@
   }
 }
 
-.pg-editor {
+/* The editor, with the file tree beside it when the program has several files; above it, as a row, on a narrow window. */
+.pg-editor-area {
+  display: flex;
   min-height: 0;
+  min-width: 0;
+}
+
+.pg-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
   background: hsl(var(--code-bg));
+}
+
+.pg-files {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 11rem;
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+  font-size: 0.8125rem;
+}
+
+.pg-files[hidden] {
+  display: none;
+}
+
+.pg-file-list {
+  margin: 0;
+  padding: 0.5rem 0;
+  list-style: none;
+}
+
+.pg-folder {
+  padding: 0.25rem 0.75rem 0.125rem;
+  color: hsl(var(--muted-foreground));
+}
+
+.pg-file {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  padding: 0.25rem 0.75rem;
+  overflow: hidden;
+  color: hsl(var(--foreground));
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-file:hover {
+  background: hsl(var(--accent));
+}
+
+.pg-file[aria-current="true"] {
+  background: hsl(var(--muted));
+  font-weight: 500;
+}
+
+.pg-file-error {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: hsl(0 72% 45%);
+}
+
+.dark .pg-file-error {
+  background: hsl(0 85% 70%);
+}
+
+.pg-file-tools {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding: 0.5rem 0.75rem;
+  color: hsl(var(--muted-foreground));
+}
+
+@media (max-width: 899px) {
+  .pg-editor-area {
+    flex-direction: column;
+  }
+
+  .pg-files {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    border-right: none;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  .pg-file-list {
+    display: flex;
+    padding: 0;
+  }
+
+  .pg-folder {
+    display: none;
+  }
+
+  .pg-file {
+    width: auto;
+    padding: 0.375rem 0.75rem !important;
+  }
+
+  .pg-file-tools {
+    margin: 0 0 0 auto;
+  }
 }
 
 .pg-divider-handle {

@@ -20,9 +20,11 @@ built. What is still planned is tracked as issues: running up to the first defer
 
 `docs/src/pages/playground.astro` is the page, at `/playground`, and its scripts are in `docs/src/lib/playground`:
 
-- `main.ts` wires the page: the toolbar, the editor, the output and the divider;
+- `main.ts` wires the page: the toolbar, the editor, the file tree, the output and the divider;
 - `compiler.ts` loads the compiler and the runner, once per page, and runs a program into an output (`compileAndRun`);
 - `editor.ts` is the editor, CodeMirror 6;
+- `files.ts` is a program's files, their order, and how a script becomes a package;
+- `tree.ts` is the file tree;
 - `terminal.ts` is the output pane;
 - `share.ts` reads and writes share links.
 
@@ -61,11 +63,29 @@ attributes, directives and type names, whose keywords are the TextMate grammar's
 (`extension/syntaxes/nanyx.tmLanguage.json`): `editor.ts` imports the grammar and reads its `keywords` patterns. Its colours are the
 docs' code blocks' (`site/shiki-themes.mjs`). Ctrl+Enter, or ⌘+Enter, runs the program.
 
+**Files.** A program is one file, `main.nyx`, or a package of several: its manifest at the top, such as
+`greeter.nyxp`, and its sources under `src/`, which `BrowserCompiler.CompileFiles` builds (below). The page keeps them in
+the order `ordered` (`files.ts`) gives, the manifest first, then each folder's files before its folders', and each is an
+`EditorState` of the one editor (`stateFor` and `showState`, `editor.ts`), so each keeps its own undo history and where
+it was left. A program of several files has a column of them beside the editor (`tree.ts`), under a heading for each
+folder, the open one marked; on a window narrower than 900 pixels it is a row above the editor. Clicking a file opens
+it, and the open one, unless it is the manifest, can be renamed or deleted. A program of one file has no column, and
+looks as it did before programs had files.
+
+**+ File**, beside Share, adds a file, asking for its path, a `.nyx` file inside the program (`whyNotAPath`). A program
+of one file becomes a package first, once the page has asked: `asPackage` writes a manifest, `playground.nyxp`, whose
+sources are under `src/` and whose host is the playground's, and moves the script to `src/main.nyx`, as a module named
+`main`. A package's module can't have statements at the top, so the script's statements, in their order, become the
+body of its `@entry` (a script that has one keeps it), and its declarations stay where they are; a `::linter` line
+becomes the manifest's, and other directives are left for the compiler to say where they go. A new file starts as a
+module named after it.
+
 **Diagnostics as you type.** Half a second after the code last changed, the editor (`enableChecks`, `editor.ts`, a
-CodeMirror `linter`) asks the compiler's worker to check it, with `BrowserCompiler.Check`, which type-checks without
-emitting anything and gives each diagnostic's code, headline, message, severity and span. An error is underlined in
-red and a warning in yellow, and hovering it shows its code and message; a diagnostic with no place in the code, such
-as one in the prelude, isn't shown there, only in a run's output.
+CodeMirror `linter`) asks the compiler's worker to check the program, with `BrowserCompiler.CheckFiles`, which
+type-checks without emitting anything and gives each diagnostic's code, headline, message, severity, file and span. An
+error is underlined in red and a warning in yellow in the file open, and hovering it shows its code and message; each
+other file with an error gets a red dot in the tree. A diagnostic with no place in the program, such as one in the
+prelude, isn't shown there, only in a run's output.
 
 **Linters.** A program that turns on a linter the compiler ships, `::linter nanyx.lint`, is linted in the compiler's
 worker, on `Check` and `Compile` both: the worker runs the linter's lint build, which the compiler ships with its page,
@@ -80,26 +100,36 @@ Both need a compiler that has `Check`, which 0.48.0 is the first release to have
 it loaded has it (`canCheck`), and with one that hasn't, such as 0.47.0, the page shows neither, and behaves as it did
 before them.
 
-**Running.** Run compiles the editor's code (`compileAndRun`) with `BrowserCompiler.Compile` (through `compiler.js`); when it gives a
+**Running.** Run compiles the program's files (`compileAndRun`) with `BrowserCompiler.CompileFiles` (through `compiler.js`); when it gives a
 module, the runner's `run` runs it with a `Random` seeded from `crypto.getRandomValues`, and Stop, which takes Run's
 place while it runs, calls the runner's `stop`. `terminal.ts` shows, in one stream, what the program writes to
 standard output and, in the error colour, to standard error, each `dbg` dimmed after its place, and the end as
 `nanyx run` shows it: a trap's message, `exited with` a code other than 0, or `stopped`. The input line is the pane's
 last line while the program waits, from the runner's `onRead`: Enter gives the line, which is written in the output,
 and Ctrl+D ends the input. A program that doesn't compile shows its diagnostics instead, each `NYX` code linked to
-its section of [Compiler errors](../standard-tools/errors); a program that compiles with warnings shows them before
-its output. Each run starts under a divider with its number and time; the pane isn't cleared until **Clear**.
+its section of [Compiler errors](../standard-tools/errors), and a package's each starting with its file's path, a link
+that opens it; a program that compiles with warnings shows them before its output. Each run starts under a divider with its number and time; the pane isn't cleared until **Clear**.
 
-**What the editor starts with.** A share link's code; else the code last written, which the page keeps in the
-browser's storage (`nanyx.playground.code`) as it changes; else the default example, the tour's hello world (the
-`@entry` section of [Attributes](../tour/attributes)).
+**What the editor starts with.** A share link's program; else the program last written, which the page keeps in the
+browser's storage (`nanyx.playground.files`, a JSON array of `[path, text]` pairs) as it changes; else the default
+example, the tour's hello world (the `@entry` section of [Attributes](../tour/attributes)).
 
-**Share links.** Share compresses the editor's code with raw deflate (`CompressionStream("deflate-raw")`), writes it
-in base64url, and copies `/playground#code=` and that to the clipboard. A fragment isn't sent to the server, so the code
-isn't in its logs and has no length limit there. Opening a link shows its code and doesn't run it, writes it to the
-browser's storage, and takes the fragment out of the address, so that a reload keeps what is written after it; a link
-opened while the page is open asks before it replaces changed code. A link that doesn't decode opens the default
-example, and says so.
+**Share links.** Share writes the program into the link's fragment, compressed with raw deflate
+(`CompressionStream("deflate-raw")`) and written in base64url, and copies the link to the clipboard. A program of one
+file is `/playground#code=` and its code; a program of several is `/playground#files=` and a JSON array of its files'
+`[path, text]` pairs, in the tree's order, which deflate shrinks to little more than the code. The build writes the
+same two forms for the links it makes (`shareFragment` and `filesFragment`, `docs/site/playground-examples.mjs`). A
+fragment isn't sent to the server, so the code isn't in its logs and has no length limit there; a store for programs
+too long to share in a link, which would be another key beside these two, is
+[#2774](https://github.com/nanyx-lang/nanyx/issues/2774). Opening a link shows its program and doesn't run it, writes it
+to the browser's storage, and takes the fragment out of the address, so that a reload keeps what is written after it; a
+link opened while the page is open asks before it replaces a changed program. A link to an example the playground shows
+read-only opens it read-only, as the Examples menu does. A link that doesn't decode opens the default example, and
+says so.
+
+**An older compiler.** The page tells whether the compiler it loaded has `CompileFiles` (`canCompileFiles`). One
+released before it compiles a program of one file through `Compile`, and says of a program of several that it needs a
+newer release.
 
 **Examples.** The Examples menu is every example in the [language tour](../tour/variables) that opens in the
 playground ([below](#the-docs-examples)), grouped by its page in the tour's order, and named by the heading it is
@@ -112,8 +142,9 @@ as they are in the repository, with nothing added. One the playground can't run 
 `readOnly`, why it can't: what `whyNotInPlayground` says of its code (another host, a package from the index, or what
 only the console host gives a program, such as files, [#2759](https://github.com/nanyx-lang/nanyx/issues/2759)); for
 one `examples.mjs` gives a `skip`, that the compiler gets it wrong there, naming the issue, as a docs block fenced
-` ```nanyx skip=#<issue> ` isn't run; or, for a package, that its manifest names another host, or that it has several files, which the playground can't open
-yet ([#2844](https://github.com/nanyx-lang/nanyx/issues/2844)), shown each under a `-- file:` line. The menu marks it
+` ```nanyx skip=#<issue> ` isn't run; or, for a package, that its manifest names a host other than the console's, or
+that it depends on a package from the index. A package opens with its manifest and every source file, and runs under
+the playground host in place of the console host its manifest names. The menu marks it
 "(read-only)", and choosing it opens its code read-only (`setReadOnly`, `editor.ts`), with the reason in Run's place,
 until another example or a link is opened; it isn't kept as the code last written. Each file's page in the Examples
 section (`src/content.config.ts`) ends with a link that opens it in the playground, or says why the playground can't
@@ -129,7 +160,9 @@ runs as (`playgroundCode`) are in `docs/site/playground-code.mjs`, which the tou
 in headless Chromium with Playwright: it waits for the compiler, runs hello world, types two lines of input and
 Ctrl+D, checks that runs keep the output before them, that a compile error links its code, that a program that turns
 on `nanyx.lint` gets its warning in the editor and before its output, that Share's link opens the
-code without running it, that a bad link opens hello world, that a reload keeps the code, that a tour link opens its
+code without running it, that `examples/greeter` opens with its files in the tree, runs, runs again after a second
+file is edited, and that Share's link to it reopens every file, that a package's diagnostic links its file and the tree
+marks it, that + File makes a script a package with its statements as its `@entry`, that a bad link opens hello world, that a reload keeps the code, that a tour link opens its
 example in an isolated page, and runs every example in the menu that isn't read-only, ending its input if it reads any,
 checking that none fails, and that each read-only one opens read-only, its reason in Run's place; and the docs' examples
 (below), running every example on the pages outside the tour, as its "Open in the playground" link opens it, ending its

@@ -18,11 +18,18 @@ export class Terminal {
   /** Whether the last thing written ended a line, so that a line of its own (a `dbg`, the end) starts on a new one. */
   private atLineStart = true;
   private runs = 0;
+  /** Opens a file of the program, for a diagnostic that names one. */
+  private readonly onFile: (path: string) => void;
 
+  /**
+   * A terminal in `pane`. `onLine` is given each line typed into the input line, and `onEnd` is called when the input
+   * is ended; `onFile` opens the file of the program a diagnostic names.
+   */
   constructor(
     private readonly pane: HTMLElement,
-    { onLine, onEnd }: { onLine: (line: string) => void; onEnd: () => void },
+    { onLine, onEnd, onFile = () => {} }: { onLine: (line: string) => void; onEnd: () => void; onFile?: (path: string) => void },
   ) {
+    this.onFile = onFile;
     this.log = pane.querySelector<HTMLElement>("[data-log]")!;
     this.inputLine = pane.querySelector<HTMLElement>("[data-input-line]")!;
     this.input = this.inputLine.querySelector("input")!;
@@ -101,7 +108,10 @@ export class Terminal {
     this.line(`[${file}:${line}] ${text}`, "dbg");
   }
 
-  /** The compiler's diagnostics, each code linked to its section of the error reference. */
+  /**
+   * The compiler's diagnostics, each code linked to its section of the error reference, and the file one starts with,
+   * in a program of several, a link that opens it.
+   */
   diagnostics(diagnostics: string[], kind: "diagnostic" | "warning") {
     for (const diagnostic of diagnostics) {
       if (!this.run) this.beginRun();
@@ -110,6 +120,19 @@ export class Terminal {
       span.dataset.kind = kind;
       if (!this.atLineStart) span.append("\n");
       let rest = diagnostic;
+      const file = /^([\w./-]+\.nyxp?): /.exec(rest);
+      if (file) {
+        const link = document.createElement("a");
+        link.href = "#";
+        link.className = "pg-file-link";
+        link.textContent = file[1];
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          this.onFile(file[1]);
+        });
+        span.append(link, ": ");
+        rest = rest.slice(file[0].length);
+      }
       for (let match = /NYX\d{4}/.exec(rest); match; match = /NYX\d{4}/.exec(rest)) {
         span.append(rest.slice(0, match.index));
         const link = document.createElement("a");

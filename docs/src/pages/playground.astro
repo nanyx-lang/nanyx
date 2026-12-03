@@ -52,13 +52,17 @@ const searchItems = (await getAllPages()).map(({ page, section }) => ({
           }
         </select>
         <button type="button" class="pg-button" data-share>Share</button>
+        <button type="button" class="pg-button" data-add-file title="Add a file to the program, making it a package">+ File</button>
         <button type="button" class="pg-button" data-wat hidden aria-pressed="false" title="Show the WebAssembly text the code compiles to">WebAssembly</button>
         <span class="pg-read-only" data-read-only hidden></span>
         <span class="pg-status" data-status role="status">Loading the compiler…</span>
         <span class="pg-release" data-release></span>
       </div>
       <div class="pg-split" data-split>
-        <section class="pg-editor" data-editor aria-label="Editor"></section>
+        <div class="pg-editor-area">
+          <nav class="pg-files" data-files aria-label="Files" hidden></nav>
+          <section class="pg-editor" data-editor aria-label="Editor"></section>
+        </div>
         <div
           class="pg-divider-handle"
           data-divider
