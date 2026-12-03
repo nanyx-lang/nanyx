@@ -268,6 +268,40 @@ println(format(0.25m, ".0f cm"))
     |> assertRan "1500.0ms\n1.50s\n1.5s\n   1.500s|\n-3.00ms\n0.0s\n1,000,000,000ns\n2500.0m\n2.5km\n25cm\n"
 
 [<Fact>]
+let ``Run - a clock writes the first segment whole and pads each after it to the digits its unit can count`` () =
+    runSource
+        """def clock: Time(int) -> string = { t -> "{t:g [hr:]min:s}" }
+
+for [3127s, 6330s, 307s, 7s, 0s, 36000s] | t -> println(clock(t))
+println("{90061s:g [d ][hr:]min:s}")
+println("{7025ms:g s.ms}")
+println("{65250ms:.3f min:s}")
+println("{-307s:g [hr:]min:s}")
+println("{3127s:.0f hr:min}")
+"""
+    |> assertRan "52:07\n1:45:30\n5:07\n0:07\n0:00\n10:00:00\n1 01:01:01\n7.025\n1:05.250\n-5:07\n0:52\n"
+
+[<Fact>]
+let ``Run - a segment list rounds its last segment first, so that the rounding carries`` () =
+    runSource
+        """println("{119960ms:.0f min:s}")
+println("{65250ms:.1f [hr:]min:s}")
+println("{3599999ms:.1f [hr:]min:s}")
+"""
+    |> assertRan "2:00\n1:05.3\n1:00:00.0\n"
+
+[<Fact>]
+let ``Run - segments separated by spaces are written with their units' names, without the zeros at the end`` () =
+    runSource
+        """println("{6330s:g hr min s}")
+println("{5400s:g hr min s}")
+println("{3127s:g [hr ]min s}")
+println("{5430s:g hr min}")
+println("{0s:g [hr ]min s}")
+"""
+    |> assertRan "1hr 45min 30s\n1hr 30min\n52min 7s\n1hr 30.5min\n0min\n"
+
+[<Fact>]
 let ``Run - a derived dimension is written in its own units or its parts' display units, and a sized storage as a float`` () =
     runSource
         """dimension Length(float)

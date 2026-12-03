@@ -187,6 +187,80 @@ module internal FormatSpecs =
                     if finish = text.Length then Ok powers else from (finish + 1) (if text[finish] = byte '*' then 1 else -1) powers
         from 0 1 (List.replicate count 0)
 
+    /// Whether `b` is part of a unit's name in a segment list, as `fmtIsNameByte` reads it.
+    let private isNameByte (b: byte) =
+        (b >= byte 'a' && b <= byte 'z') || (b >= byte 'A' && b <= byte 'Z') || (b >= byte '0' && b <= byte '9') || b = byte '_' || b >= 128uy
+
+    /// Whether `b` starts a unit's name in a segment list, as `fmtIsNameStart` reads it.
+    let private isNameStart (b: byte) =
+        (b >= byte 'a' && b <= byte 'z') || (b >= byte 'A' && b <= byte 'Z') || b >= 128uy
+
+    /// Where the run of bytes of `text` from `at` that `keep` keeps ends.
+    let private runEnd (keep: byte -> bool) (text: byte array) (at: int) =
+        let mutable i = at
+        while i < text.Length && keep text[i] do i <- i + 1
+        i
+
+    /// Where the separator of `text` from `at` ends, as `fmtSeparatorEnd` reads it.
+    let private separatorEnd = runEnd (fun b -> b <> byte '[' && b <> byte ']' && not (isNameByte b))
+
+    /// Whether `text` from `at` has a `[`, or two or more names and no `*` or `/`, as `fmtLooksSegmented` reads it.
+    let private looksSegmented (text: byte array) (at: int) =
+        let rec from (i: int) (names: int) =
+            if i >= text.Length then names >= 2
+            elif text[i] = byte '[' then true
+            elif text[i] = byte '*' || text[i] = byte '/' then false
+            elif isNameStart text[i] then from (runEnd isNameByte text i) (names + 1)
+            else from (i + 1) names
+        from at 0
+
+    /// The space of `spec` after which its segment list starts, as `fmtSegmentsStart` finds it, if it has one.
+    let private segmentsStart (spec: byte array) =
+        [ 0 .. spec.Length - 1 ]
+        |> List.tryFind (fun i ->
+            spec[i] = byte ' ' && i + 1 < spec.Length && (isNameStart spec[i + 1] || spec[i + 1] = byte '[') && looksSegmented spec (i + 1))
+
+    /// What a segment list's number spec, `number`, says, as `fmtSegmentPrecision` does: a precision, a type of `f`,
+    /// `F`, `g` or `G`, or both, or neither.
+    let private segmentNumber (number: byte array) : Bad option =
+        let dotted = number.Length > 0 && number[0] = byte '.'
+        let digitsEnd = if dotted then runEnd (fun b -> b >= byte '0' && b <= byte '9') number 1 else 0
+        let typed = digitsEnd < number.Length && "fFgG".Contains(char number[digitsEnd])
+        let finish = if typed then digitsEnd + 1 else digitsEnd
+        if dotted && digitsEnd = 1 then Some { At = 1; Expected = "a digit after the `.`" }
+        elif finish < number.Length then Some { At = finish; Expected = "a precision and a type before the units of a segment list, as in `.1f`" }
+        else None
+
+    /// What a unit quantity of `dimension` with the units `units`, the largest first, says of the segment list of
+    /// `spec` after its space `space`, as `fmtSegmentPrecision` and `fmtReadSegments` do (see `__measuredTryFormat`).
+    let private segments (dimension: string) (units: string list) (spec: byte array) (space: int) : Bad option =
+        let bad at expected = Some { At = at; Expected = expected }
+        let start = space + 1
+        let rec read (at: int) (required: bool) (previous: (string * int) option) =
+            let optional = at < spec.Length && spec[at] = byte '['
+            let nameAt = if optional then at + 1 else at
+            let nameEnd = runEnd isNameByte spec nameAt
+            let name = System.Text.Encoding.UTF8.GetString(spec[nameAt .. nameEnd - 1])
+            let afterEnd = separatorEnd spec nameEnd
+            let after = spec[nameEnd .. afterEnd - 1]
+            if optional && required then bad at "a unit: a segment in `[` and `]` comes before the others"
+            else
+                match units |> List.tryFindIndex ((=) name) with
+                | None -> bad nameAt $"the name of a unit of {dimension}: {unitList units}"
+                | Some index ->
+                    match previous with
+                    | Some (previousName, previousIndex) when index <= previousIndex -> bad nameAt $"a unit smaller than `{previousName}`"
+                    | _ when optional ->
+                        if after.Length = 0 then bad nameEnd $"a separator after `{name}`, before the `]`"
+                        elif afterEnd >= spec.Length || spec[afterEnd] <> byte ']' then bad afterEnd "a `]`"
+                        else read (afterEnd + 1) false (Some (name, index))
+                    | _ when afterEnd >= spec.Length -> if after.Length = 0 then None else bad afterEnd "a unit after the separator"
+                    | _ when after.Length = 0 -> bad nameEnd $"a separator after `{name}`"
+                    | _ -> read afterEnd true (Some (name, index))
+        match segmentNumber spec[.. space - 1] with
+        | Some numberBad -> Some numberBad
+        | None -> read start false None
+
     /// What a unit quantity says of `spec`, as `__measuredTryFormat` does: a float's spec, then after a space one of
     /// `units`, or a composite of the units of its base parts whose powers make the dimension, or a float's spec alone. A
     /// spec a float rejects that has text after its last space names no unit, or one of the wrong dimension.
@@ -217,7 +291,8 @@ module internal FormatSpecs =
         | bad, _ -> bad
 
     /// Why a value that is `formatted` doesn't take `spec`, as its `tryFormat` would give `#badFormat`, or `None` when it
-    /// takes it. Every value takes the empty spec.
+    /// takes it. Every value takes the empty spec. A unit quantity's spec with a segment list after a space,
+    /// `"g [hr:]min:s"`, is read as one (see `segments`), and any other as a float's spec and a unit (see `measured`).
     let check (formatted: Formatted) (spec: string) : Bad option =
         let bytes = System.Text.Encoding.UTF8.GetBytes spec
         let readBy (takes: Parsed -> Bad option) =
@@ -231,7 +306,10 @@ module internal FormatSpecs =
             | Formatted.Float -> readBy float
             | Formatted.Text -> readBy text
             | Formatted.Instant -> instant bytes
-            | Formatted.Measured(dimension, units, partUnits, powers, parts) -> measured dimension units partUnits powers parts bytes
+            | Formatted.Measured(dimension, units, partUnits, powers, parts) ->
+                match segmentsStart bytes with
+                | Some space -> segments dimension units bytes space
+                | None -> measured dimension units partUnits powers parts bytes
 
     /// What a hole of a string pattern with the spec `spec` and no type written reads (see `StringPatterns`): an `int`
     /// for `d`, `b`, `o`, `x` and `X`, a `float` for `e`, `f`, `g` and `%` in either case, and a `string` for any other

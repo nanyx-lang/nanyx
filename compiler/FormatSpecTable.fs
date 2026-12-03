@@ -80,6 +80,19 @@ let rows: (string * string * string * Outcome) list =
       "Time", "1500ms", ".1f ms ", Rejects(3, "the end of the spec")
       "Time", "1500ms", ".1f s/ms", Rejects(4, "units that make Time: `s/ms` makes a number")
       "Time", "1500ms", ".1f s*s", Rejects(4, "units that make Time: `s*s` makes Time * Time")
+      "Time", "1500ms", "g [hr:]min:s", Takes
+      "Time", "1500ms", ".3f [d ][hr:]min:s", Takes
+      "Time", "1500ms", " hr min s", Takes
+      "Time", "1500ms", "F s.ms", Takes
+      "Time", "1500ms", ".1x [hr:]min:s", Rejects(2, "a precision and a type before the units of a segment list, as in `.1f`")
+      "Time", "1500ms", "+g hr:min", Rejects(0, "a precision and a type before the units of a segment list, as in `.1f`")
+      "Time", "1500ms", ". hr:min", Rejects(1, "a digit after the `.`")
+      "Time", "1500ms", "g hr:parsec", Rejects(5, "the name of a unit of Time: `d`, `hr`, `min`, `s`, `ms`, `us` or `ns`")
+      "Time", "1500ms", "g min:hr", Rejects(6, "a unit smaller than `min`")
+      "Time", "1500ms", "g min:[hr:]s", Rejects(6, "a unit: a segment in `[` and `]` comes before the others")
+      "Time", "1500ms", "g [hr:min:s", Rejects(6, "a `]`")
+      "Time", "1500ms", "g [hr]min:s", Rejects(5, "a separator after `hr`, before the `]`")
+      "Time", "1500ms", "g hr:min:", Rejects(9, "a unit after the separator")
       "Time * Time", "1500ms * 2s", ".1f s*s", Takes
       "Time * Time", "1500ms * 2s", "8.3e ms*s", Takes
       "Time * Time", "1500ms * 2s", ".1f s", Rejects(4, "units that make Time * Time: `s` makes Time")
