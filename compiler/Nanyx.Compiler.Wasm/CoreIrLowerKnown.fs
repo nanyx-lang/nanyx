@@ -23,6 +23,10 @@ type KnownMember =
     /// A closure over `wrapper`, the wrapper of the top-level function `wrapped`, at the type `at`: a call to it is a
     /// call to `wrapped` at that type.
     | KnownFunction of wrapper: string * wrapped: string * at: Ty
+    /// A closure over `wrapper`, the wrapper of `wrapped`, a definition that requires contexts, derived from the parts
+    /// of a type (`Interval.loop` as `Iterable`'s member for `Interval(int)`), at the type `at`, where every member of
+    /// the contexts it requires is known, as `inner` says: a call to it is a call to `wrapped` specialised on them.
+    | KnownDerived of wrapper: string * wrapped: string * at: Ty * inner: (ContextMemberKey * KnownMember) list
     /// `closure`, the static closure over `lifted`, a lifted lambda that captures nothing: a call to it is a call to
     /// `lifted` with the closure as its environment.
     | KnownLambda of lifted: string * closure: Atom
