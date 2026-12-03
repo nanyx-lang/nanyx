@@ -24,7 +24,9 @@ module Attributes =
           /// `providedExport`): the call of the host's `provide` in it, as an entry point's call of `run` is.
           Provided: EntryPoint list
           /// The defs marked `@test`, which a test build runs (see `testAttribute`).
-          Tests: MarkedTest list }
+          Tests: MarkedTest list
+          /// The defs marked `@keepsDimension`, by name (see `keepsDimensionAttribute`).
+          KeepDimension: Identifier list }
 
     /// The attribute that marks a definition as the program's entry point: `@entry def main = { ... }`.
     let entryAttribute = "entry"
@@ -32,6 +34,33 @@ module Attributes =
     /// The attribute that marks a definition as a test, which a test build runs and every other build leaves out:
     /// `` @test def `adds points` = { ... } ``.
     let testAttribute = "test"
+
+    /// The attribute that marks a conversion of a number to another number type as one that keeps a measured value's
+    /// dimension: `@keepsDimension export def int.toFloat: int -> float`, so that it takes a `Time(int)` to a
+    /// `Time(float)` too. The number is its first parameter, and the conversion may take more after it. A measured value
+    /// is its number of default storage units, so the conversion is the same function of it (see `MeasuredConversions`).
+    let keepsDimensionAttribute = "keepsDimension"
+
+    /// The number types a measured value is stored as, which a def marked `@keepsDimension` takes and gives.
+    let private numberTypes =
+        set ([ "int"; "float"; F32.name ] @ (SizedInteger.all |> List.map SizedInteger.name))
+
+    /// The error for `@keepsDimension`, written at `span`, on the def `name` whose written type is `typeOpt`, if that is
+    /// not a conversion of a number to another number type, `int -> float`, perhaps with more parameters after the
+    /// number, as `float, (#round | #floor) -> int` has.
+    let private keepsDimensionError (span: SourceSpan) (name: Identifier) (typeOpt: TypeExpr option) =
+        let isNumber (typeExpr: TypeExpr) = match typeExpr.Kind with TypeName typeName -> numberTypes.Contains typeName | _ -> false
+        let firstIsNumber (input: TypeExpr) =
+            match input.Kind with
+            | TypeTuple(first :: _) -> isNumber first
+            | _ -> isNumber input
+        match typeOpt with
+        | Some (Kind (TypeFunc(input, output))) when firstIsNumber input && isNumber output -> None
+        | _ ->
+            Some (
+                Diagnostics.at DiagnosticCodes.MisplacedAttribute span
+                    $"It marks a conversion of a number to another number type, written as `def {name}: int -> float`, which keeps a measured value's dimension"
+                |> Diagnostics.about $"@{keepsDimensionAttribute}")
 
     /// The argument of `@test(#io)`, which runs a test with the console host's real `Console`, `Env` and `FileSystem`
     /// (see `Hosts.ioTestContexts`).
@@ -499,6 +528,7 @@ module Attributes =
         let imports = ResizeArray<string * SourceSpan>()
         let provided = ResizeArray<TopLevelItem * EntryPoint>()
         let tests = ResizeArray<MarkedTest>()
+        let keepDimension = ResizeArray<Identifier>()
         let rec loop (remaining: TopLevelItem list) (acc: TopLevelItem list) (entries: (EntryPoint * TopLevelItem) list) (externs: (string * Extern * SourceSpan) list) (errors: Diagnostic list) =
             match remaining with
             | [] -> List.rev acc, List.rev entries, List.rev externs, List.rev errors
@@ -576,14 +606,21 @@ module Attributes =
                             |> Diagnostics.about $"@{name}")
                     | _ -> keywordKindError name attribute.Span argument
                 loop rest (def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ Option.toList error @ errors)
+            | Kind (Attribute(name, Some argument)) :: rest when name = keepsDimensionAttribute ->
+                let error = Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument argument.Span "It takes no argument" |> Diagnostics.about $"@{name}"
+                loop rest acc entries externs (error :: errors)
+            | Kind (Attribute(name, None)) as attribute :: (Kind (Def (ValueDef(_, defName, typeOpt, _))) as def) :: rest when name = keepsDimensionAttribute ->
+                let error = keepsDimensionError attribute.Span defName typeOpt
+                if error.IsNone then keepDimension.Add defName
+                loop rest (def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ Option.toList error @ errors)
             // `@baseUnit` and `@storageUnit` mark a dimension's default display and storage units, which the unit's
             // declaration, after them, is checked with (see `Units`).
             | attribute :: (next :: _ as rest) when UnitSyntax.isUnitAttributeDeclaration attribute next ->
                 loop rest (attribute :: acc) entries externs errors
-            | Kind (Attribute(name, _)) as attribute :: rest when name <> entryAttribute && name <> Externs.attribute && name <> componentAttribute && name <> componentImportAttribute && name <> testAttribute ->
+            | Kind (Attribute(name, _)) as attribute :: rest when name <> entryAttribute && name <> Externs.attribute && name <> componentAttribute && name <> componentImportAttribute && name <> testAttribute && name <> keepsDimensionAttribute ->
                 let error =
                     Diagnostics.at DiagnosticCodes.UnknownAttribute attribute.Span
-                        $"A definition can have '@{entryAttribute}', '@{testAttribute}', '@{Externs.attribute}', '@{componentAttribute}', '@{componentImportAttribute}' or '@{allowAttribute}'"
+                        $"A definition can have '@{entryAttribute}', '@{testAttribute}', '@{Externs.attribute}', '@{componentAttribute}', '@{componentImportAttribute}', '@{keepsDimensionAttribute}' or '@{allowAttribute}'"
                     |> Diagnostics.about $"@{name}"
                 loop rest acc entries externs (error :: errors)
             | Kind (Attribute(name, Some argument)) :: rest when name = entryAttribute ->
@@ -624,7 +661,12 @@ module Attributes =
                 // The host's prelude is imported into every module of the program, not here (see `Library`).
                 let entryImport = match host with Some host when not entries.IsEmpty || provided.Count > 0 -> [ hostImport host ] | _ -> []
                 let wrappers = provided |> Seq.map fst |> List.ofSeq
-                let components = { Exports = List.ofSeq components; Imports = List.ofSeq imports; Provided = provided |> Seq.map snd |> List.ofSeq; Tests = List.ofSeq tests }
+                let components =
+                    { Exports = List.ofSeq components
+                      Imports = List.ofSeq imports
+                      Provided = provided |> Seq.map snd |> List.ofSeq
+                      Tests = List.ofSeq tests
+                      KeepDimension = List.ofSeq keepDimension }
                 let dispatcher = if testBuild && tests.Count > 0 then [ dispatcherOf (List.ofSeq tests) ] else []
                 Ok (entryImport @ items @ wrappers @ dispatcher @ List.map snd entries, List.map fst entries, components)
             | errors -> Error errors

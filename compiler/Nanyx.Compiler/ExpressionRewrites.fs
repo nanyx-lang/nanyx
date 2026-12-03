@@ -124,6 +124,10 @@ module internal ExpressionRewrites =
                 // rewritten, the one passed through the call as read.
                 | FunctionCall(_, _, args), Some { Kind = FunctionCall(callee, span, readArgs) } when wrapsAnArgument args readArgs ->
                     FunctionCall(callee, span, List.map2 rewrapped args readArgs)
+                // So does a pipe read as such a call, as `t \toFloat` of a measured value is read with the value's number
+                // (see `MeasuredConversions`): the value piped, and the arguments after it, as they are rewritten.
+                | Pipe(value, _, _, args), Some { Kind = FunctionCall(callee, span, readArgs) } when wrapsAnArgument (value :: args) readArgs ->
+                    FunctionCall(callee, span, List.map2 rewrapped (value :: args) readArgs)
                 // The typed tree can hold the call already, as it does in a top-level def's value: it keeps its arguments
                 // as they are rewritten, rather than becoming the call as first read, whose operands are not.
                 | FunctionCall(name, _, args), Some { Kind = FunctionCall(callee, _, readArgs) } when name = callee && args.Length = readArgs.Length -> kind

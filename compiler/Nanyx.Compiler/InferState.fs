@@ -393,6 +393,12 @@ type InferState =
             /// The defaults of the parameters of each def and context's member that has some, by its symbol: those of the
             /// module's own, and of those it imports (see `FieldDefaults.fillParameters`).
             ParameterDefaults: Map<SymbolId, NamedDefaults>;
+            /// The names of the module's top-level defs marked `@keepsDimension` (see `Attributes.keepsDimensionAttribute`).
+            /// A def's symbol is put in `KeepsDimension` when it is declared.
+            DeclaredKeepDimension: Set<Identifier>;
+            /// The defs marked `@keepsDimension`, by symbol: the module's own and those it imports. A call of one with a
+            /// measured value gives a value of its dimension (see `MeasuredConversions`).
+            KeepsDimension: Set<SymbolId>;
             /// The calls of the functions that give parameters' defaults that a direct call fills in, each of the type
             /// expected of it (see `FieldDefaults.fillParameters`).
             DefaultCalls: Set<NodeId>;
@@ -658,6 +664,8 @@ let emptyState =
             NamedLiterals = Map.empty;
             MissingFields = Map.empty;
             ParameterDefaults = Map.empty;
+            DeclaredKeepDimension = Set.empty;
+            KeepsDimension = Set.empty;
             DefaultCalls = Set.empty;
             LambdaDefaults = Map.empty;
             FilledArguments = Map.empty;
@@ -788,7 +796,10 @@ let internal declareSymbol (declarer: Declarer) (holder: NodeId) (name: string) 
                 ParameterDefaults =
                     match parameterDefaults with
                     | Some defaults -> state.ParameterDefaults |> Map.add symbol.Id defaults
-                    | None -> state.ParameterDefaults }
+                    | None -> state.ParameterDefaults
+                KeepsDimension =
+                    if declarer = DefValue && kind = TopLevelValue && state.DeclaredKeepDimension.Contains name then state.KeepsDimension.Add symbol.Id
+                    else state.KeepsDimension }
 
 /// Records that the function `name` requires `contexts`, and the type it declares without them, if it writes one.
 let internal registerContextRequirement (state: InferState) (name: Identifier) (contexts: TypeExpr list) (signature: TypeExpr option) =

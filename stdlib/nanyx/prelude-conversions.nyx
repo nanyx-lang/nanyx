@@ -37,18 +37,22 @@ export def int.toU64: int -> #some(U64) | #outOfRange = { n ->
   if n >= 0 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def int.toF32: int -> F32 = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def I8.toInt: I8 -> int = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def I8.toI16: I8 -> I16 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def I8.toI32: I8 -> I32 = { n ->
   __nanyx_int_cast(n)
 }
@@ -69,14 +73,17 @@ export def I8.toU64: I8 -> #some(U64) | #outOfRange = { n ->
   if n >= 0 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def I8.toFloat: I8 -> float = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def I8.toF32: I8 -> F32 = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def I16.toInt: I16 -> int = { n ->
   __nanyx_int_cast(n)
 }
@@ -85,6 +92,7 @@ export def I16.toI8: I16 -> #some(I8) | #outOfRange = { n ->
   if n >= -128 and n <= 127 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def I16.toI32: I16 -> I32 = { n ->
   __nanyx_int_cast(n)
 }
@@ -105,14 +113,17 @@ export def I16.toU64: I16 -> #some(U64) | #outOfRange = { n ->
   if n >= 0 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def I16.toFloat: I16 -> float = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def I16.toF32: I16 -> F32 = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def I32.toInt: I32 -> int = { n ->
   __nanyx_int_cast(n)
 }
@@ -141,14 +152,17 @@ export def I32.toU64: I32 -> #some(U64) | #outOfRange = { n ->
   if n >= 0 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def I32.toFloat: I32 -> float = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def I32.toF32: I32 -> F32 = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def U8.toInt: U8 -> int = { n ->
   __nanyx_int_cast(n)
 }
@@ -157,34 +171,42 @@ export def U8.toI8: U8 -> #some(I8) | #outOfRange = { n ->
   if n <= 127 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def U8.toI16: U8 -> I16 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def U8.toI32: U8 -> I32 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def U8.toU16: U8 -> U16 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def U8.toU32: U8 -> U32 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def U8.toU64: U8 -> U64 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def U8.toFloat: U8 -> float = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def U8.toF32: U8 -> F32 = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def U16.toInt: U16 -> int = { n ->
   __nanyx_int_cast(n)
 }
@@ -197,6 +219,7 @@ export def U16.toI16: U16 -> #some(I16) | #outOfRange = { n ->
   if n <= 32_767 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def U16.toI32: U16 -> I32 = { n ->
   __nanyx_int_cast(n)
 }
@@ -205,22 +228,27 @@ export def U16.toU8: U16 -> #some(U8) | #outOfRange = { n ->
   if n <= 255 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def U16.toU32: U16 -> U32 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def U16.toU64: U16 -> U64 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def U16.toFloat: U16 -> float = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def U16.toF32: U16 -> F32 = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def U32.toInt: U32 -> int = { n ->
   __nanyx_int_cast(n)
 }
@@ -245,14 +273,17 @@ export def U32.toU16: U32 -> #some(U16) | #outOfRange = { n ->
   if n <= 65_535 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def U32.toU64: U32 -> U64 = { n ->
   __nanyx_int_cast(n)
 }
 
+@keepsDimension
 export def U32.toFloat: U32 -> float = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def U32.toF32: U32 -> F32 = { n ->
   __nanyx_to_float(n)
 }
@@ -285,20 +316,24 @@ export def U64.toU32: U64 -> #some(U32) | #outOfRange = { n ->
   if n <= 4_294_967_295 then #some(__nanyx_int_cast(n)) else #outOfRange
 }
 
+@keepsDimension
 export def U64.toFloat: U64 -> float = { n ->
   __nanyx_to_float(n)
 }
 
+@keepsDimension
 export def U64.toF32: U64 -> F32 = { n ->
   __nanyx_to_float(n)
 }
 
 --| `x` as the nearest `F32`, or an infinity past the largest `F32`.
+@keepsDimension
 export def float.toF32: float -> F32 = { x ->
   __nanyx_to_float(x)
 }
 
 --| `x` as a `float`, which holds every `F32` exactly.
+@keepsDimension
 export def F32.toFloat: F32 -> float = { x ->
   __nanyx_to_float(x)
 }
@@ -318,6 +353,7 @@ def wholeOf: float, (#truncate | #round | #floor | #ceil) -> float = { x, mode -
 
 --| `x` as an `int`, made whole as `mode` says: `float.toInt(2.5, #round)` is 3. A value that is
   NaN, infinite or past the range of `int` stops the program; see [`float.tryToInt`].
+@keepsDimension
 export def float.toInt: float, (#truncate | #round | #floor | #ceil) -> int = { x, mode ->
   __nanyx_float_to_int(wholeOf(x, mode))
 }
