@@ -403,21 +403,25 @@ const tests = [
     assert.equal((await treeOf(page)).open, "src/greetings.nyx");
     if (await canCheck()) await page.locator('[data-file="src/greetings.nyx"] .pg-file-error').waitFor({ timeout: 60_000 });
   }],
-  ["+ File makes a script a package, its statements its @entry, and adds the file", async () => {
-    await page.selectOption("[data-examples]", menuExamples.find((example) => example.files.length === 1 && !example.readOnly).id);
-    await setEditor('println("still runs")\n');
-    pathAnswer = "src/shapes.nyx";
-    await page.click("[data-add-file]");
-    pathAnswer = null;
-    assert.deepEqual(await treeOf(page), { files: ["playground.nyxp", "src/main.nyx", "src/shapes.nyx"], open: "src/shapes.nyx" });
-    assert.match(await editorText(), /^module shapes/);
-    await openFile(page, "src/main.nyx");
-    assert.match(await editorText(), /^module main\n\n@entry\ndef main = \{\n {2}println\("still runs"\)\n\}/);
-    await runToTheEnd();
-    const printed = await page.locator(".pg-run").last().innerText();
-    const kept = await page.evaluate(() => localStorage.getItem("nanyx.playground.files"));
-    assert.match(printed, /still runs/, `the program, as the page keeps it: ${kept}`);
-    assert.equal(await page.locator(".pg-run").last().locator(".pg-diagnostic").count(), 0);
+  ["+ File makes a script a package, its statements its @entry, and adds the file, every time", async () => {
+    // Six times, each from a script just typed, so that a run that races the conversion, or a check of the script
+    // that ends after it, can't pass by luck.
+    for (let time = 1; time <= 6; time++) {
+      await page.selectOption("[data-examples]", menuExamples.find((example) => example.files.length === 1 && !example.readOnly).id);
+      await setEditor(`println("still runs ${time}")\n`);
+      pathAnswer = `src/shapes${time}.nyx`;
+      await page.click("[data-add-file]");
+      pathAnswer = null;
+      assert.deepEqual(await treeOf(page), { files: ["playground.nyxp", "src/main.nyx", `src/shapes${time}.nyx`], open: `src/shapes${time}.nyx` });
+      assert.match(await editorText(), new RegExp(`^module shapes${time}`));
+      await openFile(page, "src/main.nyx");
+      assert.match(await editorText(), new RegExp(`^module main\\n\\n@entry\\ndef main = \\{\\n {2}println\\("still runs ${time}"\\)\\n\\}`));
+      await run();
+      const printed = await page.locator(".pg-run").last().innerText();
+      const kept = await page.evaluate(() => localStorage.getItem("nanyx.playground.files"));
+      assert.match(printed, new RegExp(`still runs ${time}`), `time ${time}, the output: ${printed}\nthe program, as the page keeps it: ${kept}`);
+      assert.equal(await page.locator(".pg-run").last().locator(".pg-diagnostic").count(), 0, printed);
+    }
   }],
   ["a link that doesn't decode opens hello world and says so", async () => {
     // From another page, since going from the playground to it changes only the fragment.
