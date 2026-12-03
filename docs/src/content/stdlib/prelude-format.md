@@ -108,7 +108,7 @@ align][sign][z][#][0][width][grouping][.precision][type]`, where
 - `grouping` is `,` or `_`, written between each three digits of a number's whole part, or `_`
   between each four of a binary, octal or hexadecimal one;
 - `precision` is a float's digits after its point (`f`, `e`, `%`) or its significant figures
-  (`g`, which must have one), or the most characters of a string, which is cut to them. With
+  (`g`), or the most characters of a string, which is cut to them. With
   none, `f`, `e` and `%` write as many digits after the point as the value needs to be read back
   exactly, and no point if it needs none: `format(5.0, "f")` is `"5"`, `format(5.5, "f")` is
   `"5.5"`, and `format(0.25, "%")` is `"25%"`. This is where it parts from Python's, whose
@@ -117,9 +117,11 @@ align][sign][z][#][0][width][grouping][.precision][type]`, where
   hexadecimal, `e` and `E` with an exponent, `f` and `F` with a fixed point, `g` and `G` to the
   precision's significant figures, `format(1234.5678, ".3g")` is `"1.23e+03"` and
   `format(0.000123456, ".2g")` is `"0.00012"`, with a fixed point or an exponent, whichever is
-  shorter, `%` as a percentage. `g` with no precision is an error: to write a value as it is,
-  leave the spec out. An integer takes them all, and is written as a float
-  by `e`, `f`, `g` and `%`. A float takes `e` to `%`. A string, a char and a bool take `s`.
+  shorter, `%` as a percentage. `g` with no precision writes the number as it prints, as no type
+  does, `format(2.5, "8g")` is `"     2.5"`, and `G` the same with an `E`: it is there to have a
+  type to write before a unit, as in `"{distance:g km}"`. Python's writes 6 significant figures.
+  An integer takes them all, and is written as a float by `e`, `f`, `%` and a `g` with a
+  precision. A float takes `e` to `%`. A string, a char and a bool take `s`.
 
 A number is right-aligned and text left-aligned unless `align` says otherwise. A float is
 written to about 15 significant digits, as it is held, with the digits after those zeros, and is

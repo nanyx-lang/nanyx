@@ -344,10 +344,14 @@ spec's end, or else in the unit it prints in, then the unit:
 println(format(1500ms, ".1f ms"))
 println(format(1500ms, "+.2f"))
 println(format(2hr, ",.0f s"))
+println(format(5430s, "g min"))
 -- 1500.0ms
 -- +1.50s
 -- 7,200s
+-- 90.5min
 ```
+
+`g` with no precision writes the number as it prints, so `"{elapsed:g min}"` names a unit and leaves the number as it is.
 
 The spec may name any unit of the dimension the module can write, a derived dimension's own units among them, `kmh`,
 or a composite of its base parts' units, joined by `*` and `/` and read from the left, whose powers make the dimension:
