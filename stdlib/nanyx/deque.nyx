@@ -1,0 +1,161 @@
+--| Immutable double-ended queues: values put in and taken out at either end.
+
+  A `Deque(a)` holds values in a row, and [`Deque.pushFront`], [`Deque.pushBack`],
+  [`Deque.popFront`] and [`Deque.popBack`] add and take them at either end, as a work-stealing
+  scheduler, a sliding window or an undo history with a limit needs. It holds two lists, the front
+  in order and the back reversed, as a [`Queue`](queue) does. A pop from an end whose list has run
+  out moves half of the other list over, so each value is moved only a few times, and each of the
+  four takes constant time averaged over all the calls. Nothing about a deque changes once it is
+  made: each gives back a new deque, and the old one still holds what it held.
+
+  Two deques are `==` when they hold equal values in the same order, however each splits them
+  between its two lists, and [`Deque.hash`] agrees. [`Deque.toString`] writes one as
+  `Deque[1, 2, 3]`, the front first.
+
+  Each function is attached to `Deque`, so with `import nanyx/collections` it is called as
+  `Deque.pushBack(d, 5)`, or as `d \pushBack(5)`. A literal makes one, the first value at the front:
+  `Deque[1, 2, 3]`, or `[1, 2, 3]` where a deque is expected.
+module deque
+
+export type Deque(a) = protected (front: list(a), back: list(a), length: int)
+
+--| The deque with nothing in it.
+export def Deque.empty: Deque(a) = Deque(front = [], back = [], length = 0)
+
+--| A deque holding `xs`, the first of them at the front.
+export def Deque.fromList: list(a) -> Deque(a) = { xs ->
+  Deque(front = xs, back = [], length = list.length(xs))
+}
+
+--| A deque holding `xs`, the first of them at the front. What a literal builds a deque with,
+  `Deque[1, 2, 3]`, or `[1, 2, 3]` where a deque is expected.
+export def Deque.fromArray: Array(a) -> Deque(a) = { xs ->
+  Deque.fromList(list.fromArray(xs))
+}
+
+--| A deque holding the elements of `s`, pulled now, the first of them at the front. It requires the
+  contexts the sequence's steps do.
+export def Deque.fromSeq: [c] ([c] seq(a)) -> Deque(a) = { s ->
+  Deque.fromList(seq.toList(s))
+}
+
+--| A deque of what `block` emits, through [`Emit`], the first at the front. The same as
+  `list.build(block) \Deque.fromList`.
+export def Deque.build: [c] ([c, Emit(a)] () -> ()) -> Deque(a) = { block ->
+  Deque.fromList(list.build(block))
+}
+
+--| `deque` with `value` at the front of it.
+export def Deque.pushFront: Deque(a), a -> Deque(a) = { deque, value ->
+  Deque(front = [value, ...deque.front], back = deque.back, length = deque.length + 1)
+}
+
+--| `deque` with `value` at the back of it.
+export def Deque.pushBack: Deque(a), a -> Deque(a) = { deque, value ->
+  Deque(front = deque.front, back = [value, ...deque.back], length = deque.length + 1)
+}
+
+--| `values`, which are in order, split into a deque: the first `frontLength` of them the front list,
+  and the rest, reversed, the back.
+def splitAt: list(a), int, int -> Deque(a) = { values, frontLength, length ->
+  Deque(
+    front = list.take(values, frontLength)
+    back = list.reverse(list.skip(values, frontLength))
+    length = length
+  )
+}
+
+--| The value at the front of `deque` and the deque behind it, or `#empty` when it is empty.
+export def Deque.popFront: Deque(a) -> #some(a, Deque(a)) | #empty = { deque ->
+  match deque.front
+    | [first, ...rest] -> #some(
+      first
+      Deque(front = rest, back = deque.back, length = deque.length - 1)
+    )
+    | [] ->
+      match deque.back
+        | [] -> #empty
+        | [only] -> #some(only, Deque.empty)
+        | _ -> Deque.popFront(splitAt(list.reverse(deque.back), deque.length // 2, deque.length))
+}
+
+--| The value at the back of `deque` and the deque in front of it, or `#empty` when it is empty.
+export def Deque.popBack: Deque(a) -> #some(a, Deque(a)) | #empty = { deque ->
+  match deque.back
+    | [last, ...rest] -> #some(
+      last
+      Deque(front = deque.front, back = rest, length = deque.length - 1)
+    )
+    | [] ->
+      match deque.front
+        | [] -> #empty
+        | [only] -> #some(only, Deque.empty)
+        | _ -> Deque.popBack(splitAt(deque.front, deque.length // 2, deque.length))
+}
+
+--| The value at the front of `deque`, or `#empty` when it is empty. It reads it where it is, from
+  the end of the back list when the front list has run out.
+export def Deque.peekFront: Deque(a) -> #some(a) | #empty = { deque ->
+  match deque.front
+    | [first, ..._] -> #some(first)
+    | [] -> list.last(deque.back)
+}
+
+--| The value at the back of `deque`, or `#empty` when it is empty.
+export def Deque.peekBack: Deque(a) -> #some(a) | #empty = { deque ->
+  match deque.back
+    | [last, ..._] -> #some(last)
+    | [] -> list.last(deque.front)
+}
+
+--| Whether `deque` has nothing in it.
+export def Deque.isEmpty: Deque(a) -> bool = { deque ->
+  deque.length == 0
+}
+
+--| How many values are in `deque`.
+export def Deque.length: Deque(a) -> int = { deque ->
+  deque.length
+}
+
+--| The values in `deque`, the front one first.
+export def Deque.toList: Deque(a) -> list(a) = { deque ->
+  deque.front ++ list.reverse(deque.back)
+}
+
+--| The values in `deque`, the front one first, as a sequence.
+export def Deque.toSeq: Deque(a) -> seq(a) = { deque ->
+  list.toSeq(Deque.toList(deque))
+}
+
+--| `f` called on each value in `deque`, the front one first, until it gives something other than
+  `#continue`, which is the result; `#done` when it reaches the back. A deque is [`Iterable`] by it,
+  so a `for` loop walks one.
+export def Deque.loop: [k] Deque(a), ([k] a -> #continue | r) -> #done | r = { deque, f ->
+  match list.loop(deque.front, f)
+    | #done -> list.loop(list.reverse(deque.back), f)
+    | stopped -> stopped
+}
+
+--| The elements of `d`, from the front, combined with `f`, in order, starting from the first: a
+  deque of `1` to `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first
+  element, gives `#empty`. To start from another value, use [`list.fold`].
+export def Deque.reduce: [c] Deque(a), ([c] a, a -> a) -> #some(a) | #empty = { d, f ->
+  list.reduce(Deque.toList(d), f)
+}
+
+--| Whether `p` and `q` hold equal values in the same order.
+export def Deque.`==`: [Eq(a)] Deque(a), Deque(a) -> bool = { p, q ->
+  p.length == q.length and Deque.toList(p) == Deque.toList(q)
+}
+
+--| The hash of the values in `deque`, in order: the same for any two deques `==` finds equal.
+export def Deque.hash: [Hash(a)] Deque(a) -> int = { deque ->
+  __listHashBy(0, Deque.toList(deque), hash)
+}
+
+--| `deque` as its literal is written, the front first: `Deque[1, 2, 3]`, and `Deque[]` when it is
+  empty.
+export def Deque.toString: [ToString(a)] Deque(a) -> string = { deque ->
+  "Deque{Deque.toList(deque)}"
+}
