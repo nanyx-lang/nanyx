@@ -68,7 +68,10 @@ with the compiler of its own version, and a manifest it shows writes `<the compi
   made without one. `SeededPackages.user` is the user's store, which the CLI, the language server and the tests use, and
   `SeededPackages.store` one at a cache and an index of the caller's. `PackageIndex.listing` seeds the store before it
   lists anything, and a build before it reads a package from the index; a store that can't be seeded reads no package
-  from the index, and the build stops with `NYX0309` and seeding's message (`Package.locked`). A process seeds each
+  from the index, and the build stops with `NYX0309` and seeding's message (`Package.locked`). A shipped package whose
+  manifest can't be read stops seeding with what is wrong with the manifest, even in `SeededPackages.inMemory`, which
+  only lists the compiler's own copies: before, it was left out of the list, and a build that asked for it said it
+  wasn't locked ([#3660](https://github.com/nanyx-lang/nanyx/issues/3660)). A process seeds each
   store once, and packs the shipped packages once for every store it seeds; a cache seeded already for this compiler
   isn't packed again. The test projects run with a cache of their own, made empty for each run (`TestPackageCache.fs`,
   and `TestPackageCache.cs` in the language server's), so a test run seeds this build's shipped packages and never meets

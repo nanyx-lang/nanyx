@@ -97,7 +97,10 @@ to compile it to WebAssembly, and grows with the rules the package implements
 ([#3261](https://github.com/nanyx-lang/nanyx/issues/3261)). The compiler's build writes it with the checked library:
 `Nanyx.Compiler.CheckedLibrary` writes `lint-builds/<sha>.wasm` beside `checked-library.bin`, with `lint-builds/build`,
 the build of the compiler that wrote it (`CheckedLibrary.build`), and `CheckedLibrary.targets` puts the folder beside
-each program that uses the compiler, and in what it publishes, so the release's archives carry it. `LintBuilds.make`
+each program that uses the compiler, and in what it publishes, so the release's archives carry it. It reads the
+packages the compiler ships from their own copies (`SeededPackages.inMemory`); when one of their manifests can't be read,
+as when the standard library has an error every manifest is checked against, it fails the build with what is wrong with
+them, each line as MSBuild writes an error ([#3660](https://github.com/nanyx-lang/nanyx/issues/3660)). `LintBuilds.make`
 reads a lint build from there first (`LintBuilds.shippedIn`), but only one of the files it was built from, by its
 SHA-256, and from this build of the compiler; then the package cache's; and builds one only when neither has it, as for
 a linter from the index or a path, or a compiler built from changed sources. The compiler built for the browser

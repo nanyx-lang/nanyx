@@ -166,6 +166,28 @@ let ``A store that can't be seeded stops a build that reads a package from the i
     )
 
 [<Fact>]
+let ``A shipped package whose manifest can't be read keeps its copies from being listed, and says why`` () =
+    use package =
+        new TempPackage(
+            [ "good/good.nyxp", withFinalNewline $"""(package = (name = "good", version = "0.1.0", sources = ["src/**/*.nyx"]), {consoleHostEntry})"""
+              "broken/broken.nyxp", "(package = (name = \"broken\", version = \n" ]
+        )
+    match SeededPackages.copiesIn [ "good", package.Path "good"; "broken", package.Path "broken" ] with
+    | Result.Error [ error ] -> Assert.StartsWith(Path.GetFullPath(package.Path "broken/broken.nyxp") + ":", error)
+    | other -> failwith $"%A{other}"
+    Assert.Equal<string list>([ "good" ], okOf (SeededPackages.copiesIn [ "good", package.Path "good" ] |> Result.mapError (String.concat "\n" >> List.singleton)) |> List.map _.Name)
+
+[<Fact>]
+let ``A shipped linter that can't be read because the store can't be seeded says why, not that it isn't locked`` () =
+    use package = new TempPackage([])
+    let store = { storeOf package with Seed = fun _ -> Result.Error [ "a manifest has an error" ] }
+    let linters, errors = Package.scriptLinters store Parser.Program.SourceSpan.none [ LintBuilds.officialEntry ]
+    Assert.Empty(linters)
+    let error = Assert.Single(errors)
+    Assert.Equal(DiagnosticCodes.ShippedPackagesNotSeeded.Code, error.Code)
+    Assert.EndsWith("a manifest has an error", error.Message)
+
+[<Fact>]
 let ``Listing a package seeds the store first, as the store it was made with says`` () =
     use package = new TempPackage([])
     let store = storeOf package
