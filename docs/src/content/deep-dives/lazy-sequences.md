@@ -139,7 +139,7 @@ standard library's `Slice`, `Stack`, `Queue` and mutable collections attach one 
   `[Iterable(c)] c -> ...` reads its argument's elements with `loop(xs, f)`, as `string.join` and `string.concat` do.
   Another of a function's contexts can name `elem`, so `[Iterable(c), ToString(elem)] c -> ()` prints each element.
 - **A def that writes no type is inferred to require it.** In such a def's body, a `for` loop over a type nothing has
-  settled reads it through `Iterable`, as `__toSeq(xs)` (`Loops.inferFor`), so
+  settled reads it through `Iterable`, as `__forEach(xs, ...)` (`Loops.inferFor`), so
   `def walk = { items -> for items | item -> println("{item}") }` is
   `[Iterable(α, elem = β), ToString(β), Console] α -> ()`. Its type doesn't name `elem`, so generalising it quantifies
   the associated types of the contexts it is found to require along with its own variables, and requires `ToString` of
@@ -151,7 +151,7 @@ standard library's `Slice`, `Stack`, `Queue` and mutable collections attach one 
   nothing can require `Iterable`, at the top level, a type nothing has settled is still a list, or in a sequence's block
   the sequence itself (`Loops.readsThroughIterable`).
   A loop over a list, an array, a sequence, a map or a set whose type is known where the loop is written still walks it directly;
-  one whose type is settled only after the loop goes through `__toSeq`.
+  one whose type is settled only after the loop goes through `__forEach`.
 
 The compiler doesn't insert `toSeq` wherever a `seq(a)` is expected and a `list(a)` is given: unification has no
 direction, so whether a conversion was inserted would depend on the order types become known; it would turn an eager
@@ -171,10 +171,20 @@ prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed 
 
 # `for` loops
 
-A `for` loop walks a `list`, `seq`, `map` or `set` as it is, and reads anything else as the prelude's `__toSeq(xs)`,
-`[Iterable(c)] c -> seq(elem)`, which is `seq.fromIterable(xs)`, its elements collected through `Iterable`
-(`Loops.inferFor`, `ForSyntax.toSeq`), so a user's type can be walked by attaching a `loop`. A loop rejects a range with no end written in place unless something that
-ends is walked beside it (NYX0217).
+A `for` loop walks a `list`, an array, a `seq`, a `map` or a `set` as it is, and anything else through `Iterable`, so a
+user's type can be walked by attaching a `loop` (`Loops.inferFor`). A loop over one such collection is read as the
+prelude's `__forEach(__iterating(xs), { x -> body })`, which calls the collection's `loop` with the loop's own lambda,
+giving `#continue` after each element (`ForSyntax.forEach`): nothing is made for an element, and the lambda's contexts
+are required where the loop is, as `loop` passes them on. `__iterating(xs)` gives `xs` beside an empty list of its
+elements' type, `(c, list(elem))`: its call finds the `Iterable` of `xs`, which fixes `elem`, before the lambda is
+checked, so that a body that reads `p.x` takes the elements' own type, where an instance found only once the whole call
+was checked would meet an open record `(x, …)`. The pair is made once for the loop, not for each element. A body that writes a `mut`
+the function declares writes the cell the lambda captures, as `list.fromIterable`'s does. A `for` over an interval of
+`int`s that sums into a `mut` went from 1,886 fuel and 5 allocations an element, when it was collected into a list and
+walked as a sequence, to 335 and none ([#3521](https://github.com/nanyx-lang/nanyx/issues/3521)). A loop that walks
+such a collection beside others reads it as `__toSeq(xs)`, `[Iterable(c)] c -> seq(elem)`, which is
+`seq.fromIterable(xs)`, its elements collected through `Iterable` (`ForSyntax.toSeq`), and pulls it in step with the
+others. A loop rejects a range with no end written in place unless something that ends is walked beside it (NYX0217).
 
 The backend walks a list, an array and a range of `int`s written in place with the core IR's `ForEach`, counting with
 the range's bounds rather than making the sequence (`Loops.inferFor` keeps the range as it is written;

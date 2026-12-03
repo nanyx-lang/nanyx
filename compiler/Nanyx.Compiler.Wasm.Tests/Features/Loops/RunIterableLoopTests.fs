@@ -98,13 +98,66 @@ def showAll = { xs: list(int) -> for xs | x -> println(x) }
 show([1])
 showAll([2])
 """
-    Assert.DoesNotContain("__toSeq", transpileWatNotInlined direct)
+    Assert.DoesNotContain("__forEach", transpileWatNotInlined direct)
     let throughIterable =
         normalized """def walk = { xs -> for xs | x -> println(x) }
 
 walk([1])
 """
-    Assert.Contains("__toSeq", transpileWatNotInlined throughIterable)
+    Assert.Contains("__forEach", transpileWatNotInlined throughIterable)
+
+/// A user's type whose `loop` counts down from `from` to 1, making nothing; `summed(n)` adds it up in a `for` loop that
+/// writes a `mut`, and `summedThrough(n)` through a function generic in `Iterable`.
+let private countingDown =
+    normalized """type Countdown = (from: int)
+
+def countFrom: [k] int, ([k] int -> #continue | r) -> #done | r = { n, f ->
+  if n == 0 then #done else
+    match f(n)
+      | #continue -> countFrom(n - 1, f)
+      | stopped -> stopped
+}
+
+def Countdown.loop: [k] Countdown, ([k] int -> #continue | r) -> #done | r = { c, f -> countFrom(c.from, f) }
+
+def summed: int -> int = { n ->
+  memory {
+    mut sum = 0
+    for Countdown(from = n) | i -> sum := sum + i
+    sum
+  }
+}
+
+def total: [Iterable(c, elem = int)] c -> int = { xs ->
+  memory {
+    mut sum = 0
+    for xs | i -> sum := sum + i
+    sum
+  }
+}
+
+def summedThrough: int -> int = { n -> total(Countdown(from = n)) }
+"""
+
+[<Fact>]
+let ``A for loop over a user's type that writes a mut calls its loop, and makes nothing for each element`` () =
+    use program = instantiateWasm countingDown []
+    for name in [ "summed"; "summedThrough" ] do
+        let atThousand, sum = allocationsOf program name 1000
+        let atTwoThousand, _ = allocationsOf program name 2000
+        Assert.Equal(500500, sum)
+        Assert.Equal(atThousand, atTwoThousand)
+    let wat = transpileWat countingDown
+    Assert.DoesNotContain("fromIterable", wat)
+
+[<Fact>]
+let ``Run - a for loop over a user's type beside a list reads it as a sequence, in step with the list`` () =
+    let source =
+        countingDown
+        + normalized """
+for Countdown(from = 3), ["a", "b", "c", "d"] | i, s -> println("{i}{s}")
+"""
+    runSource source |> assertRan "3a\n2b\n1c\n"
 
 [<Fact>]
 let ``Run - a function over Iterable runs at a generic type whose loop fixes elem`` () =
