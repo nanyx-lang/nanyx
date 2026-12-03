@@ -170,6 +170,7 @@
     <Compile Include="Features\Hosts\RunHttpHostTests.fs" />
     <Compile Include="Features\Hosts\RunRequestSegmentsTests.fs" />
     <Compile Include="Features\Hosts\RunHttpWireTests.fs" />
+    <Compile Include="Features\Html\RunHtmlTests.fs" />
     <Compile Include="Features\Hosts\RunTcpTests.fs" />
     <Compile Include="Features\Hosts\RunHostMemoryTests.fs" />
     <Compile Include="Features\Hosts\ChooseHostTests.fs" />

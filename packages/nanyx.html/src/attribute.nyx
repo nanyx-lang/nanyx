@@ -1,0 +1,127 @@
+--| The attributes of an HTML element: its properties, its styles, its event handlers and its key.
+
+  An [`Attribute`] is one of them. A property is a name and a value, as `class` and `"done"`, and
+  a flag is a property that is there or not, as `disabled`. A style is one CSS declaration, and
+  an element's styles are written together in its `style`. A handler gives a message when its
+  event fires: `onClick(#increment)`. A key names a child among its siblings, so that the browser
+  host keeps its element across renders. Attributes are given to an element of `nanyx.html/html`.
+export module attribute
+
+--| An attribute of an element whose handlers give messages of type `a`: a property, with its name
+  and value; a flag, with its name and whether it is there; a style, with its CSS property and
+  value; a handler for clicks, with the message it gives; a handler for input, with the function
+  that makes its message from the input's text; or a key.
+export type Attribute(a) =
+  | #property(string, string)
+  | #flag(string, bool)
+  | #style(string, string)
+  | #onClick(a)
+  | #onInput(string -> a)
+  | #key(string)
+
+--| The property `name` with the value `value`: `property("lang", "en")`. `Html.toString` writes it
+  as `name="value"`, with the value escaped.
+export def property: string, string -> Attribute(a) = { name, value ->
+  #property(name, value)
+}
+
+--| The flag `name`, there if `on` is true: `flag("disabled", true)`. A flag is a property whose
+  being there is what it says. `Html.toString` writes it as its bare name, as `<input disabled>`,
+  if it is there, and leaves it out if it isn't.
+export def flag: string, bool -> Attribute(a) = { name, on ->
+  #flag(name, on)
+}
+
+--| The CSS declaration of `name` as `value`: `style("color", "red")`. An element's styles are
+  written in one `style` property, in the order they are given, as `style="color: red; margin: 0"`.
+export def style: string, string -> Attribute(a) = { name, value ->
+  #style(name, value)
+}
+
+--| The element's classes, separated by spaces: `class("todo done")`.
+export def class: string -> Attribute(a) = { names ->
+  #property("class", names)
+}
+
+--| The element's `id`.
+export def id: string -> Attribute(a) = { value ->
+  #property("id", value)
+}
+
+--| The value of an input.
+export def value: string -> Attribute(a) = { text ->
+  #property("value", text)
+}
+
+--| The text an empty input shows.
+export def placeholder: string -> Attribute(a) = { text ->
+  #property("placeholder", text)
+}
+
+--| The kind of an input, its `type`: `inputType("checkbox")`.
+export def inputType: string -> Attribute(a) = { kind ->
+  #property("type", kind)
+}
+
+--| The name of an input, as a form sends it.
+export def name: string -> Attribute(a) = { text ->
+  #property("name", text)
+}
+
+--| Where a link goes.
+export def href: string -> Attribute(a) = { url ->
+  #property("href", url)
+}
+
+--| Where an image is loaded from.
+export def src: string -> Attribute(a) = { url ->
+  #property("src", url)
+}
+
+--| The text that stands for an image.
+export def alt: string -> Attribute(a) = { text ->
+  #property("alt", text)
+}
+
+--| The text shown when the pointer rests on the element.
+export def title: string -> Attribute(a) = { text ->
+  #property("title", text)
+}
+
+--| The flag `checked`, there if `on` is true.
+export def checked: bool -> Attribute(a) = { on ->
+  flag("checked", on)
+}
+
+--| The flag `disabled`, there if `on` is true.
+export def disabled: bool -> Attribute(a) = { on ->
+  flag("disabled", on)
+}
+
+--| A handler that gives `message` when the element is clicked.
+export def onClick: a -> Attribute(a) = { message ->
+  #onClick(message)
+}
+
+--| A handler that gives the message `toMessage` makes from the element's text each time it is
+  changed by input: `onInput({ text -> #renamed(text) })`.
+export def onInput: (string -> a) -> Attribute(a) = { toMessage ->
+  #onInput(toMessage)
+}
+
+--| The key `name`, which names the element among its siblings, so that the browser host keeps it
+  across renders, moving it where the siblings are reordered. `Html.toString` leaves it out.
+export def key: string -> Attribute(a) = { name ->
+  #key(name)
+}
+
+--| `attribute` with each message it gives turned by `f`.
+export def Attribute.map: Attribute(a), (a -> b) -> Attribute(b) = { attribute, f ->
+  match attribute
+    | #property(name, value) -> #property(name, value)
+    | #flag(name, on) -> #flag(name, on)
+    | #style(name, value) -> #style(name, value)
+    | #onClick(message) -> #onClick(f(message))
+    | #onInput(toMessage) -> #onInput({ text -> f(toMessage(text)) })
+    | #key(name) -> #key(name)
+}

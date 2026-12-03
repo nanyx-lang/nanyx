@@ -5,8 +5,8 @@ order: 3
 ---
 
 A browser app is an `init`, an `update` and a `view`, as in Elm. The browser host runs it in a web page, and
-`nanyx.html` gives the views it draws. Neither is built. This page has the design, what a spike showed of it, and the
-plan. Why a browser app needs a host of its own is on [Hosts](./hosts#running-in-a-browser).
+`nanyx.html` gives the views it draws. `nanyx.html` is built and the host isn't. This page has the design, what a
+spike showed of it, and the plan. Why a browser app needs a host of its own is on [Hosts](./hosts#running-in-a-browser).
 
 # What a program looks like
 
@@ -80,17 +80,9 @@ and three clicks went round `update` and were drawn. It turned up three things:
 
 # `nanyx.html`
 
-Views are values of a library that needs no context and no host, so the same view can be drawn by the browser host or
-written out as HTML text by an HTTP handler:
-
-- `Html(a)`, a text node or an element with a tag, attributes and children, where `a` is the type of the messages its
-  handlers give, and `Attribute(a)`, a property, a style or an event handler: `onClick(message)`, or
-  `onInput({ text -> message })` for an event that carries text.
-- Functions for the common elements, `element(tag, attributes, children)` for the rest, and `text`.
-- `Html.map`, which turns a part's messages into its parent's.
-- `Html.toString`, which writes a view as HTML, escaping its text and leaving out its handlers.
-
-The browser host's prelude re-exports it.
+Views are values of `nanyx.html`, a library the compiler ships, which needs no context and no host, so the same view
+can be drawn by the browser host or written out as HTML text by an HTTP handler. Its reference is on
+[html](../stdlib/html) and [attribute](../stdlib/attribute). The browser host's prelude will re-export both modules.
 
 # Plan
 
@@ -99,7 +91,7 @@ The browser host's prelude re-exports it.
      ([#3679](https://github.com/nanyx-lang/nanyx/issues/3679)).
    - A host package ships a runner directory that `nanyx build` writes beside the module
      ([#3680](https://github.com/nanyx-lang/nanyx/issues/3680)).
-   - `nanyx.html` ([#3681](https://github.com/nanyx-lang/nanyx/issues/3681)).
+   - Done: `nanyx.html` ([#3681](https://github.com/nanyx-lang/nanyx/issues/3681)).
 2. **`nanyx.browser.host`**: the loop, the runner and the three contexts, running a counter and a todo list
    ([#3682](https://github.com/nanyx-lang/nanyx/issues/3682)).
 3. **`nanyx run`** serves a browser app and reloads it on a change, and `nanyx new --template browser` starts one

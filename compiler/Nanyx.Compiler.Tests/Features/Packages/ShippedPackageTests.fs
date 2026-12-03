@@ -59,6 +59,14 @@ let ``The HTTP interface package is shipped beside the compiler, with no depende
     Assert.Equal<string list>([ "client"; "request"; "response"; "wire" ], (ShippedPackages.tryModules "nanyx.http").Value.PublicModules |> List.sort)
 
 [<Fact>]
+let ``The HTML views package is shipped beside the compiler, with no dependencies`` () =
+    let html = manifestOf "nanyx.html"
+    Assert.Equal(("nanyx.html", Toolchain.version), (html.Name, html.Version))
+    Assert.Equal(None, html.Declares)
+    Assert.Empty(html.Dependencies)
+    Assert.Equal<string list>([ "attribute"; "html" ], (ShippedPackages.tryModules "nanyx.html").Value.PublicModules |> List.sort)
+
+[<Fact>]
 let ``The HTTP host is shipped beside the compiler, and takes a port, 3000 by default`` () =
     let host = (manifestOf "nanyx.http.host").Declares.Value
     Assert.Equal(("http.host", Some "http.prelude"), (host.Module, host.Prelude))
@@ -133,7 +141,7 @@ let ``Every shipped package is published from this repository, at the compiler's
                 else NewPackage.nanyxOf Toolchain.version
             name, Toolchain.version, Some "nanyx-lang/nanyx", Some nanyx)
     Assert.Equal<(string * string * string option * string option) list>(expected, manifests)
-    Assert.Equal(11, manifests.Length)
+    Assert.Equal(12, manifests.Length)
 
 [<Fact>]
 let ``The tests seed the shipped packages into a package cache of their own, not the user's`` () =

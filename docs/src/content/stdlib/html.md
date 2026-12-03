@@ -1,0 +1,281 @@
+---
+title: html
+description: HTML views as values
+order: 15.96
+---
+
+`Html(a)` is a view whose handlers give messages of type `a`, in the package `nanyx.html`, which the compiler ships;
+its attributes are on [attribute](./attribute). A view is built with the element functions and drawn by the browser
+host, or written out as HTML text with `Html.toString`, as an HTTP handler can:
+
+```nanyx fragment
+def item: string -> Html(a) = { name ->
+  li([class("todo")], [text(name)])
+}
+
+Html.toString(ul([], [item("Milk & eggs")]))
+-- <ul><li class="todo">Milk &amp; eggs</li></ul>
+```
+# Reference
+
+<!-- The reference below is generated from the doc comments in stdlib/ and packages/ by `nanyx stdlib-docs`: edit those, not this. -->
+
+HTML views as values, for the browser host to draw and for any program to write out as text.
+
+An [`Html`](#html) is a text node or an element, made with [`text`](#text), with a function for a common
+element, as `div([class("todo")], [text("Milk")])`, or with [`element`](#element) for any other. Its
+attributes come from `nanyx.html/attribute`. [`Html.map`](#htmlmap) turns a part's messages into its
+parent's, and [`Html.toString`](#htmltostring) writes a view as HTML.
+
+## `Html`
+
+```nanyx fragment
+type Html(a) = #text(string) | #element(string, list(Attribute($0)), list(self($0)))
+```
+
+A view whose handlers give messages of type `a`: a text node, with its text, or an element,
+with its tag, its attributes and its children.
+
+## `text`
+
+```nanyx fragment
+def text: string -> Html(a)
+```
+
+The text node `content`. `Html.toString` escapes it.
+
+## `element`
+
+```nanyx fragment
+def element: string, list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+The element `tag`, with `attributes` and `children`: `element("article", [], [text("...")])`,
+for an element that has no function of its own. A void element, such as `br`, has no children
+and no end tag, so `Html.toString` leaves out any it is given.
+
+## `div`
+
+```nanyx fragment
+def div: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A `div`: a block that groups its children.
+
+## `span`
+
+```nanyx fragment
+def span: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A `span`: an inline element that groups its children.
+
+## `p`
+
+```nanyx fragment
+def p: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A paragraph, `p`.
+
+## `h1`
+
+```nanyx fragment
+def h1: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A heading of the first level, `h1`.
+
+## `h2`
+
+```nanyx fragment
+def h2: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A heading of the second level, `h2`.
+
+## `h3`
+
+```nanyx fragment
+def h3: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A heading of the third level, `h3`.
+
+## `a`
+
+```nanyx fragment
+def a: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A link, `a`, which goes where its `href` says.
+
+## `button`
+
+```nanyx fragment
+def button: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A `button`.
+
+## `form`
+
+```nanyx fragment
+def form: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A `form`.
+
+## `label`
+
+```nanyx fragment
+def label: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A `label` for an input.
+
+## `ul`
+
+```nanyx fragment
+def ul: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A list whose items are not numbered, `ul`.
+
+## `ol`
+
+```nanyx fragment
+def ol: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A list whose items are numbered, `ol`.
+
+## `li`
+
+```nanyx fragment
+def li: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+An item of a list, `li`.
+
+## `section`
+
+```nanyx fragment
+def section: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A `section` of a page.
+
+## `header`
+
+```nanyx fragment
+def header: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A `header`, of a page or a section.
+
+## `footer`
+
+```nanyx fragment
+def footer: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A `footer`, of a page or a section.
+
+## `nav`
+
+```nanyx fragment
+def nav: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A block of links that find the way around, `nav`.
+
+## `strong`
+
+```nanyx fragment
+def strong: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+Text that is important, `strong`.
+
+## `em`
+
+```nanyx fragment
+def em: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+Text that is stressed, `em`.
+
+## `code`
+
+```nanyx fragment
+def code: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+A piece of `code`.
+
+## `pre`
+
+```nanyx fragment
+def pre: list(Attribute(a)), list(Html(a)) -> Html(a)
+```
+
+Text whose spaces and line breaks are kept, `pre`.
+
+## `input`
+
+```nanyx fragment
+def input: list(Attribute(a)) -> Html(a)
+```
+
+An `input`, which has no children.
+
+## `img`
+
+```nanyx fragment
+def img: list(Attribute(a)) -> Html(a)
+```
+
+An image, `img`, which has no children.
+
+## `br`
+
+```nanyx fragment
+def br: list(Attribute(a)) -> Html(a)
+```
+
+A line break, `br`.
+
+## `hr`
+
+```nanyx fragment
+def hr: list(Attribute(a)) -> Html(a)
+```
+
+A thematic break between paragraphs, `hr`.
+
+## `Html.map`
+
+```nanyx fragment
+def Html.map: Html(a), (a -> b) -> Html(b)
+```
+
+`html` with each message its handlers give turned by `f`, so that a part's view, as
+`Html(TodoMsg)`, can be a child of its parent's, as `Html(Msg)`:
+`Html.map(todo.view(item), { msg -> #todo(item.id, msg) })`.
+
+## `Html.toString`
+
+```nanyx fragment
+def Html.toString: Html(a) -> string
+```
+
+`html` written as HTML: `<li class="done">Milk &amp; eggs</li>`. Its text is escaped, `&`, `<`
+and `>` as character references, and a property's value too, with `"` as well. A flag that is
+there is written as its bare name, as `disabled`, and one that isn't is left out. Its styles
+are written together in one `style` property, after its other properties, in the order they
+were given. A void element, such as `input`, `br` or `img`, is written with no end tag and no
+children. Handlers and keys are left out, so that an HTTP handler can write the views the
+browser host draws.
+
+<!-- End of the generated reference. -->
