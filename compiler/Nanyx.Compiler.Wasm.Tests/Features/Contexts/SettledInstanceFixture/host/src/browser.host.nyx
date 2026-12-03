@@ -1,0 +1,395 @@
+--| The browser host: it runs an app, an `init`, an `update` and a `view`, in a web page.
+
+  A program's `@entry` is a record, `(init = ..., update = ..., view = ...)`: `init` is the
+  model it starts with, `view` draws a model as an [`Html`] of `nanyx.html`, and `update` gives
+  the next model from a model and a message one of the view's handlers gave. [`run`] calls `view`,
+  gives the page the view, waits for the page to say which handler fired, calls `update` with its
+  message, and goes round again, so the model is never kept anywhere but in its loop.
+
+  The program runs in a web worker, and the page draws the views. `nanyx build` writes the page,
+  `index.html`, and its scripts beside the module, from the host's runner. The worker waits for an
+  event with `Atomics.wait`, which a page can use only when it is cross-origin isolated: served
+  with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
+
+  It provides [`Random`], from the browser's `crypto.getRandomValues`, and [`Clock`], the
+  browser's time, to `init`'s, `update`'s and `view`'s callers. It provides no `Console`, `Env`,
+  `FileSystem` or `Http`, and no `Async`, so a program that needs one is an error naming this
+  host. Its imports are its own, from `nanyx:browser`, and the runner implements them.
+export module browser.host
+
+import (
+  nanyx/async as (Async)
+  nanyx/clock as (Clock, wholeMilliseconds)
+  nanyx/host as (cancelled, waitOnHost)
+  nanyx/host
+  nanyx/random as (Random)
+  nanyx.html/attribute as (Attribute)
+  nanyx.html/html as (Html)
+  nanyx.http/client as (Http, HttpError)
+  nanyx.http/request as (Request)
+  nanyx.http/response as (Response)
+  nanyx.http/wire as (readResponse, writeRequest)
+)
+
+@extern("nanyx:browser", "render")
+def pageRender: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "wait")
+def pageWait: [HostRuntime] I32 -> ()
+
+@extern("nanyx:browser", "nextEvent")
+def pageNextEvent: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "taskFinished")
+def pageTaskFinished: [HostRuntime] I32 -> ()
+
+@extern("nanyx:browser", "finishedTask")
+def pageFinishedTask: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "fetchStart")
+def fetchStart: [HostRuntime] I32, I32 -> I32
+
+@extern("nanyx:browser", "fetchPoll")
+def fetchPoll: [HostRuntime] I32, I32 -> I32
+
+@extern("nanyx:browser", "fetchForget")
+def fetchForget: [HostRuntime] I32 -> ()
+
+@extern("nanyx:browser", "fetchReceive")
+def fetchReceive: [HostRuntime] I32 -> ()
+
+@extern("nanyx:browser", "eventTextLength")
+def pageEventTextLength: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "takeEventText")
+def pageTakeEventText: [HostRuntime] I32 -> ()
+
+@extern("nanyx:browser", "randomBits")
+def randomBits: [HostRuntime] () -> I64
+
+@extern("nanyx:browser", "now")
+def pageNow: [HostRuntime] () -> I64
+
+@extern("nanyx:browser", "ticks")
+def pageTicks: [HostRuntime] () -> I64
+
+--| What `update` starts work with, by calling [`later`]: work that runs as a task while the app goes
+  on, whose result is a message, which comes to `update` once it is done, as a handler's message
+  does. The host provides it to `update`; its member is what the host implements.
+export context Later(a) = (
+  --| Starts `work` as a task, and gives back at once.
+  startLater: [Async] ([Async, Clock, Http, Random] () -> a) -> ()
+)
+
+--| Starts `work` as a task, and gives back at once, while the app goes on: what `work` gives back
+  is a message, which comes to `update` when it is done, after the messages of the tasks that were
+  done before it. `later({ #loaded(http.get(url)) })` fetches `url` without holding up the app, and
+  `later({ sleep(500ms); #tick })` gives `#tick` half a second later.
+export def later: [Async, Later(a)] ([Async, Clock, Http, Random] () -> a) -> () = { work ->
+  startLater(work)
+}
+
+--| The host's side of [`Later`]: the message of a task `later` started that is done, if one is.
+context Finished(a) = (
+  finishedMessage: [Async] () -> #some(a) | #none
+)
+
+--| Waits until the page has answered the request of `handle`, while the program's other tasks run,
+  and gives the answer's length, with its kind at `kind`; or -1, without waiting for the answer,
+  once the task is cancelled.
+def answerOf: [Async, HostRuntime] I32, I32 -> I32 = { handle, kind ->
+  def length = fetchPoll(handle, kind)
+
+  if length >= 0 or cancelled() then length else
+    waitOnHost(pageWait, -1)
+    answerOf(handle, kind)
+}
+
+--| The answer the page kept, `length` bytes long, of the kind written at `kind`, which it frees.
+def answered: [HostRuntime] I32, I32 -> #some(Response) | HttpError = { kind, length ->
+  def buffer = allocate(length + 1)
+  fetchReceive(buffer)
+  def answer = stringAt(buffer, length)
+  free(buffer)
+  def answeredKind = readI32(kind)
+  free(kind)
+
+  match answeredKind
+    | 0 ->
+      match readResponse(answer)
+        | #some(response) -> #some(response)
+        | #malformed -> #other("the page's answer to the request was malformed")
+    | 1 -> #timeout
+    | 2 -> #connectionFailed(answer)
+    | 3 -> #invalidUrl
+    | _ -> #other(answer)
+}
+
+--| Sends `request` with the page's `fetch`, and gives its response, or why there is none. The
+  program's other tasks run while it is in flight. In a cancelled task it gives `#cancelled`.
+def sendThroughPage: [Async, HostRuntime] Request -> #some(Response) | HttpError = { request ->
+  if cancelled() then #cancelled else
+    def wire = writeRequest(request)
+    def handle = fetchStart(addressOf(wire), byteLength(wire))
+    keepAlive(wire)
+    def kind = allocate(4)
+    def length = answerOf(handle, kind)
+
+    if length < 0 then
+      fetchForget(handle)
+      free(kind)
+      #cancelled
+    else
+      answered(kind, length)
+}
+
+--| Waits until the page's clock, in milliseconds, reads `deadline`, while the program's other
+  tasks run. In a cancelled task it returns at once, or as soon as the task is cancelled.
+def sleepUntil: [Async, HostRuntime] int -> () = { deadline ->
+  def left = deadline - pageTicks()
+
+  if left <= 0 or cancelled() then () else
+    match int.toI32(left)
+      | #some(timeout) -> waitOnHost(pageWait, timeout)
+      | #outOfRange -> waitOnHost(pageWait, 2_000_000_000)
+
+    sleepUntil(deadline)
+}
+
+--| A handler of a view, in the order the view wrote them: one that gives its message when clicked,
+  or one that makes its message from an input's text.
+type Handler(a) = #click(a) | #input(string -> a)
+
+--| `text` as a JSON string. Only `\` and `"` are escaped here: the runner escapes the control
+  characters before it reads the view.
+def jsonString: string -> string = { text ->
+  def escaped =
+    text
+      \string.replace(pattern = "\\", replacement = "\\\\")
+      \string.replace(pattern = "\"", replacement = "\\\"")
+
+  "\"{escaped}\""
+}
+
+--| `items`, written as a JSON array by `write`.
+def emitArray: [Emit(string)] list(b), (b -> string) -> () = { items, write ->
+  emit("[")
+  emit(string.join(list.map(items, write), ","))
+  emit("]")
+}
+
+--| The handler of `attribute`, if it is one.
+def handlerOf: Attribute(a) -> #some(Handler(a)) | #skip = { attribute ->
+  match attribute
+    | #onClick(message) -> #some(#click(message))
+    | #onInput(toMessage) -> #some(#input(toMessage))
+    | _ -> #skip
+}
+
+--| The handlers of `html`, in the order a view writes them, after `found`, the latest first.
+def handlersOf: Html(a), list(Handler(a)) -> list(Handler(a)) = { html, found ->
+  match html
+    | #text(_) -> found
+    | #element(_, attributes, children) ->
+      def withOwn = list.fold(
+        attributes \filterMap(handlerOf)
+        found
+        { handlers, handler -> [handler, ...handlers] }
+      )
+
+      list.fold(children, withOwn, { handlers, child -> handlersOf(child, handlers) })
+}
+
+--| The CSS declaration of `attribute`, if it is a style.
+def declarationOf: Attribute(a) -> #some(string) | #skip = { attribute ->
+  match attribute
+    | #style(name, value) -> #some("{name}: {value}")
+    | _ -> #skip
+}
+
+--| The property of `attribute`, as a JSON pair, if it is one.
+def propertyOf: Attribute(a) -> #some(string) | #skip = { attribute ->
+  match attribute
+    | #property(name, value) -> #some("[{jsonString(name)},{jsonString(value)}]")
+    | _ -> #skip
+}
+
+--| The name of `attribute`, if it is a flag that is there.
+def flagOf: Attribute(a) -> #some(string) | #skip = { attribute ->
+  match attribute
+    | #flag(name, true) -> #some(jsonString(name))
+    | _ -> #skip
+}
+
+--| The key of `attributes`, as JSON: the last one given, or `null`.
+def keyOf: list(Attribute(a)) -> string = { attributes ->
+  list.fold(
+    attributes
+    "null"
+    { key, attribute ->
+      match attribute
+        | #key(name) -> jsonString(name)
+        | _ -> key
+    }
+  )
+}
+
+--| Emits `html` as JSON, for the runner to draw, numbering its handlers from `next`, and gives the
+  number after its last. A text node is a string, and an element an array of its tag, its
+  properties as pairs, its flags that are there, its styles as one declaration list, its key or
+  `null`, its handlers as pairs of event and number, and its children.
+def emitHtml: [Emit(string)] Html(a), int -> int = { html, next ->
+  match html
+    | #text(content) ->
+      emit(jsonString(content))
+      next
+    | #element(tag, attributes, children) ->
+      emit("[{jsonString(tag)},")
+      emitArray(attributes \filterMap(propertyOf), { pair -> pair })
+      emit(",")
+      emitArray(attributes \filterMap(flagOf), { flag -> flag })
+
+      emit(
+        ",{jsonString(string.join(attributes \filterMap(declarationOf), "; "))},{keyOf(
+          attributes
+        )},"
+      )
+
+      def events = list.fold(
+        attributes
+        (next, [])
+        { (count, written), attribute ->
+          match attribute
+            | #onClick(_) -> (count + 1, ["[\"click\",{count}]", ...written])
+            | #onInput(_) -> (count + 1, ["[\"input\",{count}]", ...written])
+            | _ -> (count, written)
+        }
+      )
+
+      emitArray(list.reverse(events.1), { event -> event })
+      emit(",[")
+
+      def after = list.fold(
+        children
+        (events.0, true)
+        { (number, first), child ->
+          if not first then emit(",")
+          (emitHtml(child, number), false)
+        }
+      )
+
+      emit("]]")
+      after.0
+}
+
+--| Gives the page `view`, to draw.
+def render: [HostRuntime] Html(a) -> () = { view ->
+  def text = string.build({ ignore(emitHtml(view, 0)) })
+  pageRender(addressOf(text), byteLength(text))
+  keepAlive(text)
+}
+
+--| The text of the event the page last gave, as an input's value.
+def eventText: [HostRuntime] () -> string = { _ ->
+  def length = pageEventTextLength()
+  def buffer = allocate(length + 1)
+  pageTakeEventText(buffer)
+  def text = stringAt(buffer, length)
+  free(buffer)
+  text
+}
+
+--| The next message for `update`: a task's that `later` started, if one is done, or the message of
+  the handler the page says fired, of `handlers`, the view's, in order, or `#stale` for a number
+  the view has no handler for. Until there is one, it waits on the page while the tasks run.
+def nextMessage
+  : [Async, HostRuntime, Finished(a)] list(Handler(a)) -> #some(a) | #stale
+  = { handlers ->
+    match finishedMessage()
+      | #some(message) -> #some(message)
+      | #none ->
+        def number = pageNextEvent()
+
+        if number < 0 then
+          waitOnHost(pageWait, -1)
+          nextMessage(handlers)
+        else
+          match list.at(handlers, I32.toInt(number))
+            | #some(#click(message)) -> #some(message)
+            | #some(#input(toMessage)) -> #some(toMessage(eventText()))
+            | _ -> #stale
+  }
+
+--| Draws `model` with `view`, waits for a handler of it to fire or a task `later` started to be done,
+  and goes round again with what `update` gives for its message.
+def loop
+  : [Async, HostRuntime, Clock, Http, Random, Later(a), Finished(a)]
+    m, ([Async, Clock, Http, Random, Later(a)] m, a -> m), ([Clock, Random] m -> Html(a)) -> ()
+  = { model, update, view ->
+    def drawn = view(model)
+    render(drawn)
+    def handlers = list.reverse(handlersOf(drawn, []))
+
+    match nextMessage(handlers)
+      | #some(message) -> loop(update(model, message), update, view)
+      | #stale -> loop(model, update, view)
+  }
+
+--| Runs `app`, the program's entry point: its `init`, the model it starts with, its `update`, and
+  its `view`, in a `Random` that draws from the browser's `crypto.getRandomValues`, a `Clock` that
+  reads the browser's time and sleeps on its timers, and an `Http` that sends requests with the
+  page's `fetch`. `update` may start a task with [`later`], whose message comes back to it. It
+  never returns: the page stops the program when it is closed.
+export def run
+  : [HostRuntime, Async]
+    (init: m, update: [Async, Clock, Http, Random, Later(a)] (m, a) -> m, view: [Clock, Random] m -> Html(a))
+    -> ()
+  = { app ->
+    use Random(bits = { _ -> randomBits() })
+
+    use Clock(
+      now = { _ -> Instant.epoch \plus(pageNow() * 1ms) }
+      ticks = { _ -> pageTicks() * 1ms }
+      sleep = { time -> sleepUntil(pageTicks() + wholeMilliseconds(time)) }
+    )
+
+    use Http(sendRequest = { request -> sendThroughPage(request) })
+
+    memory {
+      -- The tasks `later` started that haven't given their message yet, each with its number, and
+      -- the number of the next.
+      mut pending = []
+      mut started = 0
+
+      use Later(
+        startLater = { work ->
+          def number = started
+          started := started + 1
+
+          def task = Async.start(
+            {
+              def message = work()
+              pageTaskFinished(I32.fromInt(number))
+              message
+            }
+          )
+
+          pending := [(number, task), ...pending]
+        }
+      )
+
+      use Finished(
+        finishedMessage = { _ ->
+          def number = I32.toInt(pageFinishedTask())
+
+          match list.find(pending, { (each, _) -> each == number })
+            | #some(_, task) ->
+              pending := list.filter(pending, { (each, _) -> each != number })
+              #some(Async.await(task))
+            | #notFound -> #none
+        }
+      )
+
+      loop(app.init, app.update, app.view)
+    }
+  }

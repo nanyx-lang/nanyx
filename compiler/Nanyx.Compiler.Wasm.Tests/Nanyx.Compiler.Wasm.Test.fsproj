@@ -92,6 +92,7 @@
     <Compile Include="Features\Contexts\DerivedKnownMemberTests.fs" />
     <Compile Include="Features\Contexts\UnreadMemberTests.fs" />
     <Compile Include="Features\Contexts\BoundedTypeTests.fs" />
+    <Compile Include="Features\Contexts\SettledInstanceTests.fs" />
     <Compile Include="Features\Asserts\RunAssertTests.fs" />
     <Compile Include="Features\Async\WaitingSpecialisationTests.fs" />
     <Compile Include="Features\Async\RunStateMachineTests.fs" />
