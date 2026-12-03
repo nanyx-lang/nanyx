@@ -195,8 +195,10 @@ type InferState =
             /// the host's root module as an import names it: `Console`, required by a library's function, under a host
             /// whose prelude does not bring it in. A call to such a function is an error (see `Contexts.ensureContextAvailable`).
             UnprovidedContexts: Map<Identifier, string>;
-            /// The contexts a host provides, by the names the module knows them by (`Console`, `c.Console`): a function
-            /// named as a value carries those of them it was inferred to require in its type (see `Contexts.inferredAmbientContexts`).
+            /// The contexts a host provides, by the names the module knows them by (`Console`, `c.Console`, `Later`): a
+            /// function named as a value carries those of them it was inferred to require in its type (see
+            /// `Contexts.inferredAmbientContexts`), and those with arguments its type writes that nothing where it is
+            /// named provides (see `ContextInstances.withHostInstancesCarried`).
             HostContexts: Set<Identifier>;
             ContextScope: ContextScope;
             /// The def that writes no type a lambda inferred at the ambient contexts is written in, where the value the

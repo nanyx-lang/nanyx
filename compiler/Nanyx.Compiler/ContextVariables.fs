@@ -111,7 +111,8 @@ let boundAt (resolve: Ty -> Ty) (declared: Set<Identifier>) (general: Ty) (insta
 
 /// The type of a def named as a value rather than called, `ty` being its type there and `general` its type as
 /// declared: a function that requires `written`, the def's own contexts, where it is called. A parameterised context is
-/// found where the def is named, as a call finds it, and is not carried (see `WrittenContexts.plain`).
+/// found where the def is named, as a call finds it, and is not carried (see `WrittenContexts.plain`), but for one a
+/// host provides that nothing there does (see `ContextInstances.withHostInstancesCarried`).
 let ofNamedValue (written: TypeExpr list) (general: Ty) (ty: Ty) (state: InferState) : Ty * InferState =
     match Unifier.unalias ty with
     | TyFunc(input, output, own) ->

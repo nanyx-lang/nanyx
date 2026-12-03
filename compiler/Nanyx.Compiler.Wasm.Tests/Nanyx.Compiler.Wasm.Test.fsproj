@@ -177,6 +177,7 @@
     <Compile Include="Features\Hosts\ChooseHostTests.fs" />
     <Compile Include="Features\Hosts\RunPartialHostTests.fs" />
     <Compile Include="Features\Hosts\HostLibraryTests.fs" />
+    <Compile Include="Features\Hosts\HostGenericContextTests.fs" />
     <Compile Include="Features\Hosts\HostRunnerTests.fs" />
     <Compile Include="Features\Hosts\RunScriptTests.fs" />
     <Compile Include="Features\Hosts\RunHostImportNameTests.fs" />
