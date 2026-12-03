@@ -809,8 +809,12 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                         | Error errors, None -> Error errors
                     | None, None when InterpolationHoles.isHole name ->
                         InterpolationHoles.resolveLater env current call ctxName argTys calleeSpan found contexts.Length
-                    | None, None when (settledInScope current).IsSome -> Ok (settledInScope current).Value
                     | None, None ->
+                      // Looked for once: a second look, after the first settled the instance's arguments, can find
+                      // nothing (#3702).
+                      match settledInScope current with
+                      | Some settled -> Ok settled
+                      | None ->
                         // An instance of the context at other arguments puts its members in scope by their names, but
                         // it is not one for a type the call leaves open: that is found once the type is known.
                         let available =
