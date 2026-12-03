@@ -3,8 +3,8 @@
   A `SortedMap(k, v)` maps keys to values, as a [`map`](prelude-maps) does, but keeps its keys in
   order, so it also answers questions a hash map can't: the first and last keys
   ([`SortedMap.first`], [`SortedMap.last`]), the nearest key at or below a given one and at or
-  above it ([`SortedMap.floor`], [`SortedMap.ceiling`]), the entries between two keys
-  ([`SortedMap.between`]), how many keys come before a given one ([`SortedMap.rank`]), and the
+  above it ([`SortedMap.floor`], [`SortedMap.ceiling`]), the entries whose keys are in an
+  [`Interval`] ([`SortedMap.range`]), how many keys come before a given one ([`SortedMap.rank`]), and the
   entry at a position ([`SortedMap.entryAt`]). It walks its entries in the order of their keys. A
   [`SortedSet(a)`](#sortedset) is the same for a set.
 
@@ -256,21 +256,21 @@ def collect
           | [next, ...rest] -> collect(next.2, rest, [(next.0, next.1), ...found])
   }
 
---| [`collect`] of the entries whose keys are from `low` to `high`, both included: a node outside
-  them is passed by on the side they can't be.
-def collectBetween
-  : [Ord(k)] Tree(k, v), k, k, list((k, v, Tree(k, v))), list((k, v)) -> list((k, v))
-  = { tree, low, high, pending, found ->
+--| [`collect`] of the entries whose keys are in `within`: a node outside it is passed by on the
+  side the interval can't be.
+def collectIn
+  : [Ord(k)] Tree(k, v), Interval(k), list((k, v, Tree(k, v))), list((k, v)) -> list((k, v))
+  = { tree, within, pending, found ->
     match tree
-      | #bin(_, key, value, left, right) -> (if key > high
-        then collectBetween(left, low, high, pending, found)
-        else if key < low
-          then collectBetween(right, low, high, pending, found)
-          else collectBetween(right, low, high, [(key, value, left), ...pending], found))
+      | #bin(_, key, value, left, right) -> (if Interval.endsBefore(within, key)
+        then collectIn(left, within, pending, found)
+        else if Interval.startsAfter(within, key)
+          then collectIn(right, within, pending, found)
+          else collectIn(right, within, [(key, value, left), ...pending], found))
       | #tip ->
         match pending
           | [] -> found
-          | [next, ...rest] -> collectBetween(next.2, low, high, rest, [(next.0, next.1), ...found])
+          | [next, ...rest] -> collectIn(next.2, within, rest, [(next.0, next.1), ...found])
   }
 
 --| `f` called on each entry of `tree`, then of the trees in `pending` with the entry before each,
@@ -403,13 +403,14 @@ export def SortedMap.ceiling
     ceilingIn(tree, key, #notFound)
   }
 
---| The entries of `m` whose keys are from `low` to `high`, both included, as a map. Finding them
-  takes time that grows with the log of the size of `m`; building the map, with the number found
-  times its log.
-export def SortedMap.between
-  : [Ord(k)] SortedMap(k, v), k, k -> SortedMap(k, v)
-  = { SortedMap(tree), low, high ->
-    SortedMap(treeOfList(collectBetween(tree, low, high, [], [])))
+--| The entries of `m` whose keys are in `within`, as a map: `m \range(Interval.of(10, 20))` includes both 10
+  and 20, `m \range(Interval.between(10, 20))` leaves 20 out, and `m \range(Interval.from(10))` has no end.
+  Finding them takes time that grows with the log of the size of `m`; building the map, with the
+  number found times its log.
+export def SortedMap.range
+  : [Ord(k)] SortedMap(k, v), Interval(k) -> SortedMap(k, v)
+  = { SortedMap(tree), within ->
+    SortedMap(treeOfList(collectIn(tree, within, [], [])))
   }
 
 --| How many keys in `m` are smaller than `key`, whether `m` has `key` or not: the position `key`
@@ -614,11 +615,11 @@ export def SortedSet.ceiling
       | #notFound -> #notFound
   }
 
---| The elements of `s` from `low` to `high`, both included, as a set.
-export def SortedSet.between
-  : [Ord(a)] SortedSet(a), a, a -> SortedSet(a)
-  = { SortedSet(tree), low, high ->
-    SortedSet(treeOfList(collectBetween(tree, low, high, [], [])))
+--| The elements of `s` in `within`, as a set: `s \range(Interval.between(2, 6))` leaves 6 out.
+export def SortedSet.range
+  : [Ord(a)] SortedSet(a), Interval(a) -> SortedSet(a)
+  = { SortedSet(tree), within ->
+    SortedSet(treeOfList(collectIn(tree, within, [], [])))
   }
 
 --| How many elements of `s` are smaller than `x`, whether `x` is in `s` or not.

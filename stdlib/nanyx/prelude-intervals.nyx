@@ -71,6 +71,18 @@ export def Interval.contains: Interval(a), a -> bool = { i, x ->
   atOrAfterStart(i.start, x) and atOrBeforeEnd(i.end, x)
 }
 
+--| Whether `i` starts after `x`, so that `x` is before every value it contains:
+  `Interval.after(5) \startsAfter(5)` is `true`.
+export def Interval.startsAfter: Interval(a), a -> bool = { i, x ->
+  not atOrAfterStart(i.start, x)
+}
+
+--| Whether `i` ends before `x`, so that `x` is after every value it contains:
+  `Interval.between(1, 10) \endsBefore(10)` is `true`.
+export def Interval.endsBefore: Interval(a), a -> bool = { i, x ->
+  not atOrBeforeEnd(i.end, x)
+}
+
 --| Whether `i` contains no value: its start is after its end, or at it with either left out. An
   interval of a type with values between any two, such as `float`, is empty only then; one of
   `int`s that leaves out both 1 and 2 is empty too, which this doesn't see.
