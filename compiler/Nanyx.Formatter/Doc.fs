@@ -35,6 +35,9 @@ type Doc =
     | NamedGroup of id: int * Doc
     /// `broken` if the named group `id`, laid out earlier, was broken, `flat` if not.
     | IfGroupBroken of id: int * broken: Doc * flat: Doc
+    /// `atStart` where nothing is written yet on the line it starts on, `elsewhere` where something is: a triple-quoted
+    /// string's lines line up with its opening quotes where they start a line (see `StringPrinter`).
+    | IfLineStart of atStart: Doc * elsewhere: Doc
     /// Items and the separators between them, alternating: item, separator, item, ... Each separator is laid out flat
     /// if the item after it fits on the rest of the line, and broken otherwise, so as many items go on each line as fit.
     | Fill of Doc list
@@ -103,7 +106,8 @@ module Doc =
         | Concat docs
         | Fill docs -> List.exists hasHardLine docs
         | IfBreak(broken, flat)
-        | IfGroupBroken(_, broken, flat) -> hasHardLine broken && hasHardLine flat
+        | IfGroupBroken(_, broken, flat)
+        | IfLineStart(broken, flat) -> hasHardLine broken && hasHardLine flat
         | Stack(_, entries) ->
             List.length entries > 1 || entries |> List.exists (function StackItem(doc, _) -> hasHardLine doc | _ -> false)
         | Text _
@@ -222,6 +226,7 @@ module Doc =
                     | IfBreak(_, flat) -> fits remaining ((indent, flat) :: current) rest
                     | IfGroupBroken(id, broken, flat) ->
                         fits remaining ((indent, (if groupMode id = Break then broken else flat)) :: current) rest
+                    | IfLineStart(_, elsewhere) -> fits remaining ((indent, elsewhere) :: current) rest
                     | Stack(_, [ StackItem(doc, _) ]) -> fits remaining ((indent, doc) :: current) rest
                     | Stack(_, []) -> fits remaining current rest
                     | Stack _ -> false
@@ -253,6 +258,7 @@ module Doc =
                         | IfBreak(broken, flat), _ -> fits remaining [] (Print(indent, mode, (if mode = Break then broken else flat)) :: rest)
                         | IfGroupBroken(id, broken, flat), _ ->
                             fits remaining [] (Print(indent, mode, (if groupMode id = Break then broken else flat)) :: rest)
+                        | IfLineStart(_, elsewhere), _ -> fits remaining [] (Print(indent, mode, elsewhere) :: rest)
                         | Stack(_, entries), _ ->
                             match entries with
                             | StackItem(doc, _) :: more -> fits remaining [] (Print(indent, Break, doc) :: (if more.IsEmpty then rest else Print(indent, Break, HardLine) :: rest))
@@ -342,6 +348,9 @@ module Doc =
                     go rest
                 | IfBreak(broken, flat) -> go (Print(indent, mode, (if mode = Break then broken else flat)) :: rest)
                 | IfGroupBroken(id, broken, flat) -> go (Print(indent, mode, (if groupMode id = Break then broken else flat)) :: rest)
+                | IfLineStart(atStart, elsewhere) ->
+                    let lineStarted = out.Length > 0 && out[out.Length - 1] <> '\n'
+                    go (Print(indent, mode, (if lineStarted then elsewhere else atStart)) :: rest)
                 | Stack(blankLines, entries) ->
                     let isMultiLine doc = hasHardLine doc || not (fits (width - indent) [ indent, doc ] [])
                     go ((stackLines blankLines entries isMultiLine |> List.map (fun doc -> Print(indent, Break, doc))) @ rest)
