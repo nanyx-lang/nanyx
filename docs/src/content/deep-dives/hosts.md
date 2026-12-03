@@ -159,6 +159,13 @@ in progress.
   (`Package.inMemory` for a package, `Script.compileFileRehostedReportingIn` for a script). It is chosen when the program
   is built, not by an import of the runtime's own or a variable read at run time, so that a program built without it is
   unchanged, and still runs under any WebAssembly runtime.
+- **A host's runner.** A host's manifest may name a directory of files that run a program built for it, as a web page
+  and its scripts do: `runner = "runner"` (`HostPackages.runnerField`, `Host.Runner`, which holds its full path).
+  `Manifest.check` requires it to be a directory in the package, below its manifest. `PackageArchive.pack` packs its
+  files with the sources, at their paths in the package, text with LF line endings and anything else as it is, so a host
+  from the index has its runner in its copy in the cache, as a host found by its path has it in its directory.
+  `nanyx build` writes the runner's files into the directory it writes the module to, over any there
+  (`HostPackages.writeRunner`), for a program but not for a library component. `nanyx run` doesn't use it.
 - **`Async`** marks a function that can wait. It is declared in the standard library's `nanyx/async` as
   `protected ()`, so no `use` outside that module can make one, and it has no members. Both hosts provide it: each
   prelude re-exports it, and each `run` requires it in its own type, `[HostRuntime, Async]`, and passes it to the
@@ -217,7 +224,7 @@ in progress.
   `Request.path` takes the path from the whole URL the runtime passes. Its component root, `http.host.wasi`, which
   `nanyx build` builds a `wasi:http/service` component from, is on [Components](./components#the-http-hosts-component-root).
 - **The playground host.** `packages/nanyx.playground.host` declares itself a host with `host = (root = "playground.host",
-  prelude = "playground.prelude")`, and depends only on `nanyx.cli`. Its `run` takes `[Async, Clock, Console, Random] () -> a`
+  prelude = "playground.prelude", runner = "runner")`, and depends only on `nanyx.cli`. Its `run` takes `[Async, Clock, Console, Random] () -> a`
   and `use`s a `Console`, a `Random` and a `Clock` written on imports of its own, `nanyx:playground` `write`,
   `writeError` (each given the address and byte length of the text in the module's memory), `randomBits` (64 bits, as
   an `i64`), `now` and `ticks` (milliseconds, as `i64`s), and `readLine` and `takeLine`, which a page implements, not
@@ -244,8 +251,9 @@ in progress.
   are `Hosts.testContexts`, `Async`, `Console` and `Random`, and `Hosts.ioTestContexts` for a `#io` test, which the compiler checks a test against
   (`NYX0312`).
 - **The playground host's runner.** `packages/nanyx.playground.host/runner` is the JavaScript that runs a module compiled for
-  the playground host; it isn't a source of the package (its `sources` are `src/**/*.nyx`), and the compiler built for
-  the browser publishes it with the page. `playground.js`'s `run(wasm, { seed, onStdout, onStderr, onDbg, onRead })`
+  the playground host, and its manifest names it as the host's runner, as above, so it is packed with the package and
+  `nanyx build` writes it beside a module built for the host. The compiler built for the browser ships `packages/`
+  whole, and the playground page and `wwwroot/run.js` import `playground.js` from the runner's place in it. `playground.js`'s `run(wasm, { seed, onStdout, onStderr, onDbg, onRead })`
   starts `worker.js` in a web worker and gives `{ done, stop, input, closeInput }`: `stop` terminates the worker, and
   `done` resolves to `{ code }`, with `trap` when the program trapped, or `{ code: null, stopped: true }`. The worker
   implements `nanyx:playground` (`write` and `writeError` post the text, decoded from the module's memory; `readLine`

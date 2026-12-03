@@ -151,9 +151,9 @@ export type Formatter = (
 
 --| Declares the package a host: its `root` module, which exports `run`; the module whose exports
   every module of a program it runs sees, its `prelude`; the `component` root a WASI 0.3
-  component is built from; the root that runs a program with its files in memory; and when a
-  core module runs its program. The `settings` it takes, each with its default, are checked as
-  values.
+  component is built from; the root that runs a program with its files in memory; when a core
+  module runs its program; and the directory of files that run a program built for it. The
+  `settings` it takes, each with its default, are checked as values.
 export type HostDeclaration = (
   --| The host's root module, which exports `run`, the function that runs a program's `@entry`.
   root: string
@@ -169,6 +169,10 @@ export type HostDeclaration = (
     `#exported`, when what instantiated it calls its export `__nanyx_start`, as a page that
     reads the module's memory while the program runs needs.
   start: #onInstantiate | #exported = #onInstantiate
+  --| The directory, relative to the manifest, of the files that run a program built for the
+    host, such as a web page and its scripts: packed with the package, and written by
+    `nanyx build` beside the module.
+  runner?: string
 )
 
 --| The root a host's WASI 0.3 component is built from, the world it is written against, as WIT

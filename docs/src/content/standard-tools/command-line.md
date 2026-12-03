@@ -173,6 +173,9 @@ A program whose host has a component root, as the console host does, is written 
 from, is written to `out/wit` beside it
 ([Components](../deep-dives/components#a-programs-own-exports)).
 
+A program whose host ships a runner, the files that run a program built for it, such as a web page and its scripts, has
+the runner's files written beside the module ([Writing a host](../advanced/hosts#writing-a-host)).
+
 When the manifest asks for something `nanyx.lock` doesn't lock (a new dependency, or a requirement that no longer
 accepts the version locked), `nanyx build` and `nanyx run` choose versions again and download them first, as
 [`nanyx pull`](#nanyx-pull) does, saying on stderr what they lock.

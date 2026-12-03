@@ -40,6 +40,9 @@ type Host =
       /// The root whose `run` runs the entry point with its files in memory, over the real ones, if it has one: what
       /// `nanyx run --files-in-memory` builds a program from (see `InMemory`).
       FilesInMemory: string option
+      /// The directory of files that run a program built for the host, if it has one: what `nanyx build` writes beside
+      /// the module, such as the page and the scripts that run it in a browser. A full path, in `Directory`.
+      Runner: string option
       /// Whether a core module built under it exports its start as `__nanyx_start`, for whatever runs it to call once
       /// it has the instance, rather than running it when the module is instantiated: the browser host's page has to
       /// read the module's memory while the program runs (`start = #exported` in its manifest).

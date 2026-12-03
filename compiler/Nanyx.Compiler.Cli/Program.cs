@@ -513,6 +513,12 @@ internal static partial class CliCommands
             return 1;
         }
 
+        // The files that run a program built for the host, such as a page and its scripts, go beside the module.
+        if (library is null && package.Host is { } programHost)
+        {
+            HostPackages.writeRunner(programHost.Value, Path.GetDirectoryName(shell.FullPath(outputFile))!);
+        }
+
         var world = component is null ? null : functions.IsEmpty && imports.IsEmpty && library is null ? component.World : ComponentInterface.qualified(witPackage, ComponentInterface.worldName(functions));
         var kind = world is null ? "" : $", a component of {world}";
         shell.Out.WriteLine($"Built {package.Manifest.Name} ({FileCount(package)}){WithDeferred(deferred, build.Diagnostics)}{kind}: {written}");

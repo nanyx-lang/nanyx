@@ -348,6 +348,14 @@ files, as `nanyx.fs`'s [`filesystem.overlay`](../stdlib/filesystem) does. The co
 whose `run` calls `cli.host`'s `provide` with the entry inside `filesystem.overlay`. A program built without the flag
 is built from `root` as always, and has none of it. Without one, `--files-in-memory` under the host is an error.
 
+A host whose imports have no standard on the other side ships the code that implements them, such as a web page and
+the scripts that load the module into it, in a directory its manifest names: `runner = "runner"`, beside `root`. The
+directory is in the package, relative to its manifest, and is packed with it, so a host from the package index has it
+too. `nanyx build` writes its files beside the module it writes, keeping the folders in it, so that with a runner
+holding `index.html` and `js/page.js`, `out/` holds the module, `index.html` and `js/page.js`, a site that can be served
+as it is. A runner that isn't a directory in the package is an error at it. The playground host's runner is its
+`runner` directory, the page's script and the worker's.
+
 A core module runs its program as it is instantiated, from its start function. A host whose imports read the module's
 memory while the program runs, as a page's do, needs the instance before that: with `start = #exported`, beside
 `root`, a core module built under it with `nanyx build --core` or `nanyx wasm` exports its start as `__nanyx_start`

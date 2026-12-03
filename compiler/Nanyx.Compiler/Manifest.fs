@@ -412,14 +412,24 @@ module Manifest =
             None
         | _ -> None
 
-    /// Checks the `settings` of the `host` field of the manifest's `package`, which declares the package a host (see
-    /// `HostPackages`): the rest of it is checked by its type.
-    let private checkHostDeclaration (problems: Problems) (value: DataValue) =
+    /// Checks the `settings` and the `runner` of the `host` field of the manifest's `package`, which declares the package
+    /// a host (see `HostPackages`), whose manifest is in `root`: the rest of it is checked by its type. The runner is a
+    /// directory in the package, since it is packed with it.
+    let private checkHostDeclaration (problems: Problems) (root: string) (value: DataValue) =
         match DataValue.field HostPackages.settingsField (fieldsOf value) with
         | Some { DataField.Value = { DataValue.Data = DataRecord _ } }
         | None -> ()
         | Some field ->
             problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"A host's `settings` must be a record of the settings it takes with their defaults, `(port = 3000)`, not {DataValue.describe field.Value}"
+        match DataValue.field HostPackages.runnerField (fieldsOf value) with
+        | Some ({ DataField.Value = { DataValue.Data = DataString runner } } as field) ->
+            let full = Path.GetFullPath(Path.Combine(root, runner))
+            let inside = Path.GetRelativePath(root, full)
+            if Path.IsPathRooted runner || inside = "." || inside = ".." || inside.StartsWith(".." + string Path.DirectorySeparatorChar) then
+                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"A host's `runner` must be a directory in its package, relative to its manifest, as `\"runner\"`, since it is packed with the package, not \"{runner}\""
+            elif not (Directory.Exists full) then
+                problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"The host's runner, \"{runner}\", isn't a directory in its package: make it, or leave out `runner`"
+        | _ -> ()
 
     /// What a linter's name must be, the first part of its rules' codes: `acme` in `acme/noTodo`.
     let private linterNamePattern = Regex(@"^[a-z][A-Za-z0-9]*$")
@@ -708,7 +718,7 @@ module Manifest =
                     let name = problems.Text "package" fields "name" namePattern nameRule
                     name |> Option.iter (checkHostName problems fields)
                     let version = problems.Text "package" fields "version" versionPattern "a semantic version, `1.2.0`"
-                    DataValue.field HostPackages.field fields |> Option.iter (fun field -> checkHostDeclaration problems field.Value)
+                    DataValue.field HostPackages.field fields |> Option.iter (fun field -> checkHostDeclaration problems (Path.GetDirectoryName path) field.Value)
                     DataValue.field LinterPackages.field fields |> Option.iter (fun field -> checkLinterDeclaration problems field.Value)
                     let repository =
                         problems.Text "package" fields "repository" repositoryPattern "a GitHub repository, `owner/name`, as `acme/web`"

@@ -72,8 +72,9 @@ and three clicks went round `update` and were drawn. It turned up three things:
   `WebAssembly.instantiate`, before the page has the instance, so `render` has no memory to read the tree from. The
   playground's build exports the start instead. A host now asks for that with `start = #exported` in its manifest
   ([Writing a host](../advanced/hosts)), which the browser host will.
-- **The runner has nowhere to live.** The page's script and the worker's are a host's, but a host package can't ship
-  them for `nanyx build` to write out (see [Hosts](./hosts#open-questions)).
+- **The runner had nowhere to live.** The page's script and the worker's are a host's, but a host package couldn't ship
+  them for `nanyx build` to write out. It can now: a host's manifest names its runner directory
+  ([Writing a host](../advanced/hosts#writing-a-host)).
 - **A view written with tags directly didn't check.** A tag in a lambda's body didn't get its payload's type from the
   annotation, so children whose handlers gave different messages were a mismatch. That is fixed
   ([#3678](https://github.com/nanyx-lang/nanyx/issues/3678)).
@@ -89,7 +90,7 @@ can be drawn by the browser host or written out as HTML text by an HTTP handler.
 1. **What the host needs from the toolchain**, which can be done in either order:
    - A host's manifest asks for its program's start to be exported: built
      ([#3679](https://github.com/nanyx-lang/nanyx/issues/3679)).
-   - A host package ships a runner directory that `nanyx build` writes beside the module
+   - A host package ships a runner directory that `nanyx build` writes beside the module: built
      ([#3680](https://github.com/nanyx-lang/nanyx/issues/3680)).
    - Done: `nanyx.html` ([#3681](https://github.com/nanyx-lang/nanyx/issues/3681)).
 2. **`nanyx.browser.host`**: the loop, the runner and the three contexts, running a counter and a todo list
@@ -108,6 +109,10 @@ Keeping the model across a change to the code is [Hot reloading](./hot-reloading
   which a worker can block on, though while it waits no other event is handled; or through contexts with tasks, so a
   request runs while the app goes on handling events. [Hosts](./hosts#a-browser-host) recorded the Elm way, for a host
   that can't block, but in a worker it can.
+- **How the page finds the module.** `nanyx build` writes the runner beside the module, but names the module after the
+  package, `out/<package>.wasm`, which the host's `index.html` can't know. The page could be told the name when it is
+  written, the module could be written under a name the host's manifest gives, or `nanyx run` could serve it at a
+  fixed path.
 - **A page that isn't cross-origin isolated.** Without `SharedArrayBuffer` the worker can't block. WebAssembly's
   JavaScript Promise Integration would let `nextEvent` suspend the module instead, on the page itself with no worker,
   where a browser supports it.
