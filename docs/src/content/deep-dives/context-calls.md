@@ -197,6 +197,13 @@ requires contexts on its context members too (`CoreIrLowerKnown.fs`):
   as a function only (`KnownLambdaOver`), since its closure differs from call to call
   ([#1877](https://github.com/nanyx-lang/nanyx/issues/1877)). A `use` of a generic function, of a cell's value or of
   any other expression leaves the member unknown.
+- A member that is a closure over a definition derived from the parts of a type, which requires contexts of its own,
+  is known when every member of those contexts is known where the type checker found them, and the definition has no
+  context variables (`KnownDerived`, `CoreIrLowerMembers.knownDerived`). `Iterable`'s `loop` for `Interval(int)` is
+  `Interval.loop`, which requires `Enumerable(int)`, whose `next` is `int.next`: a `for` over an interval of ints calls
+  `Interval.loop` specialised on `int.next` and `int.compare`, which are inlined, rather than passing it closures over
+  them ([#3639](https://github.com/nanyx-lang/nanyx/issues/3639)). Where the member is used as a value, its closure
+  captures the members' values, as a derived member's closure always did.
 - In a specialisation, a known member is not a parameter. A call to it is a direct `call` or `return_call`. A call that
   passes it on passes it as known, so the callee is specialised on it too. The exception is a lambda that captures
   values: the specialisation still takes its closure, as the lambda's environment, and a call through it is a direct

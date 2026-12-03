@@ -67,8 +67,8 @@ let ``Run - array, slice, stack and queue reduce from the first element`` () =
   def noElements: array(int) = array.fromList([])
   println(noElements \array.reduce { * })
   println(array.fromList(["a", "b"]) \array.reduce { ++ })
-  println(array.slice(xs, 1, 3) \Slice.reduce { * })
-  println(array.slice(xs, 1, 1) \Slice.reduce { * })
+  println(array.slice(xs, 1..<3) \Slice.reduce { * })
+  println(array.slice(xs, 1..<1) \Slice.reduce { * })
   println(Stack.fromList([1, 2, 3, 4, 5]) \Stack.reduce { * })
   def nothing: Stack(int) = Stack.empty
   println(nothing \Stack.reduce { * })
@@ -91,8 +91,8 @@ let ``Run - MList, MArray and MSlice reduce from the first element`` () =
     def xs = MArray.fromList(["a", "b", "c"])
     println(xs \MArray.reduce { ++ })
     println(MArray.fromList([4, 5]) \MArray.reduce { * })
-    println(MArray.slice(xs, 1, 3) \MSlice.reduce { ++ })
-    println(MArray.slice(xs, 0, 0) \MSlice.reduce { ++ })
+    println(MArray.slice(xs, 1..<3) \MSlice.reduce { ++ })
+    println(MArray.slice(xs, 0..<0) \MSlice.reduce { ++ })
   }"""
     runSource source |> assertRan "#some(120)\n#empty\n#some(abc)\n#some(20)\n#some(bc)\n#empty\n"
 

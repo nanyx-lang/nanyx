@@ -97,7 +97,7 @@ nanyx install nanyx.redis
 which adds it to the manifest's `dependencies` and locks its version in `nanyx.lock`:
 
 ```nanyx fragment
-dependencies = [(package = "nanyx.redis", from = #version("0.1.1"))]
+dependencies = [(package = "nanyx.redis", from = #version("0.1.2"))]
 ```
 
 Start a Redis server. With [Docker](https://www.docker.com):
@@ -179,7 +179,7 @@ whose every connection is answered by a Redis kept in memory, starting empty, so
 same works in a script:
 
 ```nanyx
-::install nanyx.redis 0.1.1
+::install nanyx.redis 0.1.2
 
 import (
   nanyx.redis/fake as fake

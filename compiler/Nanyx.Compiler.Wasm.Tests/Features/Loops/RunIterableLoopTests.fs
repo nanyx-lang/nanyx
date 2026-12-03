@@ -25,7 +25,7 @@ import nanyx/collections
 import nanyx/collections.mutable
 
 for Array[1, 2] | x -> println("array {x}")
-for Array.slice(Array[3, 4, 5], 1, 3) | x -> println("slice {x}")
+for Array.slice(Array[3, 4, 5], 1..<3) | x -> println("slice {x}")
 for Stack[6, 7] | x -> println("stack {x}")
 memory {
   def m = MArray[8, 9]
@@ -157,7 +157,7 @@ println(firstOver(seq.fromList([4]), 3))
 println(firstOver(set.fromList([1, 2]), 3))
 println(firstOver(Stack[9, 1], 3))
 println(firstOver(Queue[1, 6], 3))
-println(firstOver(Array.slice(Array[9, 1, 8], 1, 3), 3))
+println(firstOver(Array.slice(Array[9, 1, 8], 1..<3), 3))
 println(total([1, 2]) + total(Array[3]) + total(set.fromList([4])) + total(seq.fromList([5])))
 memory {
   println(total(MArray[6, 7]))

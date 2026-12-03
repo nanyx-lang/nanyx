@@ -6,5 +6,5 @@ host = (package = "nanyx.http.host")
 
 dependencies = [
   (package = "nanyx.json", from = #version("0.5"))
-  (package = "nanyx.redis", from = #version("0.1.1"))
+  (package = "nanyx.redis", from = #version("0.1.2"))
 ]

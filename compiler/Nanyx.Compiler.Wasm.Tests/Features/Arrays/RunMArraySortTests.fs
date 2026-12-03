@@ -70,12 +70,12 @@ let ``Run - sorting a slice changes only the run it views`` () =
     let source =
         sorting
             """    def xs = MArray.fromList([9, 8, 7, 6, 5, 4, 3, 2, 1])
-    MArray.slice(xs, 2, 6) \MSlice.sort
+    MArray.slice(xs, 2..<6) \MSlice.sort
     println(xs \MArray.toList)
     def ys = MArray.init(50, { i -> 50 - i })
-    def middle = MArray.slice(ys, 10, 40)
+    def middle = MArray.slice(ys, 10..<40)
     MSlice.sortBy(middle, { y -> y })
-    MSlice.sortDescending(MArray.slice(ys, 0, 5))
+    MSlice.sortDescending(MArray.slice(ys, 0..<5))
     println(ys \MArray.toList \list.take(12))
     println(middle \MSlice.toList == list.init(30, { i -> i + 11 }))"""
     runSource source |> assertRan "[9, 8, 4, 5, 6, 7, 3, 2, 1]\n[50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 11, 12]\ntrue\n"
@@ -111,10 +111,17 @@ def sorted: int -> int = { n ->
   }
 }
 
+def sliced: int -> int = { n ->
+  memory {
+    def xs = MArray.init(n, { i -> i * 7919 % 200003 })
+    MSlice.length(MArray.slice(xs, 0..<n))
+  }
+}
+
 def sortedBy: int -> int = { n ->
   memory {
     def xs = MArray.init(n, { i -> i * 7919 % 200003 })
-    MArray.slice(xs, 0, n) \MSlice.sortBy { x -> 0 - x }
+    MArray.slice(xs, 0..<n) \MSlice.sortBy { x -> 0 - x }
     someOr(MArray.at(xs, 0), 0)
   }
 }
@@ -125,16 +132,18 @@ let ``Sorting makes the same few blocks, whatever the array's length`` () =
     // #2212: the sort's scratch array was made from a list of every element, a block for each one. It is made by
     // filling a new array, so a sort of 100 elements and of 100,000 make the same blocks, the scratch among them.
     use program = instantiateWasm sortingN []
-    let blocks (name: string) (n: int) =
-        let made, _ = allocationsOf program "made" n
+    // Each sort's blocks beyond those of `before`, which makes what it sorts: the array, and for `sortedBy` the slice
+    // of it and the interval of indices it is taken by.
+    let blocks (before: string) (name: string) (n: int) =
+        let made, _ = allocationsOf program before n
         let sorted, result = allocationsOf program name n
         sorted - made, result
-    let small, smallest = blocks "sorted" 100
-    let large, _ = blocks "sorted" 100000
+    let small, smallest = blocks "made" "sorted" 100
+    let large, _ = blocks "made" "sorted" 100000
     Assert.Equal(0, smallest)
     Assert.Equal(small, large)
     Assert.InRange(large, 1, 8)
-    let smallBy, _ = blocks "sortedBy" 100
-    let largeBy, _ = blocks "sortedBy" 100000
+    let smallBy, _ = blocks "sliced" "sortedBy" 100
+    let largeBy, _ = blocks "sliced" "sortedBy" 100000
     Assert.Equal(smallBy, largeBy)
     Assert.InRange(largeBy, 1, 8)

@@ -99,5 +99,14 @@ the checked package when it comes from one, and never works them out again: a pr
   specialisation it names, so each name is kept with the type it names, the instance `toIrTypeIn` keeps: built again
   each time, the names took a fifth of the compile of `nanyx.lint`'s lint build, and a third of what it allocated
   ([#3276](https://github.com/nanyx-lang/nanyx/issues/3276)). `IrType.nameCount` counts the names built for the tests.
-- **A type that holds itself at other arguments isn't compiled.** `#node(T(list(a)))` inside `T(a)` would need ever
-  more types, so `toIrTypeIn` reports `NYX0301` once a group reaches 64 types, or eight levels of groups of one.
+- **A nested type isn't compiled.** A type that holds itself at larger arguments, as `#node(T(list(a)))` inside `T(a)`
+  does, or a finger tree's `Finger(Node(a))` inside `Finger(a)`, would need ever more types. `recursiveGroup` reports
+  `NYX0301` as soon as it meets one, from its closed definition alone (`namesItselfAtLargerArguments`): a reference to
+  a type of its own group whose argument holds one of its parameters without being one, leaving out the contexts a
+  nominal type carries and a memory block's scope, which hold no values. A type that holds itself at its arguments in another order, `Swap(b, a)` inside `Swap(a, b)`, or at a
+  fixed type, `T(int)` inside `T(a)`, has a group with an end, and is compiled. Unfolding a nested type's group
+  toward a cap of 64 types never finished, since each type is larger than the last, twice as large for
+  `T((a, a))` and five times for `Finger(Node(a))`
+  ([#3631](https://github.com/nanyx-lang/nanyx/issues/3631)). A group with no end met through other groups is still
+  reported once it is eight levels of groups of one deep, and one that grows past 64 types otherwise. How nested types
+  could be compiled is in [Nested types](../work-in-progress/nested-types).

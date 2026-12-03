@@ -4,14 +4,14 @@ description: Mutable slices, views of part of a mutable array, changed in place
 order: 10.56
 ---
 
-Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MSlice` to change part of an [`MArray`](marray) in place: `ys \slice(0, 3) \sort` sorts its first three elements and leaves the rest. Like the array it views, a slice belongs to the `memory` block it was made in, and can't leave it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MSlice` to change part of an [`MArray`](marray) in place: `ys \slice(0..<3) \sort` sorts its first three elements and leaves the rest. Like the array it views, a slice belongs to the `memory` block it was made in, and can't leave it.
 
 ```nanyx
 import nanyx/collections.mutable
 
 def sorted = memory {
   def ys = MArray.fromArray(Array[5, 3, 9, 1])
-  MSlice.sort(ys \slice(0, 3))
+  MSlice.sort(ys \slice(0..<3))
   MArray.toArray(ys) -- [3, 5, 9, 1]
 }
 ```
@@ -31,12 +31,13 @@ A slice belongs to the `memory` block of the array it views, as the array does: 
 says so, `type MSlice(a) = [Memory] private (...)`, every operation requires the block's
 `Memory`, and the slice can't leave the block.
 
-Bounds clamp, as an [`Slice`](slice)'s do: `MArray.slice(xs, from, to)` is the elements from
-`from` up to but not including `to`, each moved into `0` to the length. Reading or setting one
+A slice is taken by an `Interval` of indices, which clamp, as a [`Slice`](slice)'s do:
+`xs \slice(1..<4)` is the elements from 1 up to but not including 4, each index moved into `0`
+to the length. Reading or setting one
 element gives `#notFound` or `#outOfRange` past the end, never a trap.
 
 Each function is attached to `MSlice`, so with `import nanyx/collections.mutable` it is called as
-`MSlice.sort(s)`, or as `s \sort`; `xs \slice(0, 3)` makes a slice of the mutable array `xs`.
+`MSlice.sort(s)`, or as `s \sort`; `xs \slice(0..<3)` makes a slice of the mutable array `xs`.
 Sorting a whole array is here too, as the sort of the slice of all of it: `MArray.sort(xs)`,
 `MArray.sortBy(xs, key)` and the rest, each stable.
 
@@ -49,11 +50,12 @@ type MSlice(a) = [Memory] private (items: MArray(a), start: int, length: int)
 ## `MArray.slice`
 
 ```nanyx fragment
-def MArray.slice: [Memory] MArray(a), int, int -> MSlice(a)
+def MArray.slice: [Memory] MArray(a), Interval(int) -> MSlice(a)
 ```
 
-The elements of `xs` from `from` up to but not including `to`, sharing `xs`'s storage, so that a
-change to one shows in the other: each bound is moved into `0` to the length of `xs`.
+The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage, so that a change to
+one shows in the other: `xs \slice(0..<3)` is the first three. The indices are moved into `0` to
+the length of `xs`.
 
 ## `MSlice.fromList`
 
@@ -179,11 +181,11 @@ the end of `s`, and nothing changes.
 ## `MSlice.slice`
 
 ```nanyx fragment
-def MSlice.slice: [Memory] MSlice(a), int, int -> MSlice(a)
+def MSlice.slice: [Memory] MSlice(a), Interval(int) -> MSlice(a)
 ```
 
-The elements of `s` from `from` up to but not including `to`, counting from the start of `s`,
-sharing the same storage. The bounds clamp into `s`.
+The elements of `s` at the indices `indices` takes, counting from the start of `s`, sharing the
+same storage. The indices clamp into `s`.
 
 ## `MSlice.fill`
 

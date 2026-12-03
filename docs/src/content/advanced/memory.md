@@ -267,7 +267,7 @@ def scores = Array[3, 1, 4, 1, 5]
 def sorted = memory {
   def xs = MArray.fromArray(scores)
   def changed = xs \set(4, 9) -- #ok
-  xs \slice(0, 3) \sort
+  xs \slice(0..<3) \sort
   MArray.toArray(xs) -- [1, 3, 4, 1, 9]
 }
 ```

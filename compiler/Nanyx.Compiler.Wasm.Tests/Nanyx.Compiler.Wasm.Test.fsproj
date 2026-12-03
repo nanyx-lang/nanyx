@@ -89,6 +89,7 @@
     <Compile Include="Features\Contexts\DirectMemberCallTests.fs" />
     <Compile Include="Features\Contexts\BorrowedMemberTests.fs" />
     <Compile Include="Features\Contexts\LambdaKnownMemberTests.fs" />
+    <Compile Include="Features\Contexts\DerivedKnownMemberTests.fs" />
     <Compile Include="Features\Contexts\UnreadMemberTests.fs" />
     <Compile Include="Features\Contexts\BoundedTypeTests.fs" />
     <Compile Include="Features\Asserts\RunAssertTests.fs" />
@@ -354,6 +355,7 @@
     <Compile Include="Features\Types\RunTypeBuildTests.fs" />
     <Compile Include="Features\Types\RunMutuallyRecursiveTypeTests.fs" />
     <Compile Include="Features\Types\MutuallyRecursiveTypeLoweringTests.fs" />
+    <Compile Include="Features\Types\NestedTypeTests.fs" />
     <Compile Include="Features\Types\IrTypeConversionTests.fs" />
     <Compile Include="Features\Types\IrTypeNameTests.fs" />
     <Compile Include="Features\Types\SubstitutionTests.fs" />

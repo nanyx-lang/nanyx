@@ -631,22 +631,19 @@ export def string.fromUtf8: Array(U8) -> #some(string) | #invalidUtf8 = { bytes 
   of its own, which lets go of the larger one. Bytes are counted as [`string.substring`] counts them.
 export type StringSlice = private (text: string, start: int, length: int)
 
---| `value` moved into the range from `low` to `high`.
-def clampBetween: int, int, int -> int = { value, low, high ->
-  if value < low then low else if value > high then high else value
+--| The bytes of the run of `length` of `text` from `start` at the indices `indices` takes of it,
+  clamped into it (see [`Interval.startIndexIn`] and [`Interval.endIndexIn`]).
+def sliceWithin: string, int, int, Interval(int) -> StringSlice = { text, start, length, indices ->
+  def first = Interval.startIndexIn(indices, length)
+  def last = Interval.endIndexIn(indices, length)
+  StringSlice(text = text, start = start + first, length = if last > first then last - first else 0)
 }
 
---| The run of `length` bytes of `text` from `start`, bounds from `from` up to `to` clamped into it.
-def sliceWithin: string, int, int, int, int -> StringSlice = { text, start, length, from, to ->
-  def first = clampBetween(from, 0, length)
-  def last = clampBetween(to, first, length)
-  StringSlice(text = text, start = start + first, length = last - first)
-}
-
---| The bytes of `s` from `from` up to but not including `to`, as a slice that shares `s`: each bound
-  is moved into `0` to the length of `s`, and the slice is empty when `to` is before `from`.
-export def string.slice: string, int, int -> StringSlice = { s, from, to ->
-  sliceWithin(s, 0, string.length(s), from, to)
+--| The bytes of `s` at the indices `indices` takes, as a slice that shares `s`: `s \slice(4..<9)`
+  is the bytes from 4 up to but not including 9, and `s \slice(4..)` the rest from 4. The indices
+  are moved into `0` to the length of `s`, and the slice is empty when the end is before the start.
+export def string.slice: string, Interval(int) -> StringSlice = { s, indices ->
+  sliceWithin(s, 0, string.length(s), indices)
 }
 
 --| The number of bytes `s` views.
@@ -667,10 +664,10 @@ export def StringSlice.byteAt: StringSlice, int -> #some(int) | #none = { s, ind
     else #none
 }
 
---| The bytes of `s` from `from` up to but not including `to`, counting from the start of `s`,
-  sharing the same string. The bounds clamp into `s`, as [`string.slice`]'s do.
-export def StringSlice.slice: StringSlice, int, int -> StringSlice = { s, from, to ->
-  sliceWithin(s.text, s.start, s.length, from, to)
+--| The bytes of `s` at the indices `indices` takes, counting from the start of `s`, sharing the
+  same string. The indices clamp into `s`, as [`string.slice`]'s do.
+export def StringSlice.slice: StringSlice, Interval(int) -> StringSlice = { s, indices ->
+  sliceWithin(s.text, s.start, s.length, indices)
 }
 
 --| Whether the bytes `s` views begin with `prefix`, compared without copying them.
