@@ -176,6 +176,17 @@ match readToEnd()
     const text = files.find((file) => file.path === "src/greetings.nyx").text;
     assert.match(text.slice(inGreetings.from, inGreetings.to), /1/);
   }],
+  ["a package built after another, at the same paths, is built from its own files", async (playground) => {
+    assert.match((await playground(greeter())).stdout, /Hello, Ada!/);
+    const manifest = 'package = (name = "playground", version = "0.1.0", sources = ["src/**/*.nyx"])\nhost = (package = "nanyx.playground.host")\n';
+    const result = await playground([
+      { path: "playground.nyxp", text: manifest },
+      { path: "src/main.nyx", text: 'module main\n\n@entry\ndef main = {\n  println("still runs")\n}\n' },
+      { path: "src/shapes.nyx", text: "module shapes\n\n" },
+    ]);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.stdout, "still runs\n");
+  }],
   ["one file, given as files, runs as a script", async (playground) => {
     const result = await playground([{ path: "main.nyx", text: 'println("one file")\n' }]);
     assert.deepEqual(result.diagnostics, []);
