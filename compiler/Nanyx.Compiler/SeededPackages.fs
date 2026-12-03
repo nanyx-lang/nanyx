@@ -40,19 +40,33 @@ module SeededPackages =
 
     /// The compiler's own copy of each package it ships, at the version its manifest gives, without packing them: what
     /// they are read from while they are packed, since they depend on one another, and their seeding is what packs them.
-    let private ownCopies () : SeededCopy list =
-        ShippedPackages.names ()
-        |> List.choose (fun name ->
-            Manifest.tryReadIn (ShippedPackages.directoryOf name)
-            |> Option.bind (fun manifest -> SemanticVersion.tryParse manifest.Version)
-            |> Option.map (fun version -> { Name = name; Version = version; Sha256 = ""; Source = ShippedPackages.directoryOf name }))
+    /// Or why a manifest can't be read: a manifest is checked against the standard library, so a library with errors
+    /// leaves every one unread, and a build that looks for a package then reports this, not that it isn't locked (#3660).
+    let rec private ownCopies () : Result<SeededCopy list, string list> =
+        copiesIn (ShippedPackages.names () |> List.map (fun name -> name, ShippedPackages.directoryOf name))
+
+    /// The copy of each package of `packages`, by its name and its directory, as `ownCopies` reads the compiler's own.
+    and internal copiesIn (packages: (string * string) list) : Result<SeededCopy list, string list> =
+        let copies =
+            packages
+            |> List.map (fun (name, directory) ->
+                Manifest.manifestIn directory
+                |> Result.mapError List.singleton
+                |> Result.bind (Manifest.read >> Result.mapError (List.map Manifest.describe))
+                |> Result.bind (fun manifest ->
+                    match SemanticVersion.tryParse manifest.Version with
+                    | Some version -> Result.Ok { Name = name; Version = version; Sha256 = ""; Source = directory }
+                    | None -> Result.Error [ $"The manifest of '{name}' the compiler ships gives no version it can read: '{manifest.Version}'" ]))
+        match copies |> List.collect (function Result.Error errors -> errors | Result.Ok _ -> []) with
+        | [] -> Result.Ok(copies |> List.choose Result.toOption)
+        | errors -> Result.Error errors
 
     /// The compiler's own copy of each package it ships, as `store` would have it seeded, but neither packed nor
     /// unpacked into its cache, and with no SHA-256: what a store reads them as when nothing it builds is locked or
     /// downloaded, as while they are packed, and in the compiler built for the browser, which would otherwise pack them
     /// on a page (see `inMemory`).
     let private listedUnpacked (store: PackageStore) : Result<Seeded, string list> =
-        Result.Ok { Index = PackageStore.shippedIndex store; Copies = ownCopies (); Replaced = [] }
+        ownCopies () |> Result.map (fun copies -> { Index = PackageStore.shippedIndex store; Copies = copies; Replaced = [] })
 
     /// Each package the compiler ships, packed, with its manifest; or why one can't be. They depend only on the packages
     /// the compiler ships, which are read from the compiler's own copies (see `ownCopies`), so they pack the same whatever
