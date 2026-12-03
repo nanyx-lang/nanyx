@@ -43,14 +43,14 @@ def copied: int -> int = { n ->
 
 def sliced: int -> int = { n ->
   def xs = source(n)
-  def ys = Slice.toArray(array.slice(xs, 1, n))
+  def ys = Slice.toArray(array.slice(xs, 1..<n))
   array.fold(ys, 0, { total, x -> total + x })
 }
 
 def mslicedOnly: int -> int = { n ->
   memory {
     def m = MArray.init(n, { i -> i })
-    def s = MArray.slice(m, 1, n)
+    def s = MArray.slice(m, 1..<n)
     MSlice.length(s)
   }
 }
@@ -58,7 +58,7 @@ def mslicedOnly: int -> int = { n ->
 def msliced: int -> int = { n ->
   memory {
     def m = MArray.init(n, { i -> i })
-    def ys = MSlice.toArray(MArray.slice(m, 1, n))
+    def ys = MSlice.toArray(MArray.slice(m, 1..<n))
     array.fold(ys, 0, { total, x -> total + x })
   }
 }
@@ -68,7 +68,7 @@ def words: int -> int = { n ->
   def ys = memory {
     def m = MArray.fromArray(xs)
     MArray.set(m, 0, "changed")
-    MSlice.toArray(MArray.slice(m, 0, 2))
+    MSlice.toArray(MArray.slice(m, 0..<2))
   }
   string.length(someOr(ys(0), "")) + string.length(someOr(xs(0), ""))
 }

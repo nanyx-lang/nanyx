@@ -70,12 +70,12 @@ let ``Run - sorting a slice changes only the run it views`` () =
     let source =
         sorting
             """    def xs = MArray.fromList([9, 8, 7, 6, 5, 4, 3, 2, 1])
-    MArray.slice(xs, 2, 6) \MSlice.sort
+    MArray.slice(xs, 2..<6) \MSlice.sort
     println(xs \MArray.toList)
     def ys = MArray.init(50, { i -> 50 - i })
-    def middle = MArray.slice(ys, 10, 40)
+    def middle = MArray.slice(ys, 10..<40)
     MSlice.sortBy(middle, { y -> y })
-    MSlice.sortDescending(MArray.slice(ys, 0, 5))
+    MSlice.sortDescending(MArray.slice(ys, 0..<5))
     println(ys \MArray.toList \list.take(12))
     println(middle \MSlice.toList == list.init(30, { i -> i + 11 }))"""
     runSource source |> assertRan "[9, 8, 4, 5, 6, 7, 3, 2, 1]\n[50, 49, 48, 47, 46, 45, 44, 43, 42, 41, 11, 12]\ntrue\n"
@@ -114,7 +114,7 @@ def sorted: int -> int = { n ->
 def sortedBy: int -> int = { n ->
   memory {
     def xs = MArray.init(n, { i -> i * 7919 % 200003 })
-    MArray.slice(xs, 0, n) \MSlice.sortBy { x -> 0 - x }
+    MArray.slice(xs, 0..<n) \MSlice.sortBy { x -> 0 - x }
     someOr(MArray.at(xs, 0), 0)
   }
 }

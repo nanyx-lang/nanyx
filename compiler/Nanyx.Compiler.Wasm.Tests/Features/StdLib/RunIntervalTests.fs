@@ -37,6 +37,19 @@ println("{Interval.after(3)} {Interval.before(3)}")
     |> assertRan "5..10 1..<5 true\ntrue false\n1..9 1.. 7..9\n10 1 4 99\nInterval(start = #excluding(3), end = #open) Interval(start = #open, end = #excluding(3))\n"
 
 [<Fact>]
+let ``Run - an interval's indices in a run start at the first it includes and end after the last, clamped into the run`` () =
+    let source =
+        normalized """def shown = { i ->
+  def taken = i \Interval.indicesIn(10)
+  "{taken.start}-{taken.end}"
+}
+
+println("{shown(2..<5)} {shown(2..5)} {shown(2..)} {shown(Interval.after(2))} {shown(Interval.before(3))} {shown(Interval.all)}")
+println("{shown(-5..<3)} {shown(8..20)} {shown(12..)} {shown(5..2)} {shown(Interval.after(9))} {shown(Interval.after(-3))}")
+"""
+    runSource source |> assertRan "2-5 2-6 2-10 3-10 0-3 0-10\n0-3 8-10 10-10 5-5 10-10 0-10\n"
+
+[<Fact>]
 let ``Run - an interval's length is its end less its start, and it shifts by a delta`` () =
     let source =
         normalized """def start = Instant.epoch

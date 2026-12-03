@@ -17,7 +17,7 @@ def none: Array(string) = Array[]
 
 println(list.foldBack(["a", "b", "c"], "", join))
 println(array.foldBack(xs, "", join))
-println(Slice.foldBack(xs \slice(1, 3), "", join))
+println(Slice.foldBack(xs \slice(1..<3), "", join))
 println(array.foldBack(none, "empty", join))
 """
     |> assertRan "cba\ndcba\ncb\nempty\n"
@@ -44,10 +44,10 @@ def xs = Array[0, 1, 2, 3, 4, 99]
 
 println(list.foldWhile([1, 2, 3, 4, 99], 0, step))
 println(array.foldWhile(xs, 0, step))
-println(Slice.foldWhile(xs \slice(1, 6), 0, step))
+println(Slice.foldWhile(xs \slice(1..<6), 0, step))
 println(list.foldWhile([1, 2], 0, step))
 println(array.foldWhile(Array[1, 2], 0, step))
-println(Slice.foldWhile(xs \slice(0, 2), 0, step))
+println(Slice.foldWhile(xs \slice(0..<2), 0, step))
 """
     )
     |> assertRan "#full(6)\n#full(6)\n#full(6)\n#some(3)\n#some(3)\n#some(1)\n"

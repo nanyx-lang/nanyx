@@ -6,8 +6,10 @@
   alive as long as the slice is used, and [`Slice.toArray`] copies the run into an array of its
   own, which lets go of the larger one.
 
-  Bounds clamp: `array.slice(xs, from, to)` is the elements from `from` up to but not including
-  `to`, each bound moved into `0` to the length, and an empty slice when `to` is before `from`.
+  A slice is taken by an [`Interval`] of indices: `xs \slice(1..<4)` is the elements from 1 up to
+  but not including 4, `xs \slice(1..3)` the same, and `xs \slice(2..)` everything from 2. The
+  indices clamp, each moved into `0` to the length, and an empty slice when the end is before the
+  start.
   Reading one element, [`Slice.at`], gives `#notFound` past the end, never a trap.
 
   A function that makes new elements, such as [`Slice.map`], [`Slice.filter`] or [`Slice.sort`],
@@ -15,7 +17,7 @@
   array, as [`Slice.slice`] does, and copy nothing.
 
   Each function is attached to `Slice`, so with `import nanyx/collections` it is called as
-  `Slice.length(s)`, or as `s \length`; `xs \slice(1, 4)` makes a slice of the array `xs`, and the
+  `Slice.length(s)`, or as `s \length`; `xs \slice(1..<4)` makes a slice of the array `xs`, and the
   literal `Slice[1, 2, 3]` a slice of all of a new array.
 module slice
 
@@ -23,23 +25,19 @@ import nanyx/array
 
 export type Slice(a) = private (items: Array(a), start: int, length: int)
 
---| `value` moved into the range from `low` to `high`.
-def clamp: int, int, int -> int = { value, low, high ->
-  if value < low then low else if value > high then high else value
+--| The elements of the run of `length` of `items` from `start` at the indices `indices` takes of
+  it, clamped into it (see [`Interval.indicesIn`]).
+def within: Array(a), int, int, Interval(int) -> Slice(a) = { items, start, length, indices ->
+  def taken = Interval.indicesIn(indices, length)
+  Slice(items = items, start = start + taken.start, length = taken.end - taken.start)
 }
 
---| The run of `length` elements of `items` from `start`, bounds from `from` up to `to` clamped into
-  it.
-def within: Array(a), int, int, int, int -> Slice(a) = { items, start, length, from, to ->
-  def first = clamp(from, 0, length)
-  def last = clamp(to, first, length)
-  Slice(items = items, start = start + first, length = last - first)
-}
-
---| The elements of `xs` from `from` up to but not including `to`, sharing `xs`'s storage: each bound
-  is moved into `0` to the length of `xs`, so `xs \slice(1, 100)` is everything after the first.
-export def array.slice: array(a), int, int -> Slice(a) = { xs, from, to ->
-  within(xs, 0, array.length(xs), from, to)
+--| The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage: `xs \slice(1..<4)`
+  is the elements from index 1 up to but not including 4, and `xs \slice(1..)` everything after
+  the first. The indices are moved into `0` to the length of `xs`, so a slice past the end is
+  shorter.
+export def array.slice: array(a), Interval(int) -> Slice(a) = { xs, indices ->
+  within(xs, 0, array.length(xs), indices)
 }
 
 --| All of `xs`, as a slice that shares its storage. The literal `Slice[1, 2, 3]` is made with it.
@@ -68,10 +66,10 @@ export def Slice.at: Slice(a), int -> #some(a) | #notFound = { s, index ->
   if index >= 0 and index < s.length then array.at(s.items, s.start + index) else #notFound
 }
 
---| The elements of `s` from `from` up to but not including `to`, counting from the start of `s`,
-  sharing the same storage. The bounds clamp into `s`, as [`array.slice`]'s do.
-export def Slice.slice: Slice(a), int, int -> Slice(a) = { s, from, to ->
-  within(s.items, s.start, s.length, from, to)
+--| The elements of `s` at the indices `indices` takes, counting from the start of `s`, sharing the
+  same storage. The indices clamp into `s`, as [`array.slice`]'s do.
+export def Slice.slice: Slice(a), Interval(int) -> Slice(a) = { s, indices ->
+  within(s.items, s.start, s.length, indices)
 }
 
 --| `step` applied to `initial` and the first element, then to that and the second, and so on: the
@@ -297,12 +295,12 @@ export def Slice.sort: [Ord(a)] Slice(a) -> Array(a) = { s ->
 --| The first `count` elements of `s` (all of them when there are fewer), as a slice of the same
   array: it copies nothing.
 export def Slice.take: Slice(a), int -> Slice(a) = { s, count ->
-  Slice.slice(s, 0, count)
+  Slice.slice(s, 0..<count)
 }
 
 --| The elements of `s` after the first `count`, as a slice of the same array: it copies nothing.
 export def Slice.skip: Slice(a), int -> Slice(a) = { s, count ->
-  Slice.slice(s, count, s.length)
+  Slice.slice(s, count..)
 }
 
 --| An array of pairs of the elements of `xs` and `ys` at the same position, as long as the shorter.
