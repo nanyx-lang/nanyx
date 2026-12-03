@@ -25,6 +25,11 @@
       compile and `nanyx lsp` use about as much memory as before.
     -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
+    <!--
+      The release is trimmed (see the publish step in .github/workflows/compiler.yml). FSharp.Core's trimming hints name
+      resources that its package leaves out, which the trimmer warns of (IL2040) and which change nothing.
+    -->
+    <NoWarn>$(NoWarn);IL2040</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

@@ -381,11 +381,12 @@ of its own, which lets go of the larger one. Bytes are counted as [`string.subst
 ## `string.slice`
 
 ```nanyx fragment
-def string.slice: string, int, int -> StringSlice
+def string.slice: string, Interval(int) -> StringSlice
 ```
 
-The bytes of `s` from `from` up to but not including `to`, as a slice that shares `s`: each bound
-is moved into `0` to the length of `s`, and the slice is empty when `to` is before `from`.
+The bytes of `s` at the indices `indices` takes, as a slice that shares `s`: `s \slice(4..<9)`
+is the bytes from 4 up to but not including 9, and `s \slice(4..)` the rest from 4. The indices
+are moved into `0` to the length of `s`, and the slice is empty when the end is before the start.
 
 ## `StringSlice.length`
 
@@ -415,11 +416,11 @@ negative or past its end.
 ## `StringSlice.slice`
 
 ```nanyx fragment
-def StringSlice.slice: StringSlice, int, int -> StringSlice
+def StringSlice.slice: StringSlice, Interval(int) -> StringSlice
 ```
 
-The bytes of `s` from `from` up to but not including `to`, counting from the start of `s`,
-sharing the same string. The bounds clamp into `s`, as [`string.slice`](#stringslice-1)'s do.
+The bytes of `s` at the indices `indices` takes, counting from the start of `s`, sharing the
+same string. The indices clamp into `s`, as [`string.slice`](#stringslice-1)'s do.
 
 ## `StringSlice.startsWith`
 

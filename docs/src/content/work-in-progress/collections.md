@@ -116,7 +116,7 @@ The library is adding structures it lacks, one per PR. The first four the mainta
 
 Later candidates, not yet chosen: a multimap (`map(k, set(v))`) and a bag (`map(a, int)`), a bitset over
 `Array(int)`, a graph module once the heap and union-find are in, a persistent vector (RRB) or a finger tree and a rope
-on it, an interval tree on the sorted map, an LRU cache, and a Bloom filter.
+on it (a finger tree's own type waits on [Nested types](nested-types)), an interval tree on the sorted map, an LRU cache, and a Bloom filter.
 
 `PriorityQueue` and `Deque` have `length`, `isEmpty`, `toList`, `fromList` and `fromArray` from the core set; which
 more they get is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`. `SortedMap` and

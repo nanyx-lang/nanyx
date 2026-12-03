@@ -184,6 +184,27 @@ def Interval.clamp: [Ord(a)] Interval(a), a -> a
 `x` moved into `i`: the value at its start if `x` is before it, the value at its end if `x` is
 after it, and `x` itself otherwise. An end that leaves out its value still moves `x` to it.
 
+## `Interval.startIndexIn`
+
+```nanyx fragment
+def Interval.startIndexIn: Interval(int), int -> int
+```
+
+The first index `i` takes of a run of `length` values, as a slice reads it: the first it
+includes, moved into `0` to `length`. `(2..<5) \startIndexIn(10)` is 2, `Interval.after(2)`'s is
+3, and `(-5..3) \startIndexIn(10)` and `(12..) \startIndexIn(10)` are 0 and 10.
+
+## `Interval.endIndexIn`
+
+```nanyx fragment
+def Interval.endIndexIn: Interval(int), int -> int
+```
+
+The index after the last one `i` takes of a run of `length` values, as a slice reads it, moved
+into `0` to `length`: `(2..<5) \endIndexIn(10)` is 5, `(2..5) \endIndexIn(10)` 6 and
+`(2..) \endIndexIn(4)` 4. With [`Interval.startIndexIn`](#intervalstartindexin), the indices from the start up to but
+not including the end are the ones `i` takes; an end before the start takes none.
+
 ## `Interval.length`
 
 ```nanyx fragment

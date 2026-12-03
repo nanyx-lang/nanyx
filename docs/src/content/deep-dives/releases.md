@@ -18,7 +18,13 @@ The `Compiler` workflow (`.github/workflows/compiler.yml`) publishes `nanyx` for
 a branch only when the branch's version is new, with no `compiler/<version>` tag yet, as a release PR's is. Its
 `Version` job reads the version and looks for the tag, and the publish jobs wait for it. Each build is self-contained and a single file, so
 no .NET runtime is needed. It is compiled ahead of time with ReadyToRun, so that a command doesn't spend its first
-second JIT-compiling the compiler. It is packed as `nanyx-<version>-<rid>.zip` on Windows and `nanyx-<version>-<rid>.tar.gz`
+second JIT-compiling the compiler; in a single-file publish the SDK makes that one composite image of the framework and
+the compiler, which starts faster than one image per assembly. It is trimmed, but only the framework, as the
+[playground's](./playground) is (`TrimMode` `partial`): the checked library is read by reflection over the compiler's
+and FSharp.Core's types, so those, and the other packages' assemblies, are kept whole. Trimming takes about 19 MB off
+the download and costs no startup. It also turns off System.Text.Json's reflection-based `JsonSerializer`, so the
+compiler and its runtime read and write JSON with `JsonDocument`, `JsonNode` and `Utf8JsonWriter` instead. The sizes, and
+what other ways of shrinking the binary would cost, are on [Executable size](../work-in-progress/executable-size). It is packed as `nanyx-<version>-<rid>.zip` on Windows and `nanyx-<version>-<rid>.tar.gz`
 elsewhere. An archive holds the executable, `nanyx.exe` or `nanyx` (with its executable bit set), and beside it the
 files the compiler reads from there: the checked standard library and `packages/`, the
 [packages the compiler ships](../advanced/hosts#packages-the-compiler-ships) as source directories

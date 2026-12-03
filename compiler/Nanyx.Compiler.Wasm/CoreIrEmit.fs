@@ -1065,7 +1065,7 @@ type private FunctionEmitter(context: EmitContext) =
                 $"local.get ${slot}\n    local.get ${held}\n    {store element offset}"
                 "i32.const 0" ]
         // A new array: a block of its length, none for a length of 0 or less, then room for its elements, which the
-        // standard library writes before anything reads them.
+        // standard library writes before anything reads them, once `CoreIrArrays.lengthCheck` has checked its length.
         | [ count ] when name = Intrinsics.arrayNew ->
             let element = arrayElement ty
             let requested = freshLocal "__count" "i64"
@@ -1076,7 +1076,7 @@ type private FunctionEmitter(context: EmitContext) =
                 $"local.tee ${requested}"
                 "i64.const 0"
                 $"local.get ${requested}\n    i64.const 0\n    i64.gt_s"
-                "select"
+                $"select\n    local.tee ${requested}\n    {CoreIrArrays.lengthCheck element}\n    local.get ${requested}"
                 "i32.wrap_i64"
                 $"local.tee ${length}"
                 $"i32.const {CoreIrLayout.size element}\n    i32.mul"

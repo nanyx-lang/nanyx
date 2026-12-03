@@ -4,13 +4,13 @@ description: Slices, views of part of an array that share its storage
 order: 10.52
 ---
 
-Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. Reach for a `Slice` to work on part of an array without copying it: `xs \slice(1, 4)` views the elements from index 1 up to 4, and a slice of a slice copies nothing either. `Slice.toArray` copies the run, which lets go of the larger array.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. Reach for a `Slice` to work on part of an array without copying it: `xs \slice(1..<4)` views the elements from index 1 up to but not including 4, and `xs \slice(1..)` all of them from 1, and a slice of a slice copies nothing either. `Slice.toArray` copies the run, which lets go of the larger array.
 
 ```nanyx
 import nanyx/collections
 
 def xs = Array[1, 2, 3, 4, 5]
-def middle = xs \slice(1, 4) -- 2, 3, 4
+def middle = xs \slice(1..<4) -- 2, 3, 4
 def first = Slice.at(middle, 0) -- #some(2)
 
 println(Slice.length(middle))
@@ -28,8 +28,10 @@ the same time however long the run is. A slice holds the array it views, so the 
 alive as long as the slice is used, and [`Slice.toArray`](#slicetoarray) copies the run into an array of its
 own, which lets go of the larger one.
 
-Bounds clamp: `array.slice(xs, from, to)` is the elements from `from` up to but not including
-`to`, each bound moved into `0` to the length, and an empty slice when `to` is before `from`.
+A slice is taken by an `Interval` of indices: `xs \slice(1..<4)` is the elements from 1 up to
+but not including 4, `xs \slice(1..3)` the same, and `xs \slice(2..)` everything from 2. The
+indices clamp, each moved into `0` to the length, and an empty slice when the end is before the
+start.
 Reading one element, [`Slice.at`](#sliceat), gives `#notFound` past the end, never a trap.
 
 A function that makes new elements, such as [`Slice.map`](#slicemap), [`Slice.filter`](#slicefilter) or [`Slice.sort`](#slicesort),
@@ -37,7 +39,7 @@ gives them in an `Array` of their own. [`Slice.take`](#slicetake) and [`Slice.sk
 array, as [`Slice.slice`](#sliceslice) does, and copy nothing.
 
 Each function is attached to `Slice`, so with `import nanyx/collections` it is called as
-`Slice.length(s)`, or as `s \length`; `xs \slice(1, 4)` makes a slice of the array `xs`, and the
+`Slice.length(s)`, or as `s \length`; `xs \slice(1..<4)` makes a slice of the array `xs`, and the
 literal `Slice[1, 2, 3]` a slice of all of a new array.
 
 ## `Slice`
@@ -49,11 +51,13 @@ type Slice(a) = private (items: array(a), start: int, length: int)
 ## `array.slice`
 
 ```nanyx fragment
-def array.slice: array(a), int, int -> Slice(a)
+def array.slice: array(a), Interval(int) -> Slice(a)
 ```
 
-The elements of `xs` from `from` up to but not including `to`, sharing `xs`'s storage: each bound
-is moved into `0` to the length of `xs`, so `xs \slice(1, 100)` is everything after the first.
+The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage: `xs \slice(1..<4)`
+is the elements from index 1 up to but not including 4, and `xs \slice(1..)` everything after
+the first. The indices are moved into `0` to the length of `xs`, so a slice past the end is
+shorter.
 
 ## `Slice.fromArray`
 
@@ -99,11 +103,11 @@ is negative or past its end.
 ## `Slice.slice`
 
 ```nanyx fragment
-def Slice.slice: Slice(a), int, int -> Slice(a)
+def Slice.slice: Slice(a), Interval(int) -> Slice(a)
 ```
 
-The elements of `s` from `from` up to but not including `to`, counting from the start of `s`,
-sharing the same storage. The bounds clamp into `s`, as [`array.slice`](#arrayslice)'s do.
+The elements of `s` at the indices `indices` takes, counting from the start of `s`, sharing the
+same storage. The indices clamp into `s`, as [`array.slice`](#arrayslice)'s do.
 
 ## `Slice.fold`
 

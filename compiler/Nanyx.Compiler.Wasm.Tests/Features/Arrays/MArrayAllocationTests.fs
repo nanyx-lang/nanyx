@@ -41,16 +41,21 @@ def copied: int -> int = { n ->
   someOr(ys(0), 0) + someOr(xs(0), 0) + array.length(ys)
 }
 
+def slicedOnly: int -> int = { n ->
+  def xs = source(n)
+  Slice.length(array.slice(xs, 1..<n))
+}
+
 def sliced: int -> int = { n ->
   def xs = source(n)
-  def ys = Slice.toArray(array.slice(xs, 1, n))
+  def ys = Slice.toArray(array.slice(xs, 1..<n))
   array.fold(ys, 0, { total, x -> total + x })
 }
 
 def mslicedOnly: int -> int = { n ->
   memory {
     def m = MArray.init(n, { i -> i })
-    def s = MArray.slice(m, 1, n)
+    def s = MArray.slice(m, 1..<n)
     MSlice.length(s)
   }
 }
@@ -58,7 +63,7 @@ def mslicedOnly: int -> int = { n ->
 def msliced: int -> int = { n ->
   memory {
     def m = MArray.init(n, { i -> i })
-    def ys = MSlice.toArray(MArray.slice(m, 1, n))
+    def ys = MSlice.toArray(MArray.slice(m, 1..<n))
     array.fold(ys, 0, { total, x -> total + x })
   }
 }
@@ -68,7 +73,7 @@ def words: int -> int = { n ->
   def ys = memory {
     def m = MArray.fromArray(xs)
     MArray.set(m, 0, "changed")
-    MSlice.toArray(MArray.slice(m, 0, 2))
+    MSlice.toArray(MArray.slice(m, 0..<2))
   }
   string.length(someOr(ys(0), "")) + string.length(someOr(xs(0), ""))
 }
@@ -103,11 +108,11 @@ let ``MArray - fromArray and toArray each make one block for the array`` () =
 let ``Slice and MSlice - toArray makes one block`` () =
     use program = instantiateWasm program []
     let liveBefore = program.LiveBlocks
-    let sourceAllocations, _ = allocationsOf program "sourced" 1000
+    let slicedOnlyAllocations, _ = allocationsOf program "slicedOnly" 1000
     let slicedAllocations, total = allocationsOf program "sliced" 1000
     Assert.Equal(499500, total)
-    // The source array, the slice and the copy.
-    Assert.Equal(2, slicedAllocations - sourceAllocations)
+    // Beyond the source array, the slice and the interval it is taken by: the copy.
+    Assert.Equal(slicedOnlyAllocations + 1, slicedAllocations)
     let mslicedOnlyAllocations, _ = allocationsOf program "mslicedOnly" 1000
     let mslicedAllocations, total = allocationsOf program "msliced" 1000
     Assert.Equal(499500, total)

@@ -168,6 +168,27 @@ export def Interval.clamp: Interval(a), a -> a = { i, x ->
     else if not atOrBeforeEnd(i.end, x) then valueAt(i.end, x) else x
 }
 
+--| The first index `i` takes of a run of `length` values, as a slice reads it: the first it
+  includes, moved into `0` to `length`. `(2..<5) \startIndexIn(10)` is 2, `Interval.after(2)`'s is
+  3, and `(-5..3) \startIndexIn(10)` and `(12..) \startIndexIn(10)` are 0 and 10.
+export def Interval.startIndexIn: Interval(int), int -> int = { i, length ->
+  match i.start
+    | #including(s) -> (if s < 0 then 0 else if s > length then length else s)
+    | #excluding(s) -> (if s < 0 then 0 else if s >= length then length else s + 1)
+    | #open -> 0
+}
+
+--| The index after the last one `i` takes of a run of `length` values, as a slice reads it, moved
+  into `0` to `length`: `(2..<5) \endIndexIn(10)` is 5, `(2..5) \endIndexIn(10)` 6 and
+  `(2..) \endIndexIn(4)` 4. With [`Interval.startIndexIn`], the indices from the start up to but
+  not including the end are the ones `i` takes; an end before the start takes none.
+export def Interval.endIndexIn: Interval(int), int -> int = { i, length ->
+  match i.end
+    | #including(e) -> (if e < 0 then 0 else if e >= length then length else e + 1)
+    | #excluding(e) -> (if e < 0 then 0 else if e > length then length else e)
+    | #open -> length
+}
+
 -- The value at `bound`, or `otherwise` if it is open.
 def valueAt: Bound(a), a -> a = { bound, otherwise ->
   match bound

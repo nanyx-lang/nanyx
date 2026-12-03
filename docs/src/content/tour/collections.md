@@ -44,12 +44,12 @@ println(xs(1))
 println(xs(9))
 println(array.length(xs))
 
-def middle = xs \slice(1, 4)
+def middle = xs \slice(1..<4)
 
 println(Slice.toArray(middle))
 ```
 
-This prints `#some(20)`, `#notFound`, `5` and `[20, 30, 40]`. To work on part of an array, or of a string, without copying it, take a slice: `xs \slice(1, 4)` is a [`Slice`](../stdlib/slice) that views the elements from index 1 up to but not including 4, and shares the array's storage. Bounds clamp, so a slice past the end is shorter, never an error. `Slice.toArray` copies the run into an array of its own. A slice has the functions a list has: those that make new elements, such as `Slice.map`, `Slice.filter` and `Slice.sort`, give an `Array`, and `Slice.take` and `Slice.skip` give a slice of the same array. An [`MSlice`](../stdlib/mslice) does the same for a mutable array, so `ys \slice(0, 3) \sort` sorts part of it in place, and a [`StringSlice`](../stdlib/text#stringslice) views part of a string.
+This prints `#some(20)`, `#notFound`, `5` and `[20, 30, 40]`. To work on part of an array, or of a string, without copying it, take a slice of a [range](./ranges) of indices: `xs \slice(1..<4)` is a [`Slice`](../stdlib/slice) that views the elements from index 1 up to but not including 4, and shares the array's storage, and `xs \slice(2..)` views everything from index 2. The indices clamp, so a slice past the end is shorter, never an error. `Slice.toArray` copies the run into an array of its own. A slice has the functions a list has: those that make new elements, such as `Slice.map`, `Slice.filter` and `Slice.sort`, give an `Array`, and `Slice.take` and `Slice.skip` give a slice of the same array. An [`MSlice`](../stdlib/mslice) does the same for a mutable array, so `ys \slice(0..<3) \sort` sorts part of it in place, and a [`StringSlice`](../stdlib/text#stringslice) views part of a string.
 
 The functions on arrays are on the [array](../stdlib/array) page. For an array whose elements change, see [Memory](../advanced/memory#mutable-collections).
 
@@ -167,7 +167,7 @@ import nanyx/collections
 def s = set[1, 2]
 
 println([...s, 3])
-println(Array[0, ...1..3, ...Array.slice(Array[7, 8, 9], 1, 3)])
+println(Array[0, ...1..3, ...Array.slice(Array[7, 8, 9], 1..<3)])
 ```
 
 This prints `[1, 2, 3]` and `[0, 1, 2, 3, 8, 9]`. Spreading something that can't be iterated, such as a record, is an error (NYX0258).

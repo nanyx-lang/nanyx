@@ -158,13 +158,25 @@ let private countBlockBytes (indent: string) =
       yield! raisePeak MemoryChecks.peakLiveBytes MemoryChecks.liveBytes ]
     |> List.map (fun line -> indent + line)
 
+/// Stops the program out of memory, indented by `indent`: it asks `alloc` for a block of 4 GB less a byte, which `alloc`
+/// can never hand out, and traps on. The runtime reports a trap in `alloc` as out of memory (#1349), so what calls this
+/// for a size that does not fit in 32 bits is reported the same way (#3644).
+let outOfMemory (indent: string) =
+    [ "i32.const -1"; $"call ${Names.alloc}"; "drop" ] |> List.map (fun line -> indent + line)
+
+/// Stops the program out of memory when the `i32` in the local `local`, read unsigned, is above `limit`: what a function
+/// does before it adds to a size, with the largest size it can add to without wrapping around.
+let outOfMemoryPast (limit: int) (local: string) =
+    [ $"  local.get {local}"; $"  i32.const {limit}"; "  i32.gt_u"; "  if"; yield! outOfMemory "    "; "  end" ]
+
 /// `alloc`, with the free-list heads at `heapBase`. With `checks`, it counts the call, the block it hands out and its
 /// bytes, and the highest the heap reaches, and clears the freed mark of a block it takes from a free list.
 let allocHelper (checks: bool) (heapBase: int) =
     // Counts the block at `$ptr` where `alloc` hands it out, indented by `indent`.
     let handOut (indent: string) = if checks then countBlockBytes indent else []
     lines
-        [ yield $"(func ${Names.alloc} (param $size i32) (result i32)"
+        [ yield $"(func ${Names.alloc} (param $requested i32) (result i32)"
+          yield "  (local $size i32)"
           yield "  (local $link i32)"
           yield "  (local $ptr i32)"
           yield "  (local $found i32)"
@@ -174,7 +186,7 @@ let allocHelper (checks: bool) (heapBase: int) =
               yield "  (local $bytes i32)"
               yield! bump MemoryChecks.allocations 1
               yield! bump MemoryChecks.liveBlocks 1
-          yield "  local.get $size"
+          yield "  local.get $requested"
           yield "  i32.const 3"
           yield "  i32.add"
           yield "  i32.const -4"
@@ -182,17 +194,25 @@ let allocHelper (checks: bool) (heapBase: int) =
           yield "  local.tee $size"
           yield "  i32.eqz"
           yield "  if"
+          // Rounded up, a request of 0 is 0, and so is one of the last 3 bytes below 4 GB, which wraps around: that is
+          // out of memory. Checking here costs nothing on the way most blocks take (#3644).
+          yield "    local.get $requested"
+          yield "    if"
+          yield "      unreachable"
+          yield "    end"
           yield "    i32.const 4"
           yield "    local.set $size"
           yield "  end"
-          yield! freeListHead heapBase
-          yield "  local.set $link"
           yield "  local.get $size"
           yield $"  i32.const {largestSizeClass}"
           yield "  i32.le_u"
           yield "  if"
-          // A small size's list holds blocks of exactly that size: take the first.
-          yield "    local.get $link"
+          // A small size's list holds blocks of exactly that size: take the first. Its head is the word for the size in
+          // the table at `heapBase`, as `freeListHead` finds it.
+          yield $"    i32.const {heapBase - 4}"
+          yield "    local.get $size"
+          yield "    i32.add"
+          yield "    local.tee $link"
           yield "    i32.load"
           yield "    local.tee $ptr"
           yield "    if"
@@ -220,6 +240,8 @@ let allocHelper (checks: bool) (heapBase: int) =
           // The large blocks' list: take the first block big enough, and split off what it has to spare when that is
           // a large block itself. A free large block's size word has no `previousFreeLarge`, as `free` joins it to
           // the block before when that is free and large.
+          yield $"    i32.const {heapBase + largestSizeClass}"
+          yield "    local.set $link"
           yield "    block $empty"
           yield "      loop $search"
           yield "        local.get $link"
@@ -567,6 +589,8 @@ let allocAligned8Helper (checks: bool) =
         [ yield $"(func ${Names.allocAligned8} (param $size i32) (result i32)"
           yield "  (local $ptr i32)"
           yield "  (local $header i32)"
+          // A size whose 12 bytes more wraps around is out of memory.
+          yield! outOfMemoryPast (-1 - 12) "$size"
           yield "  local.get $size"
           yield "  i32.const 12"
           yield "  i32.add"

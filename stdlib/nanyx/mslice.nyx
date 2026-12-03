@@ -9,12 +9,13 @@
   says so, `type MSlice(a) = [Memory] private (...)`, every operation requires the block's
   `Memory`, and the slice can't leave the block.
 
-  Bounds clamp, as an [`Slice`](slice)'s do: `MArray.slice(xs, from, to)` is the elements from
-  `from` up to but not including `to`, each moved into `0` to the length. Reading or setting one
+  A slice is taken by an [`Interval`] of indices, which clamp, as a [`Slice`](slice)'s do:
+  `xs \slice(1..<4)` is the elements from 1 up to but not including 4, each index moved into `0`
+  to the length. Reading or setting one
   element gives `#notFound` or `#outOfRange` past the end, never a trap.
 
   Each function is attached to `MSlice`, so with `import nanyx/collections.mutable` it is called as
-  `MSlice.sort(s)`, or as `s \sort`; `xs \slice(0, 3)` makes a slice of the mutable array `xs`.
+  `MSlice.sort(s)`, or as `s \sort`; `xs \slice(0..<3)` makes a slice of the mutable array `xs`.
   Sorting a whole array is here too, as the sort of the slice of all of it: `MArray.sort(xs)`,
   `MArray.sortBy(xs, key)` and the rest, each stable.
 module mslice
@@ -23,25 +24,21 @@ import nanyx/marray
 
 export type MSlice(a) = [Memory] private (items: MArray(a), start: int, length: int)
 
---| `value` moved into the range from `low` to `high`.
-def clamp: int, int, int -> int = { value, low, high ->
-  if value < low then low else if value > high then high else value
-}
-
---| The run of `length` elements of `items` from `start`, bounds from `from` up to `to` clamped into
-  it.
+--| The elements of the run of `length` of `items` from `start` at the indices `indices` takes of
+  it, clamped into it (see [`Interval.startIndexIn`] and [`Interval.endIndexIn`]).
 def within
-  : [Memory] MArray(a), int, int, int, int -> MSlice(a)
-  = { items, start, length, from, to ->
-    def first = clamp(from, 0, length)
-    def last = clamp(to, first, length)
-    MSlice(items = items, start = start + first, length = last - first)
+  : [Memory] MArray(a), int, int, Interval(int) -> MSlice(a)
+  = { items, start, length, indices ->
+    def first = Interval.startIndexIn(indices, length)
+    def last = Interval.endIndexIn(indices, length)
+    MSlice(items = items, start = start + first, length = if last > first then last - first else 0)
   }
 
---| The elements of `xs` from `from` up to but not including `to`, sharing `xs`'s storage, so that a
-  change to one shows in the other: each bound is moved into `0` to the length of `xs`.
-export def MArray.slice: [Memory] MArray(a), int, int -> MSlice(a) = { xs, from, to ->
-  within(xs, 0, MArray.length(xs), from, to)
+--| The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage, so that a change to
+  one shows in the other: `xs \slice(0..<3)` is the first three. The indices are moved into `0` to
+  the length of `xs`.
+export def MArray.slice: [Memory] MArray(a), Interval(int) -> MSlice(a) = { xs, indices ->
+  within(xs, 0, MArray.length(xs), indices)
 }
 
 --| A slice of all of a new [`MArray`](marray) of the elements of `xs`, in order.
@@ -165,10 +162,10 @@ export def MSlice.swap: [Memory] MSlice(a), int, int -> #ok | #outOfRange = { s,
     else #outOfRange
 }
 
---| The elements of `s` from `from` up to but not including `to`, counting from the start of `s`,
-  sharing the same storage. The bounds clamp into `s`.
-export def MSlice.slice: [Memory] MSlice(a), int, int -> MSlice(a) = { s, from, to ->
-  within(s.items, s.start, s.length, from, to)
+--| The elements of `s` at the indices `indices` takes, counting from the start of `s`, sharing the
+  same storage. The indices clamp into `s`.
+export def MSlice.slice: [Memory] MSlice(a), Interval(int) -> MSlice(a) = { s, indices ->
+  within(s.items, s.start, s.length, indices)
 }
 
 --| Sets every element of `s` to `value`.
@@ -207,7 +204,7 @@ export def MSlice.sortWith
     sortRuns(s, 0, order)
 
     if s.length > runLength then
-      def scratch = MArray.slice(MArray.init(s.length, { index -> element(s, index) }), 0, s.length)
+      def scratch = whole(MArray.init(s.length, { index -> element(s, index) }))
       mergeRuns(s, scratch, runLength, false, order)
     else ()
   }
@@ -250,30 +247,30 @@ export def MArray.reverse: [Memory] MArray(a) -> () = { xs ->
 export def MArray.sortWith
   : [Memory, c] MArray(a), ([c] a, a -> #less | #equal | #greater) -> ()
   = { xs, order ->
-    MSlice.sortWith(MArray.slice(xs, 0, MArray.length(xs)), order)
+    MSlice.sortWith(whole(xs), order)
   }
 
 --| Sorts the elements of `xs` from least to greatest by their `Ord`, in place, as [`MSlice.sort`]
   does: `MArray.sort(xs)`.
 export def MArray.sort: [Memory, Ord(a)] MArray(a) -> () = { xs ->
-  MSlice.sort(MArray.slice(xs, 0, MArray.length(xs)))
+  MSlice.sort(whole(xs))
 }
 
 --| Sorts the elements of `xs` from greatest to least by their `Ord`, in place, as
   [`MSlice.sortDescending`] does.
 export def MArray.sortDescending: [Memory, Ord(a)] MArray(a) -> () = { xs ->
-  MSlice.sortDescending(MArray.slice(xs, 0, MArray.length(xs)))
+  MSlice.sortDescending(whole(xs))
 }
 
 --| Sorts the elements of `xs` in ascending order of `key`, in place, as [`MSlice.sortBy`] does.
 export def MArray.sortBy: [Memory, Ord(b), c] MArray(a), ([c] a -> b) -> () = { xs, key ->
-  MSlice.sortBy(MArray.slice(xs, 0, MArray.length(xs)), key)
+  MSlice.sortBy(whole(xs), key)
 }
 
 --| Sorts the elements of `xs` in descending order of `key`, in place, as [`MSlice.sortByDescending`]
   does.
 export def MArray.sortByDescending: [Memory, Ord(b), c] MArray(a), ([c] a -> b) -> () = { xs, key ->
-  MSlice.sortByDescending(MArray.slice(xs, 0, MArray.length(xs)), key)
+  MSlice.sortByDescending(whole(xs), key)
 }
 
 --| The lesser of `a` and `b`.
