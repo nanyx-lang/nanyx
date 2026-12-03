@@ -230,7 +230,7 @@ def lastOrderTotal: () -> #some(Money) | #customerNotFound | #orderNotFound = pr
 }
 ```
 
-`proc` is the standard library's result workflow: the function `proc` runs the block under the context `Proc`. Its `try` calls the continuation with the payload of `#some`, and returns any other tag, a failure, directly without calling the continuation, which is what makes the rest of the block skip. See [Option chaining](../cookbook/option-chaining) for a worked example of writing such a builder.
+`proc` is the standard library's result workflow: the function `proc` runs the block under the context `Proc`. Its `try` calls the continuation with the payload of `#some`, and returns any other tag, a failure, directly without calling the continuation, which is what makes the rest of the block skip. See [Option chaining](../walkthroughs/option-chaining) for a worked example of writing such a builder.
 
 # Early return and defer
 

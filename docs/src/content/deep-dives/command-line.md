@@ -185,5 +185,5 @@ what it imports as the files it was checked against have them, so the file recor
 that its checks imported, which checked file it came from (`CheckedFileOrigins`: the checked library, or another
 package's file), and a compilation uses the file only when those modules are here as the same files have them. A
 package that depends on another in the cache is checked against the other's checked file, written first if need be.
-Using `nanyx.json` from the cache, `nanyx check` of the JSON cookbook's first example takes about 0.9 s against 1.3 s
+Using `nanyx.json` from the cache, `nanyx check` of the JSON walkthrough's first example takes about 0.9 s against 1.3 s
 (Release): the package's module is read in about 30 ms rather than checked in 0.86 s.

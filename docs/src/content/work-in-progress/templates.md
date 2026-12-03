@@ -7,7 +7,7 @@ order: 3.5
 `nanyx new` makes a console program today: a manifest with the console host and the official linter, and a
 `src/main.nyx` that prints "Hello, World!". With `--host nanyx.http.host` it makes a server instead, whose `@entry`
 answers `/` and `/hello/<name>` ([`nanyx new`](../standard-tools/command-line#nanyx-new)). Anything more starts by
-editing that: the [Simple HTTP Server](../cookbook/http-server) cookbook, for one, has you add `nanyx.redis` and write
+editing that: the [Simple HTTP Server](../walkthroughs/http-server) walkthrough, for one, has you add `nanyx.redis` and write
 the handlers that keep state before the server does anything of its own. A template goes further: it scaffolds a whole
 starting point, ready to run and to test.
 
