@@ -66,17 +66,16 @@ anywhere else it is deployed has to as well.
 # The spike
 
 A throwaway host built this way ran a counter: it was built with `nanyx build --core`, served with those headers, rendered,
-and three clicks went round `update` and were drawn. It needed no change to the compiler, but turned up three things:
+and three clicks went round `update` and were drawn. It turned up three things:
 
 - **The start has to be exported.** A core module runs its entry from its start section, during
   `WebAssembly.instantiate`, before the page has the instance, so `render` has no memory to read the tree from. The
   playground's build exports the start instead (`WasmOptions.ExportStart`); `nanyx build` has no way to ask for it.
 - **The runner has nowhere to live.** The page's script and the worker's are a host's, but a host package can't ship
   them for `nanyx build` to write out (see [Hosts](./hosts#open-questions)).
-- **A view written with tags directly doesn't check.** A tag in a lambda's body doesn't get its payload's type from the
-  annotation, so children whose handlers give different messages are a mismatch
-  ([#3678](https://github.com/nanyx-lang/nanyx/issues/3678)). Views written with functions that return `Html(a)`, as
-  `nanyx.html`'s will be, check.
+- **A view written with tags directly didn't check.** A tag in a lambda's body didn't get its payload's type from the
+  annotation, so children whose handlers gave different messages were a mismatch. That is fixed
+  ([#3678](https://github.com/nanyx-lang/nanyx/issues/3678)).
 
 # `nanyx.html`
 
