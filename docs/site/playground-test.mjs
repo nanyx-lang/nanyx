@@ -123,7 +123,12 @@ const editorText = () => linesOf(page);
 const outputText = () => page.locator("[data-log]").innerText();
 const readyOn = (target) => target.waitForSelector("html[data-playground=ready]", { timeout: 180_000 });
 const ready = () => readyOn(page);
-const idleOn = (target) => target.waitForSelector("[data-run]:not([hidden]):not([disabled])", { timeout: 60_000 });
+/**
+ * The toolbar's Run button: `button`, since each run's part of the output pane (`.pg-run`) carries `data-run` too, its
+ * number, and a wait on `[data-run]` alone would find a run's output, there as soon as the run starts, and not wait.
+ */
+const runButton = "button[data-run]";
+const idleOn = (target) => target.waitForSelector(`${runButton}:not([hidden]):not([disabled])`, { timeout: 60_000 });
 const idle = () => idleOn(page);
 /**
  * Clicks Run on `target` and waits for the run it starts to begin, by the part of the output pane each run adds, which
@@ -132,7 +137,7 @@ const idle = () => idleOn(page);
  */
 const startRunOn = async (target) => {
   const runs = await target.locator(".pg-run").count();
-  await target.click("[data-run]");
+  await target.click(runButton);
   await target.waitForFunction((before) => document.querySelectorAll(".pg-run").length > before, runs, { polling: 100 });
 };
 const runOn = async (target) => {
@@ -162,7 +167,7 @@ const runToTheEndOn = async (target) => {
     await target.waitForFunction(
       () =>
         !document.querySelector("[data-input-line]")?.hidden ||
-        (!document.querySelector("[data-run]")?.hidden && !document.querySelector("[data-run]")?.disabled),
+        (!document.querySelector("button[data-run]")?.hidden && !document.querySelector("button[data-run]")?.disabled),
       null,
       { timeout: 60_000, polling: 100 },
     );
@@ -268,7 +273,7 @@ const tests = [
   }],
   ["a program reads the lines typed into the input line, and Ctrl+D ends its input", async () => {
     await setEditor(echo);
-    await page.click("[data-run]");
+    await page.click(runButton);
     const input = page.locator("[data-input-line] input");
     await input.waitFor({ state: "visible", timeout: 60_000 });
     await input.fill("hello");
@@ -470,7 +475,7 @@ const tests = [
     for (const example of readOnly) {
       await page.selectOption("[data-examples]", example.id);
       assert.equal(await page.locator("[data-read-only]").innerText(), example.readOnly, example.id);
-      assert.equal(await page.locator("[data-run]").isHidden(), true, `${example.id} has no Run`);
+      assert.equal(await page.locator(runButton).isHidden(), true, `${example.id} has no Run`);
       assert.equal(await page.locator(".cm-content").getAttribute("contenteditable"), "false", `${example.id} is read-only`);
       // The editor draws only the lines in view, so a long example's text is the start of its code, of the file open.
       const shown = await editorText();
