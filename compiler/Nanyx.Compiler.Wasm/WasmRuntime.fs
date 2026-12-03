@@ -179,6 +179,15 @@ module Helpers =
     /// An int as an index into a string: itself when it fits an `i32`, else the nearest `i32`, which is past either
     /// end of every string.
     let intToIndex = "__nanyx_int_to_index"
+    /// The global a function's second version leaves the payload of the tag it gives in, one for each WebAssembly type a
+    /// payload is held in (see `CoreIrTagReturns`).
+    let returnSlot (width: string) = $"__nanyx_return_{width}"
+    /// Leaves a payload of the WebAssembly type `width` in its slot (see `returnSlot`), taking it over.
+    let returnSlotSet (width: string) = $"__nanyx_return_set_{width}"
+    /// Gives the payload in the slot of the WebAssembly type `width` (see `returnSlot`), which the caller takes over.
+    let returnSlotTake (width: string) = $"__nanyx_return_take_{width}"
+    /// The WebAssembly types a payload is held in, each with a slot of its own.
+    let returnSlotWidths = [ "i32"; "i64"; "f32"; "f64" ]
 
     /// The helpers that hold a value of the program's in memory, which have a variant for each way a value is stored
     /// (see `Storage`).
@@ -189,7 +198,8 @@ module Helpers =
     /// second their tail, the intrinsics that write an array's element, change a mutable array's element and a list
     /// cell's tail or head, which take the value over, the one that says whether a value is held exclusively, which takes
     /// over the reference it counts, those that give an array to write into in place, or as an array of another type,
-    /// which take the array over, and those that give a task its function and its result, which it keeps.
+    /// which take the array over, those that give a task its function and its result, which it keeps, and those that
+    /// leave a payload in its return slot, which the caller takes over from there (see `returnSlot`).
     let operandUse (name: string) (index: int) =
         if name = listCons
            || (name = listConcat && index = 1)
@@ -203,7 +213,8 @@ module Helpers =
            || (name = NyxCompiler.Intrinsics.listSetHead && index = 1)
            || name = NyxCompiler.Intrinsics.isExclusive
            || name = NyxCompiler.Intrinsics.taskStart
-           || name = NyxCompiler.Intrinsics.taskFinish then
+           || name = NyxCompiler.Intrinsics.taskFinish
+           || returnSlotWidths |> List.exists (fun width -> name = returnSlotSet width) then
             Owned
         else
             Borrowed
@@ -1312,6 +1323,17 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "  end"
             "  local.get $end"
             ")" ]
+      yield!
+          Helpers.returnSlotWidths
+          |> List.collect (fun width ->
+              [ Helpers.returnSlotSet width,
+                lines
+                    [ $"(func ${Helpers.returnSlotSet width} (param $v {width})"
+                      "  local.get $v"
+                      $"  global.set ${Helpers.returnSlot width}"
+                      ")" ]
+                Helpers.returnSlotTake width,
+                lines [ $"(func ${Helpers.returnSlotTake width} (result {width})"; $"  global.get ${Helpers.returnSlot width}"; ")" ] ])
       yield! WasmRegions.helpers ]
     |> Map.ofList
 
@@ -1416,6 +1438,7 @@ let helperDependencies =
       Helpers.floatFromBits, [] ]
     @ (SizedIntegerCode.helpers |> List.map (fun (name, _) -> name, SizedIntegerCode.dependenciesOf name))
     @ (DivisionCode.helpers |> List.map (fun (name, _) -> name, []))
+    @ (Helpers.returnSlotWidths |> List.collect (fun width -> [ Helpers.returnSlotSet width, []; Helpers.returnSlotTake width, [] ]))
     @ WasmRegions.dependencies
 
 /// The helpers that read and write no linear memory themselves: they compute on their operands, or leave that to the
@@ -1443,7 +1466,8 @@ let private helpersWithoutMemory =
           yield Helpers.intToIndex
           yield Helpers.intTextLength
           yield! SizedIntegerCode.helpers |> List.map fst
-          yield! DivisionCode.helpers |> List.map fst ]
+          yield! DivisionCode.helpers |> List.map fst
+          yield! Helpers.returnSlotWidths |> List.collect (fun width -> [ Helpers.returnSlotSet width; Helpers.returnSlotTake width ]) ]
 
 /// Whether the helper `name` reads or writes linear memory itself.
 let touchesMemory (name: string) = not (helpersWithoutMemory.Contains name)

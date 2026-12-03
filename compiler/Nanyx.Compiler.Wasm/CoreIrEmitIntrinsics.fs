@@ -8,8 +8,17 @@ open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.CoreIr
 
 /// The helpers whose parameters and results of type int are `i64`s. The others take and give `i32`s, which the
-/// emitter converts an int to and from. `stringNew` takes its length whole, so that it can check it (#3644).
-let takesInts = set [ Helpers.intToFloat; Helpers.floatToInt; Helpers.floatFromBits; PowersOfFive.helper; Helpers.stringNew ]
+/// emitter converts an int to and from. `stringNew` takes its length whole, so that it can check it (#3644). The return
+/// slots' helpers each take and give their own type, an int's being `i64`s (see `Helpers.returnSlot`).
+let takesInts =
+    set [ yield Helpers.intToFloat
+          yield Helpers.floatToInt
+          yield Helpers.floatFromBits
+          yield PowersOfFive.helper
+          yield Helpers.stringNew
+          for width in Helpers.returnSlotWidths do
+              yield Helpers.returnSlotSet width
+              yield Helpers.returnSlotTake width ]
 
 /// The intrinsics that add, subtract and multiply integers wrapping around, each with its instruction's operation.
 let wrappingOperations =
