@@ -289,7 +289,7 @@ def statementSize: Statement -> int = {
 println(size(line = 1, kind = #block([#print(line = 2, kind = #num(3))]))) -- 2
 ```
 
-The WebAssembly backend does not compile a type that holds itself at other type arguments, such as `#node(T(list(a)))` inside `T(a)`.
+The WebAssembly backend does not compile a nested type yet: one that holds itself at larger type arguments, such as `#node(T(list(a)))` inside `T(a)`. It reports `NYX0301` instead. [Nested types](../work-in-progress/nested-types) is the plan for them.
 
 # Option types
 

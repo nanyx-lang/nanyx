@@ -179,13 +179,48 @@ let rec private referencesIn (key: Ty) (ty: Ty) : Ty list =
     | Some(_, args) -> args |> List.collect (referencesIn key)
     | None -> Ty.children ty |> List.collect (referencesIn key)
 
+/// Whether the closed definition `body` names a type of its own group at an argument that holds one of its parameters
+/// without being one, as `T(a)` holding `T(list(a))` does: a nested type, whose group at any arguments would hold ever
+/// larger types, `T(list(list(a)))` and on, without end. Only the definitions themselves are read, so it is known at
+/// once, however large the types it is used at; unfolding the group to find out took time that grew with each type's
+/// size, which doubles or more at each step, so it never finished (#3631).
+let private namesItselfAtLargerArguments (body: Ty) : bool =
+    let rec holdsParameter (ty: Ty) =
+        match ty with
+        | TyParam _ -> true
+        // A memory block's scope, as `Memory(s)` names it, is nothing at run time (see `TyScope`).
+        | TyScope _ -> false
+        // Another type's closed definition has parameters of its own.
+        | TyRecursive(_, args) -> args |> List.exists holdsParameter
+        | TyGroup _ -> false
+        | _ -> Ty.children ty |> List.exists holdsParameter
+    let larger (arg: Ty) =
+        match arg with
+        | TyParam _
+        // The contexts a nominal type carries (see `FunctionContexts.carried`), which a value doesn't hold.
+        | TyContexts _ -> false
+        | _ -> holdsParameter arg
+    let rec namesLarger (ty: Ty) =
+        match ty with
+        | TySelf args
+        | TyMember(_, args) -> args |> List.exists larger || args |> List.exists namesLarger
+        | TyRecursive(_, args) -> args |> List.exists namesLarger
+        | TyGroup _ -> false
+        | _ -> Ty.children ty |> List.exists namesLarger
+    match body with
+    | TyGroup(_, members) -> members |> List.exists (fun groupMember -> namesLarger groupMember.Body)
+    | _ -> namesLarger body
+
 /// The types of the group of `ty`, a reference to a recursive type, at the arguments each is named with from `ty` and
 /// from one another, each by its definition and arguments (see `recursiveReference`), with what it stands for unfolded
 /// one level. They are in the order of their positions in the group and then of their arguments, so that a group is the
 /// same IR type whichever of its types it is reached from (see `IrRecursive`). A type that names only itself, at the
-/// arguments it has, is a group of one.
+/// arguments it has, is a group of one. A nested type has no end of types in its group, so it can't be compiled (see
+/// `namesItselfAtLargerArguments`).
 let private recursiveGroup (ty: Ty) : ((Ty * Ty list) * Ty) list =
     let key = fst (recursiveReference ty).Value
+    if namesItselfAtLargerArguments key then
+        cannot $"'{Unifier.tyToString ty}', a nested type, which holds itself at larger type arguments,"
     let rec grow (found: ((Ty * Ty list) * Ty) list) (pending: Ty list) =
         match pending with
         | [] -> found
