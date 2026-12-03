@@ -379,6 +379,11 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
     | BinaryOp(op, _, left, right) when (CompositionOperators.functionFor op).IsSome ->
         inferAsCall (inferExpr env) state expr (CompositionOperators.functionFor op).Value [ left; right ]
     | CoalesceOperator.Call(left, right) -> CoalesceOperator.infer (inferExpr env) state expr left right
+    // A range beside other items in a literal, which isn't expanded (see `CollectionLiterals.rangeBesideItems`).
+    | BinaryOp _
+    | ListExpr _ when (CollectionLiterals.rangeBesideItems expr).IsSome -> Error [ (CollectionLiterals.rangeBesideItems expr).Value ]
+    // `[a..b]`, the values of the range (see `CollectionLiterals.expandedRange`).
+    | CollectionSyntax.LoneRange _ -> (CollectionLiterals.expandedRange inferExpr env state expr).Value
     // A list literal that spreads a set, a sequence or anything else `Iterable` (see `CollectionLiterals.spreading`).
     | BinaryOp(_, _, left, right) ->
         CollectionLiterals.spreading inferExpr env state expr

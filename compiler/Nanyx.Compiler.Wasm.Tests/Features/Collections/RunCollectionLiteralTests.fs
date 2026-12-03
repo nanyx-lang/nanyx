@@ -130,3 +130,19 @@ println(Array.length(box.xs))
 println(Array.length(a))
 """
     |> assertRan "2\n2\n3\n1\n"
+
+[<Fact>]
+let ``Run - a range alone in a literal is its values, in the collection the literal builds`` () =
+    runSource
+        """
+def shown: Array(int) -> string = { a -> "{a}" }
+
+println([1..5])
+println([3..1])
+println(Array[2..4])
+println(set[1..3] \set.length)
+println(seq[1..3] \seq.map { * 2 } \seq.toList)
+println(shown([1..4]))
+for [1..3] | n -> println(n)
+"""
+    |> assertRan "[1, 2, 3, 4, 5]\n[]\n[2, 3, 4]\n3\n[2, 4, 6]\n[1, 2, 3, 4]\n1\n2\n3\n"

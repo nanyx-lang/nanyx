@@ -33,6 +33,21 @@ An unbounded range such as `0..` counts up forever, so a `for` loop can only wal
 for ["a", "b", "c"], 1.. | letter, n -> println("{n}. {letter}")
 ```
 
+A range alone in a square-bracket literal is its values, in the collection the literal builds: `[1..5]` is the list of
+the numbers from 1 to 5, and `Array[1..5]` and `set[1..5]` an array and a set of them. A range beside other items, as
+in `[0, 2..4]`, is an error ([NYX0336](../standard-tools/errors#nyx0336)): join two literals with `++` instead.
+
+```nanyx
+def firstFive = [1..5]
+
+println(firstFive)
+println(Array[2..4])
+println([0] ++ [2..4])
+-- [1, 2, 3, 4, 5]
+-- [2, 3, 4]
+-- [0, 2, 3, 4]
+```
+
 # Types and ranges
 
 A range can be of any type whose values come one after another: one with an `Enumerable`, the prelude's context of `succ`, which gives the value after `x`, and an `Ord`, which says when the range has reached its end. `int` has both. A type of your own gets an `Enumerable` by attaching `succ`, and an `Ord` by attaching `compare`:

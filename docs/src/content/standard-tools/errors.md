@@ -3215,6 +3215,18 @@ def doubled = [1, 2] \list.map { n = 0 -> n * 2 }  -- error NYX0335: Only the la
 
 To fix it, leave the default out, or make the lambda a def's value and call the def.
 
+# NYX0336: Range beside other items in a literal
+
+A square-bracket literal has a range beside other items, or beside a spread. A range that is a literal's one item is
+expanded, so `[1..5]` is the list of the numbers from 1 to 5; whether one beside others stands for its values or for
+itself isn't decided yet, so it is neither:
+
+```nanyx
+def xs = [0, 2..4]  -- error NYX0336: A range in a square-bracket literal is expanded only when it is the literal's one item, ...
+```
+
+To fix it, join a literal of the range to the others with `++`, as in `[0] ++ [2..4]`.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

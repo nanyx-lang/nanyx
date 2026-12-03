@@ -301,6 +301,8 @@ module DiagnosticCodes =
     let DefaultInAnnotatedLambda = code 334 "Default in the lambda of a def with a signature" Severity.Error
     /// A default or `?` on a parameter of a lambda that isn't a def's value.
     let DefaultInLambda = code 335 "Default in a lambda that isn't a def's" Severity.Error
+    /// A range beside other items in a square-bracket literal, which is expanded only as the literal's one item.
+    let RangeBesideItems = code 336 "Range beside other items in a literal" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -341,7 +343,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as
