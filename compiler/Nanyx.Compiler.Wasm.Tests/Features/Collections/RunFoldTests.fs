@@ -86,7 +86,7 @@ println(sum([1, 20, -3]))
 let ``Run - foldWhile ends on an endless sequence`` () =
     runSource
         """
-println((1..) \seq.foldWhile(0, { total, n -> if total + n > 1000 then #full(total) else #some(total + n) }))
+println(seq[1..] \seq.foldWhile(0, { total, n -> if total + n > 1000 then #full(total) else #some(total + n) }))
 """
     |> assertRan "#full(990)\n"
 

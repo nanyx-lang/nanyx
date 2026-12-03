@@ -51,8 +51,8 @@ let ``Run - set, map and seq reduce from the first element`` () =
   println(["a" => 4, "b" => 5] \map.reduce { * })
   println(noKeys \map.reduce { * })
   println(["x" => "a", "y" => "b"] \map.reduce { ++ })
-  println((1..5) \seq.reduce { * })
-  println((1..0) \seq.reduce { * })
+  println(seq[1..5] \seq.reduce { * })
+  println(seq[1..0] \seq.reduce { * })
   println(list.toSeq(["a", "b"]) \seq.reduce { ++ })"""
     runSource source
     |> assertRan "#some(120)\n#some(ba)\n#empty\n#some(20)\n#empty\n#some(ab)\n#some(120)\n#empty\n#some(ab)\n"

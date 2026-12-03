@@ -143,7 +143,7 @@ def heading: [Console] string -> () = { title ->
 
 def id: a -> a = { x -> x }
 
-def upTo: int -> seq(int) = { n -> 1..n }
+def upTo: int -> Interval(int) = { n -> 1..n }
 ```
 
 Where a type or context's body is a record, you choose its layout with the line break after its `(`, as Prettier does

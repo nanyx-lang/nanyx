@@ -240,6 +240,9 @@ type InferState =
             PendingArithmetic: PendingArithmetic list;
             /// The `/`s and `-`s whose result's type waits on their operands' (see `PendingResult`).
             PendingResults: PendingResult list;
+            /// The ranges, by node, read as the sequence of their values rather than as an interval: one written in place
+            /// as a `for` loop's input, and one alone in `seq[...]` (see `InferCalls.inferRange`).
+            RangesAsSequences: Set<NodeId>;
             /// The number literals of the module so far, the latest first, to be checked against their types once those
             /// are known (see `NumericLiterals`).
             NumericLiterals: NumericLiteral list;
@@ -608,6 +611,7 @@ let emptyState =
             PendingReferences = Set.empty;
             PendingArithmetic = [];
             PendingResults = [];
+            RangesAsSequences = Set.empty;
             NumericLiterals = [];
             UnsettledLiterals = [];
             LeftOutTypeArguments = [];

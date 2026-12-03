@@ -115,8 +115,8 @@ let ``Run - a sorted set stays sorted and the right size through 100,000 inserts
 import nanyx/collections
 
 -- 7919 and 31 have inverses modulo 100003, so each i gives a different element.
-def filled = (1..100000) \seq.fold(SortedSet.empty, { s, i -> SortedSet.insert(s, (i * 7919) % 100003) })
-def emptied = (1..60000) \seq.fold(filled, { s, i -> SortedSet.remove(s, (i * 31) % 100003) })
+def filled = seq[1..100000] \seq.fold(SortedSet.empty, { s, i -> SortedSet.insert(s, (i * 7919) % 100003) })
+def emptied = seq[1..60000] \seq.fold(filled, { s, i -> SortedSet.remove(s, (i * 31) % 100003) })
 def elements = SortedSet.toList(emptied)
 
 println("{SortedSet.length(filled)} {SortedSet.length(emptied) == list.length(elements)}")

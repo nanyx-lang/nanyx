@@ -58,7 +58,7 @@ import (
 
 @entry
 def main: [Console] () -> () = {
-  def loud = (1..2) \seq.map { x ->
+  def loud = seq[1..2] \seq.map { x ->
     println("pull {x}")
     x
   }

@@ -76,8 +76,9 @@ let forEach
     // Each iterable's operands, and how to make its source and element type from their atoms.
     let source (iterable: Expression) : Expression list * (Atom list -> ForSource * IrType) =
         match iterable.Kind with
-        | RangeSyntax.Call(first, Some last) -> [ first; last ], fun atoms -> OverRange(atoms.[0], atoms.[1]), IrInt
-        | RangeSyntax.Call(first, None) -> [ first ], fun atoms -> OverRangeFrom atoms.Head, IrInt
+        | RangeSyntax.Call(first, RangeEnd.Through last) -> [ first; last ], fun atoms -> OverRange(atoms.[0], atoms.[1], true), IrInt
+        | RangeSyntax.Call(first, RangeEnd.Before last) -> [ first; last ], fun atoms -> OverRange(atoms.[0], atoms.[1], false), IrInt
+        | RangeSyntax.Call(first, RangeEnd.Open) -> [ first ], fun atoms -> OverRangeFrom atoms.Head, IrInt
         | _ ->
             match tyOf iterable, walksStore iterable with
             | storeTy, Some keys -> [ iterable ], fun atoms -> OverStore(atoms.Head, storeWalk storeTy keys), storeElement storeTy keys
@@ -145,7 +146,9 @@ let forEachPulling
     let walker (iterable: Expression) (parameter: Identifier) : Expression list * (Atom list -> (Var * Expr) list * ((Var -> Expr) -> Expr)) =
         let element ty = local $"__for_{parameter}" ty
         match iterable.Kind with
-        | RangeSyntax.Call(first, last) ->
+        | RangeSyntax.Call(first, rangeEnd) ->
+            let last = RangeSyntax.last rangeEnd
+            let past = match rangeEnd with RangeEnd.Before _ -> ">=" | _ -> ">"
             let operands = first :: Option.toList last
             operands, fun atoms ->
                 let counter = local "__for_counter" IrInt
@@ -158,8 +161,8 @@ let forEachPulling
                     let body = Expr.letIn value (Expr.make (Atom(AVar counter)) IrInt) (Expr.doThen (next value) moveOn)
                     if last.IsNone then body
                     else
-                        let past = local "__for_past" IrBool
-                        Expr.letIn past (Expr.make (Prim(Binary ">", [ AVar counter; AVar finish ])) IrBool) (Expr.make (If(AVar past, stop, body)) IrUnit)
+                        let pastEnd = local "__for_past" IrBool
+                        Expr.letIn pastEnd (Expr.make (Prim(Binary past, [ AVar counter; AVar finish ])) IrBool) (Expr.make (If(AVar pastEnd, stop, body)) IrUnit)
                 walking, step
         | _ ->
             // A map or a set walked in step with a sequence is walked as the list its `toList` gives, and so is an
