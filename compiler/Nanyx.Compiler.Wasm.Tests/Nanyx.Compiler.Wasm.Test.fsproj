@@ -293,6 +293,7 @@
     <Compile Include="Features\StdLib\RunSequenceTests.fs" />
     <Compile Include="Features\StdLib\RunSeqFunctionsTests.fs" />
     <Compile Include="Features\StdLib\RunRangeTests.fs" />
+    <Compile Include="Features\StdLib\RunIntervalTests.fs" />
     <Compile Include="Features\StdLib\RunStdLibTests.fs" />
     <Compile Include="Features\StdLib\RunStackSafeTests.fs" />
     <Compile Include="Features\StdLib\RunMathExpTests.fs" />
