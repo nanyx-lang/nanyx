@@ -4,7 +4,7 @@ description: Sorted maps and sets, with range queries
 order: 10.84
 ---
 
-Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. A `SortedMap` is a map that keeps its keys in order, and a `SortedSet` a set that keeps its elements in order. Each also finds the first and last key, the nearest key at or below or at or above a given one, the keys between two others, and a key's position. Finding, inserting and removing a key take time that grows with the log of the size, and each gives back a new map, leaving the one it was given as it was.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. A `SortedMap` is a map that keeps its keys in order, and a `SortedSet` a set that keeps its elements in order. Each also finds the first and last key, the nearest key at or below or at or above a given one, the keys in an [interval](../tour/ranges), and a key's position. Finding, inserting and removing a key take time that grows with the log of the size, and each gives back a new map, leaving the one it was given as it was.
 
 ```nanyx
 import nanyx/collections
@@ -12,7 +12,7 @@ import nanyx/collections
 def prices = SortedMap[30 => "tea", 10 => "bun", 20 => "cake"]
 
 println(SortedMap.floor(prices, 25)) -- #some(20, cake)
-println(SortedMap.between(prices, 15, 30)) -- SortedMap[20 => cake, 30 => tea]
+println(SortedMap.range(prices, Interval.between(15, 30))) -- SortedMap[20 => cake]
 for prices | price, item -> println("{item}: {price}") -- bun: 10, then cake: 20, then tea: 30
 ```
 # Reference
@@ -24,8 +24,8 @@ Sorted maps and sets: keys kept in order, with range queries.
 A `SortedMap(k, v)` maps keys to values, as a [`map`](prelude-maps) does, but keeps its keys in
 order, so it also answers questions a hash map can't: the first and last keys
 ([`SortedMap.first`](#sortedmapfirst), [`SortedMap.last`](#sortedmaplast)), the nearest key at or below a given one and at or
-above it ([`SortedMap.floor`](#sortedmapfloor), [`SortedMap.ceiling`](#sortedmapceiling)), the entries between two keys
-([`SortedMap.between`](#sortedmapbetween)), how many keys come before a given one ([`SortedMap.rank`](#sortedmaprank)), and the
+above it ([`SortedMap.floor`](#sortedmapfloor), [`SortedMap.ceiling`](#sortedmapceiling)), the entries whose keys are in an
+`Interval` ([`SortedMap.range`](#sortedmaprange)), how many keys come before a given one ([`SortedMap.rank`](#sortedmaprank)), and the
 entry at a position ([`SortedMap.entryAt`](#sortedmapentryat)). It walks its entries in the order of their keys. A
 [`SortedSet(a)`](#sortedset) is the same for a set.
 
@@ -187,15 +187,16 @@ def SortedMap.ceiling: [Ord(k)] SortedMap(k, v), k -> #some(k, v) | #notFound
 The smallest key in `m` at or above `key`, and its value, or `#notFound` when every key is
 below it: `SortedMap[10 => "a", 20 => "b"] \ceiling(15)` is `#some(20, "b")`.
 
-## `SortedMap.between`
+## `SortedMap.range`
 
 ```nanyx fragment
-def SortedMap.between: [Ord(k)] SortedMap(k, v), k, k -> SortedMap(k, v)
+def SortedMap.range: [Ord(k)] SortedMap(k, v), Interval(k) -> SortedMap(k, v)
 ```
 
-The entries of `m` whose keys are from `low` to `high`, both included, as a map. Finding them
-takes time that grows with the log of the size of `m`; building the map, with the number found
-times its log.
+The entries of `m` whose keys are in `within`, as a map: `m \range(Interval.of(10, 20))` includes both 10
+and 20, `m \range(Interval.between(10, 20))` leaves 20 out, and `m \range(Interval.from(10))` has no end.
+Finding them takes time that grows with the log of the size of `m`; building the map, with the
+number found times its log.
 
 ## `SortedMap.rank`
 
@@ -463,13 +464,13 @@ def SortedSet.ceiling: [Ord(a)] SortedSet(a), a -> #some(a) | #notFound
 
 The smallest element of `s` at or above `x`, or `#notFound` when every element is below it.
 
-## `SortedSet.between`
+## `SortedSet.range`
 
 ```nanyx fragment
-def SortedSet.between: [Ord(a)] SortedSet(a), a, a -> SortedSet(a)
+def SortedSet.range: [Ord(a)] SortedSet(a), Interval(a) -> SortedSet(a)
 ```
 
-The elements of `s` from `low` to `high`, both included, as a set.
+The elements of `s` in `within`, as a set: `s \range(Interval.between(2, 6))` leaves 6 out.
 
 ## `SortedSet.rank`
 

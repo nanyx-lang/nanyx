@@ -121,6 +121,24 @@ def Interval.contains: [Ord(a)] Interval(a), a -> bool
 Whether `i` contains `x`: `Interval.of(1, 10) \contains(10)` is `true`, and
 `Interval.between(1, 10) \contains(10)` is `false`.
 
+## `Interval.startsAfter`
+
+```nanyx fragment
+def Interval.startsAfter: [Ord(a)] Interval(a), a -> bool
+```
+
+Whether `i` starts after `x`, so that `x` is before every value it contains:
+`Interval.after(5) \startsAfter(5)` is `true`.
+
+## `Interval.endsBefore`
+
+```nanyx fragment
+def Interval.endsBefore: [Ord(a)] Interval(a), a -> bool
+```
+
+Whether `i` ends before `x`, so that `x` is after every value it contains:
+`Interval.between(1, 10) \endsBefore(10)` is `true`.
+
 ## `Interval.isEmpty`
 
 ```nanyx fragment
