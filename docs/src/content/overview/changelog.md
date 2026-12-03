@@ -1776,7 +1776,7 @@ refactorings. Several changes break existing code; they are marked below.
   package cache, with `nanyx pull` and `nanyx install`; `nanyx migrate` turns scripts into a package
   ([Packages](../tour/packages)).
 - Any package can be a host. The HTTP host serves a `Request -> Response` handler with `nanyx run`
-  ([Hosts](../advanced/hosts), [HTTP server](../cookbook/http-server)).
+  ([Hosts](../advanced/hosts), [HTTP server](../walkthroughs/http-server)).
 - Scripts name their host and dependencies with `::host` and `::dependency` lines
   ([Files and projects](../getting-started/files-and-projects)).
 - `nanyx bump` compares a package's API with its last version and picks the next one; `nanyx search` finds library

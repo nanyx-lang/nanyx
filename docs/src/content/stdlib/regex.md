@@ -11,7 +11,7 @@ whose README says how its engine works. An application lists it in its manifest'
 `(package = "nanyx.regex", from = #version("0.1"))`, which `nanyx install nanyx.regex` adds, and a script names the version it
 uses in a `::install nanyx.regex 0.1.5` line. Import `nanyx.regex/regex`, and call its functions through the type
 they are attached to, `Regex.find`, or pipe a text into them, `text \Regex.find(digits)`. It is pure, so it needs no
-context. The [cookbook](../cookbook/regular-expressions) shows it at work.
+context. The [walkthrough](../walkthroughs/regular-expressions) shows it at work.
 
 ```nanyx
 ::install nanyx.regex 0.1.5

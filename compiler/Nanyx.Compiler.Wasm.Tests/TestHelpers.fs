@@ -256,8 +256,10 @@ let private command (arguments: string list) : Shell -> int =
         fun shell -> CliCommands.BuildIn(shell, outputPath, release, path, timings, host, not noInline, (if wat then ProgramFormat.Text else ProgramFormat.Binary), locked, core)
     | "wasm" :: inputFile :: rest ->
         let wat, rest = takeFlag "--wat" rest
+        let ir, rest = takeFlag "--ir" rest
         let outputPath, release, _, _, _ = options (null, false, false, null, []) rest
-        fun shell -> CliCommands.WasmIn(shell, inputFile, outputPath, release, (if wat then ProgramFormat.Text else ProgramFormat.Binary))
+        let format = if ir then ProgramFormat.CoreIr elif wat then ProgramFormat.Text else ProgramFormat.Binary
+        fun shell -> CliCommands.WasmIn(shell, inputFile, outputPath, release, format)
     | "migrate" :: rest ->
         let name, path =
             match rest with
@@ -468,6 +470,24 @@ let startChild (start: ProcessStartInfo) : ChildProcess =
     let child = new ChildProcess(StartInfo = start)
     child.Start() |> ignore
     child
+
+/// Connects to the debugger of `program`, started with `--debug --dap-port 0 --dap-port-file portFile`, once it has
+/// written its port to `portFile`, waiting up to `seconds` for it. The caller has not taken `program` over yet, so when
+/// no port comes or the connection fails, it is killed here before the test fails; otherwise it would be left waiting for
+/// a debugger, and `dotnet test` would never finish (#3643).
+let connectToDebugger (program: ChildProcess) (portFile: string) (seconds: float) : Net.Sockets.TcpClient =
+    try
+        let deadline = DateTime.UtcNow.AddSeconds seconds
+        while not (File.Exists portFile) && DateTime.UtcNow < deadline && not program.HasExited do
+            Threading.Thread.Sleep 50
+        if not (File.Exists portFile) then
+            failwith $"The debugger wrote no port to {portFile} in {seconds} seconds"
+        match Int32.TryParse(File.ReadAllText portFile) with
+        | true, port -> new Net.Sockets.TcpClient("127.0.0.1", port)
+        | false, _ -> failwith $"The debugger wrote no port, but: {File.ReadAllText portFile}"
+    with _ ->
+        program.Dispose()
+        reraise ()
 
 /// `nanyx run --memory` with `options` on a script of `source`, which writes its memory report to stderr after the
 /// program's own.

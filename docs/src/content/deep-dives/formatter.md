@@ -77,8 +77,9 @@ construct are written once, as documents, and the printer decides where to break
   through their spans, and `0xFF`, `1_000` and escapes survive. The text between the holes of an interpolated string
   has no span of its own: `SourceText.WrittenStringText` finds it in the source after the opening quote or the hole before it,
   and keeps it if `StringEscapes.decode` gives back the parsed text. A triple-quoted string is printed by `StringPrinter`:
-  its texts as written and its holes laid out, and, across lines, each line one step further in than the code it is in,
-  keeping its indentation beyond the closing quotes', so its text is the same.
+  its texts as written and its holes laid out, and, across lines, its lines in line with its opening quotes where they
+  start a line, or else one step further in than the line they are on (Doc.IfLineStart tells the two apart as it
+  renders), each keeping its indentation beyond the closing quotes', so its text is the same.
 - Identifiers, operators and keywords are printed as written; the formatter never renames.
 - The tree doesn't keep where a record type's lines broke, so `Formatter.typeBody` reads from the source whether a
   type or context definition's record has a line break straight after its `(` (`SourceText.LineBreakAt`). If it does,

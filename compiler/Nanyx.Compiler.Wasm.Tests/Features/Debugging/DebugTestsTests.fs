@@ -40,13 +40,7 @@ let private debugSession (directory: string) (options: string list) =
     for argument in [ Path.Combine(AppContext.BaseDirectory, "nanyx.dll"); "test"; "--debug"; "--dap-port"; "0"; "--dap-port-file"; portFile; "--format"; "json" ] @ options @ [ directory ] do
         start.ArgumentList.Add argument
     let program = startChild start
-    let deadline = DateTime.UtcNow.AddSeconds 120.0
-    while not (File.Exists portFile) && DateTime.UtcNow < deadline && not program.HasExited do
-        Thread.Sleep 50
-    if not (File.Exists portFile) then
-        program.Dispose()
-        failwith "nanyx test --debug wrote no port"
-    program, new Net.Sockets.TcpClient("127.0.0.1", int (File.ReadAllText portFile))
+    program, connectToDebugger program portFile 120.0
 
 [<Fact>]
 let ``nanyx test --debug stops at breakpoints in a test and in the function it calls, and reports the test`` () =

@@ -88,7 +88,7 @@ A program whose host answers HTTP requests, as the HTTP host `nanyx.http.host` d
 listens on `http://localhost:<port>/`, the port the host's `port` setting gives (3000 by default), says so on standard
 error, and answers each request with a fresh instance of the program until Ctrl+C. A request whose handler stops the
 program is answered with a 500, and the reason is written to standard error. See the
-[HTTP server cookbook](../cookbook/http-server).
+[HTTP server walkthrough](../walkthroughs/http-server).
 
 | Option | What it does |
 |--------|--------------|
@@ -191,6 +191,10 @@ accepts the version locked), `nanyx build` and `nanyx run` choose versions again
 `nanyx wasm file.nyx` compiles a script to a WebAssembly module, written beside it as `file.wasm`, or to `--out <path>`
 (`-o`). With `--wat` it writes WebAssembly text, `file.wat`, instead. Like `build`, it is a debug build unless you pass
 `--release`.
+
+A debug build of the compiler itself, one run with `dotnet run` from `compiler/`, also takes `--ir`, which writes the
+program's [core IR](../deep-dives/webassembly#one-module-per-program), `file.ir`, in place of the module: for working on
+the compiler. The released `nanyx` doesn't have it.
 
 ## `nanyx test`
 
@@ -432,7 +436,7 @@ manifest, `acme.demo.nyxp`, with the official linter on and the console host, ne
 compiler's minor version as the oldest the package builds with, `nanyx = "0.70"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
 
 `--host` names another host the compiler ships to make the package on. `nanyx new my_server --host nanyx.http.host`
-makes a web server: its manifest names the [HTTP host](../cookbook/http-server), serving on port 3000,
+makes a web server: its manifest names the [HTTP host](../walkthroughs/http-server), serving on port 3000,
 `host = (package = "nanyx.http.host", settings = (port = 3000))`, and its `@entry` is a `Request -> Response` that
 answers `/` and `/hello/<name>`. `--host nanyx.cli.host` is the console program it makes without one. Any other host is
 refused, since `nanyx new` doesn't know what its `@entry` takes: make the package on one of these, then name the host

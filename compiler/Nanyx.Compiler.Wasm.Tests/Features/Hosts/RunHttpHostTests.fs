@@ -14,10 +14,10 @@ open Xunit
 open Nanyx.Runtime.Debugging
 open TranspilerWasmTestHelpers
 
-/// The program of the HTTP server cookbook page, its ```nanyx block that is the module `main`: a fragment there, since
+/// The program of the HTTP server walkthrough page, its ```nanyx block that is the module `main`: a fragment there, since
 /// it is one file of a package, which is run here, under the HTTP host.
-let private cookbookProgram () =
-    let page = Path.Combine(docsContentDirectory, "cookbook", "http-server.md")
+let private walkthroughProgram () =
+    let page = Path.Combine(docsContentDirectory, "walkthroughs", "http-server.md")
     docExamplesOf page |> Map.values |> Seq.map _.Code |> Seq.find _.StartsWith("module main\n")
 
 /// The status and body of the answer to GET `path`.
@@ -26,10 +26,10 @@ let private get (client: HttpClient) (path: string) =
     int response.StatusCode, response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
 
 [<Fact>]
-let ``nanyx run serves the HTTP server cookbook's program`` () =
+let ``nanyx run serves the HTTP server walkthrough's program`` () =
     use directory = new TempDirectory()
     let port = freePort ()
-    writeHttpHostPackage directory.Path port (cookbookProgram ())
+    writeHttpHostPackage directory.Path port (walkthroughProgram ())
     let outcome =
         serving directory.Path port (fun client ->
             Assert.Equal((200, "Welcome to Nanyx!"), get client "/")
@@ -227,7 +227,7 @@ let ``A setting the host doesn't take, or of another kind, is an error at the se
 """
     Directory.CreateDirectory(Path.Combine(directory.Path, "src")) |> ignore
     File.WriteAllText(Path.Combine(directory.Path, "server.nyxp"), manifest)
-    File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), cookbookProgram ())
+    File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), walkthroughProgram ())
     let outcome = nanyxIn directory.Path [ "check" ]
     Assert.Equal(1, outcome.ExitCode)
     Assert.Contains($"error {code}: {message}", outcome.StandardError)

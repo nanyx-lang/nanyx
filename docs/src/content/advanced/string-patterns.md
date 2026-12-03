@@ -74,7 +74,7 @@ println(route(["reports", "2026-11.csv"]))
 ```
 
 A web handler routes this way on [`Request.segments`](../stdlib/request), its request's path split at each `/`,
-as in the [HTTP server cookbook](../cookbook/http-server).
+as in the [HTTP server walkthrough](../walkthroughs/http-server).
 
 A string pattern might not match, so a match that uses one needs a `_` arm
 ([NYX0203](../standard-tools/errors#nyx0203)), as one that uses a partial [custom pattern](custom-patterns) does.

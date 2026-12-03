@@ -72,7 +72,7 @@ provides `Http`:
 - [wire](./wire) — how the runtime's HTTP imports write requests and responses, for hosts (`nanyx.http/wire`)
 
 The HTTP host, `nanyx.http.host`, serves a program whose entry point is a `Request -> Response` handler: see the
-[HTTP server cookbook](../cookbook/http-server).
+[HTTP server walkthrough](../walkthroughs/http-server).
 
 `nanyx.json`, for reading and writing JSON, is not shipped: it is published to the package index from
 [nanyx-lang/json](https://github.com/nanyx-lang/json), and a program names it in its dependencies,
