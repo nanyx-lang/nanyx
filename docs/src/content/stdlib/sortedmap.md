@@ -12,7 +12,7 @@ import nanyx/collections
 def prices = SortedMap[30 => "tea", 10 => "bun", 20 => "cake"]
 
 println(SortedMap.floor(prices, 25)) -- #some(20, cake)
-println(SortedMap.range(prices, Interval.between(15, 30))) -- SortedMap[20 => cake]
+println(SortedMap.range(prices, 15..<30)) -- SortedMap[20 => cake]
 for prices | price, item -> println("{item}: {price}") -- bun: 10, then cake: 20, then tea: 30
 ```
 # Reference
@@ -193,8 +193,8 @@ below it: `SortedMap[10 => "a", 20 => "b"] \ceiling(15)` is `#some(20, "b")`.
 def SortedMap.range: [Ord(k)] SortedMap(k, v), Interval(k) -> SortedMap(k, v)
 ```
 
-The entries of `m` whose keys are in `within`, as a map: `m \range(Interval.of(10, 20))` includes both 10
-and 20, `m \range(Interval.between(10, 20))` leaves 20 out, and `m \range(Interval.from(10))` has no end.
+The entries of `m` whose keys are in `within`, as a map: `m \range(10..20)` includes both 10
+and 20, `m \range(10..<20)` leaves 20 out, and `m \range(10..)` has no end.
 Finding them takes time that grows with the log of the size of `m`; building the map, with the
 number found times its log.
 
@@ -470,7 +470,7 @@ The smallest element of `s` at or above `x`, or `#notFound` when every element i
 def SortedSet.range: [Ord(a)] SortedSet(a), Interval(a) -> SortedSet(a)
 ```
 
-The elements of `s` in `within`, as a set: `s \range(Interval.between(2, 6))` leaves 6 out.
+The elements of `s` in `within`, as a set: `s \range(2..<6)` leaves 6 out.
 
 ## `SortedSet.rank`
 
