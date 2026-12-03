@@ -51,8 +51,8 @@ def lineIn: StringSlice -> #some(string, StringSlice) | #malformed = { text ->
     | #notFound -> #malformed
     | #some(end) ->
       #some(
-        StringSlice.toString(StringSlice.slice(text, 0, end))
-        StringSlice.slice(text, end + 1, StringSlice.length(text))
+        StringSlice.toString(StringSlice.slice(text, 0..<end))
+        StringSlice.slice(text, end + 1..)
       )
 }
 
@@ -96,7 +96,7 @@ def headersAndBody: StringSlice -> #some(list((string, string)), string) | #malf
 
 --| All of `text`, as a slice to read it by.
 def whole: string -> StringSlice = { text ->
-  string.slice(text, 0, string.length(text))
+  string.slice(text, 0..)
 }
 
 --| `request`, written.

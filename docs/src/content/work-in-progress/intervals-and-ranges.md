@@ -150,8 +150,9 @@ a list of one number from 1 to 9, not the expanded list.
    is an `Interval` (`Interval.of`, `between` or `from`), and a range written in a `for` or alone in `seq[...]` is a
    lazy sequence (`seq.range`, `seq.until` or `seq.from`), counted without one in a `for` over `int`s. Range patterns
    take `..<`, and run. Still to do: a `for` over an `Interval(int)` value lowers to a counting loop ([Cost](#cost)).
-5. **Slicing by interval.** The standard library's slicing functions, of arrays, slices, lists and strings, take an
-   interval of indices, `xs \slice(2..<5)`, with an open end for the rest, `xs \slice(2..)`.
+5. **Slicing by interval.** Done: the standard library's slicing functions, `array.slice`, `Slice.slice`,
+   `MArray.slice`, `MSlice.slice`, `string.slice` and `StringSlice.slice`, take an interval of indices,
+   `xs \slice(2..<5)`, with an open end for the rest, `xs \slice(2..)`. [`Interval.startIndexIn`](../stdlib/prelude-intervals) and `Interval.endIndexIn` give the start and end a slice reads, each clamped into a length. A list has no slice.
 6. **Docs.** The [Ranges](../tour/ranges) tour page, the lazy sequences deep dive and the standard library's pages say
    what is so, and this page is cut down to what is still open.
 

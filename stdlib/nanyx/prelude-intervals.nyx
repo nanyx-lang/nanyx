@@ -168,6 +168,27 @@ export def Interval.clamp: Interval(a), a -> a = { i, x ->
     else if not atOrBeforeEnd(i.end, x) then valueAt(i.end, x) else x
 }
 
+--| The first index `i` takes of a run of `length` values, as a slice reads it: the first it
+  includes, moved into `0` to `length`. `(2..<5) \startIndexIn(10)` is 2, `Interval.after(2)`'s is
+  3, and `(-5..3) \startIndexIn(10)` and `(12..) \startIndexIn(10)` are 0 and 10.
+export def Interval.startIndexIn: Interval(int), int -> int = { i, length ->
+  match i.start
+    | #including(s) -> (if s < 0 then 0 else if s > length then length else s)
+    | #excluding(s) -> (if s < 0 then 0 else if s >= length then length else s + 1)
+    | #open -> 0
+}
+
+--| The index after the last one `i` takes of a run of `length` values, as a slice reads it, moved
+  into `0` to `length`: `(2..<5) \endIndexIn(10)` is 5, `(2..5) \endIndexIn(10)` 6 and
+  `(2..) \endIndexIn(4)` 4. With [`Interval.startIndexIn`], the indices from the start up to but
+  not including the end are the ones `i` takes; an end before the start takes none.
+export def Interval.endIndexIn: Interval(int), int -> int = { i, length ->
+  match i.end
+    | #including(e) -> (if e < 0 then 0 else if e >= length then length else e + 1)
+    | #excluding(e) -> (if e < 0 then 0 else if e > length then length else e)
+    | #open -> length
+}
+
 -- The value at `bound`, or `otherwise` if it is open.
 def valueAt: Bound(a), a -> a = { bound, otherwise ->
   match bound
@@ -227,14 +248,19 @@ def firstCounted: [Enumerable(a)] Bound(a) -> #some(a) | #last = { start ->
     | #open -> crash("An interval with no start can't be counted through: give it a start")
 }
 
--- The values from `at` on up to `end`, each the `next` of the one before, until the last value of
--- their type.
-def countedUpTo: [Enumerable(a), Ord(a)] (#some(a) | #last), Bound(a) -> seq(a) = { at, end ->
+-- The values from `x` on up to `end`, each the `next` of the one before, until the last value of
+-- their type. It matches `next(x)` at once, so that, inlined, no `#some` is made.
+def countedFrom: [Enumerable(a), Ord(a)] a, Bound(a) -> seq(a) = { x, end ->
   Sequence(
     next = {
-      match at
-        | #some(x) -> (if atOrBeforeEnd(end, x) then #next(x, countedUpTo(next(x), end)) else #done)
-        | #last -> #done
+      if atOrBeforeEnd(end, x)
+        then #next(
+          x
+          match next(x)
+            | #some(y) -> countedFrom(y, end)
+            | #last -> seq.empty()
+        )
+        else #done
     }
   )
 }
@@ -243,21 +269,23 @@ def countedUpTo: [Enumerable(a), Ord(a)] (#some(a) | #last), Bound(a) -> seq(a) 
   3, 4 and 5. One with no end goes on to the last value of its type, without end if it has none,
   and one with no start crashes, as it has no first value.
 export def Interval.toSeq: [Enumerable(a)] Interval(a) -> seq(a) = { i ->
-  countedUpTo(firstCounted(i.start), i.end)
+  match firstCounted(i.start)
+    | #some(x) -> countedFrom(x, i.end)
+    | #last -> seq.empty()
 }
 
--- `f` called on each value from `at` on up to `end`, each the `next` of the one before, until the
--- last value of their type.
-def loopUpTo
-  : [Enumerable(a), Ord(a), k] (#some(a) | #last), Bound(a), ([k] a -> #continue | r) -> #done | r
-  = { at, end, f ->
-    match at
-      | #some(x) ->
-        if not atOrBeforeEnd(end, x) then #done else
-          match f(x)
-            | #continue -> loopUpTo(next(x), end, f)
-            | result -> result
-      | #last -> #done
+-- `f` called on each value from `x` on up to `end`, each the `next` of the one before, until the
+-- last value of their type. It matches `next(x)` at once, so that, inlined, no `#some` is made.
+def loopCountedFrom
+  : [Enumerable(a), Ord(a), k] a, Bound(a), ([k] a -> #continue | r) -> #done | r
+  = { x, end, f ->
+    if not atOrBeforeEnd(end, x) then #done else
+      match f(x)
+        | #continue ->
+          match next(x)
+            | #some(y) -> loopCountedFrom(y, end, f)
+            | #last -> #done
+        | result -> result
   }
 
 --| `f` called on each value of `i`, as [`Interval.toSeq`] gives them, until it gives something
@@ -266,7 +294,9 @@ def loopUpTo
 export def Interval.loop
   : [Enumerable(a), k] Interval(a), ([k] a -> #continue | r) -> #done | r
   = { i, f ->
-    loopUpTo(firstCounted(i.start), i.end, f)
+    match firstCounted(i.start)
+      | #some(x) -> loopCountedFrom(x, i.end, f)
+      | #last -> #done
   }
 
 -- The values `offset(first, scale(step, n))` from `n` on, up to `end`.

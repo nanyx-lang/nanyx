@@ -89,6 +89,7 @@
     <Compile Include="Features\Contexts\DirectMemberCallTests.fs" />
     <Compile Include="Features\Contexts\BorrowedMemberTests.fs" />
     <Compile Include="Features\Contexts\LambdaKnownMemberTests.fs" />
+    <Compile Include="Features\Contexts\DerivedKnownMemberTests.fs" />
     <Compile Include="Features\Contexts\UnreadMemberTests.fs" />
     <Compile Include="Features\Contexts\BoundedTypeTests.fs" />
     <Compile Include="Features\Asserts\RunAssertTests.fs" />
