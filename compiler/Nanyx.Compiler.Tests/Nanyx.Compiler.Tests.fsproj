@@ -270,6 +270,7 @@
     <Compile Include="Features\StdLib\PublicModuleTests.fs" />
     <Compile Include="Features\Strings\InterpolationTests.fs" />
     <Compile Include="Features\Strings\FormatSpecTests.fs" />
+    <Compile Include="Features\Strings\TripleQuotedStringTests.fs" />
     <Compile Include="Features\Refactorings\CallAndPipeTests.fs" />
     <Compile Include="Features\Refactorings\InlineTests.fs" />
     <Compile Include="Features\Refactorings\InlineTypeAliasTests.fs" />

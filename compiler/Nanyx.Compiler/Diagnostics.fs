@@ -125,6 +125,11 @@ module DiagnosticCodes =
     let NeedsOtherCompiler = code 52 "Package that needs another compiler" Severity.Error
     let HostNameConvention = code 53 "Host package not named for a host" Severity.Error
     let RenamedPackage = code 54 "Shipped package named by its old name" Severity.Error
+    // Triple-quoted strings (see `StringPieces`).
+    let UnclosedTripleQuotedString = code 55 "Triple-quoted string never closed" Severity.Error
+    let TextAfterOpeningQuotes = code 56 "Text after the opening quotes of a string across lines" Severity.Error
+    let LineLeftOfClosingQuotes = code 57 "Line indented less than a string's closing quotes" Severity.Error
+    let QuotesInTripleQuotedString = code 58 "Quotes a triple-quoted string can't hold" Severity.Error
 
     // Resolving names.
     let UnknownIdentifier = code 101 "Unknown identifier" Severity.Error
@@ -317,7 +322,7 @@ module DiagnosticCodes =
           NamedModuleImportedByPath; EntrypointImported; ScriptInPackage; DuplicateModule; UnknownKeywordKind
           CodeInManifest; UnknownManifestField; InvalidManifestValue; UnsupportedManifestField
           ModuleNotPublic; IndirectDependency; PackageCycle; PackageReachedTwice; VersionNotShipped; DefinitionWithoutValue; EntryInLibrary; ContextsJoined
-          LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackageReplaced; ShippedPackagesNotSeeded; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
+          LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackageReplaced; ShippedPackagesNotSeeded; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
           UnknownAttachedType; UnknownContext; UnknownType; OutsideModuleBlock; NotImplemented
           DuplicateDefinition; NotABuiltInType; InitialisationCycle; InvalidTypeName; DuplicateField; UnknownPattern; AmbiguousPattern; ReExportClash
           TypeMismatch; AnnotationTooGeneral; NonExhaustiveMatch; MissingCatchAllArm; MissingContextMembers
@@ -378,9 +383,23 @@ module Diagnostics =
     /// `diagnostic` with `subject` as the name its headline shows: "Missing context 'Console'".
     let about (subject: string) (diagnostic: Diagnostic) = { diagnostic with Subject = Some subject }
 
-    /// The syntax error `error` is (NYX0001), whose headline names the token the parser found, if it found one.
+    /// The code of the parse error of kind `kind`: a syntax error (NYX0001), or a mistake in a triple-quoted string.
+    let codeOfParseError (kind: ParseErrorKind) =
+        match kind with
+        | SyntaxMistake -> DiagnosticCodes.SyntaxError
+        | UnclosedTripleQuotedString -> DiagnosticCodes.UnclosedTripleQuotedString
+        | TextAfterOpeningQuotes -> DiagnosticCodes.TextAfterOpeningQuotes
+        | LineLeftOfClosingQuotes -> DiagnosticCodes.LineLeftOfClosingQuotes
+        | QuotesInTripleQuotedString -> DiagnosticCodes.QuotesInTripleQuotedString
+
+    /// The codes a parse error can have.
+    let parseErrorCodes =
+        [ SyntaxMistake; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString ]
+        |> List.map (fun kind -> (codeOfParseError kind).Code)
+
+    /// The diagnostic for the parse error `error`, whose headline names the token the parser found, if it found one.
     let ofParseError (error: ParseError) =
-        let diagnostic = at DiagnosticCodes.SyntaxError error.Span error.Message
+        let diagnostic = at (codeOfParseError error.Mistake) error.Span error.Message
         match error.Found with
         | Some found -> about found diagnostic
         | None -> diagnostic

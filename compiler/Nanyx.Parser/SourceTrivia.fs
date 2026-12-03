@@ -4,13 +4,28 @@ module Parser.Program.SourceTrivia
 
 open System
 
+/// Which mistake a parse error is: a syntax error, or a mistake in a triple-quoted string, which has a code of its own
+/// (see `StringPieces`).
+type ParseErrorKind =
+    | SyntaxMistake
+    /// A triple-quoted string with no closing quotes.
+    | UnclosedTripleQuotedString
+    /// Text after the opening quotes of a triple-quoted string that runs across lines.
+    | TextAfterOpeningQuotes
+    /// A line of a triple-quoted string indented less than its closing quotes.
+    | LineLeftOfClosingQuotes
+    /// A run of quotes in a triple-quoted string that it can't hold: as many as it opened with, not at the start of a
+    /// line, or more.
+    | QuotesInTripleQuotedString
+
 /// Why a module could not be parsed, and where. `Found` is the text of the token the parser found where it expected
 /// something else, which a syntax error's headline names; none at the end of the file, or for a mistake the message
 /// says itself.
 type ParseError =
     { Message: string
       Span: SourceSpan
-      Found: string option }
+      Found: string option
+      Mistake: ParseErrorKind }
 
 /// What the parser skips that the formatter has to put back, and where it is. Neither span includes the final line
 /// break.
