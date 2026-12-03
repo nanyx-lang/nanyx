@@ -255,14 +255,14 @@ export def Interval.toSeq: [Enumerable(a)] Interval(a) -> seq(a) = { i ->
 
 -- `f` called on each value from `x` on up to `end`, each the `next` of the one before, until the
 -- last value of their type. It matches `next(x)` at once, so that, inlined, no `#some` is made.
-def loopFrom
+def loopCountedFrom
   : [Enumerable(a), Ord(a), k] a, Bound(a), ([k] a -> #continue | r) -> #done | r
   = { x, end, f ->
     if not atOrBeforeEnd(end, x) then #done else
       match f(x)
         | #continue ->
           match next(x)
-            | #some(y) -> loopFrom(y, end, f)
+            | #some(y) -> loopCountedFrom(y, end, f)
             | #last -> #done
         | result -> result
   }
@@ -274,7 +274,7 @@ export def Interval.loop
   : [Enumerable(a), k] Interval(a), ([k] a -> #continue | r) -> #done | r
   = { i, f ->
     match firstCounted(i.start)
-      | #some(x) -> loopFrom(x, i.end, f)
+      | #some(x) -> loopCountedFrom(x, i.end, f)
       | #last -> #done
   }
 

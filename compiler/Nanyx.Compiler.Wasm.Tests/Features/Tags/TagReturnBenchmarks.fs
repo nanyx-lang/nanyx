@@ -26,6 +26,14 @@ def intervalLoop: int -> int = { n ->
     | #done -> 0
 }
 
+def reaches: [Iterable(c), Eq(elem)] c, elem -> bool = { xs, target ->
+  match loop(xs, { x -> if x == target then #reached else #continue })
+    | #reached -> true
+    | #done -> false
+}
+
+def iterableLoop: int -> int = { n -> if reaches(Interval.of(1, n), n) then n else 0 }
+
 def intervalFor: int -> int = { n ->
   memory {
     mut sum = 0
@@ -95,6 +103,7 @@ let private benchmarks =
       "seq.from(1) taken n and folded", "seqFrom", None
       "Interval.toSeq folded", "intervalToSeq", None
       "Interval.loop over Interval.of(1, n)", "intervalLoop", None
+      "Iterable's loop over Interval.of(1, n), as a for calls it", "iterableLoop", None
       "for over Interval.of(1, n) writing a mut (#3521)", "intervalFor", None
       "for over 1..n (counts in place)", "intFor", None
       "map.get that finds its key", "mapGet", Some "mapGetSetup"
