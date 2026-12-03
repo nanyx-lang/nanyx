@@ -378,6 +378,8 @@ module internal ImportMerging =
                                 | _ -> acc) names
                         else
                             names
+                // A call to an imported conversion marked `@keepsDimension` keeps a measured value's dimension.
+                KeepsDimension = imported.KeepsDimension |> Set.filter exportedSymbols.ContainsKey |> Set.union state.KeepsDimension
                 // A call to an imported function checks what it compares the rests of its unions with as a
                 // call to one of the module's own does.
                 CheckedRests =

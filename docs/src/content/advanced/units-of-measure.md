@@ -208,6 +208,27 @@ dimension Length(float)
 def far = 5m + 2s  -- error NYX0201: `+` takes two values of one dimension, and 'Length' and 'Time' are two
 ```
 
+## Changing the storage
+
+The prelude's conversions of one number type to another keep a measured value's dimension, called or piped:
+`int.toFloat(t)` of a `Time(int)` is a `Time(float)`, and `float.toInt(t, #round)` of a `Time(float)` a `Time(int)`, rounded
+to a whole number of default storage units. The value is the same number of them, converted as a number is:
+
+```nanyx
+def took: Time(int) = 1500ms
+def half: Time(float) = 2.5ns
+
+println(took \toFloat)
+println(float.toInt(half, #round))
+println(half \toInt(#floor))
+-- 1.5s
+-- 3ns
+-- 2ns
+```
+
+A conversion of a program's own keeps the dimension too when it is marked
+[`@keepsDimension`](../tour/attributes#keepsdimension).
+
 # Derived dimensions
 
 Dimensions joined by `*` and `/` in a type are a **derived dimension**: `Length / Time` is a speed, `Time * Time` a time

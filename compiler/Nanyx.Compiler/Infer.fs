@@ -715,6 +715,12 @@ and private inferPipe (env: TypeEnv) (state: InferState) (expr: Expression) (val
         // as a call that requires the context does (see `PipedMemberSyntax`).
         let resolvedName =
             tryResolveAttachedFunction env valueTy name
+            // A measured value pipes to a conversion its storage attaches that keeps its dimension: `t \toFloat`.
+            |> Option.orElse (
+                match Unifier.unalias valueTy with
+                | TyMeasure(_, storage) ->
+                    tryResolveAttachedFunction env (Unifier.unalias storage) name |> Option.filter (MeasuredConversions.marks env nextState)
+                | _ -> None)
             |> Option.orElse (if (TypeEnv.tryFind name env).IsNone then PipedMemberSyntax.wrapperOf name else None)
             |> Option.defaultValue name
         let nextState =

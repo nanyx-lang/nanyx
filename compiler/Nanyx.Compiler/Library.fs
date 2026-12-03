@@ -346,6 +346,7 @@ module Compiler =
                     { NyxCompiler.Infer.emptyState with
                         Declared = declared
                         DeclaredParameterDefaults = parameterDefaults
+                        DeclaredKeepDimension = set components.KeepDimension
                         DefaultTexts = defaultTexts
                         LambdaDefaults = lambdaDefaults
                         ModuleBlocks = moduleBlocks
@@ -933,6 +934,7 @@ module Compiler =
                      CheckedRests = state.CheckedRests
                      ParameterTypes = state.ParameterTypes
                      ParameterDefaults = state.ParameterDefaults
+                     KeepsDimension = state.KeepsDimension
                      AmbientContexts =
                         Contexts.ambientContexts state
                         |> Set.union state.CarriedAmbientContexts

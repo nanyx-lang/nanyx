@@ -43,6 +43,7 @@ export def int.fromString: string -> #some(int) | #invalidInt = { s ->
 
 --| `n` as a float: `int.toFloat(3)` is 3.0. Every `int` has an exact `float`. To go back, see
   `floor`, `ceil`, `round` and `truncate` in `nanyx/math`.
+@keepsDimension
 export def int.toFloat: int -> float = { n ->
   __nanyx_int_to_float(n)
 }
@@ -158,6 +159,7 @@ export def int.`%`: int, int -> int = { x, y ->
 }
 
 --| `n` itself.
+@keepsDimension
 export def int.fromInt: int -> int = { n ->
   n
 }
@@ -256,6 +258,7 @@ export def float.`%`: float, float -> float = { x, y ->
 }
 
 --| `n` as a float, as [`int.toFloat`] gives it.
+@keepsDimension
 export def float.fromInt: int -> float = { n ->
   int.toFloat(n)
 }

@@ -365,6 +365,7 @@
     <Compile Include="Features\Types\RunTypeCollectionNarrowingTests.fs" />
     <Compile Include="Features\Units\RunUnitLiteralTests.fs" />
     <Compile Include="Features\Units\RunMeasuredArithmeticTests.fs" />
+    <Compile Include="Features\Units\RunMeasuredConversionTests.fs" />
     <Compile Include="Features\Units\RunMeasuredDisplayTests.fs" />
     <Compile Include="Features\Units\RunFloatQuantityReadBackTests.fs" />
     <Compile Include="Features\Units\RunStorageAndDisplayUnitTests.fs" />

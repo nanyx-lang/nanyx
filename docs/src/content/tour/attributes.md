@@ -257,6 +257,29 @@ Marks a unit declaration as the default storage unit of its dimension: the unit 
 
 See [Units of measure](../advanced/units-of-measure#dimensions-and-units).
 
+## `@keepsDimension`
+
+Marks a conversion of a number to another number type as one that keeps a measured value's dimension. Given a value of
+a dimension, it converts the value's number and gives a value of the same dimension in the new storage, called or
+piped. The number is the conversion's first parameter, and it may take more after it, as `float.toInt` takes a rounding
+mode. The prelude's conversions, such as `int.toFloat` and `float.toInt`, are marked so.
+
+```nanyx
+@keepsDimension
+def int.twiceAsFloat: int -> float = { n ->
+  int.toFloat(n) * 2.0
+}
+
+println(int.twiceAsFloat(3))
+println(1500ms \twiceAsFloat)
+-- 6.0
+-- 3.0s
+```
+
+It takes no argument, and on a def that isn't a conversion of a number to a number type, written with its type, it is
+an error ([NYX0008](../standard-tools/errors#nyx0008)). See
+[Changing the storage](../advanced/units-of-measure#changing-the-storage).
+
 # Attributes on fields
 
 A field of a record type's definition can have attributes of any name, written on the lines before it. The compiler gives them no meaning: a library reads them from the [type's description](functions#inspecting-a-type), as a JSON encoder reads the name to write a field under:

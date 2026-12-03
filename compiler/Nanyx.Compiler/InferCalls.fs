@@ -231,6 +231,10 @@ let rec internal inferCall
     | CollectionSyntax.Construct(typeName, _, _) when (TypeEnv.tryFind name env).IsNone ->
         Error [ CollectionLiterals.noFromArray calleeSpan typeName ]
     | _ ->
+    // A conversion marked `@keepsDimension` of a measured value keeps its dimension (see `MeasuredConversions`).
+    match MeasuredConversions.tryInfer inferExpr env state expr name spanOpt args with
+    | Some converted -> converted
+    | None ->
     // A direct call of a def or a context's member whose parameters have defaults is read with them filled in, and with
     // what it gives an optional parameter as the option it is (see `FieldDefaults.fillParameters`).
     let args, state =
