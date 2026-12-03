@@ -9,13 +9,13 @@ import { canReadInput, run } from "./packages/nanyx.playground.host/runner/playg
 const compiler = await loadCompiler();
 
 /**
- * Compiles `source` and, when it compiles, runs it with its `Random` seeded by `seed`. Gives what happened:
- * `{ diagnostics, stdout, stderr, dbg, exit }`, `exit` as the runner's `done` gives it, `null` when it didn't compile.
- * `onStarted(running)` is called with the runner's `{ stop, input, closeInput }` once it is running, `onOutput(text)`
- * with what it writes, to either stream, and `onRead()` when it waits for input.
+ * Compiles `program`, its source or its files, each `{ path, text }`, and, when it compiles, runs it with its `Random`
+ * seeded by `seed`. Gives what happened: `{ diagnostics, stdout, stderr, dbg, exit }`, `exit` as the runner's `done`
+ * gives it, `null` when it didn't compile. `onStarted(running)` is called with the runner's `{ stop, input, closeInput }`
+ * once it is running, `onOutput(text)` with what it writes, to either stream, and `onRead()` when it waits for input.
  */
-async function compileAndRun(source, { seed = 0, onStarted = () => {}, onOutput = () => {}, onRead = () => {} } = {}) {
-  const outcome = compiler.compile(source);
+async function compileAndRun(program, { seed = 0, onStarted = () => {}, onOutput = () => {}, onRead = () => {} } = {}) {
+  const outcome = typeof program === "string" ? compiler.compile(program) : compiler.compileFiles(program);
   const result = { diagnostics: outcome.diagnostics, stdout: "", stderr: "", dbg: [], exit: null };
   if (!outcome.wasm) return result;
   const running = run(outcome.wasm, {
@@ -59,6 +59,7 @@ window.playground = {
   // What the compiler gives an editor: the WebAssembly text of `source`, and the diagnostics it shows as it is typed.
   wat: (source) => compiler.compile(source).wat ?? null,
   check: (source) => compiler.check(source),
+  checkFiles: (files) => compiler.checkFiles(files),
 };
 
 const out = document.getElementById("out");

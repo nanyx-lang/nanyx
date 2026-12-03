@@ -267,6 +267,15 @@ soon as the compiler is ready (see [The page](#the-page)), while you read it or 
   `package-files.txt` beside the page, which `wwwroot/compiler.js` reads, so a file added to a package is handed over
   without anyone listing it ([#2142](https://github.com/nanyx-lang/nanyx/issues/2142)). The standard library's sources are
   embedded in the compiler, as they are for the CLI.
+- **The program's files.** `BrowserCompiler.CompileFiles` and `CheckFiles` take a program as its files' relative
+  paths and texts. One file with no manifest is a script, compiled at `/playground/main.nyx`, in a directory that holds
+  nothing else, as `Compile` and `Check`, the one-file case, always compile it. Files with a manifest at the top, such
+  as `greeter.nyxp` beside `src/main.nyx`, are a package: the compiler empties `/program`, writes the files there and
+  builds the package as `nanyx build` builds one from disk (`Package.findIn`, then `Package.build`), with the linters
+  its manifest turns on, and under the playground host in place of the host its manifest names, as `--host` puts one,
+  since the page runs no other. A package's diagnostics are named by their file: `Compile`'s lines start with its path,
+  and `Check`'s each have a `file`. Several files and no manifest, a path outside the program, or a second manifest
+  are refused, with a diagnostic that says so.
 - **Trimming.** Only the framework is trimmed (`TrimMode` `partial`). Reading the checked library reflects over the
   compiler's F# types, which trimming the compiler's assemblies would break.
 - **No `wasm-tools`.** The build needs only the .NET SDK. Without the `wasm-tools` workload the compiler runs under the

@@ -8,7 +8,10 @@
 /**
  * The compiler, ready: `compile(source)` gives `{ wasm, diagnostics, checkMs, emitMs, assembleMs, wat }`, `wasm` the
  * bytes and `wat` the WebAssembly text; `check(source)` gives the diagnostics an editor shows as the code is typed, each
- * `{ code, headline, body, error, from, to }`, `from` and `to` where it is in `source`, or null for one elsewhere.
+ * `{ code, headline, body, error, file, from, to }`, `from` and `to` where it is in `source`, or null for one elsewhere.
+ * `compileFiles(files)` and `checkFiles(files)` do the same for a program of several files, each `{ path, text }`, a
+ * package when one of them is its manifest (`BrowserCompiler.CompileFiles`), and a diagnostic's `file` is the path of
+ * the one it is in.
  */
 export async function loadCompiler({ library = true } = {}) {
   const { dotnet } = await import("./_framework/dotnet.js");
@@ -24,14 +27,17 @@ export async function loadCompiler({ library = true } = {}) {
   const files = [...(library ? ["checked-library.bin"] : []), ...(await listed("package-files.txt")), ...(await listed("lint-build-files.txt"))];
   const contents = await Promise.all(files.map(async (file) => new Uint8Array(await (await fetch(beside(file))).arrayBuffer())));
   files.forEach((file, index) => exports.BrowserCompiler.AddFile(file, contents[index]));
+  const compiled = (json) => {
+    const outcome = JSON.parse(json);
+    return { ...outcome, wasm: outcome.wasm ? Uint8Array.from(atob(outcome.wasm), (c) => c.charCodeAt(0)) : null };
+  };
+  const paths = (files) => files.map((file) => file.path);
+  const texts = (files) => files.map((file) => file.text);
   return {
-    compile(source) {
-      const outcome = JSON.parse(exports.BrowserCompiler.Compile(source));
-      return { ...outcome, wasm: outcome.wasm ? Uint8Array.from(atob(outcome.wasm), (c) => c.charCodeAt(0)) : null };
-    },
-    check(source) {
-      return JSON.parse(exports.BrowserCompiler.Check(source)).diagnostics;
-    },
+    compile: (source) => compiled(exports.BrowserCompiler.Compile(source)),
+    check: (source) => JSON.parse(exports.BrowserCompiler.Check(source)).diagnostics,
+    compileFiles: (files) => compiled(exports.BrowserCompiler.CompileFiles(paths(files), texts(files))),
+    checkFiles: (files) => JSON.parse(exports.BrowserCompiler.CheckFiles(paths(files), texts(files))).diagnostics,
   };
 }
 
