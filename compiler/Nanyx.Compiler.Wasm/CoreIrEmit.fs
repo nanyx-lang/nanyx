@@ -1381,6 +1381,13 @@ type private FunctionEmitter(context: EmitContext) =
                 // An int, or a sized integer held as its type is.
                 let held = match ty with IrSized _ -> CoreIrLayout.valueType ty | _ -> "i64"
                 $"{valueCode}\n      {held}.const {value}\n      {held}.eq"
+            | PIntRange(low, high) ->
+                // Compared as the type's values are: an unsigned sized integer without its sign.
+                let held, sign =
+                    match ty with
+                    | IrSized integer -> CoreIrLayout.valueType ty, (if SizedInteger.isSigned integer then "s" else "u")
+                    | _ -> "i64", "s"
+                join "\n      " [ valueCode; $"{held}.const {low}"; $"{held}.ge_{sign}"; valueCode; $"{held}.const {high}"; $"{held}.le_{sign}"; "i32.and" ]
             | PFloat value ->
                 let held = CoreIrLayout.valueType ty
                 join "\n      " [ valueCode; $"{held}.const {wasmFloatConst value}"; $"{held}.eq" ]

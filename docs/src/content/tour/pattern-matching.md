@@ -228,6 +228,29 @@ def processRequests: list(Request) -> string = { requests ->
 }
 ```
 
+# Ranges
+
+A [range](./ranges) of integer literals is a pattern: `| 1..9 ->` matches the integers from 1 to 9, and `| 0..<10 ->`
+leaves out its end, so it matches 0 to 9. An arm whose values the arms before it already match, `| 5 ->` after
+`| 0..<10 ->`, is reported as [unreachable](../standard-tools/official-linter):
+
+```nanyx
+def digits: int -> string = { n ->
+  match n
+    | 0..<10 -> "one digit"
+    | 10..<100 -> "two digits"
+    | -9..<0 -> "a negative digit"
+    | _ -> "more"
+}
+
+println(digits(7))
+println(digits(42))
+println(digits(-3))
+-- one digit
+-- two digits
+-- a negative digit
+```
+
 # Guards
 
 Nanyx doesn't have guards in the traditional sense; instead it allows arbitrary function bodies to be used as patterns. This means you can write complex conditions directly in the pattern:

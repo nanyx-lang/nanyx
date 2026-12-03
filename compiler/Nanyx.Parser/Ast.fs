@@ -303,7 +303,7 @@ and PatternKind =
     | RecordMemberPattern of members: (Identifier * Pattern) list * hasRest: bool
     | ListPattern of Pattern list * Pattern option  // patterns, optional splat at end
     | ListSplatMiddle of Pattern list * Pattern list  // patterns before ..., patterns after
-    | RangePattern of Expression * Expression  // start..end (inclusive)
+    | RangePattern of Expression * Expression * includesEnd: bool  // start..end, or start..<end without its end
     | GuardPattern of Expression  // a predicate lambda, `{ < 0 }` or `{ x -> x % 2 == 0 }`: matches when it returns true
     | TagPattern of Identifier * Pattern option  // #tagName or #tagName(pattern)
     /// `#SplitOn(",")(a, b)`: a custom pattern's tag with the arguments it is given, then the pattern its payload is
@@ -623,7 +623,7 @@ module Pattern =
     let rec expressions (pattern: Pattern) : Expression list =
         match pattern.Kind with
         | GuardPattern predicate -> [ predicate ]
-        | RangePattern(low, high) -> [ low; high ]
+        | RangePattern(low, high, _) -> [ low; high ]
         | TuplePattern(patterns, _)
         | AndPattern patterns
         | RecordPattern(_, patterns) -> patterns |> List.collect expressions
@@ -714,7 +714,7 @@ module Pattern =
         let kind =
             match pattern.Kind with
             | GuardPattern predicate -> GuardPattern(f predicate)
-            | RangePattern(low, high) -> RangePattern(f low, f high)
+            | RangePattern(low, high, includesEnd) -> RangePattern(f low, f high, includesEnd)
             | TuplePattern(patterns, hasRest) -> TuplePattern(List.map recur patterns, hasRest)
             | AndPattern patterns -> AndPattern(List.map recur patterns)
             | RecordPattern(name, patterns) -> RecordPattern(name, List.map recur patterns)

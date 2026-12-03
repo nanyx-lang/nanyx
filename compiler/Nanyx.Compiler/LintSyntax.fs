@@ -102,7 +102,8 @@ and private pattern (written: Pattern) : LintData =
             DTag("members", DRecord [ "members", DList(members |> List.map (fun (name, p) -> tuple [ text name; pattern p ])); "hasRest", DBool hasRest ])
         | ListPattern(items, rest) -> DTag("list", DRecord [ "items", DList(List.map pattern items); "rest", optional pattern rest ])
         | ListSplatMiddle(before, after) -> DTag("listMiddle", DRecord [ "before", DList(List.map pattern before); "after", DList(List.map pattern after) ])
-        | RangePattern(from, until) -> DTag("range", DRecord [ "from", expr from; "to", expr until ])
+        | RangePattern(from, until, includesEnd) ->
+            DTag("range", DRecord [ "from", expr from; "to", expr until; "includesEnd", DBool includesEnd ])
         | GuardPattern predicate -> DTag("guard", expr predicate)
         | TagPattern(name, payload) -> DTag("tag", DRecord [ "name", text name; "payload", optional pattern payload ])
         | ArgumentTagPattern(name, arguments, payload) ->
