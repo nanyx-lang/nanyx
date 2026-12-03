@@ -268,9 +268,9 @@ and where it ends), and the `#next(x, rest)` it gives, a tag box and its payload
 `seq.filter` makes two more per element, its own `Sequence` record and closure for the rest. The `#next` it gives costs
 nothing: the stage's `match` arm takes the `#next` it pulled apart and builds its own of the same size, so it writes
 into the same blocks ([Reuse in place](reference-counting#reuse-in-place)). `seq.range(1, n)`, which steps by
-`Enumerable`'s `next` rather than counting as `seq[1..n]` does, makes one more, the `#some(x)` that `next` gives. So
-`seq.range(1, n) \seq.toList` makes six blocks per element, the list's cell included, and a `seq.filter` and a `seq.map`
-folded with `seq.fold` seven.
+`Enumerable`'s `next` rather than counting as `seq[1..n]` does, makes no more: `int.next` is inlined into the step, so
+the `#some(x)` it gives is never made ([Inlining](./inlining#inlining)). So `seq.range(1, n) \seq.toList` makes five
+blocks per element, the list's cell included, and a `seq.filter` and a `seq.map` folded with `seq.fold` seven.
 
 A `yield` block costs what its calls do. `seq { for 1..n | i -> yield i }` is a map, so it makes six blocks per
 element, as `seq.map` over the range does: four for the range and two for the map's step. A loop whose body yields

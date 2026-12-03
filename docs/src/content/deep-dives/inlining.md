@@ -90,7 +90,10 @@ temporaries (`CoreIrSimplify.withTemporaries`).
   ([#2486](https://github.com/nanyx-lang/nanyx/issues/2486)). Every temporary of the
   chain still waiting to be used becomes a local first, since the inlined body stores before it reads what it is
   given, and nothing may be stored while a temporary waits; temporaries are bound in the order they are evaluated, so
-  the order holds. The body's loops are numbered inside the caller's, and a chain that is a `let`'s value is flattened
+  the order holds. A temporary whose value is a chain of its own, as a `match` on a call is when it is an element of a
+  tuple or a tag's payload (`#next(x, match next(x) | ...)`), has the calls in that chain inlined where it is evaluated,
+  as a branch's are, so the tag the call gives is never made
+  ([#3638](https://github.com/nanyx-lang/nanyx/issues/3638)). The body's loops are numbered inside the caller's, and a chain that is a `let`'s value is flattened
   into the chain around it. The walk over the IR that this needs is shared with simplifying (`CoreIrRewrite.fs`).
 - **What is left.** A function inlined wherever it is called is no longer reached from the start, so it is not
   emitted (`CoreIrReach`, which runs after inlining).
