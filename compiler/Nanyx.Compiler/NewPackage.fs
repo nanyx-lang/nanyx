@@ -34,6 +34,31 @@ def main: Request -> Response = { request ->
     | _ -> Response.text(404, "Not Found")
 }
 """
+                  .ReplaceLineEndings "\n" }
+          { Host = Hosts.browserPackage
+            Settings = Some "(port = 3000)"
+            Entry =
+              """module main
+
+type Msg = #increment | #decrement
+
+def update: int, Msg -> int = { count, msg ->
+  match msg
+    | #increment -> count + 1
+    | #decrement -> count - 1
+}
+
+def view: int -> Html(Msg) = { count ->
+  div([], [
+    button([onClick(#decrement)], [text("-")])
+    text("{count}")
+    button([onClick(#increment)], [text("+")])
+  ])
+}
+
+@entry
+def main = (init = 0, update = update, view = view)
+"""
                   .ReplaceLineEndings "\n" } ]
 
     /// The starter for the host `host`, or an error naming the hosts `nanyx new` knows.
@@ -41,7 +66,8 @@ def main: Request -> Response = { request ->
         match starters |> List.tryFind (fun starter -> starter.Host = host) with
         | Some starter -> Result.Ok starter
         | None ->
-            let known = starters |> List.map (fun starter -> $"'{starter.Host}'") |> String.concat " or "
+            let named = starters |> List.map (fun starter -> $"'{starter.Host}'")
+            let known = String.concat ", " (List.take (named.Length - 1) named) + " or " + List.last named
             Result.Error $"`nanyx new` starts a package on {known}, not '{host}': make it on one of those, then name '{host}' in its manifest's `host`"
 
     /// The `nanyx` a package's manifest writes for the compiler release `toolVersion`, the oldest it builds with:

@@ -9,6 +9,9 @@ message, and `view`, which draws a model with [`nanyx.html`](https://nanyx.dev/d
 def main = (init = 0, update = update, view = view)
 ```
 
+`nanyx new acme.counter --host nanyx.browser.host` starts one, and `nanyx run` serves it on port 3000 (the host's
+`port` setting), building it again and reloading the page when a source file changes.
+
 `nanyx build` writes the module and the page that runs it, `index.html` and its scripts, into `out/`. Serve it
 cross-origin isolated, with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
 

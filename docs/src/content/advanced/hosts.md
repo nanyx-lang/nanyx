@@ -17,7 +17,7 @@ package = (name = "acme.tool", version = "0.1.0", sources = ["src/**/*.nyx"])
 host = (package = "nanyx.cli.host")
 ```
 
-Any other host is found by its directory, relative to the manifest, as a dependency is, and has no version: `host = (package = "acme.server", from = #path("../server"))`. `nanyx new` writes the console host into a new package's manifest, or the HTTP host with `--host nanyx.http.host` ([`nanyx new`](../standard-tools/command-line#nanyx-new)).
+Any other host is found by its directory, relative to the manifest, as a dependency is, and has no version: `host = (package = "acme.server", from = #path("../server"))`. `nanyx new` writes the console host into a new package's manifest, the HTTP host with `--host nanyx.http.host`, or the browser host with `--host nanyx.browser.host` ([`nanyx new`](../standard-tools/command-line#nanyx-new)).
 
 A package whose manifest names no host is a **library**. It can't be run, and an `@entry` in it is an error (`NYX0031`). See [Packages and projects](../tour/packages#entrypoints).
 
@@ -311,10 +311,18 @@ with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brin
 attributes into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
 browser's time, to `update` and `view`, and nothing else: no `Console`, `FileSystem`, `Http` or `Async`.
 
+`nanyx new acme.counter --host nanyx.browser.host` starts such a package, with the counter above.
+
+`nanyx run` builds the program and serves the page on the host's `port`, 3000 unless the manifest's
+`settings = (port = 8080)` gives another, and says where: open that address in a browser. Each time a source file or the
+manifest changes, it builds the program again, and the page reloads itself; a build that fails is said where `nanyx
+run` runs, and the page keeps the last one. The model starts again from `init` on each reload.
+
 `nanyx build` writes the module and, beside it, the host's runner: `index.html`, the page's script and the worker's,
 and `program.json`, which names the module. Serve `out/` as it is. The program runs in a web worker, which waits for
 the page's next event, so the page has to be cross-origin isolated, served with `Cross-Origin-Opener-Policy:
-same-origin` and `Cross-Origin-Embedder-Policy: require-corp`; a page that isn't says so in place of the app. What the
+same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, as `nanyx run` serves it; a page that isn't says so in
+place of the app. What the
 program's `dbg`s print goes to the browser's console. How the host and its runner work is in
 [Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section.
 

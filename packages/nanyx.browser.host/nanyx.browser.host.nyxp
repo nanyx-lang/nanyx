@@ -4,7 +4,13 @@ package = (
   repository = "nanyx-lang/nanyx"
   nanyx = "=0.70.0"
   sources = ["src/**/*.nyx"]
-  host = (root = "browser.host", prelude = "browser.prelude", start = #exported, runner = "runner")
+  host = (
+    root = "browser.host"
+    prelude = "browser.prelude"
+    settings = (port = 3000)
+    start = #exported
+    runner = "runner"
+  )
 )
 
 dependencies = [(package = "nanyx.html", from = #version("0.70.0"))]

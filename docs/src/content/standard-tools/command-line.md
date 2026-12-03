@@ -90,6 +90,14 @@ error, and answers each request with a fresh instance of the program until Ctrl+
 program is answered with a 500, and the reason is written to standard error. See the
 [HTTP server walkthrough](../walkthroughs/http-server).
 
+A package whose program runs in a web page, as one under the browser host `nanyx.browser.host` does, is built as
+[`nanyx build`](#nanyx-build) builds it and its `out/` served: `run` listens on `http://localhost:<port>/`, the port of
+the host's `port` setting (3000 by default), says so on standard error, and serves the page with the headers that make
+it cross-origin isolated until Ctrl+C. Each time a source file or the manifest changes, it builds the program again and
+the page reloads itself; a build that fails says why on standard error, and the page keeps the last one. Options that
+change how `nanyx` runs a program, such as `--debug`, `--check-memory` or `--record`, are refused for such a package
+([The browser host](../advanced/hosts#the-browser-host)).
+
 | Option | What it does |
 |--------|--------------|
 | `--host <host>` | Runs the package's `@entry` under another host, in place of its manifest's: a host package the compiler ships, `--host nanyx.cli.host`, or the directory of one, `--host ../acme.host`. A host the compiler doesn't ship, or a directory whose manifest doesn't declare a host, is an error. A script names its host with `::host`, so `--host` with a `.nyx` file is an error. |
@@ -441,7 +449,10 @@ compiler's minor version as the oldest the package builds with, `nanyx = "0.70"`
 `--host` names another host the compiler ships to make the package on. `nanyx new my_server --host nanyx.http.host`
 makes a web server: its manifest names the [HTTP host](../walkthroughs/http-server), serving on port 3000,
 `host = (package = "nanyx.http.host", settings = (port = 3000))`, and its `@entry` is a `Request -> Response` that
-answers `/` and `/hello/<name>`. `--host nanyx.cli.host` is the console program it makes without one. Any other host is
+answers `/` and `/hello/<name>`. `nanyx new acme.counter --host nanyx.browser.host` makes an app for a web page: its
+manifest names the [browser host](../advanced/hosts#the-browser-host), serving on port 3000, and its `@entry` is a
+counter with a button each way, which `nanyx run` serves. `--host nanyx.cli.host` is the console program it makes
+without one. Any other host is
 refused, since `nanyx new` doesn't know what its `@entry` takes: make the package on one of these, then name the host
 in the manifest's `host` ([Choosing a host](../advanced/hosts#choosing-a-host)).
 

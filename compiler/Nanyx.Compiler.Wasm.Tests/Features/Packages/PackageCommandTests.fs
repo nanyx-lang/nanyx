@@ -113,7 +113,7 @@ let ``New - refuses a host it has no starter for, and writes nothing`` () =
     let outcome = nanyxIn directory.Path [ "new"; "acme.demo"; "--host"; "acme.server" ]
     Assert.Equal(1, outcome.ExitCode)
     Assert.Contains(
-        "`nanyx new` starts a package on 'nanyx.cli.host' or 'nanyx.http.host', not 'acme.server': make it on one of those, then name 'acme.server' in its manifest's `host`",
+        "`nanyx new` starts a package on 'nanyx.cli.host', 'nanyx.http.host' or 'nanyx.browser.host', not 'acme.server': make it on one of those, then name 'acme.server' in its manifest's `host`",
         outcome.StandardError
     )
     Assert.Empty(Directory.GetFileSystemEntries directory.Path)

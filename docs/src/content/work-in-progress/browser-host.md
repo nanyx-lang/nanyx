@@ -5,17 +5,17 @@ order: 3
 ---
 
 The browser host, `nanyx.browser.host`, is built: a program's entry is a record of `init`, `update` and `view`, drawn
-with [`nanyx.html`](../stdlib/html), and `nanyx build` writes the module and the page that runs it in a web worker.
+with [`nanyx.html`](../stdlib/html), `nanyx build` writes the module and the page that runs it in a web worker, `nanyx
+run` serves the page and reloads it after a change, and `nanyx new --host nanyx.browser.host` starts one.
 How to use it is in [The browser host](../advanced/hosts#the-browser-host), and how it works in
 [Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section. This page keeps what it still lacks.
 
 # Plan
 
-1. **`nanyx run`** serves a browser app cross-origin isolated and reloads it on a change, and
-   `nanyx new --template browser` starts one ([#3683](https://github.com/nanyx-lang/nanyx/issues/3683)). Until then
-   `out/` has to be served by hand, with the two headers.
-2. **Effects in `update`**, once decided ([#3684](https://github.com/nanyx-lang/nanyx/issues/3684)).
-3. **The [Nim demo](./nim-demo)**, the host's first real user ([#3685](https://github.com/nanyx-lang/nanyx/issues/3685)).
+1. **Effects in `update`**, once decided ([#3684](https://github.com/nanyx-lang/nanyx/issues/3684)).
+2. **The [Nim demo](./nim-demo)**, the host's first real user ([#3685](https://github.com/nanyx-lang/nanyx/issues/3685)).
+3. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
+   today, a counter, is the start of one.
 
 Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s.
 
