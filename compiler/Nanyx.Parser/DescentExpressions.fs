@@ -768,6 +768,13 @@ and private climb (lines: Lines) (c: Cursor) (minimum: int) (parent: BinaryOpera
             sideBySide op
             let token = c.Take()
             let opSpan = c.SpanOf token
+            // `a..<b` leaves its end out: a `<` written straight after the `..`.
+            let before =
+                match c.Token with
+                | Some next when op.Text = ".." && next.Kind = Operator && c.Text next = "<" && next.Start = token.End ->
+                    c.Take() |> ignore
+                    true
+                | _ -> false
             if op.Text <> ".." then
                 let isSpace (ch: char) = ch = ' ' || ch = '\t' || ch = '\r' || ch = '\n'
                 let before = if token.Start > 0 then c.Source[token.Start - 1] else ' '
@@ -782,7 +789,9 @@ and private climb (lines: Lines) (c: Cursor) (minimum: int) (parent: BinaryOpera
             let leftExpr, leftText = left
             let span = SourceSpan.between leftText rightText
             let combined =
-                if op.Text = ".." then Expression.at span (FunctionCall(RangeSyntax.builtIn, None, [ leftExpr; right ]))
+                if op.Text = ".." then
+                    let builtIn = if before then RangeSyntax.beforeBuiltIn else RangeSyntax.builtIn
+                    Expression.at span (FunctionCall(builtIn, None, [ leftExpr; right ]))
                 // The names an `is` test in `leftExpr` binds are in scope in `right` (see `IsSyntax.andThen`).
                 elif op.Text = "and" then IsSyntax.andThen (fun body names -> c.Declare ArmBody body.Id names) span opSpan leftExpr right
                 else Expression.at span (BinaryOp(op.Text, Some opSpan, leftExpr, right))

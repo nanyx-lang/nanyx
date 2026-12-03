@@ -23,8 +23,8 @@ writes `seq.map`. The prelude declares it as `Sequence`, a type as a user's is, 
 
 There is no separate `gen(a)` for sequences that may be infinite. The type checker can't prove a sequence ends:
 `takeWhile` and `unfold` may or may not stop, and a `while` loop inside `seq { ... }` could claim to be finite with
-nothing to check it. A split would also mix finiteness with purity, and purity is what contexts track. So `0..` is a
-`seq(int)`, like `1..10`, and what a `gen` type would have caught, a `for` over only `0..`, is an error of its own
+nothing to check it. A split would also mix finiteness with purity, and purity is what contexts track. So `seq[0..]` is a
+`seq(int)`, like `seq[1..10]`, and what a `gen` type would have caught, a `for` over only `0..`, is an error of its own
 (NYX0217, see [`for` loops](#for-loops)).
 
 # Representation
@@ -160,10 +160,12 @@ computation lazy without saying so; and it is subtyping by another name, which c
 
 # Ranges
 
-`a..b` is read as the prelude's `seq.range(a, b)`, and `a..` as `seq.from(a)`, of any type with an `Enumerable` (its
-`succ`) and an `Ord` (`InferCalls`, `Seqs`). A range of `int`s is read as the prelude's `__intRange` or `__intFrom`
-instead, which count and are passed no instances. Both are `seq` values that can be passed around and stored. The
-bounds are inferred once, before either call, which is checked with each bound by a name of its own
+A range is an [interval](../stdlib/prelude-intervals): `a..b` is read as the prelude's `Interval.of(a, b)`, `a..<b` as
+`Interval.between(a, b)` and `a..` as `Interval.from(a)` (`InferCalls.inferRange`, `Seqs`). One written as a `for`'s
+input, or alone in `seq[...]`, is read as a sequence instead (`InferState.RangesAsSequences`): `seq.range(a, b)`,
+`seq.until(a, b)` or `seq.from(a)`, of any type with an `Enumerable` (its `succ`) and an `Ord`, and for `int`s the
+prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed no instances. `seq[a..b]` is read as
+`__seqItself` of the range, so `seq[0..]` is pulled only as far as it is. The bounds are inferred once, before either call, which is checked with each bound by a name of its own
 (`RangeSyntax.bound`), so a range in a range's bound is not inferred again for each call
 ([#2307](https://github.com/nanyx-lang/nanyx/issues/2307)).
 
@@ -261,7 +263,7 @@ can be pulled again, doing its work again: a sequence walked twice runs its step
 no `seq.cache` to store them, since a cache would need either `Memory` in the sequence's type or mutation hidden in a pure
 one ([#2705](https://github.com/nanyx-lang/nanyx/issues/2705)); a finite sequence that is walked more than once is
 `seq.toList`ed first. Each step is made on the heap, and the allocator counts it (`nanyx run --memory`). Pulling one
-element of `1..n` makes four blocks: the `Sequence` record, the closure its `next` holds (capturing where the range is
+element of `seq[1..n]` makes four blocks: the `Sequence` record, the closure its `next` holds (capturing where the range is
 and where it ends), and the `#next(x, rest)` it gives, a tag box and its payload tuple. Each stage of `seq.map` or
 `seq.filter` makes two more per element, its own `Sequence` record and closure for the rest. The `#next` it gives costs
 nothing: the stage's `match` arm takes the `#next` it pulled apart and builds its own of the same size, so it writes

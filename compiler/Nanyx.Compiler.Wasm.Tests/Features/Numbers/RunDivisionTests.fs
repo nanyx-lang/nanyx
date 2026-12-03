@@ -13,7 +13,7 @@ let ``Run - / on ints gives a float, and // and % are floored`` () =
 println("{7 / 2} {n / 2} {1 / 3} {-7 / 2} {1 / 0} {-1 / 0}")
 println("{7 // 2} {-7 // 2} {7 // -2} {-7 // -2} {6 // -3}")
 println("{7 % 2} {-7 % 2} {7 % -2} {-7 % -2} {6 % -3}")
-println((-4..4) \seq.map({ x -> (x // 3) * 3 + x % 3 == x }) \seq.toList)
+println(seq[-4..4] \seq.map({ x -> (x // 3) * 3 + x % 3 == x }) \seq.toList)
 println("{9007199254740993 / 1}")
 """
 
@@ -22,7 +22,7 @@ println("{9007199254740993 / 1}")
 
 [<Fact>]
 let ``Run - % of x by a positive n is in 0..n-1`` () =
-    runSource "println((-10..10) \\seq.map({ x -> x % 3 }) \\seq.toList)\n"
+    runSource "println(seq[-10..10] \\seq.map({ x -> x % 3 }) \\seq.toList)\n"
     |> assertRan "[2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1]\n"
 
 [<Fact>]

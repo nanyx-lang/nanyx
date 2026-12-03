@@ -403,8 +403,8 @@ export def SortedMap.ceiling
     ceilingIn(tree, key, #notFound)
   }
 
---| The entries of `m` whose keys are in `within`, as a map: `m \range(Interval.of(10, 20))` includes both 10
-  and 20, `m \range(Interval.between(10, 20))` leaves 20 out, and `m \range(Interval.from(10))` has no end.
+--| The entries of `m` whose keys are in `within`, as a map: `m \range(10..20)` includes both 10
+  and 20, `m \range(10..<20)` leaves 20 out, and `m \range(10..)` has no end.
   Finding them takes time that grows with the log of the size of `m`; building the map, with the
   number found times its log.
 export def SortedMap.range
@@ -615,7 +615,7 @@ export def SortedSet.ceiling
       | #notFound -> #notFound
   }
 
---| The elements of `s` in `within`, as a set: `s \range(Interval.between(2, 6))` leaves 6 out.
+--| The elements of `s` in `within`, as a set: `s \range(2..<6)` leaves 6 out.
 export def SortedSet.range
   : [Ord(a)] SortedSet(a), Interval(a) -> SortedSet(a)
   = { SortedSet(tree), within ->

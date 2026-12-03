@@ -103,7 +103,7 @@ def largest: list(int) -> #some(int) | #error(string) = { items -> proc {
   return 0
 }}
 
-println(largest((0..1_000_000) \seq.toList))
+println(largest(seq[0..1_000_000] \seq.toList))
 """
     runSource source |> assertRan "#some(0)\n"
 

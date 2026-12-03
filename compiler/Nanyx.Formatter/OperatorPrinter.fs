@@ -148,7 +148,7 @@ type OperatorPrinter(indentSize: int, source: string, sourceText: SourceText, pl
             match firstStep, root.Kind with
             | Some doc, _ -> doc
             | None, BinaryOp _
-            | None, RangeSyntax.Call(_, Some _) -> parens (expr full root)
+            | None, RangeSyntax.Call(_, (RangeEnd.Through _ | RangeEnd.Before _)) -> parens (expr full root)
             | _ -> expr { position with Tail = false; Prec = 0 } root
         let isMatch = steps |> List.map (fun (_, _, isMatch, _) -> isMatch)
         let afterMatch = List.truncate steps.Length (afterRoot :: isMatch)

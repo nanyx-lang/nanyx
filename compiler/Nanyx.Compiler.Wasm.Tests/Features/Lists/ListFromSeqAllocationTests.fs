@@ -9,11 +9,11 @@ open TranspilerWasmTestHelpers
 
 let private program =
     normalized """def pulled: int -> int = { n ->
-  seq.map(1..n, { x -> x * 2 }) \seq.fold(0, { count, _ -> count + 1 })
+  seq.map(seq[1..n], { x -> x * 2 }) \seq.fold(0, { count, _ -> count + 1 })
 }
 
 def listed: int -> int = { n ->
-  seq.map(1..n, { x -> x * 2 }) \list.fromSeq \list.length
+  seq.map(seq[1..n], { x -> x * 2 }) \list.fromSeq \list.length
 }
 """
 

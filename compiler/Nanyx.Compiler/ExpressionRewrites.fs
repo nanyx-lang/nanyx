@@ -98,6 +98,11 @@ module internal ExpressionRewrites =
             |> mapExpressionKinds (fun current kind ->
                 match kind, readAs |> Map.tryFind current.Id with
                 | FunctionCall(name, _, [ operand ]), _ when name = CollectionSyntax.spread -> spreadAsRead current operand
+                // `seq[a..b]` read as the sequence of the range's values (see `InferCalls.inferCall`) takes the range as
+                // it is rewritten.
+                | CollectionSyntax.Construct(_, _, { Kind = ListExpr [ range ] }), Some { Kind = FunctionCall(callee, span, [ _ ]) } when
+                    callee = ForSyntax.sequenceItself ->
+                    FunctionCall(callee, span, [ range ])
                 // A literal read as the call that builds the type expected of it (see `CollectionLiterals.targeted`) takes
                 // its items as they are rewritten, in the list of them the call is given, whose spreads are read too.
                 | _, Some { Kind = CollectionSyntax.Construct _ & FunctionCall(callee, span, [ { Kind = FunctionCall(arrayOf, arraySpan, [ items ]) } as array ]) }

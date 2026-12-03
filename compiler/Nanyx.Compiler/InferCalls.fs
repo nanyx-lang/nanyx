@@ -31,17 +31,27 @@ let private inferLookup
     inferExpr env state lookup
     |> Result.map (fun (typed, next) -> { typed with Expr = expr }, { next with ReadAs = next.ReadAs |> Map.add expr.Id lookup })
 
-/// A call of the function `name`, its name at `spanOpt`, with `args`.
-/// `a..b` is the prelude's `seq.range(a, b)`, and `a..`, which has no end, its `seq.from(a)`: each a sequence of the
-/// bounds' type, which needs its `Enumerable` (see `Seqs`). A range of `int`s is read instead as the call of the prelude's
-/// counting function, which is passed no instances. The bounds are inferred once, and each call is checked with them
-/// by name (see `RangeSyntax.bound`): inferred again inside the call to the counting function, a range in a range's
-/// bound was inferred twice at each level it was nested (#2307). A bound that is a string literal is a `char` where the
-/// range is expected to be a `seq(char)`, or where the other bound is a `char` (see `CharLiterals`, #3420).
+/// `a..b` is the prelude's `Interval.of(a, b)`, `a..<b` its `Interval.between(a, b)`, and `a..`, which has no end, its
+/// `Interval.from(a)` (see the Intervals and ranges page). A range read as a sequence, as one a `for` loop is written
+/// over or one alone in `seq[...]` is (`InferState.RangesAsSequences`), is instead `seq.range(a, b)`, `seq.until(a, b)`
+/// or `seq.from(a)`: a sequence of the bounds' type, which needs its `Enumerable` (see `Seqs`), and of `int`s the call
+/// of the prelude's counting function, which is passed no instances. The bounds are inferred once, and each call is
+/// checked with them by name (see `RangeSyntax.bound`): inferred again inside the call to the counting function, a range
+/// in a range's bound was inferred twice at each level it was nested (#2307). A bound that is a string literal is a
+/// `char` where the range is expected to be a `seq(char)`, or where the other bound is a `char` (see `CharLiterals`,
+/// #3420).
 let private inferRange
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
     (env: TypeEnv) (state: InferState) (expr: Expression) (bounds: Expression list) : Result<TypedExpr * InferState, Diagnostic list> =
-    let callee, intCallee = if bounds.Length = 1 then Seqs.fromFunction, Seqs.intFromFunction else Seqs.rangeFunction, Seqs.intRangeFunction
+    let rangeEnd = match expr.Kind with RangeSyntax.Call(_, rangeEnd) -> rangeEnd | _ -> RangeEnd.Open
+    let callee, intCallee =
+        match state.RangesAsSequences.Contains expr.Id, rangeEnd with
+        | true, RangeEnd.Through _ -> Seqs.rangeFunction, Some Seqs.intRangeFunction
+        | true, RangeEnd.Before _ -> Seqs.untilFunction, Some Seqs.intUntilFunction
+        | true, RangeEnd.Open -> Seqs.fromFunction, Some Seqs.intFromFunction
+        | false, RangeEnd.Through _ -> Seqs.intervalOfFunction, None
+        | false, RangeEnd.Before _ -> Seqs.intervalBetweenFunction, None
+        | false, RangeEnd.Open -> Seqs.intervalFromFunction, None
     let charsExpected = ExpectedLiterals.expectsChars state expr
     let anyChar (current: InferState) (typedBounds: TypedExpr list) = typedBounds |> List.exists (fun typed -> CharLiterals.isChar current typed.Type)
     let inferBounds =
@@ -74,12 +84,12 @@ let private inferRange
             inferAsCall (inferExpr boundEnv) afterBounds expr callee named
             |> Result.map (fun (typed, next) ->
                 { typed with Expr = read; Arguments = Some typedBounds }, { next with ReadAs = next.ReadAs |> Map.add expr.Id read })
-        match call callee with
-        | Ok (typed, next) ->
+        match call callee, intCallee with
+        | Ok (typed, next), Some intCallee ->
             match Unifier.unalias (resolveSoFar next typed.Type) with
             | Seqs.SeqType (TyPrimitive "int") -> call intCallee
             | _ -> Ok (typed, next)
-        | Error err -> Error err
+        | result, _ -> result
 
 let rec internal inferCall
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
@@ -167,7 +177,7 @@ let rec internal inferCall
                     if errors.IsEmpty then Ok (mkTypedExpr expr typedBase.Type None None None, current)
                     else Error errors
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "`with` takes a record and the fields to update" ]
-    elif name = RangeSyntax.builtIn then
+    elif RangeSyntax.isBuiltIn name then
         inferRange inferExpr env state expr args
     elif name = ExternSyntax.builtIn || name = ComponentImportSyntax.builtIn then
         // A foreign function's value (see `ExternSyntax`), or a component import's (see `ComponentImportSyntax`): the
@@ -190,9 +200,10 @@ let rec internal inferCall
         | ForSyntax.Call(iterables, lambdaExpr, lambdaArgs, lambdaBody) ->
             Loops.inferFor inferExpr inferLambdaWithExpected env state expr iterables lambdaExpr lambdaArgs lambdaBody
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "`for` takes an iterable and a loop body" ]
-    elif name = ForSyntax.toSeq && (match args with [ iterable ] -> Loops.walksAsSequence inferExpr env state iterable | _ -> false) then
-        // A sequence a `for` loop in a sequence's block walks is passed on as it is (see `Loops.walksAsSequence`).
-        inferExpr env state { expr with Kind = FunctionCall(ForSyntax.sequenceItself, spanOpt, args) }
+    elif name = ForSyntax.toSeq && (match args with [ iterable ] -> Loops.walksAsSequence inferExpr env (Loops.rangeAsSequence iterable state) iterable | _ -> false) then
+        // A sequence a `for` loop in a sequence's block walks is passed on as it is (see `Loops.walksAsSequence`), and a
+        // range is the sequence of its values.
+        inferExpr env (Loops.rangeAsSequence args.Head state) { expr with Kind = FunctionCall(ForSyntax.sequenceItself, spanOpt, args) }
         |> Result.map (fun (typed, next) -> typed, { next with PipeTargets = next.PipeTargets |> Map.add expr.Id ForSyntax.sequenceItself })
     elif name = WhileSyntax.builtIn then
         match expr.Kind with
@@ -204,6 +215,18 @@ let rec internal inferCall
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "A spread takes one list or array" ]
     else
     match expr.Kind with
+    // `seq[a..b]`, the sequence of a range's values: the range read as one (see `inferRange`), so that `seq[0..]` is
+    // pulled only as far as it is, rather than its values collected first. It is written as `__seqItself` of the range
+    // (see `ExpressionRewrites.writeAsRead`). The type expected of the literal is expected of the range, so that its
+    // string literal bounds are `char`s where a `seq(char)` is.
+    | CollectionSyntax.Construct(typeName, _, { Kind = CollectionSyntax.LoneRange range }) when typeName = Seqs.typeName || typeName = Seqs.alias ->
+        let read = { expr with Kind = FunctionCall(ForSyntax.sequenceItself, None, [ range ]) }
+        let state =
+            match ExpectedLiterals.expectedOrBlockResultOf state expr with
+            | Some expected -> ExpectedLiterals.expect expected state range
+            | None -> state
+        inferExpr env (Loops.rangeAsSequence range state) read
+        |> Result.map (fun (typed, next) -> typed, { next with ReadAs = next.ReadAs |> Map.add expr.Id read })
     // `T[...]` of a type with no `fromArray`, reported at the type's name.
     | CollectionSyntax.Construct(typeName, _, _) when (TypeEnv.tryFind name env).IsNone ->
         Error [ CollectionLiterals.noFromArray calleeSpan typeName ]
@@ -354,9 +377,10 @@ let rec internal inferCall
                         | None -> inferExpr lambdaEnv state lambda)
                     |> Result.map (Contexts.withSuppliedInstances instances lambda)
                 // A square-bracket literal builds the type its parameter takes, if it is one with a `fromArray`, and any
-                // literal is checked against that type (see `ExpectedLiterals`).
-                let inferItem state item paramTy =
-                    let state = ExpectedLiterals.expect paramTy state item
+                // literal is checked against that type (see `ExpectedLiterals`). One a type is expected of already keeps it,
+                // as the range in `seq[a..b]` does the literal's (see the `CollectionSyntax.Construct` case above).
+                let inferItem (state: InferState) (item: Expression) paramTy =
+                    let state = if state.ExpectedTypes.ContainsKey item.Id then state else ExpectedLiterals.expect paramTy state item
                     CollectionLiterals.targeted inferExpr env state item paramTy |> Option.defaultWith (fun () -> inferExpr env state item)
                 let argResults =
                     args

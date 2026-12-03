@@ -313,15 +313,18 @@ let private attachesEveryMember (env: TypeEnv) (state: InferState) (ctxName: Ide
 /// Whether `argTys` have an instance of `ctxName` that the types themselves give: one made of the definitions attached
 /// to the type, or the compiler's own for a well-known context, such as `ToString(int)`, or for a context of several
 /// parameters one the module declares. Not one a `use` loads, which a bound doesn't accept: an instance a `use`
-/// supplies can have effects, which a bound, implied where its type is named, would hide (see `TypeBounds`).
-let rec internal hasInstanceFromType (env: TypeEnv) (state: InferState) (ctxName: Identifier) (argTys: Ty list) : bool =
-    match argTys with
-    | [ ty ] ->
+/// supplies can have effects, which a bound, implied where its type is named, would hide (see `TypeBounds`). A part is
+/// asked about in turn, and the first part asked about is the type itself: one already being asked about has no
+/// instance of its own, so that `char`, which attaches no `==`, is asked about once.
+let internal hasInstanceFromType (env: TypeEnv) (state: InferState) (ctxName: Identifier) (argTys: Ty list) : bool =
+    let rec fromType (asking: Set<Ty>) (ty: Ty) =
         attachesEveryMember env state ctxName ty
-        || (match wellKnownInstanceAtCall env ctxName [ ty ] (fun part -> hasInstanceFromType env state ctxName [ part ]) with
+        || (match wellKnownInstanceAtCall env ctxName [ ty ] (fun part -> not (asking.Contains part) && fromType (asking.Add part) part) with
             | Some (_, WellKnownContexts.Attached)
             | Some (_, WellKnownContexts.BuiltIn) -> true
             | _ -> false)
+    match argTys with
+    | [ ty ] -> fromType (Set.singleton ty) ty
     | _ ->
         match instanceInScope env state ctxName argTys with
         | Some (_, FromUse _)

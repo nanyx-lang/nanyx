@@ -19,14 +19,15 @@ let noFromArray (span: SourceSpan) (typeName: string) =
 /// The prelude's function a spread of a value of type `ty` is read as, to make a list of its elements: `__spreadList`
 /// for a list, or a type nothing has settled, `__spreadArray` for an array, `__spreadSeq` for a sequence, which may
 /// need contexts, and `__spreadIterable` for any other type a definition can be attached to, which must be `Iterable`.
-/// None for a type that can't be: a record, a tag, a function.
-let private spreadFunction (ty: Ty) : Identifier option =
-    match ty with
+/// None for a type that can't be: a record, a tag, a function. `resolved` is the type before its aliases are read, as an
+/// `Interval`, a record that definitions are attached to by its alias's name, is.
+let private spreadFunction (resolved: Ty) : Identifier option =
+    match Unifier.unalias resolved with
     | Arrays.ArrayType _ -> Some CollectionSyntax.spreadArray
     | Lists.ListType _
     | TyVar _ -> Some CollectionSyntax.spreadList
     | Seqs.SeqType _ -> Some CollectionSyntax.spreadSeq
-    | _ when not (attachedTypeNames ty).IsEmpty -> Some CollectionSyntax.spreadIterable
+    | ty when not (attachedTypeNames resolved).IsEmpty || not (attachedTypeNames ty).IsEmpty -> Some CollectionSyntax.spreadIterable
     | _ -> None
 
 /// `expr`, the spread `...operand` in a literal: read as the call that makes a list of the operand's elements (see
@@ -37,7 +38,7 @@ let inferSpread (infer: Infer) (env: TypeEnv) (state: InferState) (expr: Express
     match infer env state operand with
     | Error errors -> Error errors
     | Ok (typed, seen) ->
-        let ty = Unifier.unalias (resolveSoFar seen typed.Type)
+        let ty = resolveSoFar seen typed.Type
         match spreadFunction ty with
         | Some callee -> inferAsCall (infer env) state expr callee [ operand ]
         | None ->
@@ -59,7 +60,7 @@ let spreading (infer: Infer) (env: TypeEnv) (state: InferState) (literal: Expres
     | Some segments ->
         let isList (operand: Expression) =
             match infer env state operand with
-            | Ok (typed, seen) -> spreadFunction (Unifier.unalias (resolveSoFar seen typed.Type)) = Some CollectionSyntax.spreadList
+            | Ok (typed, seen) -> spreadFunction (resolveSoFar seen typed.Type) = Some CollectionSyntax.spreadList
             | Error _ -> true
         let spreads = segments |> List.choose (function Choice2Of2 operand -> Some operand | Choice1Of2 _ -> None)
         if spreads |> List.forall isList then None else Some (asSpread infer env state literal segments)
