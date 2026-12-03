@@ -433,11 +433,13 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
     [ Helpers.alloc, allocHelper checks heapBase
       Helpers.free, freeHelper checks heapBase
       Helpers.allocAligned8, allocAligned8Helper checks
-      // An object of `$size` bytes with a count of one and no info word: `size -> p`.
+      // An object of `$size` bytes with a count of one and no info word: `size -> p`. A size whose header wraps around
+      // is out of memory.
       Helpers.newCell,
       lines
           [ $"(func ${Helpers.newCell} (param $size i32) (result i32)"
             "  (local $block i32)"
+            yield! outOfMemoryPast (-1 - Header.countOnly) "$size"
             "  local.get $size"
             $"  i32.const {Header.countOnly}"
             "  i32.add"
@@ -449,11 +451,13 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             $"  i32.const {Header.countOnly}"
             "  i32.add"
             ")" ]
-      // An object of `$size` bytes with a count of one and the info word `$info`: `size info -> p`.
+      // An object of `$size` bytes with a count of one and the info word `$info`: `size info -> p`. A size whose header
+      // wraps around is out of memory.
       Helpers.newObject,
       lines
           [ $"(func ${Helpers.newObject} (param $size i32) (param $info i32) (result i32)"
             "  (local $block i32)"
+            yield! outOfMemoryPast (-1 - Header.withInfo) "$size"
             "  local.get $size"
             $"  i32.const {Header.withInfo}"
             "  i32.add"
@@ -515,6 +519,8 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
       lines
           [ $"(func ${Helpers.stringAlloc} (param $len i32) (result i32)"
             "  (local $s i32)"
+            // A length whose terminating 0 byte wraps around is out of memory.
+            yield! outOfMemoryPast -2 "$len"
             "  local.get $len"
             "  i32.const 1"
             "  i32.add"
@@ -707,16 +713,24 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             ")" ]
       Helpers.stringIndexBetween, lines (StringSearch.helper Helpers.stringIndexBetween Helpers.stringLength)
       // A new string of `$len` bytes, none for a length below 0, which the standard library writes before anything
-      // reads it.
+      // reads it. The length is an int, checked whole: one past the largest `i32` is out of memory, since the string
+      // helpers read a length as signed (#3644).
       Helpers.stringNew,
       lines
-          [ $"(func ${Helpers.stringNew} (param $len i32) (result i32)"
+          [ $"(func ${Helpers.stringNew} (param $len i64) (result i32)"
             "  local.get $len"
-            "  i32.const 0"
+            $"  i64.const {System.Int32.MaxValue}"
+            "  i64.gt_s"
+            "  if"
+            yield! outOfMemory "    "
+            "  end"
             "  local.get $len"
-            "  i32.const 0"
-            "  i32.gt_s"
+            "  i64.const 0"
+            "  local.get $len"
+            "  i64.const 0"
+            "  i64.gt_s"
             "  select"
+            "  i32.wrap_i64"
             $"  call ${Helpers.stringAlloc}"
             ")" ]
       // `$count` bytes of `$source` from `$start` copied into the new string `$target` at `$at`. A stretch of up to 16
@@ -855,9 +869,17 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "  local.get $b"
             $"  call ${Helpers.stringLength}"
             "  local.set $lenB"
+            // Two lengths whose sum wraps around are out of memory.
             "  local.get $lenA"
             "  local.get $lenB"
             "  i32.add"
+            "  local.tee $out"
+            "  local.get $lenA"
+            "  i32.lt_u"
+            "  if"
+            yield! outOfMemory "    "
+            "  end"
+            "  local.get $out"
             $"  call ${Helpers.stringAlloc}"
             "  local.set $out"
             "  local.get $out"

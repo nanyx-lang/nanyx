@@ -33,6 +33,41 @@ let ``A block that would end past 4 GB is out of memory`` () =
           runCheckedHost [ "test" ] (hostWatWith checkedOptions source) |> Result.map ignore ]
     Assert.Equal<Result<unit, Nanyx.Runtime.RunError> list>(List.replicate 3 (Error Nanyx.Runtime.OutOfMemory), errors)
 
+/// What `main`, which runs `body`, ends with when the runtime runs it.
+let private runMain (body: string) =
+    runHost [ "main" ] (transpileWatWith WasmOptions.Default $"@entry\ndef main = {{\n{body}\n}}\n") |> Result.map ignore
+
+[<Theory>]
+// 2^29 + 1 ints is 2^32 + 8 bytes, which cut to 32 bits is 8.
+[<InlineData(536870913L)>]
+// Cut to 32 bits, 2^32 + 5 is 5.
+[<InlineData(4294967301L)>]
+let ``An array too large for memory is out of memory, not a smaller block (#3644)`` (count: int64) =
+    let outcome = runMain $"  def xs: array(int) = array.create({count})\n  println(array.length(xs))"
+    Assert.Equal(Error Nanyx.Runtime.OutOfMemory, outcome)
+
+[<Fact>]
+let ``A string too large for memory is out of memory, not a smaller block (#3644)`` () =
+    // 2 bytes 2^31 times is 2^32 bytes, which cut to 32 bits is 0.
+    let outcome = runMain "  println(string.length(string.repeat(\"ab\", 2147483648)))"
+    Assert.Equal(Error Nanyx.Runtime.OutOfMemory, outcome)
+
+[<Fact>]
+let ``The checks on sizes cost an ordinary allocation nothing (#3644)`` () =
+    // Each pair is a record and a list cell, two blocks of a few bytes, the most common allocations there are. Before the
+    // checks, a pair cost 616: `alloc` now tests a size against the small blocks' limit once rather than twice, which
+    // pays for `newObject` and `newCell` testing theirs.
+    let source =
+        """type Pair = (a: int, b: int)
+
+def build: int, list(Pair) -> list(Pair) = { n, acc -> if n == 0 then acc else build(n - 1, [Pair(a = n, b = n), ...acc]) }
+
+def made: int -> int = { n -> list.length(build(n, [])) }
+"""
+    use program = instantiateWasm source []
+    let perPair = (program.Work("made", 2000) - program.Work("made", 1000)) / 1000UL
+    Assert.True(perPair <= 616UL, $"A pair cost {perPair}")
+
 [<Fact>]
 let ``A trap outside the allocator is not out of memory`` () =
     let source =
