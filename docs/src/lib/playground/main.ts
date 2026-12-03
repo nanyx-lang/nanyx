@@ -394,13 +394,19 @@ function showRelease(name: string | null) {
 }
 
 /**
- * Checks the program, with the file the editor shows as `code`, the text it is checking: marks the files the check
- * finds errors in, and gives the diagnostics of the one the editor shows, for it to underline.
+ * Checks the program, for the editor whose text is `code`: marks the files the check finds errors in, and gives the
+ * diagnostics of the one the editor shows, for it to underline. A check asked for a text the editor no longer shows, or
+ * that ends after the program changed, gives nothing, so that its places never land on another text.
  */
 async function checkProgram(check: (files: ProgramFile[]) => Promise<EditorDiagnostic[]>, code: string) {
   const shown = current;
-  const files = program().map((file) => (file.path === shown ? { ...file, text: code } : file));
+  const files = program();
+  if (files.find((file) => file.path === shown)?.text !== code) return [];
   const found = await check(files);
+  // A check of a program since replaced, or of another file than the one now shown, is stale: its places are another
+  // text's.
+  const now = program();
+  if (now.length !== files.length || now.some((file, index) => file.path !== files[index].path || file.text !== files[index].text)) return [];
   withErrors = new Set(found.filter((diagnostic) => diagnostic.error && diagnostic.file).map((diagnostic) => diagnostic.file!));
   showTree();
   return found.filter((diagnostic) => (diagnostic.file ?? shown) === shown);

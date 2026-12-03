@@ -123,7 +123,12 @@ const editorText = () => linesOf(page);
 const outputText = () => page.locator("[data-log]").innerText();
 const readyOn = (target) => target.waitForSelector("html[data-playground=ready]", { timeout: 180_000 });
 const ready = () => readyOn(page);
-const idleOn = (target) => target.waitForSelector("[data-run]:not([hidden]):not([disabled])", { timeout: 60_000 });
+/**
+ * The toolbar's Run button: `button`, since each run's part of the output pane (`.pg-run`) carries `data-run` too, its
+ * number, and a wait on `[data-run]` alone would find a run's output, there as soon as the run starts, and not wait.
+ */
+const runButton = "button[data-run]";
+const idleOn = (target) => target.waitForSelector(`${runButton}:not([hidden]):not([disabled])`, { timeout: 60_000 });
 const idle = () => idleOn(page);
 /**
  * Clicks Run on `target` and waits for the run it starts to begin, by the part of the output pane each run adds, which
@@ -132,7 +137,7 @@ const idle = () => idleOn(page);
  */
 const startRunOn = async (target) => {
   const runs = await target.locator(".pg-run").count();
-  await target.click("[data-run]");
+  await target.click(runButton);
   await target.waitForFunction((before) => document.querySelectorAll(".pg-run").length > before, runs, { polling: 100 });
 };
 const runOn = async (target) => {
@@ -162,7 +167,7 @@ const runToTheEndOn = async (target) => {
     await target.waitForFunction(
       () =>
         !document.querySelector("[data-input-line]")?.hidden ||
-        (!document.querySelector("[data-run]")?.hidden && !document.querySelector("[data-run]")?.disabled),
+        (!document.querySelector("button[data-run]")?.hidden && !document.querySelector("button[data-run]")?.disabled),
       null,
       { timeout: 60_000, polling: 100 },
     );
@@ -268,7 +273,7 @@ const tests = [
   }],
   ["a program reads the lines typed into the input line, and Ctrl+D ends its input", async () => {
     await setEditor(echo);
-    await page.click("[data-run]");
+    await page.click(runButton);
     const input = page.locator("[data-input-line] input");
     await input.waitFor({ state: "visible", timeout: 60_000 });
     await input.fill("hello");
@@ -403,21 +408,25 @@ const tests = [
     assert.equal((await treeOf(page)).open, "src/greetings.nyx");
     if (await canCheck()) await page.locator('[data-file="src/greetings.nyx"] .pg-file-error').waitFor({ timeout: 60_000 });
   }],
-  ["+ File makes a script a package, its statements its @entry, and adds the file", async () => {
-    await page.selectOption("[data-examples]", menuExamples.find((example) => example.files.length === 1 && !example.readOnly).id);
-    await setEditor('println("still runs")\n');
-    pathAnswer = "src/shapes.nyx";
-    await page.click("[data-add-file]");
-    pathAnswer = null;
-    assert.deepEqual(await treeOf(page), { files: ["playground.nyxp", "src/main.nyx", "src/shapes.nyx"], open: "src/shapes.nyx" });
-    assert.match(await editorText(), /^module shapes/);
-    await openFile(page, "src/main.nyx");
-    assert.match(await editorText(), /^module main\n\n@entry\ndef main = \{\n {2}println\("still runs"\)\n\}/);
-    await runToTheEnd();
-    const printed = await page.locator(".pg-run").last().innerText();
-    const kept = await page.evaluate(() => localStorage.getItem("nanyx.playground.files"));
-    assert.match(printed, /still runs/, `the program, as the page keeps it: ${kept}`);
-    assert.equal(await page.locator(".pg-run").last().locator(".pg-diagnostic").count(), 0);
+  ["+ File makes a script a package, its statements its @entry, and adds the file, every time", async () => {
+    // Six times, each from a script just typed, so that a run that races the conversion, or a check of the script
+    // that ends after it, can't pass by luck.
+    for (let time = 1; time <= 6; time++) {
+      await page.selectOption("[data-examples]", menuExamples.find((example) => example.files.length === 1 && !example.readOnly).id);
+      await setEditor(`println("still runs ${time}")\n`);
+      pathAnswer = `src/shapes${time}.nyx`;
+      await page.click("[data-add-file]");
+      pathAnswer = null;
+      assert.deepEqual(await treeOf(page), { files: ["playground.nyxp", "src/main.nyx", `src/shapes${time}.nyx`], open: `src/shapes${time}.nyx` });
+      assert.match(await editorText(), new RegExp(`^module shapes${time}`));
+      await openFile(page, "src/main.nyx");
+      assert.match(await editorText(), new RegExp(`^module main\\n\\n@entry\\ndef main = \\{\\n {2}println\\("still runs ${time}"\\)\\n\\}`));
+      await run();
+      const printed = await page.locator(".pg-run").last().innerText();
+      const kept = await page.evaluate(() => localStorage.getItem("nanyx.playground.files"));
+      assert.match(printed, new RegExp(`still runs ${time}`), `time ${time}, the output: ${printed}\nthe program, as the page keeps it: ${kept}`);
+      assert.equal(await page.locator(".pg-run").last().locator(".pg-diagnostic").count(), 0, printed);
+    }
   }],
   ["the Examples section is one page, whose links open every example in examples/ as the menu does", async () => {
     // The section's root redirects to its page, which a static build may write as an index of its own.
@@ -483,7 +492,7 @@ const tests = [
     for (const example of readOnly) {
       await page.selectOption("[data-examples]", example.id);
       assert.equal(await page.locator("[data-read-only]").innerText(), example.readOnly, example.id);
-      assert.equal(await page.locator("[data-run]").isHidden(), true, `${example.id} has no Run`);
+      assert.equal(await page.locator(runButton).isHidden(), true, `${example.id} has no Run`);
       assert.equal(await page.locator(".cm-content").getAttribute("contenteditable"), "false", `${example.id} is read-only`);
       // The editor draws only the lines in view, so a long example's text is the start of its code, of the file open.
       const shown = await editorText();
