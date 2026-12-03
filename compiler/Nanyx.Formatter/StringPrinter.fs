@@ -1,6 +1,7 @@
 /// Printing a triple-quoted string (see `StringPieces`): as it is written, with its holes laid out as the rest of the
-/// module's code is, and, for one across lines, its lines indented one step further than the code it is in, keeping
-/// each line's indentation relative to its closing quotes, so its text is the same.
+/// module's code is, and, for one across lines, its lines in line with its opening quotes where they start a line, or
+/// else one step further in than the line they are on, keeping each line's indentation relative to its closing quotes,
+/// so its text is the same.
 module internal Nanyx.Formatter.StringPrinter
 
 open Parser.Program
@@ -33,4 +34,5 @@ let tripleQuoted (indentSize: int) (source: string) (start: int) (finish: int) (
                 let lines = text.Split '\n' |> List.ofArray |> List.map Doc.text
                 Doc.concat [ Doc.join Doc.hardLine lines; holeAfter index ])
         let content = if texts = [ "" ] then [] else [ Doc.hardLine; Doc.concat lines ]
-        Doc.concat [ delimiter; Doc.nest indentSize (Doc.concat (content @ [ Doc.hardLine; delimiter ])) ]
+        let rest = Doc.concat (content @ [ Doc.hardLine; delimiter ])
+        Doc.IfLineStart(Doc.concat [ delimiter; rest ], Doc.concat [ delimiter; Doc.nest indentSize rest ])

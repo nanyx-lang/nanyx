@@ -158,6 +158,13 @@ let ``IfGroupBroken follows the named group laid out before it`` () =
     Assert.Equal("head\n  : long broken\n", Doc.render 8 doc)
 
 [<Fact>]
+let ``IfLineStart follows whether anything is written on the line yet`` () =
+    let either = IfLineStart(Doc.text "start", Doc.text "elsewhere")
+    Assert.Equal("start\n", Doc.render 80 either)
+    Assert.Equal("a\n  start\n", Doc.render 80 (Doc.concat [ Doc.text "a"; Doc.nest 2 (Doc.concat [ Doc.hardLine; either ]) ]))
+    Assert.Equal("a elsewhere\n", Doc.render 80 (Doc.concat [ Doc.text "a "; either ]))
+
+[<Fact>]
 let ``A fill puts as many items on a line as fit`` () =
     let doc = Fill [ Doc.text "aaa"; Doc.line; Doc.text "bbb"; Doc.line; Doc.text "ccc"; Doc.line; Doc.text "ddd" ]
     Assert.Equal("aaa bbb\nccc ddd\n", Doc.render 7 doc)
