@@ -187,10 +187,17 @@ let internal memberOfInstanceInScope (env: TypeEnv) (state: InferState) (memberN
 /// is for, its first argument, has a name definitions can be attached to (not a variable, or a record written out).
 /// The others may still be open: the definitions' types settle them, as `int.fromString` makes the associated
 /// `failure` of a `FromString(int)` the tag `#invalidInt`. The `Default` of `#some(a) | #none` is built too, from the
-/// prelude's definition (see `NoneDefault`).
-let private canSynthesize (ctxName: Identifier) (argTys: Ty list) =
+/// prelude's definition (see `NoneDefault`). A dimension is a name definitions can be attached to, `GBP.toString`, but
+/// one only counts where `env` has some, so that a context it has no definitions for, as `Num`, is the context missing
+/// as for any measured value (#3788).
+let private canSynthesize (env: TypeEnv) (ctxName: Identifier) (argTys: Ty list) =
+    let attachable (forType: Ty) (typeName: string) =
+        match forType with
+        | TyMeasure _ -> env.Names |> Map.exists (fun name _ -> name.StartsWith(typeName + "."))
+        | _ -> true
     match argTys with
-    | forType :: _ -> not (List.isEmpty (attachedTypeNames forType)) || (NoneDefault.tryDefinitions ctxName argTys).IsSome
+    | forType :: _ ->
+        attachedTypeNames forType |> List.exists (attachable (Unifier.unalias forType)) || (NoneDefault.tryDefinitions ctxName argTys).IsSome
     | [] -> false
 
 /// The type of each of `args`, the arguments of a parameterised context a function requires, at a call where the
@@ -812,7 +819,7 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                     // Every type has the compiler's own `Typed` (see `TypeValues`).
                     | None, None when TypeValues.passesBuiltIn env ctxName argTys ->
                         Ok (found @ [ Some (InstanceSynthesized TypeValues.builtInMembers) ], current)
-                    | None, None when canSynthesize ctxName argTys ->
+                    | None, None when canSynthesize env ctxName argTys ->
                         match synthesizeInstance env current name ctxName argTys calleeSpan, settledInScope current with
                         | Ok (instance, next), _ -> Ok (found @ [ Some instance ], next)
                         | Error _, Some settled -> Ok settled
@@ -892,7 +899,7 @@ let private hasOwnInstance (env: TypeEnv) (state: InferState) (call: NodeId) (sp
             (ctxName = InterpolationHoles.context && InterpolationHoles.hasBuiltInInstance forType)
             || InterpolationHoles.passesBuiltIn env ctxName argTys
             || (derivedInstance env state Set.empty (fun _ -> None) None ctxName call span ctxName argTys |> Option.exists Result.isOk)
-            || (canSynthesize ctxName argTys && synthesizeInstance env state ctxName ctxName argTys span |> Result.isOk)
+            || (canSynthesize env ctxName argTys && synthesizeInstance env state ctxName ctxName argTys span |> Result.isOk)
     | _ -> false
 
 /// What a type's own instance of `ctxName` is called in the error for a `use` that would replace it: the member, for a
@@ -1113,7 +1120,7 @@ let internal resolvePendingInstances (env: TypeEnv) (state: InferState) (name: I
         let derived (env: TypeEnv) =
             derivedInstance env current rigid instanceOf annotatedDef pending.Callee pending.Call pending.Span pending.Context argTys
         let attached env =
-            if canSynthesize pending.Context argTys then
+            if canSynthesize env pending.Context argTys then
                 Some (synthesizeInstance env current pending.Callee pending.Context argTys pending.Span)
             else None
         let synthesize env =
@@ -1239,7 +1246,7 @@ let internal synthesizeSettledInstances (env: TypeEnv) (state: InferState) (name
         |> List.partition (fun pending ->
             pending.Def = name
             && pending.ArgTys.Length > 1
-            && canSynthesize pending.Context (pending.ArgTys |> List.map (resolveSoFar state)))
+            && canSynthesize env pending.Context (pending.ArgTys |> List.map (resolveSoFar state)))
     settled
     |> List.rev
     |> List.fold (fun result pending ->

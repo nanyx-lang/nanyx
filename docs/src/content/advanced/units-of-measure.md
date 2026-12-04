@@ -368,7 +368,9 @@ dimension GBP(int)
 @baseUnit unit gbp: GBP
 unit p: GBP = 0.01gbp
 
-def GBP.toString: GBP -> string = { m -> format(m, ".2f gbp") }
+def GBP.toString: GBP -> string = { m ->
+  format(m, ".2f gbp")
+}
 
 println("{150p} {[1gbp, 25p]}")
 println("{150p:.1f p}")
