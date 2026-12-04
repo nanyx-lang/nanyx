@@ -366,12 +366,28 @@ manifest changes, it builds the program again, and the page reloads itself; a bu
 run` runs, and the page keeps the last one. The model starts again from `init` on each reload.
 
 `nanyx build` writes the module and, beside it, the host's runner: `index.html`, the page's script and the worker's,
-and `program.json`, which names the module. Serve `out/` as it is. The program runs in a web worker, which waits for
+and `program.json`, which names the module and gives the host's settings. Serve `out/` as it is. The program runs in a web worker, which waits for
 the page's next event, a request's answer or a timer, so the page has to be cross-origin isolated, served with `Cross-Origin-Opener-Policy:
 same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, as `nanyx run` serves it; a page that isn't says so in
 place of the app. What the
 program's `dbg`s print goes to the browser's console. How the host and its runner work is in
 [Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section.
+
+## Styling an app
+
+A view gives its elements classes with `class("controls")`, and an inline style with `style("color", "red")`. The
+stylesheets for those classes, and any images or fonts, go in the package's `static/` directory, beside its manifest.
+`nanyx build` copies the directory's files beside the page, and the host's settings name the page's title and the
+stylesheets it links, which are paths in `static/`:
+
+```
+host = (package = "nanyx.browser.host", settings = (title = "Counter", stylesheets = ["counter.css"]))
+```
+
+The page is titled with the program's name when there is no `title`. While `nanyx run` serves the app, a change to a
+stylesheet in `static/` restyles the page where it is, so the app keeps its model, and a change to any other file there
+reloads the page. Neither builds the program again. A `static/index.html` takes the place of the host's page, for an app
+that wants a page of its own; it has to start the program as the host's does.
 
 # The test host
 
@@ -449,7 +465,11 @@ directory is in the package, relative to its manifest, and is packed with it, so
 too. `nanyx build` writes its files beside the module it writes, keeping the folders in it, so that with a runner
 holding `index.html` and `js/page.js`, `out/` holds the module, `index.html` and `js/page.js`, a site that can be served
 as it is. A runner that isn't a directory in the package is an error at it. The playground host's runner is its
-`runner` directory, the page's script and the worker's.
+`runner` directory, the page's script and the worker's. Beside the runner's files, `nanyx build` writes `program.json`,
+which names the module, `{"module": "app.wasm", "settings": {"port": 3000}}`, and gives each setting the host takes, as
+the program's manifest gives it or by default, so the runner reads its program's settings there. And it copies the
+program's package's `static/` directory over them, so an app can ship files the runner's page uses, as a browser app's
+stylesheets are ([Styling an app](#styling-an-app)).
 
 A core module runs its program as it is instantiated, from its start function. A host whose imports read the module's
 memory while the program runs, as a page's do, needs the instance before that: with `start = #exported`, beside

@@ -530,10 +530,16 @@ internal static partial class CliCommands
             return 1;
         }
 
-        // The files that run a program built for the host, such as a page and its scripts, go beside the module.
+        // The files that run a program built for the host, such as a page and its scripts, go beside the module, and so
+        // do the package's static files, such as its stylesheets, for a host that has such files.
         if (library is null && package.Host is { } programHost)
         {
-            HostPackages.writeRunner(programHost.Value, Path.GetDirectoryName(shell.FullPath(outputFile))!, Path.GetFileName(outputFile));
+            var directory = Path.GetDirectoryName(shell.FullPath(outputFile))!;
+            HostPackages.writeRunner(programHost.Value, HostSettings.all(programHost.Value, package.Manifest.Host), directory, Path.GetFileName(outputFile));
+            if (programHost.Value.Runner is not null)
+            {
+                HostPackages.writeStatic(package.Manifest.Root, directory);
+            }
         }
 
         var world = component is null ? null : functions.IsEmpty && imports.IsEmpty && library is null ? component.World : ComponentInterface.qualified(witPackage, ComponentInterface.worldName(functions));

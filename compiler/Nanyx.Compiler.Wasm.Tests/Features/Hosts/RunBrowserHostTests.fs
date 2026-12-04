@@ -178,7 +178,7 @@ let ``nanyx build writes the module with its start exported, and the runner, whi
     let out = build directory counter
     for file in [ "app.wasm"; "index.html"; "nanyx-page.js"; "nanyx-worker.js" ] do
         Assert.True(File.Exists(Path.Combine(out, file)), file)
-    Assert.Equal("""{"module":"app.wasm"}""" + "\n", File.ReadAllText(Path.Combine(out, "program.json")))
+    Assert.Equal("""{"module":"app.wasm","settings":{"port":3000,"title":"","stylesheets":[]}}""" + "\n", File.ReadAllText(Path.Combine(out, "program.json")))
     use engine = new Engine()
     use program = Module.FromFile(engine, Path.Combine(out, "app.wasm"))
     Assert.Contains("__nanyx_start", program.Exports |> Seq.map _.Name)

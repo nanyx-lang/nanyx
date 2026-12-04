@@ -7,7 +7,7 @@ package = (
   host = (
     root = "browser.host"
     prelude = "browser.prelude"
-    settings = (port = 3000)
+    settings = (port = 3000, title = "", stylesheets = [])
     start = #exported
     runner = "runner"
   )

@@ -5,7 +5,9 @@ using NyxCompiler;
 /// <summary>
 /// <c>nanyx run</c> for a package whose host runs its program in a web page, as the browser host does
 /// (<see cref="Host.RunsInPage"/>): the program is built as <c>nanyx build</c> builds it, and the directory it was
-/// written to is served, until Ctrl+C, and built again when a source file changes, for the page to reload.
+/// written to is served, until Ctrl+C, and built again when a source file changes, for the page to reload. A change to
+/// a file of the package's <c>static</c> directory is copied beside the page, which restyles itself when it is a
+/// stylesheet, and reloads otherwise.
 /// </summary>
 internal static partial class CliCommands
 {
@@ -54,11 +56,31 @@ internal static partial class CliCommands
             Console.CancelKeyPress += interrupted;
         }
 
-        using var watcher = new SourceWatcher(WatchedRoots(shell, package));
+        using var watcher = new SourceWatcher(WatchedRoots(shell, package), staticFiles: true);
+        var staticFiles = Path.Combine(root, HostPackages.staticDirectory) + Path.DirectorySeparatorChar;
         var rebuilding = Task.Run(() =>
         {
-            while (watcher.NextChange(stopping.Token) is not null)
+            while (watcher.NextChange(stopping.Token) is { } changed)
             {
+                // A static file is copied beside the page, with no build: a stylesheet restyles the page where it is, and
+                // any other file reloads it.
+                if (changed.StartsWith(staticFiles, StringComparison.OrdinalIgnoreCase))
+                {
+                    HostPackages.writeStatic(root, output);
+                    var name = Path.GetRelativePath(staticFiles, changed);
+                    if (Path.GetExtension(changed).Equals(".css", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Report($"Copied {name}: the page restyles.");
+                    }
+                    else
+                    {
+                        Interlocked.Increment(ref build);
+                        Report($"Copied {name}: the page reloads.");
+                    }
+
+                    continue;
+                }
+
                 // What the build says is said in one piece, between what the server says.
                 var said = new StringWriter();
                 var built = BuildIn(shell with { Out = said, Error = said }, null, false, path, host: host, core: true);

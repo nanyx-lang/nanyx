@@ -119,6 +119,40 @@ let ``A change to a source file builds the program again, for the page to reload
     Assert.Contains("The build failed, so the page keeps the last one.", outcome.StandardError)
     Assert.Equal(0, outcome.ExitCode)
 
+[<Fact>]
+let ``A change to a static file is copied beside the page with no build: a stylesheet restyles it, and another file reloads it (#3775)`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writeApp directory.Path port counter
+    let file (name: string) = Path.Combine(directory.Path, "static", name)
+    Directory.CreateDirectory(Path.Combine(directory.Path, "static")) |> ignore
+    File.WriteAllText(file "app.css", "body { color: red; }\n")
+    File.WriteAllText(file "logo.svg", "<svg/>\n")
+    let text (client: HttpClient) (path: string) = (get client path).Content.ReadAsStringAsync().GetAwaiter().GetResult()
+    /// Waits until `client` gets `expected` for `path`, or fails.
+    let waitFor (client: HttpClient) (path: string) (expected: string) =
+        let deadline = DateTime.UtcNow.AddSeconds 30.0
+        while text client path <> expected do
+            if DateTime.UtcNow > deadline then
+                failwith $"{path} is still '{text client path}', not '{expected}'"
+            Threading.Thread.Sleep 100
+    let outcome =
+        serving directory.Path port (fun client ->
+            Assert.Equal("body { color: red; }\n", text client "/app.css")
+            Assert.StartsWith("text/css", header (get client "/app.css") "Content-Type")
+            // A stylesheet is copied, and the build served stays, so the page restyles in place.
+            File.WriteAllText(file "app.css", "body { color: blue; }\n")
+            waitFor client "/app.css" "body { color: blue; }\n"
+            Assert.Equal("1", build client)
+            // Any other static file is copied too, and the page reloads for it.
+            File.WriteAllText(file "logo.svg", "<svg width=\"1\"/>\n")
+            waitFor client "/logo.svg" "<svg width=\"1\"/>\n"
+            waitForBuild client "2")
+    Assert.Contains("Copied app.css: the page restyles.", outcome.StandardError)
+    Assert.Contains("Copied logo.svg: the page reloads.", outcome.StandardError)
+    Assert.DoesNotContain("Built again", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)
+
 [<Theory>]
 [<InlineData("--check-memory")>]
 [<InlineData("--debug")>]
@@ -167,6 +201,6 @@ let ``nanyx new --host nanyx.browser.host makes a counter that nanyx run serves`
     File.WriteAllText(manifest, File.ReadAllText(manifest).Replace("port = 3000", $"port = {port}"))
     let outcome =
         serving package port (fun client ->
-            Assert.Equal("""{"module":"acme.counter.wasm"}""", (get client "/program.json").Content.ReadAsStringAsync().GetAwaiter().GetResult().Trim())
+            Assert.Equal($"""{{"module":"acme.counter.wasm","settings":{{"port":{port},"title":"","stylesheets":[]}}}}""", (get client "/program.json").Content.ReadAsStringAsync().GetAwaiter().GetResult().Trim())
             Assert.Equal(HttpStatusCode.OK, (get client "/acme.counter.wasm").StatusCode))
     Assert.Equal(0, outcome.ExitCode)
