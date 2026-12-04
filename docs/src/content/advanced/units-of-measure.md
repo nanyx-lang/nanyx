@@ -358,6 +358,26 @@ and a test's output. In a generic function it can do better than `toString` ther
 function is called with, so a `Time(a)` called with a `Time(int)` is written `1500ms`, where the function's `toString`
 writes `1500000000ns`.
 
+A dimension can be written another way with a `toString` attached to it, as any type can. It is the dimension's
+`ToString`, in place of its units: interpolation, `println`, a function that requires `ToString`, `dbg`, the debugger and
+an `assert`'s values, a test's among them, all write its values with it. A format spec still writes a value in the
+unit it names, and a value of a derived dimension, `GBP / Time`, is still written in its parts' units:
+
+```nanyx
+dimension GBP(int)
+@baseUnit unit gbp: GBP
+unit p: GBP = 0.01gbp
+
+def GBP.toString: GBP -> string = { m ->
+  format(m, ".2f gbp")
+}
+
+println("{150p} {[1gbp, 25p]}")
+println("{150p:.1f p}")
+-- 1.50gbp [1.00gbp, 0.25gbp]
+-- 150.0p
+```
+
 [`format`](../stdlib/prelude-format) writes a measured value with a float's spec, in the unit named after a space at the
 spec's end, or else in the unit it prints in, then the unit:
 
@@ -415,6 +435,74 @@ println("{6330s:g hr min s}, {5400s:g hr min s}, {3127s:g [hr ]min s}")
 The last segment is rounded to its precision before the others are counted, so `{119960ms:.0f min:s}` writes `2:00`,
 not `1:60`. A negative value has one `-` in front. A unit that isn't one of the dimension's, or that is larger than
 the one before it, is an error as the program compiles, as any spec's is.
+
+## Clocks
+
+A `Time` takes a spec whose type is `t`, which writes it as a clock, `[d.][h:]m:ss`: days and hours only when they
+aren't 0, minutes always, the first number as it is and every other in two digits. `0` writes the first number in two
+digits too, and a width is the fewest characters the clock has. With `0` it is filled with whole `00:` segments, never
+bare zeros, up to hours; without, with spaces on the left, so a column of durations lines up. A clock wider than the
+width is written whole:
+
+| Spec | `5s` | `330s` | `6330s` | `90061s` |
+|---|---|---|---|---|
+| `{d:t}` | `0:05` | `5:30` | `1:45:30` | `1.01:01:01` |
+| `{d:0t}` | `00:05` | `05:30` | `01:45:30` | `1.01:01:01` |
+| `{d:08t}` | `00:00:05` | `00:05:30` | `01:45:30` | `1.01:01:01` |
+| `{d:8t}` | `    0:05` | `    5:30` | ` 1:45:30` | `1.01:01:01` |
+
+So a pace is `{pace:t}/mi`, `5:30/mi`, and a table of durations `{d:08t}`. A precision is the digits after the
+seconds' point, and with none a clock has as many as the value needs, to the nanosecond. The value is rounded before it
+is taken apart, as a segment list's is, and a negative one has one `-` in front:
+
+```nanyx
+println("{330s:.1t} {50us:t} {119960ms:.0t} {-330s:t}")
+-- 5:30.0 0:00.00005 2:00 -5:30
+```
+
+A pace, a `Time` per one of another dimension, takes `t` too. It doesn't remember the unit it was written in, as no
+value does, so the spec names it, after a space: `{pace:t /mi}` writes the time per mile as the same clock, then `/mi`.
+With no unit named, it is the time per one of the denominator's default display unit. `0`, the width, which counts the
+clock alone, and the precision are as for a `Time`:
+
+| Spec | `390s / 1mi` |
+|---|---|
+| `{x:t /mi}` | `6:30/mi` |
+| `{x:.0t /km}` | `4:02/km` |
+| `{x:.3t}` | `0:00.242/m` |
+| `{x:08t /mi}` | `00:06:30/mi` |
+
+```nanyx
+dimension Length
+@storageUnit unit mm: Length
+@baseUnit unit m: Length = 1000mm
+unit km: Length = 1000m
+unit mi: Length = 1_609_344mm
+
+def pace = 390s / 1mi
+
+println("{pace:t /mi} {pace:.0t /km} {pace:.3t}")
+-- 6:30/mi 4:02/km 0:00.242/m
+```
+
+`t` takes no fill, align, sign, `z`, `#` or grouping, and a value that is neither a `Time` nor a pace doesn't take it,
+a speed, `Length / Time`, among them: either is an error as the program compiles
+([NYX0307](../standard-tools/errors#nyx0307)). So is a pace's unit that isn't one of what it is per.
+
+A [string pattern](./string-patterns)'s hole with a `t` spec, and a [`scan`](../stdlib/prelude-scan)'s, reads back what
+it writes, as a `Time(int)` unless the hole names its type, and nothing else: `"5:30"` doesn't read by `0t`, which
+writes `05:30`. A pace's hole names its type, as `t` alone can't say what the pace is per:
+`"{(p: Pace(float)):t /mi}"`, with `dimension Pace = Time / Length`, reads `6:30/mi`.
+
+```nanyx
+match "took 1:45:30 in all"
+  | "took {d:t} in all" -> println(d)
+  | _ -> println("no time")
+
+println(scan("00:05:30", "{d:08t}"))
+-- 6330s
+-- #some(d = 330s)
+```
 
 # Time in the standard library
 

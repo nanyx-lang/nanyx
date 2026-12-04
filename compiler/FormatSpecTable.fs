@@ -93,6 +93,16 @@ let rows: (string * string * string * Outcome) list =
       "Time", "1500ms", "g [hr:min:s", Rejects(6, "a `]`")
       "Time", "1500ms", "g [hr]min:s", Rejects(5, "a separator after `hr`, before the `]`")
       "Time", "1500ms", "g hr:min:", Rejects(9, "a unit after the separator")
+      "Time", "1500ms", "t", Takes
+      "Time", "1500ms", "0t", Takes
+      "Time", "1500ms", "08.3t", Takes
+      "Time", "1500ms", "+t", Rejects(0, "`0`, a width, a precision or `t`: a clock takes no other part of a spec")
+      "Time", "1500ms", "*>8t", Rejects(1, "`0`, a width, a precision or `t`: a clock takes no other part of a spec")
+      "Time", "1500ms", ",t", Rejects(0, "`0`, a width, a precision or `t`: a clock takes no other part of a spec")
+      "Time", "1500ms", "8tt", Rejects(2, "the end of the spec")
+      "int", "42", "t", Rejects(0, integerKinds)
+      "float", "1.5", "08t", Rejects(2, floatKinds)
+      "Time * Time", "1500ms * 2s", "t", Rejects(0, floatKinds)
       "Time * Time", "1500ms * 2s", ".1f s*s", Takes
       "Time * Time", "1500ms * 2s", "8.3e ms*s", Takes
       "Time * Time", "1500ms * 2s", ".1f s", Rejects(4, "units that make Time * Time: `s` makes Time")

@@ -340,6 +340,13 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             match Unifier.unalias (resolveSoFar next typed.Type) with
             | TyMeasure(_, storage) -> Ok (mkTypedExpr expr storage None None None, next)
             | other -> Error [ Diagnostics.at DiagnosticCodes.TypeMismatch value.Span $"'{name}' takes a measured value, not a '{Unifier.typeText state.TypeDefs other}'" ])
+    // The measured value whose number is `value`, of the measured type expected of it, which a derived `tryScan` gives.
+    | FunctionCall(name, _, [ value ]) when name = Units.ofStorageIntrinsic ->
+        match ExpectedLiterals.expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state >> Unifier.unalias) with
+        | Some (TyMeasure(_, storage) as measured) ->
+            inferExpr env state value
+            |> Result.map (fun (typed, next) -> mkTypedExpr expr measured None None None, addConstraintAt value.Span typed.Type storage next)
+        | _ -> Error [ Diagnostics.at DiagnosticCodes.TypeMismatch expr.Span $"'{name}' gives a value of the measured type expected of it, and none is" ]
     | FunctionCall(name, spanOpt, args) -> InferCalls.inferCall inferExpr inferLambdaWithExpected env (ExpectedLiterals.intoMapEntries state expr) expr name spanOpt args
     | Lambda(args, body, _) ->
         let expectedInput, expectedReturn =

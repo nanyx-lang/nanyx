@@ -3075,7 +3075,8 @@ def s = "{count:.2d}"  -- error NYX0307: '.2d' is no format spec for a 'int': at
 
 To fix it, write a spec the type takes: `{count:05d}` pads the integer with zeros, and `{count:.2f}` writes it as a
 float with two decimals. A spec for a value of a type variable, or of a type with a `tryFormat` of its own, is checked
-as the program runs, by `format`.
+as the program runs, by `format`. `t` writes a `Time` as a clock ([Clocks](../advanced/units-of-measure#clocks)): on
+any other value the message says so, and a clock's spec takes only `0`, a width and a precision before it.
 
 # NYX0310: Test that isn't a test's type
 
@@ -3135,7 +3136,8 @@ error NYX0320: Recording of another program
 ```
 
 To fix it, record the run again with `nanyx run --record`, with this compiler and the program as it is now
-([Recording and replay](./recording)).
+([Recording and replay](./recording)), or replay it with `--live`, which replays the program as it is now and goes on
+live where it asks for something else ([Going on live](./recording#going-on-live)).
 
 # NYX0321: Replay that diverged
 
@@ -3150,7 +3152,8 @@ error NYX0321: Replay that diverged
 ```
 
 A program replayed on the compiler that recorded it makes the same calls, so this means the recording was changed, or
-the program read something a recording doesn't hold. Record the run again. A trace replayed after an edit
+the program read something a recording doesn't hold. Record the run again. With `--live`, a replay doesn't stop there:
+it goes on live ([Going on live](./recording#going-on-live)). A trace replayed after an edit
 ([`nanyx traces replay`](./command-line#nanyx-traces)) stops so where the code now reads something the traced run
 didn't: the stack says where.
 
@@ -3164,7 +3167,8 @@ To fix it, give `--replay` a file `nanyx run --record` made.
 # NYX0323: Run that can't be recorded
 
 `nanyx run --record` or `--replay` was given with a flag it can't go with, `--profile`, `--check-memory`, `--memory` or
-`--dbg-to`, or both at once, or for a program a recording can't hold yet: one that is served. The command
+`--dbg-to`, or both at once, `--live` without `--replay` or with `--debug`, or for a program a recording can't hold yet:
+one that is served. The command
 exits with 2, and the program doesn't run:
 
 ```text

@@ -376,7 +376,7 @@ module Compiler =
                   UnqualifiedSources = Map.empty
                   ImportedFiles = Map.empty
                   ReExports = []
-                  Merged = Set.empty
+                  Merged = Set.empty; HoldsMeasured = false
                   WrittenNames = Map.empty }
             // A re-export written in a block counts for the block's exports, not the file's (see `Visibility.blockExports`).
             let reExportItems =
@@ -809,10 +809,10 @@ module Compiler =
                     | SourceFile _
                     | InMemory -> written |> Set.filter (ModuleLinking.isAttachedName state.TypeDefs.ContainsKey)
                 let instances = merged.InlinedInstances |> Map.fold (fun acc id found -> acc |> Map.add id found) state.ContextInstances
-                // A program with measured values keeps the prelude's functions `dbg` writes one with. A module checked
-                // for an import keeps none, so that what a program inlines from it is as it was (see
-                // `MeasuredText.holdMeasured`).
-                let measured = not asImport && MeasuredText.holdMeasured subst state.ExprTypes.Values
+                // A program with measured values keeps the prelude's functions `dbg` writes one with, and the `toString`
+                // attached to each dimension, which it writes a value of that dimension with. A module checked for an import
+                // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
+                let measured = if not asImport && (merged.HoldsMeasured || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters merged.InlinedTypes) else []
                 let inlined =
                     merged.Inlined @ merged.PreludeInlined
                     |> List.filter (function

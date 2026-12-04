@@ -290,9 +290,54 @@ module internal FormatSpecs =
                 Some { At = afterSpace + at; Expected = $"the name of a unit of {dimension}: {unitList nameable}" }
         | bad, _ -> bad
 
+    /// The dimension a spec whose type is `t` writes as a clock, as `__measuredTryFormat` names it (see `clock`).
+    let private clocked = "Time"
+
+    /// What a clock's spec may have besides its type, as `clockParts` says it.
+    let private clockParts = "`0`, a width, a precision or `t`: a clock takes no other part of a spec"
+
+    /// Whether `spec` ends in `t`, the type that writes a `Time` as a clock.
+    let private endsInClock (spec: byte array) = spec.Length > 0 && spec[spec.Length - 1] = byte 't'
+
+    /// What a `Time` says of `spec`, a spec whose type is `t`, as `fmtClock` does: only `0`, a width and a precision may
+    /// come before the type.
+    let private clock (spec: byte array) : Bad option =
+        match read spec with
+        | Error bad -> Some bad
+        | Ok parsed ->
+            [ parsed.AlignAt; parsed.SignAt; parsed.ZAt; parsed.AlternateAt; parsed.GroupingAt ]
+            |> List.tryFind (fun at -> at >= 0)
+            |> Option.map (fun at -> { At = at; Expected = clockParts })
+
+    /// The position of the base part a pace is a `Time` per, of the parts `parts`, each to its power of `powers`, as
+    /// `clockPer` finds it: `None` for a dimension that is no `Time` divided by one other.
+    let private clockPer (powers: int list) (parts: string list) : int option =
+        match powers, parts with
+        | [ 1; -1 ], [ time; _ ] when time = clocked -> Some 1
+        | [ -1; 1 ], [ _; time ] when time = clocked -> Some 0
+        | _ -> None
+
+    /// Where the clock of a pace's spec ends: at its last space, before the unit it is per, or at its end.
+    let private paceClockEnd (spec: byte array) =
+        Array.tryFindIndexBack ((=) (byte ' ')) spec |> Option.defaultValue spec.Length
+
+    /// What a pace, a `Time` per one of the base part at `part`, of `parts`, whose units are `partUnits`, says of `spec`,
+    /// as `fmtPace` does: a clock's spec (see `clock`), then, after a space, `/` and one of that part's units, or nothing.
+    let private pace (part: int) (partUnits: (string * int) list) (parts: string list) (spec: byte array) : Bad option =
+        let clockEnd = paceClockEnd spec
+        match clock spec[.. clockEnd - 1] with
+        | Some bad -> Some bad
+        | None when clockEnd = spec.Length -> None
+        | None ->
+            let names = partUnits |> List.filter (snd >> (=) part) |> List.map fst
+            let unit = spec[clockEnd + 1 ..]
+            if unit.Length > 0 && unit[0] = byte '/' && List.contains (System.Text.Encoding.UTF8.GetString unit[1..]) names then None
+            else Some { At = clockEnd + 1; Expected = $"`/` and the name of a unit of {parts[part]}: {unitList names}" }
+
     /// Why a value that is `formatted` doesn't take `spec`, as its `tryFormat` would give `#badFormat`, or `None` when it
     /// takes it. Every value takes the empty spec. A unit quantity's spec with a segment list after a space,
-    /// `"g [hr:]min:s"`, is read as one (see `segments`), and any other as a float's spec and a unit (see `measured`).
+    /// `"g [hr:]min:s"`, is read as one (see `segments`), a `Time`'s whose type is `t` as a clock (see `clock`), a pace's
+    /// whose type is `t` as a clock per a unit (see `pace`), and any other as a float's spec and a unit (see `measured`).
     let check (formatted: Formatted) (spec: string) : Bad option =
         let bytes = System.Text.Encoding.UTF8.GetBytes spec
         let readBy (takes: Parsed -> Bad option) =
@@ -309,16 +354,32 @@ module internal FormatSpecs =
             | Formatted.Measured(dimension, units, partUnits, powers, parts) ->
                 match segmentsStart bytes with
                 | Some space -> segments dimension units bytes space
-                | None -> measured dimension units partUnits powers parts bytes
+                | None when dimension = clocked && endsInClock bytes -> clock bytes
+                | None ->
+                    match clockPer powers parts with
+                    | Some part when endsInClock bytes[.. paceClockEnd bytes - 1] -> pace part partUnits parts bytes
+                    | _ -> measured dimension units partUnits powers parts bytes
 
-    /// What a hole of a string pattern with the spec `spec` and no type written reads (see `StringPatterns`): an `int`
-    /// for `d`, `b`, `o`, `x` and `X`, a `float` for `e`, `f`, `g` and `%` in either case, and a `string` for any other
-    /// spec, which a `string` may reject.
-    let holeType (spec: string) : string =
+    /// What an error for `spec`, rejected by a value that is `formatted`, says after why: that `t` is for a `Time`, if it
+    /// is a spec whose type is `t` and the value is no `Time`, nor a pace.
+    let clockNote (formatted: Formatted) (spec: string) : string =
+        match formatted with
+        | Formatted.Measured(dimension, _, _, powers, parts) when dimension = clocked || (clockPer powers parts).IsSome -> ""
+        | _ ->
+            match read (System.Text.Encoding.UTF8.GetBytes spec) with
+            | Ok parsed when parsed.Kind = byte 't' -> ": `t` writes a `Time` as a clock"
+            | _ -> ""
+
+    /// What a hole of a string pattern with the spec `spec`, at `span`, and no type written reads (see `StringPatterns`):
+    /// an `int` for `d`, `b`, `o`, `x` and `X`, a `float` for `e`, `f`, `g` and `%` in either case, a `Time(int)` for `t`,
+    /// and a `string` for any other spec, which a `string` may reject.
+    let holeType (spec: string) (span: Parser.Program.SourceSpan) : Parser.Program.TypeExpr =
+        let named (name: string) = Parser.Program.TypeExpr.at span (Parser.Program.TypeName name)
         match read (System.Text.Encoding.UTF8.GetBytes spec) with
-        | Ok parsed when "dboxX".Contains(char parsed.Kind) && parsed.Kind <> noByte -> "int"
-        | Ok parsed when parsed.Kind <> noByte && floatKinds.Contains(char parsed.Kind) -> "float"
-        | _ -> "string"
+        | Ok parsed when "dboxX".Contains(char parsed.Kind) && parsed.Kind <> noByte -> named "int"
+        | Ok parsed when parsed.Kind <> noByte && floatKinds.Contains(char parsed.Kind) -> named "float"
+        | Ok parsed when parsed.Kind = byte 't' -> Parser.Program.TypeExpr.at span (Parser.Program.TypeApply(clocked, [ named "int" ]))
+        | _ -> named "string"
 
     /// The width `spec` writes, as `fmtSpec` reads it, if it writes one: how many characters a hole of a string pattern
     /// with the spec reads when another hole is straight after it.

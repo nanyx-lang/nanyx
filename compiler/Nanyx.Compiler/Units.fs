@@ -43,6 +43,11 @@ module internal Units =
     /// of it, in any module, as the storage of its argument.
     let storageIntrinsic = "__nanyx_measured_storage"
 
+    /// The intrinsic that is the measured value whose number is its argument, as it is: what a derived `tryScan` of
+    /// one gives (see `StructuralInstances`). As no type can name every dimension, `Infer` types a call of it as the
+    /// measured type expected of it, whose storage its argument is.
+    let ofStorageIntrinsic = "__nanyx_measured_of"
+
     /// The units of the dimension `dimension`, plain or derived, that `state`'s module can write, its own and those it
     /// imports by a name no other unit it imports has, the largest first.
     let seenOf (state: InferState) (dimension: Dimension) : UnitInfo list =

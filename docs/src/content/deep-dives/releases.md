@@ -1,12 +1,11 @@
 ---
 title: "Releases"
-description: "How the compiler is built for each platform, released on GitHub, and picked up by Scoop and the VS Code extension"
+description: "How the compiler is built for each platform, released on GitHub, and picked up by Scoop, Homebrew and the VS Code extension"
 order: 21
 ---
 
 How to install the compiler is on [Installation](../getting-started/installation). This page says how a release is
-made and how it reaches users. The package managers still to come are issues: a Homebrew tap
-([#2733](https://github.com/nanyx-lang/nanyx/issues/2733)), an apt repository
+made and how it reaches users. The package managers still to come are issues: an apt repository
 ([#2734](https://github.com/nanyx-lang/nanyx/issues/2734)) and an install script
 ([#2737](https://github.com/nanyx-lang/nanyx/issues/2737)), and so is signing the binaries
 ([#2740](https://github.com/nanyx-lang/nanyx/issues/2740)).
@@ -87,6 +86,20 @@ manifest, `bucket/nanyx.json`, pointing at the `win-x64` zip.
 The bucket's `excavator.yml` workflow runs Scoop's `checkver` every day. When it finds a newer `compiler/<version>`
 release, it updates the manifest's `version`, `url` and `hash` and commits the change, so the bucket needs no editing by
 hand on a release. A new release reaches Scoop users within a day.
+
+# Homebrew
+
+The tap is the [`nanyx-lang/homebrew-nanyx`](https://github.com/nanyx-lang/homebrew-nanyx) repository, with one
+formula, `Formula/nanyx.rb`, pointing at the `osx-arm64`, `osx-x64`, `linux-arm64` and `linux-x64` archives. It installs
+an archive whole into the formula's `libexec`, since the binary reads its packages from beside itself, and puts a script
+in `bin` that runs it there. On macOS it signs the binary ad hoc as it installs it: the archives are built on Linux,
+which can't sign a macOS binary, and Apple silicon runs no unsigned code.
+
+The tap's `Update` workflow runs every day. Its `update-formula.sh` writes the formula for the highest
+`compiler/<version>` release, with each archive's SHA-256 as the GitHub releases API gives it, so nothing is downloaded
+to write it. The workflow then installs `nanyx` from it and runs a program, on Apple silicon, Intel macOS and Linux, and
+commits the formula only if all three pass. The compiler's `Release` job needs no token for the tap. A new release
+reaches Homebrew users within a day; `gh workflow run Update --repo nanyx-lang/homebrew-nanyx` brings it sooner.
 
 # The VS Code extension
 

@@ -139,6 +139,30 @@ a composite of the units of the dimension's base parts, joined by `*` and `/` an
 left, whose powers make its dimension: `format(36.0km / 1hr, ".1f m/s")` is `"10.0m/s"`, and
 `format(2.0m * 3.0m, ".0f mm*mm")` is `"6000000mm*mm"`.
 
+A `Time` takes a spec whose type is `t`, which writes it as a clock, `[d.][h:]m:ss`: days and
+hours only when they aren't 0, minutes always, the first number as it is and each after it in two
+digits. `0` writes the first number in two digits too, and a width is the fewest characters the
+clock has: with `0`, filled with `00:` up to hours, and without, with spaces on the left, so a
+column of durations lines up. A clock wider than the width is written whole. A precision is the
+digits after the seconds' point; with none, as many as the value needs, to the nanosecond. The
+value is rounded before it is taken apart, so `format(119960ms, ".0t")` is `"2:00"`, and a
+negative one has one `-` in front. `t` takes no fill, align, sign, `z`, `#` or grouping.
+
+| Spec | `5s` | `330s` | `6330s` | `90061s` |
+|---|---|---|---|---|
+| `t` | `0:05` | `5:30` | `1:45:30` | `1.01:01:01` |
+| `0t` | `00:05` | `05:30` | `01:45:30` | `1.01:01:01` |
+| `08t` | `00:00:05` | `00:05:30` | `01:45:30` | `1.01:01:01` |
+| `8t` | `    0:05` | `    5:30` | ` 1:45:30` | `1.01:01:01` |
+
+A pace, a `Time` per one of another dimension, takes `t` too, with the unit it is per after a
+space: `"{pace:t /mi}"` writes the time per mile as the same clock, then `/mi`, `6:30/mi`, and
+with no unit named, per its denominator's default display unit, `0:00.242334765/m`. The width is
+the clock's alone.
+
+A string pattern's hole with a `t` spec, `"{d:t}"`, and a `scan`'s, read back what it writes, as
+a `Time(int)` unless the hole names its type, as a pace's does: `"{(p: Pace(float)):t /mi}"`.
+
 A hole in a string writes its value by a spec written after a `:`, `"{price:.2f}"`, and the
 compiler checks the spec against the value's type, for a type the prelude formats and a unit
 quantity, whose units it knows.

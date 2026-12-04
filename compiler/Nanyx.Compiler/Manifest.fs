@@ -173,10 +173,19 @@ module Manifest =
             | [||] -> Result.Error $"'{directory}' has no {extension} manifest"
             | several -> Result.Error $"""'{directory}' has more than one {extension} manifest: {several |> Array.map (Path.GetFileName >> sprintf "'%s'") |> List.ofArray |> Diagnostics.listed}"""
 
+    /// The manifests in `directory`, or none when it can't be listed: a directory above a file that the user can't
+    /// read, such as `/` in Homebrew's test sandbox, is no package's.
+    let private readableManifestsIn (directory: string) =
+        try
+            manifestsIn directory
+        with
+        | :? System.UnauthorizedAccessException
+        | :? IOException -> [||]
+
     /// The manifest in `directory` or the nearest directory above it that has one, or an error if that directory
-    /// has more than one.
+    /// has more than one. A directory that can't be listed has none.
     let rec tryFind (directory: string) : Result<string option, string> =
-        match manifestsIn directory with
+        match readableManifestsIn directory with
         | [| manifest |] -> Result.Ok(Some manifest)
         | [||] ->
             match Path.GetDirectoryName directory with

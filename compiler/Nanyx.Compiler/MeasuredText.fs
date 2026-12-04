@@ -58,6 +58,20 @@ module MeasuredText =
         [ intFunction; floatFunction; ratioFunction; f32ToFloatFunction ]
         @ (SizedInteger.all |> List.filter (fun integer -> SizedInteger.bits integer < 64) |> List.map toIntFunction)
 
+    /// The `toString` attached to each dimension that has one, among the definitions of `types`, by name, each with the
+    /// dimension: `GBP.toString`, or `m.GBP.toString` as an import's alias qualifies it, of type `GBP -> string` and
+    /// requiring no context. It is the dimension's `ToString`, in place of writing a value in its units, and `dbg`'s
+    /// printers write a value of it with it too, so a program with measured values keeps it however it is compiled, as it
+    /// does `printerFunctions` (#3788).
+    let attachedPrinters (types: Map<string, Ty>) : (NominalId * string) list =
+        types
+        |> Map.toList
+        |> List.choose (fun (name, ty) ->
+            match ty with
+            | TyFunc(TyMeasure([ id, 1 ], _), TyPrimitive "string", []) when name = $"{id.Name}.{InterpolationHoles.memberName}" || name.EndsWith $".{id.Name}.{InterpolationHoles.memberName}" ->
+                Some (id, name)
+            | _ -> None)
+
     /// Whether one of `types`, with the type variables `subst` solves read as what they were solved to, holds a
     /// measured value, as a part or a part of a part: whether a program whose values are of `types` keeps
     /// `printerFunctions`. One that doesn't keeps none, so its code is as it would be without them, and a printer of a

@@ -115,6 +115,8 @@ module Intrinsics =
     /// The number a measured value is stored as, its number of its dimension's default storage units, as it is (see
     /// `Units.storageIntrinsic`).
     let measuredStorage = Units.storageIntrinsic
+    /// The measured value whose number is its argument, as it is (see `Units.ofStorageIntrinsic`).
+    let measuredOf = Units.ofStorageIntrinsic
     /// An array holding a list's elements, in order, each laid out flat in one block (see `Arrays`).
     let arrayOfList = prefix + "array_of_list"
     /// The elements an array holds, as a list, in order.
@@ -221,7 +223,7 @@ module Intrinsics =
     let hostState = prefix + "host_state"
 
     /// The intrinsics that give back their argument as a value of another type, which the backend holds the same way.
-    let reinterpretations : Set<string> = set [ mapOfStore; mapStore; setOfStore; setStore; measuredStorage ]
+    let reinterpretations : Set<string> = set [ mapOfStore; mapStore; setOfStore; setStore; measuredStorage; measuredOf ]
 
     /// The intrinsics of tasks, which `nanyx/async` is written on (see `TaskLowering` in the backend and
     /// `docs/src/content/deep-dives/async.md`). A task is known by its cell, a counted object of the type `() -> a`,
