@@ -411,19 +411,26 @@ writes each `dbg` to standard error, as always.
 
 ## Live mode
 
-Live mode re-runs a program, and a file's tests, every time you save, like a notebook: its [`dbg` values](#dbg-values) update in the editor,
-and what it prints is in the **Nanyx Live** output channel, with how the run ended and how long it took. The channel
-is brought to the front when you start live mode, not on every save; the Live mode view's **Show live mode's output**
-button (and the command of that name) shows it any time. It runs a
-script, or a package's `@entry`; saving any `.nyx` file of a package re-runs the package. A live run is
-[`nanyx run --files-in-memory`](./command-line#nanyx-run): it reads the real files, and keeps what it writes, appends,
-makes and deletes in memory, so a save never changes a file on disk. It is given no input, so `readLine` sees the end
-of input at once.
+Live mode re-runs a program, and a file's tests, every time you save, like a notebook: its [`dbg` values](#dbg-values)
+update in the editor as each run writes them. It runs a script, or a package's `@entry`, as a VS Code task,
+**Nanyx live: <name>**, that runs [`nanyx run --watch`](./command-line#nanyx-run): one `nanyx` that stays up and runs the
+program again, in the same warm process, each time a `.nyx` file of the script's directory or of the package, or its
+manifest, changes, so a save is not kept waiting while a new process starts. What it prints is in the task's terminal,
+each run marked off by a line that says what started it and, once it ends, how it ended and how long it took. The
+terminal is brought to the front when you start live mode, not on every save; the Live mode view's **Show live mode's
+terminal** button (and the command of that name) brings it forward any time. A live run is also
+[`--files-in-memory`](./command-line#nanyx-run): it reads the real files, and keeps what it writes, appends, makes and
+deletes in memory, so a save never changes a file on disk, and each run starts again from the real files. It is given
+no input, so `readLine` sees the end of input at once. Needs compiler 0.72.0 or later.
 
 Live mode never starts by itself. **Nanyx: Start live mode** starts it for the active file's script or package, and
-runs it, and the file's tests, once. **Nanyx: Stop live mode** stops it for every script and package it is on for, and
-any run still going, and says what it stopped, so after it nothing is re-run on a save. The extension remembers which
-are on for the workspace. A live run of a program that needs more than `Console`, `Async` and `FileSystem`, such as
+the file's tests, each in its task, which runs them once and then on every save; on a script or package whose task is
+running already, it brings that task's terminal to the front instead of starting another. Live mode's tasks are in
+VS Code's own list of running tasks, so **Tasks: Terminate Task**, or the trash button of a task's terminal, stops one,
+which turns live mode off for its script or package, its other task too, and the Live mode view says so.
+**Nanyx: Stop live mode** stops every live task and turns live mode off for every script and package it is on for,
+and says what it stopped. The extension remembers which are on for the workspace, and starts their tasks again when
+the workspace opens. A live run of a program that needs more than `Console`, `Async` and `FileSystem`, such as
 `Http` or `Env`, uses those for real, as in a terminal; its files are still in memory.
 
 The **Live mode** view in the Nanyx sidebar, beside the Info view and the Library, shows the active file's script or
@@ -435,7 +442,7 @@ file has been opened.
 A live run shows what each `dbg` writes, or, once switched, every value the program's own code binds or gives: each
 `def` that isn't a function, at the `def`, and each statement whose value isn't `()`, a block's last among them, as
 `= 84` at the end of its line, or `= ×3, last 84`, beside its `dbg`s' `▸` values. The view's **Shows** line, and
-**Nanyx: Toggle showing every value**, switch it, which sets `nanyx.live.show`, and run the program again. A value of
+**Nanyx: Toggle showing every value**, switch it, which sets `nanyx.live.show`, and start the program's task again. A value of
 a type no `dbg` could write is shown by its type, `<value of MArray(int)>`, and a sequence always is,
 `<sequence of int>`, so that showing it never runs it. It is
 [`nanyx run --show-values`](./command-line#nanyx-run), and shows only the values of the script or the package's own
@@ -445,22 +452,24 @@ later.
 
 The values, a live run's, a test's or a [replayed trace](#traces)'s, are drawn in the `nanyx.valueForeground` and`nanyx.valueBackground` theme colours, an inlay hint's unless your theme sets them, so that they stand apart from comments; change them under `workbench.colorCustomizations`. Values from before an edit to the file are faded.
 
-A save while a run is still going stops it and starts another, and a run that takes longer than `nanyx.live.timeLimit`
-seconds is stopped, so a program that never ends doesn't keep a process busy.
+A save while a run is still going stops it and starts another. A program that never ends runs until the next save, or
+until you stop its task.
 
-Live mode re-runs a file's [tests](../tour/attributes#test) on a save too, with the same switch: the tests written in
-the saved file, as the [Testing](#testing) view runs them, so its results update there and each test's `dbg` values
-show in the editor. Only the saved file's own tests re-run, not those of other files that import its module. Tests are
+Live mode re-runs a file's [tests](../tour/attributes#test) on a save too, with the same switch, in a task of their
+own, **Nanyx live tests: <file>**, that runs [`nanyx test --watch`](./command-line#nanyx-test) on the file: the tests
+written in it, as the [Testing](#testing) view runs them, so its results update there and each test's `dbg` values
+show in the editor, and its terminal shows each test's outcome. A file whose tests live mode is on for starts its task
+when you start live mode with it open, or save it. Only the saved file's own tests re-run, not those of other files that import its module. Tests are
 safe to re-run by themselves, so they do unless live mode is turned off for the file's script or package: every test
 runs with a `Console` whose output is kept and whose input is empty, a seeded `Random` and `Async`, and a live run keeps
 a `@test(#io)` test's files in memory over the real ones ([`nanyx test --files-in-memory`](./command-line#nanyx-test)),
 so it reads the real files and writes none, while its `Env` is only read. The view says how many tests the file has,
 how the last live run of them went, and that its `#io` tests' files are in memory. A save while they are still running
-stops the run and starts another, and the same time limit stops a run of them that takes too long.
+stops the run and starts another, and a test that runs longer than `nanyx.live.timeLimit` seconds is stopped and fails.
 
 | Setting | Default | What it does |
 |---------|---------|--------------|
-| `nanyx.live.timeLimit` | 10 | How many seconds a live run may take before it is stopped. |
+| `nanyx.live.timeLimit` | 10 | How many seconds each test may run, in live mode's task for a file's tests, before it is stopped and fails (`nanyx test --timeout`). |
 | `nanyx.live.show` | `dbg` | What a live run shows in the editor: `dbg`, what each `dbg` writes, or `every`, every value its code binds or gives as well. |
 
 # Debugging
@@ -584,9 +593,9 @@ at the next replay, on save. Unpicking the trace stops it. Needs compiler 0.66.0
 | **Nanyx: Run the current package** | Saves the package's open files and runs the package of the active file in a terminal. See [Running a package](#running-a-package). |
 | **Nanyx: Debug the current file** | Debugs the active file with the debugger. See [Debugging](#debugging). |
 | **Nanyx: Show dbg values** | Lists every value the `dbg` on the cursor's line gave in the last run, in order, or else the value shown there, and copies the one you choose. See [dbg values](#dbg-values). |
-| **Nanyx: Start live mode** | Starts live mode for the active file's script or package, and runs it once. See [Live mode](#live-mode). |
-| **Nanyx: Stop live mode** | Stops live mode for every script and package, and every live run still going. See [Live mode](#live-mode). |
-| **Nanyx: Show live mode's output** | Shows the **Nanyx Live** output channel. See [Live mode](#live-mode). |
+| **Nanyx: Start live mode** | Starts live mode's task for the active file's script or package, and for the file's tests, or brings a running one's terminal to the front. See [Live mode](#live-mode). |
+| **Nanyx: Stop live mode** | Stops every live task, and live mode for every script and package. See [Live mode](#live-mode). |
+| **Nanyx: Show live mode's terminal** | Brings the terminal of the active file's live task to the front. See [Live mode](#live-mode). |
 | **Nanyx: Toggle showing every value** | Switches a live run between showing its `dbg`s' values and every value, `nanyx.live.show`. See [Live mode](#live-mode). |
 | **Nanyx: Show info view** | Shows and focuses the view that shows what the compiler knows at the cursor. See [Info view](#info-view). |
 | **Nanyx: Refresh traces** | Lists the workspace's traces again. See [Traces](#traces). |

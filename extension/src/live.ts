@@ -3,10 +3,11 @@ import * as path from "path";
 
 /**
  * The model of live mode, apart from VS Code (`liveMode.ts` runs it): which entry point a file belongs to, whether live
- * mode is on for it, what the sidebar says about it, and the arguments of a live run. Live mode is on only where the
- * user started it. It re-runs an entry point on every save of its file, or of any file of its package, with its files in
- * memory and no input, and shows what it printed and its `dbg` values, or, with `nanyx.live.show` set to `every`, every
- * value its code binds or gives.
+ * mode is on for it, what the sidebar says about it, and the arguments of its tasks. Live mode is on only where the
+ * user started it. Its task, `nanyx run --watch`, re-runs an entry point on every change to its file, or to any file of
+ * its package, with its files in memory and no input, and shows what it printed in the task's terminal and its `dbg`
+ * values in the editor, or, with `nanyx.live.show` set to `every`, every value its code binds or gives. A file's tests
+ * run in a task of their own, `nanyx test --watch`.
  */
 
 /** What a live run shows in the editor (`nanyx.live.show`): its `dbg`s' values, or every value its code binds or gives. */
@@ -84,9 +85,35 @@ export function testsOn(tests: LiveTests | undefined, setting: boolean | undefin
   return tests !== undefined && tests.count > 0 && setting === true;
 }
 
-/** The arguments of `nanyx run` for a live run of `target`, its `dbg`s written to `dbgTo`, and every value with `every`. */
+/**
+ * The arguments of `nanyx run --watch` for live mode's task for `target`, each run's `dbg`s written to `dbgTo`, and
+ * every value with `every`.
+ */
 export function liveArguments(target: string, dbgTo: string, show: LiveShow = "dbg"): string[] {
-  return ["run", "--dbg-to", dbgTo, ...(show === "every" ? ["--show-values"] : []), "--files-in-memory", target];
+  return ["run", "--watch", "--dbg-to", dbgTo, ...(show === "every" ? ["--show-values"] : []), "--files-in-memory", target];
+}
+
+/**
+ * The arguments of `nanyx test --watch` for live mode's task for the tests of `file`, each stopped after
+ * `timeoutSeconds` (`nanyx.live.timeLimit`).
+ */
+export function liveTestArguments(file: string, timeoutSeconds: number): string[] {
+  return ["test", "--watch", "--format", "json", "--files-in-memory", "--timeout", String(timeoutSeconds), file];
+}
+
+/** What a task of live mode is called, in VS Code's list of running tasks: its run's, or `file`'s tests'. */
+export function taskName(target: LiveTarget, testsOf?: string): string {
+  return testsOf === undefined ? `Nanyx live: ${target.name}` : `Nanyx live tests: ${path.basename(testsOf)}`;
+}
+
+/**
+ * What a line `nanyx run --watch` or `nanyx test --watch` writes to stderr says of its runs: that run `number` has
+ * started, `[watch] Run 2: src/main.nyx changed`, or ended, `[watch] Run 2 ended in ...` or `[watch] Run 2 stopped
+ * after ...`; none for any other line.
+ */
+export function watchMark(line: string): { number: number; ended: boolean } | undefined {
+  const found = /^\[watch\] Run (\d+)(:| ended| stopped)/.exec(line);
+  return found ? { number: Number(found[1]), ended: found[2] !== ":" } : undefined;
 }
 
 /** The contexts `info`'s entry point requires beyond `Console`, `Async` and `FileSystem`, which a live run uses for real. */
@@ -130,7 +157,9 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
     {
       label: live ? "Live mode is on" : "Live mode is off",
       description: target.name,
-      tooltip: live ? "It re-runs on every save. Stop it with Nanyx: Stop live mode." : "Start it with Nanyx: Start live mode to re-run on every save."
+      tooltip: live
+        ? `Its task, ${taskName(target)}, re-runs it on every save. Stop it with Nanyx: Stop live mode, or stop the task.`
+        : "Start it with Nanyx: Start live mode to re-run on every save, in a task of its own."
     }
   ];
   if (hasEntry) {
@@ -168,7 +197,7 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
     rows.push({
       label: "Tests",
       description: `${tests.count} in this file${last}`,
-      tooltip: testsAreOn ? "They re-run on every save, in the Testing view." : "They re-run on every save once live mode is started."
+      tooltip: testsAreOn ? "Their task re-runs them on every save, in the Testing view." : "They re-run on every save once live mode is started."
     });
     if (tests.io > 0) {
       rows.push({
@@ -180,15 +209,4 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
     }
   }
   return rows;
-}
-
-/** How a live run ended, as the output channel says it. */
-export function endedText(code: number | null, signal: string | null, milliseconds: number, timedOut: boolean, limitSeconds: number): string {
-  if (timedOut) {
-    return `Stopped after ${limitSeconds} s: give it longer with nanyx.live.timeLimit.`;
-  }
-  if (signal) {
-    return `Stopped (${signal}).`;
-  }
-  return code === 0 ? `Finished in ${milliseconds} ms.` : `Ended with exit code ${code}, after ${milliseconds} ms.`;
 }

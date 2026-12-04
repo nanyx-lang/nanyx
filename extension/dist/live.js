@@ -38,10 +38,12 @@ exports.targetOf = targetOf;
 exports.isOn = isOn;
 exports.testsOn = testsOn;
 exports.liveArguments = liveArguments;
+exports.liveTestArguments = liveTestArguments;
+exports.taskName = taskName;
+exports.watchMark = watchMark;
 exports.heldBackBy = heldBackBy;
 exports.showRow = showRow;
 exports.rowsOf = rowsOf;
-exports.endedText = endedText;
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 /** The directory of the package `file` is in, by the nearest `.nyxp` manifest at or above its directory, if it has one. */
@@ -82,9 +84,32 @@ function isOn(info, setting) {
 function testsOn(tests, setting) {
     return tests !== undefined && tests.count > 0 && setting === true;
 }
-/** The arguments of `nanyx run` for a live run of `target`, its `dbg`s written to `dbgTo`, and every value with `every`. */
+/**
+ * The arguments of `nanyx run --watch` for live mode's task for `target`, each run's `dbg`s written to `dbgTo`, and
+ * every value with `every`.
+ */
 function liveArguments(target, dbgTo, show = "dbg") {
-    return ["run", "--dbg-to", dbgTo, ...(show === "every" ? ["--show-values"] : []), "--files-in-memory", target];
+    return ["run", "--watch", "--dbg-to", dbgTo, ...(show === "every" ? ["--show-values"] : []), "--files-in-memory", target];
+}
+/**
+ * The arguments of `nanyx test --watch` for live mode's task for the tests of `file`, each stopped after
+ * `timeoutSeconds` (`nanyx.live.timeLimit`).
+ */
+function liveTestArguments(file, timeoutSeconds) {
+    return ["test", "--watch", "--format", "json", "--files-in-memory", "--timeout", String(timeoutSeconds), file];
+}
+/** What a task of live mode is called, in VS Code's list of running tasks: its run's, or `file`'s tests'. */
+function taskName(target, testsOf) {
+    return testsOf === undefined ? `Nanyx live: ${target.name}` : `Nanyx live tests: ${path.basename(testsOf)}`;
+}
+/**
+ * What a line `nanyx run --watch` or `nanyx test --watch` writes to stderr says of its runs: that run `number` has
+ * started, `[watch] Run 2: src/main.nyx changed`, or ended, `[watch] Run 2 ended in ...` or `[watch] Run 2 stopped
+ * after ...`; none for any other line.
+ */
+function watchMark(line) {
+    const found = /^\[watch\] Run (\d+)(:| ended| stopped)/.exec(line);
+    return found ? { number: Number(found[1]), ended: found[2] !== ":" } : undefined;
 }
 /** The contexts `info`'s entry point requires beyond `Console`, `Async` and `FileSystem`, which a live run uses for real. */
 function heldBackBy(info) {
@@ -118,7 +143,9 @@ function rowsOf(target, info, on, tests, testsAreOn = false, show = "dbg") {
         {
             label: live ? "Live mode is on" : "Live mode is off",
             description: target.name,
-            tooltip: live ? "It re-runs on every save. Stop it with Nanyx: Stop live mode." : "Start it with Nanyx: Start live mode to re-run on every save."
+            tooltip: live
+                ? `Its task, ${taskName(target)}, re-runs it on every save. Stop it with Nanyx: Stop live mode, or stop the task.`
+                : "Start it with Nanyx: Start live mode to re-run on every save, in a task of its own."
         }
     ];
     if (hasEntry) {
@@ -151,7 +178,7 @@ function rowsOf(target, info, on, tests, testsAreOn = false, show = "dbg") {
         rows.push({
             label: "Tests",
             description: `${tests.count} in this file${last}`,
-            tooltip: testsAreOn ? "They re-run on every save, in the Testing view." : "They re-run on every save once live mode is started."
+            tooltip: testsAreOn ? "Their task re-runs them on every save, in the Testing view." : "They re-run on every save once live mode is started."
         });
         if (tests.io > 0) {
             rows.push({
@@ -162,15 +189,5 @@ function rowsOf(target, info, on, tests, testsAreOn = false, show = "dbg") {
         }
     }
     return rows;
-}
-/** How a live run ended, as the output channel says it. */
-function endedText(code, signal, milliseconds, timedOut, limitSeconds) {
-    if (timedOut) {
-        return `Stopped after ${limitSeconds} s: give it longer with nanyx.live.timeLimit.`;
-    }
-    if (signal) {
-        return `Stopped (${signal}).`;
-    }
-    return code === 0 ? `Finished in ${milliseconds} ms.` : `Ended with exit code ${code}, after ${milliseconds} ms.`;
 }
 //# sourceMappingURL=live.js.map

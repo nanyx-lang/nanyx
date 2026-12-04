@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
 import * as path from "path";
-import { endedText, heldBackBy, isOn, liveArguments, packageDirectoryOf, rowsOf, showRow, targetOf, testsOn } from "../live";
+import { heldBackBy, isOn, liveArguments, liveTestArguments, packageDirectoryOf, rowsOf, showRow, targetOf, taskName, testsOn, watchMark } from "../live";
 
 const printing = { entry: "statements" as const, contexts: ["Console"] };
 const fetching = { entry: "statements" as const, contexts: ["Console", "Http", "Env"] };
@@ -38,13 +38,41 @@ test("live mode is on only where it was started, even for an entry point that on
   assert.equal(isOn(undefined, true), false);
 });
 
-test("a live run writes its dbgs to a file and keeps its files in memory", () => {
-  assert.deepEqual(liveArguments("/work/tool.nyx", "/tmp/hits.jsonl"), ["run", "--dbg-to", "/tmp/hits.jsonl", "--files-in-memory", "/work/tool.nyx"]);
+test("live mode's task watches, writes each run's dbgs to a file and keeps its files in memory", () => {
+  assert.deepEqual(liveArguments("/work/tool.nyx", "/tmp/hits.jsonl"), ["run", "--watch", "--dbg-to", "/tmp/hits.jsonl", "--files-in-memory", "/work/tool.nyx"]);
+});
+
+test("the task of a file's tests watches them, as JSON, each stopped after the time limit", () => {
+  assert.deepEqual(liveTestArguments("/work/app/src/geometry.nyx", 10), [
+    "test",
+    "--watch",
+    "--format",
+    "json",
+    "--files-in-memory",
+    "--timeout",
+    "10",
+    "/work/app/src/geometry.nyx"
+  ]);
+});
+
+test("live mode's tasks are named for their script or package, or for the file whose tests they run", () => {
+  const target = targetOf("/work/app/src/geometry.nyx", "/work/app");
+  assert.equal(taskName(target), "Nanyx live: app");
+  assert.equal(taskName(target, "/work/app/src/geometry.nyx"), "Nanyx live tests: geometry.nyx");
+});
+
+test("a watch's lines say when each run starts and ends", () => {
+  assert.deepEqual(watchMark("[watch] Run 1: started (Ctrl+C to stop)"), { number: 1, ended: false });
+  assert.deepEqual(watchMark("[watch] Run 12: src/main.nyx changed (Ctrl+C to stop)"), { number: 12, ended: false });
+  assert.deepEqual(watchMark("[watch] Run 2 ended in 0.31 s, with exit code 0: waiting for a change"), { number: 2, ended: true });
+  assert.deepEqual(watchMark("[watch] Run 3 stopped after 1.20 s"), { number: 3, ended: true });
+  assert.equal(watchMark("error NYX0001: [watch] Run 1: not a mark"), undefined);
 });
 
 test("a live run that shows every value asks nanyx run for them", () => {
   assert.deepEqual(liveArguments("/work/tool.nyx", "/tmp/hits.jsonl", "every"), [
     "run",
+    "--watch",
     "--dbg-to",
     "/tmp/hits.jsonl",
     "--show-values",
@@ -80,11 +108,6 @@ test("the sidebar says whether it is on, what the entry point needs, that files 
   assert.equal(rowsOf(target, { entry: null, contexts: [] }, false)[0].label, "No entry point or tests");
 });
 
-test("how a run ended is said in a line", () => {
-  assert.equal(endedText(0, null, 120, false, 10), "Finished in 120 ms.");
-  assert.equal(endedText(1, null, 80, false, 10), "Ended with exit code 1, after 80 ms.");
-  assert.equal(endedText(null, "SIGTERM", 10000, true, 10), "Stopped after 10 s: give it longer with nanyx.live.timeLimit.");
-});
 
 test("a file's tests re-run on a save only where live mode was started", () => {
   assert.equal(testsOn({ count: 2, io: 0 }, undefined), false);

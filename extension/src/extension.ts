@@ -357,6 +357,8 @@ async function restartClient(context: vscode.ExtensionContext, executable: strin
   compiler = executable;
   // The tests are listed by the compiler, so a new one lists them again.
   void testExplorer?.refresh();
+  // Live mode the workspace remembers as on starts its tasks once there is a compiler to run them.
+  liveMode?.restore();
 
   // Each switch is passed only when it is on, so the defaults still work with compilers that predate it.
   const config = vscode.workspace.getConfiguration("nanyx");

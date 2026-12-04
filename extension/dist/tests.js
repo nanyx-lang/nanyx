@@ -34,12 +34,19 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LineSplitter = void 0;
+exports.caseTestOf = caseTestOf;
+exports.rowLabel = rowLabel;
+exports.chosenNames = chosenNames;
 exports.parseLine = parseLine;
+exports.failureShownAs = failureShownAs;
 exports.modulesOf = modulesOf;
 exports.rootId = rootId;
 exports.moduleId = moduleId;
 exports.testId = testId;
 exports.runArguments = runArguments;
+exports.debugRunArguments = debugRunArguments;
+exports.hasEntry = hasEntry;
+exports.debugFailure = debugFailure;
 exports.selectionOf = selectionOf;
 exports.resultOf = resultOf;
 exports.buildFailureMessage = buildFailureMessage;
@@ -47,7 +54,27 @@ exports.positionOf = positionOf;
 exports.isListed = isListed;
 exports.ownerOf = ownerOf;
 exports.mapLimited = mapLimited;
+exports.liveTestLine = liveTestLine;
 const path = __importStar(require("path"));
+/**
+ * The full name of the test `test` is a row of, which `--test` runs every row of, as geometry.`doubles each` for
+ * geometry.`doubles each` [2]; any other test's own.
+ */
+function caseTestOf(test) {
+    const suffix = ` [${test.row}]`;
+    return test.row !== undefined && test.name.endsWith(suffix) ? test.name.slice(0, -suffix.length) : test.name;
+}
+/** How the Testing view labels a row of a test marked `#cases`, under its test: its number, `[2]`. */
+function rowLabel(row) {
+    return `[${row}]`;
+}
+/**
+ * The names of `tests` that `isChosen` chooses, by the test's full name: a test's own, and each row of a test marked
+ * `#cases` whose own name or whose test's is chosen.
+ */
+function chosenNames(tests, isChosen) {
+    return tests.filter((test) => isChosen(test.name) || (test.row !== undefined && isChosen(caseTestOf(test)))).map((test) => test.name);
+}
 /** One line of `nanyx test --format json` as an event; none for a line that isn't one, such as a blank one. */
 function parseLine(line) {
     const trimmed = line.trim();
@@ -95,7 +122,30 @@ class LineSplitter {
     }
 }
 exports.LineSplitter = LineSplitter;
-/** `tests` by module, the modules in the order their first tests are listed, and each module's tests by where they are written. */
+/**
+ * What the Testing view shows for a package whose tests couldn't be listed: its first error as the item's description,
+ * every error in its message, and the place clicking the item opens, the first error's, or else the manifest's top.
+ */
+function failureShownAs(failure) {
+    const described = (error) => `error ${error.code}: ${error.message}`;
+    const first = failure.errors[0];
+    const placed = failure.errors.find((error) => error.file !== undefined && error.line !== undefined);
+    const lines = failure.errors.map((error) => error.file !== undefined && error.line !== undefined ? `${error.file}:${error.line}:${error.column ?? 1}: ${described(error)}` : described(error));
+    const place = placed
+        ? positionOf(path.dirname(placed.file), placed.file, placed.line, placed.column)
+        : failure.manifest !== undefined
+            ? positionOf(path.dirname(failure.manifest), failure.manifest, 1)
+            : undefined;
+    return {
+        description: first ? described(first) : failure.error.split(/\r?\n/)[0],
+        message: lines.length > 0 ? `The tests can't be listed:\n${lines.join("\n")}` : `The tests can't be listed: ${failure.error}`,
+        place
+    };
+}
+/**
+ * `tests` by module, the modules in the order their first tests are listed, and each module's tests by where they are
+ * written, the rows of a test marked `#cases` by their numbers.
+ */
 function modulesOf(tests) {
     const byModule = new Map();
     for (const test of tests) {
@@ -105,7 +155,7 @@ function modulesOf(tests) {
     }
     return [...byModule].map(([module, moduleTests]) => ({
         module,
-        tests: [...moduleTests].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column)
+        tests: [...moduleTests].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column || (a.row ?? 0) - (b.row ?? 0))
     }));
 }
 /** The ID of the test item of a package's root (its manifest's directory, or a script's path). */
@@ -138,6 +188,29 @@ function runArguments(target, selection, filesInMemory = false) {
             // Several names go in one `--test`, one on each line.
             return [...args, "--test", selection.names.join("\n")];
     }
+}
+/**
+ * The arguments of `nanyx test` that debug `selection` of `target`, as `runArguments` runs it, under a debugger that
+ * listens on a port of 127.0.0.1 the system chooses, which `nanyx` writes to `portFile`.
+ */
+function debugRunArguments(target, selection, portFile) {
+    return [...runArguments(target, selection), "--debug", "--dap-port", "0", "--dap-port-file", portFile];
+}
+/** Whether `text`, a file's, marks a def `@entry`: a file with one is a program, debugged as one, though it has tests. */
+function hasEntry(text) {
+    return /^\s*@entry\b/m.test(text);
+}
+/**
+ * Why a debug run of tests ended before its debugger listened, in a line: the first error its build reported, as
+ * `diagnostics`, or else why `nanyx` wrote it wouldn't start, `refused`, or else the first line it wrote to its standard
+ * error, `errors`.
+ */
+function debugFailure(diagnostics, refused, errors) {
+    const error = diagnostics.find((diagnostic) => diagnostic.severity === "error");
+    if (error) {
+        return `error ${error.code}: ${error.headline}: ${error.message}`;
+    }
+    return refused ?? (errors.split(/\r?\n/).find((line) => line.trim() !== "") || "nanyx ended before the debugger started");
 }
 /**
  * What one run of `target` runs, for the items chosen: all its tests if its root is chosen, a module's if that module
@@ -177,8 +250,13 @@ function failureText(failure, errors) {
             return "It failed";
     }
 }
-/** The result of the test `event` (see `Result`). */
+/** The result of the test `event` (see `Result`): a row's failure starts with the row's values. */
 function resultOf(event) {
+    const result = outcomeOf(event);
+    return event.values !== undefined && result.message !== undefined ? { ...result, message: `${event.values}\n${result.message}` } : result;
+}
+/** The result of the test `event`, whichever test it is. */
+function outcomeOf(event) {
     const output = event.output ?? "";
     const stack = event.failure?.stack ?? [];
     const place = event.failure?.place;
@@ -264,5 +342,32 @@ async function mapLimited(items, limit, work) {
     };
     await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
     return results;
+}
+/**
+ * What a terminal shows of a line of `nanyx test --format json`, as live mode's task for a file's tests writes it: a
+ * diagnostic as the compiler writes one, a test's outcome and name, and how many passed; none for an event a person
+ * needn't see, and a line that is no event as it is.
+ */
+function liveTestLine(line) {
+    const event = parseLine(line);
+    switch (event?.type) {
+        case undefined:
+            return line.trim() === "" ? undefined : line;
+        case "diagnostic": {
+            const place = event.file ? `${event.file}${event.line ? `:${event.line}${event.column ? `:${event.column}` : ""}` : ""}: ` : "";
+            return `${place}${event.severity} ${event.code}: ${event.headline}`;
+        }
+        case "start":
+            return `Running ${event.tests} test${event.tests === 1 ? "" : "s"} in ${event.name}`;
+        case "test": {
+            const result = resultOf(event);
+            const why = result.state === "passed" || result.message === undefined ? "" : `: ${result.message.split("\n")[0]}`;
+            return `${result.state === "passed" ? "PASS" : "FAIL"} ${event.name}${why}`;
+        }
+        case "summary":
+            return event.built ? `${event.passed} passed, ${event.failed} failed` : "The tests didn't build";
+        default:
+            return undefined;
+    }
 }
 //# sourceMappingURL=tests.js.map

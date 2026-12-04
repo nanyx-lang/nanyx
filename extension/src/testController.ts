@@ -75,6 +75,29 @@ function readOr(file: string, fallback: string): string {
   }
 }
 
+/** What live mode's task for a file's tests tells the explorer of each run of its watch (see `TestExplorer.liveWatch`). */
+export interface LiveTestWatch {
+  started(): void;
+  /** A line the watch wrote to stdout. */
+  line(line: string): void;
+  /** How many of the run's tests passed and how many didn't; none when the file had no tests to run. */
+  ended(): TestCounts | undefined;
+}
+
+/** A run of `nanyx test --format json` that the explorer shows, as its lines arrive. */
+interface RunState {
+  run: vscode.TestRun;
+  root: Root;
+  /** The run's tests' items, by full name. */
+  items: Map<string, vscode.TestItem | undefined>;
+  counts: TestCounts;
+  /** The run of the editor's `dbg` values its tests' replace. */
+  dbgRun: number;
+  diagnostics: DiagnosticEvent[];
+  /** The tests it has reported, by full name. */
+  ended: Set<string>;
+}
+
 /** What the explorer knows of a package, or a script: where `nanyx test` runs it, and its modules' tests. */
 interface Root {
   /** What `nanyx test` is given: the package's directory, or the script. */
@@ -396,20 +419,6 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     return { count: found?.names.length ?? 0, io: found?.io ?? 0 };
   }
 
-  /**
-   * Runs the tests written in `file`, a full path, as live mode does on a save, as they were last listed: in the Testing
-   * view, an `#io` test's files in memory, and their `dbg` values shown in the editor. Gives how many passed and how many didn't, or none when the file has
-   * no tests.
-   */
-  async liveRun(file: string, token: vscode.CancellationToken): Promise<TestCounts | undefined> {
-    const found = this.testsIn(file);
-    if (!found || token.isCancellationRequested) {
-      return undefined;
-    }
-    const items = found.names.map((name) => this.itemOf(found.root, name)).filter((item): item is vscode.TestItem => item !== undefined);
-    return this.run(new vscode.TestRunRequest(items), token, true);
-  }
-
   /** The items `request` chooses, by the root they are in: every root when it chooses none. */
   private chosenByRoot(request: vscode.TestRunRequest): Map<string, vscode.TestItem[]> {
     const chosen = new Map<string, vscode.TestItem[]>();
@@ -454,45 +463,14 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     items.forEach((item) => item && run.enqueued(item));
 
     // The values of the tests' dbgs replace those of the run before, in each file they reach.
-    const dbgRun = this.dbg.beginRun();
+    const state: RunState = { run, root, items, counts, dbgRun: this.dbg.beginRun(), diagnostics: [], ended: new Set() };
     const portFile = path.join(os.tmpdir(), `nanyx-debug-${randomUUID()}.port`);
     const process = spawn(executable, debug ? debugRunArguments(root.target, selection, portFile) : runArguments(root.target, selection, filesInMemory), {
       cwd: root.directory
     });
     const cancelled = token.onCancellationRequested(() => process.kill());
-    const diagnostics: DiagnosticEvent[] = [];
     const splitter = new LineSplitter();
-    const ended = new Set<string>();
-    const take = (line: string) => {
-      const event = parseLine(line);
-      switch (event?.type) {
-        case "diagnostic":
-          diagnostics.push(event);
-          break;
-        case "start":
-          run.appendOutput(`Running ${event.tests} tests in ${event.name}${event.deferredErrors > 0 ? ` with ${event.deferredErrors} deferred errors` : ""}, with seed ${event.seed}\r\n`);
-          items.forEach((item) => item && run.started(item));
-          break;
-        case "test":
-          ended.add(event.name);
-          this.show(run, root, items.get(event.name), event);
-          if (event.outcome === "passed") {
-            counts.passed++;
-          } else {
-            counts.failed++;
-          }
-          if (event.dbg && event.dbg.length > 0) {
-            this.dbg.add(dbgRun, testHits(root.directory, event.dbg));
-          }
-          break;
-        case "summary":
-          if (!event.built) {
-            const message = new vscode.TestMessage(buildFailureMessage(diagnostics));
-            items.forEach((item) => item && run.errored(item, message));
-          }
-          break;
-      }
-    };
+    const take = (line: string) => this.take(state, line);
     process.stdout.setEncoding("utf8");
     process.stdout.on("data", (chunk: string) => splitter.push(chunk).forEach(take));
     let errors = "";
@@ -535,7 +513,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     cancelled.dispose();
     // A debug run that ended before its debugger listened says why, as its build's first error, beside the items it marks.
     if (debug && !listened && !token.isCancellationRequested) {
-      const why = debugFailure(diagnostics, refused, errors);
+      const why = debugFailure(state.diagnostics, refused, errors);
       void vscode.window
         .showErrorMessage(`Nanyx: the tests couldn't be debugged: ${why}`, "Show Output")
         .then((choice) => choice && vscode.commands.executeCommand("testing.showMostRecentOutput"));
@@ -544,7 +522,75 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       run.appendOutput(errors.replace(/\r?\n/g, "\r\n"));
     }
     // A test the run didn't report, as when it was cancelled or `nanyx test` couldn't start, is skipped.
-    items.forEach((item, name) => item && !ended.has(name) && run.skipped(item));
+    items.forEach((item, name) => item && !state.ended.has(name) && run.skipped(item));
+  }
+
+  /** Shows what the line `line` of `nanyx test --format json` says in the run `state`. */
+  private take(state: RunState, line: string): void {
+    const { run, root, items, counts } = state;
+    const event = parseLine(line);
+    switch (event?.type) {
+      case "diagnostic":
+        state.diagnostics.push(event);
+        break;
+      case "start":
+        run.appendOutput(`Running ${event.tests} tests in ${event.name}${event.deferredErrors > 0 ? ` with ${event.deferredErrors} deferred errors` : ""}, with seed ${event.seed}\r\n`);
+        items.forEach((item) => item && run.started(item));
+        break;
+      case "test":
+        state.ended.add(event.name);
+        this.show(run, root, items.get(event.name), event);
+        if (event.outcome === "passed") {
+          counts.passed++;
+        } else {
+          counts.failed++;
+        }
+        if (event.dbg && event.dbg.length > 0) {
+          this.dbg.add(state.dbgRun, testHits(root.directory, event.dbg));
+        }
+        break;
+      case "summary":
+        if (!event.built) {
+          const message = new vscode.TestMessage(buildFailureMessage(state.diagnostics));
+          items.forEach((item) => item && run.errored(item, message));
+        }
+        break;
+    }
+  }
+
+  /**
+   * What live mode's task for the tests written in `file`, a full path, tells of each run of its watch, `nanyx test
+   * --watch --format json`: each is a run of the Testing view of the file's tests, as last listed when it starts, their
+   * `dbg` values shown in the editor, and a test it didn't report, as one a run stopped before, is skipped.
+   */
+  liveWatch(file: string): LiveTestWatch {
+    let current: RunState | undefined;
+    const finish = (): TestCounts | undefined => {
+      if (!current) {
+        return undefined;
+      }
+      const { run, items, ended, counts } = current;
+      items.forEach((item, name) => item && !ended.has(name) && run.skipped(item));
+      run.end();
+      current = undefined;
+      return counts;
+    };
+    return {
+      started: () => {
+        finish();
+        const found = this.testsIn(file);
+        if (!found) {
+          return;
+        }
+        const items = new Map(found.names.map((name) => [name, this.itemOf(found.root, name)] as const));
+        const request = new vscode.TestRunRequest([...items.values()].filter((item): item is vscode.TestItem => item !== undefined));
+        const run = this.controller.createTestRun(request, `Live: ${path.basename(file)}`, false);
+        items.forEach((item) => item && run.enqueued(item));
+        current = { run, root: found.root, items, counts: { passed: 0, failed: 0 }, dbgRun: this.dbg.beginRun(), diagnostics: [], ended: new Set() };
+      },
+      line: (line) => current && this.take(current, line),
+      ended: finish
+    };
   }
 
   /** What `item` of `root` is called in a debug session's name: a row with its test's label, `doubles each [2]`. */

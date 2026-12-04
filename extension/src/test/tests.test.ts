@@ -25,7 +25,8 @@ import {
   runArguments,
   selectionOf,
   testId,
-  TestRunEvent
+  TestRunEvent,
+  liveTestLine
 } from "../tests";
 
 // Lines as `nanyx test --format json` writes them.
@@ -261,4 +262,16 @@ test("debugFailure says why a debug run didn't start: the first error, else the 
   assert.equal(debugFailure([], "NYX0045: nothing to run", ""), "NYX0045: nothing to run");
   assert.equal(debugFailure([], undefined, "\nerror: --test names x\nmore"), "error: --test names x");
   assert.equal(debugFailure([], undefined, ""), "nanyx ended before the debugger started");
+});
+
+test("live mode's terminal shows a test run's events as a person reads them", () => {
+  assert.equal(liveTestLine('{"type":"start","name":"app","tests":2,"seed":1,"deferredErrors":0}'), "Running 2 tests in app");
+  assert.equal(liveTestLine('{"type":"summary","built":true,"passed":1,"failed":1}'), "1 passed, 1 failed");
+  assert.equal(liveTestLine('{"type":"summary","built":false,"passed":0,"failed":0}'), "The tests didn't build");
+  assert.equal(
+    liveTestLine('{"type":"diagnostic","code":"NYX0001","severity":"error","headline":"Unexpected token","message":"","file":"src/a.nyx","line":3,"column":5,"deferred":false}'),
+    "src/a.nyx:3:5: error NYX0001: Unexpected token"
+  );
+  assert.equal(liveTestLine(""), undefined);
+  assert.equal(liveTestLine("not json"), "not json");
 });
