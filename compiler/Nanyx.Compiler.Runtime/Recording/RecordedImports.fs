@@ -19,6 +19,17 @@ type RecordingMode =
     /// answered from `entries`, a recording's, once it is checked to be the call the recording holds next.
     | Replaying of entries: Entry list
 
+/// Where a replay that goes on live went live (see `RecordingWatch.WentLive`).
+type WentLive =
+    { /// Why, as a divergence's message says it: the call the recording doesn't have, or that the recording ended.
+      Reason: string
+      /// The call the program made for real first, as messages name it (see `RecordedImports.shownName`).
+      Call: string
+      /// How many recorded calls the replay had answered before it.
+      Answered: int
+      /// A trap made where it went live, whose frames are the program's stack there, when there is one.
+      Trap: TrapException option }
+
 /// What a recorded or replayed run tells the one watching it, the debugger, and asks of it.
 type RecordingWatch =
     { /// The statement probes the program has passed, in a build with debug probes, which each call is marked with when
@@ -35,11 +46,16 @@ type RecordingWatch =
       /// made, and the recording's are passed over. A trace is replayed so (#3312), through code that may have been
       /// edited since: what the code writes reads nothing, so it can't change what the code sees, and an `assert` that
       /// now fails writes its message.
-      WritesUnchecked: bool }
+      WritesUnchecked: bool
+      /// Whether a replay goes on live where it diverges, rather than stopping (#3784), and what it tells of where: from
+      /// the call the recording doesn't have, or the first past its end, it makes each call for real, with the state the
+      /// replay reached. A program that ends before the recording does then ends as it ends. `None` stops a replay that
+      /// diverges, with `ReplayDiverged`.
+      WentLive: (WentLive -> unit) option }
 
 module RecordingWatch =
     /// Nobody watching: a plain `nanyx run --record` or `--replay`.
-    let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore; Echoes = (fun () -> true); WritesUnchecked = false }
+    let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore; Echoes = (fun () -> true); WritesUnchecked = false; WentLive = None }
 
 /// The program's calls of what is outside it recorded and replayed at the WebAssembly import boundary: each import the
 /// program has of WASI preview 1, and of the runtime's own HTTP client, wait, key-value store and TCP connections
@@ -309,6 +325,7 @@ module RecordedImports =
             | Recording _ -> []
         let ended = match mode with Replaying entries -> entries |> List.exists (function Ended _ -> true | _ -> false) | Recording _ -> false
         let mutable made = 0
+        let mutable live = false
         let mutable forward: IReadOnlyDictionary<string, Function> = Dictionary<string, Function>()
 
         member internal _.Forward with set (functions: IReadOnlyDictionary<string, Function>) = forward <- functions
@@ -344,49 +361,72 @@ module RecordedImports =
         /// Tells the watcher of the call `called` made or answered, as `call`.
         member internal _.Called (called: string * string) (call: Call) = watch.Called called call
 
-        /// Stops the replay, which diverged as `message` says, with the program's stack, from a trap the trampoline makes.
-        member internal _.Diverge(message: string) : 'a =
-            watch.Diverging message
-            let trap =
-                match forward.TryGetValue divergeName with
-                | true, diverge ->
-                    try
-                        diverge.Invoke() |> ignore
-                        None
-                    with :? TrapException as trap -> Some trap
-                | _ -> None
-            raise (ReplayDiverged(message, trap))
+        /// A trap made where the program is, from a function of the trampoline that traps, whose frames are the program's
+        /// stack there.
+        member private _.Trap() =
+            match forward.TryGetValue divergeName with
+            | true, diverge ->
+                try
+                    diverge.Invoke() |> ignore
+                    None
+                with :? TrapException as trap -> Some trap
+            | _ -> None
+
+        /// Whether the replay has gone live (see `RecordingWatch.WentLive`): each call is made for real from here on.
+        member _.Live = live
+
+        /// Whether a replay that diverges goes on live rather than stopping.
+        member _.GoesLive = watch.WentLive.IsSome
+
+        /// The replay diverged at the call `called`, as `message` says: it goes live there, if the watcher asked for that,
+        /// and tells it where, having answered the calls before; or else it stops, with the program's stack.
+        member internal this.Diverge (called: string * string) (message: string) : unit =
+            match watch.WentLive with
+            | Some wentLive ->
+                live <- true
+                wentLive { Reason = message; Call = shownName called; Answered = made - 1; Trap = this.Trap() }
+            | None ->
+                watch.Diverging message
+                raise (ReplayDiverged(message, this.Trap()))
 
         /// The calls the replay has made.
         member internal _.Made = made
 
         /// The recorded call the replay is at, checked to be a call of `called` with `args` that read `inputs`, at the
         /// step `step` if the recording and the run both count steps. The arguments numbered `pointers` are addresses,
-        /// which another build of the program may have elsewhere: the bytes they point to are among `inputs`.
-        member internal this.Next (called: string * string) (pointers: Set<int>) (args: int64 list) (inputs: byte array list) (step: int64) : Call =
+        /// which another build of the program may have elsewhere: the bytes they point to are among `inputs`. None where
+        /// the replay goes live instead (see `Diverge`).
+        member internal this.Next (called: string * string) (pointers: Set<int>) (args: int64 list) (inputs: byte array list) (step: int64) : Call option =
             made <- made + 1
             let name = shownName called
-            let diverged (message: string) = this.Diverge message
             let values (args: int64 list) = args |> List.mapi (fun index value -> if pointers.Contains index then None else Some value)
-            match remaining with
-            | [] ->
-                let why = if ended then "the recorded run had ended" else "the recording ends before it, cut short"
-                diverged $"the program called '{name}' as its call {made}, but {why}"
-            | call :: rest ->
-                let recorded = names |> Map.tryFind call.Import
-                if recorded <> Some called then
-                    let recordedName = recorded |> Option.map shownName |> Option.defaultValue "?"
-                    diverged $"the program called '{name}' as its call {made}, where the recording has '{recordedName}'"
-                if values call.Arguments <> values args then
+            let divergence =
+                match remaining with
+                | [] ->
+                    let why = if ended then "the recorded run had ended" else "the recording ends before it, cut short"
+                    Some $"the program called '{name}' as its call {made}, but {why}"
+                | call :: _ ->
+                    let recorded = names |> Map.tryFind call.Import
                     let written = List.map string >> String.concat ", "
-                    diverged $"the program called '{name}' as its call {made} with ({written args}), where the recording has ({written call.Arguments})"
-                match List.zip call.Inputs inputs |> List.tryFind (fun (recorded, read) -> recorded <> read) with
-                | Some (recorded, read) -> diverged $"the program called '{name}' as its call {made} with {shown read}, where the recording has {shown recorded}"
-                | None -> ()
-                if step <> 0L && call.Step <> 0L && step <> call.Step then
-                    diverged $"the program called '{name}' as its call {made} at step {step}, where the recording has it at step {call.Step}"
+                    if recorded <> Some called then
+                        let recordedName = recorded |> Option.map shownName |> Option.defaultValue "?"
+                        Some $"the program called '{name}' as its call {made}, where the recording has '{recordedName}'"
+                    elif values call.Arguments <> values args then
+                        Some $"the program called '{name}' as its call {made} with ({written args}), where the recording has ({written call.Arguments})"
+                    else
+                        match List.zip call.Inputs inputs |> List.tryFind (fun (recorded, read) -> recorded <> read) with
+                        | Some (recorded, read) -> Some $"the program called '{name}' as its call {made} with {shown read}, where the recording has {shown recorded}"
+                        | None when step <> 0L && call.Step <> 0L && step <> call.Step ->
+                            Some $"the program called '{name}' as its call {made} at step {step}, where the recording has it at step {call.Step}"
+                        | None -> None
+            match divergence, remaining with
+            | Some message, _ ->
+                this.Diverge called message
+                None
+            | None, call :: rest ->
                 remaining <- rest
-                call
+                Some call
+            | None, [] -> None
 
     /// The bytes of `ranges` in `memory`.
     let private bytesOf (memory: Memory) (ranges: (int * int) list) =
@@ -428,17 +468,24 @@ module RecordedImports =
                                 session.Called called made
                                 given
                             | Replaying _ when watch.WritesUnchecked && call.Echoed && call.Replayed args -> session.Call called args parameters
+                            // A replay gone live makes each call for real.
+                            | Replaying _ when session.Live -> session.Call called args parameters
                             | Replaying _ ->
-                                let recorded = session.Next called call.Pointers (List.ofArray args) inputs session.Step
+                                let next = session.Next called call.Pointers (List.ofArray args) inputs session.Step
+                                // Gone live at this call.
+                                if next.IsNone then session.Call called args parameters else
+                                let recorded = next.Value
                                 session.Called called recorded
                                 if call.Replayed args && (not call.Echoed || watch.Echoes()) then session.Call called args parameters |> ignore
                                 // Each part where this run's arguments put it, which another build may put elsewhere, the
                                 // parts before it written: so `fd_read` writes its count before the buffers it says.
                                 let mutable outputs = recorded.Outputs
+                                let mutable misfit = None
                                 for written in call.Writes do
                                     for start, length in written.Ranges memory args recorded.Results do
-                                        match outputs with
-                                        | (_, bytes) :: rest when bytes.Length = length ->
+                                        match misfit, outputs with
+                                        | Some _, _ -> ()
+                                        | None, (_, bytes) :: rest when bytes.Length = length ->
                                             let span = memory.GetSpan(int64 start, length)
                                             bytes.AsSpan().CopyTo span
                                             // Addresses into a buffer move with it.
@@ -447,13 +494,18 @@ module RecordedImports =
                                                 for offset in 0 .. 4 .. length - 4 do
                                                     memory.WriteInt32(int64 (start + offset), memory.ReadInt32(int64 (start + offset)) + moved))
                                             outputs <- rest
-                                        | (_, bytes) :: _ ->
-                                            session.Diverge
-                                                $"the program called '{shownName called}' as its call {session.Made} to write {length} bytes, where the recording wrote {bytes.Length}"
-                                        | [] ->
-                                            session.Diverge $"the program called '{shownName called}' as its call {session.Made} to write more than the recording wrote"
-                                call.After memory args recorded.Results
-                                recorded.Results
+                                        | None, (_, bytes) :: _ ->
+                                            misfit <- Some $"the program called '{shownName called}' as its call {session.Made} to write {length} bytes, where the recording wrote {bytes.Length}"
+                                        | None, [] ->
+                                            misfit <- Some $"the program called '{shownName called}' as its call {session.Made} to write more than the recording wrote"
+                                match misfit with
+                                // Gone live, the call is made, and writes over what the recording's wrote.
+                                | Some message ->
+                                    session.Diverge called message
+                                    session.Call called args parameters
+                                | None ->
+                                    call.After memory args recorded.Results
+                                    recorded.Results
                         let mutable index = 0
                         for value in given do
                             answers.[index] <- if results.[index] = ValueKind.Int64 then ValueBox.op_Implicit(value: int64) else ValueBox.op_Implicit(int value)

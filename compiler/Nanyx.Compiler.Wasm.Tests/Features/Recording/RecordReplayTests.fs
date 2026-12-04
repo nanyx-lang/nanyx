@@ -122,6 +122,94 @@ let ``A recording of the program before it changed, or made by another compiler,
     Assert.Equal(1, other.ExitCode)
     Assert.Contains($"the recording was made by nanyx 0.0.1, and this is nanyx {Toolchain.version}", other.StandardError)
 
+/// The calls `run.rec` in `directory` holds before its first call of `name`.
+let private callsBefore (directory: TempDirectory) (name: string) =
+    match RecordingFile.read (File.ReadAllBytes(Path.Combine(directory.Path, "run.rec"))) with
+    | Ok (_, entries) ->
+        let id = entries |> List.pick (function ImportName(id, _, called) when called = name -> Some id | _ -> None)
+        entries |> List.choose (function CallMade call -> Some call | _ -> None) |> List.findIndex (fun call -> call.Import = id)
+    | Error error -> failwith $"%A{error}"
+
+[<Fact>]
+let ``A replay with --live goes on live where the changed program asks for something else, and says where`` () =
+    use directory = directoryWith "hello"
+    recorded directory |> ignore
+    // The program now reads another file, then the one it read before.
+    directory.Write
+        "main.nyx"
+        """::install nanyx.fs
+
+import (
+  nanyx.fs/file as file
+  nanyx.fs/path as path
+)
+
+println("start")
+println(variable("GREETING"))
+println(file.read(path.of("other.txt")))
+println(file.read(path.of("data.txt")))
+"""
+    directory.Write "other.txt" "fresh"
+    directory.Write "data.txt" "changed"
+    let replayed = runIn directory "bye" [ "--replay"; "run.rec"; "--live" ]
+    Assert.Equal(0, replayed.ExitCode)
+    // The greeting is answered from the recording; both files, read once it went live, are read as they are now.
+    Assert.Equal("start\n#some(hi)\n#some(fresh)\n#some(changed)\n", replayed.StandardOutput.ReplaceLineEndings "\n")
+    let answered = callsBefore directory "path_open"
+    Assert.Contains(
+        $"The replay went live at its call {answered + 1}, 'path_open', having answered {answered} recorded calls: the program called 'path_open' as its call {answered + 1} with ",
+        replayed.StandardError)
+    // With the program's stack where it went live.
+    Assert.Contains("<top level> (main.nyx:10)", replayed.StandardError)
+    Assert.DoesNotContain("NYX0321", replayed.StandardError)
+
+[<Fact>]
+let ``A replay with --live goes on live past the end of a recording cut short, and one without stops there`` () =
+    use directory = directoryWith "hello"
+    let output = recorded directory
+    let answered = callsBefore directory "clock_time_get"
+    let file = Path.Combine(directory.Path, "run.rec")
+    let header, entries =
+        match RecordingFile.read (File.ReadAllBytes file) with
+        | Ok found -> found
+        | Error error -> failwith $"%A{error}"
+    // The recording up to the first read of the clock.
+    let clock = entries |> List.findIndex (function ImportName(_, _, "clock_time_get") -> true | _ -> false)
+    using (new BinaryWriter(File.Create file)) (fun writer ->
+        RecordingFile.writeHeader writer header
+        entries |> List.take clock |> List.iter (RecordingFile.writeEntry writer))
+    directory.Write "data.txt" "changed"
+    let replayed = runIn directory "bye" [ "--replay"; "run.rec"; "--live" ]
+    Assert.Equal(0, replayed.ExitCode)
+    // What the recording holds is answered from it; the clock and the random number are read for real.
+    Assert.StartsWith("start\n#some(hi)\n#some(hello)\n", replayed.StandardOutput.ReplaceLineEndings "\n")
+    Assert.NotEqual<string>(output, replayed.StandardOutput)
+    Assert.Contains(
+        $"The replay went live at its call {answered + 1}, 'clock_time_get', having answered {answered} recorded calls: the program called 'clock_time_get' as its call {answered + 1}, but the recording ends before it, cut short",
+        replayed.StandardError)
+    // Without --live, a divergence is still NYX0321.
+    let stopped = runIn directory "bye" [ "--replay"; "run.rec" ]
+    Assert.Equal(1, stopped.ExitCode)
+    Assert.Contains("error NYX0321: Replay that diverged", stopped.StandardError)
+
+[<Fact>]
+let ``A replay with --live of a program that ends before the recording does ends as the program does`` () =
+    use directory = directoryWith "hello"
+    recorded directory |> ignore
+    // The program as it was, up to its greeting: its calls are the first of the recording's.
+    directory.Write "main.nyx" (program.Substring(0, program.IndexOf "println(file.read"))
+    let replayed = runIn directory "bye" [ "--replay"; "run.rec"; "--live" ]
+    Assert.Equal(0, replayed.ExitCode)
+    Assert.Equal("start\n#some(hi)\n", replayed.StandardOutput.ReplaceLineEndings "\n")
+    Assert.Equal("", replayed.StandardError)
+
+[<Fact>]
+let ``--live without --replay isn't run`` () =
+    use directory = directoryWith "hello"
+    let outcome = runIn directory "hi" [ "--live" ]
+    Assert.Equal(2, outcome.ExitCode)
+    Assert.Contains("--live says how a replay goes on where it diverges: give it with --replay", outcome.StandardError)
+
 [<Fact>]
 let ``A file that isn't a recording, or isn't there, isn't replayed`` () =
     use directory = directoryWith "hello"

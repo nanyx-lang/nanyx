@@ -5,7 +5,7 @@ order: 9
 ---
 
 Hot reloading is changing a program's code while it runs, and having the running program pick the change up without
-restarting or losing its state. None of it is built. Today a change to a served program means stopping `nanyx run` and
+restarting or losing its state. Of it, only the replay that carries on live ([Plan](#plan), step 2) is built. Today a change to a served program means stopping `nanyx run` and
 starting it again, and [live mode](../standard-tools/vs-code-extension#live-mode) runs a program from its start on every
 save. This page is the design, agreed with the maintainer on 2026-11-30.
 
@@ -78,8 +78,8 @@ in `update`, the model carried across is still the one the bug made.
 A console program's state is in its instance's memory, part of it in the middle of a call or in a task that is waiting,
 so nothing can be carried across. A reload starts the new build from its start with its inputs answered from a recording
 of the old run: what it read from standard input, files, `Http` and the clock. It carries on live where the new code
-makes a call the recording doesn't have, or where the recording ends. That is `nanyx run --replay` with the ending the
-browser host needs, carrying on live instead of NYX0321; what it costs grows with how long the program had run.
+makes a call the recording doesn't have, or where the recording ends. That is `nanyx run --replay --live`, which carries
+on live instead of stopping with NYX0321; what it costs grows with how long the program had run.
 
 A program that wants its state kept across a reload can take a shape that keeps state apart from code. A terminal UI
 written as `init`, `update` and `view` over the planned `Terminal` context
@@ -118,8 +118,9 @@ The pinned traces that diverge after a reload are listed under the line, each li
 1. **A served program:** `nanyx run --watch`, which live mode's task runs, serves a program again on each change by
    stopping its server and serving the new build. It is to swap the module under the listener instead, so that the
    port stays open and a request in flight is answered ([#3783](https://github.com/nanyx-lang/nanyx/issues/3783)).
-2. **A replay that carries on live** where it diverges, instead of stopping with NYX0321. The browser host and a
-   console program both need it ([#3784](https://github.com/nanyx-lang/nanyx/issues/3784)).
+2. **A replay that carries on live** where it diverges, instead of stopping with NYX0321: built
+   ([#3784](https://github.com/nanyx-lang/nanyx/issues/3784)), as `nanyx run --replay --live` and, for the runtime's own
+   use, a `RecordingWatch` with `WentLive` ([Recording and replay](../deep-dives/recording#wrappers-and-the-trampoline)).
 3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself. The log is
    [Time-travel debugging](./time-travel-debugging)'s timeline, its step 1
    ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)); the reload itself is [#3785](https://github.com/nanyx-lang/nanyx/issues/3785), after #3776

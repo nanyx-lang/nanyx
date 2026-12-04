@@ -49,6 +49,10 @@ type RunError =
     /// The program was stopped from outside before it ended, as `nanyx run --watch` stops a run when a file changes.
     | Stopped
 
+/// Where a replay that goes on live went live (see `RecordingWatch.WentLive`): why, the call it made for real first, how
+/// many recorded calls it had answered before it, and the program's stack there, innermost first.
+type LiveFrom = { Reason: string; Call: string; Answered: int; Stack: Frame list }
+
 /// Where a program's standard streams are, and which environment variables it sees.
 type ProgramIo =
     /// This process's own stdin, stdout, stderr and environment variables.
@@ -354,7 +358,8 @@ module WasmRunner =
                     RecordingFile.writeEntry writer (Ended (match outcome with Ok _ -> 0 | Error (Exited code) -> code | Error _ -> 1))
                     writer.Flush()
                     outcome
-                | Some (Replaying _, _), Some session, (Ok _ | Error (Exited _)) when session.Remaining > 0 ->
+                // One that goes on live ends as the program does.
+                | Some (Replaying _, _), Some session, (Ok _ | Error (Exited _)) when session.Remaining > 0 && not session.GoesLive ->
                     Error (ReplayDiverged($"the program ended where the recording has {session.Remaining} calls more", []))
                 | _ -> outcome
             outcome, instantiated |> Option.map inspect
@@ -426,6 +431,24 @@ module WasmRunner =
     let runRecorded (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (start: string) (mode: RecordingMode) : Result<unit, RunError> =
         executeInspecting CancellationToken.None io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some (mode, RecordingWatch.none)) |> fst
 
+    /// `runRecorded`, replaying `entries`, a recording's, and going on live where the program diverges from it, rather
+    /// than stopping (#3784): from the call the recording doesn't have, or the first past its end, each call is made for
+    /// real. `wentLive` is told where, once, if it does.
+    let runReplayingLive
+        (io: ProgramIo)
+        (arguments: string list)
+        (directories: string list)
+        (wasm: byte array)
+        (start: string)
+        (entries: Entry list)
+        (wentLive: LiveFrom -> unit)
+        : Result<unit, RunError> =
+        let table = spanTable (Binary wasm)
+        let tell (went: WentLive) =
+            wentLive { Reason = went.Reason; Call = went.Call; Answered = went.Answered; Stack = went.Trap |> Option.map (stackOf table) |> Option.defaultValue [] }
+        let watch = { RecordingWatch.none with WentLive = Some tell }
+        executeInspecting CancellationToken.None io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some (Replaying entries, watch)) |> fst
+
     /// `runListening` for a module, `wasm`, that exports its start function as `start`, recorded or replayed as `mode`
     /// says (see `runRecorded`): each call marked with the statement probes the program has passed, and given to `called`.
     /// A replay writes what the program writes only while `echoes` says.
@@ -450,7 +473,7 @@ module WasmRunner =
                 member _.Local(name, text) = listener.Local(name, text)
                 member _.Written() = listener.Written()
                 member _.Crashed message = listener.Crashed message }
-        let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed; Echoes = echoes; WritesUnchecked = false }
+        let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed; Echoes = echoes; WritesUnchecked = false; WentLive = None }
         executeInspecting CancellationToken.None io arguments directories (Binary wasm) (Some start) ignore ignore (Some counting) None Probing.leftToProgram (Some (mode, watch)) |> fst
 
     /// The imports of the module `wasm` a recording can't hold yet (see `RecordedImports.unsupported`), or why it isn't a
