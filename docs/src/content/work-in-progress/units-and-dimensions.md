@@ -72,6 +72,34 @@ Every dimension today is on a ratio scale, so a plain zero can be built before a
 plain `0` is a pattern too, `| 0 ->`, which, since it is exact in every storage, avoids the trouble with
 [units in patterns](#open-questions) that other numbers have.
 
+# Unit symbols
+
+A unit's name is a name today, one that starts with a letter, so the library writes microseconds `us`, and a currency
+can't be written with its sign. This proposal lets a unit's name be written with the symbols units are written with:
+
+```
+dimension GBP(int)
+
+@baseUnit unit £: GBP
+unit p: GBP = 0.01£
+
+def price = 4£ + 99p
+```
+
+- **Which symbols.** The Unicode currency symbols (`£`, `€`, `¥`, `₹` and the rest), `°` and `µ`, alone or followed by
+  a name's letters, as in `°C` and `µs`. Nothing that is syntax already: `5%` would read as `5 %` the remainder, and
+  `$` stays free for the language.
+- **Only for units.** These characters make a name only where a unit is named: its `unit` line, after a number, and
+  where it is imported or renamed. `def € = 3` stays an error, so names elsewhere are as they are.
+- **After the number.** A unit follows its number, `5£`, as every unit does, though `£5` is how a price is written. A
+  unit before its number in code is new grammar with nothing else to gain, so it isn't proposed. How a value prints is
+  another matter: a unit that prints before its number is part of [how a unit prints](#open-questions) (question 7).
+- **An ASCII unit beside it.** Not every keyboard has `£` or `€`, so a library declares a unit spelt in letters beside
+  one spelt with a symbol, `unit gbp: GBP = 1£`, and completion offers both.
+
+A currency is a dimension of its own here, as [question 3](#open-questions) suggests, since one currency is no fixed
+multiple of another.
+
 # Open questions
 
 1. **Reading a generic time as an `int`.** A host's `sleep` wants whole milliseconds, `t // 1ms`, which is an `a` for a
@@ -99,6 +127,12 @@ plain `0` is a pattern too, `| 0 ->`, which, since it is exact in every storage,
    which says to write the parameters' types (#3238). Giving a dimension `/` through a context would mean splitting
    `Num`'s operators into contexts of their own, which moves which context every operator on a type variable is read
    through. Open: whether that is worth it, and whether question 5's `Div(a, b, c)` would answer this one too.
+7. **How a unit prints by default.** Printing picks a unit by fixed rules, the unit after its number, which suits a
+   time but not a price: `150p` should print `£1.50`. A dimension or a unit could say which of its units printing picks,
+   whether the unit goes before its number, whether a space goes between, how many digits follow the point, and
+   whether digits are grouped, with a `format` spec still overriding it. Open: the spelling, whether it belongs to the
+   unit or the dimension, whether only home units may set it, and how `"£1.50"` reads back
+   ([#3741](https://github.com/nanyx-lang/nanyx/issues/3741)).
 
 # Prior art
 
