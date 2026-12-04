@@ -119,8 +119,9 @@ jobs:
           project="$PWD/Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj"
           nanyx() { dotnet run --project "$project" --no-build --configuration Release -- "$@"; }
           for manifest in ../examples/*/*.nyxp; do
-            # A package under the HTTP host serves rather than prints: the next step checks it.
-            if grep -q '"nanyx.http.host"' "$manifest"; then continue; fi
+            # A package under the HTTP host serves rather than prints: the next step checks it. One under the browser
+            # host runs in a page, which the Wasm tests build.
+            if grep -q '"nanyx.http.host"\|"nanyx.browser.host"' "$manifest"; then continue; fi
             package=$(dirname "$manifest")
             component="$RUNNER_TEMP/$(basename "$package").wasm"
             nanyx build "$package" --out "$component"

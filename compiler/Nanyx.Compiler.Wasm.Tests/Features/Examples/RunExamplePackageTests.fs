@@ -1,5 +1,6 @@
-/// Runs the tests of the example packages in examples/ that nothing else builds: a package under the HTTP host serves
-/// rather than prints, so CI's run of the example packages under Wasmtime leaves it out. Each is copied out of the
+/// Runs the tests of the example packages in examples/ that nothing else builds, and builds those that run in a page: a
+/// package under the HTTP or the browser host serves rather than prints, so CI's run of the example packages under
+/// Wasmtime leaves it out. Each is copied out of the
 /// repository first, so that what a run writes beside it stays out of examples/, and built with the tests' package
 /// store, which holds the packages from the index they depend on, so no test needs the network.
 module TranspilerWasmTests.Features.Examples.RunPackages
@@ -27,3 +28,13 @@ let ``examples/todo.api, which depends on nanyx.json and nanyx.redis from the in
     let outcome = nanyxIn directory.Path [ "test" ]
     Assert.True((outcome.ExitCode = 0), $"nanyx test failed:\n{outcome.StandardOutput}\n{outcome.StandardError}")
     Assert.Contains("11 passed", outcome.StandardOutput)
+
+[<Fact>]
+let ``examples/counter, a browser app, builds to a module with the page that runs it beside it`` () =
+    use directory = new TempDirectory()
+    copyExample "counter" directory.Path
+    let outcome = nanyxIn directory.Path [ "build" ]
+    Assert.True((outcome.ExitCode = 0), $"nanyx build failed:\n{outcome.StandardOutput}\n{outcome.StandardError}")
+    let out = Path.Combine(directory.Path, "out")
+    for file in [ "counter.wasm"; "index.html"; "nanyx-page.js"; "nanyx-worker.js"; "program.json" ] do
+        Assert.True(File.Exists(Path.Combine(out, file)), $"out/{file} wasn't written")
