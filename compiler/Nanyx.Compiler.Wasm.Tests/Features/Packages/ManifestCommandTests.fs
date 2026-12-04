@@ -89,7 +89,7 @@ let ``A manifest with errors prints them and no JSON`` () =
     let outcome = withManifest """(package = (name = "demo"))""" [ "manifest"; "--json"; "demo.nyxp" ]
     Assert.Equal(1, outcome.ExitCode)
     Assert.Equal("", outcome.StandardOutput)
-    assertDiagnostic "NYX0201" "Type mismatch" "demo.nyxp:1:12" "Record field mismatch" outcome.StandardError
+    assertDiagnostic "NYX0201" "Type mismatch" "demo.nyxp:1:12" "in field 'package': '(description: #some(string) | #none, name: string, …)' has no 'version: string'" outcome.StandardError
 
 [<Fact>]
 let ``Without --json it is a usage error`` () =

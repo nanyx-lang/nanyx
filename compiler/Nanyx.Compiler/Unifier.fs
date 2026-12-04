@@ -914,10 +914,19 @@ module Unifier =
             // What makes two records differ, as `MismatchPaths.fieldsDiffer` says it: `onlyLeft`, the fields only the
             // first has that the second has no place for, `onlyRight` the reverse, then the fields both have whose types
             // don't agree, each tried alone, which is done only once the message is written. A record is written by the
-            // name of the type it was written as, where it was.
+            // name of the type it was written as, where it was, and one of no name with more fields than a message lists
+            // by its first two and a spread, as an open record is: the fields it lacks or has besides are listed after.
             let fieldsMessage origin (lFields: Map<string, Ty>) (rFields: Map<string, Ty>) (onlyLeft: Set<string>) (onlyRight: Set<string>) left right : MismatchText =
                 fun tyToString ->
-                    let named ty = match aliasNames.TryGetValue ty with | true, name -> $"'{name}'" | _ -> $"'{tyToString ty}'"
+                    let named ty =
+                        match aliasNames.TryGetValue ty, ty with
+                        | (true, name), _ -> $"'{name}'"
+                        | _, TyRecord(fields, FieldOrder written) when fields.Count > MismatchPaths.listedFields ->
+                            let names = (written |> List.filter fields.ContainsKey) @ (fields.Keys |> Seq.filter (fun name -> not (List.contains name written)) |> List.ofSeq)
+                            let shown = names |> List.truncate 2 |> List.map (fun name -> name, fields.[name]) |> Map.ofList
+                            let spread = TyVar.ordinary System.Int32.MaxValue None
+                            $"'{tyToString (TyOpenRecord(shown, spread))}'"
+                        | _ -> $"'{tyToString ty}'"
                     let differing =
                         Set.intersect (keySet lFields) (keySet rFields)
                         |> Seq.filter (fun key -> not (fitsWithoutEffect (fun () -> loop subst [ (lFields.[key], rFields.[key], Equal, origin) ])))
