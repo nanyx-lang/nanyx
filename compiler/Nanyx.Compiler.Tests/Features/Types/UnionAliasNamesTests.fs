@@ -130,7 +130,7 @@ def main = take(find)
 """
     let code, message, _ = onlyDiagnostic source
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
-    Assert.Equal("'#some(int) | Err' vs '#notFound | #some(int)'", message)
+    Assert.Equal("in the result: '#some(int) | Err' vs '#notFound | #some(int)'", message)
 
 [<Fact>]
 let ``The info view writes a local's type with the alias's name`` () =

@@ -33,7 +33,7 @@ let ``A misspelt tag is asked about the one it is close to`` () =
 [<Fact>]
 let ``A tag the union names with another payload is reported by its payload`` () =
     let source = normalized "def x: #some(int) | #none = #some(\"x\")\n"
-    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'string' vs 'int'", "#some(\"x\")"), onlyDiagnostic source)
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in the payload of '#some': 'string' vs 'int'", "#some(\"x\")"), onlyDiagnostic source)
 
 [<Fact>]
 let ``An open union takes a tag it doesn't name`` () =

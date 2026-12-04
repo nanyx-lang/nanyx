@@ -54,3 +54,54 @@ let diagnose (state: InferState) (module': Module) (span: SourceSpan) (onlyLeft:
 /// `onlyRight`, as the field the other has no place for; at `span` if none is, as when a field is left out (#2718).
 let writtenField (state: InferState) (module': Module) (span: SourceSpan) (onlyLeft: string list, onlyRight: string list) : SourceSpan =
     writtenWith state module' span (onlyLeft @ onlyRight) |> Option.map snd |> Option.defaultValue span
+
+/// Each record value in `module'`, with its fields written with a name.
+let private recordValues (module': Module) : (Expression * (string * Expression) list) list =
+    module'
+    |> List.collect SyntaxTree.ofItem
+    |> List.collect SyntaxTree.expressionsWithin
+    |> List.choose (fun expr ->
+        match expr.Kind with
+        | RecordExpr fields -> Some (expr, fields |> List.choose (function NamedField(name, value) -> Some (name, value) | PositionalField _ -> None))
+        | _ -> None)
+
+/// The part of a record value in `records` that a mismatch at `origin`, along `path` from there, is in: the record, the
+/// part named as a message names it, and the value of its field. The part is the field `path` starts with, of a record
+/// at `origin` or one with that field's value there, or else a field whose value is at `origin`.
+let private partOf (records: (Expression * (string * Expression) list) list) (origin: SourceSpan, path: MismatchStep list) =
+    let field (fields: (string * Expression) list) (name: string) = fields |> List.tryFind (fun (field, _) -> field = name)
+    records
+    |> List.tryPick (fun (record, fields) ->
+        match path with
+        | FieldStep name :: _ when record.Span = origin || (field fields name |> Option.exists (fun (_, value) -> value.Span = origin)) ->
+            field fields name |> Option.map (fun (_, value) -> record.Span, MismatchPaths.describe path, value)
+        | _ ->
+            fields
+            |> List.tryFind (fun (_, value) -> value.Span = origin)
+            |> Option.map (fun (name, value) -> record.Span, MismatchPaths.describe (FieldStep name :: path), value))
+
+/// Whether `expr` is a value written out, whose type is what is written there, rather than one named or computed, whose
+/// type comes from elsewhere.
+let private isWrittenOut (expr: Expression) =
+    match expr.Kind with
+    | LiteralExpr _
+    | TupleExpr _
+    | RecordExpr _
+    | ListExpr _
+    | TagExpr _ -> true
+    | _ -> false
+
+/// The error for a mismatch at `span`, along `second` from there, of what a variable stands for, which the part at
+/// `firstAt`, along `first`, made what it is (see `SharedVariable`). Where the two are fields of one record value, it
+/// names both, as `named` says it with their names, written by `render`: at the one that is written out when the other
+/// is not, as a literal given with a function written with a type is, and so is likely the one that is wrong; otherwise
+/// at the first, with the second as a related location (#3729). Otherwise it is `message` at `span`, as any mismatch is.
+let sharedVariable (state: InferState) (module': Module) (span: SourceSpan) (firstAt: SourceSpan, first: MismatchStep list, second: MismatchStep list, named: string * string -> MismatchText) (render: MismatchText -> string) (message: string) : Diagnostic =
+    let code = MemoryCells.mismatchCode state span
+    let records = recordValues module'
+    match partOf records (firstAt, first), partOf records (span, second) with
+    | Some (record, oneName, one), Some (otherRecord, otherName, other) when record = otherRecord && one.Span <> other.Span ->
+        let message = render (named (oneName, otherName))
+        if isWrittenOut one <> isWrittenOut other then Diagnostics.at code (if isWrittenOut one then one.Span else other.Span) message
+        else Diagnostics.at code one.Span message |> Diagnostics.withRelated other.Span $"{otherName} is here"
+    | _ -> Diagnostics.at code span message

@@ -569,7 +569,7 @@ module Compiler =
                         match state.ArgumentSpans |> Map.tryFind span with
                         | Some reported ->
                             let notes = state.ArgumentNotes |> Map.tryFind reported.Value |> Option.defaultValue []
-                            text, reported.Value, kind, annotation @ notes
+                            (if reported.Value = span then text else text >> MismatchPaths.atArgument), reported.Value, kind, annotation @ notes
                         | None -> text, span, kind, annotation)
                     // So is a mismatch of a construct's branches, at the one that doesn't fit, with the branches before it
                     // as related locations (see `BranchSpans`).
@@ -622,10 +622,8 @@ module Compiler =
                                 |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
                             | FieldsDiffer(onlyLeft, onlyRight) ->
                                 Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message
-                            | TypesDiffer
-                            | NominalExpected _
-                            | CharAndString
-                            | NominalShape _ -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
+                            | SharedVariable(firstAt, first, second, named) -> MisspelledFields.sharedVariable state desugared span (firstAt, first, second, named) (Unifier.messageText state.TypeDefs) message
+                            | TypesDiffer | NominalExpected _ | CharAndString | NominalShape _ -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
                     |> List.distinct
                 // What each call requires of the def it calls, by the call's node: `HostRuntime`, which has no members,
                 // is found by it.

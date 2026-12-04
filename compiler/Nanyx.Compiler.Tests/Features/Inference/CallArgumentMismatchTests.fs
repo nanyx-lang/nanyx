@@ -14,7 +14,7 @@ let ``An argument that fixes the type a later lambda's result must have is where
   map.fold(m, #none, { first, key, w -> if w > 0 then #some(w) else first })
 }
 """
-    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'#some(int) | #none' vs '#none'", "#none"), onlyDiagnostic source)
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in item 1 of the input: '#some(int) | #none' vs '#none'", "#none"), onlyDiagnostic source)
 
 [<Fact>]
 let ``A number literal that fixes the type a later lambda's result must have is where the lambda's result does not fit`` () =
@@ -27,12 +27,12 @@ let ``A number literal that fixes the type a later lambda's result must have is 
   )
 }
 """
-    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'string' vs 'int'", "0"), onlyDiagnostic source)
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in the result: 'string' vs 'int'", "0"), onlyDiagnostic source)
 
 [<Fact>]
 let ``A lambda whose result does not fit its parameter's is where it does not fit`` () =
     let source = "def f: list(int) -> list(int) = { xs -> list.filter(xs, { x -> x + 1 }) }\n"
-    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'int' vs 'bool'", "{ x -> x + 1 }"), onlyDiagnostic source)
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in the result: 'int' vs 'bool'", "{ x -> x + 1 }"), onlyDiagnostic source)
 
 [<Fact>]
 let ``An argument that does not fit its parameter is where it does not fit`` () =
