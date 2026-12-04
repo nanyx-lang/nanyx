@@ -117,13 +117,14 @@ The pinned traces that diverge after a reload are listed under the line, each li
 
 1. **A served program:** `nanyx run --watch`, which live mode's task runs, serves a program again on each change by
    stopping its server and serving the new build. It is to swap the module under the listener instead, so that the
-   port stays open and a request in flight is answered.
+   port stays open and a request in flight is answered ([#3783](https://github.com/nanyx-lang/nanyx/issues/3783)).
 2. **A replay that carries on live** where it diverges, instead of stopping with NYX0321. The browser host and a
-   console program both need it.
+   console program both need it ([#3784](https://github.com/nanyx-lang/nanyx/issues/3784)).
 3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself. The log is
    [Time-travel debugging](./time-travel-debugging)'s timeline, its step 1
-   ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)).
-4. **A console program:** starting again with its inputs replayed.
+   ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)); the reload itself is [#3785](https://github.com/nanyx-lang/nanyx/issues/3785), after #3776
+   and step 2.
+4. **A console program:** starting again with its inputs replayed ([#3786](https://github.com/nanyx-lang/nanyx/issues/3786), after step 2).
 
 # Open questions
 
