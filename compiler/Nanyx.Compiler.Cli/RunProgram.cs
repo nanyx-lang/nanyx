@@ -103,7 +103,7 @@ internal static partial class CliCommands
                 errors.WriteLine($"Keeping a trace of each request in {shell.DisplayPath(TraceStore.directoryIn(root))}, the newest {TraceStore.keep}: the requests are kept in full, which may be secret. --no-traces keeps none.");
             }
 
-            return Serve(shell, programArguments, wasm, KeyValueImport.Store.In(root), port, errors, tracing);
+            return Serve(shell, programArguments, wasm, KeyValueImport.Store.In(root), port, errors, tracing, packageRoot);
         }
 
         if (profile is not null)
@@ -197,8 +197,10 @@ internal static partial class CliCommands
     /// shell's <see cref="Shell.Stop"/> is cancelled or, for the process's own, Ctrl+C is pressed. Each request is
     /// answered by a fresh instance of it; one that stops without answering is a 500, which is said on
     /// <paramref name="errors"/>, and the server carries on. What the requests keep is kept in <paramref name="keyValue"/>.
+    /// The package at <paramref name="packageRoot"/>, if it is one, serves the browser app its host's <c>client</c> names
+    /// beside its routes, built first and built again when it changes (see <see cref="ServedClient"/>).
     /// </summary>
-    private static int Serve(Shell shell, FSharpList<string> arguments, byte[] wasm, KeyValueImport.Store keyValue, int port, TextWriter errors, RequestTracing? tracing)
+    private static int Serve(Shell shell, FSharpList<string> arguments, byte[] wasm, KeyValueImport.Store keyValue, int port, TextWriter errors, RequestTracing? tracing, string? packageRoot)
     {
         using var stopping = CancellationTokenSource.CreateLinkedTokenSource(shell.Stop);
         ConsoleCancelEventHandler interrupted = (_, pressed) =>
@@ -212,6 +214,7 @@ internal static partial class CliCommands
             Console.CancelKeyPress += interrupted;
         }
 
+        Task? clientWatching = null;
         try
         {
             var gate = new object();
@@ -223,6 +226,12 @@ internal static partial class CliCommands
                 }
             }
 
+            var client = ServedClient(shell, packageRoot, Report, stopping.Token, out clientWatching, out var clientFailed);
+            if (clientFailed)
+            {
+                return 1;
+            }
+
             var outcome = WasmServer.serve(
                 shell.Io,
                 arguments,
@@ -230,13 +239,16 @@ internal static partial class CliCommands
                 keyValue,
                 port,
                 stopping.Token,
-                FuncConvert.FromAction<string>(address => Report($"Serving {address} (Ctrl+C to stop)")),
+                FuncConvert.FromAction<string>(address => Report(client is null ? $"Serving {address} (Ctrl+C to stop)" : $"Serving {address}, with the client's page (Ctrl+C to stop)")),
                 FuncConvert.FromAction<string>(Report),
-                tracing is null ? FSharpOption<RequestTracing>.None : FSharpOption<RequestTracing>.Some(tracing));
+                tracing is null ? FSharpOption<RequestTracing>.None : FSharpOption<RequestTracing>.Some(tracing),
+                client is null ? FSharpOption<ClientSite>.None : FSharpOption<ClientSite>.Some(client));
             return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, errors);
         }
         finally
         {
+            stopping.Cancel();
+            clientWatching?.Wait();
             if (own)
             {
                 Console.CancelKeyPress -= interrupted;

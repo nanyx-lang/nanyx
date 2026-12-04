@@ -237,3 +237,19 @@ export const examplePackages = [
   { directory: "todo.api", title: "Todo API", description: "A todo API under the HTTP host, with its routes matched on the path's parts, and its todos behind a context its tests keep in memory." },
   { directory: "counter", title: "Counter", description: "A browser app under the browser host: a count, and buttons that add one to it and take one away." },
 ];
+
+/**
+ * The workspaces in the `examples` directory: each a directory of several packages that depend on each other by their
+ * paths, run together, which the playground can't run. The Examples page lists them after the packages, linked to their
+ * source.
+ *
+ * @type {{ directory: string; title: string; description: string }[]}
+ */
+export const exampleWorkspaces = [
+  {
+    directory: "todo.app",
+    title: "Todo app",
+    description:
+      "A server under the HTTP host and a browser client, sharing a library of their types: `nanyx run --watch` in its `server` serves the API and the client's page from one origin, and builds again as either changes.",
+  },
+];

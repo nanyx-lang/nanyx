@@ -62,12 +62,18 @@ module SiteServer =
             response.OutputStream.Write(body, 0, body.Length)
         response.Close()
 
-    /// The answer to `context`: the number of the build `build` gives at `reloadPath`, and a file of `directory` anywhere
-    /// else, or a 404. A file is read when it is asked for, so a build that writes the directory again is served at once.
-    let private answer (directory: string) (build: unit -> int) (context: HttpListenerContext) =
+    /// Whether `path`, a request's path, is one `tryAnswer` answers from `directory`: `reloadPath`, or a file of it.
+    let answers (directory: string) (path: string) = path = reloadPath || (fileFor directory path).IsSome
+
+    /// Answers `context` with the number of the build `build` gives at `reloadPath`, or a file of `directory`, and gives
+    /// whether it did: not for a path that names neither. A file is read when it is asked for, so a build that writes the
+    /// directory again is served at once. The HTTP host's server answers so where its program doesn't, for the browser
+    /// app its `client` setting names.
+    let tryAnswer (directory: string) (build: unit -> int) (context: HttpListenerContext) : bool =
         let path = context.Request.Url.AbsolutePath
         if path = reloadPath then
             reply context 200 "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes(string (build ())))
+            true
         else
             match fileFor directory path with
             | Some file ->
@@ -76,7 +82,13 @@ module SiteServer =
                 | Some bytes -> reply context 200 (contentType file) bytes
                 // Being written again, by a build: the page asks again when it reloads.
                 | None -> reply context 503 "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes "The program is being built again.")
-            | None -> reply context 404 "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes "Not Found")
+                true
+            | None -> false
+
+    /// The answer to `context`: what `tryAnswer` gives, or a 404.
+    let private answer (directory: string) (build: unit -> int) (context: HttpListenerContext) =
+        if not (tryAnswer directory build context) then
+            reply context 404 "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes "Not Found")
 
     /// Serves the files of `directory` on `port` until `stop` is cancelled, saying its address to `listening` once it
     /// listens, with `build` giving the number of the build being served. Each request is answered on a thread of the

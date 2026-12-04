@@ -38,3 +38,15 @@ let ``examples/counter, a browser app, builds to a module with the page that run
     let out = Path.Combine(directory.Path, "out")
     for file in [ "counter.wasm"; "index.html"; "nanyx-page.js"; "nanyx-worker.js"; "program.json" ] do
         Assert.True(File.Exists(Path.Combine(out, file)), $"out/{file} wasn't written")
+
+[<Fact>]
+let ``examples/todo.app, a server and its client sharing a library, builds both, and its library passes its tests`` () =
+    use directory = new TempDirectory()
+    copyExample "todo.app" directory.Path
+    // Its server keeps the todos in the host's `KeyValue`, which only `nanyx run`'s core module provides.
+    let built = nanyxIn (Path.Combine(directory.Path, "server")) [ "build"; "--core" ]
+    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    for file in [ "todo.client.wasm"; "index.html"; "program.json" ] do
+        Assert.True(File.Exists(Path.Combine(directory.Path, "server", "out", "client", file)), $"out/client/{file} wasn't written")
+    let tested = nanyxIn (Path.Combine(directory.Path, "shared")) [ "test" ]
+    Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")

@@ -51,3 +51,11 @@ module HostSettings =
         match host |> Option.bind (fun host -> value host (entry |> Option.filter (fun entry -> entry.Package = host.Package)) "port") with
         | Some { Data = DataInt port } when port > 0I && port < 65536I -> int port
         | _ -> 3000
+
+    /// The full path of the browser app the HTTP host's `client` setting names, relative to `root`, the directory of the
+    /// manifest of the package whose host is `host`, which `entry` names, if there is one: none when it names none, as
+    /// its default, `""`, doesn't.
+    let client (host: Host option) (entry: HostEntry option) (root: string) : string option =
+        match host |> Option.bind (fun host -> value host (entry |> Option.filter (fun entry -> entry.Package = host.Package)) "client") with
+        | Some { Data = DataString path } when path <> "" -> Some(System.IO.Path.GetFullPath(System.IO.Path.Combine(root, path)))
+        | _ -> None

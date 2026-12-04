@@ -539,7 +539,8 @@ internal static partial class CliCommands
         var world = component is null ? null : functions.IsEmpty && imports.IsEmpty && library is null ? component.World : ComponentInterface.qualified(witPackage, ComponentInterface.worldName(functions));
         var kind = world is null ? "" : $", a component of {world}";
         shell.Out.WriteLine($"Built {package.Manifest.Name} ({FileCount(package)}){WithDeferred(deferred, build.Diagnostics)}{kind}: {written}");
-        return 0;
+        // A server's client is built into its `out` too (see `ServeClient`).
+        return library is null && ClientOf(package) is { } client ? BuildClient(shell, package, client) : 0;
     }
 
     /// <summary>

@@ -191,6 +191,29 @@ def main = {
 #some(Ada)
 ```
 
+## Serving a browser client
+
+A server can serve a [browser app](#the-browser-host)'s page beside its routes, from the same origin, so that the app
+calls the server with relative URLs and no CORS. The host's `client` setting names the app's package by its directory,
+relative to the manifest:
+
+```text
+host = (package = "nanyx.http.host", settings = (client = "../client"))
+```
+
+`nanyx build` of the server builds the client too, as `nanyx build` of it would, and writes its module and its page
+into the server's `out/client`. `nanyx run` serves those at `/`, each with the headers that make the page cross-origin
+isolated, as the browser host's own `nanyx run` serves it, wherever the server's handler answers a 404 and the path
+names one of them; any other path is the handler's answer. A client that isn't a package under the browser host is an
+error.
+
+`nanyx run` builds the client again each time one of its source files, or one of a local dependency of its that the
+server doesn't depend on, changes, and the page reloads. With `nanyx run --watch`, a change to the server, or to a
+library both depend on, restarts the server, which builds the client again, and the page reloads once the server is up.
+So a workspace of three packages, `shared`, a library of the types both sides use, `server` and `client`, each of the
+last two depending on `shared` with `from = #path("../shared")`, has one origin and one dev loop:
+[`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app) is one.
+
 ## Served as a component
 
 `nanyx build` writes a program under the HTTP host as a [WebAssembly component](../deep-dives/components) of the world

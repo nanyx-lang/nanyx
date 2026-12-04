@@ -27,6 +27,13 @@ type ServingDebugger =
       /// The request is answered, or the server stopped before it was.
       Answered: int -> unit }
 
+/// The browser app a served program serves beside its routes, as the HTTP host's `client` setting names one: the
+/// directory its page was built into, and the number of the build being served, which goes up each time it is built
+/// again, for the page to reload (see `SiteServer`).
+type ClientSite =
+    { Directory: string
+      Build: unit -> int }
+
 /// Serving a program whose host answers HTTP requests, as the HTTP host (`nanyx.http.host`) does, for local development.
 /// Such a host imports the runtime's own `nanyx:serve`: each request is answered by a fresh instance of the program,
 /// whose start function runs the host's `run`, which takes the request through `nanyx:serve` and gives back the
@@ -178,8 +185,9 @@ module WasmServer =
     /// the command-line arguments `arguments`, and the key-value store `keyValue`; a request it doesn't answer is a 500,
     /// and why is given to `report`, as is what its `dbg`s print. With `tracing`, its calls are recorded, and its trace
     /// given to `tracing.Save`. `gate` is held while what the instance wrote to redirected streams is copied to them.
-    /// Under the debugger, its probes are given to `listener`.
-    let private answer engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (listener: IProbeListener option) (context: HttpListenerContext) =
+    /// Under the debugger, its probes are given to `listener`. With `client`, a request the program answers with a 404 is
+    /// answered with the client's file, if it names one (see `SiteServer.tryAnswer`).
+    let private answerWithProgram engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (listener: IProbeListener option) (client: ClientSite option) (context: HttpListenerContext) =
         let what = $"{context.Request.HttpMethod} {context.Request.Url.PathAndQuery}"
         let answering = match tracing with Some tracing -> Traced tracing.Start | None -> Untraced
         // What the handler's `dbg` prints goes to the server's log, with the request, and never into the response.
@@ -192,6 +200,8 @@ module WasmServer =
         | Some tracing, Some calls -> tracing.Save context.Request.HttpMethod context.Request.Url.PathAndQuery calls
         | _ -> ()
         match outcome, response |> Option.bind HttpImport.responseOf with
+        | Ok(), Some(404, _, _) when client |> Option.exists (fun client -> SiteServer.answers client.Directory context.Request.Url.AbsolutePath) ->
+            SiteServer.tryAnswer client.Value.Directory client.Value.Build context |> ignore
         | Ok(), Some(status, headers, body) -> reply context status headers body
         | Ok(), None ->
             report $"error: the program gave no response to {what}"
@@ -199,6 +209,13 @@ module WasmServer =
         | Error why, _ ->
             report $"error: the program stopped while answering {what}: {stoppedText why}"
             reply context 500 [ "Content-Type", "text/plain; charset=utf-8" ] (Encoding.UTF8.GetBytes "Internal Server Error")
+
+    /// `answerWithProgram`, but that with `client`, the number of the client's build is answered at
+    /// `SiteServer.reloadPath` without the program, which the page asks for twice a second.
+    let private answer engine module' table io arguments keyValue gate report tracing listener (client: ClientSite option) (context: HttpListenerContext) =
+        match client with
+        | Some client when context.Request.Url.AbsolutePath = SiteServer.reloadPath -> SiteServer.tryAnswer client.Directory client.Build context |> ignore
+        | _ -> answerWithProgram engine module' table io arguments keyValue gate report tracing listener client context
 
     /// A request's trace replayed (see `replay`): how the instance ended, the response it gave, as its status, headers and
     /// body, if it gave one, and each `dbg` and value it showed, in order.
@@ -230,7 +247,8 @@ module WasmServer =
     /// instance of it, with the standard streams `io` and the command-line arguments `arguments`, its name first. Once it
     /// is listening, it calls `listening` with where; it gives what goes wrong to `report`, and what each request's `dbg`s
     /// print, with the request (see `Probing.defineDbg`). With `tracing`, each request's calls are recorded, and its trace
-    /// given to `tracing.Save` once it is answered. What the requests keep is kept in `keyValue`.
+    /// given to `tracing.Save` once it is answered. What the requests keep is kept in `keyValue`. With `client`, the
+    /// browser app's page is served beside the program's routes, wherever none of them matches (see `answer`).
     let serve
         (io: ProgramIo)
         (arguments: string list)
@@ -241,6 +259,7 @@ module WasmServer =
         (listening: string -> unit)
         (report: string -> unit)
         (tracing: RequestTracing option)
+        (client: ClientSite option)
         : Result<unit, RunError> =
         use engine = ProgramStack.engine id
         match WasmRunner.compile engine program with
@@ -266,7 +285,7 @@ module WasmServer =
                             // the stack a program runs with (see `ProgramStack`).
                             let task =
                                 Task.Factory.StartNew(
-                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report tracing None context)),
+                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report tracing None client context)),
                                     TaskCreationOptions.LongRunning)
                             answering.TryAdd(task, ()) |> ignore
                             task.ContinueWith(fun (finished: Task) -> answering.TryRemove finished |> ignore) |> ignore
@@ -326,7 +345,7 @@ module WasmServer =
                     try
                         for number, context in waiting.GetConsumingEnumerable stop do
                             debugger.Starting number
-                            try ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report None (Some debugger.Listener) context)
+                            try ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report None (Some debugger.Listener) None context)
                             finally debugger.Answered number
                     with :? OperationCanceledException -> ()
                 finally

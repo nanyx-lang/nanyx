@@ -1,0 +1,10 @@
+--| The todo app's server, under the HTTP host: `nanyx run --watch` in this directory serves its API on port 3000, and the
+  client's page beside it, at http://localhost:3000/, which its host's `client` names. The server restarts when it or
+  `shared` changes, the client is built again when it changes, and the page reloads either way.
+package = (name = "todo.server", version = "0.1.0", sources = ["src/**/*.nyx"])
+host = (package = "nanyx.http.host", settings = (client = "../client"))
+
+dependencies = [
+  (package = "todo.shared", from = #path("../shared"))
+  (package = "nanyx.json", from = #version("0.5"))
+]

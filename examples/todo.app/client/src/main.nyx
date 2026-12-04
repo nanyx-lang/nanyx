@@ -1,0 +1,86 @@
+module main
+
+import (
+  nanyx.http/client as http & (HttpError)
+  nanyx.json/json as json
+  todo.shared/todos as todos & (NewTodo, Todo)
+)
+
+--| The todos as the server last gave them, the title being typed, and what went wrong last, if anything did.
+type Model = (todos: list(Todo), draft: string, problem: #some(string) | #none)
+
+type Msg =
+  | #load
+  | #loaded(list(Todo))
+  | #typed(string)
+  | #add
+  | #added(Todo)
+  | #finish(int)
+  | #failed(string)
+
+def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
+  match msg
+    | #load ->
+      later({ answered(http.get("/api/todos"), type list(Todo), { todos -> #loaded(todos) }) })
+      model
+    | #loaded(todos) -> model with (todos = todos, problem = #none)
+    | #typed(draft) -> model with (draft = draft)
+    | #add ->
+      -- The title is checked here as the server checks it, with `shared`'s `titled`.
+      match todos.titled(model.draft)
+        | #some(title) ->
+          def body = NewTodo(title = title) \json.encode \orCrash("a new todo is written as JSON")
+          later({ answered(http.post("/api/todos", body), type Todo, { todo -> #added(todo) }) })
+          model with (draft = "")
+        | #invalid(why) -> model with (problem = #some(why))
+    | #added(todo) -> model with (todos = model.todos ++ [todo], problem = #none)
+    | #finish(id) ->
+      later(
+        { answered(
+            http.post("/api/todos/{id}/done", "")
+            type Todo
+            { done -> #loaded(model.todos \list.map { t -> if t.id == id then done else t }) }
+          )
+        }
+      )
+
+      model
+    | #failed(why) -> model with (problem = #some(why))
+}
+
+--| The message for what the server answered, its body read as JSON of type `t` and given to `then`, or `#failed`.
+def answered: (#some(Response) | HttpError), Type(a), (a -> Msg) -> Msg = { response, t, then ->
+  match response
+    | #some(answer) ->
+      if answer.status >= 300 then #failed(answer.body) else
+        json.decode(t, answer.body) \match
+          | #some(value) -> then(value)
+          | failure -> #failed(json.describe(failure))
+    | e -> #failed("The server gave no answer: {e}")
+}
+
+--| A todo as a line of the list: its title, ticked once it is done, and a button that marks it done until it is.
+def item: Todo -> Html(Msg) = { t ->
+  if t.done
+    then li([], [text("✓ {t.title}")])
+    else li([], [text(t.title), button([onClick(#finish(t.id))], [text("Done")])])
+}
+
+def view: Model -> Html(Msg) = { model ->
+  div(
+    []
+    [
+      h1([], [text("Todos")])
+      button([onClick(#load)], [text("Show the todos")])
+      ul([], model.todos \list.map(item))
+      input(
+        [value(model.draft), placeholder("Something to do"), onInput({ draft -> #typed(draft) })]
+      )
+      button([onClick(#add)], [text("Add")])
+      ...if model.problem is #some(why) then [div([], [text(why)])] else []
+    ]
+  )
+}
+
+@entry
+def main = (init = Model(todos = [], draft = "", problem = #none), update = update, view = view)
