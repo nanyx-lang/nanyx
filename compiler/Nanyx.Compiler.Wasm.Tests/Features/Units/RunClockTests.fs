@@ -58,3 +58,40 @@ match scan("5:3", "{d:t}")
 """
     |> assertRan
         "6330s\n90061s\nno\n330s\nno\n#some(d = 5s)\n#some(d = 50us)\n#some(d = 330s)\nbad at 2: a value of `Time` written by `t`\n"
+
+/// A program's own `Length`, with a mile, so that a `Time / Length` is a pace.
+let private length =
+    """dimension Length
+@storageUnit unit mm: Length
+@baseUnit unit m: Length = 1000mm
+unit km: Length = 1000m
+unit mi: Length = 1_609_344mm
+dimension Pace = Time / Length
+"""
+
+[<Fact>]
+let ``Run - t writes a pace as the time per one of the unit after the slash, or of the denominator's display unit`` () =
+    runSource (
+        length
+        + """
+def x = 390s / 1mi
+println("{x:t /mi} {x:.0t /km} {x:.3t} {x:t /km} {x:.1t /mi} {x:0t /mi}|{x:8t /mi}|{x:08t /mi}|")
+"""
+    )
+    |> assertRan "6:30/mi 4:02/km 0:00.242/m 4:02.334764973/km 6:30.0/mi 06:30/mi|    6:30/mi|00:06:30/mi|\n"
+
+[<Fact>]
+let ``Run - a string pattern and scan read a pace back by the unit its spec names`` () =
+    runSource (
+        length
+        + """
+def pace: string -> string = {
+  | "at {(x: Pace(float)):t /mi}" -> "{x:.0t /km}"
+  | _ -> "no"
+}
+
+println(pace("at 6:30/mi"))
+println(pace("at 6:30/km"))
+"""
+    )
+    |> assertRan "4:02/km\nno\n"

@@ -440,12 +440,39 @@ println("{330s:.1t} {50us:t} {119960ms:.0t} {-330s:t}")
 -- 5:30.0 0:00.00005 2:00 -5:30
 ```
 
-`t` takes no fill, align, sign, `z`, `#` or grouping, and a value that is no `Time` doesn't take it: either is an error
-as the program compiles ([NYX0307](../standard-tools/errors#nyx0307)).
+A pace, a `Time` per one of another dimension, takes `t` too. It doesn't remember the unit it was written in, as no
+value does, so the spec names it, after a space: `{pace:t /mi}` writes the time per mile as the same clock, then `/mi`.
+With no unit named, it is the time per one of the denominator's default display unit. `0`, the width, which counts the
+clock alone, and the precision are as for a `Time`:
+
+| Spec | `390s / 1mi` |
+|---|---|
+| `{x:t /mi}` | `6:30/mi` |
+| `{x:.0t /km}` | `4:02/km` |
+| `{x:.3t}` | `0:00.242/m` |
+| `{x:08t /mi}` | `00:06:30/mi` |
+
+```nanyx
+dimension Length
+@storageUnit unit mm: Length
+@baseUnit unit m: Length = 1000mm
+unit km: Length = 1000m
+unit mi: Length = 1_609_344mm
+
+def pace = 390s / 1mi
+
+println("{pace:t /mi} {pace:.0t /km} {pace:.3t}")
+-- 6:30/mi 4:02/km 0:00.242/m
+```
+
+`t` takes no fill, align, sign, `z`, `#` or grouping, and a value that is neither a `Time` nor a pace doesn't take it,
+a speed, `Length / Time`, among them: either is an error as the program compiles
+([NYX0307](../standard-tools/errors#nyx0307)). So is a pace's unit that isn't one of what it is per.
 
 A [string pattern](./string-patterns)'s hole with a `t` spec, and a [`scan`](../stdlib/prelude-scan)'s, reads back what
 it writes, as a `Time(int)` unless the hole names its type, and nothing else: `"5:30"` doesn't read by `0t`, which
-writes `05:30`.
+writes `05:30`. A pace's hole names its type, as `t` alone can't say what the pace is per:
+`"{(p: Pace(float)):t /mi}"`, with `dimension Pace = Time / Length`, reads `6:30/mi`.
 
 ```nanyx
 match "took 1:45:30 in all"

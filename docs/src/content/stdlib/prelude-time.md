@@ -28,8 +28,7 @@ dimension Time
 
 How long something takes: a duration, stored in nanoseconds in any number type, so `500ms` is
 a `Time(int)` of 500,000,000 and `0.5s` a `Time(float)`, and written in seconds when no other
-unit fits, so zero is `0s`. A point in time is not one. A format spec whose type is `t` writes
-one as a clock, `format(6330s, "t")` is `"1:45:30"`, and reads it back (see `Format`).
+unit fits, so zero is `0s`. A point in time is not one.
 
 ## `ns`
 

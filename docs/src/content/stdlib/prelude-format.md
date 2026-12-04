@@ -155,8 +155,13 @@ negative one has one `-` in front. `t` takes no fill, align, sign, `z`, `#` or g
 | `08t` | `00:00:05` | `00:05:30` | `01:45:30` | `1.01:01:01` |
 | `8t` | `    0:05` | `    5:30` | ` 1:45:30` | `1.01:01:01` |
 
+A pace, a `Time` per one of another dimension, takes `t` too, with the unit it is per after a
+space: `"{pace:t /mi}"` writes the time per mile as the same clock, then `/mi`, `6:30/mi`, and
+with no unit named, per its denominator's default display unit, `0:00.242334765/m`. The width is
+the clock's alone.
+
 A string pattern's hole with a `t` spec, `"{d:t}"`, and a `scan`'s, read back what it writes, as
-a `Time(int)` unless the hole names another storage.
+a `Time(int)` unless the hole names its type, as a pace's does: `"{(p: Pace(float)):t /mi}"`.
 
 A hole in a string writes its value by a spec written after a `:`, `"{price:.2f}"`, and the
 compiler checks the spec against the value's type, for a type the prelude formats and a unit

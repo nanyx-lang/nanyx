@@ -6,8 +6,7 @@
 
 --| How long something takes: a duration, stored in nanoseconds in any number type, so `500ms` is
   a `Time(int)` of 500,000,000 and `0.5s` a `Time(float)`, and written in seconds when no other
-  unit fits, so zero is `0s`. A point in time is not one. A format spec whose type is `t` writes
-  one as a clock, `format(6330s, "t")` is `"1:45:30"`, and reads it back (see [`Format`]).
+  unit fits, so zero is `0s`. A point in time is not one.
 export dimension Time
 
 --| A nanosecond, `Time`'s default storage unit: every other unit of it is a whole number of
@@ -67,7 +66,9 @@ def clockColons: string, int, int -> int = { text, at, count ->
 --| `x`, a number of nanoseconds that is neither NaN nor infinite, written as a clock by `parsed`
   (see [`Time`]).
 def clockText: float, FormatSpec -> string = { x, parsed ->
-  def written = fmtSegmentsOf(x, clockSegments, parsed.precision)
+  -- To the nanosecond, with no precision: a pace's time per unit is a product of floats.
+  def whole = if parsed.precision < 0 then int.toFloat(float.toInt(x, #round)) else x
+  def written = fmtSegmentsOf(whole, clockSegments, parsed.precision)
   def firstEnd = fmtDigitsEnd(written.text, 0)
   def days = fmtByte(written.text, firstEnd) == 46
 
@@ -100,6 +101,126 @@ def fmtClock: float, string, string -> #some(string) | #badFormat(BadFormat) = {
         then fmtBad(spec, of, partAt, clockParts)
         else if x - x != 0.0 then #some(float.toString(x)) else #some(clockText(x, parsed))
 }
+
+-- Paces
+
+--| The position, among a dimension's base parts `dimensions`, each to its power of `powers`, of
+  the one a pace is a `Time` per: -1 for a dimension that is no `Time` divided by one other.
+def clockPer: list(int), list(string) -> int = {
+  | [1, -1], ["Time", _] -> 1
+  | [-1, 1], [_, "Time"] -> 0
+  | _, _ -> -1
+}
+
+--| Whether `spec`, before its last space, ends in `t`: a pace's clock, with the unit it is per
+  after the space, `"t /mi"`, or none.
+def clockPaceSpec: string -> bool = { spec ->
+  def afterSpace = fmtAfterLastSpace(spec, __nanyx_string_length(spec) - 1)
+  def numberEnd = if afterSpace > 0 then afterSpace - 1 else __nanyx_string_length(spec)
+  fmtByte(spec, numberEnd - 1) == 116
+}
+
+--| The names of the units of `names`, each of the base part `partOf`, that are of the base part
+  at `part`.
+def clockPartNames: int, list(string), list(int) -> list(string) = {
+  | part, [name, ...names], [of, ...partOf] ->
+    if of == part
+      then [name, ...clockPartNames(part, names, partOf)]
+      else clockPartNames(part, names, partOf)
+  | _, _, _ -> []
+}
+
+--| The scale, in its part's default storage units, of the unit `name` of the base part at `part`,
+  among `names`, each of the part `partOf` and `scales`.
+def clockPartScale: string, int, list(string), list(int), list(float) -> #some(float) | #none = {
+  | name, part, [each, ...names], [of, ...partOf], [scale, ...scales] ->
+    if each == name and of == part
+      then #some(scale)
+      else clockPartScale(name, part, names, partOf, scales)
+  | _, _, _, _, _ -> #none
+}
+
+--| The item of `items` at `at`, or `missing` if it has none there.
+def clockNth: list(string), int, string -> string = {
+  | [item, ...items], at, missing -> (if at == 0 then item else clockNth(items, at - 1, missing))
+  | [], _, missing -> missing
+}
+
+--| The text of `display`, a derived dimension's display unit, `s/m`, after its last `/`.
+def clockDisplayPer: string, int -> string = { display, at ->
+  if at < 0
+    then ""
+    else if fmtByte(display, at) == 47
+      then __nanyx_string_slice(display, at + 1, __nanyx_string_length(display) - at - 1)
+      else clockDisplayPer(display, at - 1)
+}
+
+--| The unit a pace's spec, `spec`, for a value of the dimension `of`, writes its time per: the one
+  named after `/` after its last space, or, with none, the default display unit of the part at
+  `part` (in `display`, a derived dimension's display unit), of `names`, each of the part `partOf`
+  and `scales`, and its scale; or `#badFormat`.
+def clockPaceUnit
+  : string,
+    string,
+    int,
+    list(string),
+    list(int),
+    list(float),
+    list(string),
+    string
+    -> #some(name: string, scale: float) | #badFormat(BadFormat)
+  = { spec, of, part, names, partOf, scales, dimensions, display ->
+    def length = __nanyx_string_length(spec)
+    def afterSpace = fmtAfterLastSpace(spec, length - 1)
+    def written = afterSpace > 0
+
+    def name = if not written
+      then clockDisplayPer(display, __nanyx_string_length(display) - 1)
+      else if fmtByte(spec, afterSpace) == 47
+        then __nanyx_string_slice(spec, afterSpace + 1, length - afterSpace - 1)
+        else ""
+
+    def per = clockNth(dimensions, part, of)
+
+    def expected = "`/` and the name of a unit of {per}: {fmtUnitList(
+      clockPartNames(part, names, partOf)
+    )}"
+
+    match clockPartScale(name, part, names, partOf, scales)
+      | #some(scale) -> #some(name = name, scale = scale)
+      | #none -> fmtBad(spec, of, (if written then afterSpace else length), expected)
+  }
+
+--| `x`, a number of default storage units of a pace, a `Time` per one of the base part at
+  `part`, written by `spec` as the time per one of the unit it names (see [`Format`]), then `/`
+  and the unit's name: or `#badFormat`.
+def fmtPace
+  : float,
+    string,
+    string,
+    list(string),
+    list(int),
+    list(float),
+    list(int),
+    list(string),
+    string
+    -> #some(string) | #badFormat(BadFormat)
+  = { x, spec, of, names, partOf, scales, powers, dimensions, display ->
+    def part = clockPer(powers, dimensions)
+    def afterSpace = fmtAfterLastSpace(spec, __nanyx_string_length(spec) - 1)
+
+    def clockSpec = if afterSpace > 0 then __nanyx_string_slice(spec, 0, afterSpace - 1) else spec
+
+    match fmtClock(0.0, clockSpec, of)
+      | #badFormat(bad) -> #badFormat(bad with (spec = spec))
+      | #some(_) ->
+        match clockPaceUnit(spec, of, part, names, partOf, scales, dimensions, display)
+          | #badFormat(bad) -> #badFormat(bad)
+          | #some(unit) ->
+            match fmtClock(x * unit.scale, clockSpec, of)
+              | #some(clock) -> #some("{clock}/{unit.name}")
+              | #badFormat(bad) -> #badFormat(bad with (spec = spec))
+  }
 
 --| The fields of the clock `text` from the byte `at`, each a run of digits and the separator
   before it, `:` or `.`, 0 for the first, after `read`, last first: `#none` for text that isn't
@@ -165,23 +286,62 @@ def clockRead: string -> #some(float) | #none = { text ->
 
 --| What the derived `tryScan` of a measured value calls: `text` read back as a value of the
   dimension `of` written by `spec`, a number of its default storage units, rounded to a whole one
-  if `whole`. Only a `Time` reads back, and only by a spec whose type is `t`, as a clock (see
-  [`Time`]): what it reads must be what the spec writes.
+  if `whole`. Only a `Time` reads back, by a spec whose type is `t`, as a clock, and a pace, a
+  `Time` per one of another dimension, by a spec whose type is `t` before a unit, `"t /mi"` (see
+  [`Format`]): what it reads must be what the spec writes. `names`, `partOf`, `scales`, `powers`,
+  `dimensions` and `display` are as [`__measuredTryFormat`] has them.
 export def __measuredTryScan
-  : string, string, string, bool -> #some(float) | #badScan(BadScan)
-  = { text, spec, of, whole ->
+  : string,
+    string,
+    string,
+    bool,
+    list(string),
+    list(int),
+    list(float),
+    list(int),
+    list(string),
+    string
+    -> #some(float) | #badScan(BadScan)
+  = { text, spec, of, whole, names, partOf, scales, powers, dimensions, display ->
     def bad = scanBad(text, 0, scanExpected(of, spec))
+    def length = __nanyx_string_length(text)
+    def part = clockPer(powers, dimensions)
+    def isTime = of == "Time" and fmtByte(spec, __nanyx_string_length(spec) - 1) == 116
 
-    if of != "Time" or fmtByte(spec, __nanyx_string_length(spec) - 1) != 116 then bad else
-      match clockRead(text)
-        | #none -> bad
-        | #some(read) ->
-          def x = if whole then int.toFloat(float.toInt(read, #round)) else read
+    -- The clock's text, and the scale of what it is a time per: a pace's unit.
+    def clock = if isTime then #some(text = text, scale = 1.0) else
+      if part < 0 or not clockPaceSpec(spec) then #none else
+        match clockPaceUnit(spec, of, part, names, partOf, scales, dimensions, display)
+          | #badFormat(_) -> #none
+          | #some(unit) ->
+            def suffix = "/{unit.name}"
+            def suffixLength = __nanyx_string_length(suffix)
 
-          match fmtClock(x, spec, of)
-            | #badFormat(_) -> bad
-            | #some(written) ->
-              if written == text
-                then #some(x)
-                else scanBad(text, scanDiffer(written, text, 0), scanExpected(of, spec))
+            if length >= suffixLength and
+              __nanyx_string_slice(text, length - suffixLength, suffixLength) == suffix
+              then #some(
+                text = __nanyx_string_slice(text, 0, length - suffixLength)
+                scale = unit.scale
+              )
+              else #none
+
+    match clock
+      | #none -> bad
+      | #some(clock) ->
+        match clockRead(clock.text)
+          | #none -> bad
+          | #some(read) ->
+            def number = read / clock.scale
+            def x = if whole then int.toFloat(float.toInt(number, #round)) else number
+
+            def rewritten = if isTime
+              then fmtClock(x, spec, of)
+              else fmtPace(x, spec, of, names, partOf, scales, powers, dimensions, display)
+
+            match rewritten
+              | #badFormat(_) -> bad
+              | #some(written) ->
+                if written == text
+                  then #some(x)
+                  else scanBad(text, scanDiffer(written, text, 0), scanExpected(of, spec))
   }

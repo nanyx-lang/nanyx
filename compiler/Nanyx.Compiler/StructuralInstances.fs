@@ -368,6 +368,26 @@ module internal StructuralInstances =
         | MeasuredText.Framed(before, after) ->
             expr (InterpolatedString [ StringText before; StringExpr (call InterpolationHoles.holeFunction [ stored ]); StringText after ])
 
+    /// What `__measuredTryFormat` and `__measuredTryScan` take of the base parts of `dimension`, for a spec's composite
+    /// unit, `km/hr`, and a pace's, `/mi`: each unit of each part the module sees, of `units`, its name, its part's
+    /// position and its scale, then each part's power and name, in the order `Dimension.text` writes the parts in.
+    let private partArguments (span: SourceSpan) (dimension: Dimension) (units: UnitInfo list) : Expression list =
+        let expr = Expression.at span
+        let text (s: string) = expr (LiteralExpr (StringLit s))
+        let number (scale: Rational) = expr (LiteralExpr (FloatLit (Rational.toFloat scale)))
+        let integer (n: int) = expr (LiteralExpr (IntLit (bigint n)))
+        let parts = Dimension.multiply dimension []
+        let partUnits =
+            parts
+            |> List.indexed
+            |> List.collect (fun (part, (id, _)) ->
+                units |> List.filter (fun info -> info.Dimension = Dimension.ofBase id) |> List.distinctBy _.Name |> List.map (fun info -> part, info))
+        [ expr (ListExpr (partUnits |> List.map (snd >> _.Name >> text)))
+          expr (ListExpr (partUnits |> List.map (fst >> integer)))
+          expr (ListExpr (partUnits |> List.map (snd >> _.Scale >> number)))
+          expr (ListExpr (parts |> List.map (snd >> integer)))
+          expr (ListExpr (parts |> List.map (fst >> _.Name >> text))) ]
+
     /// What a derived `tryFormat` gives for `value`, a measured value of `dimension` stored as `storage`, written by
     /// `spec`: its number, as a `float`, written by a float's spec, in the unit of `units` named after a space at the
     /// spec's end, `".1f ms"`, or else in the unit its `toString` writes a float in, then that unit's name, `500.0ms`
@@ -394,46 +414,31 @@ module internal StructuralInstances =
                 | None -> expr (ListExpr []), expr (ListExpr []), ""
             else names own, scales own, own |> List.tryFind _.IsDisplay |> Option.map _.Name |> Option.defaultValue ""
         let before, after = MeasuredText.frame dimension units
-        // Each unit of each base part, by the part's position in the dimension, in the order `Dimension.text` writes the
-        // parts in, for a composite unit.
-        let parts = Dimension.multiply dimension []
-        let partUnits =
-            parts
-            |> List.indexed
-            |> List.collect (fun (part, (id, _)) ->
-                units |> List.filter (fun info -> info.Dimension = Dimension.ofBase id) |> List.distinctBy _.Name |> List.map (fun info -> part, info))
-        let integer (n: int) = expr (LiteralExpr (IntLit (bigint n)))
-        call measuredTryFormat [
-            x
-            spec
-            names own
-            scales own
-            picks
-            pickScales
-            text display
-            text before
-            text after
-            text (Dimension.text dimension)
-            expr (ListExpr (partUnits |> List.map (snd >> _.Name >> text)))
-            expr (ListExpr (partUnits |> List.map (fst >> integer)))
-            expr (ListExpr (partUnits |> List.map (snd >> _.Scale >> number)))
-            expr (ListExpr (parts |> List.map (snd >> integer)))
-            expr (ListExpr (parts |> List.map (fst >> _.Name >> text))) ]
+        call measuredTryFormat
+            ([ x; spec; names own; scales own; picks; pickScales; text display; text before; text after; text (Dimension.text dimension) ]
+             @ partArguments span dimension units)
 
     let private specName = "__spec"
 
     let private textName = "__text"
 
     /// What a derived `tryScan` gives for the text `text` read by `spec` as a measured value of `dimension` stored as
-    /// `storage`, an `int` or a `float`: the number `__measuredTryScan` reads, rounded to a whole one for an `int`, made
-    /// the value of the type the definition gives (see `Units.ofStorageIntrinsic`), or the `BadScan` it gives.
-    let private measuredScan (span: SourceSpan) (dimension: Dimension) (storage: Ty) (text: Expression) (spec: Expression) : Expression =
+    /// `storage`, an `int` or a `float`, whose module sees `units`: the number `__measuredTryScan` reads, rounded to a
+    /// whole one for an `int`, made the value of the type the definition gives (see `Units.ofStorageIntrinsic`), or the
+    /// `BadScan` it gives.
+    let private measuredScan (span: SourceSpan) (dimension: Dimension) (storage: Ty) (units: UnitInfo list) (text: Expression) (spec: Expression) : Expression =
         let expr = Expression.at span
         let pattern = Pattern.at span
         let name (identifier: Identifier) = expr (IdentifierExpr identifier)
         let call (callee: Identifier) (args: Expression list) = expr (FunctionCall(callee, None, args))
+        let literal (s: string) = expr (LiteralExpr (StringLit s))
         let whole = match Unifier.unalias storage with TyPrimitive "int" -> true | _ -> false
-        let read = call measuredTryScan [ text; spec; expr (LiteralExpr (StringLit (Dimension.text dimension))); expr (LiteralExpr (BoolLit whole)) ]
+        let display = MeasuredText.derivedDisplay dimension units |> Option.map fst |> Option.defaultValue ""
+        let read =
+            call measuredTryScan
+                ([ text; spec; literal (Dimension.text dimension); expr (LiteralExpr (BoolLit whole)) ]
+                 @ partArguments span dimension units
+                 @ [ literal display ])
         let number, bad = "__x", "__bad"
         let stored = if whole then call "float.toInt" [ name number; expr (TagExpr("round", None)) ] else name number
         expr (Match([ read ],
@@ -665,8 +670,8 @@ module internal StructuralInstances =
                 let result = typeExpr (TypeUnion [ typeExpr (TypeTag("some", Some written)); typeExpr (TypeTag("badScan", Some bad)) ])
                 let body =
                     match shape with
-                    | MeasureShape(dimension, storage, _) ->
-                        measuredScan span dimension storage (expr (IdentifierExpr textName)) (expr (IdentifierExpr specName))
+                    | MeasureShape(dimension, storage, units) ->
+                        measuredScan span dimension storage units (expr (IdentifierExpr textName)) (expr (IdentifierExpr specName))
                     | _ -> invalidOp "Scan is derived only for a measured value (see scannedShapeOf)"
                 typeExpr (TypeFunc(typeExpr (TypeTuple [ typeExpr (TypeName "string"); typeExpr (TypeName "string") ]), result)),
                 expr (Lambda([ textName, None; specName, None ], body, false))
@@ -720,9 +725,9 @@ module internal StructuralInstances =
         |> Option.bind (fun (ty, shape, vars) ->
             let shape =
                 match shape with
-                // `Format` takes each unit of a derived dimension's parts, for a spec's composite unit, `km/hr` (see
-                // `measuredFormat`).
-                | MeasureShape(dimension, storage, _) when ctxName = formatting && Dimension.isDerived dimension ->
+                // `Format` and `Scan` take each unit of a derived dimension's parts, for a spec's composite unit, `km/hr`,
+                // and a pace's, `/mi` (see `partArguments`).
+                | MeasureShape(dimension, storage, _) when (ctxName = formatting || ctxName = scanning) && Dimension.isDerived dimension ->
                     let parts = dimension |> List.collect (fun (id, _) -> Units.seenOf state (Dimension.ofBase id))
                     MeasureShape(dimension, storage, Units.seenOf state dimension @ parts)
                 | MeasureShape(dimension, storage, _) -> MeasureShape(dimension, storage, MeasuredText.unitsFor (Units.seenOf state) dimension)

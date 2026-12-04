@@ -204,12 +204,18 @@ composite of another dimension says what its units make. The compiler's `FormatS
 
 A `Time`'s spec whose type is `t` writes it as a clock (#3790): `__measuredTryFormat` hands it to `fmtClock`, in
 `prelude-time.nyx`, which writes the segments `[d.][hr:]min:s` with the segment lists' writer (`fmtSegmentsOf`), then
-pads the first number for `0` and fills the width, with `00:` or spaces. `FormatSpecs` names the dimension by its text,
-`Time`, as the helper does, and adds to NYX0307 on any other value that `t` is a `Time`'s.
+pads the first number for `0` and fills the width, with `00:` or spaces. With no precision the clock is rounded to the
+nanosecond first. A pace, a dimension whose parts are `Time` to the power 1 and one other to -1 (`clockPer`, from the
+parts and powers the derived `tryFormat` passes for composite units), goes to `fmtPace` when its spec before the last
+space ends in `t`: it finds the unit after the `/`, or, with none, the one after the `/` in the derived dimension's
+display unit, among the denominator's units, writes the number times that unit's scale as a clock, and appends `/` and
+the name. `FormatSpecs` names the dimension by its text, `Time`, as the helper does, finds a pace by its parts, and adds
+to NYX0307 on any other value that `t` is a `Time`'s.
 
 `Scan` is derived too, for a measured value stored as an `int` or a `float` (`StructuralInstances.scannedShapeOf`), so a
 string pattern's hole and a `scan` read one back. The derived `tryScan` calls `__measuredTryScan` with the text, the
-spec, the dimension's name and whether the storage is an `int`. That reads a clock loosely, writes the number it read by
+spec, the dimension's name, whether the storage is an `int`, and what a pace needs of the parts' units and the display
+unit. That reads a clock loosely, after taking off a pace's `/` and unit, writes the number it read by
 the spec again and keeps it only if that gives the text back, as every `tryScan` does; any other spec, or another
 dimension, is `#badScan`. The definition then makes the number, rounded for an `int`, a value of its type with the
 intrinsic `__nanyx_measured_of`, the inverse of `__nanyx_measured_storage`, which `Infer` types as the measured type
