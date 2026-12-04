@@ -378,9 +378,9 @@ let nanyxInUntil (stop: Threading.CancellationToken) (directory: string) (argume
 
 /// `nanyxIn` for `nanyx run` or `nanyx test` and their `arguments`, with `--watch`: run, and again on each change, in
 /// this process, until `stop` is cancelled (see `CliCommands.RunWatching`), `onRun` given each run's number as it starts
-/// and as it ends, with whether it has. The path is the first argument that isn't an option.
+/// and as it ends, with whether it has. The path is the last argument that isn't an option.
 let nanyxWatching (stop: Threading.CancellationToken) (directory: string) (arguments: string list) (onRun: int -> bool -> unit) : RunOutcome =
-    let path = arguments |> List.tail |> List.filter (fun argument -> not (argument.StartsWith "-")) |> List.truncate 1 |> Array.ofList
+    let path = arguments |> List.tail |> List.filter (fun argument -> not (argument.StartsWith "-")) |> List.rev |> List.truncate 1 |> Array.ofList
     inProcessWith (Some(testStore ())) None stop directory "" [] (fun shell ->
         CliCommands.RunWatching(shell, path, null, Func<Shell, int>(command arguments), Action<int, bool>(onRun)))
 

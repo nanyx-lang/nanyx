@@ -57,9 +57,19 @@ let ``nanyx run --watch builds and runs again in the same process on each change
 let ``nanyx run --watch stops a run still going when a file changes, and a build with errors waits for the next`` () =
     use directory = new TempDirectory()
     let script = Path.Combine(directory.Path, "watched.nyx")
-    File.WriteAllText(script, "def spin: int -> int = { n -> spin(n + 1) }\n\nprintln(spin(0))\n")
+    File.WriteAllText(script, "def spin: int -> int = { n -> spin(n + 1) }\n\nprintln(spin(dbg(0)))\n")
+    let channel = Path.Combine(directory.Path, "dbg.jsonl")
+    // The program is changed once it is running, as its dbg says, and not before its build has read it.
+    let running () =
+        let deadline = DateTime.UtcNow.AddMinutes 2.0
+        while not (File.Exists channel && FileInfo(channel).Length > 0L) do
+            Assert.True(DateTime.UtcNow < deadline, "The program never reached its dbg")
+            Thread.Sleep 50
     let outcome =
-        watching directory.Path [ "run"; "watched.nyx" ] [ Started, (fun () -> File.WriteAllText(script, "println(1 + )\n")); Ended, (fun () -> File.WriteAllText(script, "println(2)\n")) ]
+        watching
+            directory.Path
+            [ "run"; "--dbg-to"; "dbg.jsonl"; "watched.nyx" ]
+            [ Started, (fun () -> running (); File.WriteAllText(script, "println(1 + )\n")); Ended, (fun () -> File.WriteAllText(script, "println(2)\n")) ]
     Assert.Equal("2\n", outcome.StandardOutput)
     Assert.Contains("[watch] Run 1 stopped after", outcome.StandardError)
     Assert.Contains("error NYX", outcome.StandardError)

@@ -4,7 +4,8 @@ using NyxCompiler;
 /// Watches the directories of a program's code for a change to a source file or a manifest, for <c>nanyx run</c> to
 /// build it again: the browser host's serving (see <c>ServePage</c>) and <c>nanyx run --watch</c> and
 /// <c>nanyx test --watch</c> (see <c>RunWatching</c>). What a build writes, in a directory's <c>out</c> and
-/// <c>.nanyx</c>, is no change.
+/// <c>.nanyx</c>, is no change, and nor is a file whose text is what it was when it last changed: a save is often more
+/// than one write, and the events of one can come far apart.
 /// </summary>
 internal sealed class SourceWatcher : IDisposable
 {
@@ -14,7 +15,10 @@ internal sealed class SourceWatcher : IDisposable
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _changed = new(0);
     private readonly object _gate = new();
-    private string? _first;
+    /// <summary>The files that changed since the last change given, in the order they did.</summary>
+    private readonly List<string> _pending = [];
+    /// <summary>The text of each file a change was given for, as it was then, or null for one that was gone.</summary>
+    private readonly Dictionary<string, string?> _known = new(StringComparer.OrdinalIgnoreCase);
 
     public SourceWatcher(IEnumerable<string> directories) => Watch(directories);
 
@@ -37,7 +41,7 @@ internal sealed class SourceWatcher : IDisposable
                     {
                         lock (_gate)
                         {
-                            _first ??= change.FullPath;
+                            _pending.Add(change.FullPath);
                         }
 
                         _changed.Release();
@@ -56,27 +60,60 @@ internal sealed class SourceWatcher : IDisposable
 
     /// <summary>
     /// Waits for a change, and then for writes to stop for <see cref="Quiet"/>, and gives the full path of the first file
-    /// that changed since the last change it gave; <c>null</c> once <paramref name="stop"/> is cancelled.
+    /// whose text it changed; <c>null</c> once <paramref name="stop"/> is cancelled.
     /// </summary>
     public string? NextChange(CancellationToken stop)
     {
-        try
+        while (true)
         {
-            _changed.Wait(stop);
-            while (_changed.Wait(Quiet, stop))
+            try
             {
+                _changed.Wait(stop);
+                while (_changed.Wait(Quiet, stop))
+                {
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+
+            lock (_gate)
+            {
+                string? first = null;
+                foreach (var file in _pending.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var text = TextOf(file);
+                    if (!_known.TryGetValue(file, out var known) || known != text)
+                    {
+                        _known[file] = text;
+                        first ??= file;
+                    }
+                }
+
+                _pending.Clear();
+                if (first is not null)
+                {
+                    return first;
+                }
             }
         }
-        catch (OperationCanceledException)
+    }
+
+    /// <summary>The text of <paramref name="file"/>, or null when it is gone or can't be read.</summary>
+    private static string? TextOf(string file)
+    {
+        try
+        {
+            return File.ReadAllText(file);
+        }
+        catch (IOException)
         {
             return null;
         }
-
-        lock (_gate)
+        catch (UnauthorizedAccessException)
         {
-            var first = _first;
-            _first = null;
-            return first;
+            return null;
         }
     }
 
