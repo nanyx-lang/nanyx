@@ -29,6 +29,14 @@ type ManifestCompletion =
       /// Where what it replaces starts: what is written of it before the cursor.
       Start: int }
 
+/// The version being written in a manifest's `from = #version(...)`, and the package whose version it is.
+type ManifestVersion =
+    { /// The package the record, or the table's row, names.
+      Package: string
+      /// What a version written there replaces: the string written so far, or nothing, at the cursor.
+      Start: int
+      End: int }
+
 /// Hover and completion in a `.nyxp` manifest, by the fields of `nanyx/manifest`'s types and their doc comments (see
 /// `ManifestFields`), as in a literal of a type in a `.nyx` file. A manifest being typed often
 /// doesn't read, so both go by its tokens, not by the value `DataValue.read` makes of it: the brackets around the
@@ -157,6 +165,82 @@ module ManifestEditing =
             && tokens[index + 2].Kind = LeftParen
             && tokens[index + 3].Kind = StringLiteral)
         |> Option.map (fun index -> (textOf source tokens[index + 3]).Trim('"'))
+
+    /// Where the line the token `token` is on starts, as an offset: one more than the line break before it, which is -1
+    /// on the first line.
+    let private lineOf (source: string) (token: Token) =
+        if token.Start = 0 then -1 else source.LastIndexOf('\n', token.Start - 1)
+
+    /// The cell `column` of the table row on the line `line`, in the list opened by the token at `opened`: the indices of
+    /// the tokens between that row's `column`th and next `|`, empty if the row has no such cell.
+    let private cellOf (source: string) (tokens: Token array) (opened: int) (line: int) (column: int) =
+        let onLine = [ opened + 1 .. tokens.Length - 1 ] |> List.filter (fun index -> lineOf source tokens[index] = line)
+        let bars = onLine |> List.filter (fun index -> tokens[index].Kind = Bar)
+        if bars.Length > column + 1 then
+            onLine |> List.filter (fun index -> index > bars[column] && index < bars[column + 1])
+        else
+            []
+
+    /// The package the table row of the token at `at` names, if `at` is in the row's `from` cell: the string in its
+    /// `package` cell, by the columns the table's first row, its header, names.
+    let private packageOfRow (source: string) (tokens: Token array) (opened: int) (at: int) =
+        let row = lineOf source tokens[at]
+        let barsBefore = [ opened + 1 .. at - 1 ] |> List.filter (fun index -> tokens[index].Kind = Bar)
+        let column = (barsBefore |> List.filter (fun index -> lineOf source tokens[index] = row) |> List.length) - 1
+        match barsBefore |> List.tryHead |> Option.map (fun index -> lineOf source tokens[index]) with
+        | Some header when header <> row && column >= 0 ->
+            let named name index =
+                match cellOf source tokens opened header index with
+                | [ cell ] -> tokens[cell].Kind = Name && textOf source tokens[cell] = name
+                | _ -> false
+            let columns = (barsBefore |> List.filter (fun index -> lineOf source tokens[index] = header) |> List.length) - 1
+            [ 0 .. columns - 1 ]
+            |> List.tryFind (fun index -> named "from" column && named "package" index)
+            |> Option.bind (fun index ->
+                match cellOf source tokens opened row index with
+                | [ cell ] when tokens[cell].Kind = StringLiteral -> Some((textOf source tokens[cell]).Trim('"'))
+                | _ -> None)
+        | _ -> None
+
+    /// The version being written at `offset` in the manifest `source`, if the cursor is in the brackets of a `from`'s
+    /// `#version(...)`, before a string or in it, and the package whose version it is: the one the same record's
+    /// `package` names, or the same row's, in a table.
+    let versionAt (source: string) (offset: int) : ManifestVersion option =
+        let tokens = tokensOf source
+        let closed (token: Token) =
+            let text = textOf source token
+            text.Length >= 2 && text.EndsWith '"'
+        let inString =
+            tokens
+            |> Array.tryFindIndex (fun token -> token.Kind = StringLiteral && token.Start < offset && (offset < token.End || not (closed token)))
+        let paren =
+            match inString with
+            | Some index -> Some(index - 1)
+            | None -> tokens |> Array.tryFindIndexBack (fun token -> token.End <= offset)
+        match paren with
+        | Some paren when
+            paren >= 2
+            && tokens[paren].Kind = LeftParen
+            && tokens[paren - 1].Kind = Name
+            && textOf source tokens[paren - 1] = "version"
+            && tokens[paren - 2].Kind = Hash
+            ->
+            let hash = paren - 2
+            let frames, pending = framesAt source tokens hash
+            let frame = List.head frames
+            let package =
+                match frame.Shape with
+                | ListOf _ when frame.Opened >= 0 -> packageOfRow source tokens frame.Opened hash
+                | ListOf _ -> None
+                | _ when pending = Some "from" -> stringIn source tokens frame "package"
+                | _ -> None
+            let start, finish =
+                match inString with
+                | Some index when closed tokens[index] -> tokens[index].Start, tokens[index].End
+                | Some index -> tokens[index].Start, offset
+                | None -> offset, offset
+            package |> Option.map (fun package -> { Package = package; Start = start; End = finish })
+        | _ -> None
 
     /// A value as a manifest writes it, for a setting's default.
     let private written (value: DataValue) =

@@ -49,6 +49,13 @@ in progress.
   (`__host`), so that it can't clash with the program's names, and appends `__host.run(main)` to the module as its
   start. The entry point passed to `run` is at the attribute's span, so a mismatch there is the entry not fitting the
   host: `NYX0237`, reported at `@entry`, with the type the host expects and the one the entry has.
+- **A record entry is checked from the outside in.** `Library` gives inference the type of `run` for each `@entry` def
+  (`InferState.EntryRuns`). For an unannotated def whose value is a record literal, `EntryRecords.expect` settles the
+  variables of `run`'s parameter by the fields whose values name defs of known types, as the browser host's `update`
+  settles its model, and expects the literal at what is left, so `init` is checked against the model. `checkFields` then
+  constrains each field where it is written (`InferState.EntryFields`): a literal's mismatch is reported as any
+  literal's is, with the field it is in (`Diagnostics.inField`), another field's as `NYX0237` at the field (`Hosts.fieldMismatch`), and the entry is then not reported
+  as a whole.
 - **`run` ignores what the entry returns.** Its parameter is `[Console] () -> a`, not `() -> ()`, so that an entry
   whose block ends in an expression (`dbg(x)`) fits, and its value is dropped.
 - **`HostRuntime`** is declared in `nanyx/host.runtime`, a context with no members: the capability that lets code

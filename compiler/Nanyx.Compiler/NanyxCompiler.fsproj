@@ -110,6 +110,7 @@
     <Compile Include="RecordSpread.fs" />
     <Compile Include="CollectionLiterals.fs" />
     <Compile Include="ExpectedLiterals.fs" />
+    <Compile Include="EntryRecords.fs" />
     <Compile Include="FieldDefaults.fs" />
     <Compile Include="CharLiterals.fs" />
     <Compile Include="Unreached.fs" />

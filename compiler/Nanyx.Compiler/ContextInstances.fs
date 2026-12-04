@@ -489,12 +489,19 @@ let private otherInstanceInScope (env: TypeEnv) (state: InferState) (ctxName: Id
 /// `env`, when its arguments, as far as the constraints so far tell, still hold variables that `argTys` fit: a lambda
 /// checked against `[c, Emit(b)] () -> ()`, where `b` is a builder's own and still open, has the instance `Emit(b)` in
 /// scope, and a call inside it to a function that requires `Emit(int)` makes `b` an `int`, as calling the member `emit`
-/// with an `int` would (#2566). `None` when the nearest instance of the context is settled already, or the call doesn't
+/// with an `int` would (#2566). The instance is read as it was put in scope, so that a variable the calls before this
+/// one have made a union of tags is still the variable, which this call's tags may join: in a builder's block,
+/// `node(on = #dec) { ... }` and then `node(on = #inc) { ... }` each settle the block's `Children(a)`, which is then
+/// `Children(#dec | #inc)` (#3725). `None` when the nearest instance of the context is settled already, or the call doesn't
 /// fit it: a nearer one is never passed over for one further out. A variable a def's annotation writes is rigid, so
 /// settling one here is the error that check reports.
 let private settleInstanceInScope (env: TypeEnv) (state: InferState) (ctxName: Identifier) (argTys: Ty list) (span: SourceSpan) : InferState option =
     nearestInstance env state (fun name instanceArgs -> if name = ctxName then Some instanceArgs else None)
-    |> Option.bind (fun (_, instanceArgs) ->
+    |> Option.bind (fun (instance, resolvedArgs) ->
+        let instanceArgs =
+            match instance.Context with
+            | TyApply(_, written) when written.Length = resolvedArgs.Length -> written
+            | _ -> resolvedArgs
         let pairs = if instanceArgs.Length = argTys.Length then List.zip instanceArgs argTys else []
         if not pairs.IsEmpty
            && instanceArgs |> List.exists (TypeEnv.freeTyVars >> Set.isEmpty >> not)
@@ -707,10 +714,13 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                     // Until the def around the call is inferred, any variable of the type may turn out to stand for one
                     // its callers choose, so a union open to more tags is left to the compiler's own.
                     let rigid = argTys |> List.map TypeEnv.freeTyVars |> Set.unionMany
-                    // The instance in scope whose open arguments the call settles, found with what it settles.
+                    // The instance in scope whose open arguments the call settles, found with what it settles. It is
+                    // looked for at the call's arguments as settling leaves them: an argument that was a variable of
+                    // the call's own is now the instance's, which is how the instance reads (#3724).
                     let settledInScope (current: InferState) =
-                        settleInstanceInScope env current ctxName argTys calleeSpan
+                        settleInstanceInScope env current ctxName argTysAsRead calleeSpan
                         |> Option.bind (fun next ->
+                            let argTys = argTysAsRead |> List.map (resolveSoFar next)
                             instanceInScope env next ctxName argTys
                             |> Option.map (fun inScope ->
                                 found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env next calleeSpan ctxName argTys argTysAsRead))

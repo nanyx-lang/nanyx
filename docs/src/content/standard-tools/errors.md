@@ -1974,7 +1974,7 @@ body never calls them.
 def same: [Foo(_)] a -> a = { x -> x }  -- error NYX0236: The body of 'same' does not make this '_' a type its parameters or result name, ...
 ```
 
-# NYX0237: Entry point does not fit the host
+# NYX0237: Host can't run the entry point
 
 The definition marked `@entry` does not have the type its [host](../advanced/hosts) runs. The host is a
 function that takes the entry point, so the entry point must fit the type of its parameter. A command-line program runs
@@ -1990,6 +1990,10 @@ def main = { name: string -> println("Hello, {name}!") }  -- error NYX0237: It d
 The error is reported at `@entry`, and shows the type the host expects and the type the entry point has, with the
 contexts it requires, and names each context the entry point requires that the host doesn't provide. To fix it, give the entry point the shape the host
 expects: for a command-line program, a function that takes nothing.
+
+An entry point that is a record, as the [browser host](../advanced/hosts#the-browser-host)'s `init`, `update` and
+`view` are, is checked a field at a time: a field that doesn't fit is the error, at that field, with the type the host
+expects of it and the one it has.
 
 A component build, `nanyx build`, runs the entry point under the host's component root, which may provide fewer contexts
 than `nanyx run` does, and says so: the HTTP host's component root doesn't provide `KeyValue` yet, so a program that

@@ -187,7 +187,7 @@ module DiagnosticCodes =
     let NotACellArgument = code 234 "mut argument is not a cell" Severity.Error
     let MisplacedCellType = code 235 "Cell type inside another type" Severity.Error
     let UndeterminedContextType = code 236 "Context on a type no parameter or result has" Severity.Error
-    let EntryDoesNotFitHost = code 237 "Entry point does not fit the host" Severity.Error
+    let EntryDoesNotFitHost = code 237 "Host can't run the entry point" Severity.Error
     let HostRuntimeOutsideHost = code 238 "HostRuntime required outside a host" Severity.Error
     let ScriptRunValue = code 239 "Value the script computes as it runs, named outside it" Severity.Error
     let ContextsWithoutType = code 240 "Contexts written without a type on a value" Severity.Error
@@ -417,6 +417,11 @@ module Diagnostics =
     let withRelated (span: SourceSpan) (message: string) (diagnostic: Diagnostic) =
         if SourceSpan.isNone span then diagnostic
         else { diagnostic with Related = diagnostic.Related @ [ span, message ] }
+
+    /// `diagnostic`, a mismatch, saying it is in the field `field` of what `owner` names, as `of the entry point 'main'`:
+    /// a literal checked against a record's field reports what differs in it, and this says which field that is.
+    let inField (field: string) (owner: string) (diagnostic: Diagnostic) =
+        { diagnostic with Message = $"{diagnostic.Message}\n  in field '{field}' {owner}" }
 
     /// `diagnostic` as the module it is in reports it, rather than through an import of that module.
     let inItsModule (diagnostic: Diagnostic) = { diagnostic with Import = None }

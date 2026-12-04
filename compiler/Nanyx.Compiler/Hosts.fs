@@ -170,6 +170,38 @@ module Hosts =
     /// `names`, each in quotes, joined by commas: `'Console', 'Random'`.
     let private quoted (names: string list) = names |> List.map (fun name -> $"'{name}'") |> String.concat ", "
 
+    /// The contexts of the functions in `ty`, a function's or, for an entry that is a record, as the browser host's
+    /// `init`, `update` and `view` are, those of its fields'.
+    let rec private contextsOf (ty: Ty option) =
+        match ty |> Option.map Unifier.unalias with
+        | Some(TyFunc(_, _, contexts)) -> contexts
+        | Some(TyRecord(fields, _)) -> fields.Values |> Seq.collect (Some >> contextsOf) |> List.ofSeq
+        | _ -> []
+
+    /// The lines that name each context of `found`, or of `required`, that `expected` doesn't provide, under `host`,
+    /// if there are any.
+    let private missingContextLines (host: Host) (expected: Ty option) (found: Ty option) (required: Ty list) =
+        let provided = contextNames (contextsOf expected) |> Set.ofList
+        let missing = contextNames (contextsOf found @ required) |> List.distinct |> List.filter (provided.Contains >> not)
+        if missing.IsEmpty then ""
+        // A component root may provide fewer contexts than its core root (see `componentRootErrors`): the program
+        // may run under `nanyx run` all the same.
+        elif host.IsComponent then
+            let them = if missing.Length = 1 then "it" else "them"
+            $"\n  it doesn't provide {quoted missing}: a component build of '{host.Package}' can't provide {them} yet, though `nanyx run` may"
+        else $"\n  it doesn't provide {quoted missing}"
+
+    /// The error for the field `field` of `entry`, an entry point that is a record, whose value, at `span`, is of type
+    /// `found` where its host's `run` expects `expected` (see `EntryRecords`). It names each context the field requires
+    /// that `run` doesn't provide.
+    let fieldMismatch (entry: EntryPoint) (span: SourceSpan) (field: string) (found: Ty) (expected: Ty) =
+        let shown = Unifier.tysToDisplayStrings Source [ expected; found ]
+        Diagnostics.at
+            DiagnosticCodes.EntryDoesNotFitHost
+            span
+            $"Its field '{field}' doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host (Some expected) (Some found) []}"
+        |> Diagnostics.about entry.Name
+
     /// The error for an entry point that does not fit its host's `run`: `found` is the entry point's type, `required`
     /// the contexts it requires, and `expected` the type of `run`'s parameter, where they are known. It names each context
     /// the entry point requires that `run` doesn't provide.
@@ -185,27 +217,10 @@ module Hosts =
                 | _ -> ty)
         // Shown together, so that the variables are named alike in both.
         let shown = Unifier.tysToDisplayStrings Source [ defaultArg expected unknown; defaultArg withRequired unknown ]
-        // The contexts the entry point requires that the host's `run` doesn't provide, by name. An entry that is a record,
-        // as the browser host's `init`, `update` and `view` are, requires those of its functions.
-        let rec contextsOf (ty: Ty option) =
-            match ty |> Option.map Unifier.unalias with
-            | Some(TyFunc(_, _, contexts)) -> contexts
-            | Some(TyRecord(fields, _)) -> fields.Values |> Seq.collect (Some >> contextsOf) |> List.ofSeq
-            | _ -> []
-        let provided = contextNames (contextsOf expected) |> Set.ofList
-        let missing = contextNames (contextsOf found @ required) |> List.distinct |> List.filter (provided.Contains >> not)
-        let missingLines =
-            if missing.IsEmpty then ""
-            // A component root may provide fewer contexts than its core root (see `componentRootErrors`): the program
-            // may run under `nanyx run` all the same.
-            elif entry.Host.IsComponent then
-                let them = if missing.Length = 1 then "it" else "them"
-                $"\n  it doesn't provide {quoted missing}: a component build of '{entry.Host.Package}' can't provide {them} yet, though `nanyx run` may"
-            else $"\n  it doesn't provide {quoted missing}"
         Diagnostics.at
             DiagnosticCodes.EntryDoesNotFitHost
             entry.Argument
-            $"It doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingLines}"
+            $"It doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host expected found required}"
         |> Diagnostics.about entry.Name
 
     /// The error for an export marked `@component`, `export`, that requires contexts its host's root doesn't provide:
