@@ -11,11 +11,15 @@ import (
 
 -- Money ------------------------------------------------------------------------------------------
 
+dimension GBP(int)
+
+@baseUnit unit gbp: GBP
+unit p: GBP = 0.01gbp
+
 -- Prices are whole pence, so no rounding ever creeps in.
-def money: int -> string = { pence ->
-  def pounds = pence // 100
-  def rest = pence % 100
-  "£{pounds}." ++ string.padStart("{rest}", width = 2, fill = "0")
+def printMoney: GBP -> string = { amount ->
+  def pounds = amount // 1p / 100
+  "£{pounds:.2f}"
 }
 
 -- `text` in a column `width` bytes wide, on the left or the right.
@@ -36,17 +40,18 @@ def rule: int -> string = { width ->
 type Product = (
   sku: string
   name: string
-  price: int
+  price: GBP
   stock: int
 )
 
 def catalogue: list(Product) = [
-  Product(sku = "TEA", name = "Breakfast tea", price = 289, stock = 14)
-  Product(sku = "MLK", name = "Semi-skimmed milk", price = 125, stock = 30)
-  Product(sku = "BRD", name = "Sourdough loaf", price = 350, stock = 6)
-  Product(sku = "JAM", name = "Raspberry jam", price = 215, stock = 9)
-  Product(sku = "EGG", name = "Free-range eggs", price = 310, stock = 12)
-  Product(sku = "CHS", name = "Mature cheddar", price = 425, stock = 4)
+  | sku   | name                | price | stock |
+  | "TEA" | "Breakfast tea"     | 289p  | 14    |
+  | "MLK" | "Semi-skimmed milk" | 125p  | 30    |
+  | "BRD" | "Sourdough loaf"    | 350p  | 6     |
+  | "JAM" | "Raspberry jam"     | 215p  | 9     |
+  | "EGG" | "Free-range eggs"   | 310p  | 12    |
+  | "CHS" | "Mature cheddar"    | 425p  | 4     |
 ]
 
 -- The product with code `sku`.
@@ -80,8 +85,8 @@ def parseQuantity = { text, sku, qty ->
 type Priced = (
   name: string
   qty: int
-  each: int
-  cost: int
+  each: GBP
+  cost: GBP
 )
 
 -- `line` priced from `products`, as long as the product exists and there is enough of it.
@@ -91,11 +96,8 @@ def priceLine
     match findProduct(products, line.sku)
       | #unknownSku(sku) -> #unknownSku(sku)
       | #some(p) ->
-        if line.qty > p.stock
-          then #outOfStock(p.name)
-          else #some(
-            Priced(name = p.name, qty = line.qty, each = p.price, cost = p.price * line.qty)
-          )
+        if line.qty > p.stock then #outOfStock(p.name) else
+          #some(Priced(name = p.name, qty = line.qty, each = p.price, cost = p.price * line.qty))
   }
 
 -- Every line of an order read and priced. The first line that fails stops the order.
@@ -121,8 +123,8 @@ def explain = {
 
 -- Receipts ---------------------------------------------------------------------------------------
 
-def subtotal: list(Priced) -> int = {
-  | [] -> 0
+def subtotal: list(Priced) -> GBP = {
+  | [] -> 0gbp
   | [line, ...rest] -> line.cost + subtotal(rest)
 }
 
@@ -132,16 +134,16 @@ def itemCount: list(Priced) -> int = {
 }
 
 -- A tenth off orders of ten items or more, never more than £5.
-def discount: list(Priced) -> int = { lines ->
-  if itemCount(lines) >= 10 then math.min(subtotal(lines) // 10, 500) else 0
+def discount: list(Priced) -> GBP = { lines ->
+  if itemCount(lines) >= 10 then math.min(subtotal(lines) // 10, 5gbp) else 0gbp
 }
 
 def printLines: [Console] list(Priced) -> () = {
   | [] -> ()
   | [line, ...rest] ->
     println(
-      left(line.name, 20) ++ right("{line.qty}", 4) ++ " x " ++ right(money(line.each), 7) ++
-        right(money(line.cost), 9)
+      left(line.name, 20) ++ right("{line.qty}", 4) ++ " x " ++ right(printMoney(line.each), 7) ++
+        right(printMoney(line.cost), 9)
     )
 
     printLines(rest)
@@ -153,9 +155,13 @@ def printReceipt: [Console] string, list(Priced) -> () = { customer, lines ->
   println(rule(43))
   printLines(lines)
   println(rule(43))
-  println(left("Subtotal", 34) ++ right(money(subtotal(lines)), 9))
-  if off > 0 then println(left("Bulk discount", 34) ++ right("-" ++ money(off), 9))
-  println(left("Total ({itemCount(lines)} items)", 34) ++ right(money(subtotal(lines) - off), 9))
+  println(left("Subtotal", 34) ++ right(printMoney(subtotal(lines)), 9))
+  if off > 0p then println(left("Bulk discount", 34) ++ right("-" ++ printMoney(off), 9))
+
+  println(
+    left("Total ({itemCount(lines)} items)", 34) ++ right(printMoney(subtotal(lines) - off), 9)
+  )
+
   println("")
 }
 
@@ -189,8 +195,8 @@ def printStock: [Console] list(Product) -> () = {
     printStock(rest)
 }
 
-def stockValue: list(Product) -> int = {
-  | [] -> 0
+def stockValue: list(Product) -> GBP = {
+  | [] -> 0gbp
   | [p, ...rest] -> p.price * p.stock + stockValue(rest)
 }
 
@@ -267,55 +273,51 @@ def calculate: [Console] string -> () = { program ->
 
 -- Statistics -------------------------------------------------------------------------------------
 
-def sum: list(int) -> int = { xs ->
-  list.fold(xs, 0, { a, b -> a + b })
+def sum: list(GBP) -> GBP = { xs ->
+  list.fold(xs, 0gbp, { a, b -> a + b })
 }
 
-def largest: list(int) -> int = { xs ->
-  list.fold(xs, 0, { a, b -> math.max(a, b) })
+def largest: list(GBP) -> GBP = { xs ->
+  list.fold(xs, 0gbp, { a, b -> math.max(a, b) })
 }
 
 -- `x` put into the sorted list `xs` where it belongs.
-def insert: int, list(int) -> list(int) = { x, xs ->
+def insert: GBP, list(GBP) -> list(GBP) = { x, xs ->
   match xs
     | [] -> [x]
     | [y, ...rest] -> if x <= y then [x, y, ...rest] else [y, ...insert(x, rest)]
 }
 
-def sort: list(int) -> list(int) = { xs ->
+def sort: list(GBP) -> list(GBP) = { xs ->
   list.fold(xs, [], { sorted, x -> insert(x, sorted) })
 }
 
-def median: list(int) -> int = { xs ->
+def median: list(GBP) -> GBP = { xs ->
   def sorted = sort(xs)
   def n = list.length(sorted)
   def middle = list.head(list.skip(sorted, n // 2))
 
   match middle
     | #some(m) -> m
-    | #empty -> 0
+    | #empty -> 0gbp
 }
 
-def showInt: int -> string = { n ->
-  "{n}"
+def showInts: list(GBP) -> string = { xs ->
+  string.join(list.map(xs, printMoney), ", ")
 }
 
-def showInts: list(int) -> string = { xs ->
-  string.join(list.map(xs, showInt), ", ")
-}
+-- Hourly takings in pounds, from opening at 8 until closing at 6.
+def takings = [12gbp, 30gbp, 41gbp, 25gbp, 18gbp, 52gbp, 47gbp, 22gbp, 15gbp, 33gbp]
 
--- Hourly takings in whole pounds, from opening at 8 until closing at 6.
-def takings = [12, 30, 41, 25, 18, 52, 47, 22, 15, 33]
-
-def printHours: [Console] int, list(int) -> () = { hour, amounts ->
+def printHours = { hour, amounts ->
   match amounts
     | [] -> ()
     | [amount, ...rest] ->
-      println(right("{hour}:00", 6) ++ " " ++ right("£{amount}", 4) ++ " " ++ bar(amount // 3))
+      println("{right("{hour}:00", 6)} {right(printMoney(amount), 4)} {bar(amount // 3gbp)}")
       printHours(hour + 1, rest)
 }
 
-def busiest: int, int, int, list(int) -> int = { hour, bestHour, best, amounts ->
+def busiest: int, int, GBP, list(GBP) -> int = { hour, bestHour, best, amounts ->
   match amounts
     | [] -> bestHour
     | [amount, ...rest] ->
@@ -353,7 +355,7 @@ def main = {
 
   heading("Stock")
   printStock(catalogue)
-  println("Stock value: " ++ money(stockValue(catalogue)))
+  println("Stock value: " ++ printMoney(stockValue(catalogue)))
   println("Running low: " ++ string.join(names(lowStock(catalogue)), ", "))
 
   heading("Till calculator")
@@ -368,10 +370,10 @@ def main = {
 
   heading("Takings")
   printHours(8, takings)
-  println("Total:   £{sum(takings)}")
-  println("Best:    £{largest(takings)} at {busiest(8, 8, 0, takings)}:00")
-  println("Median:  £{median(takings)}")
-  println("Sorted:  " ++ showInts(sort(takings)))
-  def quiet = list.filter(takings, { n -> n < 20 })
-  println("Quiet hours: {list.length(quiet)} (" ++ showInts(quiet) ++ ")")
+  println("Total:   {printMoney(sum(takings))}")
+  println("Best:    {printMoney(largest(takings))} at {busiest(8, 8, 0gbp, takings)}:00")
+  println("Median:  {printMoney(median(takings))}")
+  println("Sorted:  {showInts(sort(takings))}")
+  def quiet = list.filter(takings, { n -> n < 20gbp })
+  println("Quiet hours: {list.length(quiet)} ({showInts(quiet)})")
 }
