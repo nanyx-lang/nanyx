@@ -1,0 +1,150 @@
+using System.Diagnostics;
+using Nanyx.Runtime;
+using NyxCompiler;
+
+/// <summary>
+/// <c>nanyx run --watch</c> and <c>nanyx test --watch</c>: a run, and then another in the same process each time the
+/// program's code changes, as the browser host's serving builds again (see <see cref="SourceWatcher"/>). The process
+/// stays warm, so a run after the first is spared the start of a new one.
+/// </summary>
+internal static partial class CliCommands
+{
+    /// <summary>
+    /// Runs <paramref name="runOnce"/>, a run of the script, file or package <paramref name="path"/> names (none for the
+    /// shell's directory's package), and again each time a source file or a manifest of it, or of a local dependency of
+    /// it, changes (see <see cref="SourceWatcher.NextChange"/>), until Ctrl+C or the shell's Stop: a run still going then
+    /// is stopped first. A line on stderr says what started each run, and how it ended and how long it took. A run sees
+    /// the end of its input at once. <paramref name="onRun"/> is given each run's number as it starts and as it ends, with whether it has, for the tests.
+    /// </summary>
+    internal static int RunWatching(Shell shell, string[] path, string? host, Func<Shell, int> runOnce, Action<int, bool>? onRun = null)
+    {
+        if (!TrySinglePath(shell, path.Take(1).ToArray(), out var single))
+        {
+            return UsageError;
+        }
+
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(shell.Stop);
+        ConsoleCancelEventHandler interrupted = (_, pressed) =>
+        {
+            pressed.Cancel = true;
+            stopping.Cancel();
+        };
+        var own = shell.Io.IsInherited;
+        if (own)
+        {
+            Console.CancelKeyPress += interrupted;
+        }
+
+        try
+        {
+            using var watcher = new SourceWatcher(WatchedRoots(shell, single, host));
+            var cause = "started";
+            for (var number = 1; ; number++)
+            {
+                shell.Error.WriteLine($"[watch] Run {number}: {cause} (Ctrl+C to stop)");
+                using var run = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
+                // The process's own input is the watch's, which a run would compete for.
+                var runShell = shell with { Io = own ? ProgramIo.WithoutInput : shell.Io, Stop = run.Token };
+                var timer = Stopwatch.StartNew();
+                onRun?.Invoke(number, false);
+                var running = Task.Run(() => runOnce(runShell));
+                var changing = Task.Run(() => watcher.NextChange(stopping.Token));
+                if (Task.WaitAny(running, changing) == 1)
+                {
+                    run.Cancel();
+                }
+
+                var exitCode = running.Result;
+                var took = $"{timer.Elapsed.TotalSeconds:0.00} s";
+                shell.Error.WriteLine(run.IsCancellationRequested
+                    ? $"[watch] Run {number} stopped after {took}"
+                    : $"[watch] Run {number} ended in {took}, with exit code {exitCode}: waiting for a change");
+                onRun?.Invoke(number, true);
+                watcher.Watch(WatchedRoots(shell, single, host));
+                if (changing.Result is not { } changed)
+                {
+                    return 0;
+                }
+
+                cause = $"{shell.DisplayPath(changed)} changed";
+            }
+        }
+        finally
+        {
+            if (own)
+            {
+                Console.CancelKeyPress -= interrupted;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The usage error for <c>--watch</c> given with the first of <paramref name="options"/> that is given, each an option
+    /// and its name, which runs once and can't be watched; null when none is.
+    /// </summary>
+    private static int? Unwatched(Shell shell, params (bool Given, string Name)[] options)
+    {
+        if (options.FirstOrDefault(option => option.Given) is not { Given: true, Name: var name })
+        {
+            return null;
+        }
+
+        shell.Error.WriteLine($"error: --watch runs again on each change, which can't be done with {name}: give one or the other.");
+        return UsageError;
+    }
+
+    /// <summary>
+    /// The directories whose code a run of what <paramref name="single"/> names is built from (none for the shell's
+    /// directory's package), under the host <paramref name="host"/> if it names one: a package's, and its local
+    /// dependencies' (see <see cref="WatchedRoots(Shell, Package)"/>); for a file of a package, that package's; and for
+    /// a script, its directory. What can't be found is left out, to be watched once it can be.
+    /// </summary>
+    private static IEnumerable<string> WatchedRoots(Shell shell, string? single, string? host)
+    {
+        if (single is not null && !IsPackagePath(shell, single))
+        {
+            var file = shell.FullPath(single);
+            if (PackageModule.fileOf(file) is not { } manifest)
+            {
+                return [Path.GetDirectoryName(file)!];
+            }
+
+            single = manifest.Value.Root;
+        }
+
+        // What finding it says is the run's to say.
+        var quiet = shell with { Out = TextWriter.Null, Error = TextWriter.Null };
+        if (TryFindPackage(quiet, single, host, out var package, out _))
+        {
+            return WatchedRoots(shell, package);
+        }
+
+        return TryFindManifest(quiet, single, out var manifestPath, out _) ? [Path.GetDirectoryName(manifestPath)!] : [];
+    }
+
+    /// <summary>
+    /// The directories of <paramref name="package"/> and of each package it depends on, however deep, that isn't in the
+    /// package cache: those found by their path.
+    /// </summary>
+    private static IEnumerable<string> WatchedRoots(Shell shell, Package package)
+    {
+        var cache = Path.TrimEndingDirectorySeparator(Path.GetFullPath(shell.Packages.Cache)) + Path.DirectorySeparatorChar;
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(Package each)
+        {
+            var root = Path.GetFullPath(each.Manifest.Root);
+            if (root.StartsWith(cache, StringComparison.OrdinalIgnoreCase) || !found.Add(root))
+            {
+                return;
+            }
+
+            foreach (var dependency in each.Dependencies)
+            {
+                Add(dependency);
+            }
+        }
+
+        Add(package);
+        return found;
+    }
+}

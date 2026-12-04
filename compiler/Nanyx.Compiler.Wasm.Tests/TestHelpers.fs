@@ -376,6 +376,14 @@ let nanyxInWithVariables (directory: string) (variables: (string * string) list)
 let nanyxInUntil (stop: Threading.CancellationToken) (directory: string) (arguments: string list) : RunOutcome =
     inProcessWith None None stop directory "" [] (command arguments)
 
+/// `nanyxIn` for `nanyx run` or `nanyx test` and their `arguments`, with `--watch`: run, and again on each change, in
+/// this process, until `stop` is cancelled (see `CliCommands.RunWatching`), `onRun` given each run's number as it starts
+/// and as it ends, with whether it has. The path is the last argument that isn't an option.
+let nanyxWatching (stop: Threading.CancellationToken) (directory: string) (arguments: string list) (onRun: int -> bool -> unit) : RunOutcome =
+    let path = arguments |> List.tail |> List.filter (fun argument -> not (argument.StartsWith "-")) |> List.rev |> List.truncate 1 |> Array.ofList
+    inProcessWith (Some(testStore ())) None stop directory "" [] (fun shell ->
+        CliCommands.RunWatching(shell, path, null, Func<Shell, int>(command arguments), Action<int, bool>(onRun)))
+
 /// `nanyxInUntil`, with the environment variables `variables`.
 let nanyxInUntilWith (stop: Threading.CancellationToken) (directory: string) (variables: (string * string) list) (arguments: string list) : RunOutcome =
     inProcessWith None None stop directory "" variables (command arguments)
@@ -1385,7 +1393,7 @@ let testBuildOf (directory: TempDirectory) : byte array * Diagnostic list =
 /// Each test of the test build `wasm`, by its full name, run as `nanyx test` runs it, with `seed` and a time limit of
 /// `timeout`, a `#io` test in this process's directory.
 let runTestsOf (wasm: byte array) (seed: int64) (timeout: TimeSpan) : Map<string, Nanyx.Runtime.TestRun> =
-    match Nanyx.Runtime.WasmTester.run wasm (Directory.GetCurrentDirectory()) [] (fun _ -> true) seed timeout None Nanyx.Runtime.Unrecorded ignore with
+    match Nanyx.Runtime.WasmTester.run wasm (Directory.GetCurrentDirectory()) [] (fun _ -> true) seed timeout None Nanyx.Runtime.Unrecorded System.Threading.CancellationToken.None ignore with
     | Ok runs -> runs |> List.map (fun run -> run.Test.FullName, run) |> Map.ofList
     | Error error -> failwith $"%A{error}"
 

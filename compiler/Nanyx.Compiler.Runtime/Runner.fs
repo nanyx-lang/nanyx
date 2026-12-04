@@ -1,6 +1,7 @@
 namespace Nanyx.Runtime
 
 open System
+open System.Threading
 open Wasmtime
 open Nanyx.Runtime.Recording
 
@@ -45,11 +46,16 @@ type RunError =
     /// The program, replaying a recording, asked for something other than what the recording holds next: why, and the
     /// stack where it asked, innermost first (see `RecordedImports`).
     | ReplayDiverged of message: string * stack: Frame list
+    /// The program was stopped from outside before it ended, as `nanyx run --watch` stops a run when a file changes.
+    | Stopped
 
 /// Where a program's standard streams are, and which environment variables it sees.
 type ProgramIo =
     /// This process's own stdin, stdout, stderr and environment variables.
     | Inherited
+    /// This process's stdout, stderr and environment variables, and no input: the program's stdin is at its end at once,
+    /// as a run `nanyx run --watch` starts sees it.
+    | WithoutInput
     /// Stdin is the file `input`. What the program writes to stdout goes to `output`, and
     /// what it writes to stderr goes to `error`, each in the order it was written. The program's environment variables
     /// are `variables`, each a name and its value. Tests use this to run a program in their own process.
@@ -104,6 +110,15 @@ module WasmRunner =
                     .WithInheritedStandardError()
                     .WithInheritedEnvironment())
             ignore
+        | WithoutInput ->
+            let input = IO.Path.GetTempFileName()
+            store.SetWasiConfiguration(
+                wasi
+                    .WithStandardInput(input)
+                    .WithInheritedStandardOutput()
+                    .WithInheritedStandardError()
+                    .WithInheritedEnvironment())
+            fun () -> IO.File.Delete input
         | Redirected(input, output, error, variables) ->
             let outputFile = IO.Path.GetTempFileName()
             let errorFile = IO.Path.GetTempFileName()
@@ -261,8 +276,10 @@ module WasmRunner =
     /// `start` if it is given and the module exports it, and gives what `read` makes of the instance afterwards: `None`
     /// when the program ended itself, through `proc_exit` with exit code 0, so there is no instance or it stopped without
     /// freeing what it held. Also gives what `inspect` makes of the instance once the program has stopped, however it
-    /// stopped: `None` only when it was never instantiated. The store is gone once it returns.
+    /// stopped: `None` only when it was never instantiated. A program still running when `stop` is cancelled is
+    /// interrupted, and ends as `Stopped`. The store is gone once it returns.
     let private executeIn
+        (stop: CancellationToken)
         (configure: Store -> unit)
         (program: Program)
         (start: string option)
@@ -275,7 +292,12 @@ module WasmRunner =
         : Result<'a, RunError> * 'b option =
         // On a thread of its own, so that the guest's stack limit comes before the end of the thread's (see `ProgramStack`).
         ProgramStack.run <| fun () ->
-        use engine = ProgramStack.engine (if profiled.IsSome then GuestProfiler.Configure else id)
+        // Only a run that can be stopped pays for the checks that let it be (see `Config.WithEpochInterruption`).
+        let stoppable = stop.CanBeCanceled
+        use engine =
+            ProgramStack.engine (fun config ->
+                let config = if profiled.IsSome then GuestProfiler.Configure config else config
+                if stoppable then config.WithEpochInterruption true else config)
         match compile engine program with
         | Error err -> Error err, None
         | Ok module' ->
@@ -299,6 +321,8 @@ module WasmRunner =
             let reported = ref None
             CrashImport.defineWith linker reported (ref false) (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
             configure store
+            if stoppable then store.SetEpochDeadline 1UL
+            use _ = stop.Register(fun () -> engine.IncrementEpoch())
             let mutable instantiated = None
             let outcome =
                 try
@@ -316,6 +340,7 @@ module WasmRunner =
                         with :? WasmtimeException as ex when exitedCleanly ex -> Ok (read None)
                 with
                 | :? WasmtimeException as ex when exitedCleanly ex -> Ok (read None)
+                | :? TrapException as trap when stoppable && trap.Type = TrapCode.Interrupt -> Error Stopped
                 | :? WasmtimeException as ex when ex.ExitCode.HasValue -> Error (Exited ex.ExitCode.Value)
                 | :? WasmtimeException as ex -> Error(trapped (spanTable program) reported.Value ex)
             // The profile is of the whole run, however it ended.
@@ -337,6 +362,7 @@ module WasmRunner =
     /// `executeIn`, with the program's standard streams `io`, its command-line arguments `arguments`, its name first, and
     /// the directories it may reach, `directories`, its current directory first (see `configureIo`).
     let private executeInspecting
+        (stop: CancellationToken)
         (io: ProgramIo)
         (arguments: string list)
         (directories: string list)
@@ -351,12 +377,12 @@ module WasmRunner =
         : Result<'a, RunError> * 'b option =
         let mutable finish = ignore
         try
-            executeIn (fun store -> finish <- configureIo io arguments directories store) program start read inspect listener profiled dbg recording
+            executeIn stop (fun store -> finish <- configureIo io arguments directories store) program start read inspect listener profiled dbg recording
         finally
             finish ()
 
     let private execute (io: ProgramIo) (arguments: string list) (directories: string list) (program: Program) (start: string option) (read: Instance option -> 'a) : Result<'a, RunError> =
-        executeInspecting io arguments directories program start read ignore None None Probing.leftToProgram None |> fst
+        executeInspecting CancellationToken.None io arguments directories program start read ignore None None Probing.leftToProgram None |> fst
 
     /// The value of the exported global `name` of `instance`, an `i32` or an `i64`: 0 when it does not export it.
     let private globalValue (instance: Instance) (name: string) : int64 =
@@ -380,21 +406,25 @@ module WasmRunner =
     /// `runBinary`, with each `dbg` the program reaches given to `dbg`, which says whether it dealt with it: one it didn't,
     /// the program writes to its stderr (see `Probing.defineDbg`). `nanyx run --dbg-to` writes them to a channel.
     let runBinaryWithDbg (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (dbg: DbgHit -> bool) : Result<unit, RunError> =
-        executeInspecting io arguments directories (Binary wasm) None ignore ignore None None dbg None |> fst
+        executeInspecting CancellationToken.None io arguments directories (Binary wasm) None ignore ignore None None dbg None |> fst
+
+    /// `runBinaryWithDbg`, interrupted if it is still running when `stop` is cancelled, when it ends as `Stopped`.
+    let runBinaryUntil (stop: CancellationToken) (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (dbg: DbgHit -> bool) : Result<unit, RunError> =
+        executeInspecting stop io arguments directories (Binary wasm) None ignore ignore None None dbg None |> fst
 
     /// `runBinary`, with the program's debug probes answered by `listener` (see `IProbeListener`).
     let runListening (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (listener: IProbeListener) : Result<unit, RunError> =
-        executeInspecting io arguments directories (Binary wasm) None ignore ignore (Some listener) None Probing.leftToProgram None |> fst
+        executeInspecting CancellationToken.None io arguments directories (Binary wasm) None ignore ignore (Some listener) None Probing.leftToProgram None |> fst
 
     /// `runBinary`, with Wasmtime's guest profiler sampling the run every `profileInterval`, giving `profiled` the profile,
     /// in the Firefox profiler's format, once it has stopped, or why it couldn't be written (see `GuestProfiler`).
     let runProfiled (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (profiled: Result<byte array, string> -> unit) (dbg: DbgHit -> bool) : Result<unit, RunError> =
-        executeInspecting io arguments directories (Binary wasm) None ignore ignore None (Some profiled) dbg None |> fst
+        executeInspecting CancellationToken.None io arguments directories (Binary wasm) None ignore ignore None (Some profiled) dbg None |> fst
 
     /// Runs the module `wasm`, which exports its start function as `start` rather than running it when instantiated, with
     /// its calls of WASI recorded or replayed as `mode` says (see `RecordedImports`).
     let runRecorded (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (start: string) (mode: RecordingMode) : Result<unit, RunError> =
-        executeInspecting io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some (mode, RecordingWatch.none)) |> fst
+        executeInspecting CancellationToken.None io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some (mode, RecordingWatch.none)) |> fst
 
     /// `runListening` for a module, `wasm`, that exports its start function as `start`, recorded or replayed as `mode`
     /// says (see `runRecorded`): each call marked with the statement probes the program has passed, and given to `called`.
@@ -421,7 +451,7 @@ module WasmRunner =
                 member _.Written() = listener.Written()
                 member _.Crashed message = listener.Crashed message }
         let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed; Echoes = echoes; WritesUnchecked = false }
-        executeInspecting io arguments directories (Binary wasm) (Some start) ignore ignore (Some counting) None Probing.leftToProgram (Some (mode, watch)) |> fst
+        executeInspecting CancellationToken.None io arguments directories (Binary wasm) (Some start) ignore ignore (Some counting) None Probing.leftToProgram (Some (mode, watch)) |> fst
 
     /// The imports of the module `wasm` a recording can't hold yet (see `RecordedImports.unsupported`), or why it isn't a
     /// module.
@@ -432,6 +462,7 @@ module WasmRunner =
     /// What `runCounting` gives, for any `Program`.
     let private counting (io: ProgramIo) (arguments: string list) (directories: string list) (start: string) (globals: string array) (dbg: DbgHit -> bool) (program: Program) =
         executeInspecting
+            CancellationToken.None
             io
             arguments
             directories

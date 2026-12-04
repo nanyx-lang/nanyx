@@ -200,7 +200,9 @@ module WasmTester =
               Calls = calls }
 
     /// `run`, with each test's probes answered by `listener`, if there is one, and `starting` called before each test.
-    let private runAll (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+    /// A run still going when `stop` is cancelled is interrupted, and no test after it runs: the run is `Stopped`, and the
+    /// test it interrupted isn't reported.
+    let private runAll (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (stop: CancellationToken) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
         use engine = ProgramStack.engine (fun config -> config.WithEpochInterruption true)
         match WasmRunner.compile engine (Binary wasm) with
         | Error error -> Error error
@@ -208,15 +210,17 @@ module WasmTester =
             use module' = module'
             let table = SpanTable.read wasm
             let recording = if recording = Recorded && not (List.isEmpty (RecordedImports.unsupported module')) then Unrecorded else recording
-            TestTable.read wasm
-            |> List.indexed
-            |> List.filter (snd >> selected)
-            |> List.map (fun (index, test) ->
-                starting ()
-                let run = runOne engine module' table directory variables seed timeout start recording listener index test
-                report run
-                run)
-            |> Ok
+            // A test is interrupted at the next epoch, as one that runs too long is.
+            use _ = stop.Register(fun () -> engine.IncrementEpoch())
+            let runs = ResizeArray()
+            for index, test in TestTable.read wasm |> List.indexed |> List.filter (snd >> selected) do
+                if not stop.IsCancellationRequested then
+                    starting ()
+                    let run = runOne engine module' table directory variables seed timeout start recording listener index test
+                    if not stop.IsCancellationRequested then
+                        report run
+                        runs.Add run
+            if stop.IsCancellationRequested then Error Stopped else Ok(List.ofSeq runs)
 
     /// Runs the tests of the test build `wasm` (see `TestTable`) that `selected` chooses, one at a time and each in an
     /// instance of its own, with `seed` for their `Random`, stopping each that runs for longer than `timeout`, and gives
@@ -224,12 +228,13 @@ module WasmTester =
     /// variables `variables`. A build that exports its start function gives its name, `start`, and its tests' calls go
     /// as `recording` says: recorded, for each test's trace, unless the build makes a call a recording can't hold (see
     /// `RecordedImports.unsupported`), when they are made unrecorded; or answered from a trace. Gives the runs, in the
-    /// order of their indexes, or why the build can't be run.
-    let run (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (report: TestRun -> unit) : Result<TestRun list, RunError> =
-        runAll wasm directory variables selected seed timeout start recording None ignore report
+    /// order of their indexes, or why the build can't be run. Once `stop` is cancelled, the test running is interrupted and
+    /// no other runs, and the run is `Stopped`.
+    let run (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (stop: CancellationToken) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+        runAll wasm directory variables selected seed timeout start recording None stop ignore report
 
     /// `run`, for a build with debug probes, under the debugger (`nanyx test --debug`): each test's probes are answered by
     /// `listener`, `starting` is called before each test starts, its frames being new, and no test is stopped for running
     /// long. Its calls of what is outside it are made, and not recorded.
     let runListening (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (listener: IProbeListener) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
-        runAll wasm directory variables selected seed defaultTimeout None Unrecorded (Some listener) starting report
+        runAll wasm directory variables selected seed defaultTimeout None Unrecorded (Some listener) CancellationToken.None starting report

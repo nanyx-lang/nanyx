@@ -1,0 +1,147 @@
+using NyxCompiler;
+
+/// <summary>
+/// Watches the directories of a program's code for a change to a source file or a manifest, for <c>nanyx run</c> to
+/// build it again: the browser host's serving (see <c>ServePage</c>) and <c>nanyx run --watch</c> and
+/// <c>nanyx test --watch</c> (see <c>RunWatching</c>). What a build writes, in a directory's <c>out</c> and
+/// <c>.nanyx</c>, is no change, and nor is a file whose text is what it was when it last changed: a save is often more
+/// than one write, and the events of one can come far apart.
+/// </summary>
+internal sealed class SourceWatcher : IDisposable
+{
+    /// <summary>How long writes must have stopped for before a change is given: an editor's save is often more than one write.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(200);
+
+    private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _changed = new(0);
+    private readonly object _gate = new();
+    /// <summary>The files that changed since the last change given, in the order they did.</summary>
+    private readonly List<string> _pending = [];
+    /// <summary>The text of each file a change was given for, as it was then, or null for one that was gone.</summary>
+    private readonly Dictionary<string, string?> _known = new(StringComparer.OrdinalIgnoreCase);
+
+    public SourceWatcher(IEnumerable<string> directories) => Watch(directories);
+
+    /// <summary>Watches each of <paramref name="directories"/>, and what is under it, that isn't watched already.</summary>
+    public void Watch(IEnumerable<string> directories)
+    {
+        lock (_gate)
+        {
+            foreach (var directory in directories.Select(Path.GetFullPath).Where(Directory.Exists))
+            {
+                if (_watchers.ContainsKey(directory))
+                {
+                    continue;
+                }
+
+                var watcher = new FileSystemWatcher(directory) { IncludeSubdirectories = true };
+                void Changed(object _, FileSystemEventArgs change)
+                {
+                    if (IsSource(directory, change.FullPath))
+                    {
+                        lock (_gate)
+                        {
+                            _pending.Add(change.FullPath);
+                        }
+
+                        _changed.Release();
+                    }
+                }
+
+                watcher.Changed += Changed;
+                watcher.Created += Changed;
+                watcher.Deleted += Changed;
+                watcher.Renamed += (sender, renamed) => Changed(sender, renamed);
+                watcher.EnableRaisingEvents = true;
+                _watchers[directory] = watcher;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits for a change, and then for writes to stop for <see cref="Quiet"/>, and gives the full path of the first file
+    /// whose text it changed; <c>null</c> once <paramref name="stop"/> is cancelled.
+    /// </summary>
+    public string? NextChange(CancellationToken stop)
+    {
+        while (true)
+        {
+            try
+            {
+                _changed.Wait(stop);
+                while (_changed.Wait(Quiet, stop))
+                {
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+
+            lock (_gate)
+            {
+                string? first = null;
+                foreach (var file in _pending.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var text = TextOf(file);
+                    if (!_known.TryGetValue(file, out var known) || known != text)
+                    {
+                        _known[file] = text;
+                        first ??= file;
+                    }
+                }
+
+                _pending.Clear();
+                if (first is not null)
+                {
+                    return first;
+                }
+            }
+        }
+    }
+
+    /// <summary>The text of <paramref name="file"/>, or null when it is gone or can't be read.</summary>
+    private static string? TextOf(string file)
+    {
+        try
+        {
+            return File.ReadAllText(file);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether a change to <paramref name="file"/> under the watched directory <paramref name="root"/> means building
+    /// again: a source file or a manifest, but none of what a build writes, in <c>out</c> and <c>.nanyx</c>.
+    /// </summary>
+    private static bool IsSource(string root, string file)
+    {
+        var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+        var extension = Path.GetExtension(file);
+        return !relative.StartsWith("out/", StringComparison.Ordinal)
+            && !relative.StartsWith(".nanyx/", StringComparison.Ordinal)
+            && (extension == ".nyx" || extension == ManifestModule.extension);
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            foreach (var watcher in _watchers.Values)
+            {
+                watcher.Dispose();
+            }
+
+            _watchers.Clear();
+        }
+
+        // The semaphore is left to the collector: a watcher's event already raised may still release it.
+    }
+}
