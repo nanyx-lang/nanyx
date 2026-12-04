@@ -63,6 +63,7 @@
     <Compile Include="OrderingOperators.fs" />
     <Compile Include="AttachedOperators.fs" />
     <Compile Include="OperatorContexts.fs" />
+    <Compile Include="MeasuredHelp.fs" />
     <Compile Include="NumericLiterals.fs" />
     <Compile Include="MeasuredText.fs" />
     <Compile Include="Units.fs" />
@@ -105,6 +106,7 @@
     <Compile Include="PatternPurity.fs" />
     <Compile Include="MemoryCells.fs" />
     <Compile Include="MisspelledFields.fs" />
+    <Compile Include="MeasuredMismatches.fs" />
     <Compile Include="ScopedCalls.fs" />
     <Compile Include="Loops.fs" />
     <Compile Include="RecordSpread.fs" />

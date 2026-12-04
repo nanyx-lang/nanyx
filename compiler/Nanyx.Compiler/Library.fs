@@ -605,10 +605,12 @@ module Compiler =
                         // to write them (see `DimensionDivisions`).
                         | None, None when (dividedDimensions span).IsSome -> (dividedDimensions span).Value
                         | None, None ->
+                            let measured found = MeasuredMismatches.diagnose state desugared (SourceSpan.textIn (normalizeSource source)) (Unifier.apply subst >> Unifier.typeText state.TypeDefs) span found message
                             match kind with
                             // Outside a nominal type's home module, a value of its shape is no value of it: the error says
                             // why, and how to make one.
-                            | NominalShape(nominal, isPrivate, shape) when not (Visibility.inNominalHome state nominal span) ->
+                            | NominalShape(nominal, _, shape, given, path) when MeasuredMismatches.isDimension state nominal -> measured (path, given, TyMeasure(Dimension.ofBase nominal, shape))
+                            | NominalShape(nominal, isPrivate, shape, _, _) when not (Visibility.inNominalHome state nominal span) ->
                                 let names = (Map.toList env.Names) @ (types |> Map.toList |> List.map (fun (name, ty) -> name, TypeEnv.mono (Unifier.apply subst ty)))
                                 ProtectedShapes.shapeError state names (normalizeSource source) desugared nominal isPrivate shape span
                             // So does a value of another type, which no value written here could be, in a second line.
@@ -617,12 +619,10 @@ module Compiler =
                                 { Diagnostics.at (MemoryCells.mismatchCode state span) span message with
                                     Suggestions = [ ProtectedShapes.homeNote state names nominal isPrivate ] }
                             | ContextsNotAllowed -> Diagnostics.at DiagnosticCodes.ContextsNotAllowed span message
-                            | MisspelledField(onlyLeft, rightRecord, onlyRight, leftRecord) ->
-                                MisspelledFields.diagnose state desugared span (onlyLeft, rightRecord, onlyRight, leftRecord)
-                                |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
-                            | FieldsDiffer(onlyLeft, onlyRight) ->
-                                Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message
+                            | MisspelledField(onlyLeft, rightRecord, onlyRight, leftRecord) -> MisspelledFields.diagnose state desugared span (onlyLeft, rightRecord, onlyRight, leftRecord) |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
+                            | FieldsDiffer(onlyLeft, onlyRight) -> Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message
                             | SharedVariable(firstAt, first, second, named) -> MisspelledFields.sharedVariable state desugared span (firstAt, first, second, named) (Unifier.messageText state.TypeDefs) message
+                            | MeasureMismatch(path, given, expected) -> measured (path, given, expected)
                             | TypesDiffer | NominalExpected _ | CharAndString | NominalShape _ -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
                     |> List.distinct
                 // What each call requires of the def it calls, by the call's node: `HostRuntime`, which has no members,

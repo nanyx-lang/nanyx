@@ -329,11 +329,10 @@ module internal NumericLiterals =
             Fixes = [ { Title = $"Write `{value}.0`"; Edits = [ { Span = span; NewText = $"{value}.0" } ] } ] }
 
     /// The error for the plain number literal `literal`, at `span`, where a value of the dimension `dimension` is
-    /// expected: a number with no unit is never a measured value.
-    let private withoutUnit (span: SourceSpan) (literal: Literal) (dimension: Dimension) : Diagnostic =
+    /// expected (see `MeasuredHelp.literalWithoutUnit`).
+    let private withoutUnit (state: InferState) (span: SourceSpan) (literal: Literal) (dimension: Dimension) : Diagnostic =
         let written = match literal with IntLit value -> string value | FloatLit value -> string value | _ -> "it"
-        Diagnostics.at DiagnosticCodes.TypeMismatch span
-            $"'{written}' has no unit, so it is no '{Dimension.text dimension}': write it with a unit of '{Dimension.text dimension}', or `zero` for nothing of it"
+        MeasuredHelp.literalWithoutUnit state span written dimension
 
     /// What the number with a unit `number unitName`, at `span`, stored as `ty`, is at run time, the plain number of
     /// default storage units it is, or why it can't be stored so: a fraction of a default storage unit is no integer,
@@ -407,7 +406,7 @@ module internal NumericLiterals =
             | UnitLit _, _, _ -> addConstraintAt literal.At literal.Type (defaultType current literal.Value) current, errors
             // Its storage is the literal's kind, so that what the measured value requires of it is found, and not reported too.
             | (IntLit _ | FloatLit _), TyMeasure(dimension, storage), _ ->
-                report literal (withoutUnit literal.At literal.Value dimension) (addConstraintAt literal.At storage (defaultType current literal.Value) current, errors)
+                report literal (withoutUnit current literal.At literal.Value dimension) (addConstraintAt literal.At storage (defaultType current literal.Value) current, errors)
             | IntLit value, TyPrimitive ("float" | "F32"), _ -> report literal (integerAsFloat literal.At value ty) (current, errors)
             | _ when not (ofItsKind literal ty) -> addConstraintAt literal.At literal.Type (defaultType current literal.Value) current, errors
             | _, _, None -> current, errors

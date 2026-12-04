@@ -15,7 +15,8 @@ type MismatchKind =
     | CharAndString
     | ContextsNotAllowed
     /// A value of the shape of the nominal type it is given for: the type, whether it is private, and its shape.
-    | NominalShape of NominalId * isPrivate: bool * shape: Ty
+    /// Then the value's type, and the path to it in the types compared (see `MismatchPaths`).
+    | NominalShape of NominalId * isPrivate: bool * shape: Ty * given: Ty * path: MismatchStep list
     /// A value of no nominal type given for the nominal type, private when `isPrivate`, whose shape it doesn't have
     /// either: outside the type's home module, the error says where values of it come from (see `ProtectedShapes`).
     | NominalExpected of NominalId * isPrivate: bool
@@ -32,6 +33,10 @@ type MismatchKind =
     /// types in a `(init: (count: int), step: State -> State)` given for a `(init: a, step: a -> a)` (#3729). Where they
     /// are not parts of one value, the mismatch is said as any other.
     | SharedVariable of firstAt: SourceSpan * first: MismatchStep list * second: MismatchStep list * named: (string * string -> (Ty -> string) -> string)
+    /// A measured value and a value of another type, the one given and the one expected, at the part of the types
+    /// compared that the path leads to: where the other is the number the dimension is stored as, the error says how to
+    /// make one the other (see `MeasuredMismatches`, #3743).
+    | MeasureMismatch of path: MismatchStep list * given: Ty * expected: Ty
 
 /// What a mismatch says, with the types it names written by the function it is given: `Unifier.messageText` gives it one
 /// that names them all together for a reader, as hover does.
@@ -1016,7 +1021,7 @@ module Unifier =
                 | TyMeasure(lDimension, lStorage), TyMeasure(rDimension, rStorage) when lDimension = rDimension ->
                     loop subst (alike (lStorage, rStorage, Equal, origin) :: rest)
                 | TyMeasure _, _
-                | _, TyMeasure _ -> fail (mismatchMessage l r) origin TypesDiffer
+                | _, TyMeasure _ -> fail (mismatchMessage l r) origin (MeasureMismatch(current.Path, l, r))
                 // One nominal type is the same as another when their arguments are, whether its parameters are used
                 // in what it is made from or not; that is then the same too. What one that names itself is made from
                 // holds the same arguments again (see `RecursiveNominals`).
@@ -1434,7 +1439,7 @@ module Unifier =
                         | other, RecursiveNominals.Nominal(nominal, _, underlying, isPrivate) when
                             not (match other with TyNominal _ -> true | _ -> false)
                             && fitsWithoutEffect (fun () -> loop subst [ (other, underlying, Assignable, origin) ]) ->
-                            fail (mismatchMessage l r) origin (NominalShape(nominal, isPrivate, underlying))
+                            fail (mismatchMessage l r) origin (NominalShape(nominal, isPrivate, underlying, l, current.Path))
                         | other, TyNominal(nominal, _, _, { IsPrivate = true }) when not (match other with TyNominal _ -> true | _ -> false) ->
                             fail (mismatchMessage l r) origin (NominalExpected(nominal, true))
                         | TyNominal(_, _, _, { IsPrivate = true }), _

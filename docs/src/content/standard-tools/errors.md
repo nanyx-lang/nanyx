@@ -1394,6 +1394,30 @@ def step: State -> State = { s -> s }
 def a = apply((init = (count = 0), step = step))  -- error NYX0201: field 'init' makes 'α' a '(count: int)', but the input of field 'step' makes it a 'State': '(count: int)' has no 'message: string'
 ```
 
+A plain number where a [measured value](../advanced/units-of-measure) is expected is reported at the expression that
+gives it, saying what the place it is given needs: a field of a record, an argument of a function. A help line says how to
+make the number a value of the dimension, by multiplying it by one of the dimension's units, its default display unit
+first, and a quick fix does it. Where the number is read from a field, a second line says that a field of the dimension
+would keep its unit throughout. A number literal is written with the unit instead, `500ms`:
+
+```nanyx
+dimension GBP(int)
+@baseUnit unit gbp: GBP
+
+type Priced = (name: string, cost: GBP)
+type Product = (name: string, price: int)
+
+def priced: Product -> Priced = { p -> Priced(name = p.name, cost = p.price * 2) }  -- error NYX0201: 'cost' of 'Priced' is a 'GBP', but 'p.price * 2' is an 'int'
+```
+
+```
+  = help: a number becomes a 'GBP' when it is multiplied by one of its units: 'p.price * 2 * 1gbp'
+  = help: 'p.price' is an 'int'; a 'price' that is a 'GBP' would keep its unit throughout
+```
+
+The other way round, a measured value where a plain number is expected, the help divides it by a unit, `t / 1ms`, or
+`t // 1ms` for a whole number.
+
 Where the type expected is a protected or private [nominal type](../advanced/nominal-and-protected-types) of another
 module, a second line says that only that module makes values of it, and names the definitions attached to the type that
 make one, up to three, or says that none does. A value of the type's shape is the error NYX0260 instead.
