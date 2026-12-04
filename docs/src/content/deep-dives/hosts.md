@@ -357,6 +357,12 @@ in progress.
   `nanyx run --watch` and `nanyx test --watch` (`RunWatching.cs`) watch with the same `SourceWatcher`, and run any program
   again in the same process on each change. The shell's `Stop` stops a run still going: `WasmRunner.runBinaryUntil`, and
   `WasmTester.run` for tests, interrupt the store at the next epoch once it is cancelled, and the run ends as `Stopped`.
+  An HTTP server whose host's `client` setting names a browser app serves it too (`Nanyx.Compiler.Cli/ServeClient.cs`):
+  the app is built into the server's `out/client`, and `WasmServer.serve`, given it as a `ClientSite`, answers
+  `SiteServer.reloadPath` without the program and, where the program answers a 404, the client's file with
+  `SiteServer.tryAnswer`. A `SourceWatcher` on the client's directories that the server doesn't depend on builds it again
+  while the server serves; the build's number counts the client's builds in the process, so it goes on rising across
+  the restarts of `nanyx run --watch`, and a page reloads after one too.
 - **The browser's default host.** `Script.compileUnder` compiles a script that runs under a shipped host of the
   caller's choosing unless its `::host` names another (`Script.readFromUnder`, and `Package.scriptModules`, which take
   the default host); `nanyx run` and the language server pass the console host. `BrowserCompiler.Compile`

@@ -1,0 +1,19 @@
+export module todos
+
+--| Something to do, with the number it was given when it was added.
+export type Todo = (id: int, title: string, done: bool)
+
+--| What the client sends to add a todo: its title.
+export type NewTodo = (title: string)
+
+--| `title` trimmed, or why a todo can't have it: the server checks a title with this, and so does the client before it
+  sends one.
+export def titled: string -> #some(string) | #invalid(string) = { title ->
+  if string.isBlank(title) then #invalid("A todo needs a title") else #some(string.trim(title))
+}
+
+@test
+def `trims a title, and refuses a blank one` = {
+  assert(titled("  Ship it ") == #some("Ship it"))
+  assert(titled(" ") == #invalid("A todo needs a title"))
+}

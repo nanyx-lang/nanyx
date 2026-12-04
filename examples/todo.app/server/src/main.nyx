@@ -1,0 +1,78 @@
+module main
+
+import (
+  nanyx.json/json as json
+  todo.shared/todos as todos & (NewTodo, Todo)
+)
+
+--| The todo app's API, which speaks JSON:
+  - `GET /api/todos` lists the todos, as an array;
+  - `POST /api/todos` adds one, from a body such as `{"title": "Ship it"}`, and answers 201 with it;
+  - `POST /api/todos/<id>/done` marks one done, and answers with it.
+
+  Any other path is a 404, which the HTTP host answers with the client's page where it has a file there: `/` is the
+  page. The todos are kept in the host's `KeyValue`, as one record under `todos`.
+@entry
+def main: [KeyValue] Request -> Response = { request ->
+  match Request.segments(request)
+    | ["api", "todos"] ->
+      match request.method
+        | #get -> answer(200, kept().todos)
+        | #post -> add(request.body)
+        | _ -> Response.text(405, "The path takes GET and POST")
+    | ["api", "todos", "{id:d}", "done"] -> finish(id)
+    | _ -> Response.text(404, "There is nothing at {Request.path(request)}")
+}
+
+--| The todos, and the number the next one is given.
+type Kept = (todos: list(Todo), next: int)
+
+--| What the store keeps, or no todos when it keeps none.
+def kept: [KeyValue] () -> Kept = { _ ->
+  match get("todos")
+    | #some(text) ->
+      json.decode(type Kept, text) \match
+        | #some(found) -> found
+        | _ -> Kept(todos = [], next = 1)
+    | #notFound -> Kept(todos = [], next = 1)
+}
+
+--| Keeps `todos` in the store.
+def keep: [KeyValue] Kept -> () = { todos ->
+  set("todos", todos \json.encode \orCrash("the todos are written as JSON"))
+}
+
+--| Adds the todo `body` describes, and answers 201 with it, or 400 with why it can't.
+def add: [KeyValue] string -> Response = { body ->
+  match json.decode(type NewTodo, body)
+    | #some(asked) ->
+      match todos.titled(asked.title)
+        | #some(title) ->
+          def store = kept()
+          def todo = Todo(id = store.next, title = title, done = false)
+          keep(Kept(todos = store.todos ++ [todo], next = store.next + 1))
+          answer(201, todo)
+        | #invalid(why) -> Response.text(400, why)
+    | failure -> Response.text(400, json.describe(failure))
+}
+
+--| Marks the todo numbered `id` done, and answers with it, or 404.
+def finish: [KeyValue] int -> Response = { id ->
+  def store = kept()
+
+  match store.todos \list.find { .id == id }
+    | #some(todo) ->
+      def done = todo with (done = true)
+      keep(store with (todos = store.todos \list.map { t -> if t.id == id then done else t }))
+      answer(200, done)
+    | #notFound -> Response.text(404, "There is no todo {id}")
+}
+
+--| Answers `status` with `value` as JSON.
+def answer: [Typed(a)] int, a -> Response = { status, value ->
+  Response(
+    status = status
+    headers = [("content-type", "application/json")]
+    body = value \json.encode \orCrash("the API's types are written as JSON")
+  )
+}

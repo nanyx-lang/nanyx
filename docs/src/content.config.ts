@@ -2,7 +2,7 @@ import path from "node:path";
 import { defineCollection } from "astro:content";
 import { glob, type Loader, type LoaderContext } from "astro/loaders";
 import { z } from "astro/zod";
-import { EXAMPLES_DIR, EXAMPLES_OVERVIEW_SLUG, EXAMPLES_SOURCE_URL, exampleGroups, examplePackages } from "../site/examples.mjs";
+import { EXAMPLES_DIR, EXAMPLES_OVERVIEW_SLUG, EXAMPLES_SOURCE_URL, exampleGroups, examplePackages, exampleWorkspaces } from "../site/examples.mjs";
 import { filesFragment, repositoryExampleGroups } from "../site/playground-examples.mjs";
 
 const EXAMPLES_SECTION = "examples";
@@ -51,7 +51,7 @@ async function loadExamples({ store, renderMarkdown }: LoaderContext) {
 
 /**
  * The Examples section's page: each program in the repository's `examples` directory, grouped as `exampleGroups` groups
- * them and its packages after them, linked to the playground with it open, as the playground's Examples menu opens it
+ * them and its packages after them, linked to the playground with it open, as the playground's Examples menu opens it, and its workspaces last, linked to their source
  * (`repositoryExampleGroups`, whose groups are these, in this order), and to its source; with why the playground shows
  * it read-only, for one it can't run.
  */
@@ -88,6 +88,12 @@ function overviewMarkdown(): string {
     });
     lines.push("");
   });
+  // The workspaces, which the playground can't run: linked to their source.
+  lines.push("# Workspaces", "", "Packages that depend on each other by their paths, run together where you clone them.", "");
+  for (const workspace of exampleWorkspaces) {
+    lines.push(`- [${workspace.title}](${EXAMPLES_SOURCE_URL.replace("/blob/", "/tree/")}/${workspace.directory}) — ${workspace.description}`);
+  }
+  lines.push("");
   return lines.join("\n");
 }
 const docs = defineCollection({

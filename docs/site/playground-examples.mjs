@@ -11,7 +11,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync } from "node:zlib";
 import { visit } from "unist-util-visit";
-import { exampleGroups, examplePackages } from "./examples.mjs";
+import { exampleGroups, examplePackages, exampleWorkspaces } from "./examples.mjs";
 import { isRunnable, playgroundCode, readsInput, runsCode } from "./playground-code.mjs";
 
 /**
@@ -330,14 +330,18 @@ function packageExample({ directory, title }) {
 
 /**
  * The examples in the repository's `examples` directory, which aren't the tour's: grouped as the docs' Examples section
- * groups them (`examples.mjs`), and its packages after them, each group titled `Examples: <group>`. Each holds its code
+ * groups them (`examples.mjs`), and its packages after them, each group titled `Examples: <group>`; its workspaces, which the playground can't run, aren't among them. Each holds its code
  * as it is in the repository, and one the playground can't run holds why, `readOnly`. Every file and package in the
  * directory must be listed in `examples.mjs`, so that none is left out of the menu.
  *
  * @returns {PlaygroundExampleGroup[]}
  */
 export function repositoryExampleGroups() {
-  const listed = new Set([...exampleGroups.flatMap((group) => group.examples.map((example) => example.file)), ...examplePackages.map((p) => p.directory)]);
+  const listed = new Set([
+    ...exampleGroups.flatMap((group) => group.examples.map((example) => example.file)),
+    ...examplePackages.map((p) => p.directory),
+    ...exampleWorkspaces.map((w) => w.directory),
+  ]);
   const unlisted = readdirSync(examplesDirectory).filter(
     (name) => !listed.has(name) && (name.endsWith(".nyx") || statSync(join(examplesDirectory, name)).isDirectory()),
   );

@@ -15,15 +15,15 @@ Each step is useful without the ones after it.
 
 ## Step 1: one workspace
 
-A workspace of three packages: `shared`, a library of the types both sides use (`Todo`, `TodoId`), their validation
-and what both sides compute; `server`, under the HTTP host; and `client`, under the browser host. Both depend on
-`shared` with `from = #path("../shared")`, so they use one set of types by construction. That much works today. What
-it lacks ([#3769](https://github.com/nanyx-lang/nanyx/issues/3769)):
+Built: a workspace of three packages, `shared`, `server` under the HTTP host and `client` under the browser host, both
+depending on `shared` by its path, served from one origin with one dev loop, the HTTP host's `client` setting
+([Serving a browser client](../advanced/hosts#serving-a-browser-client)). [`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app)
+is one. What is left of it:
 
-- **One origin.** The HTTP host serves the client's page beside the server's routes, with the cross-origin isolation
-  headers the browser host needs, `settings = (client = "../client")`, so the client calls its server with no CORS.
-- **One dev loop.** `nanyx run --watch` on the server rebuilds the client when it or `shared` changes, restarts the
-  server when it changes, and reloads the page either way.
+- **Deploying it.** Only `nanyx run` serves the client. The component `nanyx build` writes for `wasmtime serve` is the
+  server's handler alone, so a deployed server needs something else to serve `out/client`, and a server that keeps its
+  state in `KeyValue` can't be built as a component yet. Open: whether the component serves the client's files itself,
+  from files it carries, or a deployment serves them beside it.
 
 ## Step 2: the API is a context
 
@@ -98,4 +98,4 @@ has been used.
 
 Step 1, then the server model and step 2 side by side: the server model is the shorter way to a working app, since it
 reuses the browser host's protocol and needs no API, and step 2 is what an app that must work offline or at scale needs.
-`examples/todo.api` with a browser client is the first app for both.
+[`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app) is the first app for both.

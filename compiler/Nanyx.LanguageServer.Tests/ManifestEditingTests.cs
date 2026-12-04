@@ -85,8 +85,8 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
             host = (package = "nanyx.http.host", settings = ())
             """);
 
-        var item = Assert.Single(await CompletionsAt(uri, 1, 49));
-        Assert.Equal(("port", "port = 3000"), (item.Label, item.Detail));
+        var items = await CompletionsAt(uri, 1, 49);
+        Assert.Equal([("port", "port = 3000"), ("client", "client = \"\"")], items.Select(item => (item.Label, item.Detail)));
     }
 
     [Fact]
