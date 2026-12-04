@@ -105,8 +105,8 @@ There are no deprecation periods.
 - **The compiler and runtime.** Everything the docs describe outside Work in progress compiles and runs: the site's
   examples are compiled and run by the compiler's tests.
 - **The standard library.** The prelude, collections, strings, numbers, time, JSON, regular expressions and more, with a
-  [reference][stdlib] generated from the library's doc comments. Packages for the file system, HTTP and command-line
-  arguments ship with the compiler.
+  [reference][stdlib] generated from the library's doc comments. Packages for the file system, HTTP, HTML views and
+  command-line arguments ship with the compiler, with hosts for console programs, HTTP servers and browser apps.
 - **Tools.** Windows, macOS and Linux builds; a formatter, linter, test runner, package manager and package index; a
   VS Code extension with a language server, debugger and test explorer.
 - **Production use.** Not yet. There is no stability promise, and performance work is ongoing.

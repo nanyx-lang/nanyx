@@ -8,6 +8,74 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.71.0
+
+*4 December 2026*
+
+Apps in the browser: the browser host runs an Elm-style app of `init`, `update` and `view` in a web page, and the
+playground runs programs of several files. Ranges are intervals, with `..<`, and the standard library has sorted maps,
+priority queues and deques. Strings can be triple-quoted.
+
+**Language**
+
+- A range is an `Interval`: `a..b`, `a..<b`, which leaves out its end, and `a..`. A range in a `for` loop or in
+  `seq[...]` is still a lazy sequence, and `[1..5]`, `Array[1..5]` and `seq[1..5]` expand one in a literal. Range
+  patterns take `..<` too, and run ([Ranges](../tour/ranges)).
+- Triple-quoted strings: `"""` with holes and format specs, and `'''` raw, as C#'s raw string literals, their lines
+  kept in line with the opening quotes ([Triple-quoted strings](../getting-started/basics#triple-quoted-strings)).
+- `@test(#cases(rows))` runs a test once per row of a table, each row a test of its own
+  ([Tests from a table](../tour/attributes#tests-from-a-table)).
+- `@keepsDimension` marks a number conversion that keeps a measured value's dimension, and a unit spec can write a
+  duration as a clock or in several units with a segment list ([Units of measure](../advanced/units-of-measure#segments)).
+- `Enumerable`'s member is `next`, which gives `#last` at a type's last value, so counting through a finite type ends.
+  **This breaks code** that uses `succ`.
+- Prefix `-` reads `negate` through a new context, `Negate(a)`, and `Sub`'s `-` gives its `delta`: a `Time` for two
+  `Instant`s. **This breaks code** that requires `Sub(a)` to negate ([Contexts](../advanced/contexts)).
+- `Iterable` is loop-only: a type gets it by attaching `loop`. **This breaks code** that implements `Iterable` another way.
+
+**Standard library**
+
+- `SortedMap` and `SortedSet`, with range queries by an `Interval` ([SortedMap](../stdlib/sortedmap)),
+  `PriorityQueue` ([PriorityQueue](../stdlib/priorityqueue)), `Deque` ([Deque](../stdlib/deque)) and `MUnionFind`, in
+  a memory block ([MUnionFind](../stdlib/munionfind)).
+- `Interval`, the values of an ordered type between two ends ([Intervals](../stdlib/prelude-intervals)), and slicing
+  by one, `xs \slice(1..<4)`.
+- `string.join` and `string.concat` take any `Iterable` collection of strings.
+- `f`, `e` and `%` with no precision write only the digits a value needs. `g` must have one, its significant figures:
+  **`"{x:g}"` is an error now** ([Format](../stdlib/prelude-format)).
+- `nanyx.html`: HTML views as values, which the browser host draws and `Html.toString` writes out as text
+  ([html](../stdlib/html)).
+
+**Tools**
+
+- The browser host, `nanyx.browser.host`, runs an app in a web page: `nanyx new --host nanyx.browser.host` starts one,
+  `nanyx build` writes the module with the page that runs it, and `nanyx run` serves it and reloads it after a change.
+  `update` does effects through contexts and starts tasks with `later` ([The browser host](../advanced/hosts#the-browser-host)).
+  A host's manifest can ask for the program's start to be exported, and ship a runner that `nanyx build` writes beside
+  the module.
+- The playground opens, edits, runs and shares a program of several files, and the Examples section opens each example
+  in it ([Playground](../standard-tools/playground)).
+- `nanyx run --debug` debugs a served program, each request a thread, and `nanyx test --debug` debugs tests, from the
+  editor too ([Debugger](../standard-tools/debugger#a-served-program)).
+- In the editor: call hierarchy, Go to Implementations and Go to Type Definition, highlights of the name at the cursor,
+  inlay hints naming a positional call's parameters, folding ranges, document links, completion of tags after `#` and of
+  a match's missing arms, manifest hover and completion, renaming and references across the packages that depend on a
+  package, and moving a file updates the imports of it by path ([VS Code extension](../standard-tools/vs-code-extension)).
+
+**Performance**
+
+- A function that gives a tag with a payload and isn't inlined gets a second version that leaves the payload in a
+  global, so a caller that takes it apart at once allocates nothing: a `map.get` that finds its key makes no `#some`.
+- A `for` over one collection runs through its `loop`, and one over an interval counts without a tag.
+- The published `nanyx` is trimmed: the Windows download is 58 MB, down from 76 MB.
+
+**Fixes**
+
+- A tag a lambda gives back, an `if`'s branches and a match's arms, spread arms included, are checked against the type
+  expected of them.
+- A nested type is reported at once rather than unfolded without end, allocation sizes are checked before they are cut
+  to 32 bits, and a function named as a value carries a parameterised context its host provides.
+
 # 0.70.0
 
 *1 December 2026*
