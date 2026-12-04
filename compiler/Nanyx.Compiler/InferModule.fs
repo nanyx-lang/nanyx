@@ -270,16 +270,17 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                 preboundFreshVars <- preboundFreshVars |> Map.add name ty
                 env <- declareTopLevel name symbol (TypeEnv.mono ty) env
         | _ -> ()
-    // A dimension is registered as the private nominal type it is (see `Units`), and its units after every type.
+    // A dimension is registered as the private nominal type it is (see `Units`), and marked as one before the types
+    // registered after it, which may name it, and its units after every type.
     let typeGroups = inDependencyGroups (Units.withDimensionsAsTypes module')
-    state <- registerTypeDefs state typeGroups
+    state <- registerTypeDefs (Units.markRegistered module') state typeGroups
     let groupCycleErrors = unguardedGroupReferences typeGroups
     state <- Units.markDimensions module' state
     // A derived dimension, `dimension Speed = Length / Time`, is registered again once the dimensions are marked as such,
     // so that what it names is read as dimensions (see `Units.withDimensionsAsTypes`).
     let derived = module' |> List.filter (fun item -> match item.Kind with DimensionDecl(_, _, _, Some _) -> true | _ -> false)
     if not derived.IsEmpty then
-        state <- registerTypeDefs state (inDependencyGroups (Units.withDimensionsAsTypes derived))
+        state <- registerTypeDefs (Units.markRegistered module') state (inDependencyGroups (Units.withDimensionsAsTypes derived))
         state <- Units.markDimensions module' state
     let withUnits, unitErrors = Units.declare (hasInstance env state "Num") state module'
     state <- withUnits

@@ -1113,15 +1113,18 @@ let private registerTypeGroup (state: InferState) (group: WrittenTypeDef list) =
     |> List.fold (fun state (name, typeExpr, _) -> recordTypeReference typeExpr state.TypeDefs.[name] state) state
 
 /// Registers `groups`, as `inDependencyGroups` gives them, in order: a definition on its own, a group that can be
-/// closed together (see `isClosableGroup`) as one, and the definitions of any other group one at a time.
-let internal registerTypeDefs (state: InferState) (groups: WrittenTypeDef list list) =
+/// closed together (see `isClosableGroup`) as one, and the definitions of any other group one at a time. `afterGroup`
+/// is given each group's names once it is registered, before the groups after it, which may name it, are read.
+let internal registerTypeDefs (afterGroup: Identifier list -> InferState -> InferState) (state: InferState) (groups: WrittenTypeDef list list) =
     groups
     |> List.fold (fun state group ->
         let names = group |> List.map (fun (name, _, _, _) -> name)
         if isClosableGroup state group then
-            registerTypeGroup state group |> settleVariances names
+            registerTypeGroup state group |> settleVariances names |> afterGroup names
         else
-            group |> List.fold (fun state (name, modifiers, parameters, body) -> registerTypeDef state name modifiers parameters body) state) state
+            group
+            |> List.fold (fun state (name, modifiers, parameters, body) -> registerTypeDef state name modifiers parameters body) state
+            |> afterGroup names) state
 
 /// The errors for the places the aliases of `groups` name each other with no tag in between (see
 /// `RecursiveAliases.unguardedCycleErrors`), by the name of the alias each is written in.
