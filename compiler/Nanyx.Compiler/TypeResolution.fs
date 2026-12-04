@@ -87,12 +87,14 @@ let internal ensureAttachedTypeExists (state: InferState) (currentModuleOpt: str
                 Ok ()
 
 /// The names definitions can be attached to a value of type `ty` under, nearest first: each alias it is written
-/// with, then the nominal type or the built-in type's name (`string`, `list`). Empty when the type has no name, such
-/// as a union, a record written out in full, or a type that is not known yet.
+/// with, then the nominal type, the dimension (`GBP` for a measured value of it, but no derived dimension's parts), or
+/// the built-in type's name (`string`, `list`). Empty when the type has no name, such as a union, a record written out
+/// in full, or a type that is not known yet.
 let rec attachedTypeNames (ty: Ty) : string list =
     match ty with
     | TyAlias(name, _, underlying) -> name :: attachedTypeNames underlying
     | TyNominal(id, _, _, _) -> [ id.Name ]
+    | TyMeasure([ id, 1 ], _) -> [ id.Name ]
     | TyPrimitive name -> [ name ]
     | Lists.ListType _ -> [ Lists.typeName ]
     | Maps.MapType _ -> [ Maps.typeName ]

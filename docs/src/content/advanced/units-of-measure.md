@@ -358,6 +358,24 @@ and a test's output. In a generic function it can do better than `toString` ther
 function is called with, so a `Time(a)` called with a `Time(int)` is written `1500ms`, where the function's `toString`
 writes `1500000000ns`.
 
+A dimension can be written another way with a `toString` attached to it, as any type can. It is the dimension's
+`ToString`, in place of its units: interpolation, `println`, a function that requires `ToString`, `dbg`, the debugger and
+an `assert`'s values, a test's among them, all write its values with it. A format spec still writes a value in the
+unit it names, and a value of a derived dimension, `GBP / Time`, is still written in its parts' units:
+
+```nanyx
+dimension GBP(int)
+@baseUnit unit gbp: GBP
+unit p: GBP = 0.01gbp
+
+def GBP.toString: GBP -> string = { m -> format(m, ".2f gbp") }
+
+println("{150p} {[1gbp, 25p]}")
+println("{150p:.1f p}")
+-- 1.50gbp [1.00gbp, 0.25gbp]
+-- 150.0p
+```
+
 [`format`](../stdlib/prelude-format) writes a measured value with a float's spec, in the unit named after a space at the
 spec's end, or else in the unit it prints in, then the unit:
 

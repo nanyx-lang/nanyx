@@ -57,6 +57,9 @@ module internal ImportMerging =
           ReExports: ReExported list
           /// The modules merged, by `originKey`.
           Merged: Set<string>
+          /// Whether a module of the program's own that it imports holds a measured value (see `MeasuredText.holdMeasured`),
+          /// as the program a test build's root imports does: a value of it may be written by `dbg`'s printers there.
+          HoldsMeasured: bool
           /// The names the definitions inlined are written by, by the names they are inlined under (see
           /// `TypedModule.WrittenNames`).
           WrittenNames: Map<string, string> }
@@ -404,6 +407,7 @@ module internal ImportMerging =
         { merged with
             Env = env
             State = state
+            HoldsMeasured = merged.HoldsMeasured || (qualifies && MeasuredText.holdMeasured imported.Subst imported.RawExprTypes.Values)
             Inlined = if importedKey = preludeKey then merged.Inlined else merged.Inlined @ inlinedItems
             // The prelude's definitions are those of its own import, which every module has first: a public module that
             // re-exports some of the prelude's, as `nanyx/collections` does `list`, merges it again, selected, and that

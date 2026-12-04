@@ -792,6 +792,10 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
               Units =
                 if defs |> List.exists (fun (name, _, _) -> name = MeasuredText.intFunction) then Some (typed.Units |> Map.toList |> List.map snd)
                 else None
+              DimensionPrinters =
+                MeasuredText.attachedPrinters typed.Types
+                |> List.filter (fun (_, printer) -> defs |> List.exists (fun (name, _, _) -> name = printer))
+                |> Map.ofList
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs }
         try CoreIrLowerModule.lowerModule input CoreIrReach.namedBy (emitFromCoreIr functionContextRequirements probeContext Set.empty >> ignore)
