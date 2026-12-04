@@ -116,7 +116,7 @@ let ``A package on GitHub is a repository, and a module a file of one`` () =
 let ``A module without a from is refused`` () =
     let error = manifestError """(name = "retry")"""
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code)
-    Assert.EndsWith("where only the second has 'from'", error.Message)
+    Assert.EndsWith("has no 'from: #github(GitHubReference)'", error.Message)
 
 [<Fact>]
 let ``A package with a GitHub reference can't be packed or published`` () =

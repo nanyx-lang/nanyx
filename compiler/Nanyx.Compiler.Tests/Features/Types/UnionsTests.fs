@@ -381,7 +381,7 @@ let ``Typecheck joins the tags inside a list literal's tuples field by field`` (
 let ``Typecheck still rejects list elements that are same-named tags with different payloads`` () =
     let result = Compiler.compile """def f = [#some(1), #some("one")]"""
     let diagnostic = Assert.Single result.Diagnostics
-    Assert.Equal("'int' vs 'string'", diagnostic.Message)
+    Assert.Equal("in the payload of '#some': 'int' vs 'string'", diagnostic.Message)
 
 [<Fact>]
 let ``Typecheck joins the tag payloads of same-named tags across branches`` () =
@@ -450,4 +450,4 @@ let ``A value that isn't a tag, given for a closed union of tags, is a mismatch 
 [<Fact>]
 let ``A tag of the union's with another payload is still a mismatch with that tag`` () =
     let code, message, _ = onlyDiagnostic "def u: #a | #b(int) = #b(\"x\")\n"
-    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'string' vs 'int'"), (code, message))
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in the payload of '#b': 'string' vs 'int'"), (code, message))

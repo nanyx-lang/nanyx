@@ -42,8 +42,8 @@ let ``A tuple pattern still matches a tuple by position`` () =
 let ``A record pattern that leaves a field out without ... is an error that names it`` () =
     let result = Compiler.compile "def f: (name: string, age: int) -> string = { r -> match r\n  | (name = n) -> n }\n"
     let diagnostic = Assert.Single result.Diagnostics
-    Assert.StartsWith("Record field mismatch:", diagnostic.Message)
-    Assert.EndsWith("where only the first has 'age'", diagnostic.Message)
+    Assert.Contains("has no", diagnostic.Message)
+    Assert.EndsWith("'(name: string)' has no 'age: int'", diagnostic.Message)
 
 [<Fact>]
 let ``A record pattern that ends in ... leaves the other fields out`` () =
@@ -60,7 +60,7 @@ let ``A record pattern that ends in ... and names a field the record lacks says 
     let diagnostic = Assert.Single result.Diagnostics
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code)
     Assert.Equal(
-        "Record field mismatch: '(height: float, width: float)' vs '(foo: float, …)', where only the first has 'height', 'width' and only the second has 'foo'",
+        "'(height: float, width: float)' has no 'foo: float'",
         diagnostic.Message)
 
 [<Fact>]
@@ -70,7 +70,7 @@ let ``A record pattern on a value of no known type yet takes exactly its fields,
     let wider = "def n = f((x = 1, y = 2))\n"
     Assert.Empty((Compiler.compile (exact + "def n = f((x = 1))\n")).Diagnostics)
     let diagnostic = Assert.Single (Compiler.compile (exact + wider)).Diagnostics
-    Assert.StartsWith("Record field mismatch:", diagnostic.Message)
+    Assert.Contains("has no", diagnostic.Message)
     Assert.Contains("y", diagnostic.Message)
     let result = Compiler.compile (atLeast + wider)
     Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
@@ -104,7 +104,7 @@ let ``A name before ... that the record has no field of matches by position, whi
     let result = Compiler.compile "def f: (width: float, height: float) -> float = { r -> match r\n  | (w, ...) -> w }\n"
     let diagnostic = Assert.Single result.Diagnostics
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code)
-    Assert.StartsWith("Record field mismatch:", diagnostic.Message)
+    Assert.Contains("has no", diagnostic.Message)
 
 // A list pattern's elements match the list's element type, so a member pattern in one finds the record's fields (#461).
 [<Fact>]
@@ -143,5 +143,5 @@ def f: list((name: string, age: int)) -> int = { people ->
 let ``A name that is not one of the record's fields is matched by position, and the record has none there`` () =
     let result = Compiler.compile "def f: (name: string, age: int) -> string = { r -> match r\n  | (name, years) -> name }\n"
     let diagnostic = Assert.Single result.Diagnostics
-    Assert.StartsWith("Record field mismatch:", diagnostic.Message)
-    Assert.EndsWith("where only the first has 'age' and only the second has '1'", diagnostic.Message)
+    Assert.Contains("has no", diagnostic.Message)
+    Assert.Contains("has no 'age: int'", diagnostic.Message)

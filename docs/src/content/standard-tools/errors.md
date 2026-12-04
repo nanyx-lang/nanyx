@@ -1368,6 +1368,32 @@ def count: int = "three"  -- error NYX0201: 'string' vs 'int'
 To fix it, change the value, or the annotation, so that the two types agree. Where the types come from far apart, an
 annotation on a definition in between shows which of them is wrong.
 
+Where the two types differ inside a record, a tuple, a tag's payload or a function, the message says where, from the
+outside in: "in field 'origin'", "in the input of field 'step'", "in field 'y' of the payload of '#ok'". Two records
+that don't have the same fields are named by the type they were written as, where they were, and the message lists the
+fields each has no place for, with their types, and the fields both have whose types differ. A long list stops after
+four, with how many more there are.
+
+```nanyx
+type Point = (x: int, y: int)
+type Shape = (origin: Point, name: string)
+
+def shape: Shape = (origin = (x = 1), name = "s")  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
+```
+
+Two fields of one record value can make a type variable two different types. The message then names both fields and
+the type each makes it, rather than blaming the field checked second. It is reported at the field that is likely wrong,
+a value written out against one whose type is written elsewhere, as `init`'s here, and otherwise at the first, with the
+second as a related location:
+
+```nanyx
+type State = (count: int, message: string)
+
+def apply: (init: a, step: a -> a) -> a = { r -> r.step(r.init) }
+def step: State -> State = { s -> s }
+def a = apply((init = (count = 0), step = step))  -- error NYX0201: field 'init' makes 'α' a '(count: int)', but the input of field 'step' makes it a 'State': '(count: int)' has no 'message: string'
+```
+
 Where the type expected is a protected or private [nominal type](../advanced/nominal-and-protected-types) of another
 module, a second line says that only that module makes values of it, and names the definitions attached to the type that
 make one, up to three, or says that none does. A value of the type's shape is the error NYX0260 instead.
