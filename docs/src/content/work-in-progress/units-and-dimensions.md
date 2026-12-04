@@ -8,7 +8,8 @@ order: 2
 > numbers with units, the arithmetic on them, derived dimensions written with `*` and `/`, printing, `Time` and `Instant`
 > are built, and [Units of measure](../advanced/units-of-measure) describes them ([Units of
 > measure](../deep-dives/units) in Deep dives says how the compiler does it). This page keeps what is still open: the
-> rest of [Step 2](#step-2-derived-dimensions), and the [open questions](#open-questions).
+> rest of [Step 2](#step-2-derived-dimensions), [home units](#home-units) with a plain zero, and the
+> [open questions](#open-questions).
 
 # Step 2: derived dimensions
 
@@ -33,7 +34,43 @@ dimension](../advanced/units-of-measure#units-of-a-derived-dimension)). What is 
   [Instant](../advanced/units-of-measure#instant)). Temperature has the same shape (a temperature and a temperature
   difference). Open: `i - t`, an instant moved back, which needs a second `-` for other operands, and `t + i`, with the
   measured value on the left, whose type has no `+` for an `Instant`; and whether the language has a general form for
-  this, or each is a library type.
+  this, or each is a library type. Who decides that a dimension is affine is settled by [home units](#home-units).
+
+# Home units
+
+A dimension's **home units** are the units declared in the dimension's own module, in any of its `@partial` files.
+They decide everything about the dimension, and a unit declared anywhere else is checked against what they decide and
+never changes it. That is already the rule for storage: a unit another module declares, `unit tick: Time = 10ns`, never
+changes `Time`'s default storage unit, and can't be marked `@baseUnit` or `@storageUnit` (`NYX0287`), since adding a
+unit in one module must not change what every `Time(int)` holds ([Units of measure](../deep-dives/units)). This
+proposal names the rule and states it once:
+
+- **The home units decide** a dimension's default storage unit, its default display unit, and whether it is on a
+  ratio scale, where every unit is a multiple of another and zero is the same value in each, or on an affine scale,
+  where a unit has an offset, as `°C` and `°F` do.
+- **Any other unit is checked** against those decisions: it must be a whole multiple of the default storage unit, as
+  today; it can't be marked `@baseUnit` or `@storageUnit`, as today; and it can't have an offset on a ratio-scale
+  dimension, which would be a new error: "`Length`'s units are all ratio units, so a unit declared outside its module
+  can't have an offset." On an affine dimension a unit from elsewhere may have one, since that changes no decision.
+
+So whether a dimension is ratio or affine is part of its declaration, and no import changes what code written against
+it means.
+
+## A plain zero
+
+Zero is the same value in every unit of a ratio-scale dimension, `0m`, `0mm` and `0km`, so a plain `0` (or `0.0`) is no
+more ambiguous than `zero`. On a ratio-scale dimension, a plain `0` is a value of it wherever one is expected:
+`| t when t > 0 ->`, `max(t, 0)`, `(timeout = 0)`. Any other number with no unit is still an error, `sleep(500)` among
+them, and `zero`, from `Add`, stays the zero of any dimension in generic code.
+
+On an affine scale zero is a choice, the freezing point of water or the epoch, so a plain `0` is an error there:
+"`Temperature` is on an affine scale, so `0` needs a unit: `0°C`." A point that is a library type of its own, as
+`Instant` is, gets the same answer for free, since it is no measured value: "An `Instant` is a point, so it has no
+zero: write `Instant.epoch`, or a value with a unit."
+
+Every dimension today is on a ratio scale, so a plain zero can be built before affine dimensions are. Open: whether a
+plain `0` is a pattern too, `| 0 ->`, which, since it is exact in every storage, avoids the trouble with
+[units in patterns](#open-questions) that other numbers have.
 
 # Open questions
 
