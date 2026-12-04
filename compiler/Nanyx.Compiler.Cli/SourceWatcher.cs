@@ -111,12 +111,17 @@ internal sealed class SourceWatcher : IDisposable
         }
     }
 
-    /// <summary>The text of <paramref name="file"/>, or null when it is gone or can't be read.</summary>
+    /// <summary>
+    /// The text of <paramref name="file"/>, or null when it is gone or can't be read. It is read letting others write and
+    /// delete it meanwhile: an editor saving it again, or a build writing it, mustn't find it held.
+    /// </summary>
     private static string? TextOf(string file)
     {
         try
         {
-            return File.ReadAllText(file);
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
         }
         catch (IOException)
         {
