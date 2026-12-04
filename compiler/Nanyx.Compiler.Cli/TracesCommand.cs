@@ -208,7 +208,7 @@ internal static partial class CliCommands
                 ? TestOutcome.Passed
                 : TestOutcome.NewFailed(RunError.NewTrapped("it gave no response", FSharpList<Frame>.Empty));
         var listed = new ListedTest(function.Module, $"{request.method} {request.path}", "", 0, 0, false, FSharpOption<Nanyx.Runtime.ExpectedCrash>.None, FSharpOption<ListedRow>.None);
-        return new TestRun(0, listed, outcome, output.ToString(), "", answered.Dbg, FSharpOption<FSharpList<Entry>>.None);
+        return new TestRun(0, listed, outcome, output.ToString(), "", answered.Dbg, FSharpOption<FSharpList<Entry>>.None, FSharpOption<Tuple<string, string>>.None);
     }
 
     /// <summary>The root of the project in <paramref name="shell"/>'s directory: its manifest's directory, or the directory itself.</summary>

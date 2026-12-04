@@ -52,7 +52,7 @@ let ``A replay after an edit shows the new values, and an assertion that now fai
     Assert.Equal(1, replayed.ExitCode)
     Assert.Contains("FAIL checks.greets", replayed.StandardOutput)
     Assert.Contains("checks.nyx:14:3: assert(loud == \"hi!\")", replayed.StandardOutput)
-    Assert.Contains("loud = \"hi!!\"", replayed.StandardOutput)
+    Assert.Contains("actual:   \"hi!!\"", replayed.StandardOutput)
     Assert.Contains("#some(\"Ada\")", replayed.StandardOutput)
 
 [<Fact>]

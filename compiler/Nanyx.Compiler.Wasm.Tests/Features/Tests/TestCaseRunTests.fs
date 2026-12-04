@@ -51,7 +51,7 @@ let ``A row that fails shows its values with the assert's message, and no frame 
     let directory, _, output = testing [ "--no-traces" ]
     use _ = directory
     Assert.Contains(
-        "FAIL checks.doubles [2] (input = 2, expected = 5)  checks.nyx:12:1\n  checks.nyx:13:3: assert(double(input) == expected)\n    double(input) = 4\n    expected = 5\n    input = 2\n    doubles (checks.nyx:13)\nPASS",
+        "FAIL checks.doubles [2] (input = 2, expected = 5)  checks.nyx:12:1\n  checks.nyx:13:3: assert(double(input) == expected)\n    expected: 5\n    actual:   4\n    input = 2\n    doubles (checks.nyx:13)\nPASS",
         output)
 
 [<Fact>]

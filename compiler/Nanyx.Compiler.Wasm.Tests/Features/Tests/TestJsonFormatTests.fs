@@ -46,13 +46,26 @@ let ``A test that fails has why: the crash's message, its place and its stack, a
     Assert.Equal(("failed", "halving"), (text halves "outcome", text halves "output"))
     let failure = halves.GetProperty "failure"
     Assert.Equal("crashed", text failure "kind")
-    Assert.StartsWith("src/geometry.nyx:13:3: assert(double(3) == 5)\n  double(3) = 6\n", text failure "message")
+    Assert.StartsWith("src/geometry.nyx:13:3: assert(double(3) == 5)\n  expected: 5\n  actual:   6\n", text failure "message")
     let place = failure.GetProperty "place"
     Assert.Equal(("src/geometry.nyx", 13L, 3L), (text place "file", number place "line", number place "column"))
     let frame = failure.GetProperty("stack").[0]
     Assert.Equal(("halves", "src/geometry.nyx", 13L), (text frame "function", text frame "file", number frame "line"))
     Assert.Equal(text failure "message", text halves "errors")
 
+[<Fact>]
+let ``A failed assert(a == b) has what was expected, b, and what came back, a, as dbg prints them`` () =
+    let checks =
+        "export module checks\n\n@test\ndef `clock` = {\n  def shown = \"00:05\"\n  assert(shown == \"0:05\")\n}\n\n@test\ndef `orders` = {\n  def n = 3\n  assert(n < 2)\n}\n"
+    let _, objects = jsonOf [] [ "src/checks.nyx", checks ]
+    let failureOf name = (objects |> List.find (fun element -> text element "type" = "test" && text element "test" = name)).GetProperty "failure"
+    let clock = failureOf "clock"
+    Assert.Equal(("\"0:05\"", "\"00:05\""), (text clock "expected", text clock "actual"))
+    Assert.Contains("  expected: \"0:05\"\n  actual:   \"00:05\"\n              ^\n", text clock "message")
+    // A diff means nothing for another comparison, which has neither.
+    let orders = failureOf "orders"
+    Assert.False(orders.TryGetProperty("expected", ref Unchecked.defaultof<_>))
+    Assert.False(orders.TryGetProperty("actual", ref Unchecked.defaultof<_>))
 [<Fact>]
 let ``A test that runs past its time is timedOut`` () =
     let spinning = "export module spinning\n\ndef spin: int -> int = { n -> spin(n + 1) }\n\n@test\ndef `never ends` = {\n  assert(spin(0) == 0)\n}\n"

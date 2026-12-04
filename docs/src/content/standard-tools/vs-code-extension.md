@@ -547,7 +547,9 @@ tests isn't shown.
 A test, a module or a package runs from its play button in the view, and a test from the **Run test** link above it
 in the editor. Each runs `nanyx test --format json`, with `--test` or `--module` for less than a package, and shows
 each test's result as it finishes. A test that fails is marked where it failed, at the `assert` or the `crash` and the
-column it is at, with the message, and the stack in the failure's **Call Stack**; one that ran too long, finished when
+column it is at, with the message, and the stack in the failure's **Call Stack**. A failed `assert(a == b)` shows what was
+expected beside what came back as a diff in the peek, from the failure's `expected` and `actual` (needs compiler 0.73.0
+or later; with an older one, the message alone). One that ran too long, finished when
 it was meant to crash, or crashed with another message says that. What a test printed is in the **Test Results**
 panel, under the test, and the run's seed is at the top, for `nanyx test --seed`. When the tests can't be built, every
 test the run would have run is marked errored, with the build's errors. Stopping the run stops `nanyx test`.

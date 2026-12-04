@@ -85,6 +85,8 @@ function lintRunner(linter) {
             crashed = decoder.decode(bytes(address, length));
           },
           deferred: () => {},
+          // What a failed `assert(a == b)` expected and what came back, which a lint build has no use for.
+          compared: () => {},
         },
         // The runtime's code writes a crash's message to stderr too, which `nanyx:crash` has already given.
         wasi_snapshot_preview1: {

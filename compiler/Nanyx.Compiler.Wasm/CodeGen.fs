@@ -1305,7 +1305,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
         [ if moduleUsesIoHelpers then CoreIrEmitImports.wasiFdWrite
           if usedHelperSet.Contains Helpers.procExit || options.Component.IsSome then CoreIrEmitImports.wasiProcExit
           if reportsCrashes then CrashReport.report
-          if reportsCrashes && usedHelperSet.Contains Helpers.deferredCrash then CrashReport.deferred ]
+          if reportsCrashes && usedHelperSet.Contains Helpers.deferredCrash then CrashReport.deferred
+          if reportsCrashes && usedHelperSet.Contains AssertMessages.compared then AssertMessages.comparedImport ]
     // The foreign functions a component's core module defines itself (see `ComponentAbi.externs`).
     let definedExterns = options.Component |> Option.map ComponentAbi.externs |> Option.defaultValue []
     let isComponentImport (declared: Extern) = componentImports |> List.exists (fst >> (=) declared)
@@ -1330,7 +1331,13 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let moduleUsesHeap = usedHelperSet.Contains Helpers.alloc || usedHelperSet.Contains Helpers.free
     let renderedHelpers =
         let helpers = if options.CheckMemory then checkedRuntimeHelpers heapBase else runtimeHelpers heapBase
-        let helpers = if reportsCrashes then helpers |> Map.add Helpers.crashed CrashReport.crashed |> Map.add Helpers.deferredCrash CrashReport.deferredCrash else helpers
+        let helpers =
+            if reportsCrashes then
+                helpers
+                |> Map.add Helpers.crashed CrashReport.crashed
+                |> Map.add Helpers.deferredCrash CrashReport.deferredCrash
+                |> Map.add AssertMessages.compared (WatText.lines (AssertMessages.reportingCompared (CoreIrEmitImports.importName AssertMessages.comparedImport) Helpers.stringLength))
+            else helpers
         [ yield!
               helperDependencies
               |> List.map fst

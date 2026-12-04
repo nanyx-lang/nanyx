@@ -217,4 +217,8 @@ crashes fails alone and no state leaks from one test to the next. It gives each 
 - what it wrote to its standard error itself.
 
 A test build is compiled with `CrashToRuntime`, so a crash, an `assert` that doesn't hold among them, comes with its
-message, as well as its place and stack (see [Crash stacks](./crash-stacks)).
+message, as well as its place and stack (see [Crash stacks](./crash-stacks)). A failed `assert(a == b)` gives the runtime its
+two sides first, through `nanyx:crash`'s `compared`, each as `dbg` prints it (`AssertMessages.compared`, called before
+the crash), which the run keeps as `TestRun.Compared` and `nanyx test --format json` writes as the failure's `expected`
+and `actual`. The message itself labels them `expected:` and `actual:`, with a line from `AssertMessages.caret` under
+two strings that marks the first character they differ in.

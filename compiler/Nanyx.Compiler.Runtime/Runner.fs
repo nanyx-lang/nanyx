@@ -319,7 +319,7 @@ module WasmRunner =
             Probing.define linker (spanTable program) listener
             Probing.defineDbg linker dbg
             let reported = ref None
-            CrashImport.defineWith linker reported (ref false) (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
+            CrashImport.defineWith linker reported (ref false) (ref None) (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
             configure store
             if stoppable then store.SetEpochDeadline 1UL
             use _ = stop.Register(fun () -> engine.IncrementEpoch())

@@ -32,7 +32,7 @@ let ``nanyx test reports each test, with why one failed and what it printed, and
     // The assert's message and the stack come between the FAIL line and the output.
     let withoutWhy = lines |> List.filter (fun line -> not (line.StartsWith "  ") || line.StartsWith "  Output:" || line.StartsWith "    halving")
     Assert.Equal<string list>(expected, withoutWhy)
-    Assert.Contains("assert(double(3) == 5)\n    double(3) = 6\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.Contains("assert(double(3) == 5)\n    expected: 5\n    actual:   6\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 [<Fact>]
 let ``nanyx test ends with 0 when every test passes, and shows no output of one that passes`` () =
@@ -198,7 +198,7 @@ let ``nanyx test shows a failed assert's place as its stack does, from the packa
     // Not by the file's full path, which would show the machine's directories (#2969).
     let outcome = testing [] [ "src/geometry.nyx", geometry ]
     let output = outcome.StandardOutput.ReplaceLineEndings "\n"
-    Assert.Contains("\n  src/geometry.nyx:13:3: assert(double(3) == 5)\n    double(3) = 6\n    halves (src/geometry.nyx:13)\n", output)
+    Assert.Contains("\n  src/geometry.nyx:13:3: assert(double(3) == 5)\n    expected: 5\n    actual:   6\n    halves (src/geometry.nyx:13)\n", output)
 
 /// What `nanyx test` printed for the application `app` under the host `hostEntry` names, whose files, in `src`, are
 /// `files`.

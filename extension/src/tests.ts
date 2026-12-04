@@ -69,6 +69,12 @@ export interface Frame {
 export interface Failure {
   kind: string;
   message?: string;
+  /**
+   * For a failed `assert(a == b)`, what was expected, `b`, and what came back, `a`, as `dbg` prints them: compiler
+   * 0.73.0 and later give them.
+   */
+  expected?: string;
+  actual?: string;
   place?: Place;
   stack?: Frame[];
   exitCode?: number;
@@ -336,10 +342,17 @@ export function selectionOf(root: boolean, modules: ModuleTests[], chosenModules
 export interface Result {
   state: "passed" | "failed" | "errored";
   message?: string;
+  /** What a failed `assert(a == b)` expected and what came back, which the Test Results peek shows as a diff. */
+  diff?: { expected: string; actual: string };
   /** Where it failed: the program's code it crashed in, when the crash says. */
   place?: Place;
   stack: Frame[];
   output: string;
+}
+
+/** What `failure` expected and what came back, when it has both, as a failed `assert(a == b)` from compiler 0.73.0 does. */
+function diffOf(failure: Failure | undefined): Result["diff"] {
+  return typeof failure?.expected === "string" && typeof failure.actual === "string" ? { expected: failure.expected, actual: failure.actual } : undefined;
 }
 
 /** The text of `failure`: the message it has, or else what the test wrote, or else what kind of failure it was. */
@@ -394,7 +407,7 @@ function outcomeOf(event: TestRunEvent): Result {
         output
       };
     default:
-      return { state: "failed", message: failureText(event.failure, event.errors), place, stack, output };
+      return { state: "failed", message: failureText(event.failure, event.errors), place, stack, output, diff: diffOf(event.failure) };
   }
 }
 

@@ -723,6 +723,8 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "  local.get $out"
             ")" ]
       Helpers.stringIndexBetween, lines (StringSearch.helper Helpers.stringIndexBetween Helpers.stringLength)
+      AssertMessages.caret, lines (AssertMessages.helper Helpers.stringLength Helpers.stringAlloc)
+      AssertMessages.compared, lines AssertMessages.silentCompared
       // A new string of `$len` bytes, none for a length below 0, which the standard library writes before anything
       // reads it. The length is an int, checked whole: one past the largest `i32` is out of memory, since the string
       // helpers read a length as signed (#3644).
@@ -1435,7 +1437,9 @@ let helperDependencies =
       Helpers.stringWrite, [ Helpers.copyBytes ]
       Helpers.stringIndexBetween, [ Helpers.stringLength ]
       PowersOfFive.helper, []
-      Helpers.floatFromBits, [] ]
+      Helpers.floatFromBits, []
+      AssertMessages.caret, [ Helpers.stringLength; Helpers.stringAlloc ]
+      AssertMessages.compared, [] ]
     @ (SizedIntegerCode.helpers |> List.map (fun (name, _) -> name, SizedIntegerCode.dependenciesOf name))
     @ (DivisionCode.helpers |> List.map (fun (name, _) -> name, []))
     @ (Helpers.returnSlotWidths |> List.collect (fun width -> [ Helpers.returnSlotSet width, []; Helpers.returnSlotTake width, [] ]))
