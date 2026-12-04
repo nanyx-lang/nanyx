@@ -8,6 +8,19 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.73.0
+
+*4 December 2026*
+
+A failed `assert` of an `==` says which side was expected and where the two differ.
+
+**Tools**
+
+- A failed `assert(a == b)` writes `expected:`, the right side, and `actual:`, the left, and when both are strings marks
+  the first character that differs with a caret ([console](../stdlib/console)). `nanyx test --format json` reports the
+  two sides as `expected` and `actual`, and the VS Code extension shows them as a diff in the Test Results
+  ([Command line](../standard-tools/command-line#nanyx-test)).
+
 # 0.72.0
 
 *4 December 2026*
