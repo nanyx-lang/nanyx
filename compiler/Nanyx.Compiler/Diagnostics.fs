@@ -418,6 +418,11 @@ module Diagnostics =
         if SourceSpan.isNone span then diagnostic
         else { diagnostic with Related = diagnostic.Related @ [ span, message ] }
 
+    /// `diagnostic`, a mismatch, saying it is in the field `field` of what `owner` names, as `of the entry point 'main'`:
+    /// a literal checked against a record's field reports what differs in it, and this says which field that is.
+    let inField (field: string) (owner: string) (diagnostic: Diagnostic) =
+        { diagnostic with Message = $"{diagnostic.Message}\n  in field '{field}' {owner}" }
+
     /// `diagnostic` as the module it is in reports it, rather than through an import of that module.
     let inItsModule (diagnostic: Diagnostic) = { diagnostic with Import = None }
 

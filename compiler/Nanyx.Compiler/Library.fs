@@ -673,6 +673,18 @@ module Compiler =
                     | _ -> mismatchErrors
                 // A renamed context is named as a reader knows it (see `ShadowedContexts`).
                 let mismatchErrors = mismatchErrors |> List.map ShadowedContexts.writtenIn
+                // A literal field of a record entry point that doesn't fit says which field it is (see `EntryRecords`).
+                let mismatchErrors =
+                    mismatchErrors
+                    |> List.map (fun diagnostic ->
+                        // A diagnostic names its file as it is reported, which may not be as the field's span does: the
+                        // module's fields are told apart by where they are in it.
+                        let fieldAt (span: SourceSpan) =
+                            state.EntryFields |> Map.tryPick (fun at field -> if at.Start = span.Start && at.End = span.End then Some field else None)
+                        match diagnostic.Span |> Option.bind fieldAt with
+                        | Some field when field.IsLiteral && diagnostic.Code <> DiagnosticCodes.EntryDoesNotFitHost.Code ->
+                            Diagnostics.inField field.Field $"of the entry point '{field.Entry}'" diagnostic
+                        | _ -> diagnostic)
                 // What the file gives from its own blocks by re-exporting them, and what those blocks re-export of other
                 // files' modules, which is a re-export of each of those that selects what the block gives of it.
                 let blockReExports = ModuleLinking.blockReExports state desugared

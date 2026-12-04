@@ -54,7 +54,7 @@ in progress.
   variables of `run`'s parameter by the fields whose values name defs of known types, as the browser host's `update`
   settles its model, and expects the literal at what is left, so `init` is checked against the model. `checkFields` then
   constrains each field where it is written (`InferState.EntryFields`): a literal's mismatch is reported as any
-  literal's is, another field's as `NYX0237` at the field (`Hosts.fieldMismatch`), and the entry is then not reported
+  literal's is, with the field it is in (`Diagnostics.inField`), another field's as `NYX0237` at the field (`Hosts.fieldMismatch`), and the entry is then not reported
   as a whole.
 - **`run` ignores what the entry returns.** Its parameter is `[Console] () -> a`, not `() -> ()`, so that an entry
   whose block ends in an expression (`dbg(x)`) fits, and its value is dropped.

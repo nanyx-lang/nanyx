@@ -315,7 +315,8 @@ browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and
 
 The entry point is checked against the host's type from the outside in, as a value declared at a type is. The model's
 type is the one `update` and `view` take, so `init` is checked against it, and a field that doesn't fit is an error at
-that field: an `init` that leaves out a field of the model is the error any record that leaves one out is, and a `view`
+that field: an `init` that leaves out a field of the model is the error any record that leaves one out is, which says
+it is in field `init`, and a `view`
 of another model, or one that requires `Console`, is `NYX0237` at `view`, with the type the host expects of it.
 
 ## Effects in `update`
