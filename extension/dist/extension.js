@@ -99,7 +99,7 @@ async function activate(context) {
                 (0, compiler_1.removeDownloadedExcept)(context, version);
             }
         }
-    }), vscode.commands.registerCommand(COMMAND_RESTART, () => startOrRestart(context)), vscode.commands.registerCommand(COMMAND_RUN, (uri) => runCurrentFile(context, uri)), vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri) => runCurrentPackage(context, uri)), ...(0, run_1.watchPackageFiles)(), ...(0, debugger_1.registerDebugger)(() => compiler, (file) => testExplorer?.debugFile(file) ?? false), vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt), vscode.workspace.onDidChangeConfiguration((event) => {
+    }), vscode.commands.registerCommand(COMMAND_RESTART, () => startOrRestart(context)), vscode.commands.registerCommand(COMMAND_RUN, (uri) => runCurrentFile(context, uri)), vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri) => runCurrentPackage(context, uri)), ...(0, run_1.watchPackageFiles)(), ...(0, debugger_1.registerDebugger)(() => compiler), vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt), vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration("nanyx.path") ||
             event.affectsConfiguration("nanyx.developmentMode") ||
             event.affectsConfiguration("nanyx.compilerVersion") ||
@@ -310,8 +310,6 @@ async function restartClient(context, executable) {
     compiler = executable;
     // The tests are listed by the compiler, so a new one lists them again.
     void testExplorer?.refresh();
-    // Live mode the workspace remembers as on starts its tasks once there is a compiler to run them.
-    liveMode?.restore();
     // Each switch is passed only when it is on, so the defaults still work with compilers that predate it.
     const config = vscode.workspace.getConfiguration("nanyx");
     const args = ["lsp"];
@@ -337,9 +335,6 @@ async function restartClient(context, executable) {
     }
     if (config.get("inlayHints.defaults", false)) {
         args.push("--default-hints");
-    }
-    if (config.get("inlayHints.parameterNames", false)) {
-        args.push("--parameter-name-hints");
     }
     if (!config.get("formattingHints", true)) {
         args.push("--no-format-hints");

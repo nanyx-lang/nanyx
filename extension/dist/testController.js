@@ -33,33 +33,16 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.TestExplorer = exports.COMMAND_DEBUG_TEST = exports.COMMAND_RUN_TEST = void 0;
+exports.TestExplorer = exports.COMMAND_RUN_TEST = void 0;
 const child_process_1 = require("child_process");
-const crypto_1 = require("crypto");
-const fs = __importStar(require("fs"));
-const os = __importStar(require("os"));
 const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const dbgValues_1 = require("./dbgValues");
-const debugger_1 = require("./debugger");
 const tests_1 = require("./tests");
 /** How many packages the language server is asked to list at once: each is a check, so more would hold up its other answers. */
 const listingsAtOnce = 2;
 /** The command a "Run test" link runs, with the test item's ID. */
 exports.COMMAND_RUN_TEST = "nanyx.runTest";
-/** The command a "Debug test" link runs, with the test item's ID. */
-exports.COMMAND_DEBUG_TEST = "nanyx.debugTest";
-/** How long a debug run waits for `nanyx test --debug` to say which port it listens on: long enough for a first build. */
-const listenWithin = 120000;
-/** The text of `file`, or `fallback` when it can't be read. */
-function readOr(file, fallback) {
-    try {
-        return fs.readFileSync(file, "utf8");
-    }
-    catch {
-        return fallback;
-    }
-}
 /**
  * The test explorer: the tests of each package in the workspace, and of each script open outside one, as
  * `nanyx test --list --format json` lists them, refreshed when a `.nyx` or `.nyxp` file is saved, created or deleted;
@@ -95,12 +78,9 @@ class TestExplorer {
         this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
             await this.run(request, token);
         }, true);
-        this.controller.createRunProfile("Debug", vscode.TestRunProfileKind.Debug, async (request, token) => {
-            await this.run(request, token, false, true);
-        }, true);
         const watcher = vscode.workspace.createFileSystemWatcher("**/*.{nyx,nyxp}");
         const later = (uri) => this.refreshLater(uri.fsPath);
-        this.disposables.push(this.controller, this.lensesChanged, watcher, watcher.onDidChange(later), watcher.onDidCreate(later), watcher.onDidDelete(later), vscode.workspace.onDidOpenTextDocument((document) => document.languageId === "nanyx" && document.uri.scheme === "file" && later(document.uri)), vscode.languages.registerCodeLensProvider({ language: "nanyx" }, this), vscode.commands.registerCommand(exports.COMMAND_RUN_TEST, (id) => this.runOne(id)), vscode.commands.registerCommand(exports.COMMAND_DEBUG_TEST, (id) => this.runOne(id, true)));
+        this.disposables.push(this.controller, this.lensesChanged, watcher, watcher.onDidChange(later), watcher.onDidCreate(later), watcher.onDidDelete(later), vscode.workspace.onDidOpenTextDocument((document) => document.languageId === "nanyx" && document.uri.scheme === "file" && later(document.uri)), vscode.languages.registerCodeLensProvider({ language: "nanyx" }, this), vscode.commands.registerCommand(exports.COMMAND_RUN_TEST, (id) => this.runOne(id)));
     }
     dispose() {
         clearTimeout(this.refreshTimer);
@@ -175,10 +155,6 @@ class TestExplorer {
         this.roots.clear();
         const items = [];
         for (const { target, directory, listing } of this.listings.values()) {
-            if (listing.failure) {
-                items.push(this.failedItem(target, listing.failure));
-                continue;
-            }
             if (listing.tests.length === 0) {
                 continue;
             }
@@ -191,8 +167,7 @@ class TestExplorer {
     }
     /**
      * The listing of `target`'s tests, as the language server's `nanyx/tests` gives it from a check in its own process,
-     * which reuses the modules it has checked already: none when it can't list them, which it logs, and for a package
-     * whose manifest it can't read, why.
+     * which reuses the modules it has checked already: none when it can't list them, which it logs.
      */
     async list(client, target, token) {
         try {
@@ -200,10 +175,7 @@ class TestExplorer {
             if (listed.error) {
                 this.log(`Listing the tests of ${target}: ${listed.error}`);
             }
-            const failure = listed.error
-                ? { error: listed.error, manifest: listed.manifest ?? undefined, errors: listed.errors ?? [] }
-                : undefined;
-            return { built: listed.built, tests: listed.tests, failure };
+            return { built: listed.built, tests: listed.tests };
         }
         catch (error) {
             if (!token.isCancellationRequested) {
@@ -212,92 +184,47 @@ class TestExplorer {
             return { built: false, tests: [] };
         }
     }
-    /**
-     * The tree of `root`: the package or script, each module, and each test, where it is written. Each row of a test
-     * marked `@test(#cases(rows))` is a child of its test, labelled with its number, `[2]`, with its values as its
-     * description, so that it can be run or debugged alone, and its test runs every row.
-     */
+    /** The tree of `root`: the package or script, each module, and each test, where it is written. */
     rootItem(root) {
         const item = this.controller.createTestItem((0, tests_1.rootId)(root.target), path.basename(root.target), vscode.Uri.file(root.target));
         for (const module of root.modules) {
             const moduleItem = this.controller.createTestItem((0, tests_1.moduleId)(root.target, module.module), module.module);
             for (const test of module.tests) {
                 const at = (0, tests_1.positionOf)(root.directory, test.file, test.line, test.column);
-                const testItem = (id, label) => {
-                    const created = this.controller.createTestItem(id, label, vscode.Uri.file(at.path));
-                    created.range = new vscode.Range(at.line, at.character, at.line, at.character);
-                    created.tags = [...(test.io ? [this.ioTag] : []), ...(test.crashes ? [this.crashesTag] : [])];
-                    return created;
-                };
-                if (test.row === undefined) {
-                    moduleItem.children.add(testItem((0, tests_1.testId)(root.target, test.name), test.test));
-                    continue;
-                }
-                const ofCase = (0, tests_1.testId)(root.target, (0, tests_1.caseTestOf)(test));
-                const caseItem = moduleItem.children.get(ofCase) ?? testItem(ofCase, test.test);
-                moduleItem.children.add(caseItem);
-                const rowItem = testItem((0, tests_1.testId)(root.target, test.name), (0, tests_1.rowLabel)(test.row));
-                rowItem.description = test.values;
-                caseItem.children.add(rowItem);
+                const testItem = this.controller.createTestItem((0, tests_1.testId)(root.target, test.name), test.test, vscode.Uri.file(at.path));
+                testItem.range = new vscode.Range(at.line, at.character, at.line, at.character);
+                testItem.tags = [...(test.io ? [this.ioTag] : []), ...(test.crashes ? [this.crashesTag] : [])];
+                moduleItem.children.add(testItem);
             }
             item.children.add(moduleItem);
         }
         return item;
     }
-    /**
-     * The item of the package `target`, whose tests couldn't be listed for `failure`: marked errored, with its first error
-     * as its description and every error in its message, and opening the manifest at the first error when clicked.
-     */
-    failedItem(target, failure) {
-        const shown = (0, tests_1.failureShownAs)(failure);
-        const item = this.controller.createTestItem((0, tests_1.rootId)(target), path.basename(target), shown.place && vscode.Uri.file(shown.place.path));
-        if (shown.place) {
-            item.range = new vscode.Range(shown.place.line, shown.place.character, shown.place.line, shown.place.character);
-        }
-        item.description = shown.description;
-        item.error = shown.message;
-        return item;
-    }
-    /** A "Run test" link and a "Debug test" link above each test of `document`. */
+    /** A "Run test" link above each test of `document`. */
     provideCodeLenses(document) {
         const lenses = [];
         this.controller.items.forEach((root) => root.children.forEach((module) => module.children.forEach((test) => {
             if (test.uri?.fsPath === document.uri.fsPath && test.range) {
-                lenses.push(new vscode.CodeLens(test.range, { title: "Run test", command: exports.COMMAND_RUN_TEST, arguments: [test.id] }), new vscode.CodeLens(test.range, { title: "Debug test", command: exports.COMMAND_DEBUG_TEST, arguments: [test.id] }));
+                lenses.push(new vscode.CodeLens(test.range, { title: "Run test", command: exports.COMMAND_RUN_TEST, arguments: [test.id] }));
             }
         })));
         return lenses;
     }
-    /** Runs the test whose item has the ID `id`, as its "Run test" link does, or debugs it, as its "Debug test" link does. */
-    async runOne(id, debug = false) {
+    /** Runs the test whose item has the ID `id`, as its "Run test" link does. */
+    async runOne(id) {
         let found;
         this.controller.items.forEach((root) => root.children.forEach((module) => (found ?? (found = module.children.get(id)))));
         if (found) {
             const cancel = new vscode.CancellationTokenSource();
-            await this.run(new vscode.TestRunRequest([found]), cancel.token, false, debug);
+            await this.run(new vscode.TestRunRequest([found]), cancel.token);
             cancel.dispose();
         }
     }
     /**
-     * Debugs the tests written in `file`, a full path, as **Nanyx: Debug the current file** does for a test file: one
-     * with tests, as last listed, and no `@entry`, which is a program, debugged as one. Gives whether it is such a file.
+     * Runs what `request` chooses, a run of `nanyx test` for each package or script it chooses from, and gives how many
+     * of its tests passed and how many didn't.
      */
-    debugFile(file) {
-        const found = this.testsIn(file);
-        const text = vscode.workspace.textDocuments.find((document) => document.fileName === file)?.getText() ?? readOr(file, "");
-        if (!found || (0, tests_1.hasEntry)(text)) {
-            return false;
-        }
-        const items = found.names.map((name) => this.itemOf(found.root, name)).filter((item) => item !== undefined);
-        const cancel = new vscode.CancellationTokenSource();
-        void this.run(new vscode.TestRunRequest(items), cancel.token, false, true).finally(() => cancel.dispose());
-        return true;
-    }
-    /**
-     * Runs what `request` chooses, a run of `nanyx test` for each package or script it chooses from, under the debugger
-     * when `debug` is set, and gives how many of its tests passed and how many didn't.
-     */
-    async run(request, token, filesInMemory = false, debug = false) {
+    async run(request, token, filesInMemory = false) {
         const executable = this.compiler();
         const run = this.controller.createTestRun(request);
         const counts = { passed: 0, failed: 0 };
@@ -312,7 +239,7 @@ class TestExplorer {
                 }
                 const root = this.roots.get(id);
                 if (root) {
-                    await this.runRoot(executable, run, root, chosen, token, counts, filesInMemory, debug);
+                    await this.runRoot(executable, run, root, chosen, token, counts, filesInMemory);
                 }
             }
         }
@@ -338,6 +265,19 @@ class TestExplorer {
         const found = this.testsIn(file);
         return { count: found?.names.length ?? 0, io: found?.io ?? 0 };
     }
+    /**
+     * Runs the tests written in `file`, a full path, as live mode does on a save, as they were last listed: in the Testing
+     * view, an `#io` test's files in memory, and their `dbg` values shown in the editor. Gives how many passed and how many didn't, or none when the file has
+     * no tests.
+     */
+    async liveRun(file, token) {
+        const found = this.testsIn(file);
+        if (!found || token.isCancellationRequested) {
+            return undefined;
+        }
+        const items = found.names.map((name) => this.itemOf(found.root, name)).filter((item) => item !== undefined);
+        return this.run(new vscode.TestRunRequest(items), token, true);
+    }
     /** The items `request` chooses, by the root they are in: every root when it chooses none. */
     chosenByRoot(request) {
         const chosen = new Map();
@@ -352,15 +292,11 @@ class TestExplorer {
         }
         return chosen;
     }
-    /**
-     * Runs the items `chosen` of `root` in `run`, each test's result shown as its object arrives. With `debug`, they run
-     * under the debugger, `nanyx test --debug`, which a debug session connects to once it listens; one that ends before
-     * then says why in a notification.
-     */
-    async runRoot(executable, run, root, chosen, token, counts, filesInMemory, debug) {
+    /** Runs the items `chosen` of `root` in `run`, each test's result shown as its object arrives. */
+    async runRoot(executable, run, root, chosen, token, counts, filesInMemory) {
         const rootChosen = chosen.some((item) => item.id === (0, tests_1.rootId)(root.target));
         const chosenModules = root.modules.filter((module) => chosen.some((item) => item.id === (0, tests_1.moduleId)(root.target, module.module))).map((module) => module.module);
-        const chosenTests = (0, tests_1.chosenNames)(root.modules.flatMap((module) => module.tests), (name) => chosen.some((item) => item.id === (0, tests_1.testId)(root.target, name)));
+        const chosenTests = root.modules.flatMap((module) => module.tests).filter((test) => chosen.some((item) => item.id === (0, tests_1.testId)(root.target, test.name))).map((test) => test.name);
         const selection = (0, tests_1.selectionOf)(rootChosen, root.modules, chosenModules, chosenTests);
         const tests = root.modules
             .flatMap((module) => module.tests)
@@ -368,147 +304,65 @@ class TestExplorer {
         const items = new Map(tests.map((test) => [test.name, this.itemOf(root, test.name)]));
         items.forEach((item) => item && run.enqueued(item));
         // The values of the tests' dbgs replace those of the run before, in each file they reach.
-        const state = { run, root, items, counts, dbgRun: this.dbg.beginRun(), diagnostics: [], ended: new Set() };
-        const portFile = path.join(os.tmpdir(), `nanyx-debug-${(0, crypto_1.randomUUID)()}.port`);
-        const process = (0, child_process_1.spawn)(executable, debug ? (0, tests_1.debugRunArguments)(root.target, selection, portFile) : (0, tests_1.runArguments)(root.target, selection, filesInMemory), {
-            cwd: root.directory
-        });
+        const dbgRun = this.dbg.beginRun();
+        const process = (0, child_process_1.spawn)(executable, (0, tests_1.runArguments)(root.target, selection, filesInMemory), { cwd: root.directory });
         const cancelled = token.onCancellationRequested(() => process.kill());
+        const diagnostics = [];
         const splitter = new tests_1.LineSplitter();
-        const take = (line) => this.take(state, line);
+        const ended = new Set();
+        const take = (line) => {
+            const event = (0, tests_1.parseLine)(line);
+            switch (event?.type) {
+                case "diagnostic":
+                    diagnostics.push(event);
+                    break;
+                case "start":
+                    run.appendOutput(`Running ${event.tests} tests in ${event.name}${event.deferredErrors > 0 ? ` with ${event.deferredErrors} deferred errors` : ""}, with seed ${event.seed}\r\n`);
+                    items.forEach((item) => item && run.started(item));
+                    break;
+                case "test":
+                    ended.add(event.name);
+                    this.show(run, root, items.get(event.name), event);
+                    if (event.outcome === "passed") {
+                        counts.passed++;
+                    }
+                    else {
+                        counts.failed++;
+                    }
+                    if (event.dbg && event.dbg.length > 0) {
+                        this.dbg.add(dbgRun, (0, dbgValues_1.testHits)(root.directory, event.dbg));
+                    }
+                    break;
+                case "summary":
+                    if (!event.built) {
+                        const message = new vscode.TestMessage((0, tests_1.buildFailureMessage)(diagnostics));
+                        items.forEach((item) => item && run.errored(item, message));
+                    }
+                    break;
+            }
+        };
         process.stdout.setEncoding("utf8");
         process.stdout.on("data", (chunk) => splitter.push(chunk).forEach(take));
         let errors = "";
         process.stderr.setEncoding("utf8");
         process.stderr.on("data", (chunk) => (errors += chunk));
         process.on("error", (error) => (errors += error.message));
-        let closed = false;
-        const exited = new Promise((resolve) => {
+        await new Promise((resolve) => {
             process.on("close", () => resolve());
             process.on("error", () => resolve());
-        }).then(() => {
-            closed = true;
         });
-        let refused;
-        let listened = false;
-        if (debug) {
-            const written = await (0, debugger_1.portWritten)(portFile, listenWithin, () => closed);
-            fs.rmSync(portFile, { force: true });
-            if (written && "port" in written) {
-                listened = true;
-                const started = await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root.directory)), {
-                    type: "nanyx",
-                    request: "launch",
-                    name: `Debug ${chosen.length === 1 ? this.labelOf(root, chosen[0]) : path.basename(root.target)}`,
-                    program: root.target,
-                    port: written.port
-                });
-                if (!started) {
-                    process.kill();
-                }
-            }
-            else {
-                refused = written && "refused" in written ? written.refused : undefined;
-                if (!closed) {
-                    process.kill();
-                }
-            }
-        }
-        await exited;
         splitter.end().forEach(take);
         cancelled.dispose();
-        // A debug run that ended before its debugger listened says why, as its build's first error, beside the items it marks.
-        if (debug && !listened && !token.isCancellationRequested) {
-            const why = (0, tests_1.debugFailure)(state.diagnostics, refused, errors);
-            void vscode.window
-                .showErrorMessage(`Nanyx: the tests couldn't be debugged: ${why}`, "Show Output")
-                .then((choice) => choice && vscode.commands.executeCommand("testing.showMostRecentOutput"));
-        }
         if (errors.trim() !== "") {
             run.appendOutput(errors.replace(/\r?\n/g, "\r\n"));
         }
         // A test the run didn't report, as when it was cancelled or `nanyx test` couldn't start, is skipped.
-        items.forEach((item, name) => item && !state.ended.has(name) && run.skipped(item));
+        items.forEach((item, name) => item && !ended.has(name) && run.skipped(item));
     }
-    /** Shows what the line `line` of `nanyx test --format json` says in the run `state`. */
-    take(state, line) {
-        const { run, root, items, counts } = state;
-        const event = (0, tests_1.parseLine)(line);
-        switch (event?.type) {
-            case "diagnostic":
-                state.diagnostics.push(event);
-                break;
-            case "start":
-                run.appendOutput(`Running ${event.tests} tests in ${event.name}${event.deferredErrors > 0 ? ` with ${event.deferredErrors} deferred errors` : ""}, with seed ${event.seed}\r\n`);
-                items.forEach((item) => item && run.started(item));
-                break;
-            case "test":
-                state.ended.add(event.name);
-                this.show(run, root, items.get(event.name), event);
-                if (event.outcome === "passed") {
-                    counts.passed++;
-                }
-                else {
-                    counts.failed++;
-                }
-                if (event.dbg && event.dbg.length > 0) {
-                    this.dbg.add(state.dbgRun, (0, dbgValues_1.testHits)(root.directory, event.dbg));
-                }
-                break;
-            case "summary":
-                if (!event.built) {
-                    const message = new vscode.TestMessage((0, tests_1.buildFailureMessage)(state.diagnostics));
-                    items.forEach((item) => item && run.errored(item, message));
-                }
-                break;
-        }
-    }
-    /**
-     * What live mode's task for the tests written in `file`, a full path, tells of each run of its watch, `nanyx test
-     * --watch --format json`: each is a run of the Testing view of the file's tests, as last listed when it starts, their
-     * `dbg` values shown in the editor, and a test it didn't report, as one a run stopped before, is skipped.
-     */
-    liveWatch(file) {
-        let current;
-        const finish = () => {
-            if (!current) {
-                return undefined;
-            }
-            const { run, items, ended, counts } = current;
-            items.forEach((item, name) => item && !ended.has(name) && run.skipped(item));
-            run.end();
-            current = undefined;
-            return counts;
-        };
-        return {
-            started: () => {
-                finish();
-                const found = this.testsIn(file);
-                if (!found) {
-                    return;
-                }
-                const items = new Map(found.names.map((name) => [name, this.itemOf(found.root, name)]));
-                const request = new vscode.TestRunRequest([...items.values()].filter((item) => item !== undefined));
-                const run = this.controller.createTestRun(request, `Live: ${path.basename(file)}`, false);
-                items.forEach((item) => item && run.enqueued(item));
-                current = { run, root: found.root, items, counts: { passed: 0, failed: 0 }, dbgRun: this.dbg.beginRun(), diagnostics: [], ended: new Set() };
-            },
-            line: (line) => current && this.take(current, line),
-            ended: finish
-        };
-    }
-    /** What `item` of `root` is called in a debug session's name: a row with its test's label, `doubles each [2]`. */
-    labelOf(root, item) {
-        return item.parent && item.parent.id.startsWith((0, tests_1.testId)(root.target, "")) ? `${item.parent.label} ${item.label}` : item.label;
-    }
-    /** The item of the test of the full name `name` in `root`: a module's child, or a row's, its test's child. */
+    /** The item of the test of the full name `name` in `root`. */
     itemOf(root, name) {
-        const id = (0, tests_1.testId)(root.target, name);
         let found;
-        this.controller.items.get((0, tests_1.rootId)(root.target))?.children.forEach((module) => {
-            found ?? (found = module.children.get(id));
-            module.children.forEach((test) => (found ?? (found = test.children.get(id))));
-        });
+        this.controller.items.get((0, tests_1.rootId)(root.target))?.children.forEach((module) => (found ?? (found = module.children.get((0, tests_1.testId)(root.target, name)))));
         return found;
     }
     /** Shows how the test `event` ended, on its item: its state, and for a failure its message, place and stack. */

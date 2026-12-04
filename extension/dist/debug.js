@@ -37,7 +37,6 @@ exports.resolvedLaunch = resolvedLaunch;
 exports.debugArguments = debugArguments;
 exports.consoleOf = consoleOf;
 exports.portIn = portIn;
-exports.refusalIn = refusalIn;
 exports.workingDirectory = workingDirectory;
 const path = __importStar(require("path"));
 /**
@@ -89,14 +88,6 @@ function consoleOf(config, terminals) {
 function portIn(text) {
     const port = Number(text.trim());
     return Number.isInteger(port) && port > 0 && port <= 65535 ? port : undefined;
-}
-/**
- * Why the debugger won't start, if `nanyx` wrote that to its port file, `text`, in place of a port: `error: ` and the
- * reason, the program's first error, say.
- */
-function refusalIn(text) {
-    const written = text.trim();
-    return written.startsWith("error: ") ? written.slice("error: ".length) : undefined;
 }
 /** The directory a session for `program` runs in: `cwd`, or the script's directory, or the package's. */
 function workingDirectory(program, cwd) {
