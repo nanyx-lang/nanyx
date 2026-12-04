@@ -1,23 +1,16 @@
 module main
 
-type Msg = #increment | #decrement
+import (
+  state
+  view
+)
 
-def update: int, Msg -> int = { count, msg ->
+def update: State, Msg -> State = { state, msg ->
   match msg
-    | #increment -> count + 1
-    | #decrement -> count - 1
-}
-
-def view: int -> Html(Msg) = { count ->
-  div(
-    []
-    [
-      button([onClick(#decrement)], [text("-")])
-      text(" {count} ")
-      button([onClick(#increment)], [text("+")])
-    ]
-  )
+    | #increment -> handleIncrement(state)
+    | #decrement -> handleDecrement(state)
+    | #messageDismissed -> handleMessageDismissed(state)
 }
 
 @entry
-def main = (init = 0, update = update, view = view)
+def main = (init = State.default, update = update, view = view)
