@@ -285,6 +285,12 @@ def gather: [c] ([c, Pushed(b)] () -> ()) -> list(b) = { block ->
 println(gather { push(1) }) -- [1]
 ```
 
+The block's calls settle that type, and so do calls of functions that require the context, at the type each is
+called at: in a block given a `Children(a)` whose `a` is still open, `node(on = #dec) { ... }` and
+`node(on = #inc) { ... }`, where `node` requires `Children(a)` and its `on` is an `a`, each use the block's instance,
+which is then a `Children(#dec | #inc)`. A call whose type is left open, as one that leaves out a parameter whose
+default is `[]`, takes the block's type.
+
 A handler can give its lambda an instance of a parameterised context too. The lambda is given it at the types its parameter's type writes, so a context with several instances for one type, such as a monoid, is chosen by the handler a block is passed to:
 
 ```nanyx
