@@ -333,6 +333,7 @@
     <Compile Include="Features\Types\FieldNameErrorTests.fs" />
     <Compile Include="Features\Types\FieldSuggestionTests.fs" />
     <Compile Include="Features\Types\TagNotInUnionTests.fs" />
+    <Compile Include="Features\Types\StructuralMismatchTests.fs" />
     <Compile Include="Features\Types\RecordFieldOrderTests.fs" />
     <Compile Include="Features\Types\RecordSpreadTests.fs" />
     <Compile Include="Features\Types\MutuallyRecursiveTypesTests.fs" />

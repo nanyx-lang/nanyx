@@ -73,7 +73,7 @@ let ``A closed record parameter rejects a record with a field more`` () =
 def data = (x = 1, y = 2, z = 3)
 def result = f(data)"""
     let diagnostic = Assert.Single (Compiler.compile source).Diagnostics
-    Assert.EndsWith("where only the first has 'z'", diagnostic.Message)
+    Assert.Equal("'(x: int, y: int)' has no 'z: int'", diagnostic.Message)
 
 [<Fact>]
 let ``A closed record parameter rejects a record with a field fewer`` () =
@@ -81,12 +81,12 @@ let ``A closed record parameter rejects a record with a field fewer`` () =
         normalized """def f: (x: int, y: int) -> int = { x, y -> x + y }
 def result = f((x = 1))"""
     let diagnostic = Assert.Single (Compiler.compile source).Diagnostics
-    Assert.EndsWith("where only the second has 'y'", diagnostic.Message)
+    Assert.Equal("'(x: int)' has no 'y: int'", diagnostic.Message)
 
 [<Fact>]
 let ``A closed record annotation rejects a record with a field more`` () =
     let diagnostic = Assert.Single (Compiler.compile "type Point = (x: int, y: int)\ndef p: Point = (x = 1, y = 2, z = 3)").Diagnostics
-    Assert.EndsWith("where only the first has 'z'", diagnostic.Message)
+    Assert.Equal("'Point' has no 'z: int'", diagnostic.Message)
 
 [<Fact>]
 let ``A function that only reads some fields takes a record with more`` () =

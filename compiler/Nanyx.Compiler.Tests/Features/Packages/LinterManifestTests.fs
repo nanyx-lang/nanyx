@@ -51,7 +51,7 @@ let ``A linter package declares its root, its name and its rules`` () =
 let ``A linter's declaration missing what it needs, or with a rule of the wrong severity, is a type error`` () =
     let noName = errorsOf """(package = (name = "acme.lint", version = "1.0.0", linter = (root = "acme.lint", rules = [])))"""
     Assert.Equal<string list>([ DiagnosticCodes.TypeMismatch.Code ], noName |> List.map fst)
-    Assert.EndsWith("where only the second has 'name'", snd noName.Head)
+    Assert.EndsWith("has no 'name: string'", snd noName.Head)
     let off = errorsOf """(package = (name = "acme.lint", version = "1.0.0", linter = (root = "acme.lint", name = "acme", rules = [(id = "noTodo", title = "TODO", severity = #off)])))"""
     Assert.Equal<string list>([ DiagnosticCodes.TypeMismatch.Code ], off |> List.map fst)
 

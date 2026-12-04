@@ -164,7 +164,7 @@ def main = {
     let outcome = runSource source
     Assert.Equal(1, outcome.ExitCode)
     Assert.Equal("", outcome.StandardOutput)
-    Assert.Contains(":6:17: error NYX0201: Type mismatch: 'string' vs 'int' (deferred from compile time)", outcome.StandardError)
+    Assert.Contains(":6:17: error NYX0201: Type mismatch: in field 'value' of the payload of '#some': 'string' vs 'int' (deferred from compile time)", outcome.StandardError)
     Assert.DoesNotContain("Runtime error", outcome.StandardError)
 
 [<Fact>]

@@ -151,7 +151,7 @@ let ``A manifest's lint names only the host's checks`` () =
     | Result.Error [ error ] ->
         // `lint` is a `LintChecks` of `nanyx/manifest`, whose fields are the host's checks.
         Assert.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code)
-        Assert.EndsWith("where only the first has 'unusedBindings'", error.Message)
+        Assert.EndsWith("has no 'unusedBindings: #off'", error.Message)
     | other -> failwith $"Expected one error, got %A{other}"
 
 [<Fact>]

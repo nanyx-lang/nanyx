@@ -116,8 +116,7 @@ def main = (init = (count = 0), update = update, view = view)
         // The host's state is `update`'s and `view`'s `State`, which `init` is checked against (#3726).
         Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code)
         Assert.Equal(
-            """Record field mismatch: '(count: int)' vs '(count: int, message: string)', where only the second has 'message'
-  in field 'init' of the entry point 'main'""".ReplaceLineEndings "\n",
+            "'(count: int)' has no 'message: string'\n  in field 'init' of the entry point 'main'",
             diagnostic.Message)
         Assert.Equal(source.IndexOf "(count = 0)", diagnostic.Span.Value.Start)
     | diagnostics -> Assert.Fail $"Expected one error, got %A{diagnostics}"

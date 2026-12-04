@@ -43,7 +43,7 @@ let ``Unifier rejects closed records with different fields, either way round`` (
         for given, expected in [ narrow, wide; wide, narrow ] do
             match Solving.unify [ (given, expected, kind, SourceSpan.none) ] with
             | Ok _ -> Assert.Fail($"{kind}: {given} should not unify with {expected}")
-            | Error (message, _) -> Assert.StartsWith("Record field mismatch:", message)
+            | Error (message, _) -> Assert.Contains("has no", message)
 
 [<Fact>]
 let ``Unifier gives an open record's row the other fields of a closed one`` () =

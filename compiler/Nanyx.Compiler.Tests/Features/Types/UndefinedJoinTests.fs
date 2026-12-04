@@ -56,7 +56,7 @@ def main = {
 """
     let result = Compiler.compile source
     Assert.Equal<string list>([ DiagnosticCodes.TypeMismatch.Code ], result.Diagnostics |> List.map _.Code)
-    Assert.Equal("'int' vs 'string'", result.Diagnostics.Head.Message)
+    Assert.Equal("in argument 1 of 'list': 'int' vs 'string'", result.Diagnostics.Head.Message)
 
 [<Fact>]
 let ``A nominal type of undefined is not given where one of int is expected`` () =
