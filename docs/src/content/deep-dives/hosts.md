@@ -363,6 +363,14 @@ in progress.
   `SiteServer.tryAnswer`. A `SourceWatcher` on the client's directories that the server doesn't depend on builds it again
   while the server serves; the build's number counts the client's builds in the process, so it goes on rising across
   the restarts of `nanyx run --watch`, and a page reloads after one too.
+  Under `nanyx run --watch`, a served program isn't restarted but reloaded (`ReloadServer.cs`). `WasmServer.serve` gives
+  the watch, through the shell's `ServedReloads`, the `ServedProgram` it serves, and a later run builds the program as
+  ever but, finding a server serving, swaps its build in with `ServedProgram.Swap`, which compiles it on the server's
+  engine and hands new requests to it. Each request `Acquire`s the build it starts on and `Release`s it once answered, and
+  a build swapped out is disposed when its count reaches nought. Then the pinned request traces of the project are
+  replayed through the new build, built with its start exported, with `WasmServer.replay`, and each `ReplayDiverged` is
+  said. Request traces are saved one at a time, under a lock the listing of the pinned ones takes too, since requests
+  answered at once would otherwise take one file name, and a prune would delete a file being listed.
 - **The browser's default host.** `Script.compileUnder` compiles a script that runs under a shipped host of the
   caller's choosing unless its `::host` names another (`Script.readFromUnder`, and `Package.scriptModules`, which take
   the default host); `nanyx run` and the language server pass the console host. `BrowserCompiler.Compile`

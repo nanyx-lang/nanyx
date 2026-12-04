@@ -88,16 +88,30 @@ internal static partial class CliCommands
 
             // A package's traces and store are kept under its root, and a script's beside it.
             var root = packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!;
+            var keepsTraces = !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+
+            // The build with its start exported, which a request's trace is kept and replayed through.
+            byte[]? Traced() =>
+                TryEmitWat(shell, result, errors, out var traced, OptionsExporting(true), errorsDeferred, false) && TryAssemble(errors, traced, out var tracedWasm) ? tracedWasm : null;
+
+            // Under `nanyx run --watch`, a server already serving swaps this build in, under its listener (see `ReloadServer`).
+            if (shell.Reloads is { Serving: { } served } reloads)
+            {
+                var swapped = keepsTraces ? Traced() : wasm;
+                return swapped is null ? 1 : ReloadServer(reloads, served, swapped, () => keepsTraces ? swapped : Traced(), root, programArguments.Head, errors);
+            }
 
             // Each request is kept as a trace, unless that is turned off or the run is CI's: the program is built again,
             // with its start exported, which the trace's wrappers are connected before (see `WasmServer.answer`).
             RequestTracing? tracing = null;
-            if (!noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true"))
+            if (keepsTraces)
             {
-                if (!TryEmitWat(shell, result, errors, out var traced, OptionsExporting(true), errorsDeferred, false) || !TryAssemble(errors, traced, out wasm))
+                if (Traced() is not { } traced)
                 {
                     return 1;
                 }
+
+                wasm = traced;
 
                 tracing = RequestTracingOf(result, root, programArguments.Head);
                 errors.WriteLine($"Keeping a trace of each request in {shell.DisplayPath(TraceStore.directoryIn(root))}, the newest {TraceStore.keep}: the requests are kept in full, which may be secret. --no-traces keeps none.");
@@ -226,7 +240,7 @@ internal static partial class CliCommands
                 }
             }
 
-            var client = ServedClient(shell, packageRoot, Report, stopping.Token, out clientWatching, out var clientFailed);
+            var client = ServedClient(shell, packageRoot, Report, stopping.Token, out clientWatching, out var rebuildClient, out var clientFailed);
             if (clientFailed)
             {
                 return 1;
@@ -242,11 +256,26 @@ internal static partial class CliCommands
                 FuncConvert.FromAction<string>(address => Report(client is null ? $"Serving {address} (Ctrl+C to stop)" : $"Serving {address}, with the client's page (Ctrl+C to stop)")),
                 FuncConvert.FromAction<string>(Report),
                 tracing is null ? FSharpOption<RequestTracing>.None : FSharpOption<RequestTracing>.Some(tracing),
-                client is null ? FSharpOption<ClientSite>.None : FSharpOption<ClientSite>.Some(client));
+                client is null ? FSharpOption<ClientSite>.None : FSharpOption<ClientSite>.Some(client),
+                // Under `nanyx run --watch`, a later build is swapped in for this one (see `ReloadServer`).
+                FuncConvert.FromAction<ServedProgram>(served =>
+                {
+                    if (shell.Reloads is { } reloads)
+                    {
+                        reloads.Reloaded = rebuildClient;
+                        reloads.Serving = served;
+                    }
+                }));
             return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, errors);
         }
         finally
         {
+            if (shell.Reloads is { } reloads)
+            {
+                reloads.Serving = null;
+                reloads.Reloaded = null;
+            }
+
             stopping.Cancel();
             clientWatching?.Wait();
             if (own)
@@ -300,13 +329,28 @@ internal static partial class CliCommands
             CodeGen.CheckedExports.start,
             FuncConvert.FromFunc<string, string, FSharpList<Entry>, Unit>((method, path, entries) =>
             {
-                TraceStore.save(root, new TraceHeader(function, TraceStart.NewRequest(method, path), DateTimeOffset.Now, Toolchain.version), entries);
+                // Requests are answered at once, and two saved in the same moment would take one name: they are saved
+                // one at a time. A trace that still can't be written is lost, and its request is answered all the same.
+                lock (TracesSaved)
+                {
+                    try
+                    {
+                        TraceStore.save(root, new TraceHeader(function, TraceStart.NewRequest(method, path), DateTimeOffset.Now, Toolchain.version), entries);
+                    }
+                    catch (IOException)
+                    {
+                    }
+                }
+
                 return null!;
             }));
     }
 
     /// <summary>The exit code of a run stopped from outside, as Ctrl+C stops a program: 128 and SIGINT's number.</summary>
     private const int StoppedExitCode = 130;
+
+    /// <summary>What saving a served program's request traces holds, so that they are saved one at a time.</summary>
+    private static readonly object TracesSaved = new();
 
     /// <summary>The tour's section on tail recursion, which a program that ran out of stack is pointed to.</summary>
     private const string TailRecursionDocs = "https://nanyx.dev/docs/tour/functions#tail-recursion";

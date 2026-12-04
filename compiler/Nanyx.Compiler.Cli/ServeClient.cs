@@ -57,12 +57,14 @@ internal static partial class CliCommands
     /// manifest of it, or of a local dependency of its that the server doesn't depend on, changes, what the build says
     /// written to <paramref name="report"/>. A change to what the server depends on, the shared library among it, is the
     /// server's to rebuild, as <c>nanyx run --watch</c> does, building its client again too. <paramref name="watching"/> is
-    /// what builds it again, to wait for once <paramref name="stop"/> is cancelled. Null when there is no client;
+    /// what builds it again, to wait for once <paramref name="stop"/> is cancelled, and <paramref name="rebuild"/> builds it
+    /// again at once, as a server's reload does, since the server may depend on what the client does. Null when there is no client;
     /// <paramref name="failed"/> when it doesn't build, which is said to <paramref name="report"/>.
     /// </summary>
-    private static ClientSite? ServedClient(Shell shell, string? packageRoot, Action<string> report, CancellationToken stop, out Task? watching, out bool failed)
+    private static ClientSite? ServedClient(Shell shell, string? packageRoot, Action<string> report, CancellationToken stop, out Task? watching, out Action? rebuild, out bool failed)
     {
         watching = null;
+        rebuild = null;
         failed = false;
         var quiet = shell with { Out = TextWriter.Null, Error = TextWriter.Null };
         if (packageRoot is null || !TryFindPackage(quiet, packageRoot, null, out var server, out _) || ClientOf(server) is not { } client)
@@ -97,6 +99,7 @@ internal static partial class CliCommands
                 : [client];
         }
 
+        rebuild = () => report(Build() == 0 ? "Built the client again: the page reloads." : "The client's build failed, so the page keeps the last one.");
         var watcher = new SourceWatcher(ClientRoots());
         watching = Task.Run(() =>
         {
