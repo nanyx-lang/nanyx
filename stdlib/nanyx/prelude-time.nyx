@@ -6,7 +6,8 @@
 
 --| How long something takes: a duration, stored in nanoseconds in any number type, so `500ms` is
   a `Time(int)` of 500,000,000 and `0.5s` a `Time(float)`, and written in seconds when no other
-  unit fits, so zero is `0s`. A point in time is not one.
+  unit fits, so zero is `0s`. A point in time is not one. A format spec whose type is `t` writes
+  one as a clock, `format(6330s, "t")` is `"1:45:30"`, and reads it back (see [`Format`]).
 export dimension Time
 
 --| A nanosecond, `Time`'s default storage unit: every other unit of it is a whole number of
@@ -30,3 +31,157 @@ export unit hr: Time = 60min
 
 --| A day, 24 hours. Months and years are not units of `Time`, as their lengths vary.
 export unit d: Time = 24hr
+
+-- Clocks
+
+--| The segments a clock is written in, `[d.][hr:]min:s` (see [`Time`]), each unit's scale in
+  nanoseconds.
+def clockSegments: list(FmtSegment) = [
+  FmtSegment(name = "d", scale = 86_400_000_000_000.0, optional = true, after = ".", afterAt = 0)
+  FmtSegment(name = "hr", scale = 3_600_000_000_000.0, optional = true, after = ":", afterAt = 0)
+  FmtSegment(name = "min", scale = 60_000_000_000.0, optional = false, after = ":", afterAt = 0)
+  FmtSegment(name = "s", scale = 1_000_000_000.0, optional = false, after = "", afterAt = 0)
+]
+
+--| What a clock's spec may have besides its type, `t`, as a `BadFormat` says it.
+def clockParts = "`0`, a width, a precision or `t`: a clock takes no other part of a spec"
+
+--| Where `parsed`, a spec whose type is `t`, has a part a clock doesn't take, or -1.
+def clockPartAt: FormatSpec -> int = { parsed ->
+  if parsed.alignAt >= 0
+    then parsed.alignAt
+    else if parsed.signAt >= 0
+      then parsed.signAt
+      else if parsed.zAt >= 0
+        then parsed.zAt
+        else if parsed.alternateAt >= 0 then parsed.alternateAt else parsed.groupingAt
+}
+
+--| How many `:` `text` has from the byte `at`, after `count`.
+def clockColons: string, int, int -> int = { text, at, count ->
+  def byte = fmtByte(text, at)
+
+  if byte == -1 then count else clockColons(text, at + 1, if byte == 58 then count + 1 else count)
+}
+
+--| `x`, a number of nanoseconds that is neither NaN nor infinite, written as a clock by `parsed`
+  (see [`Time`]).
+def clockText: float, FormatSpec -> string = { x, parsed ->
+  def written = fmtSegmentsOf(x, clockSegments, parsed.precision)
+  def firstEnd = fmtDigitsEnd(written.text, 0)
+  def days = fmtByte(written.text, firstEnd) == 46
+
+  def padded = if parsed.zero and not days and firstEnd < 2
+    then "0" ++ written.text
+    else written.text
+
+  def sign = if written.negative then "-" else ""
+
+  def filled = if parsed.zero and not days and clockColons(padded, 0, 0) < 2 and
+    fmtCharCount(sign ++ padded, 0, 0) < parsed.width
+    then "00:" ++ padded
+    else padded
+
+  def body = sign ++ filled
+  def missing = parsed.width - fmtCharCount(body, 0, 0)
+  if parsed.zero or missing <= 0 then body else fmtRepeat(" ", missing, "") ++ body
+}
+
+--| `x`, a number of nanoseconds, written by `spec`, a spec whose type is `t`, for a value of the
+  type `of`, as a clock (see [`Time`]).
+def fmtClock: float, string, string -> #some(string) | #badFormat(BadFormat) = { x, spec, of ->
+  match fmtSpec(spec, of)
+    | #badFormat(bad) -> #badFormat(bad)
+    | #some(parsed) ->
+      def partAt = clockPartAt(parsed)
+
+      -- `x - x` is NaN for NaN and the infinities, and 0 for every other float.
+      if partAt >= 0
+        then fmtBad(spec, of, partAt, clockParts)
+        else if x - x != 0.0 then #some(float.toString(x)) else #some(clockText(x, parsed))
+}
+
+--| The fields of the clock `text` from the byte `at`, each a run of digits and the separator
+  before it, `:` or `.`, 0 for the first, after `read`, last first: `#none` for text that isn't
+  runs of digits with a `:` or a `.` between each two.
+def clockFields
+  : string, int, int, list((int, string)) -> #some(list((int, string))) | #none
+  = { text, at, separator, read ->
+    def end = fmtDigitsEnd(text, at)
+
+    if end == at then #none else
+      def fields = [(separator, __nanyx_string_slice(text, at, end - at)), ...read]
+      def next = fmtByte(text, end)
+
+      if next == -1
+        then #some(list.reverse(fields))
+        else if next == 58 or next == 46 then clockFields(text, end + 1, next, fields) else #none
+  }
+
+--| The whole number `digits` writes.
+def clockWhole: string -> float = { digits ->
+  int.toFloat(fmtDigitsValue(digits, 0, __nanyx_string_length(digits), 0))
+}
+
+--| The fraction the digits after a point, `digits`, write.
+def clockFraction: string -> float = { digits ->
+  clockWhole(digits) / fmtTenTo(__nanyx_string_length(digits))
+}
+
+--| The seconds the fields of a clock, `fields` (see `clockFields`), write: `m:s`, `h:m:s` or
+  `d.h:m:s`, each with a fraction of a second or not, or `#none`.
+def clockSeconds: list((int, string)) -> #some(float) | #none = {
+  | [(0, m), (58, s)] -> #some(60.0 * clockWhole(m) + clockWhole(s))
+  | [(0, m), (58, s), (46, f)] -> #some(60.0 * clockWhole(m) + clockWhole(s) + clockFraction(f))
+  | [(0, h), (58, m), (58, s)] ->
+    #some(3_600.0 * clockWhole(h) + 60.0 * clockWhole(m) + clockWhole(s))
+  | [(0, h), (58, m), (58, s), (46, f)] ->
+    #some(3_600.0 * clockWhole(h) + 60.0 * clockWhole(m) + clockWhole(s) + clockFraction(f))
+  | [(0, d), (46, h), (58, m), (58, s)] ->
+    #some(86_400.0 * clockWhole(d) + 3_600.0 * clockWhole(h) + 60.0 * clockWhole(m) + clockWhole(s))
+  | [(0, d), (46, h), (58, m), (58, s), (46, f)] ->
+    #some(
+      86_400.0 * clockWhole(d) + 3_600.0 * clockWhole(h) + 60.0 * clockWhole(m) + clockWhole(s) +
+        clockFraction(f)
+    )
+  | _ -> #none
+}
+
+--| The nanoseconds the clock `text` writes, read loosely: spaces, a `-` or none, then `m:s`,
+  `h:m:s` or `d.h:m:s`, each with a fraction of a second or not, or `#none`.
+def clockRead: string -> #some(float) | #none = { text ->
+  def trimmed = scanTrimStart(text, " ")
+  def negative = fmtByte(trimmed, 0) == 45
+  def unsigned = if negative then scanDrop(trimmed, 1) else trimmed
+
+  match clockFields(unsigned, 0, 0, [])
+    | #none -> #none
+    | #some(fields) ->
+      mapSome(
+        clockSeconds(fields)
+        { seconds -> (if negative then 0.0 - seconds else seconds) * 1_000_000_000.0 }
+      )
+}
+
+--| What the derived `tryScan` of a measured value calls: `text` read back as a value of the
+  dimension `of` written by `spec`, a number of its default storage units, rounded to a whole one
+  if `whole`. Only a `Time` reads back, and only by a spec whose type is `t`, as a clock (see
+  [`Time`]): what it reads must be what the spec writes.
+export def __measuredTryScan
+  : string, string, string, bool -> #some(float) | #badScan(BadScan)
+  = { text, spec, of, whole ->
+    def bad = scanBad(text, 0, scanExpected(of, spec))
+
+    if of != "Time" or fmtByte(spec, __nanyx_string_length(spec) - 1) != 116 then bad else
+      match clockRead(text)
+        | #none -> bad
+        | #some(read) ->
+          def x = if whole then int.toFloat(float.toInt(read, #round)) else read
+
+          match fmtClock(x, spec, of)
+            | #badFormat(_) -> bad
+            | #some(written) ->
+              if written == text
+                then #some(x)
+                else scanBad(text, scanDiffer(written, text, 0), scanExpected(of, spec))
+  }

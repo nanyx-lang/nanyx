@@ -416,6 +416,47 @@ The last segment is rounded to its precision before the others are counted, so `
 not `1:60`. A negative value has one `-` in front. A unit that isn't one of the dimension's, or that is larger than
 the one before it, is an error as the program compiles, as any spec's is.
 
+## Clocks
+
+A `Time` takes a spec whose type is `t`, which writes it as a clock, `[d.][h:]m:ss`: days and hours only when they
+aren't 0, minutes always, the first number as it is and every other in two digits. `0` writes the first number in two
+digits too, and a width is the fewest characters the clock has. With `0` it is filled with whole `00:` segments, never
+bare zeros, up to hours; without, with spaces on the left, so a column of durations lines up. A clock wider than the
+width is written whole:
+
+| Spec | `5s` | `330s` | `6330s` | `90061s` |
+|---|---|---|---|---|
+| `{d:t}` | `0:05` | `5:30` | `1:45:30` | `1.01:01:01` |
+| `{d:0t}` | `00:05` | `05:30` | `01:45:30` | `1.01:01:01` |
+| `{d:08t}` | `00:00:05` | `00:05:30` | `01:45:30` | `1.01:01:01` |
+| `{d:8t}` | `    0:05` | `    5:30` | ` 1:45:30` | `1.01:01:01` |
+
+So a pace is `{pace:t}/mi`, `5:30/mi`, and a table of durations `{d:08t}`. A precision is the digits after the
+seconds' point, and with none a clock has as many as the value needs, to the nanosecond. The value is rounded before it
+is taken apart, as a segment list's is, and a negative one has one `-` in front:
+
+```nanyx
+println("{330s:.1t} {50us:t} {119960ms:.0t} {-330s:t}")
+-- 5:30.0 0:00.00005 2:00 -5:30
+```
+
+`t` takes no fill, align, sign, `z`, `#` or grouping, and a value that is no `Time` doesn't take it: either is an error
+as the program compiles ([NYX0307](../standard-tools/errors#nyx0307)).
+
+A [string pattern](./string-patterns)'s hole with a `t` spec, and a [`scan`](../stdlib/prelude-scan)'s, reads back what
+it writes, as a `Time(int)` unless the hole names its type, and nothing else: `"5:30"` doesn't read by `0t`, which
+writes `05:30`.
+
+```nanyx
+match "took 1:45:30 in all"
+  | "took {d:t} in all" -> println(d)
+  | _ -> println("no time")
+
+println(scan("00:05:30", "{d:08t}"))
+-- 6330s
+-- #some(d = 330s)
+```
+
 # Time in the standard library
 
 `Clock`'s [`sleep`](../stdlib/clock) takes a `Time(int)`, `sleep(500ms)`, and waits at least that long, and `ticks()` is

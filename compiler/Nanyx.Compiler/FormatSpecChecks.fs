@@ -53,7 +53,7 @@ module internal FormatSpecChecks =
                 FormatSpecs.check kind spec
                 |> Option.map (fun bad ->
                     Diagnostics.at DiagnosticCodes.BadFormatSpec (spanAt specSpan spec bad.At)
-                        $"'{spec}' is no format spec for a '{Unifier.typeText typeDefs ty}': at {bad.At}, it could have {bad.Expected}"))
+                        $"'{spec}' is no format spec for a '{Unifier.typeText typeDefs ty}': at {bad.At}, it could have {bad.Expected}{FormatSpecs.clockNote kind spec}"))
         // What a hole of a string pattern reads by its spec, `#some(a) | #badScan(BadScan)`, is a value of `a`.
         let scanned (ty: Ty) =
             match Unifier.unalias ty with

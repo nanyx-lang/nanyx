@@ -61,10 +61,19 @@ module internal StructuralInstances =
     /// The prelude function the derived `tryFormat` of a measured value calls.
     let private measuredTryFormat = "__measuredTryFormat"
 
+    /// The prelude's `Scan` context, which a measured value has an instance of derived, which reads a `Time` back from
+    /// the clock a `t` spec writes (see `measuredScan`).
+    let private scanning = "Scan"
+
+    let private scanMember = "tryScan"
+
+    /// The prelude function the derived `tryScan` of a measured value calls.
+    let private measuredTryScan = "__measuredTryScan"
+
     /// Whether a call that requires the context `ctxName` of a structure with no instance of its own finds a derived
-    /// one: `ToString`, and `Format` of a measured value. `Eq` has the compiler's own, and a derived one only as
-    /// `comparesParts` says.
-    let derives (ctxName: Identifier) = ctxName = InterpolationHoles.context || ctxName = formatting
+    /// one: `ToString`, and `Format` and `Scan` of a measured value. `Eq` has the compiler's own, and a derived one only
+    /// as `comparesParts` says.
+    let derives (ctxName: Identifier) = ctxName = InterpolationHoles.context || ctxName = formatting || ctxName = scanning
 
     /// The member of the context `ctxName` a derived definition is.
     let memberOf (ctxName: Identifier) =
@@ -72,6 +81,7 @@ module internal StructuralInstances =
         elif ctxName = WellKnownContexts.hashing.Context then WellKnownContexts.hashing.Member
         elif ctxName = WellKnownContexts.ordering.Context then WellKnownContexts.ordering.Member
         elif ctxName = formatting then formatMember
+        elif ctxName = scanning then scanMember
         else InterpolationHoles.memberName
 
     /// What a type is built from, as far as writing a value of it goes.
@@ -210,6 +220,16 @@ module internal StructuralInstances =
             | _ -> None
         | _ -> None
 
+    /// What `ty` is built from, as far as reading it back by a format spec goes: only a measured value stored as an `int`
+    /// or a `float` is, whose number `__measuredTryScan` gives as a float.
+    let private scannedShapeOf (ty: Ty) : Shape option =
+        match Unifier.unalias ty with
+        | TyMeasure(dimension, storage) ->
+            match Unifier.unalias storage with
+            | TyPrimitive("int" | "float") -> Some (MeasureShape(dimension, storage, []))
+            | _ -> None
+        | _ -> None
+
     /// What `ty` is built from, as far as ordering two values of it goes: only a tuple and a list are, since a
     /// record's fields and a union's tags have no order of their own.
     let private orderedShapeOf (ty: Ty) : Shape option =
@@ -223,6 +243,7 @@ module internal StructuralInstances =
         if ctxName = EqualityOperators.context || ctxName = WellKnownContexts.hashing.Context then comparedShapeOf
         elif ctxName = InterpolationHoles.context then writtenShapeOf
         elif ctxName = formatting then formattedShapeOf
+        elif ctxName = scanning then scannedShapeOf
         elif ctxName = WellKnownContexts.ordering.Context then orderedShapeOf
         else shapeOf
 
@@ -400,6 +421,24 @@ module internal StructuralInstances =
             expr (ListExpr (parts |> List.map (fst >> _.Name >> text))) ]
 
     let private specName = "__spec"
+
+    let private textName = "__text"
+
+    /// What a derived `tryScan` gives for the text `text` read by `spec` as a measured value of `dimension` stored as
+    /// `storage`, an `int` or a `float`: the number `__measuredTryScan` reads, rounded to a whole one for an `int`, made
+    /// the value of the type the definition gives (see `Units.ofStorageIntrinsic`), or the `BadScan` it gives.
+    let private measuredScan (span: SourceSpan) (dimension: Dimension) (storage: Ty) (text: Expression) (spec: Expression) : Expression =
+        let expr = Expression.at span
+        let pattern = Pattern.at span
+        let name (identifier: Identifier) = expr (IdentifierExpr identifier)
+        let call (callee: Identifier) (args: Expression list) = expr (FunctionCall(callee, None, args))
+        let whole = match Unifier.unalias storage with TyPrimitive "int" -> true | _ -> false
+        let read = call measuredTryScan [ text; spec; expr (LiteralExpr (StringLit (Dimension.text dimension))); expr (LiteralExpr (BoolLit whole)) ]
+        let number, bad = "__x", "__bad"
+        let stored = if whole then call "float.toInt" [ name number; expr (TagExpr("round", None)) ] else name number
+        expr (Match([ read ],
+            [ [ pattern (TagPattern("some", Some (pattern (IdentifierPattern number)))) ], expr (TagExpr("some", Some (call Units.ofStorageIntrinsic [ stored ])))
+              [ pattern (TagPattern("badScan", Some (pattern (IdentifierPattern bad)))) ], expr (TagExpr("badScan", Some (name bad))) ]))
 
     /// What a derived `tryFormat` gives for a value of the type `shape` is, read from `value`, written by the spec `spec`.
     let private tryFormatBody (span: SourceSpan) (shape: Shape) : Expression =
@@ -619,6 +658,18 @@ module internal StructuralInstances =
                 let result = typeExpr (TypeUnion [ typeExpr (TypeTag("some", Some (typeExpr (TypeName "string")))); typeExpr (TypeTag("badFormat", Some bad)) ])
                 typeExpr (TypeFunc(typeExpr (TypeTuple [ written; typeExpr (TypeName "string") ]), result)),
                 expr (Lambda([ valueName, None; specName, None ], tryFormatBody span shape, false))
+            elif ctxName = scanning then
+                // `BadScan` written out, as `BadFormat` is.
+                let field (name: Identifier) (ty: string) = TypeField(name, false, Some (typeExpr (TypeName ty)), None)
+                let bad = typeExpr (TypeRecord [ field "text" "string"; field "at" "int"; field "expected" "string" ])
+                let result = typeExpr (TypeUnion [ typeExpr (TypeTag("some", Some written)); typeExpr (TypeTag("badScan", Some bad)) ])
+                let body =
+                    match shape with
+                    | MeasureShape(dimension, storage, _) ->
+                        measuredScan span dimension storage (expr (IdentifierExpr textName)) (expr (IdentifierExpr specName))
+                    | _ -> invalidOp "Scan is derived only for a measured value (see scannedShapeOf)"
+                typeExpr (TypeFunc(typeExpr (TypeTuple [ typeExpr (TypeName "string"); typeExpr (TypeName "string") ]), result)),
+                expr (Lambda([ textName, None; specName, None ], body, false))
             else
                 typeExpr (TypeFunc(written, typeExpr (TypeName "string"))), expr (Lambda([ valueName, None ], toStringBody span shape, false))
         let annotation =
@@ -697,6 +748,7 @@ module internal StructuralInstances =
                         elif ctxName = WellKnownContexts.hashing.Context then WellKnownContexts.hashing.BuiltInFunction
                         elif ctxName = WellKnownContexts.ordering.Context then WellKnownContexts.ordering.BuiltInFunction
                         elif ctxName = formatting then "__tryFormat"
+                        elif ctxName = scanning then "__tryScan"
                         else "__toString"
                     let name = $"{prefix}_{ordinal}"
                     let item = definition span ctxName name written (vars |> List.map (fun var -> names.[var.Id])) shape

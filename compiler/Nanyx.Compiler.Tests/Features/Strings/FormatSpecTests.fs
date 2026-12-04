@@ -92,3 +92,15 @@ def Money.tryFormat: Money, string -> #some(string) | #badFormat(BadFormat) = { 
 def show: [Format(a)] a -> string = { x -> "{x:nonsense}" }
 def s = "{Money(cents = 5):nonsense}" ++ show(1)""")
     |> ignore
+
+[<Fact>]
+let ``t on a value that is no Time is NYX0307 saying t writes a Time, and a clock's spec takes only 0, a width and a precision`` () =
+    let notTime = Assert.Single (Compiler.compile "println(\"{42:t}\")\n").Diagnostics
+    Assert.Equal(DiagnosticCodes.BadFormatSpec.Code, notTime.Code)
+    Assert.EndsWith(": `t` writes a `Time` as a clock", notTime.Message)
+    let signed = Assert.Single (Compiler.compile "println(\"{5s:+08t}\")\n").Diagnostics
+    Assert.Equal(DiagnosticCodes.BadFormatSpec.Code, signed.Code)
+    Assert.Equal(
+        "'+08t' is no format spec for a 'Time(int)': at 0, it could have `0`, a width, a precision or `t`: a clock takes no other part of a spec",
+        signed.Message)
+    compileClean "println(\"{5s:t} {5s:08.3t}\")\n" |> ignore

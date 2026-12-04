@@ -51,7 +51,7 @@ module internal StringPatterns =
     let private holeOf (binder: Pattern) (written: TypeExpr option) (spec: (string * SourceSpan) option) : Hole =
         match spec, written with
         | Some (spec, specSpan), _ ->
-            let typeExpr = written |> Option.defaultWith (fun () -> TypeExpr.at specSpan (TypeName (FormatSpecs.holeType spec)))
+            let typeExpr = written |> Option.defaultWith (fun () -> FormatSpecs.holeType spec specSpan)
             let call whole hole = FunctionCall(StringPatternSyntax.hole, None, [ whole; hole; Expression.at specSpan (LiteralExpr(StringLit spec)) ])
             { Type = typeExpr
               Read = Some (fun whole hole -> Expression.at specSpan (call whole hole))
