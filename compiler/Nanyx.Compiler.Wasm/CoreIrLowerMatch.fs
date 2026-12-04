@@ -72,6 +72,20 @@ let lowerMatch (tools: MatchTools) (scope: Scope) (expr: Expression) (values: Ex
             | GuardPattern(Kind (Lambda([ (parameter, _) ], predicateBody, _))) ->
                 let var = tools.NewVar (tools.UniqueName "__guard") Scratch valueTy
                 PGuard(var, tools.Tail { armScope with Vars = armScope.Vars |> Map.add parameter var } predicateBody)
+            // `| { < } ->`, on a tuple: each parameter is a local the item in its place is read into.
+            | GuardPattern(Kind (Lambda(parameters, predicateBody, _))) ->
+                let fields =
+                    match IrType.unfold valueTy with
+                    | IrRecord fields when fields.Length = parameters.Length -> fields
+                    | other -> cannot $"a guard of {parameters.Length} parameters on a value of type '{IrType.show other}'"
+                let var = tools.NewVar (tools.UniqueName "__guard") Scratch valueTy
+                let items =
+                    parameters |> List.mapi (fun index (parameter, _) ->
+                        let slot = fields |> List.findIndex (fst >> (=) (string index))
+                        parameter, tools.NewVar (tools.UniqueName parameter) Local (snd fields.[slot]), slot)
+                let scope = { armScope with Vars = items |> List.fold (fun vars (parameter, item, _) -> vars |> Map.add parameter item) armScope.Vars }
+                let body = tools.Tail scope predicateBody
+                PGuard(var, List.foldBack (fun (_, (item: Var), slot) (body: Expr) -> Expr.make (Let(item, Expr.make (Field(AVar var, slot)) item.Type, body)) body.Type) items body)
             | ListPattern(elements, rest) ->
                 let elementTy =
                     match IrType.unfold valueTy with
