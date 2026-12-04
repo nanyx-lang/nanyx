@@ -202,6 +202,20 @@ with `float.tryFormat`'s reader, and appends the unit as written. A name no unit
 composite of another dimension says what its units make. The compiler's `FormatSpecs` reads the same, from the same data
 (`FormatSpecChecks`), and the shared spec table tests both.
 
+A `Time`'s spec whose type is `t` writes it as a clock (#3790): `__measuredTryFormat` hands it to `fmtClock`, in
+`prelude-time.nyx`, which writes the segments `[d.][hr:]min:s` with the segment lists' writer (`fmtSegmentsOf`), then
+pads the first number for `0` and fills the width, with `00:` or spaces. `FormatSpecs` names the dimension by its text,
+`Time`, as the helper does, and adds to NYX0307 on any other value that `t` is a `Time`'s.
+
+`Scan` is derived too, for a measured value stored as an `int` or a `float` (`StructuralInstances.scannedShapeOf`), so a
+string pattern's hole and a `scan` read one back. The derived `tryScan` calls `__measuredTryScan` with the text, the
+spec, the dimension's name and whether the storage is an `int`. That reads a clock loosely, writes the number it read by
+the spec again and keeps it only if that gives the text back, as every `tryScan` does; any other spec, or another
+dimension, is `#badScan`. The definition then makes the number, rounded for an `int`, a value of its type with the
+intrinsic `__nanyx_measured_of`, the inverse of `__nanyx_measured_storage`, which `Infer` types as the measured type
+expected of it, here the definition's own result, and the backend compiles as its argument. A hole with a `t` spec and
+no type written reads a `Time(int)` (`FormatSpecs.holeType`).
+
 # Derived dimensions
 
 A derived dimension is written in a type as dimensions joined by `*` and `/`, with brackets: `Length / Time`,
