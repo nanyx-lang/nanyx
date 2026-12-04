@@ -46,8 +46,8 @@ internal sealed record Shell(string Directory, TextWriter Out, TextWriter Error,
     /// fake one.</summary>
     public FSharpFunc<GitHubRequest, FSharpResult<GitHubResponse, string>>? GitHub { get; init; }
 
-    /// <summary>What stops a program the command serves, as `nanyx run` serves one whose host answers HTTP requests: none
-    /// for the process's own, which Ctrl+C stops.</summary>
+    /// <summary>What stops a program the command serves, as `nanyx run` serves one whose host answers HTTP requests, or
+    /// runs, as `nanyx run --watch` stops a run when a file changes: none for the process's own, which Ctrl+C stops.</summary>
     public CancellationToken Stop { get; init; } = CancellationToken.None;
 
     /// <summary>The process's current directory and its standard streams.</summary>
@@ -273,6 +273,7 @@ internal static partial class CliCommands
     /// <param name="replay">Replay the recording in this file, made by --record of the same program on this compiler: the program is given what the recorded run read, whatever is there now, and stopped where it asks for something else.</param>
     /// <param name="noTraces">Keep no traces of a served program's requests. Without it, each request is kept in the project's .nanyx/traces, in full, to be shown and replayed in the editor, unless the CI environment variable is true.</param>
     /// <param name="filesInMemory">Run the program with its files in memory: it reads the real files until it writes, appends to or deletes them, and nothing it does reaches the disk. The program is built from its host's root for this, which the console host has.</param>
+    /// <param name="watch">Run the program, and again each time a source file or manifest of it or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, a line on stderr marks each run off, and a run's input is empty.</param>
     [Consolo("run")]
     public static int Run(
         [Consolo("check-memory")] bool checkMemory = false,
@@ -291,9 +292,16 @@ internal static partial class CliCommands
         [Consolo("dap-port-file")] string? dapPortFile = null,
         [Consolo("record")] string? record = null, [Consolo("replay")] string? replay = null,
         [Consolo("no-traces")] bool noTraces = false,
+        [Consolo("watch")] bool watch = false,
         params string[] path)
     {
         var memoryCheck = memory ? MemoryCheck.Report : checkMemory ? MemoryCheck.Check : MemoryCheck.Off;
+        if (watch)
+        {
+            return Unwatched(Shell.Process, (debug, "--debug"), (profile is not null, "--profile"), (memoryCheck != MemoryCheck.Off, "--check-memory or --memory"), (record is not null || replay is not null, "--record or --replay"))
+                ?? RunWatching(Shell.Process, path, host, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], null, yieldAtEveryWait, dbgTo, filesInMemory, showValues, noTraces: noTraces));
+        }
+
         if (!TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode))
         {
             return UsageError;

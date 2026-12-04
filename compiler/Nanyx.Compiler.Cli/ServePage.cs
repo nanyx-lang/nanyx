@@ -13,7 +13,7 @@ internal static partial class CliCommands
     /// Builds the package <paramref name="package"/>, which <paramref name="path"/> names (none for the shell's
     /// directory's) and whose host <paramref name="host"/> chooses if it names one, into its <c>out</c> directory, and
     /// serves that on its host's port (see <c>SiteServer</c>), building it again each time one of its source files or its
-    /// manifest changes. A build that fails is said, and the last one that didn't is served on. With
+    /// manifest changes, or a local dependency's (see <see cref="SourceWatcher"/>). A build that fails is said, and the last one that didn't is served on. With
     /// <paramref name="refused"/>, an option that changes how a program runs, which a page's program can't have, it
     /// builds nothing and says why.
     /// </summary>
@@ -54,59 +54,34 @@ internal static partial class CliCommands
             Console.CancelKeyPress += interrupted;
         }
 
-        using var changed = new SemaphoreSlim(0);
-        using var watcher = new FileSystemWatcher(root) { IncludeSubdirectories = true };
-        void Changed(object _, FileSystemEventArgs change)
-        {
-            if (IsPageSource(root, change.FullPath))
-            {
-                changed.Release();
-            }
-        }
-
-        watcher.Changed += Changed;
-        watcher.Created += Changed;
-        watcher.Deleted += Changed;
-        watcher.Renamed += (sender, renamed) => Changed(sender, renamed);
-        watcher.EnableRaisingEvents = true;
+        using var watcher = new SourceWatcher(WatchedRoots(shell, package));
         var rebuilding = Task.Run(() =>
         {
-            try
+            while (watcher.NextChange(stopping.Token) is not null)
             {
-                while (true)
+                // What the build says is said in one piece, between what the server says.
+                var said = new StringWriter();
+                var built = BuildIn(shell with { Out = said, Error = said }, null, false, path, host: host, core: true);
+                if (said.ToString().TrimEnd() is { Length: > 0 } text)
                 {
-                    changed.Wait(stopping.Token);
-                    // An editor's save is often more than one write: build once they have all been made.
-                    if (stopping.Token.WaitHandle.WaitOne(200))
-                    {
-                        return;
-                    }
-
-                    while (changed.Wait(0))
-                    {
-                    }
-
-                    // What the build says is said in one piece, between what the server says.
-                    var said = new StringWriter();
-                    var built = BuildIn(shell with { Out = said, Error = said }, null, false, path, host: host, core: true);
-                    if (said.ToString().TrimEnd() is { Length: > 0 } text)
-                    {
-                        Report(text);
-                    }
-
-                    if (built == 0)
-                    {
-                        Interlocked.Increment(ref build);
-                        Report("Built again: the page reloads.");
-                    }
-                    else
-                    {
-                        Report("The build failed, so the page keeps the last one.");
-                    }
+                    Report(text);
                 }
-            }
-            catch (OperationCanceledException)
-            {
+
+                if (built == 0)
+                {
+                    Interlocked.Increment(ref build);
+                    Report("Built again: the page reloads.");
+                }
+                else
+                {
+                    Report("The build failed, so the page keeps the last one.");
+                }
+
+                // A local dependency the manifest names since is watched too.
+                if (TryFindPackage(shell with { Out = TextWriter.Null, Error = TextWriter.Null }, path.FirstOrDefault(), host, out var rebuilt, out _))
+                {
+                    watcher.Watch(WatchedRoots(shell, rebuilt));
+                }
             }
         });
 
@@ -129,18 +104,5 @@ internal static partial class CliCommands
                 Console.CancelKeyPress -= interrupted;
             }
         }
-    }
-
-    /// <summary>
-    /// Whether a change to <paramref name="file"/> in the package at <paramref name="root"/> means building it again: a
-    /// source file or a manifest, but none of what a build writes, in <c>out</c> and <c>.nanyx</c>.
-    /// </summary>
-    private static bool IsPageSource(string root, string file)
-    {
-        var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-        var extension = Path.GetExtension(file);
-        return !relative.StartsWith("out/", StringComparison.Ordinal)
-            && !relative.StartsWith(".nanyx/", StringComparison.Ordinal)
-            && (extension == ".nyx" || extension == ManifestModule.extension);
     }
 }

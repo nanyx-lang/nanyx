@@ -114,7 +114,10 @@ internal static partial class CliCommands
 
         if (memoryCheck == MemoryCheck.Off)
         {
-            var outcome = WasmRunner.runBinaryWithDbg(shell.Io, programArguments, directories, wasm, dbg);
+            // A run that can be stopped, as `nanyx run --watch` stops one when a file changes, is stopped by the shell's Stop.
+            var outcome = shell.Stop.CanBeCanceled
+                ? WasmRunner.runBinaryUntil(shell.Stop, shell.Io, programArguments, directories, wasm, dbg)
+                : WasmRunner.runBinaryWithDbg(shell.Io, programArguments, directories, wasm, dbg);
             return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, errors);
         }
 
@@ -290,6 +293,9 @@ internal static partial class CliCommands
             }));
     }
 
+    /// <summary>The exit code of a run stopped from outside, as Ctrl+C stops a program: 128 and SIGINT's number.</summary>
+    private const int StoppedExitCode = 130;
+
     /// <summary>The tour's section on tail recursion, which a program that ran out of stack is pointed to.</summary>
     private const string TailRecursionDocs = "https://nanyx.dev/docs/tour/functions#tail-recursion";
 
@@ -328,6 +334,9 @@ internal static partial class CliCommands
             case RunError.ReplayDiverged diverged:
                 errors.WriteLine($"error {DiagnosticCodes.ReplayDiverged.Code}: {DiagnosticCodes.ReplayDiverged.Title}\n  = {diverged.message}{WasmRunner.stackText(diverged.stack)}");
                 return 1;
+            // Whatever stopped it says so.
+            case var _ when error.IsStopped:
+                return StoppedExitCode;
             case RunError.CannotServe cannot:
                 errors.WriteLine($"error: the program can't be served on port {cannot.port}: {cannot.reason}. Give the host another `port` in its `settings`");
                 return 1;

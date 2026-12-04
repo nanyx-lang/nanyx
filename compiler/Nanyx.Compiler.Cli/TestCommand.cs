@@ -33,6 +33,7 @@ internal static partial class CliCommands
     /// <param name="debug">Run the tests under the debugger, as nanyx run --debug runs a program: built with debug probes, it speaks the Debug Adapter Protocol on stdin and stdout, for an editor such as VS Code, which stops them at breakpoints in the tests and in the code they call. The report goes to stderr, and no test is stopped for running long, nor traced.</param>
     /// <param name="dapPort">With --debug, speak the protocol on this port of 127.0.0.1 instead, and write the report to stdout: 0 has the system choose the port, which is written to stderr.</param>
     /// <param name="dapPortFile">With --dap-port, write the port the debugger listens on to this file too, for the editor that started it.</param>
+    /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off.</param>
     [Consolo("test")]
     public static int Test(
         [Consolo("filter")] string? filter = null,
@@ -50,8 +51,12 @@ internal static partial class CliCommands
         [Consolo("debug")] bool debug = false,
         [Consolo("dap-port")] string? dapPort = null,
         [Consolo("dap-port-file")] string? dapPortFile = null,
+        [Consolo("watch")] bool watch = false,
         params string[] path) =>
-        TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
+        watch
+            ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"))
+                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces))
+            : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
             ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode))
             : UsageError;
 
@@ -309,6 +314,7 @@ internal static partial class CliCommands
             limit,
             options.ExportStart ? FSharpOption<string>.Some(CodeGen.CheckedExports.start) : FSharpOption<string>.None,
             recording,
+            shell.Stop,
             FuncConvert.FromAction<TestRun>(run =>
             {
                 // A replay's values go to the channel, for an editor to show where they are, or else under its line.

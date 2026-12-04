@@ -339,12 +339,15 @@ in progress.
   does, into `out/`, and serves that with `SiteServer.serve` (`Nanyx.Compiler.Runtime/SiteServer.fs`) on the host's
   `port` setting. Every answer has `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy:
   require-corp` and `Cache-Control: no-store`; a path names a file of `out/` (a directory its `index.html`), never one
-  outside it, and a file is read when it is asked for. A `FileSystemWatcher` on the package's directory sees a change
-  to a `.nyx` file or the manifest outside `out/` and `.nanyx/`, and, once the writes have stopped for 200 ms, builds
-  again; each build that succeeds adds one to the number `SiteServer.reloadPath`, `/__nanyx/reload`, answers. The
+  outside it, and a file is read when it is asked for. A `SourceWatcher` (`Nanyx.Compiler.Cli/SourceWatcher.cs`) on the
+  package's directory and its local dependencies' sees a change to a `.nyx` file or a manifest outside `out/` and
+  `.nanyx/`, and, once the writes have stopped for 200 ms, builds again; each build that succeeds adds one to the number `SiteServer.reloadPath`, `/__nanyx/reload`, answers. The
   runner's page asks for that number when it starts, and, when it gets one, asks twice a second and reloads when it
   changes; served by anything else, it gets no number and never asks again. Options that change how a program runs
   (`--debug`, `--check-memory`, `--profile`, `--record` and the like) are refused for such a package.
+  `nanyx run --watch` and `nanyx test --watch` (`RunWatching.cs`) watch with the same `SourceWatcher`, and run any program
+  again in the same process on each change. The shell's `Stop` stops a run still going: `WasmRunner.runBinaryUntil`, and
+  `WasmTester.run` for tests, interrupt the store at the next epoch once it is cancelled, and the run ends as `Stopped`.
 - **The browser's default host.** `Script.compileUnder` compiles a script that runs under a shipped host of the
   caller's choosing unless its `::host` names another (`Script.readFromUnder`, and `Package.scriptModules`, which take
   the default host); `nanyx run` and the language server pass the console host. `BrowserCompiler.Compile`
