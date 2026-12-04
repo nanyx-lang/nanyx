@@ -140,6 +140,9 @@ type LowerInput =
       /// has the prelude's functions that write one: a program with no measured value of its own has none of them (see
       /// `MeasuredText.holdMeasured`).
       Units: UnitInfo list option
+      /// The `toString` attached to each dimension that has one, which requires no context, by the dimension: `dbg` writes
+      /// a value of it with that, as its `ToString` is (see `MeasuredText.attachedPrinter`).
+      DimensionPrinters: Map<NominalId, string>
       /// The numbers the types `Type` values stand for are at run time (see `CoreIrTypeIds`).
       TypeIds: CoreIrTypeIds.TypeIds
       /// The type definitions in scope, by name: what a type's description says of it besides its structure, its doc

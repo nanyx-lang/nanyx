@@ -206,9 +206,9 @@ module internal ModuleLinking =
     /// each definition a component exports (`exported`), which the program needn't name either. And so are a map's and a
     /// set's `toList`, and the functions that convert one's store, which the backend calls to read one, as `dbg` does,
     /// or to box one for its type's description, where nothing names them (see `Maps.toList` and `Maps.convertedStore`),
-    /// and, in a program with measured values (`measured`), the functions `dbg` writes one with (see
-    /// `MeasuredText.printerFunctions`).
-    let internal reachedItems (instances: Map<NodeId, ContextInstance option list>) (own: Module) (exported: string list) (measured: bool) (inlined: TopLevelItem list) : TopLevelItem list =
+    /// and, in a program with measured values, `printers`, the functions `dbg` writes one with (see
+    /// `MeasuredText.printerFunctions`), a dimension's attached `toString` among them.
+    let internal reachedItems (instances: Map<NodeId, ContextInstance option list>) (own: Module) (exported: string list) (printers: string list) (inlined: TopLevelItem list) : TopLevelItem list =
         let bodies =
             inlined
             |> List.choose (function
@@ -259,7 +259,7 @@ module internal ModuleLinking =
             else
                 let referenced = newlyReached |> List.collect (fun (_, value) -> SyntaxTree.referencedNames value @ synthesizedMembersIn instances value) |> List.fold (fun acc name -> Set.add name acc) referenced
                 reach referenced (newlyReached |> List.fold (fun acc (name, _) -> Set.add name acc) reached)
-        let printing = [ Maps.toList; Sets.toList; Maps.convertedStore; Sets.convertedStore ] @ (if measured then MeasuredText.printerFunctions else [])
+        let printing = [ Maps.toList; Sets.toList; Maps.convertedStore; Sets.convertedStore ] @ printers
         let reached = reach (Set.ofList (rootNames @ exported @ printing)) Set.empty
         inlined
         |> List.filter (function

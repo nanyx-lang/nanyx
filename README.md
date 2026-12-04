@@ -77,9 +77,14 @@ scoop bucket add nanyx https://github.com/nanyx-lang/scoop-nanyx
 scoop install nanyx
 ```
 
-On macOS and Linux, download the archive for your platform from the
-[releases page](https://github.com/nanyx-lang/nanyx/releases), unpack it and put `nanyx` on your `PATH`. Each release is
-self-contained. If you use VS Code, the **Nanyx** extension (`nanyx.nanyx`) can download the compiler for you.
+On macOS and Linux, use [Homebrew](https://brew.sh):
+
+```bash
+brew install nanyx-lang/nanyx/nanyx
+```
+
+Or download the archive for your platform from the [releases page](https://github.com/nanyx-lang/nanyx/releases),
+unpack it and put `nanyx` on your `PATH`. Each release is self-contained. If you use VS Code, the **Nanyx** extension (`nanyx.nanyx`) can download the compiler for you.
 [Installation][install] has the details.
 
 Make a package and run it:

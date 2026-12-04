@@ -1,7 +1,8 @@
 /// The printers `dbg` prints its value through: for each concrete type `dbg` is called at, a function that writes a
 /// value of the type as text, generated from the type the type checker resolved (see "Printing values" in the docs'
 /// work in progress). A printer reads no `ToString` the type has: it shows what the value is. A measured value is written
-/// as its derived `toString` writes it, in its units (see `MeasuredText`).
+/// as its derived `toString` writes it, in its units (see `MeasuredText`), or by the `toString` attached to its
+/// dimension, which is its `ToString` in place of the units (#3788).
 ///
 /// A number, a bool and a string are written as a literal of their own is, a string quoted and escaped. A tag, a
 /// tuple, a record, a list, a map and a set are written as they would be made, each part through the printer of its
@@ -50,7 +51,9 @@ type PrinterTools =
       /// The units of measure a measured value is written in (see `MeasuredText`): the program's root module's, as a
       /// printer is one function for each type, wherever it is called from. None where the program has no measured
       /// value of its own, and so none of the prelude's functions that write one (see `LowerInput.Units`).
-      Units: UnitInfo list option }
+      Units: UnitInfo list option
+      /// The `toString` attached to each dimension that has one (see `LowerInput.DimensionPrinters`).
+      DimensionPrinters: Map<NominalId, string> }
 
 /// The text of a value of `ty` that holds nothing to read, if `ty` is such a type: unit, a function, an error.
 let private constantText (ty: Ty) : string option =
@@ -400,7 +403,10 @@ let printerFunction (tools: PrinterTools) (callee: string -> Ty -> string) (name
                 let elements = local "__dbg_elements" (IrList(tools.ToIrType elementTy))
                 Expr.letIn elements (Expr.make (CallRuntime(Intrinsics.arrayToList, [ AVar value ], true)) elements.Type) (
                     listText elements elementTy "Array" (showElement elementTy) (ShowingRest(elementTy, false)))
-            // A measured value is written as its `toString` writes it: `1.5s`, `25.0m/s`.
+            // A measured value is written as its `toString` writes it: `1.5s`, `25.0m/s`, or the one attached to its dimension.
+            | TyMeasure([ id, 1 ], _) when tools.DimensionPrinters.ContainsKey id ->
+                let printer = callee tools.DimensionPrinters.[id] (TyFunc(ty, TyPrimitive "string", []))
+                takenFromBudget (Expr.make (Call(printer, [ AVar value ])) IrString)
             | TyMeasure(dimension, storage) -> takenFromBudget (measured dimension storage (AVar value))
             | other -> cannot $"`dbg` of a value of type '{Unifier.typeText Map.empty other}'"
         make [ value ] (unlessSpent (Expr.make (Atom(AString "…")) IrString) body)
