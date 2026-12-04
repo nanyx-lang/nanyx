@@ -92,3 +92,31 @@ def Money.tryFormat: Money, string -> #some(string) | #badFormat(BadFormat) = { 
 def show: [Format(a)] a -> string = { x -> "{x:nonsense}" }
 def s = "{Money(cents = 5):nonsense}" ++ show(1)""")
     |> ignore
+
+[<Fact>]
+let ``t on a value that is no Time is NYX0307 saying t writes a Time, and a clock's spec takes only 0, a width and a precision`` () =
+    let notTime = Assert.Single (Compiler.compile "println(\"{42:t}\")\n").Diagnostics
+    Assert.Equal(DiagnosticCodes.BadFormatSpec.Code, notTime.Code)
+    Assert.EndsWith(": `t` writes a `Time` as a clock", notTime.Message)
+    let signed = Assert.Single (Compiler.compile "println(\"{5s:+08t}\")\n").Diagnostics
+    Assert.Equal(DiagnosticCodes.BadFormatSpec.Code, signed.Code)
+    Assert.Equal(
+        "'+08t' is no format spec for a 'Time(int)': at 0, it could have `0`, a width, a precision or `t`: a clock takes no other part of a spec",
+        signed.Message)
+    compileClean "println(\"{5s:t} {5s:08.3t}\")\n" |> ignore
+
+[<Fact>]
+let ``A pace takes t before a slash and a unit of what it is per, and a speed doesn't take t`` () =
+    let lengths = [ "km"; "mi"; "m"; "mm" ]
+    let partUnits = (timeUnits |> List.map (fun name -> name, 0)) @ (lengths |> List.map (fun name -> name, 1))
+    let pace = FormatSpecs.Formatted.Measured("Time / Length", [], partUnits, [ 1; -1 ], [ "Time"; "Length" ])
+    let speed = FormatSpecs.Formatted.Measured("Length / Time", [], (lengths |> List.map (fun name -> name, 0)) @ (timeUnits |> List.map (fun name -> name, 1)), [ 1; -1 ], [ "Length"; "Time" ])
+    Assert.Equal(None, FormatSpecs.check pace "t /mi")
+    Assert.Equal(None, FormatSpecs.check pace "08.1t /km")
+    Assert.Equal(None, FormatSpecs.check pace "t")
+    let unitList = "`km`, `mi`, `m` or `mm`"
+    Assert.Equal(Some { FormatSpecs.Bad.At = 2; FormatSpecs.Bad.Expected = $"`/` and the name of a unit of Length: {unitList}" }, FormatSpecs.check pace "t /parsec")
+    Assert.Equal(Some { FormatSpecs.Bad.At = 2; FormatSpecs.Bad.Expected = $"`/` and the name of a unit of Length: {unitList}" }, FormatSpecs.check pace "t mi")
+    Assert.Equal(Some { FormatSpecs.Bad.At = 0; FormatSpecs.Bad.Expected = "`0`, a width, a precision or `t`: a clock takes no other part of a spec" }, FormatSpecs.check pace "+t /mi")
+    Assert.True((FormatSpecs.check speed "t /hr").IsSome)
+    Assert.EndsWith(": `t` writes a `Time` as a clock", FormatSpecs.clockNote speed "t")

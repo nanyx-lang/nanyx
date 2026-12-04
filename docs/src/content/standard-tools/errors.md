@@ -3075,7 +3075,8 @@ def s = "{count:.2d}"  -- error NYX0307: '.2d' is no format spec for a 'int': at
 
 To fix it, write a spec the type takes: `{count:05d}` pads the integer with zeros, and `{count:.2f}` writes it as a
 float with two decimals. A spec for a value of a type variable, or of a type with a `tryFormat` of its own, is checked
-as the program runs, by `format`.
+as the program runs, by `format`. `t` writes a `Time` as a clock ([Clocks](../advanced/units-of-measure#clocks)): on
+any other value the message says so, and a clock's spec takes only `0`, a width and a precision before it.
 
 # NYX0310: Test that isn't a test's type
 
