@@ -1,0 +1,20 @@
+module view
+
+import state
+
+export def view: State -> Html(Msg) = { state ->
+  div(
+    []
+    [
+      button([onClick(#decrement)], [text("-")])
+      text(" {state.count} ")
+      button([onClick(#increment)], [text("+")])
+      ...if state.message is #some(msg)
+        then [
+          div([], [text(" {msg} ")])
+          button([onClick(#messageDismissed)], [text("Dismiss it")])
+        ]
+        else []
+    ]
+  )
+}
