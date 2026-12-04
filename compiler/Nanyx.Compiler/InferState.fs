@@ -17,6 +17,18 @@ type ContextScope =
     /// One that needs any runs in the script's entry point (see `Scripts`).
     | ScriptValueScope of name: Identifier
 
+/// A field of an entry point that is a record, checked where it is written against the type its host's `run` expects
+/// of it (see `EntryRecords`).
+type EntryField =
+    { /// The def marked `@entry`.
+      Entry: Identifier
+      Field: Identifier
+      /// Whether its value is a literal, which is checked from the outside in and reports a mismatch as any literal
+      /// checked against a type does, rather than as the field not fitting the host.
+      IsLiteral: bool
+      Expected: Ty
+      Found: Ty }
+
 /// A use of the unannotated top-level def `Callee`, or of a script's value (see `InferState.ScriptValues`), whose contexts are only known once every def has been inferred:
 /// `Available` are the ambient contexts something nearer than the ambient instance supplies at `Span`. A call records,
 /// by its node `Call`, what provides each ambient context there (see `TypedModule.ContextProviders`).
@@ -217,6 +229,11 @@ type InferState =
             /// The script's values that need an ambient context, worked out once the module is inferred: they run in the
             /// entry point, in the order written, rather than at the top level.
             ScriptEntryValues: Set<Identifier>;
+            /// The defs marked `@entry`, by name, each with the type of its host's `run`, which its value is checked
+            /// against from the outside in (see `EntryRecords`).
+            EntryRuns: Map<Identifier, TypeScheme>;
+            /// The fields of those entry points that are records, by where each one's value is written.
+            EntryFields: Map<SourceSpan, EntryField>;
             /// The units of measure the module can write, by name: those its imports bring in, then its own (see
             /// `Units`).
             Units: Map<string, UnitInfo>;
@@ -610,6 +627,8 @@ let emptyState =
             ScriptEntry = None;
             ScriptValues = Map.empty;
             ScriptEntryValues = Set.empty;
+            EntryRuns = Map.empty;
+            EntryFields = Map.empty;
             Units = Map.empty;
             AmbiguousUnits = Map.empty;
             DeferredContextUses = [];
