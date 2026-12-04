@@ -111,13 +111,13 @@ Replayed 17 of 42 messages: Fetch /api/items differs, live from there
 Restarted from init: message 3 no longer reads as a Message
 ```
 
-A served program isn't stopped by `nanyx.live.timeLimit`, since a server never ends. The pinned traces that diverge
-after a reload are listed under the line, each linked to where it diverged.
+The pinned traces that diverge after a reload are listed under the line, each linked to where it diverged.
 
 # Plan
 
-1. **A served program:** `nanyx run --watch` swaps the module under the listener, and live mode runs a served program
-   that way.
+1. **A served program:** `nanyx run --watch`, which live mode's task runs, serves a program again on each change by
+   stopping its server and serving the new build. It is to swap the module under the listener instead, so that the
+   port stays open and a request in flight is answered.
 2. **A replay that carries on live** where it diverges, instead of stopping with NYX0321. The browser host and a
    console program both need it.
 3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself.

@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.70",
+  "version": "0.9.71",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -146,8 +146,8 @@
       },
       {
         "command": "nanyx.showLiveOutput",
-        "title": "Nanyx: Show live mode's output",
-        "icon": "$(output)"
+        "title": "Nanyx: Show live mode's terminal",
+        "icon": "$(terminal)"
       },
       {
         "command": "nanyx.downloadCompiler",
@@ -453,7 +453,7 @@
           "type": "number",
           "default": 10,
           "minimum": 1,
-          "markdownDescription": "How many seconds a live run may take before it is stopped, so that a program that never ends doesn't keep a process busy. See **Live mode** in the Nanyx sidebar."
+          "markdownDescription": "How many seconds each of a file's tests may run, in live mode's task for them, before it is stopped and fails (`nanyx test --timeout`). A live run of a program goes on until the next save, or until its task is stopped. See **Live mode** in the Nanyx sidebar."
         },
         "nanyx.live.show": {
           "type": "string",
@@ -521,6 +521,18 @@
           "file": {
             "type": "string",
             "description": "The file, or the package's directory, it runs."
+          }
+        }
+      },
+      {
+        "type": "nanyx-live",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "What live mode's task is for: the script or the package's directory whose program it re-runs, or `tests:` and the file whose tests it re-runs."
           }
         }
       }

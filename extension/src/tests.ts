@@ -469,3 +469,31 @@ export async function mapLimited<T, R>(items: T[], limit: number, work: (item: T
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
 }
+
+/**
+ * What a terminal shows of a line of `nanyx test --format json`, as live mode's task for a file's tests writes it: a
+ * diagnostic as the compiler writes one, a test's outcome and name, and how many passed; none for an event a person
+ * needn't see, and a line that is no event as it is.
+ */
+export function liveTestLine(line: string): string | undefined {
+  const event = parseLine(line);
+  switch (event?.type) {
+    case undefined:
+      return line.trim() === "" ? undefined : line;
+    case "diagnostic": {
+      const place = event.file ? `${event.file}${event.line ? `:${event.line}${event.column ? `:${event.column}` : ""}` : ""}: ` : "";
+      return `${place}${event.severity} ${event.code}: ${event.headline}`;
+    }
+    case "start":
+      return `Running ${event.tests} test${event.tests === 1 ? "" : "s"} in ${event.name}`;
+    case "test": {
+      const result = resultOf(event);
+      const why = result.state === "passed" || result.message === undefined ? "" : `: ${result.message.split("\n")[0]}`;
+      return `${result.state === "passed" ? "PASS" : "FAIL"} ${event.name}${why}`;
+    }
+    case "summary":
+      return event.built ? `${event.passed} passed, ${event.failed} failed` : "The tests didn't build";
+    default:
+      return undefined;
+  }
+}
