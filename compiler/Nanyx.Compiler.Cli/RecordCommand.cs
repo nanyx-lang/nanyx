@@ -9,9 +9,10 @@ using Transpiler.Wasm;
 
 /// <summary>
 /// How <c>nanyx run</c> records its run, to the file <paramref name="Record"/>, or replays the recording
-/// <paramref name="Replay"/> (see <c>RecordedImports</c>).
+/// <paramref name="Replay"/> (see <c>RecordedImports</c>), going on live where the program diverges from it when
+/// <paramref name="Live"/> is set.
 /// </summary>
-internal sealed record RecordMode(string? Record, string? Replay);
+internal sealed record RecordMode(string? Record, string? Replay, bool Live = false);
 
 /// <summary>
 /// <c>nanyx run --record</c> and <c>--replay</c>: the run's calls of WASI written to a file as it runs, and a run
@@ -40,16 +41,20 @@ internal static partial class CliCommands
 
         var why = record.Record is not null && record.Replay is not null
             ? "--record writes a recording and --replay reads one: give one or the other"
-            : others
-                    ? "--record and --replay can't be given with --profile, --check-memory, --memory or --dbg-to, which change what the run does"
-                    : null;
+            : record.Live && record.Replay is null
+                ? "--live says how a replay goes on where it diverges: give it with --replay"
+                : record.Live && debug is not null
+                    ? "--live can't be given with --debug yet: the debugger stops a replay where it diverges"
+                    : others
+                        ? "--record and --replay can't be given with --profile, --check-memory, --memory or --dbg-to, which change what the run does"
+                        : null;
         if (why is not null)
         {
             PrintDiagnostics(shell, ListModule.Singleton(Diagnostics.general(DiagnosticCodes.RunNotRecordable, why)), shell.Error);
             return UsageError;
         }
 
-        record = new RecordMode(record.Record is null ? null : shell.FullPath(record.Record), record.Replay is null ? null : shell.FullPath(record.Replay));
+        record = new RecordMode(record.Record is null ? null : shell.FullPath(record.Record), record.Replay is null ? null : shell.FullPath(record.Replay), record.Live);
         return null;
     }
 
@@ -141,7 +146,8 @@ internal static partial class CliCommands
                 1);
         }
 
-        if (!recorded.ProgramHash.AsSpan().SequenceEqual(header.ProgramHash))
+        // A replay that goes on live where it diverges may be of the program as it is now, changed since the recording.
+        if (!mode.Live && !recorded.ProgramHash.AsSpan().SequenceEqual(header.ProgramHash))
         {
             return Refuse(
                 DiagnosticCodes.RecordingOfAnotherProgram,
@@ -167,7 +173,10 @@ internal static partial class CliCommands
         FSharpResult<Unit, RunError> outcome;
         using (owner)
         {
-            outcome = WasmRunner.runRecorded(shell.Io, arguments, directories, wasm, CodeGen.CheckedExports.start, opened!);
+            outcome = mode.Live && opened is RecordingMode.Replaying replaying
+                ? WasmRunner.runReplayingLive(shell.Io, arguments, directories, wasm, CodeGen.CheckedExports.start, replaying.entries, FuncConvert.FromAction<LiveFrom>(went =>
+                    errors.WriteLine($"The replay went live at its call {went.Answered + 1}, '{went.Call}', having answered {went.Answered} recorded calls: {went.Reason}{WasmRunner.stackText(went.Stack)}")))
+                : WasmRunner.runRecorded(shell.Io, arguments, directories, wasm, CodeGen.CheckedExports.start, opened!);
         }
 
         return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, errors);
