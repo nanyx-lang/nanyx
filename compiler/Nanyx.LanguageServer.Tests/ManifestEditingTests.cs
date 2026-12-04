@@ -102,6 +102,104 @@ public sealed class ManifestEditingTests : LanguageServerTestBase
         Assert.Equal(new Range(1, 23, 1, 24), items[0].TextEdit?.TextEdit?.Range);
     }
 
+    /// <summary>
+    /// Restarts the server with a package index that lists acme.core at 1.0.0 and 1.2.0 and acme.lint at 0.1.0, and the
+    /// packages the compiler ships.
+    /// </summary>
+    private async Task WithIndex()
+    {
+        var config = TempPath("index", "config.json");
+        var index = Path.GetDirectoryName(config)!;
+        File.WriteAllText(config, """{ "format": 1, "index": "index/" }""");
+        void List(string name, params string[] versions)
+        {
+            var listing = Path.Combine(index, "index", "acme", $"{name}.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(listing)!);
+            var entries = versions.Select(version => $$"""{ "version": "{{version}}", "url": "{{version}}.nyxpkg", "sha256": "0", "dependencies": {} }""");
+            File.WriteAllText(listing, $$"""{ "name": "{{name}}", "versions": [{{string.Join(", ", entries)}}] }""");
+        }
+
+        List("acme.core", "1.0.0", "1.2.0");
+        List("acme.lint", "0.1.0");
+        var user = NyxCompiler.SeededPackages.user();
+        await RestartWithAsync(TestSettings with { Packages = () => new NyxCompiler.PackageStore(user.Cache, index, user.GitHub, user.Seed) });
+    }
+
+    [Fact]
+    public async Task Completion_in_a_dependencys_version_offers_the_versions_the_index_lists_newest_first_as_strings()
+    {
+        await WithIndex();
+        var uri = await OpenManifest("""
+            package = (name = "demo", version = "0.1.0")
+            dependencies = [(package = "acme.core", from = #version())]
+            """);
+
+        var items = await CompletionsAt(uri, 1, 56);
+        Assert.Equal(["\"1.2.0\"", "\"1.0.0\""], items.Select(item => item.Label));
+        Assert.Equal(("\"1.2.0\"", new Range(1, 56, 1, 56)), (items[0].TextEdit?.TextEdit?.NewText, items[0].TextEdit?.TextEdit?.Range));
+        Assert.Equal("acme.core, newest", items[0].Detail);
+    }
+
+    [Fact]
+    public async Task Completion_after_the_opening_quote_of_a_version_replaces_the_string()
+    {
+        await WithIndex();
+        var uri = await OpenManifest("""
+            package = (name = "demo", version = "0.1.0")
+            dependencies = [(package = "acme.core", from = #version("1."))]
+            """);
+
+        var items = await CompletionsAt(uri, 1, 59);
+        Assert.Equal(["\"1.2.0\"", "\"1.0.0\""], items.Select(item => item.Label));
+        Assert.Equal(new Range(1, 56, 1, 60), items[0].TextEdit?.TextEdit?.Range);
+    }
+
+    [Fact]
+    public async Task Completion_in_a_linters_version_offers_the_version_the_compiler_ships_first()
+    {
+        await WithIndex();
+        var uri = await OpenManifest("""
+            package = (name = "demo", version = "0.1.0")
+            linters = [(package = "acme.lint", from = #version()), (package = "nanyx.lint", from = #version())]
+            """);
+
+        Assert.Equal(["\"0.1.0\""], (await CompletionsAt(uri, 1, 51)).Select(item => item.Label));
+        // nanyx.lint, which the compiler ships and this index doesn't list.
+        var shipped = NyxCompiler.PackageStoreModule.seededCopy(NyxCompiler.SeededPackages.user(), "nanyx.lint")!.Value.Version;
+        var item = Assert.Single(await CompletionsAt(uri, 1, 96));
+        Assert.Equal(($"\"{shipped}\"", "nanyx.lint, shipped with the compiler"), (item.Label, item.Detail));
+    }
+
+    [Fact]
+    public async Task Completion_in_a_tables_from_cell_offers_the_versions_of_the_rows_package()
+    {
+        await WithIndex();
+        var uri = await OpenManifest("""
+            package = (name = "demo", version = "0.1.0")
+            dependencies = [
+              | package     | from             |
+              | "acme.lint" | #path("../lint") |
+              | "acme.core" | #version()       |
+            ]
+            """);
+
+        Assert.Equal(["\"1.2.0\"", "\"1.0.0\""], (await CompletionsAt(uri, 4, 27)).Select(item => item.Label));
+        // Not in the package column.
+        Assert.Empty(await CompletionsAt(uri, 4, 6));
+    }
+
+    [Fact]
+    public async Task Completion_in_the_version_of_a_package_the_index_does_not_list_offers_nothing()
+    {
+        await WithIndex();
+        var uri = await OpenManifest("""
+            package = (name = "demo", version = "0.1.0")
+            dependencies = [(package = "acme.missing", from = #version())]
+            """);
+
+        Assert.Empty(await CompletionsAt(uri, 1, 59));
+    }
+
     [Fact]
     public async Task Completion_in_a_string_offers_nothing()
     {

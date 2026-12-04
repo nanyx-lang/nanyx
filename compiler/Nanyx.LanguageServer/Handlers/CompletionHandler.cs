@@ -21,7 +21,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// was typed, at the place there nearest the cursor (see <see cref="OpenDocument.NearestInLastGood"/>): a name
 /// declared since is not offered until the text parses again. Nothing is offered in a comment or a string, or where a
 /// <c>def</c> names something new. A name declared with a doc comment has it as its documentation. A <c>.nyxp</c>
-/// manifest is offered its fields, a host's settings and tags instead, read from its text (see <see cref="ManifestItems"/>).
+/// manifest is offered its fields, a host's settings, tags and a dependency's versions instead, read from its text (see
+/// <see cref="ManifestItems"/>).
 /// </summary>
 public sealed class CompletionHandler : CompletionHandlerBase
 {
@@ -178,10 +179,13 @@ public sealed class CompletionHandler : CompletionHandlerBase
     /// <summary>
     /// What can be written at the cursor in a manifest (see <see cref="ManifestEditing.completionsAt"/>): the fields of
     /// the record there, a host's settings with their defaults, or the tags where a tag goes, each replacing what is
-    /// written of it before the cursor.
+    /// written of it before the cursor; in a <c>from</c>'s <c>#version(...)</c>, the package's versions (see
+    /// <see cref="ManifestVersions"/>).
     /// </summary>
     private CompletionList ManifestItems(OpenDocument document, int cursor) =>
-        new(ManifestEditing.completionsAt(_settings.PackageStore(), document.FileName, document.Positions.NormalizedText, cursor)
+        ManifestEditing.versionAt(document.Positions.NormalizedText, cursor) is { } version
+            ? ManifestVersions(document, version.Value)
+            : new(ManifestEditing.completionsAt(_settings.PackageStore(), document.FileName, document.Positions.NormalizedText, cursor)
             .Select(item => new CompletionItem
             {
                 Label = item.Label,
@@ -192,6 +196,32 @@ public sealed class CompletionHandler : CompletionHandlerBase
                     : null,
                 TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = document.Positions.ToRange(item.Start, cursor), NewText = item.Label })
             }));
+
+    /// <summary>
+    /// The versions of the package a manifest's <c>from = #version(...)</c> is written for, each as a quoted string that
+    /// replaces the string written so far: the version of it the compiler ships, if it ships one, which needs no download,
+    /// then those the index lists that a new resolution could choose (see <see cref="Script.choosableIn"/>), newest first.
+    /// None with no network, or for a package the index doesn't list.
+    /// </summary>
+    private CompletionList ManifestVersions(OpenDocument document, ManifestVersion version)
+    {
+        var store = _settings.PackageStore();
+        var range = document.Positions.ToRange(version.Start, version.End);
+        var shipped = PackageStoreModule.seededCopy(store, version.Package)?.Value.Version;
+        var listed = Script.choosableIn(store, version.Package).Reverse().Where(found => !found.Equals(shipped));
+        var versions = (shipped is null ? listed : listed.Prepend(shipped)).ToList();
+        return new CompletionList(versions.Select((found, index) => new CompletionItem
+        {
+            Label = $"\"{found}\"",
+            Kind = CompletionItemKind.Value,
+            Detail = found.Equals(shipped) ? $"{version.Package}, shipped with the compiler"
+                : index == (shipped is null ? 0 : 1) ? $"{version.Package}, newest"
+                : version.Package,
+            FilterText = $"\"{found}\"",
+            SortText = index.ToString("D4"),
+            TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = range, NewText = $"\"{found}\"" })
+        }));
+    }
 
     /// <summary>
     /// The versions of the package a script's <c>::install</c> or <c>::host</c> line names that the package index lists
