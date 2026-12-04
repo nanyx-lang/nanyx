@@ -226,7 +226,8 @@ def runIn: list(TopLevelItem) -> list(string) = { items ->
   member of such a context, that nothing refers to. A reference from within the definition itself
   (a function calling itself, a type naming itself) is not a use, and one from a node desugaring
   made is. Left alone: `@entry`'s def, a `@test`, a def an instance picks up from a type's
-  attached definitions, and names starting with `_`.
+  attached definitions, and names starting with `_`. Its fixes remove the definition, or export
+  it, for another module to use.
 export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
   def text = source()
   def definitions = definitionsOf(m)
@@ -265,6 +266,30 @@ export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
       | _ -> false
   }
 
+  -- `export ` before the keyword that declares the name at `at`, where the name follows it on its
+  -- line, as in `def view`: another module may be meant to use the definition.
+  def exportFix: Symbol, Span -> list(Fix) = { symbol, at ->
+    def before = string.substring(text, start = at.start - at.column, length = at.column)
+
+    match list.find(["def ", "type ", "context "], { keyword -> string.endsWith(before, keyword) })
+      | #some(keyword) ->
+        def column = at.column - string.length(keyword)
+        def offset = at.start - string.length(keyword)
+
+        [
+          (
+            title = "Export `{symbol.name}`"
+            edits = [
+              (
+                span = (start = offset, end = offset, line = at.line, column = column)
+                newText = "export "
+              )
+            ]
+          )
+        ]
+      | #notFound -> []
+  }
+
   def unusedAt: Symbol, Span -> #some(Report) | #skip = { symbol, at ->
     match list.find(definitions, { item -> contains(item.span, at) })
       | #some(definition) ->
@@ -275,7 +300,13 @@ export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
           def fixes =
             match symbol.kind
               | #contextMember -> []
-              | _ -> [(title = "Remove `{symbol.name}`", edits = [removal(text, definition.span)])]
+              | _ ->
+                list.flatten(
+                  [
+                    [(title = "Remove `{symbol.name}`", edits = [removal(text, definition.span)])]
+                    exportFix(symbol, at)
+                  ]
+                )
 
           #some(report("unusedPrivateDefinitions", symbol, at, messageFor(symbol.kind), fixes))
       | #notFound -> #skip
