@@ -451,7 +451,11 @@ module Compiler =
             let state =
                 { merged.State with
                     AmbiguousImports = ambiguousImports
-                    PreludeContexts = OperatorContexts.inModule (key = preludeKey) desugared merged.State.PreludeContexts }
+                    PreludeContexts = OperatorContexts.inModule (key = preludeKey) desugared merged.State.PreludeContexts
+                    EntryRuns =
+                        match TypeEnv.tryFind $"{Hosts.importAlias}.{Hosts.runFunction}" env with
+                        | Some run -> entries |> List.map (fun entry -> entry.Name, run) |> Map.ofList
+                        | None -> Map.empty }
             if not merged.Errors.IsEmpty then
                 // A module imported along several paths fails each importer with the same diagnostics, each through
                 // the first import that brings it in.
@@ -547,6 +551,16 @@ module Compiler =
                         (normalizeSource source)
                         (fun node -> state.ExprTypes |> Map.tryFind node |> Option.map (Unifier.apply subst))
                         (Unifier.typeText state.TypeDefs)
+                // A field of an entry point that is a record is checked where it is written (see `EntryRecords`): one
+                // that doesn't fit is reported there, and the entry point as a whole then isn't.
+                let misfitEntries =
+                    mismatches
+                    |> List.choose (fun (_, span, _) -> state.EntryFields |> Map.tryFind span |> Option.map _.Entry)
+                    |> Set.ofList
+                let mismatches =
+                    mismatches
+                    |> List.filter (fun (_, span, _) ->
+                        not (entries |> List.exists (fun entry -> entry.Argument = span && misfitEntries.Contains entry.Name)))
                 let mismatchErrors =
                     mismatches
                     // A mismatch of a call's arguments is reported at the one that doesn't fit (see `ArgumentSpans`).
@@ -577,6 +591,16 @@ module Compiler =
                             HiddenKeywords.diagnostic (Unifier.apply subst >> Unifier.typeText state.TypeDefs) state.HiddenKeywords.[span]
                         | Some entry, _ -> entryMismatch entry
                         | None, Some export -> exportMismatch export
+                        // A field of a record entry point that is no literal doesn't fit its host: a literal's mismatch is
+                        // reported as any literal's is.
+                        | None, None when (state.EntryFields |> Map.tryFind span |> Option.exists (fun field -> not field.IsLiteral)) ->
+                            let field = state.EntryFields.[span]
+                            match entries |> List.tryFind (fun entry -> entry.Name = field.Entry) with
+                            | Some entry ->
+                                // A variable of the host's type that only this field would have settled is shown as one.
+                                let settled = subst |> Map.filter (fun _ ty -> not (Unifier.isError ty))
+                                Hosts.fieldMismatch entry span field.Field (Unifier.apply subst field.Found) (Unifier.apply settled field.Expected)
+                            | None -> Diagnostics.at (MemoryCells.mismatchCode state span) span message
                         // Two dimensions given to a def that divides them with its parameters' types unwritten say how
                         // to write them (see `DimensionDivisions`).
                         | None, None when (dividedDimensions span).IsSome -> (dividedDimensions span).Value

@@ -381,9 +381,11 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                         { nextStateWithReq with ContextScope = ValueScope name }
                     | _ when state.ScriptValues.ContainsKey name -> { nextStateWithReq with ContextScope = ScriptValueScope name }
                     | _ -> nextStateWithReq
+                // An entry point that is a record is checked against its host's `run` from the outside in.
+                let bodyState = if typeOpt.IsNone then EntryRecords.expect envWithRec name expr bodyState else bodyState
                 let inferResult =
                     inferDefValue envWithRec bodyState expr annotation
-                    |> Result.map (fun (typedExpr, next) -> typedExpr, { next with ContextScope = AmbientScope })
+                    |> Result.map (fun (typedExpr, next) -> typedExpr, { EntryRecords.checkFields name expr next with ContextScope = AmbientScope })
                 match inferResult with
                 | Ok (typedExpr, next) ->
                     // An unannotated def names the context variables it was found to use (see `ContextInference`).

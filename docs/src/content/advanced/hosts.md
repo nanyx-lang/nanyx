@@ -34,7 +34,8 @@ A single `.nyx` file runs under the console host unless a `::host` directive at 
 The entry point is passed to the host's `run` function, so it must have the type `run` takes. Under the console host that is a function with no parameters, which may require `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http`, `Random` and `Tcp`. An entry point of another shape is an error at its `@entry` that names the host and both types:
 
 ```text
-main.nyx:3:1: error NYX0237: The entry point 'main' doesn't fit the host 'nanyx.cli.host/cli.host'
+main.nyx:3:1: error NYX0237: Host can't run the entry point 'main'
+  It doesn't fit the host 'nanyx.cli.host/cli.host'
   expected: [Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a
   found:    int -> int
 ```
@@ -311,6 +312,11 @@ with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brin
 attributes into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
 browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and `Later`, below. It provides no
 `Console`, `Env` or `FileSystem`.
+
+The entry point is checked against the host's type from the outside in, as a value declared at a type is. The model's
+type is the one `update` and `view` take, so `init` is checked against it, and a field that doesn't fit is an error at
+that field: an `init` that leaves out a field of the model is the error any record that leaves one out is, and a `view`
+of another model, or one that requires `Console`, is `NYX0237` at `view`, with the type the host expects of it.
 
 ## Effects in `update`
 
