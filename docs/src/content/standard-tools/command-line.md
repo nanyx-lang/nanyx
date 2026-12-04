@@ -222,7 +222,8 @@ Running 3 tests in geometry
 PASS geometry.`adds points`
 FAIL geometry.`scales points`  src/geometry.nyx:18:1
   src/geometry.nyx:20:3: assert(scale(p, 2) == Point(x = 2, y = 4))
-    scale(p, 2) = (x = 2, y = 5)
+    expected: (x = 2, y = 4)
+    actual:   (x = 2, y = 5)
     p = (x = 1, y = 2)
     scales points (src/geometry.nyx:20)
   Output:
@@ -251,8 +252,8 @@ reported, listed and traced on its own, and named by its number, from 1, with it
 PASS geometry.`doubles each` [1] (input = 1, expected = 2)
 FAIL geometry.`doubles each` [2] (input = 2, expected = 5)  src/geometry.nyx:9:1
   src/geometry.nyx:10:3: assert(double(input) == expected)
-    double(input) = 4
-    expected = 5
+    expected: 5
+    actual:   4
     input = 2
     doubles each (src/geometry.nyx:10)
 ```
@@ -307,7 +308,9 @@ With `--format json`, `nanyx test` writes one JSON object on each line of standa
   what it wrote to its standard error (`errors`), and each [`dbg`](../stdlib/console#dbg) it reached, in order (`dbg`),
   with its `file`, `line`, `column`, `value` and `kind`, `dbg` or, in a replay, `value`, which `output` has too. A test that failed or crashed otherwise has a `failure`: its `kind` (`crashed`, `trapped`, `arithmetic`, `stackOverflow`, `outOfMemory`,
   `exited`, `diverged` for a replayed trace, or `other`), its `message`, the `place` of the program's code a crash was in, with its `file`, `line` and
-  `column`, and its `stack`, innermost first, each frame's `function` with its `file` and `line`.
+  `column`, its `stack`, innermost first, each frame's `function` with its `file` and `line`, and, for a failed
+  `assert(a == b)`, what was `expected`, `b`, and what came back, its `actual` `a`, each as `dbg` prints it, for an
+  editor to show as a diff.
 - **`summary`**, last: whether the tests were `built`, how many `passed` and `failed`, and the `seed`. A build that
   fails writes its diagnostics and a summary with `built` false, and a package with no tests a summary alone.
 

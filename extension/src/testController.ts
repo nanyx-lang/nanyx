@@ -622,7 +622,10 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       run.passed(item);
       return;
     }
-    const message = new vscode.TestMessage(result.message ?? "It failed");
+    // A failed `assert(a == b)` shows what was expected beside what came back, as a diff.
+    const message = result.diff
+      ? vscode.TestMessage.diff(result.message ?? "It failed", result.diff.expected, result.diff.actual)
+      : new vscode.TestMessage(result.message ?? "It failed");
     const place = result.place ? positionOf(root.directory, result.place.file, result.place.line, result.place.column) : undefined;
     if (place) {
       message.location = new vscode.Location(vscode.Uri.file(place.path), new vscode.Position(place.line, place.character));

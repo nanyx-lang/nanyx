@@ -91,7 +91,8 @@ internal static partial class CliCommands
     /// reached and value it showed (<c>dbg</c>), and each function it entered (<c>entered</c>); and for one that
     /// failed or crashed otherwise, a <c>failure</c>: its <c>kind</c> (<c>crashed</c>, <c>trapped</c>, <c>outOfMemory</c>, <c>stackOverflow</c>,
     /// <c>arithmetic</c>, <c>exited</c> or <c>other</c>), its message, the place of the program's code it crashed in, its
-    /// file, line and column, and its stack, innermost first.
+    /// file, line and column, its stack, innermost first, and for a failed <c>assert(a == b)</c>, the <c>expected</c> and
+    /// <c>actual</c> values, <c>b</c> and <c>a</c>, as <c>dbg</c> prints them.
     /// </summary>
     private static void WriteJsonTest(TextWriter writer, TestRun run) =>
         WriteJsonLine(writer, json =>
@@ -109,7 +110,7 @@ internal static partial class CliCommands
                 case TestOutcome.Failed failed:
                     json.WriteString("outcome", "failed");
                     json.WritePropertyName("failure");
-                    WriteJsonFailure(json, failed.Item);
+                    WriteJsonFailure(json, failed.Item, run.Compared);
                     break;
                 case var outcome when outcome.IsDidNotCrash:
                     json.WriteString("outcome", "didNotCrash");
@@ -203,8 +204,11 @@ internal static partial class CliCommands
         json.WriteEndObject();
     }
 
-    /// <summary>Writes why a test failed, <paramref name="error"/>, as an object (see <see cref="WriteJsonTest"/>).</summary>
-    private static void WriteJsonFailure(Utf8JsonWriter json, RunError error)
+    /// <summary>
+    /// Writes why a test failed, <paramref name="error"/>, as an object (see <see cref="WriteJsonTest"/>), with what a
+    /// failed <c>assert(a == b)</c> expected and what came back, <paramref name="compared"/>, when it has them.
+    /// </summary>
+    private static void WriteJsonFailure(Utf8JsonWriter json, RunError error, FSharpOption<Tuple<string, string>>? compared = null)
     {
         json.WriteStartObject();
         switch (error)
@@ -225,6 +229,12 @@ internal static partial class CliCommands
                     json.WriteNumber("line", line);
                     json.WriteNumber("column", column);
                     json.WriteEndObject();
+                }
+
+                if (compared is not null && FSharpOption<Tuple<string, string>>.get_IsSome(compared))
+                {
+                    json.WriteString("expected", compared.Value.Item1);
+                    json.WriteString("actual", compared.Value.Item2);
                 }
 
                 WriteJsonStack(json, crashed.stack);

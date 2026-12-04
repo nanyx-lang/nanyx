@@ -46,7 +46,10 @@ type TestRun =
       Dbg: DbgHit list
       /// The calls it made of what is outside it, as a recording holds them, ended by how it ended, when the run was
       /// traced (#3199): a test that has no effects made none.
-      Calls: Entry list option }
+      Calls: Entry list option
+      /// For a test that failed an `assert(a == b)`, what was expected, `b`, and what came back, `a`, each as `dbg`
+      /// prints it, for an editor to show as a diff.
+      Compared: (string * string) option }
 
 /// Running the tests of a test build, whose host imports the runtime's own `nanyx:test` (the test host,
 /// `nanyx.test.host`). Each test runs in a fresh instance of the build, which runs the test at the index `nanyx:test`
@@ -130,6 +133,8 @@ module WasmTester =
             use writer = new BinaryWriter(recordedCalls)
             // Set by a crash that is an error the compiler deferred to run time (see `CrashImport`).
             let deferred = ref false
+            // What a failed `assert(a == b)` expected and what came back (see `CrashImport`).
+            let compared = ref None
             // The store holds the files WASI writes the test's standard streams to until it is disposed, and Windows
             // won't let a file that is open be read or deleted, so they are read and deleted once it is, after the try.
             let outcome =
@@ -160,7 +165,7 @@ module WasmTester =
                             hits.Add hit)
                         true)
                     let reported = ref None
-                    CrashImport.defineWith linker reported deferred (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
+                    CrashImport.defineWith linker reported deferred compared (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
                     // What a `#io` test's `Console` writes goes to its standard output, which is kept with its output.
                     let variables, directories = if test.Io then variables, [ directory ] else [], []
                     finish <- WasmRunner.configureIo (Redirected(input, printed, errors, variables)) [ test.FullName ] directories store
@@ -197,7 +202,8 @@ module WasmTester =
               Output = lock output (fun () -> output.ToString()) + Encoding.UTF8.GetString(printed.ToArray())
               Errors = written
               Dbg = lock output (fun () -> List.ofSeq hits)
-              Calls = calls }
+              Calls = calls
+              Compared = (match outcome with Failed(Crashed _) -> compared.Value | _ -> None) }
 
     /// `run`, with each test's probes answered by `listener`, if there is one, and `starting` called before each test.
     /// A run still going when `stop` is cancelled is interrupted, and no test after it runs: the run is `Stopped`, and the

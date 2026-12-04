@@ -131,7 +131,7 @@ module WasmServer =
                     defineServe linker
                 Probing.define linker table listener
                 let reported = ref None
-                CrashImport.defineWith linker reported (ref false) (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
+                CrashImport.defineWith linker reported (ref false) (ref None) (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
                 Probing.defineDbg linker dbg
                 finish <- WasmRunner.configureIo io arguments [] store
                 try

@@ -275,3 +275,15 @@ test("live mode's terminal shows a test run's events as a person reads them", ()
   assert.equal(liveTestLine(""), undefined);
   assert.equal(liveTestLine("not json"), "not json");
 });
+
+test("a failed assert(a == b) shows what was expected and what came back as a diff", () => {
+  const message = 'src/clock.nyx:5:3: assert(clock(5) == "0:05")\n  expected: "0:05"\n  actual:   "00:05"\n              ^\n';
+  const result = resultOf(ran({ outcome: "failed", failure: { kind: "crashed", message, expected: '"0:05"', actual: '"00:05"' } }));
+  assert.equal(result.message, message);
+  assert.deepEqual(result.diff, { expected: '"0:05"', actual: '"00:05"' });
+});
+
+test("a failure without expected and actual, as from compiler 0.72.0 or another comparison, has no diff", () => {
+  const result = resultOf(ran({ outcome: "failed", failure: { kind: "crashed", message: "src/a.nyx:2:1: assert(n < 2)\n  n = 3\n" } }));
+  assert.equal(result.diff, undefined);
+});

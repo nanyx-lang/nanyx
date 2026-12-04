@@ -330,7 +330,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             match input.Dbg with
             | PrintedFrom root -> CoreIrLowerDbg.entered root functionSpan rest
             | Stripped -> rest
-        | AssertSyntax.Checked(condition, header, values) -> this.Assert scope condition header values k
+        | AssertSyntax.Checked(condition, header, compared, values) -> this.Assert scope condition header compared values k
         | WithSyntax.Call(record, Kind (RecordExpr updates)) ->
             // `record with (f = v, ...)`: a copy of the record with those fields replaced.
             let ty = tyOf expr
@@ -979,11 +979,16 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             bindTemp value (fun atom -> CoreIrLowerMembers.coerce this.MemberTools scope atom ty (fun atom -> Expr.make (Atom atom) ty))
         else value
 
-    /// Lowers `assert(condition)`, written out with its message's `header` and the `values` it shows, each with its
-    /// label (see `AssertSyntax.Checked`). Each value is evaluated once, into a local, and the condition reads that local
-    /// in its place; then, if the condition is false, the program crashes with the header and a line for each value,
-    /// printed as `dbg` prints it. It checks in a release build too.
-    member this.Assert (scope: Scope) (condition: Expression) (header: string) (values: (string * Expression) list) (k: Expr -> Expr) : Expr =
+    /// Lowers `assert(condition)`, written out with its message's `header`, the sides of an `==`, what came back and what
+    /// was expected, and the `values` it shows, each with its label (see `AssertSyntax.Checked`). Each side and value is
+    /// evaluated once, into a local, and the condition reads that local in its place; then, if the condition is false,
+    /// the program crashes with the header, the lines that say what was expected and what came back, with a caret under
+    /// the first character in which they differ when both are strings, and a line for each value, each printed as `dbg`
+    /// prints it. An `==` gives the runtime both sides' text first (see `AssertMessages.compared`). It checks in a release
+    /// build too.
+    member this.Assert (scope: Scope) (condition: Expression) (header: string) (compared: (Expression * Expression) option) (values: (string * Expression) list) (k: Expr -> Expr) : Expr =
+        // The sides of an `==`, bound first, by labels no name has.
+        let sides = compared |> Option.map (fun (actual, expected) -> [ "", actual; "", expected ]) |> Option.defaultValue []
         let rec bind (scope: Scope) (remaining: (string * Expression) list) (bound: (string * NodeId * Var) list) =
             match remaining with
             | (label, value) :: rest ->
@@ -1000,24 +1005,46 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 | Some name -> { expr with Kind = IdentifierExpr name }
                 | None -> SyntaxTree.mapChildren reading expr
             this.Atoms scope [ reading condition ] (fun atoms ->
-                let lines =
-                    bound
-                    |> List.map (fun (label, node, var) ->
-                        let ty = unconstrainedAsUnit (substitute subst input.ExprTypes.[node])
-                        label, var, printerTools.PrinterOf (CoreIrLowerDbg.Showing ty))
+                let typeOf node = unconstrainedAsUnit (substitute subst input.ExprTypes.[node])
+                let lines = bound |> List.map (fun (label, node, var) -> label, var, printerTools.PrinterOf (CoreIrLowerDbg.Showing(typeOf node)))
                 let texts = lines |> List.map (fun _ -> newLocal "__assert_text" IrString)
                 let message = newLocal "__assert_message" IrString
+                let shown = List.zip lines texts |> List.skip sides.Length
+                let valueLines = shown |> List.collect (fun ((label, _, _), text) -> [ Text $"  {label} = "; Hole(text, HoleString); Text "\n" ])
+                // The text of what came back and of what was expected, and the caret line between them, for an `==`.
+                let comparing =
+                    match compared, texts with
+                    | Some(actual, expected), actualText :: expectedText :: _ ->
+                        let strings = [ actual; expected ] |> List.forall (fun side -> typeOf side.Id = TyPrimitive "string")
+                        Some(actualText, expectedText, (if strings then Some(newLocal "__assert_caret" IrString) else None))
+                    | _ -> None
                 let parts =
                     Text header
-                    :: (List.zip lines texts |> List.collect (fun ((label, _, _), text) -> [ Text $"  {label} = "; Hole(text, HoleString); Text "\n" ]))
+                    :: (match comparing with
+                        | Some(actualText, expectedText, caret) ->
+                            [ Text AssertMessages.expectedLabel; Hole(expectedText, HoleString); Text "\n"
+                              Text AssertMessages.actualLabel; Hole(actualText, HoleString); Text "\n"
+                              yield! caret |> Option.map (fun caret -> [ Hole(caret, HoleString); Text "\n" ]) |> Option.defaultValue [] ]
+                        | None -> [])
+                    @ valueLines
+                let crashing =
+                    Expr.make (Let(message, Expr.make (Interpolate parts) IrString, Expr.make (CrashWith(AVar message)) IrUnit)) IrUnit
+                let reported =
+                    match comparing with
+                    | Some(actualText, expectedText, caret) ->
+                        let report = Expr.doThen (Expr.make (CallRuntime(AssertMessages.compared, [ AVar expectedText; AVar actualText ], false)) IrUnit) crashing
+                        match caret with
+                        | Some caret -> Expr.make (Let(caret, Expr.make (CallRuntime(AssertMessages.caret, [ AVar expectedText; AVar actualText ], true)) IrString, report)) IrUnit
+                        | None -> report
+                    | None -> crashing
                 let crash =
                     List.foldBack2
                         (fun (_, var: Var, printer) text rest -> Expr.make (Let(text, Expr.make (Call(printer, [ AVar var ])) IrString, rest)) rest.Type)
                         lines
                         texts
-                        (Expr.make (Let(message, Expr.make (Interpolate parts) IrString, Expr.make (CrashWith(AVar message)) IrUnit)) IrUnit)
+                        reported
                 k (Expr.make (If(atoms.Head, Expr.make (Atom AUnit) IrUnit, crash)) IrUnit))
-        bind scope values []
+        bind scope (sides @ values) []
 
     /// Lowers `exprs` in order to atoms, binding each value that is not one to a temporary. An operand that stores to a
     /// local on the way to its value (see `storesBeforeValue`) is lowered whole, its stores with it, into one

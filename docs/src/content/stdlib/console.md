@@ -63,18 +63,33 @@ assert: bool -> ()
 ```
 
 It does nothing when its condition is `true`. When it is `false`, the program crashes, with where the `assert` is, the
-`assert` as written, and the values in it, each printed as `dbg` prints it: for a comparison, each side that isn't
-written out in full, then each name the condition reads:
+`assert` as written, and the values in it, each printed as `dbg` prints it. For `==`, those are what was `expected`,
+its right side, which is shown though it is written out in full, and what came back, its `actual` left side; for
+another comparison, each side that isn't written out in full; then each name the condition reads:
 
 ```nanyx fragment
 def p = Point(x = 1, y = 2)
 assert(scale(p, 2) == Point(x = 2, y = 4))
 -- Crashes: main.nyx:2:1: assert(scale(p, 2) == Point(x = 2, y = 4))
---   scale(p, 2) = (x = 2, y = 5)
+--   expected: (x = 2, y = 4)
+--   actual:   (x = 2, y = 5)
 --   p = (x = 1, y = 2)
 ```
 
-Each value is the one the condition used: the side `scale(p, 2)` is computed once. A name bound inside the condition, a
+When both sides are strings, a caret under what came back marks the first character in which it differs from what was
+expected:
+
+```nanyx fragment
+assert(clock(5s) == "0:05")
+-- Crashes: main.nyx:1:1: assert(clock(5s) == "0:05")
+--   expected: "0:05"
+--   actual:   "00:05"
+--               ^
+```
+
+`nanyx test --format json` gives the two sides of a failed `==` as its failure's `expected` and `actual`, which the VS
+Code extension shows as a diff ([JSON](../standard-tools/command-line#json)). Each value is the one the condition used:
+the side `scale(p, 2)` is computed once. A name bound inside the condition, a
 lambda's parameter as in `xs \all { x -> x > 0 }`, isn't shown. `assert` takes no message: the values are its message.
 Unlike `dbg`, a release build keeps every `assert`.
 
