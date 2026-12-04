@@ -96,9 +96,17 @@ scoop install nanyx
 Scoop puts `nanyx` on your `PATH`. Update it with `scoop update nanyx`; the bucket picks up each new compiler
 release within a day.
 
-## macOS (Homebrew)
+## macOS and Linux (Homebrew)
 
-**Coming soon.** There is no Homebrew tap yet ([#2733](https://github.com/nanyx-lang/nanyx/issues/2733)).
+The [Homebrew](https://brew.sh) formula is in Nanyx's own tap, for macOS (Apple silicon and Intel) and Linux (x64 and
+arm64):
+
+```bash
+brew install nanyx-lang/nanyx/nanyx
+```
+
+Homebrew puts `nanyx` on your `PATH`, and a Homebrew install needs no quarantine flag removed. Update it with
+`brew upgrade nanyx`; the tap picks up each new compiler release within a day.
 
 ## Linux (apt)
 

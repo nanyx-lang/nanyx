@@ -505,3 +505,15 @@ let ``A package's nanyx must be a version, or its first numbers, or one compiler
     // One compiler is named by its whole version.
     Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, (errorOf """(package = (name = "demo", version = "0.1.0", nanyx = "=0.43"))""").Code)
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, (errorOf """(package = (name = "demo", version = "0.1.0", nanyx = 32))""").Code)
+
+[<Fact>]
+let ``The search for a file's manifest passes over a directory above it that can't be listed`` () =
+    // Homebrew's test sandbox on Linux lets a program into `/` but not list it; `nanyx run` on a file there crashed.
+    if not (System.OperatingSystem.IsWindows()) then
+        use directory = new TempPackage([ "locked/inside/main.nyx", "println(1)\n" ])
+        let locked = directory.Path "locked"
+        File.SetUnixFileMode(locked, UnixFileMode.UserExecute)
+        try
+            Assert.Equal(Result.Ok None, Manifest.tryFind (directory.Path "locked/inside"))
+        finally
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute)
