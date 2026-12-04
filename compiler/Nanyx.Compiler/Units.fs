@@ -136,6 +136,14 @@ module internal Units =
                 | _ -> state)
             state
 
+    /// `state` with the dimensions among `names`, type definitions just registered, that `items` declare marked as
+    /// `markDimensions` marks them, so that a type registered after them reads a name of one as the dimension
+    /// (`registerTypeDefs`' `afterGroup`): `type Item = (price: GBP)` in the module that declares `GBP`.
+    let markRegistered (items: TopLevelItem list) (names: Identifier list) (state: InferState) : InferState =
+        match items |> List.filter (fun item -> match item.Kind with DimensionDecl(_, name, _, _) -> List.contains name names | _ -> false) with
+        | [] -> state
+        | registered -> markDimensions registered state
+
     /// A unit's declaration as the module writes it: its item, name and dimension, the attributes that mark it,
     /// `@storageUnit` and `@baseUnit`, and what it is defined as: a number of another unit, `1_000us`, or numbers of
     /// units multiplied and divided, `1km / 1hr`.

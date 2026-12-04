@@ -87,3 +87,17 @@ let ``A local def's signature is read as a top-level one's`` () =
     Assert.Contains(
         DiagnosticCodes.StorageOnlyInResult.Code,
         reportedAt (dimensions + "def make: int -> Time(int) = { n -> make(n) }\ndef outer = { ->\n  def inner: int -> Time(b) = { n -> make(n) }\n  inner\n}") |> List.map fst)
+
+[<Fact>]
+let ``A type declared beside a dimension reads its name as the dimension, wherever either is written`` () =
+    // The module declares the dimensions, so `Order`'s fields are read before they were marked as dimensions, and were
+    // nominal types that no measured value fits.
+    let order =
+        """
+type Order = (size: Bytes, took: Time(int), each: Bytes)
+
+def order: Order = (size = 3KB, took = 2ms, each = 1B)
+def total: Bytes = order.each * 3
+"""
+    Assert.Empty(reportedAt (order.ReplaceLineEndings "\n" + dimensions))
+    Assert.Equal<string list>([ "Order"; "Bytes(int)" ], typesAfter dimensions (order.ReplaceLineEndings "\n") [ "order"; "total" ])
