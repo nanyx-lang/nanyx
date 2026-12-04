@@ -199,6 +199,7 @@
     <Compile Include="Features\Loops\RunWhileBindingTests.fs" />
     <Compile Include="Features\Matching\RunMatchingTests.fs" />
     <Compile Include="Features\Matching\RunAndPatternTests.fs" />
+    <Compile Include="Features\Matching\RunGuardPatternTests.fs" />
     <Compile Include="Features\Matching\RunCustomPatternTests.fs" />
     <Compile Include="Features\Matching\RunStringPatternTests.fs" />
     <Compile Include="Features\Matching\RunListPatternTests.fs" />

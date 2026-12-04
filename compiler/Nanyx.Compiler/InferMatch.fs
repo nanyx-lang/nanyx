@@ -12,6 +12,25 @@ open NyxCompiler.TypeResolution
 open NyxCompiler.Contexts
 open NyxCompiler.ContextInstances
 
+/// `state` with the value of type `matched` that the guard `predicate`, of `count` parameters, tests checked against
+/// them: one parameter takes the whole value, and several take the items of a tuple of as many, as a function of
+/// several parameters takes them (#3720). A value whose type is not known yet is taken to be such a tuple.
+let private guardInput (state: InferState) (predicate: Expression) (count: int) (matched: Ty) : Result<InferState, Diagnostic list> =
+    let error (what: string) =
+        Error [
+            Diagnostics.at
+                DiagnosticCodes.GuardNotAPredicate
+                predicate.Span
+                $"This guard takes {count} parameters, but the value it tests is {what}: a guard takes one parameter, or one for each item of a tuple" ]
+    match Unifier.unalias (resolveSoFar state matched) with
+    | _ when count = 1 -> Ok state
+    | TyRecord(fields, _) when WellKnownContexts.isTuple fields && fields.Count = count -> Ok state
+    | TyRecord(fields, _) when WellKnownContexts.isTuple fields -> error $"a tuple of {fields.Count}"
+    | TyVar _ ->
+        let items, next = freshVars (List.init count ignore) state
+        Ok (addConstraint matched (tupleRecordType items) next)
+    | other -> error $"one value, of type '{Unifier.typeText state.TypeDefs other}'"
+
 /// A `match` of `scrutinees` with `arms`.
 let internal inferMatch
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
@@ -96,20 +115,23 @@ let internal inferMatch
                 let ty, recorded = NumericLiterals.typeOf state' pattern.Span None literal
                 let constrained = addConstraint scrutineeTy ty recorded
                 Ok (env', constrained, mkTypedPattern pattern scrutineeTy)
-            // A predicate on the value matched. It sees what is in scope at the match, not what its own arm binds:
-            // an arm's names are bound only once all its patterns have matched.
+            // A predicate on the value matched, or on the items of a tuple (see `guardInput`). It sees what is in
+            // scope at the match, not what its own arm binds: an arm's names are bound only once all its patterns have
+            // matched.
             | GuardPattern predicate ->
                 match predicate.Kind with
-                | Lambda([ argument ], body, _) ->
-                    inferLambdaWithExpected env state' predicate [ argument ] body (Some scrutineeTy) (Some (primitiveType "bool"))
-                    |> recordExprType
+                | Lambda(_ :: _ as arguments, body, _) ->
+                    guardInput state' predicate arguments.Length scrutineeTy
+                    |> Result.bind (fun state' ->
+                        inferLambdaWithExpected env state' predicate arguments body (Some scrutineeTy) (Some (primitiveType "bool"))
+                        |> recordExprType)
                     |> Result.map (fun (_, nextState) -> env', nextState, mkTypedPattern pattern scrutineeTy)
                 | _ ->
                     Error [
                         Diagnostics.at
                             DiagnosticCodes.GuardNotAPredicate
                             predicate.Span
-                            "A guard pattern is a predicate on the value matched, a lambda of one parameter such as `{ < 0 }` or `{ x -> x % 2 == 0 }`" ]
+                            "A guard pattern is a predicate on the value matched, a lambda of one parameter such as `{ < 0 }` or `{ x -> x % 2 == 0 }`, or of one for each item of a tuple, such as `{ < }`" ]
             // Every part matches the same value, and the names each binds are in scope after it.
             | AndPattern parts ->
                 let repeated =

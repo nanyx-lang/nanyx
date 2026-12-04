@@ -1652,18 +1652,20 @@ To fix it, give the arm a pattern for each value, as in `| x, _ -> x`.
 
 # NYX0214: Guard pattern is not a predicate
 
-A guard pattern, a lambda written as a pattern, does not take exactly one parameter. A guard is a test of the value
-matched.
+A guard pattern, a lambda written as a pattern, takes neither one parameter nor one for each item of the tuple it
+tests. A guard is a test of the value matched: one parameter takes the whole value, and on a tuple, or a match of
+several values, a guard can take one parameter for each item instead.
 
 ```nanyx
 def check: int -> int = { n ->
   match n
-    | { a, b -> a > b } -> 1  -- error NYX0214: A guard pattern is a predicate on the value matched, ...
+    | { a, b -> a > b } -> 1  -- error NYX0214: This guard takes 2 parameters, but the value it tests is one value, of type 'int': ...
     | _ -> 0
 }
 ```
 
-To fix it, write a lambda of one parameter, such as `{ x -> x > 0 }` or `{ > 0 }`.
+To fix it, write a lambda of one parameter, such as `{ x -> x > 0 }` or `{ > 0 }`, or, on a tuple, one of a parameter
+for each of its items.
 
 # NYX0215: Name bound twice in a pattern
 

@@ -278,6 +278,24 @@ def describe: int, string -> string = {
 
 The guard sees whatever is in scope where the `match` is written, but not the names its own arm binds: those are only bound once the whole arm has matched.
 
+A `match` of several values matches their tuple, and a function of several parameters takes its arguments as a tuple, so a guard can take one parameter for each value. It is called with the values, so `{ < }` asks whether the first is less than the second:
+
+```nanyx
+def compare: int, int -> string = { a, b ->
+  match a, b
+    | { < } -> "less than"
+    | { x, y -> x > y } -> "greater than"
+    | _ -> "the same"
+}
+
+println(compare(1, 2))
+println(compare(2, 2))
+-- less than
+-- the same
+```
+
+The same goes for one value that is a tuple: `match pair | { < } ->` compares its two items. A guard of one parameter still takes the whole tuple, and a guard in a slot of a tuple pattern, `| ({ > 0 }, _) ->`, takes the one value in that slot.
+
 Since the compiler cannot know what a guard will return, an arm with a guard never counts towards making a `match` exhaustive. A `match` whose only arms for some values are guarded still needs an arm that catches the rest, such as `_`.
 
 # Pattern-matching functions
