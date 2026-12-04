@@ -214,6 +214,21 @@ So a workspace of three packages, `shared`, a library of the types both sides us
 last two depending on `shared` with `from = #path("../shared")`, has one origin and one dev loop:
 [`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app) is one.
 
+## Reloading a server
+
+Under [`nanyx run --watch`](../standard-tools/command-line#nanyx-run), a change to a server's code doesn't restart it:
+the new build is compiled beside the one being served and, once it compiles, new requests go to it, while the listener
+goes on listening, so the port never closes and no connection is dropped. A request finishes on the build it started on,
+and a build is freed when the last request it answers ends, so for a moment requests of both builds run at once, and
+share the `KeyValue` store, which a reload never touches. A build that doesn't compile is never loaded: its errors are
+said where `nanyx run` runs, and the last build that compiled goes on serving. The watch's line for each change says
+which happened: `[watch] Run 2 reloaded the server in 0.41 s: new requests go to the new build`.
+
+After a reload, the requests of the [traces](../standard-tools/command-line#nanyx-traces) pinned in the project are
+replayed through the new build, and each that now diverges, making a call its trace doesn't have, is said, with the
+stack where it diverged: `The pinned trace of GET /todos now diverges: ...`. A server with a client builds the client
+again too, and its page reloads.
+
 ## Served as a component
 
 `nanyx build` writes a program under the HTTP host as a [WebAssembly component](../deep-dives/components) of the world

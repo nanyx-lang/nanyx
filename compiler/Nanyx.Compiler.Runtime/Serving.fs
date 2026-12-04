@@ -34,6 +34,67 @@ type ClientSite =
     { Directory: string
       Build: unit -> int }
 
+/// A build of a served program: its compiled module and its places, its number, from 1, and how many requests it is
+/// answering.
+type ServedBuild internal (module': Module, table: SpanTable option, number: int) =
+    member val internal Answering = 0 with get, set
+    member val internal Superseded = false with get, set
+    member _.Module = module'
+    member _.Table = table
+    member _.Number = number
+
+/// The build a served program's requests are answered with, which `nanyx run --watch` swaps for a new one on each change
+/// (`Swap`) while the listener goes on listening, so no connection is dropped and the port never closes. A request starts
+/// on the build being served and finishes on it, whatever is swapped in meanwhile; a build swapped out is freed when its
+/// last request ends. For a moment requests of both builds run at once, and share the `KeyValue` store.
+type ServedProgram internal (engine: Engine, first: ServedBuild) =
+    let gate = obj ()
+    let mutable current = first
+    let mutable freed = 0
+
+    /// Frees `build`, swapped out, once it answers no request.
+    let freeIfDone (build: ServedBuild) =
+        if build.Superseded && build.Answering = 0 then
+            build.Module.Dispose()
+            freed <- freed + 1
+
+    /// The build a request starts on, which holds it until the request is answered (see `Release`).
+    member internal _.Acquire() =
+        lock gate (fun () ->
+            current.Answering <- current.Answering + 1
+            current)
+
+    /// Lets go of `build`, which a request has finished on.
+    member internal _.Release(build: ServedBuild) =
+        lock gate (fun () ->
+            build.Answering <- build.Answering - 1
+            freeIfDone build)
+
+    /// The number of the build new requests go to.
+    member _.Build = lock gate (fun () -> current.Number)
+
+    /// How many builds swapped out have been freed, their last request answered.
+    member _.Freed = lock gate (fun () -> freed)
+
+    /// Compiles `program` beside the build being served and, once it compiles, gives new requests to it, and gives its
+    /// number. A program that doesn't compile is never loaded: the build being served goes on serving, and why is given.
+    member _.Swap(program: Program) : Result<int, RunError> =
+        match WasmRunner.compile engine program with
+        | Error error -> Error error
+        | Ok module' ->
+            lock gate (fun () ->
+                let old = current
+                current <- ServedBuild(module', WasmRunner.spanTable program, old.Number + 1)
+                old.Superseded <- true
+                freeIfDone old
+                Ok current.Number)
+
+    /// Frees the build being served, once serving has stopped.
+    member internal _.Stop() =
+        lock gate (fun () ->
+            current.Superseded <- true
+            freeIfDone current)
+
 /// Serving a program whose host answers HTTP requests, as the HTTP host (`nanyx.http.host`) does, for local development.
 /// Such a host imports the runtime's own `nanyx:serve`: each request is answered by a fresh instance of the program,
 /// whose start function runs the host's `run`, which takes the request through `nanyx:serve` and gives back the
@@ -248,7 +309,8 @@ module WasmServer =
     /// is listening, it calls `listening` with where; it gives what goes wrong to `report`, and what each request's `dbg`s
     /// print, with the request (see `Probing.defineDbg`). With `tracing`, each request's calls are recorded, and its trace
     /// given to `tracing.Save` once it is answered. What the requests keep is kept in `keyValue`. With `client`, the
-    /// browser app's page is served beside the program's routes, wherever none of them matches (see `answer`).
+    /// browser app's page is served beside the program's routes, wherever none of them matches (see `answer`). Once it is
+    /// listening, it gives `serving` the build it serves, which a new one can be swapped in for (see `ServedProgram`).
     let serve
         (io: ProgramIo)
         (arguments: string list)
@@ -260,21 +322,24 @@ module WasmServer =
         (report: string -> unit)
         (tracing: RequestTracing option)
         (client: ClientSite option)
+        (serving: ServedProgram -> unit)
         : Result<unit, RunError> =
         use engine = ProgramStack.engine id
         match WasmRunner.compile engine program with
         | Error error -> Error error
         | Ok module' ->
-            use module' = module'
+            let served = ServedProgram(engine, ServedBuild(module', WasmRunner.spanTable program, 1))
             use listener = new HttpListener()
             let address = $"http://localhost:{port}/"
             listener.Prefixes.Add address
             match (try listener.Start(); None with :? HttpListenerException as ex -> Some ex.Message) with
-            | Some reason -> Error(CannotServe(port, reason))
+            | Some reason ->
+                served.Stop()
+                Error(CannotServe(port, reason))
             | None ->
                 listening address
+                serving served
                 let gate = obj ()
-                let table = WasmRunner.spanTable program
                 let answering = Collections.Concurrent.ConcurrentDictionary<Task, unit>()
                 try
                     try
@@ -285,7 +350,11 @@ module WasmServer =
                             // the stack a program runs with (see `ProgramStack`).
                             let task =
                                 Task.Factory.StartNew(
-                                    (fun () -> ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report tracing None client context)),
+                                    (fun () ->
+                                        // The request finishes on the build it starts on, whatever is swapped in meanwhile.
+                                        let build = served.Acquire()
+                                        try ProgramStack.run (fun () -> answer engine build.Module build.Table io arguments keyValue gate report tracing None client context)
+                                        finally served.Release build),
                                     TaskCreationOptions.LongRunning)
                             answering.TryAdd(task, ()) |> ignore
                             task.ContinueWith(fun (finished: Task) -> answering.TryRemove finished |> ignore) |> ignore
@@ -293,6 +362,7 @@ module WasmServer =
                 finally
                     Task.WaitAll(answering.Keys |> Array.ofSeq, TimeSpan.FromSeconds 5.0) |> ignore
                     listener.Stop()
+                    served.Stop()
                 Ok()
 
     /// `serve`, under the debugger (`nanyx run --debug`): `program`, built with debug probes, is served on `port` until

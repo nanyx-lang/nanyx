@@ -50,6 +50,10 @@ internal sealed record Shell(string Directory, TextWriter Out, TextWriter Error,
     /// runs, as `nanyx run --watch` stops a run when a file changes: none for the process's own, which Ctrl+C stops.</summary>
     public CancellationToken Stop { get; init; } = CancellationToken.None;
 
+    /// <summary>Under `nanyx run --watch`, the build a served program serves, which a later run's build is swapped in for
+    /// in place of a restart (see <see cref="ServedReloads"/>): none otherwise.</summary>
+    public ServedReloads? Reloads { get; init; }
+
     /// <summary>The process's current directory and its standard streams.</summary>
     public static Shell Process => new(System.IO.Directory.GetCurrentDirectory(), Console.Out, Console.Error, ProgramIo.Inherited);
 

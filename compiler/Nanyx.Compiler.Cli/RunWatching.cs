@@ -13,7 +13,8 @@ internal static partial class CliCommands
     /// Runs <paramref name="runOnce"/>, a run of the script, file or package <paramref name="path"/> names (none for the
     /// shell's directory's package), and again each time a source file or a manifest of it, or of a local dependency of
     /// it, changes (see <see cref="SourceWatcher.NextChange"/>), until Ctrl+C or the shell's Stop: a run still going then
-    /// is stopped first. A line on stderr says what started each run, and how it ended and how long it took. A run sees
+    /// is stopped first, but for a served program, which is reloaded: the new build is swapped in under its listener (see
+    /// <see cref="ReloadServer"/>). A line on stderr says what started each run, and how it ended and how long it took. A run sees
     /// the end of its input at once. <paramref name="onRun"/> is given each run's number as it starts and as it ends, with whether it has, for the tests.
     /// </summary>
     internal static int RunWatching(Shell shell, string[] path, string? host, Func<Shell, int> runOnce, Action<int, bool>? onRun = null)
@@ -38,35 +39,72 @@ internal static partial class CliCommands
         try
         {
             using var watcher = new SourceWatcher(WatchedRoots(shell, single, host));
+            // A served program, while it serves, is reloaded in place of being stopped (see `ReloadServer`).
+            var reloads = new ServedReloads();
+            CancellationTokenSource? run = null;
+            Task<int>? running = null;
             var cause = "started";
-            for (var number = 1; ; number++)
+            try
             {
-                shell.Error.WriteLine($"[watch] Run {number}: {cause} (Ctrl+C to stop)");
-                using var run = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
-                // The process's own input is the watch's, which a run would compete for.
-                var runShell = shell with { Io = own ? ProgramIo.WithoutInput : shell.Io, Stop = run.Token };
-                var timer = Stopwatch.StartNew();
-                onRun?.Invoke(number, false);
-                var running = Task.Run(() => runOnce(runShell));
-                var changing = Task.Run(() => watcher.NextChange(stopping.Token));
-                if (Task.WaitAny(running, changing) == 1)
+                for (var number = 1; ; number++)
                 {
-                    run.Cancel();
-                }
+                    shell.Error.WriteLine($"[watch] Run {number}: {cause} (Ctrl+C to stop)");
+                    // The process's own input is the watch's, which a run would compete for.
+                    var io = own ? ProgramIo.WithoutInput : shell.Io;
+                    var timer = Stopwatch.StartNew();
+                    onRun?.Invoke(number, false);
+                    var reloaded = running is { IsCompleted: false } && reloads.Serving is not null;
+                    if (reloaded)
+                    {
+                        // The server goes on serving: this run builds the program and swaps the build in.
+                        var built = runOnce(shell with { Io = io, Stop = run!.Token, Reloads = reloads });
+                        shell.Error.WriteLine(built == 0
+                            ? $"[watch] Run {number} reloaded the server in {Took(timer)}: new requests go to the new build"
+                            : $"[watch] Run {number} failed in {Took(timer)}: the last build that compiled goes on serving");
+                        onRun?.Invoke(number, true);
+                    }
+                    else
+                    {
+                        run?.Dispose();
+                        run = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
+                        var runShell = shell with { Io = io, Stop = run.Token, Reloads = reloads };
+                        running = Task.Run(() => runOnce(runShell));
+                    }
 
-                var exitCode = running.Result;
-                var took = $"{timer.Elapsed.TotalSeconds:0.00} s";
-                shell.Error.WriteLine(run.IsCancellationRequested
-                    ? $"[watch] Run {number} stopped after {took}"
-                    : $"[watch] Run {number} ended in {took}, with exit code {exitCode}: waiting for a change");
-                onRun?.Invoke(number, true);
-                watcher.Watch(WatchedRoots(shell, single, host));
-                if (changing.Result is not { } changed)
-                {
-                    return 0;
-                }
+                    var changing = Task.Run(() => watcher.NextChange(stopping.Token));
+                    var changedFirst = Task.WaitAny(running!, changing) == 1;
+                    // A server, while it serves, waits for the next change to be reloaded; anything else is stopped.
+                    if (changedFirst && (changing.Result is null || reloads.Serving is null))
+                    {
+                        run!.Cancel();
+                    }
 
-                cause = $"{shell.DisplayPath(changed)} changed";
+                    if (running!.IsCompleted || run!.IsCancellationRequested)
+                    {
+                        var exitCode = running.Result;
+                        shell.Error.WriteLine(run!.IsCancellationRequested
+                            ? $"[watch] Run {number} stopped after {Took(timer)}"
+                            : $"[watch] Run {number} ended in {Took(timer)}, with exit code {exitCode}: waiting for a change");
+                        if (!reloaded)
+                        {
+                            onRun?.Invoke(number, true);
+                        }
+                    }
+
+                    watcher.Watch(WatchedRoots(shell, single, host));
+                    if (changing.Result is not { } changed)
+                    {
+                        return 0;
+                    }
+
+                    cause = $"{shell.DisplayPath(changed)} changed";
+                }
+            }
+            finally
+            {
+                run?.Cancel();
+                running?.Wait();
+                run?.Dispose();
             }
         }
         finally
@@ -77,6 +115,9 @@ internal static partial class CliCommands
             }
         }
     }
+
+    /// <summary>How long <paramref name="timer"/> has run, as a watch's lines say it: <c>0.31 s</c>.</summary>
+    private static string Took(Stopwatch timer) => $"{timer.Elapsed.TotalSeconds:0.00} s";
 
     /// <summary>
     /// The usage error for <c>--watch</c> given with the first of <paramref name="options"/> that is given, each an option

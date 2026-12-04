@@ -5,9 +5,9 @@ order: 9
 ---
 
 Hot reloading is changing a program's code while it runs, and having the running program pick the change up without
-restarting or losing its state. None of it is built. Today a change to a served program means stopping `nanyx run` and
-starting it again, and [live mode](../standard-tools/vs-code-extension#live-mode) runs a program from its start on every
-save. This page is the design, agreed with the maintainer on 2026-11-30.
+restarting or losing its state. A served program's reload is built (step 1 of the plan, below): `nanyx run --watch`
+swaps a server's build under its listener ([Reloading a server](../advanced/hosts#reloading-a-server)). The rest isn't:
+[live mode](../standard-tools/vs-code-extension#live-mode) runs any other program from its start on every save. This page is the design, agreed with the maintainer on 2026-11-30.
 
 # Decisions
 
@@ -115,9 +115,11 @@ The pinned traces that diverge after a reload are listed under the line, each li
 
 # Plan
 
-1. **A served program:** `nanyx run --watch`, which live mode's task runs, serves a program again on each change by
-   stopping its server and serving the new build. It is to swap the module under the listener instead, so that the
-   port stays open and a request in flight is answered ([#3783](https://github.com/nanyx-lang/nanyx/issues/3783)).
+1. **A served program:** done ([#3783](https://github.com/nanyx-lang/nanyx/issues/3783)). `nanyx run --watch`, which
+   live mode's task runs, swaps the module under the listener, a request finishes on the build it started on, a build
+   that doesn't compile is never loaded, and the pinned traces are replayed after each reload, each that now diverges
+   said where `nanyx run` prints ([Reloading a server](../advanced/hosts#reloading-a-server)). Left of it: the editor
+   showing the divergences at their calls, and running a host's `init` again once it has one.
 2. **A replay that carries on live** where it diverges, instead of stopping with NYX0321. The browser host and a
    console program both need it ([#3784](https://github.com/nanyx-lang/nanyx/issues/3784)).
 3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself. The log is
