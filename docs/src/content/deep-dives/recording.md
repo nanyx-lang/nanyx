@@ -56,6 +56,14 @@ its tasks take their turns as the recorded run's did, though it waits for nothin
   NYX0321. So is a call past the end of the recording, and a program that ends before the recording does. A write to
   standard output or standard error, and `proc_exit`, are made too, so the replay writes what the run wrote, and ends as
   it ended.
+- **Going live**, a replay whose watcher gives `WentLive` ([#3784](https://github.com/nanyx-lang/nanyx/issues/3784)),
+  as `nanyx run --replay --live` does through `WasmRunner.runReplayingLive`, doesn't stop where it diverges.
+  `Session.Diverge` tells the watcher where instead: the reason a divergence would have given, the call, how many
+  recorded calls it had answered, and a trap from the trampoline's `nanyx.diverge`, caught, whose frames are the
+  program's stack there. From then on the session is live, and each wrapper makes its call through the trampoline as a
+  recording's does, writing nothing down. A call whose recorded writes don't fit goes live at that call, which is made
+  and writes over them. A program that ends before the recording does ends as it ends. The command line skips the
+  program's hash for such a replay, since replaying changed code is what it is for, and keeps the compiler's version.
 
 # The file
 
@@ -112,7 +120,8 @@ The hash a recording is of covers the compiler's version, the build options that
 text of each file of the program's own code, named as its table of places names it (`ProgramHash`). The standard
 library comes with the compiler, so its version stands for it. Debug probes are left out, since they make no call a
 recording holds, so a recording made without them replays in a build with them. A replay refuses a recording whose
-compiler or hash isn't this one's (NYX0320): a recording is only promised to replay on the compiler that wrote it.
+compiler or hash isn't this one's (NYX0320): a recording is only promised to replay on the compiler that wrote it. One
+that goes live checks the compiler alone.
 
 # Traces
 

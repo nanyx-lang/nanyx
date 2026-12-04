@@ -271,6 +271,7 @@ internal static partial class CliCommands
     /// <param name="dapPortFile">With --dap-port, write the port the debugger listens on to this file too, for the editor that started it.</param>
     /// <param name="record">Record the run to this file: every call the program makes to read or write, its files, its environment, the clock and random numbers, so that --replay can run it again exactly. The recording holds everything the program reads, in full.</param>
     /// <param name="replay">Replay the recording in this file, made by --record of the same program on this compiler: the program is given what the recorded run read, whatever is there now, and stopped where it asks for something else.</param>
+    /// <param name="live">With --replay, go on live where the program asks for something the recording doesn't have, or the recording ends, rather than stopping: each call from there is made for real, and where it went live is written to stderr. The program may have changed since the recording was made.</param>
     /// <param name="noTraces">Keep no traces of a served program's requests. Without it, each request is kept in the project's .nanyx/traces, in full, to be shown and replayed in the editor, unless the CI environment variable is true.</param>
     /// <param name="filesInMemory">Run the program with its files in memory: it reads the real files until it writes, appends to or deletes them, and nothing it does reaches the disk. The program is built from its host's root for this, which the console host has.</param>
     /// <param name="watch">Run the program, and again each time a source file or manifest of it or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, a line on stderr marks each run off, and a run's input is empty.</param>
@@ -291,6 +292,7 @@ internal static partial class CliCommands
         [Consolo("dap-port")] string? dapPort = null,
         [Consolo("dap-port-file")] string? dapPortFile = null,
         [Consolo("record")] string? record = null, [Consolo("replay")] string? replay = null,
+        [Consolo("live")] bool live = false,
         [Consolo("no-traces")] bool noTraces = false,
         [Consolo("watch")] bool watch = false,
         params string[] path)
@@ -298,7 +300,7 @@ internal static partial class CliCommands
         var memoryCheck = memory ? MemoryCheck.Report : checkMemory ? MemoryCheck.Check : MemoryCheck.Off;
         if (watch)
         {
-            return Unwatched(Shell.Process, (debug, "--debug"), (profile is not null, "--profile"), (memoryCheck != MemoryCheck.Off, "--check-memory or --memory"), (record is not null || replay is not null, "--record or --replay"))
+            return Unwatched(Shell.Process, (debug, "--debug"), (profile is not null, "--profile"), (memoryCheck != MemoryCheck.Off, "--check-memory or --memory"), (record is not null || replay is not null || live, "--record, --replay or --live"))
                 ?? RunWatching(Shell.Process, path, host, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], null, yieldAtEveryWait, dbgTo, filesInMemory, showValues, noTraces: noTraces));
         }
 
@@ -307,7 +309,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        return TellingWhyNot(Shell.Process, mode, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null ? null : new RecordMode(record, replay), noTraces));
+        return TellingWhyNot(Shell.Process, mode, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null && !live ? null : new RecordMode(record, replay, live), noTraces));
     }
 
     /// <summary>

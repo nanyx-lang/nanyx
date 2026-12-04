@@ -234,7 +234,7 @@ let private command (arguments: string list) : Shell -> int =
             match rest with
             | "--dbg-to" :: file :: rest -> file, rest
             | _ -> null, rest
-        // `--record <file>` and `--replay <file>`, in that order, before the path.
+        // `--record <file>`, `--replay <file>` and `--live`, in that order, before the path.
         let record, rest =
             match rest with
             | "--record" :: file :: rest -> file, rest
@@ -243,7 +243,8 @@ let private command (arguments: string list) : Shell -> int =
             match rest with
             | "--replay" :: file :: rest -> file, rest
             | _ -> null, rest
-        let recordMode = if isNull record && isNull replay then null else RecordMode(record, replay)
+        let live, rest = takeFlag "--live" rest
+        let recordMode = if isNull record && isNull replay && not live then null else RecordMode(record, replay, live)
         let _, _, timings, host, path = options (null, false, false, null, []) rest
         fun shell ->
             CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode, noTraces)
