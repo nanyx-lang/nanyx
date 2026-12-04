@@ -8,6 +8,40 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.72.0
+
+*4 December 2026*
+
+A program can run again on every change in one warm process, which live mode in the editor now uses, and type errors
+say where in a value they are.
+
+**Language**
+
+- A guard of several parameters tests the values of a `match` of several values, or a tuple, at once:
+  `match a, b | { < } -> "less"` ([Guards](../tour/pattern-matching#guards)).
+
+**Tools**
+
+- `nanyx run --watch` and `nanyx test --watch` build and run again on each change, in the same process, so a run after
+  the first takes a fraction of the time ([`nanyx run`](../standard-tools/command-line#nanyx-run)). The browser host's
+  `nanyx run` reloads after a change to a local dependency too.
+- A mismatch inside a record, tuple, tag payload or function type says where it is, "in field 'init'", names both
+  fields when they make a type variable two types, and writes a named type by its name. A record entry, such as a
+  browser app's, is reported at the field that doesn't fit.
+- A plain number where a measured value is expected, or the other way round, says how to make one, `* 1gbp`, with a
+  quick fix.
+- The official linter's fix for an unused private definition can export it as well as remove it
+  ([Official linter](../standard-tools/official-linter#unused-private-definition)).
+- In a manifest, completion inside `#version(` offers the package's published versions
+  ([VS Code extension](../standard-tools/vs-code-extension)).
+
+**Fixes**
+
+- A type declared in the module that declares a dimension reads the dimension's name as the dimension, so
+  `type Product = (price: GBP)` holds a `289p` and `p.price * 3` is a `GBP`.
+- A call that fills in a default or passes a tag to a function requiring a parameterised context takes its own
+  instance, so a builder's children go to the right parent.
+
 # 0.71.0
 
 *4 December 2026*

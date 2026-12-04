@@ -415,7 +415,8 @@ Live mode re-runs a program, and a file's tests, every time you save, like a not
 update in the editor as each run writes them. It runs a script, or a package's `@entry`, as a VS Code task,
 **Nanyx live: <name>**, that runs [`nanyx run --watch`](./command-line#nanyx-run): one `nanyx` that stays up and runs the
 program again, in the same warm process, each time a `.nyx` file of the script's directory or of the package, or its
-manifest, changes, so a save is not kept waiting while a new process starts. What it prints is in the task's terminal,
+manifest, changes, so a save is not kept waiting while a new process starts. It needs compiler 0.72.0 or later, the
+first with `--watch`. What it prints is in the task's terminal,
 each run marked off by a line that says what started it and, once it ends, how it ended and how long it took. The
 terminal is brought to the front when you start live mode, not on every save; the Live mode view's **Show live mode's
 terminal** button (and the command of that name) brings it forward any time. A live run is also
