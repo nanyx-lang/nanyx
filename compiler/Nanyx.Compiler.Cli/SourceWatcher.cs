@@ -20,7 +20,18 @@ internal sealed class SourceWatcher : IDisposable
     /// <summary>The text of each file a change was given for, as it was then, or null for one that was gone.</summary>
     private readonly Dictionary<string, string?> _known = new(StringComparer.OrdinalIgnoreCase);
 
-    public SourceWatcher(IEnumerable<string> directories) => Watch(directories);
+    /// <summary>Whether a change to a file in a watched directory's <c>static</c> directory is one too (see <see cref="IsSource"/>).</summary>
+    private readonly bool _staticFiles;
+
+    /// <summary>
+    /// Watches <paramref name="directories"/>, for a source file or a manifest, and, with <paramref name="staticFiles"/>, any
+    /// file of a package's <c>static</c> directory, which the browser host's serving copies beside the page.
+    /// </summary>
+    public SourceWatcher(IEnumerable<string> directories, bool staticFiles = false)
+    {
+        _staticFiles = staticFiles;
+        Watch(directories);
+    }
 
     /// <summary>Watches each of <paramref name="directories"/>, and what is under it, that isn't watched already.</summary>
     public void Watch(IEnumerable<string> directories)
@@ -37,7 +48,7 @@ internal sealed class SourceWatcher : IDisposable
                 var watcher = new FileSystemWatcher(directory) { IncludeSubdirectories = true };
                 void Changed(object _, FileSystemEventArgs change)
                 {
-                    if (IsSource(directory, change.FullPath))
+                    if (IsSource(directory, change.FullPath, _staticFiles))
                     {
                         lock (_gate)
                         {
@@ -119,15 +130,17 @@ internal sealed class SourceWatcher : IDisposable
 
     /// <summary>
     /// Whether a change to <paramref name="file"/> under the watched directory <paramref name="root"/> means building
-    /// again: a source file or a manifest, but none of what a build writes, in <c>out</c> and <c>.nanyx</c>.
+    /// again: a source file or a manifest, but none of what a build writes, in <c>out</c> and <c>.nanyx</c>; and, with
+    /// <paramref name="staticFiles"/>, any file of its <c>static</c> directory.
     /// </summary>
-    private static bool IsSource(string root, string file)
+    private static bool IsSource(string root, string file, bool staticFiles)
     {
         var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
         var extension = Path.GetExtension(file);
         return !relative.StartsWith("out/", StringComparison.Ordinal)
             && !relative.StartsWith(".nanyx/", StringComparison.Ordinal)
-            && (extension == ".nyx" || extension == ManifestModule.extension);
+            && (extension == ".nyx" || extension == ManifestModule.extension
+                || (staticFiles && relative.StartsWith(HostPackages.staticDirectory + "/", StringComparison.Ordinal)));
     }
 
     public void Dispose()

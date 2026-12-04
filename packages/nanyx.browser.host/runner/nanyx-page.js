@@ -22,19 +22,21 @@ const escapeControls = (json) =>
   json.replace(/[\u0000-\u001f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
 /**
- * Runs the program in `container`, an element the page owns. Gives a promise that resolves to `{ code }` when the
- * program ends, with `trap`, the trap's message, if it trapped.
+ * Runs the program in `container`, an element the page owns, on a page titled and styled as its manifest's settings
+ * say (see `dress`). Gives a promise that resolves to `{ code }` when the program ends, with `trap`, the trap's message,
+ * if it trapped.
  */
 export async function start(container) {
-  reloadOnRebuild();
+  const base = new URL(".", import.meta.url);
+  const program = await (await fetch(new URL("program.json", base))).json();
+  const stylesheets = dress(program, base);
+  reloadOnRebuild(stylesheets);
   if (!globalThis.crossOriginIsolated) {
     container.textContent =
       "This page has to be served cross-origin isolated, with the headers Cross-Origin-Opener-Policy: same-origin " +
       "and Cross-Origin-Embedder-Policy: require-corp, for the program to wait for events. `nanyx run` serves it so.";
     return { code: 1 };
   }
-  const base = new URL(".", import.meta.url);
-  const program = await (await fetch(new URL("program.json", base))).json();
   const module = await WebAssembly.compileStreaming(fetch(new URL(program.module, base)));
   const shared = new SharedArrayBuffer(header + textCapacity);
   const numbers = new Int32Array(shared, 0, 4);
@@ -191,27 +193,56 @@ async function answerTo(wire, controller) {
   }
 }
 
+/**
+ * Gives the page what the program's manifest says of it, in the host's settings in `program.json`: its title, or the
+ * program's name, and a `<link>` to each of its stylesheets, which are files beside the page, as a package's `static`
+ * directory puts them. Gives the links.
+ */
+function dress(program, base) {
+  const settings = program.settings ?? {};
+  document.title = settings.title || program.module.replace(/\.wasm$/, "");
+  return (settings.stylesheets ?? []).map((path) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = new URL(path, base).href;
+    document.head.append(link);
+    return link;
+  });
+}
+
 /** Where `nanyx run` answers the number of the build it serves, which goes up each time it builds the program again. */
 const reloadPath = "/__nanyx/reload";
 
+/** The text of `url`, as it is now, or null where it can't be read. */
+async function textOf(url) {
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    return response.ok ? await response.text() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Reloads the page when `nanyx run` has built the program again: asks for the build's number twice a second, and
- * reloads when it changes. Served any other way, nothing answers there, and the page never asks again.
+ * reloads when it changes. A stylesheet of `stylesheets`, the page's links, whose text changed is loaded again in its
+ * place, so the page is restyled and the app keeps its model. Served any other way, nothing answers there, and the page
+ * never asks again.
  */
-async function reloadOnRebuild() {
-  const ask = async () => {
-    try {
-      const response = await fetch(reloadPath, { cache: "no-store" });
-      return response.ok ? (await response.text()).trim() : null;
-    } catch {
-      return null;
-    }
-  };
+async function reloadOnRebuild(stylesheets) {
+  const ask = async () => (await textOf(reloadPath))?.trim() ?? null;
   const served = await ask();
   if (served === null) return;
+  const sheets = await Promise.all(stylesheets.map(async (link) => ({ link, url: link.href, text: await textOf(link.href) })));
   setInterval(async () => {
     const now = await ask();
-    if (now !== null && now !== served) location.reload();
+    if (now !== null && now !== served) return location.reload();
+    for (const sheet of sheets) {
+      const text = await textOf(sheet.url);
+      if (text === null || text === sheet.text) continue;
+      sheet.text = text;
+      sheet.link.href = `${sheet.url}?${Date.now()}`;
+    }
   }, 500);
 }
 

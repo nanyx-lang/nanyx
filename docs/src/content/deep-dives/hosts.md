@@ -172,7 +172,10 @@ in progress.
   files with the sources, at their paths in the package, text with LF line endings and anything else as it is, so a host
   from the index has its runner in its copy in the cache, as a host found by its path has it in its directory.
   `nanyx build` writes the runner's files into the directory it writes the module to, over any there
-  (`HostPackages.writeRunner`), for a program but not for a library component. `nanyx run` doesn't use it.
+  (`HostPackages.writeRunner`), for a program but not for a library component, with `program.json`, which names the
+  module and gives each setting the host takes as the program's manifest gives it or by default (`HostSettings.all`),
+  each written as JSON: a tag as its name. Then it copies the program's package's `static/` directory over them
+  (`HostPackages.writeStatic`), files a page uses, such as stylesheets. `nanyx run` doesn't use it.
 - **`Async`** marks a function that can wait. It is declared in the standard library's `nanyx/async` as
   `protected ()`, so no `use` outside that module can make one, and it has no members. Both hosts provide it: each
   prelude re-exports it, and each `run` requires it in its own type, `[HostRuntime, Async]`, and passes it to the
@@ -312,7 +315,9 @@ in progress.
   as pairs of event and number, and its children. The host escapes only `\` and `"`; the page escapes control
   characters before it parses.
 - **The browser host's runner.** `runner/index.html` imports `nanyx-page.js`, whose `start(container)` reads
-  `program.json` (which `HostPackages.writeRunner` writes beside any host's runner, naming the module), compiles the
+  `program.json` (which `HostPackages.writeRunner` writes beside any host's runner, naming the module and giving the
+  host's settings), titles the page with the `title` setting or the module's name, links each of the `stylesheets`
+  setting's paths (`dress`), compiles the
   module and starts `nanyx-worker.js` with it and a `SharedArrayBuffer`: four `Int32`s (a counter the page adds one to,
   and wakes the worker on, whenever an event comes or a request is answered; whether the page has answered the worker's
   question; the answer's two numbers) and 64 KiB for an answer's text. The worker blocks while the program waits, so its
@@ -343,7 +348,11 @@ in progress.
   package's directory and its local dependencies' sees a change to a `.nyx` file or a manifest outside `out/` and
   `.nanyx/`, and, once the writes have stopped for 200 ms, builds again; each build that succeeds adds one to the number `SiteServer.reloadPath`, `/__nanyx/reload`, answers. The
   runner's page asks for that number when it starts, and, when it gets one, asks twice a second and reloads when it
-  changes; served by anything else, it gets no number and never asks again. Options that change how a program runs
+  changes; served by anything else, it gets no number and never asks again. The page's `SourceWatcher` also sees a change
+  to a file of the package's `static/` directory, which `ServePage` copies into `out/` with `HostPackages.writeStatic`,
+  building nothing: a stylesheet leaves the number as it is, and the page, which reads each stylesheet it links on each
+  of its asks, loads one whose text changed again in its place, so the app keeps its model; any other file adds one to
+  the number, and the page reloads. Options that change how a program runs
   (`--debug`, `--check-memory`, `--profile`, `--record` and the like) are refused for such a package.
   `nanyx run --watch` and `nanyx test --watch` (`RunWatching.cs`) watch with the same `SourceWatcher`, and run any program
   again in the same process on each change. The shell's `Stop` stops a run still going: `WasmRunner.runBinaryUntil`, and

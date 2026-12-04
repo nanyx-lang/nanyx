@@ -53,7 +53,7 @@ let ``nanyx build writes the host's runner beside the module`` () =
     Assert.Equal("console.log(\"page\");\n", File.ReadAllText(Path.Combine(out, "js", "page.js")))
     Assert.Equal<byte array>([| 0uy; 0xFFuy; 0xFEuy; 1uy |], File.ReadAllBytes(Path.Combine(out, "icon.ico")))
     // The runner is the same whatever the program is called, so the build names the module for it.
-    Assert.Equal("""{"module":"app.wasm"}""" + "\n", File.ReadAllText(Path.Combine(out, "program.json")))
+    Assert.Equal("""{"module":"app.wasm","settings":{}}""" + "\n", File.ReadAllText(Path.Combine(out, "program.json")))
 
 [<Fact>]
 let ``With --out, the runner is written beside the module where it goes`` () =
@@ -64,7 +64,7 @@ let ``With --out, the runner is written beside the module where it goes`` () =
     Assert.Equal(0, built.ExitCode)
     let site = Path.Combine(directory.Path, "app", "site")
     Assert.Equal<string list>([ "icon.ico"; "index.html"; "js/page.js"; "program.json"; "web.wasm" ], filesIn site)
-    Assert.Equal("""{"module":"web.wasm"}""" + "\n", File.ReadAllText(Path.Combine(site, "program.json")))
+    Assert.Equal("""{"module":"web.wasm","settings":{}}""" + "\n", File.ReadAllText(Path.Combine(site, "program.json")))
 
 [<Fact>]
 let ``A host without a runner has only the module written`` () =
@@ -75,6 +75,45 @@ let ``A host without a runner has only the module written`` () =
     Assert.Equal(0, built.ExitCode)
     Assert.Equal<string list>([ "app.wasm" ], filesIn (Path.Combine(directory.Path, "app", "out")))
 
+[<Fact>]
+let ``program.json gives the runner the host's settings, as the app gives them or by default (#3775)`` () =
+    use directory = new TempDirectory()
+    writeHost directory """, runner = "runner", settings = (title = "", sizes = [1, 2], dark = false)"""
+    writeApp directory """(package = "acme.page.host", from = #path("../page.host"), settings = (title = "Shop", dark = true))"""
+    let built = nanyxIn (Path.Combine(directory.Path, "app")) [ "build" ]
+    Assert.Equal("", built.StandardError)
+    let out = Path.Combine(directory.Path, "app", "out")
+    Assert.Equal(
+        """{"module":"app.wasm","settings":{"title":"Shop","sizes":[1,2],"dark":true}}""" + "\n",
+        File.ReadAllText(Path.Combine(out, "program.json")))
+
+[<Fact>]
+let ``nanyx build writes the package's static files beside the page, over the runner's (#3775)`` () =
+    use directory = new TempDirectory()
+    writeHost directory ", runner = \"runner\""
+    writeApp directory """(package = "acme.page.host", from = #path("../page.host"))"""
+    directory.Write "app/static/style.css" "body { margin: 0; }\n"
+    directory.Write "app/static/fonts/face.txt" "a font\n"
+    directory.Write "app/static/index.html" "<p>The app's own page</p>\n"
+    let built = nanyxIn (Path.Combine(directory.Path, "app")) [ "build" ]
+    Assert.Equal("", built.StandardError)
+    Assert.Equal(0, built.ExitCode)
+    let out = Path.Combine(directory.Path, "app", "out")
+    Assert.Equal<string list>(
+        [ "app.wasm"; "fonts/face.txt"; "icon.ico"; "index.html"; "js/page.js"; "program.json"; "style.css" ],
+        filesIn out)
+    Assert.Equal("body { margin: 0; }\n", File.ReadAllText(Path.Combine(out, "style.css")))
+    Assert.Equal("<p>The app's own page</p>\n", File.ReadAllText(Path.Combine(out, "index.html")))
+
+[<Fact>]
+let ``A host without a runner has no static files written (#3775)`` () =
+    use directory = new TempDirectory()
+    writeHost directory ""
+    writeApp directory """(package = "acme.page.host", from = #path("../page.host"))"""
+    directory.Write "app/static/style.css" "body { margin: 0; }\n"
+    let built = nanyxIn (Path.Combine(directory.Path, "app")) [ "build" ]
+    Assert.Equal(0, built.ExitCode)
+    Assert.Equal<string list>([ "app.wasm" ], filesIn (Path.Combine(directory.Path, "app", "out")))
 [<Fact>]
 let ``A host's runner is packed with it, and written from the copy the app's build resolves`` () =
     use directory = new TempDirectory()

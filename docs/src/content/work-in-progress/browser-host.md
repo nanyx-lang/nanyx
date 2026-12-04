@@ -7,7 +7,9 @@ order: 3
 The browser host, `nanyx.browser.host`, is built: a program's entry is a record of `init`, `update` and `view`, drawn
 with [`nanyx.html`](../stdlib/html), `update` does effects through contexts and starts what it shouldn't wait for with
 `later`, whose result comes back to it as a message, `nanyx build` writes the module and the page that runs it in a
-web worker, `nanyx run` serves the page and reloads it after a change, and `nanyx new --host nanyx.browser.host` starts
+web worker with the package's `static/` files beside it, titled and styled as the `title` and `stylesheets` settings say,
+`nanyx run` serves the page and reloads it after a change, or restyles it after a change to a stylesheet, and
+`nanyx new --host nanyx.browser.host` starts
 one. How to use it is in [The browser host](../advanced/hosts#the-browser-host), and how it works in
 [Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section. This page keeps what it still lacks.
 
@@ -39,5 +41,10 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
 - **A page that isn't cross-origin isolated.** Without `SharedArrayBuffer` the worker can't block, and the page says so
   in place of the app. WebAssembly's JavaScript Promise Integration would let the host's wait suspend the module
   instead, on the page itself with no worker, where a browser supports it.
+- **Typed styles.** A view styles an element with `class(...)` and stylesheets, or `style(name, value)`, whose names and
+  values are strings. Typed style properties, `color(red)` or a record of them, could check them, at the cost of
+  writing CSS's properties out in `nanyx.html`. Measured lengths, `2rem`, would want [units](../advanced/units-of-measure).
+- **A template's stylesheet.** `nanyx new --host nanyx.browser.host` makes an unstyled counter; the template could give it
+  a `static/` stylesheet as `examples/counter` has.
 - **Several entry points**, for a host whose platform calls a program in more than one way, is
   [#3687](https://github.com/nanyx-lang/nanyx/issues/3687).

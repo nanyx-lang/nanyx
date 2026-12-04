@@ -94,7 +94,9 @@ A package whose program runs in a web page, as one under the browser host `nanyx
 [`nanyx build`](#nanyx-build) builds it and its `out/` served: `run` listens on `http://localhost:<port>/`, the port of
 the host's `port` setting (3000 by default), says so on standard error, and serves the page with the headers that make
 it cross-origin isolated until Ctrl+C. Each time a source file or the manifest changes, it builds the program again and
-the page reloads itself; a build that fails says why on standard error, and the page keeps the last one. Options that
+the page reloads itself; a build that fails says why on standard error, and the page keeps the last one. A change to a
+file of the package's `static/` directory is copied beside the page with no build: a stylesheet restyles the page
+where it is, and any other file reloads it ([Styling an app](../advanced/hosts#styling-an-app)). Options that
 change how `nanyx` runs a program, such as `--debug`, `--check-memory` or `--record`, are refused for such a package
 ([The browser host](../advanced/hosts#the-browser-host)).
 
@@ -183,7 +185,9 @@ from, is written to `out/wit` beside it
 ([Components](../deep-dives/components#a-programs-own-exports)).
 
 A program whose host ships a runner, the files that run a program built for it, such as a web page and its scripts, has
-the runner's files written beside the module ([Writing a host](../advanced/hosts#writing-a-host)).
+the runner's files written beside the module, with `program.json`, which names the module and gives the host's settings,
+and then the files of the package's `static/` directory, such as a web page's stylesheets
+([Writing a host](../advanced/hosts#writing-a-host)).
 
 When the manifest asks for something `nanyx.lock` doesn't lock (a new dependency, or a requirement that no longer
 accepts the version locked), `nanyx build` and `nanyx run` choose versions again and download them first, as

@@ -12,6 +12,10 @@ def main = (init = 0, update = update, view = view)
 `nanyx new acme.counter --host nanyx.browser.host` starts one, and `nanyx run` serves it on port 3000 (the host's
 `port` setting), building it again and reloading the page when a source file changes.
 
+Its views are styled with stylesheets in the package's `static/` directory, which `nanyx build` copies beside the page:
+the `title` setting titles the page and `stylesheets` names the ones it links, as
+`settings = (title = "Counter", stylesheets = ["counter.css"])`. `nanyx run` restyles the page when one changes.
+
 `nanyx build` writes the module and the page that runs it, `index.html` and its scripts, into `out/`. Serve it
 cross-origin isolated, with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
 

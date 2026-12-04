@@ -45,6 +45,11 @@ module HostSettings =
         |> Option.orElse (host.Settings |> List.tryFind (fun setting -> setting.Name = name))
         |> Option.map _.Value
 
+    /// Each setting `host` takes, by name, with the value `entry` gives it, if it names `host`, or else its default.
+    let all (host: Host) (entry: HostEntry option) : (string * DataValue) list =
+        let entry = entry |> Option.filter (fun entry -> entry.Package = host.Package)
+        host.Settings |> List.choose (fun setting -> value host entry setting.Name |> Option.map (fun value -> setting.Name, value))
+
     /// The port the HTTP host's `port` setting gives `host`, which `entry` names, if there is one: 3000 when it has
     /// none that is a whole number in range.
     let port (host: Host option) (entry: HostEntry option) : int =
