@@ -120,7 +120,9 @@ The pinned traces that diverge after a reload are listed under the line, each li
    port stays open and a request in flight is answered.
 2. **A replay that carries on live** where it diverges, instead of stopping with NYX0321. The browser host and a
    console program both need it.
-3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself.
+3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself. The log is
+   [Time-travel debugging](./time-travel-debugging)'s timeline, its step 1
+   ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)).
 4. **A console program:** starting again with its inputs replayed.
 
 # Open questions

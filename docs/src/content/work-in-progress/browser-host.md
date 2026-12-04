@@ -20,7 +20,8 @@ one. How to use it is in [The browser host](../advanced/hosts#the-browser-host),
 2. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
-Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s.
+Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s, and going back through an app's
+messages and models is [Time-travel debugging](./time-travel-debugging)'s.
 
 # Open questions
 
