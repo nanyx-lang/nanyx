@@ -1,0 +1,4 @@
+-- A browser app: `nanyx run` in this directory serves it at http://localhost:3000/ and reloads the page when a source
+-- file changes, and `nanyx build` writes the program to out/counter.wasm with the page that runs it beside it.
+package = (name = "counter", version = "0.1.0", sources = ["src/**/*.nyx"])
+host = (package = "nanyx.browser.host", settings = (port = 3000))

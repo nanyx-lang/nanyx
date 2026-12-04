@@ -350,7 +350,8 @@ messages, so a task can only give a message `update` takes. A request's URL may 
 page's, and the page sends it with `fetch`, so a server other than the page's must allow it (CORS). `sleep` waits on
 the page's timers.
 
-`nanyx new acme.counter --host nanyx.browser.host` starts such a package, with the counter above.
+`nanyx new acme.counter --host nanyx.browser.host` starts such a package, with the counter above, which
+[`examples/counter`](https://github.com/nanyx-lang/nanyx/tree/main/examples/counter) is too.
 
 `nanyx run` builds the program and serves the page on the host's `port`, 3000 unless the manifest's
 `settings = (port = 8080)` gives another, and says where: open that address in a browser. Each time a source file or the

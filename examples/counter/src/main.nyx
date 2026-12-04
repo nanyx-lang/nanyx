@@ -1,0 +1,23 @@
+module main
+
+type Msg = #increment | #decrement
+
+def update: int, Msg -> int = { count, msg ->
+  match msg
+    | #increment -> count + 1
+    | #decrement -> count - 1
+}
+
+def view: int -> Html(Msg) = { count ->
+  div(
+    []
+    [
+      button([onClick(#decrement)], [text("-")])
+      text(" {count} ")
+      button([onClick(#increment)], [text("+")])
+    ]
+  )
+}
+
+@entry
+def main = (init = 0, update = update, view = view)
