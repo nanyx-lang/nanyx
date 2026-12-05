@@ -351,12 +351,20 @@ module WasmRunner =
             match profiled, profiler with
             | Some give, Some profiler -> give (profiler.Finish() |> Result.map (ProfilePlaces.withDefinitions (spanTable program)))
             | _ -> ()
-            // A recording ends with how the run ended; a replay the program ended before its end diverged.
+            // A recording ends with how the run ended, as does a replay's of its own run; a replay the program ended before
+            // its end diverged.
+            let ended (writer: IO.BinaryWriter) =
+                RecordingFile.writeEntry writer (Ended (match outcome with Ok _ -> 0 | Error (Exited code) -> code | Error _ -> 1))
+                writer.Flush()
+            match recording, session with
+            | Some (Replaying _, watch), Some session ->
+                watch.RecordsTo |> Option.iter ended
+                watch.Answered session.Answered
+            | _ -> ()
             let outcome =
                 match recording, session, outcome with
                 | Some (Recording writer, _), _, _ ->
-                    RecordingFile.writeEntry writer (Ended (match outcome with Ok _ -> 0 | Error (Exited code) -> code | Error _ -> 1))
-                    writer.Flush()
+                    ended writer
                     outcome
                 // One that goes on live ends as the program does.
                 | Some (Replaying _, _), Some session, (Ok _ | Error (Exited _)) when session.Remaining > 0 && not session.GoesLive ->
@@ -431,6 +439,10 @@ module WasmRunner =
     let runRecorded (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (start: string) (mode: RecordingMode) : Result<unit, RunError> =
         executeInspecting CancellationToken.None io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some (mode, RecordingWatch.none)) |> fst
 
+    /// `wentLive`, told where a replay went live as a `LiveFrom`, with the stack of its trap by `table`.
+    let private telling (table: SpanTable option) (wentLive: LiveFrom -> unit) (went: WentLive) =
+        wentLive { Reason = went.Reason; Call = went.Call; Answered = went.Answered; Stack = went.Trap |> Option.map (stackOf table) |> Option.defaultValue [] }
+
     /// `runRecorded`, replaying `entries`, a recording's, and going on live where the program diverges from it, rather
     /// than stopping (#3784): from the call the recording doesn't have, or the first past its end, each call is made for
     /// real. `wentLive` is told where, once, if it does.
@@ -443,11 +455,39 @@ module WasmRunner =
         (entries: Entry list)
         (wentLive: LiveFrom -> unit)
         : Result<unit, RunError> =
-        let table = spanTable (Binary wasm)
-        let tell (went: WentLive) =
-            wentLive { Reason = went.Reason; Call = went.Call; Answered = went.Answered; Stack = went.Trap |> Option.map (stackOf table) |> Option.defaultValue [] }
-        let watch = { RecordingWatch.none with WentLive = Some tell }
+        let watch = { RecordingWatch.none with WentLive = Some (telling (spanTable (Binary wasm)) wentLive) }
         executeInspecting CancellationToken.None io arguments directories (Binary wasm) (Some start) ignore ignore None None Probing.leftToProgram (Some (Replaying entries, watch)) |> fst
+
+    /// A run of `nanyx run --watch` (#3786): `runBinaryUntil` for a module, `wasm`, that exports its start function as
+    /// `start`, its calls of what is outside it written to `writer`, a recording, as it runs. With `replayed`, a recording
+    /// of an earlier run, each call is answered from that first, as `runReplayingLive` answers it, going on live where the
+    /// program diverges, and `wentLive` is told where; `answered` is told, once it ends, how many recorded calls it
+    /// answered. What the program writes is made and left out of what is checked (see `RecordingWatch.WritesUnchecked`),
+    /// as the program has changed since. Each `dbg` the program reaches is given to `dbg` (see `runBinaryWithDbg`).
+    let runWatched
+        (stop: CancellationToken)
+        (io: ProgramIo)
+        (arguments: string list)
+        (directories: string list)
+        (wasm: byte array)
+        (start: string)
+        (dbg: DbgHit -> bool)
+        (replayed: Entry list option)
+        (writer: IO.BinaryWriter)
+        (answered: int -> unit)
+        (wentLive: LiveFrom -> unit)
+        : Result<unit, RunError> =
+        let mode =
+            match replayed with
+            | Some entries ->
+                Replaying entries,
+                { RecordingWatch.none with
+                    WritesUnchecked = true
+                    WentLive = Some (telling (spanTable (Binary wasm)) wentLive)
+                    RecordsTo = Some writer
+                    Answered = answered }
+            | None -> Recording writer, RecordingWatch.none
+        executeInspecting stop io arguments directories (Binary wasm) (Some start) ignore ignore None None dbg (Some mode) |> fst
 
     /// `runListening` for a module, `wasm`, that exports its start function as `start`, recorded or replayed as `mode`
     /// says (see `runRecorded`): each call marked with the statement probes the program has passed, and given to `called`.
@@ -473,7 +513,7 @@ module WasmRunner =
                 member _.Local(name, text) = listener.Local(name, text)
                 member _.Written() = listener.Written()
                 member _.Crashed message = listener.Crashed message }
-        let watch = { Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed; Echoes = echoes; WritesUnchecked = false; WentLive = None }
+        let watch = { RecordingWatch.none with Step = Some (fun () -> steps.Value); Called = called; Diverging = listener.Crashed; Echoes = echoes }
         executeInspecting CancellationToken.None io arguments directories (Binary wasm) (Some start) ignore ignore (Some counting) None Probing.leftToProgram (Some (mode, watch)) |> fst
 
     /// The imports of the module `wasm` a recording can't hold yet (see `RecordedImports.unsupported`), or why it isn't a

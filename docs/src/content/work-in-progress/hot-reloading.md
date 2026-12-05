@@ -5,10 +5,9 @@ order: 9
 ---
 
 Hot reloading is changing a program's code while it runs, and having the running program pick the change up without
-restarting or losing its state. Two steps of the [Plan](#plan) are built: a served program's reload, where `nanyx run --watch`
-swaps a server's build under its listener ([Reloading a server](../advanced/hosts#reloading-a-server)), and the replay
-that carries on live. The rest isn't: [live mode](../standard-tools/vs-code-extension#live-mode) runs any other program
-from its start on every save. This page is the design, agreed with the maintainer on 2026-11-30.
+restarting or losing its state. Three steps of the [Plan](#plan) are built: a served program's reload, where `nanyx run --watch`
+swaps a server's build under its listener ([Reloading a server](../advanced/hosts#reloading-a-server)), the replay that
+carries on live, and a console program's restart with its inputs replayed. The browser host's isn't. This page is the design, agreed with the maintainer on 2026-11-30.
 
 # Decisions
 
@@ -82,6 +81,13 @@ of the old run: what it read from standard input, files, `Http` and the clock. I
 makes a call the recording doesn't have, or where the recording ends. That is `nanyx run --replay --live`, which carries
 on live instead of stopping with NYX0321; what it costs grows with how long the program had run.
 
+This is built ([#3786](https://github.com/nanyx-lang/nanyx/issues/3786)): under `nanyx run --watch`, and so live mode, a
+program that runs once is recorded in memory as it runs, and the next run, of the changed program, replays that recording
+and records its own in turn. What the program writes is made and not checked, since the change may be to what it
+writes. A line after the run says what it cost, `[watch] Replayed 12 recorded calls of the last run, then went live at
+'path_open'`, with why and the stack there. `--no-replay` starts each run afresh, for a program whose run is long. A
+program a recording can't hold, such as one that calls an import a recording has no entry for, runs afresh too.
+
 A program that wants its state kept across a reload can take a shape that keeps state apart from code. A terminal UI
 written as `init`, `update` and `view` over the planned `Terminal` context
 ([Libraries for a host](./hosts#libraries-for-a-host)) would reload as the browser host does.
@@ -128,7 +134,10 @@ The pinned traces that diverge after a reload are listed under the line, each li
    [Time-travel debugging](./time-travel-debugging)'s timeline, its step 1
    ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)); the reload itself is [#3785](https://github.com/nanyx-lang/nanyx/issues/3785), after #3776
    and step 2.
-4. **A console program:** starting again with its inputs replayed ([#3786](https://github.com/nanyx-lang/nanyx/issues/3786), after step 2).
+4. **A console program:** done ([#3786](https://github.com/nanyx-lang/nanyx/issues/3786)): `nanyx run --watch` starts the
+   new build with its inputs answered from the last run's recording, going on live where it diverges, and says what it
+   cost; `--no-replay` turns it off. Left of it: the Live mode view's line for the replay, which shows only the run's
+   output and its own marks for now.
 
 # Open questions
 

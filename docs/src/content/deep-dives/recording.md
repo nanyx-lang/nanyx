@@ -64,6 +64,12 @@ its tasks take their turns as the recorded run's did, though it waits for nothin
   recording's does, writing nothing down. A call whose recorded writes don't fit goes live at that call, which is made
   and writes over them. A program that ends before the recording does ends as it ends. The command line skips the
   program's hash for such a replay, since replaying changed code is what it is for, and keeps the compiler's version.
+- **Watched**, under `nanyx run --watch` (#3786), each run of a program that runs once is recorded in memory
+  (`WasmRunner.runWatched`, kept by the CLI's `WatchedReplays`), and the next run replays it, going live, with its
+  writes unchecked, as the program has changed. A replay whose watcher gives `RecordsTo` records its own run as it
+  goes: each call it answers, as the recording has it, and each it makes once live, so the run after it replays this
+  one. `Answered` is told, once the replay ends, how many recorded calls it answered, which the watch reports with where
+  it went live.
 
 # The file
 
