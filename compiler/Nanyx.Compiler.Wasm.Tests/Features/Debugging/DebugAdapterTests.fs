@@ -108,6 +108,11 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
     /// What the program has written, as `output` events, so far.
     member val Output = Text.StringBuilder()
 
+    /// What the program has written to its standard output, so far. The debugger sends on what it writes to its
+    /// standard output and error each as it reads it from that stream, so the two may come in another order than the
+    /// program wrote them in (#3727): a test of what the program wrote reads one stream.
+    member val StandardOutput = Text.StringBuilder()
+
     /// The directory the session's files are named from.
     member _.Directory = directory
 
@@ -122,7 +127,9 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
             match messages.TryTake(&message, hung) with
             | true ->
                 if Dap.text "type" message = Some "event" && Dap.text "event" message = Some "output" then
-                    this.Output.Append(message.["body"].["output"].GetValue<string>()) |> ignore
+                    let text = message.["body"].["output"].GetValue<string>()
+                    this.Output.Append text |> ignore
+                    if Dap.text "category" message.["body"] = Some "stdout" then this.StandardOutput.Append text |> ignore
                 if predicate message then found <- Some message
             | _ when messages.IsCompleted -> failwith $"The debugger ended its session first, the program having written:\n{this.Output}"
             | _ -> failwith $"The debugger said nothing for {hung.TotalMinutes} minutes, the program having written:\n{this.Output}"
@@ -332,7 +339,7 @@ let ``A crash stops the program at the frame that crashed, with its message, and
     Assert.Equal<string list>([ "crash"; "inner"; "<top level>" ], client.Stack() |> List.map fst)
     client.Resume "continue"
     Assert.Equal(1, client.Exited())
-    Assert.StartsWith("1\n", client.Output.ToString())
+    Assert.Equal("1\n", client.StandardOutput.ToString())
 
 [<Fact>]
 let ``A crash shows the crashing frame's locals as they were at the call that crashed, though it never stopped there`` () =
