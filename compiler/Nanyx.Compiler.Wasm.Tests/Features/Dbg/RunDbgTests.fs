@@ -351,3 +351,40 @@ let ``Run - dbg of a value no printer can write yet is reported at the dbg (#228
     Assert.Equal(1, outcome.ExitCode)
     Assert.Equal("", outcome.StandardOutput)
     assertDiagnostic "NYX0301" "Not supported by the WebAssembly backend" ":3:1" "It can't compile `dbg` of a value of type 'Type(Point)' yet" outcome.StandardError
+
+[<Fact>]
+let ``Run - dbg in a generic function prints each type its own way, though types share how they are held`` () =
+    // An int, an Instant and a Time are each held as a 64-bit integer, but each is printed by its own type.
+    """
+def show: a -> a = { value -> dbg(value) }
+
+show(Instant.epoch)
+show(5)
+show(250ms)
+"""
+    |> printsAs """
+[main.nyx:2] Instant(0)
+[main.nyx:2] 5
+[main.nyx:2] 250ms
+"""
+
+[<Fact>]
+let ``Run - a generic function that hands its value to one that prints it is specialised for each type too`` () =
+    """
+def show: a -> a = { value -> dbg(value) }
+
+def through: a -> a = { value -> show(value) }
+
+def inLambda: a -> a = { value -> list.map([value], { each -> dbg(each) }) \list.head \orCrash("one") }
+
+through(Instant.epoch)
+through(5)
+inLambda(250ms)
+inLambda(7)
+"""
+    |> printsAs """
+[main.nyx:2] Instant(0)
+[main.nyx:2] 5
+[main.nyx:6] 250ms
+[main.nyx:6] 7
+"""
