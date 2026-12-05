@@ -389,6 +389,10 @@ A key held down is pressed again each time it repeats. The page doesn't scroll f
 Page Down, Home or End that a key handler hears, unless the focus is on a field, a button or a link, which use them, or
 Ctrl, Alt or Meta is held; every other key does what it always does.
 
+[`examples/lostping`](https://github.com/nanyx-lang/nanyx/tree/main/examples/lostping), an endless runner, is played
+so: its root element's key handlers jump and duck, a tap on the room jumps too, and the game moves on a tick each frame,
+`later({ sleep(16ms); #tick(run) })`, which `update` asks for again after each tick while the game runs.
+
 ## Effects in `update`
 
 `update` does effects through contexts, as code under any host does: a request is `Http`'s, from `nanyx.http`, so a

@@ -84,4 +84,4 @@ the playground host from a seed the page gives it; the browser host provides it 
   `nanyx.html` has no elements for yet.
 - **How `/demos` is built.** The docs site builds the demo's package with the compiler it already fetches for the
   playground, and serves the page with the cross-origin isolation headers the browser host needs, as it serves the
-  playground's route.
+  playground's route. [Lost Ping](./browser-host#plan), a game, is the second demo to go there.
