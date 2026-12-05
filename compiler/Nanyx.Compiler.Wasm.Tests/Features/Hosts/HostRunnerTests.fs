@@ -106,6 +106,16 @@ let ``nanyx build writes the package's static files beside the page, over the ru
     Assert.Equal("<p>The app's own page</p>\n", File.ReadAllText(Path.Combine(out, "index.html")))
 
 [<Fact>]
+let ``Static files are copied while another process writes one (#3795)`` () =
+    use directory = new TempDirectory()
+    directory.Write "app/static/style.css" "body { margin: 0; }\n"
+    let out = Path.Combine(directory.Path, "out")
+    // An editor saving the file holds it open to write, letting others read it, as File.Copy's read wouldn't.
+    use writer = new FileStream(Path.Combine(directory.Path, "app", "static", "style.css"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite)
+    let written = HostPackages.writeStatic (Path.Combine(directory.Path, "app")) out
+    Assert.Equal<string list>([ Path.Combine(out, "style.css") ], written)
+    Assert.Equal("body { margin: 0; }\n", File.ReadAllText(Path.Combine(out, "style.css")))
+[<Fact>]
 let ``A host without a runner has no static files written (#3775)`` () =
     use directory = new TempDirectory()
     writeHost directory ""
