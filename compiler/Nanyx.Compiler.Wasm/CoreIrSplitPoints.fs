@@ -84,7 +84,7 @@ let private guardsOf (expr: Expr) : Expr list =
 
 /// Whether `expr` holds a split point anywhere in it.
 let private holdsSplit (machines: Set<string>) (expr: Expr) : bool =
-    CoreIrRewrite.allExprs expr |> Seq.exists (isSplit machines)
+    CoreIrRewrite.existsExpr (isSplit machines) expr
 
 /// The functions among `functions` other than `start` that call one for which `seeds` holds of an expression in it,
 /// or that call such a function.
@@ -94,11 +94,11 @@ let private reaching (seeds: Expr -> bool) (start: string) (functions: Function 
         |> List.map (fun func ->
             let callees = HashSet<string>()
             let mutable waits = false
-            for expr in CoreIrRewrite.allExprs func.Body do
+            func.Body |> CoreIrRewrite.iterExprs (fun expr ->
                 match expr.Kind with
                 | Call(name, _) -> callees.Add name |> ignore
                 | _ when seeds expr -> waits <- true
-                | _ -> ()
+                | _ -> ())
             func.Name, (waits, callees))
         |> List.filter (fun (name, _) -> name <> start)
     let rec grow (machines: Set<string>) =
@@ -137,14 +137,14 @@ let checkFunctionValues (start: string) (functions: Function list) : unit =
             internalError $"the function value `{name}` can stop where it waits, but its type `{IrType.show ty}` says it can't"
         | _ -> ()
     for func in functions do
-        for expr in CoreIrRewrite.allExprs func.Body do
+        func.Body |> CoreIrRewrite.iterExprs (fun expr ->
             match expr.Kind with
             | MakeClosure(name, _, _) -> check name expr.Type
             | _ -> ()
             for atom in CoreIrRewrite.directAtoms expr do
                 match atom with
                 | AStaticClosure(name, _, ty) -> check name ty
-                | _ -> ()
+                | _ -> ())
 
 /// The value a link of a chain computes, if it computes one: a `Let`'s or a `Do`'s.
 let private linkValue (link: Expr) : Expr option =

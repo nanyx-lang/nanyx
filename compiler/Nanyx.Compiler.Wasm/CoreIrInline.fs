@@ -30,20 +30,22 @@ let private rounds = 16
 
 /// The functions `e` calls or makes a closure over, by name.
 let private references (e: Expr) : string list =
-    allExprs e
-    |> Seq.collect (fun e ->
-        let named =
-            match e.Kind with
-            | Call(name, _)
-            | MakeClosure(name, _, _) -> [ name ]
-            | _ -> []
-        let static' = directAtoms e |> List.choose (function AStaticClosure(name, _, _) -> Some name | _ -> None)
-        named @ static')
-    |> List.ofSeq
+    let mutable found = []
+    e
+    |> iterExprs (fun e ->
+        match e.Kind with
+        | Call(name, _)
+        | MakeClosure(name, _, _) -> found <- name :: found
+        | _ -> ()
+        for atom in directAtoms e do
+            match atom with
+            | AStaticClosure(name, _, _) -> found <- name :: found
+            | _ -> ())
+    List.rev found
 
 /// The functions `e` calls, by name.
 let private calls (e: Expr) : string list =
-    allExprs e |> Seq.choose (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) |> List.ofSeq
+    chooseExprs (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) e
 
 /// Whether `f` is a handler: a function whose body ends in a call through one of its parameters, as one that runs its
 /// lambda parameter under a `use` does.
@@ -122,7 +124,8 @@ let private calledOnce (exported: Set<string>) (functions: Map<string, Function>
     let calledAt = Dictionary<string, int>()
     let closedOver = HashSet<string>()
     for f in functions.Values do
-        for e in allExprs f.Body do
+        f.Body
+        |> iterExprs (fun e ->
             match e.Kind with
             | Call _ when exported.Contains f.Name -> ()
             | Call(name, _) -> calledAt.[name] <- (match calledAt.TryGetValue name with | true, n -> n + 1 | _ -> 1)
@@ -131,7 +134,7 @@ let private calledOnce (exported: Set<string>) (functions: Map<string, Function>
             for atom in directAtoms e do
                 match atom with
                 | AStaticClosure(name, _, _) -> closedOver.Add name |> ignore
-                | _ -> ()
+                | _ -> ())
     calledAt |> Seq.choose (fun pair -> if pair.Value = 1 && not (closedOver.Contains pair.Key) then Some pair.Key else None) |> Set.ofSeq
 
 /// Inlines calls into one function, `f`, given the functions it may call as they are by now, and `prepare`, which
@@ -197,7 +200,8 @@ type private Inliner
         // How often each function is called here, and the functions this body makes a closure over.
         let calls = Dictionary<string, int>()
         let closures = HashSet<string>()
-        for e in allExprs body do
+        body
+        |> iterExprs (fun e ->
             match e.Kind with
             | Call(name, _) -> calls.[name] <- (match calls.TryGetValue name with | true, n -> n + 1 | _ -> 1)
             | MakeClosure(name, _, _) -> closures.Add name |> ignore
@@ -205,7 +209,7 @@ type private Inliner
             for atom in directAtoms e do
                 match atom with
                 | AStaticClosure(name, _, _) -> closures.Add name |> ignore
-                | _ -> ()
+                | _ -> ())
         let mutable changed = false
         let mutable grown = size body
 
