@@ -509,9 +509,18 @@ let connectToDebugger (program: ChildProcess) (portFile: string) (seconds: float
             Threading.Thread.Sleep 50
         if not (File.Exists portFile) then
             failwith $"The debugger wrote no port to {portFile} in {seconds} seconds"
-        match Int32.TryParse(File.ReadAllText portFile) with
+        // The file is moved into place whole, but may be held a moment longer just after, as a virus scanner on Windows
+        // holds a file it has just seen be made (#3727): it is read again until it can be.
+        let rec written () =
+            try
+                File.ReadAllText portFile
+            with :? IOException when DateTime.UtcNow < deadline ->
+                Threading.Thread.Sleep 50
+                written ()
+        let text = written ()
+        match Int32.TryParse text with
         | true, port -> new Net.Sockets.TcpClient("127.0.0.1", port)
-        | false, _ -> failwith $"The debugger wrote no port, but: {File.ReadAllText portFile}"
+        | false, _ -> failwith $"The debugger wrote no port, but: {text}"
     with _ ->
         program.Dispose()
         reraise ()
