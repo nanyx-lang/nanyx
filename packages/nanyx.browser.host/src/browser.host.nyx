@@ -676,6 +676,7 @@ def replayed
     list((a, string))
     -> Replay(m, a)
   = { reached, update, messages ->
+    -- Recursion, not a fold, which the inliner can't lower here yet (#3811).
     match messages
       | [] -> reached
       | [(message, raw), ...rest] ->
@@ -690,6 +691,7 @@ def replayed
         else
           Replay(session = session, given = reached.given + 1, live = #some(divergence))
   }
+
 --| Why a value couldn't be written, as `written` holds it: its path, and why.
 def whyOf: Written -> string = { written ->
   match carry.read(type Mismatch, written, "")

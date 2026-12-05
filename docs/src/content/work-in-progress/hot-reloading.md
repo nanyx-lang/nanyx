@@ -5,9 +5,11 @@ order: 9
 ---
 
 Hot reloading is changing a program's code while it runs, and having the running program pick the change up without
-restarting or losing its state. Three steps of the [Plan](#plan) are built: a served program's reload, where `nanyx run --watch`
+restarting or losing its state. Every step of the [Plan](#plan) is built: a served program's reload, where `nanyx run --watch`
 swaps a server's build under its listener ([Reloading a server](../advanced/hosts#reloading-a-server)), the replay that
-carries on live, and a console program's restart with its inputs replayed. The browser host's isn't. This page is the design, agreed with the maintainer on 2026-11-30.
+carries on live, a browser app that keeps its model ([Reloading an app](../advanced/hosts#reloading-an-app)), and a
+console program's restart with its inputs replayed. What is left of each is in the plan, and the questions still open
+after it. This page is the design, agreed with the maintainer on 2026-11-30.
 
 # Decisions
 
@@ -73,6 +75,12 @@ message. The host keeps a log of the messages it gives `update`, and a reload do
 An editor command, **Replay from start**, does the second even when the model's type is unchanged: after fixing a bug
 in `update`, the model carried across is still the one the bug made.
 
+This is built ([#3785](https://github.com/nanyx-lang/nanyx/issues/3785), [Reloading an app](../advanced/hosts#reloading-an-app),
+and how in [Hosts](../deep-dives/hosts)). The log is the [timeline](./time-travel-debugging), each step's effects kept
+as the worker answers a replay from them. A replay starts no `later` task, since the message a task came back as is in
+the log too, so a task under way when the page reloaded is lost. The messages after the one whose `update` went live are
+left out, and a timeline that dropped messages past its limit starts from `init`.
+
 # A console program
 
 A console program's state is in its instance's memory, part of it in the middle of a call or in a task that is waiting,
@@ -105,9 +113,16 @@ rules, so one notion of a value still fitting its type serves a carried model an
   field whose type changed so the value no longer reads as it, and a case removed that the value holds, each fail at a
   path, such as `Model.todos[].done`, and the path is what the editor shows.
 
+This is built for the browser host: `nanyx run`'s builds hold the hashes of the model and the message types in the
+custom section `nanyx.shapes`, and the host writes and reads a value through its type's description, a field's
+description giving its default ([Inspecting a type](../tour/functions#inspecting-a-type)). The typed layer over
+`KeyValue` isn't.
+
 # What the editor shows
 
-The [Live mode view](../standard-tools/vs-code-extension#live-mode) gets a line for the last reload:
+`nanyx run` prints what each browser app's reload did, `[reload] Kept the model`, which the Live mode view shows as the
+run's output; the line of its own below is still to come. The [Live mode
+view](../standard-tools/vs-code-extension#live-mode) gets a line for the last reload:
 
 ```text
 Serving localhost:8080 · build 7, reloaded 12:03:04
@@ -130,11 +145,12 @@ The pinned traces that diverge after a reload are listed under the line, each li
 2. **A replay that carries on live** where it diverges, instead of stopping with NYX0321: built
    ([#3784](https://github.com/nanyx-lang/nanyx/issues/3784)), as `nanyx run --replay --live` and, for the runtime's own
    use, a `RecordingWatch` with `WentLive` ([Recording and replay](../deep-dives/recording#wrappers-and-the-trampoline)).
-3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself. The log is
-   [Time-travel debugging](./time-travel-debugging)'s timeline, built
-   ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776), [The timeline](../advanced/hosts#the-timeline)): its
-   messages and models are there to replay, and its effects' answers are kept as `dbg` writes them, which a replay
-   would need in a form it reads back. The reload itself is [#3785](https://github.com/nanyx-lang/nanyx/issues/3785).
+3. **The browser host:** done ([#3785](https://github.com/nanyx-lang/nanyx/issues/3785),
+   [Reloading an app](../advanced/hosts#reloading-an-app)): shape hashes in a development build, the model carried
+   across and read by the rules above, the [timeline](./time-travel-debugging)'s messages replayed from `init` where it
+   can't be, their effects answered from the timeline and going on live where they diverge, **Replay from start** in the
+   editor's Timeline view, and what each reload did printed where `nanyx run` runs. Left of it: the Live mode view's own
+   line for it, and carrying a model that holds a library type, below.
 4. **A console program:** done ([#3786](https://github.com/nanyx-lang/nanyx/issues/3786)): `nanyx run --watch` starts the
    new build with its inputs answered from the last run's recording, going on live where it diverges, and says what it
    cost; `--no-replay` turns it off. Left of it: the Live mode view's line for the replay, which shows only the run's
@@ -144,6 +160,8 @@ The pinned traces that diverge after a reload are listed under the line, each li
 
 - **A library's type inside a model.** A type whose structure is hidden outside its home module, such as `Map`, is read
   and written through its own encoding, not its description's structure; which is the context it provides
-  ([#2721](https://github.com/nanyx-lang/nanyx/issues/2721)), and what its shape hash covers, is open.
+  ([#2721](https://github.com/nanyx-lang/nanyx/issues/2721)), and what its shape hash covers, is open. Until it is
+  settled, a model holding a map, a set, a sized number or a nominal type of the app's is replayed rather than carried,
+  and a message holding one starts the app from `init`.
 - **How long a message log is kept.** A long session's replay takes as long as the session's messages take to run
   again. Whether to keep a snapshot of the model now and then, and replay from the newest one that still reads, is open.

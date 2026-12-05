@@ -124,7 +124,11 @@ time: it keeps every arm that could match, its structure's and `#nominal`'s, and
 description's `name` and `parameters` come from the alias or nominal type, its `doc` and its fields' `attributes`
 from the type's definition (`TypeDefInfo.Doc`, filled from the module's doc comments by `TypedItems.withDocs`, and
 `TypeDefInfo.FieldAttributes`, read by `TypeResolution.fieldAttributeArguments`), which the backend has as
-`LowerInput.TypeDefinitions`.
+`LowerInput.TypeDefinitions`. A field's `default` calls the function of the field's default, `TypeDefInfo.FieldDefaults`
+(see [Field defaults](field-defaults)), each time the description is built, and boxes what it gives in its canonical
+form through a closure over `CanonicalisingValue`; a field with none is `#none`. Since nothing else may call that
+function, `CoreIrLowerModule` lowers the definitions `__describe` names after it, as it does those any other function
+names.
 
 `FunctionLowering.Match` hands a match on a `Type` to `CoreIrLowerTypeMatch.lower`:
 

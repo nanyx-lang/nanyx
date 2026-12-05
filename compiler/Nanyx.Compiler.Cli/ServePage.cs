@@ -5,9 +5,11 @@ using NyxCompiler;
 /// <summary>
 /// <c>nanyx run</c> for a package whose host runs its program in a web page, as the browser host does
 /// (<see cref="Host.RunsInPage"/>): the program is built as <c>nanyx build</c> builds it, and the directory it was
-/// written to is served, until Ctrl+C, and built again when a source file changes, for the page to reload. A change to
-/// a file of the package's <c>static</c> directory is copied beside the page, which restyles itself when it is a
-/// stylesheet, and reloads otherwise.
+/// written to is served, until Ctrl+C, and built again when a source file changes, for the page to reload, its app
+/// keeping its model. Each build is a development build, with the shape hashes the page compares the model's type by. A
+/// change to a file of the package's <c>static</c> directory is copied beside the page, which restyles itself when it is
+/// a stylesheet, and reloads otherwise. The page asks it to replay its app from the start, and tells it what each reload
+/// did, which it prints.
 /// </summary>
 internal static partial class CliCommands
 {

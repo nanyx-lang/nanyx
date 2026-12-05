@@ -219,8 +219,7 @@ module SiteServer =
             text (string (development.Replays()))
             true
         elif path = reloadedPath && posted then
-            use reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)
-            development.Reloaded(reader.ReadToEnd().Trim())
+            development.Reloaded((bodyOf context).Trim())
             text ""
             true
         else

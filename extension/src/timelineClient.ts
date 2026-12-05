@@ -9,6 +9,9 @@ import * as http from "http";
 /** Where the server relays the editor's commands. */
 export const timelinePath = "/__nanyx/timeline";
 
+/** Where the server is asked to have the app's page replay its messages from the start (`SiteServer.replayPath`). */
+export const replayPath = "/__nanyx/replay";
+
 /** The address the browser host serves an app at unless its manifest gives another port. */
 export const defaultAddress = "http://localhost:3000/";
 
@@ -27,10 +30,23 @@ export function commandLine(name: string, step?: number): string {
 
 /** Sends the command `line` to the app served at `address`, and gives what its page answered. */
 export function send(address: string, line: string): Promise<Answer> {
+  return post(address, timelinePath, line);
+}
+
+/**
+ * Asks the server of the app served at `address` to have its page reload, replaying the app's messages from `init` even
+ * when its model's type is unchanged; gives how many times it has been asked, or why it couldn't be.
+ */
+export function replayFromStart(address: string): Promise<Answer> {
+  return post(address, replayPath, "");
+}
+
+/** Posts `body` to `path` of the server at `address`, and gives its answer. */
+function post(address: string, path: string, body: string): Promise<Answer> {
   return new Promise((resolve) => {
     let url: URL;
     try {
-      url = new URL(timelinePath, address);
+      url = new URL(path, address);
     } catch {
       return resolve({ ok: false, reason: `${address} isn't an address` });
     }
@@ -46,6 +62,6 @@ export function send(address: string, line: string): Promise<Answer> {
     });
     request.on("timeout", () => request.destroy(new Error("timed out")));
     request.on("error", () => resolve({ ok: false, reason: `Nothing is serving at ${address}: start the app with nanyx run` }));
-    request.end(line);
+    request.end(body);
   });
 }

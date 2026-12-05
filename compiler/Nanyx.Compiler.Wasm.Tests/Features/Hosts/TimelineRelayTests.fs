@@ -18,7 +18,8 @@ let private servingSite (test: HttpClient -> unit) =
     let port = freePort ()
     use stop = new CancellationTokenSource()
     use listening = new ManualResetEventSlim(false)
-    let server = Tasks.Task.Run(fun () -> SiteServer.serve directory.Path port (fun () -> 1) stop.Token (fun _ -> listening.Set()) |> ignore)
+    let development: SiteServer.Development = { Build = (fun () -> 1); Replays = (fun () -> 0); Replay = ignore; Reloaded = ignore }
+    let server = Tasks.Task.Run(fun () -> SiteServer.serve directory.Path port development stop.Token (fun _ -> listening.Set()) |> ignore)
     Assert.True(listening.Wait(TimeSpan.FromSeconds 30.0), "The server never listened")
     use client = new HttpClient(BaseAddress = Uri $"http://localhost:{port}/", Timeout = TimeSpan.FromSeconds 60.0)
     try

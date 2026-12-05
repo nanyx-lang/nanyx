@@ -61,7 +61,9 @@ A deployed page doesn't relay: it keeps no timeline, and nothing answers its ask
 1. **The browser host keeps a timeline,** and the page can ask for a step's message, model and view, and pause and
    resume: done ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)), as the page's `nanyxTimeline`
    ([The timeline](../advanced/hosts#the-timeline)). It keeps up to 1000 steps, and each step's effects' answers as the
-   lines `dbg` writes, not yet in a form a replay reads back.
+   lines `dbg` writes and, since [#3785](https://github.com/nanyx-lang/nanyx/issues/3785), in the form the worker
+   answers a replay from, which a reload that makes the model again from the messages uses
+   ([Reloading an app](../advanced/hosts#reloading-an-app)).
 2. **The Timeline view** in VS Code: done ([#3777](https://github.com/nanyx-lang/nanyx/issues/3777)), reaching the page
    through `nanyx run`'s relay.
 3. **Debug this update** under the debugger ([#3778](https://github.com/nanyx-lang/nanyx/issues/3778)).

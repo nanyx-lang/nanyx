@@ -322,8 +322,31 @@ in progress.
   `render` writes one. Pausing tells the worker with `paused`, so that its `wait` doesn't give back at once for a task
   that has finished, which `finishedMessage`, not asked while paused, holds. Around each `update`, `answersBegin` and
   `answersEnd` mark what `Random`, `Clock` and `Http` tell the page with `answered`; the worker keeps those lines only
-  between the two, and `takeAnswers` gives them back to the step. They go through the worker because a context's member
-  can't yet call another context's member, nor a context provided in `memory` reach a task started there.
+  between the two, and `takeKept` gives them back to the step, as it gives any text the worker kept for the host. The
+  worker keeps the same answers as JSON too, `["random", bits]`, `["now", ms]`, `["ticks", ms]` and `["http", "GET url",
+  kind, answer]`, which `rawAnswers` gives the step's `raw`, for a replay. They go through the worker because a context's
+  member can't yet call another context's member, nor a context provided in `memory` reach a task started there.
+- **Reloading.** Before the page reloads for a new build, it asks the app for `#save` (`saved`), and keeps the answer in
+  `sessionStorage` with the module's shape hashes, which `nanyx run`'s builds hold in the custom section `nanyx.shapes`
+  (`ShapeHashes.ofEntry`, written by `WasmBinary.withShapes` when `BuildIn` is given `development`): a hash of the
+  structure of each type the variables of the host's `run` stand for at the `@entry`, the model's then the message's. The
+  answer is one value, as `browser.carry` writes them, by walking each type's description: a record `(name=value,…)`, a
+  tag `#name(payload)`, a list `[…]`, a string quoted, a number in decimal; `(model=#value(…),dropped=false,messages=[
+  (message=#value(…),raw="…"),…])`, with `#unwritable(…)` and its path for a value that holds a map, a set, a function, a
+  sized number or a nominal type. The new page compares the model's hash with its module's and gives the worker
+  `(mode=#same,saved=…)`, `#changed` or, when `nanyx run` counted a replay asked for at `SiteServer.replayPath`,
+  `#replay`, which the host takes with `carried` before it draws anything (`restored`). It reads the model by its new
+  type's description (`carry.read`), which fills a field it doesn't find with the field's `default`, and fails at a path
+  on a field the type no longer has, a tag it no longer has, or a value of another kind. A model that reads is kept, with
+  the messages that made it in the session's `history`, to be written again at the next reload. One that doesn't is
+  replayed (`replayed`): each message is read as the new message type, and given to `update` from `init` with its step's
+  `raw` given to the worker first (`replayBegin`), which answers `Random`, `Clock` and `Http` from it in order instead of
+  doing them, and a `later` task isn't started (`replaying`); from the first call the next answer isn't for, it goes on
+  live, and `replayEnd` says where, after which no more messages are given. Messages that don't read start the app from
+  `init`. What the reload did goes to the page with `reloaded`, which posts it to `SiteServer.reloadedPath` for `nanyx
+  run` to print. The type's `Typed` instances give the host the `Type`s, each through a function that takes a value of it
+  (`typeOfValue`, `typeTaken`), since `typeOf` alone would make the two one type. `ReloadBrowserAppTests.fs` saves from
+  one build and starts another from what it saved.
 - **The browser host's runner.** `runner/index.html` imports `nanyx-page.js`, whose `start(container)` reads
   `program.json` (which `HostPackages.writeRunner` writes beside any host's runner, naming the module and giving the
   host's settings), titles the page with the `title` setting or the module's name, links each of the `stylesheets`
@@ -340,7 +363,7 @@ in progress.
   which the page sends with `fetch` (a relative URL read against the page's) and keeps the answer of, written as
   `nanyx.http/wire` writes a response or as the console host's runtime writes why there is none; `fetchPoll` asks for
   it, and `fetchReceive` copies it in parts of 64 KiB; `fetchForget` aborts it; `randomBits` is
-  `crypto.getRandomValues`; `now` and `ticks` as the playground's. And WASI's `fd_write`, to the browser's console, and
+  `crypto.getRandomValues`; `now` and `ticks` as the playground's, and `clockTicks` the same time for `Clock.ticks`, kept apart from the `ticks` `sleep` waits by so that a replay answers only the clock's. And WASI's `fd_write`, to the browser's console, and
   `proc_exit`. The page patches the container's DOM to each view: an element with a key keeps its node among its
   siblings wherever it moves, one without reuses the next unkeyed node of the same tag, and an input's `value` is set only
   when it differs, which keeps the cursor. Each element listens once per event type and reads its current handler
@@ -362,7 +385,10 @@ in progress.
   to a file of the package's `static/` directory, which `ServePage` copies into `out/` with `HostPackages.writeStatic`,
   building nothing: a stylesheet leaves the number as it is, and the page, which reads each stylesheet it links on each
   of its asks, loads one whose text changed again in its place, so the app keeps its model; any other file adds one to
-  the number, and the page reloads. Options that change how a program runs
+  the number, and the page reloads, carrying the app's model (see **Reloading** above). `SiteServer.replayPath`,
+  `/__nanyx/replay`, answers how many times the page has been asked to replay from the start, which a `POST` asks once
+  more, and the page reloads replaying when it changes; the page posts what each reload did to
+  `SiteServer.reloadedPath`, which `nanyx run` prints as `[reload] Kept the model`. Options that change how a program runs
   (`--debug`, `--check-memory`, `--profile`, `--record` and the like) are refused for such a package.
   The server also relays the editor's commands for the app's timeline to its page (`SiteServer`'s `TimelineRelay`, one
   for each directory served), since the editor can't reach the page but both reach the server: the editor posts a
