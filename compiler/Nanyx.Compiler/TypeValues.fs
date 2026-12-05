@@ -79,7 +79,11 @@ module TypeValues =
         | n when n = unionInfo -> naming @ [ "cases", Lists.ofType (TyApply(case, [ described ])) ]
         | n when n = nominalInfo -> naming
         | n when n = field ->
-            [ "name", stringTy; "type", ofType packaged; "get", TyFunc(described, packaged, []); "attributes", Lists.ofType attributeTy ]
+            [ "name", stringTy
+              "type", ofType packaged
+              "get", TyFunc(described, packaged, [])
+              "attributes", Lists.ofType attributeTy
+              "default", TyUnion [ TyTag("some", Some packaged); TyTag("none", None) ] ]
         | n when n = case ->
             let payload = TyUnion [ TyTag("some", Some packaged); TyTag("none", None) ]
             [ "name", stringTy; "type", ofType packaged; "get", TyFunc(described, payload, []); "build", TyFunc(packaged, described, []) ]

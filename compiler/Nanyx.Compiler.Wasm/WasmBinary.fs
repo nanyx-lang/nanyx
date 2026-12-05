@@ -1055,3 +1055,17 @@ let withTests (tests: ListedTest list) (wasm: byte array) : byte array =
         | None -> ())
     section out 0uy table
     out.ToArray()
+
+/// The name of the custom section a development build holds its shape hashes in (see `withShapes`).
+let shapesName = "nanyx.shapes"
+
+/// `wasm`, a development build's module, with the custom section `shapesName` after its others, holding `hashes`, the
+/// shape hash of each type its host carries across a reload (see `NyxCompiler.ShapeHashes`), as UTF-8 text, one to a
+/// line, so that a runner reads it with `WebAssembly.Module.customSections`.
+let withShapes (hashes: string list) (wasm: byte array) : byte array =
+    let out = Bytes(wasm)
+    let shapes = Bytes()
+    name shapes shapesName
+    shapes.AddRange(System.Text.Encoding.UTF8.GetBytes(String.concat "\n" hashes))
+    section out 0uy shapes
+    out.ToArray()

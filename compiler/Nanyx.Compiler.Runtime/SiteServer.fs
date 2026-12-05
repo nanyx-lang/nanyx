@@ -11,11 +11,31 @@ open System.Threading
 /// headers that make the page cross-origin isolated, which a page needs for `SharedArrayBuffer` and so for its worker to
 /// wait for events. `reloadPath` answers the number of the build being served, which goes up each time the program is
 /// built again: the runner's page asks for it now and then, and reloads when it changes. Served any other way, the page
-/// gets no answer there, and never reloads.
+/// gets no answer there, and never reloads. `replayPath` and `reloadedPath` are the page's in development too: one asks it
+/// to replay its app from the start, and it tells the other what each reload did.
 module SiteServer =
     /// The path that answers the number of the build being served.
     [<Literal>]
     let reloadPath = "/__nanyx/reload"
+
+    /// The path that answers how many times the page has been asked to replay its app from the start, which a `POST`
+    /// asks once more: the page reloads, replaying the messages of its timeline even when the model's type is unchanged
+    /// (see the browser host's runner).
+    [<Literal>]
+    let replayPath = "/__nanyx/replay"
+
+    /// The path the page `POST`s to with what its last reload did, a line such as `Kept the model`, which `nanyx run`
+    /// prints.
+    [<Literal>]
+    let reloadedPath = "/__nanyx/reloaded"
+
+    /// What a page served for development asks of `nanyx run` besides its files: the number of the build, how many times
+    /// it has been asked to replay, to ask it once more, and what to do with what a reload did.
+    type Development =
+        { Build: unit -> int
+          Replays: unit -> int
+          Replay: unit -> unit
+          Reloaded: string -> unit }
 
     /// The headers every answer has: those that make the page cross-origin isolated, and one that keeps the browser from
     /// keeping a file, so that a reload gets the new build.
@@ -85,15 +105,33 @@ module SiteServer =
                 true
             | None -> false
 
-    /// The answer to `context`: what `tryAnswer` gives, or a 404.
-    let private answer (directory: string) (build: unit -> int) (context: HttpListenerContext) =
-        if not (tryAnswer directory build context) then
+    /// Answers `context` at `replayPath` or `reloadedPath` as `development` says, and gives whether it did.
+    let private tryAnswerDevelopment (development: Development) (context: HttpListenerContext) : bool =
+        let path = context.Request.Url.AbsolutePath
+        let posted = context.Request.HttpMethod = "POST"
+        let text (body: string) = reply context 200 "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes body)
+        if path = replayPath then
+            if posted then development.Replay()
+            text (string (development.Replays()))
+            true
+        elif path = reloadedPath && posted then
+            use reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)
+            development.Reloaded(reader.ReadToEnd().Trim())
+            text ""
+            true
+        else
+            false
+
+    /// The answer to `context`: what `tryAnswerDevelopment` or `tryAnswer` gives, or a 404.
+    let private answer (directory: string) (development: Development) (context: HttpListenerContext) =
+        if not (tryAnswerDevelopment development context || tryAnswer directory development.Build context) then
             reply context 404 "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes "Not Found")
 
     /// Serves the files of `directory` on `port` until `stop` is cancelled, saying its address to `listening` once it
-    /// listens, with `build` giving the number of the build being served. Each request is answered on a thread of the
-    /// pool, so a page's requests are answered at the same time. Or why it can't listen.
-    let serve (directory: string) (port: int) (build: unit -> int) (stop: CancellationToken) (listening: string -> unit) : Result<unit, RunError> =
+    /// listens, with `development` giving the number of the build being served and answering the page's replays and
+    /// reloads. Each request is answered on a thread of the pool, so a page's requests are answered at the same time. Or
+    /// why it can't listen.
+    let serve (directory: string) (port: int) (development: Development) (stop: CancellationToken) (listening: string -> unit) : Result<unit, RunError> =
         use listener = new HttpListener()
         let address = $"http://localhost:{port}/"
         listener.Prefixes.Add address
@@ -109,7 +147,7 @@ module SiteServer =
                             // A request that fails, as one does whose page went away before it had the answer, as a
                             // page does that reloads, is dropped, and the server carries on.
                             try
-                                answer directory build context
+                                answer directory development context
                             with _ ->
                                 try context.Response.Abort() with _ -> ())
                         |> ignore

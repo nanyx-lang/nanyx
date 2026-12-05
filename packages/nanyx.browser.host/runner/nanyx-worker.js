@@ -16,6 +16,12 @@
 // and waits until the page has written the answer and set the flag. The page answers at once, so that wait is short.
 // In development, served by `nanyx run`, it asks for the page's commands to its timeline the same way, and gives the
 // answers back as messages (see the host's `Command`).
+//
+// In development it also keeps what the host's effects answered with while `update` runs, as JSON, a list of
+// `["random", bits]`, `["now", milliseconds]`, `["ticks", milliseconds]` and `["http", "METHOD url", kind, answer]`,
+// which the host keeps with the step. A reload that replays the timeline gives each step's back (`replayBegin`), and the
+// effects are answered from it, in order, until one asks for what the next isn't, from which they go on live; the host
+// reads where that was (`replayEnd`).
 
 /** Where the answer's text starts in `shared`, after its numbers, and how much of it fits. */
 const header = 16;
@@ -30,7 +36,7 @@ class Exit {
 
 const decoder = new TextDecoder();
 
-function imports(memory, shared, development) {
+function imports(memory, shared, development, carried) {
   const numbers = new Int32Array(shared, 0, 4);
   const answerText = new Uint8Array(shared, header, textCapacity);
   // The module's memory, read afresh each time, since it can grow.
@@ -56,10 +62,39 @@ function imports(memory, shared, development) {
   // The step of the command the page last gave, and whether the app is paused, when a task that finishes is held.
   let commandStep = 0;
   let paused = false;
-  // What the host's effects answered with while `update` runs, in development, and the text of the last `update`'s.
+  // What the host's effects answered with while `update` runs, in development, as `dbg` writes them and as a replay
+  // reads them, and the text the host takes next (see `keep`).
   let answering = false;
   let told = [];
+  let raw = [];
   let kept = new Uint8Array();
+  /** Keeps `text` for the host to take, and gives its length in bytes. */
+  const keep = (text) => {
+    kept = new TextEncoder().encode(text);
+    return kept.length;
+  };
+  // While a step is replayed, the answers left to give, and where the new code first asked for one they don't have.
+  let replay = null;
+  let divergence = "";
+  // The answers a replay gave requests, by number, and the request whose answer the program is reading, with its
+  // `METHOD url`.
+  const replayedRequests = new Map();
+  const requestLines = new Map();
+  let polled;
+  /** The next answer of the replay, if it is of `kind` and `matches` it; else where the replay went live. */
+  const replayed = (kind, call, matches = () => true) => {
+    if (replay === null || divergence !== "") return undefined;
+    const next = replay[0];
+    if (next !== undefined && next[0] === kind && matches(next)) return replay.shift();
+    divergence = next === undefined ? `${call} is past the recording` : `${call} differs`;
+    replay = null;
+    return undefined;
+  };
+  /** `value`, an effect's answer of `kind`, kept for a replay while `update` runs. */
+  const recorded = (kind, value) => {
+    if (answering) raw.push([kind, String(value)]);
+    return value;
+  };
 
   return {
     "nanyx:browser": {
@@ -83,28 +118,51 @@ function imports(memory, shared, development) {
         finished.push(number);
       },
       finishedTask: () => (finished.length > 0 ? finished.shift() : -1),
+      // A request a replay answers is never sent: its answer is there at once.
       fetchStart: (address, length) => {
         const request = nextRequest++;
-        postMessage({ kind: "fetch", request, wire: text(address, length) });
+        const wire = text(address, length);
+        const [method, url] = wire.split("\n");
+        const line = `${method} ${url}`;
+        requestLines.set(request, line);
+        const answer = replayed("http", `Http ${line}`, (next) => next[1] === line);
+        if (answer !== undefined) replayedRequests.set(request, { kind: answer[2], bytes: new TextEncoder().encode(answer[3]) });
+        else postMessage({ kind: "fetch", request, wire });
         return request;
       },
       // -1 while the request is in flight; once it is answered, the answer's length, with its kind written at `kind`.
       fetchPoll: (request, kind) => {
-        const [length, answered] = ask({ question: "answer", request });
-        if (length >= 0) new DataView(memory().buffer).setInt32(kind, answered, true);
+        const given = replayedRequests.get(request);
+        const [length, answered] = given !== undefined ? [given.bytes.length, given.kind] : ask({ question: "answer", request });
+        if (length >= 0) {
+          new DataView(memory().buffer).setInt32(kind, answered, true);
+          polled = { request, kind: answered };
+        }
         return length;
       },
-      fetchForget: (request) => postMessage({ kind: "forget", request }),
+      fetchForget: (request) => {
+        requestLines.delete(request);
+        if (!replayedRequests.delete(request)) postMessage({ kind: "forget", request });
+      },
       // Copies the answer of the request last polled into the module's memory at `address`, a part at a time.
       fetchReceive: (address) => {
+        const given = replayedRequests.get(polled.request);
         let offset = 0;
-        for (;;) {
-          const [count] = ask({ question: "answerPart", offset });
-          bytes(address + offset, count).set(answerText.subarray(0, count));
-          offset += count;
-          if (count < textCapacity) break;
+        if (given !== undefined) {
+          bytes(address, given.bytes.length).set(given.bytes);
+          offset = given.bytes.length;
+          replayedRequests.delete(polled.request);
+        } else {
+          for (;;) {
+            const [count] = ask({ question: "answerPart", offset });
+            bytes(address + offset, count).set(answerText.subarray(0, count));
+            offset += count;
+            if (count < textCapacity) break;
+          }
+          postMessage({ kind: "received" });
         }
-        postMessage({ kind: "received" });
+        if (answering) raw.push(["http", requestLines.get(polled.request), polled.kind, text(address, offset)]);
+        requestLines.delete(polled.request);
       },
       development: () => (development ? 1 : 0),
       nextCommand: () => {
@@ -121,18 +179,33 @@ function imports(memory, shared, development) {
       answersBegin: () => {
         answering = true;
         told = [];
+        raw = [];
       },
       answered: (address, length) => {
         if (answering) told.push(text(address, length));
       },
       answersEnd: () => {
         answering = false;
-        kept = new TextEncoder().encode(told.join("\n"));
-        return kept.length;
+        return keep(told.join("\n"));
       },
-      takeAnswers: (address) => bytes(address, kept.length).set(kept),
-      randomBits: () => crypto.getRandomValues(new BigInt64Array(1))[0],
-      now: () => BigInt(Date.now()),
+      rawAnswers: () => keep(JSON.stringify(raw)),
+      takeKept: (address) => bytes(address, kept.length).set(kept),
+      // What the page kept of the last build when it reloaded for this one, or -1 when it kept nothing.
+      carried: () => (carried === undefined ? -1 : keep(carried)),
+      replayBegin: (address, length) => {
+        replay = JSON.parse(text(address, length));
+        divergence = "";
+      },
+      replayEnd: () => {
+        replay = null;
+        return keep(divergence);
+      },
+      replaying: () => (replay !== null && divergence === "" ? 1 : 0),
+      reloaded: (address, length) => postMessage({ kind: "reloaded", text: text(address, length) }),
+      randomBits: () => recorded("random", BigInt(replayed("random", "Random.bits()")?.[1] ?? crypto.getRandomValues(new BigInt64Array(1))[0])),
+      now: () => recorded("now", BigInt(replayed("now", "Clock.now()")?.[1] ?? Date.now())),
+      // The clock's `ticks`, which a replay answers, and the host's own, which its `sleep` waits by.
+      clockTicks: () => recorded("ticks", BigInt(replayed("ticks", "Clock.ticks()")?.[1] ?? Math.floor(performance.now() - started))),
       ticks: () => BigInt(Math.floor(performance.now() - started)),
     },
     // The runtime's own code writes `dbg`, a deferred error's or a crash's message, and exits, through these two.
@@ -158,10 +231,10 @@ function imports(memory, shared, development) {
   };
 }
 
-onmessage = async ({ data: { module, shared, development } }) => {
+onmessage = async ({ data: { module, shared, development, carried } }) => {
   let instance;
   try {
-    instance = await WebAssembly.instantiate(module, imports(() => instance.exports.memory, shared, development));
+    instance = await WebAssembly.instantiate(module, imports(() => instance.exports.memory, shared, development, carried));
     instance.exports.__nanyx_start();
     postMessage({ kind: "exit", code: 0 });
   } catch (error) {

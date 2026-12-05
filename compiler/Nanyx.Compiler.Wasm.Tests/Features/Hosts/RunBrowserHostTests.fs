@@ -11,208 +11,7 @@ open Xunit
 open Wasmtime
 open NyxCompiler
 open TranspilerWasmTestHelpers
-
-/// `main` built under the browser host by `nanyx build`, as the package `app` in `directory`: the directory it wrote.
-let private build (directory: TempDirectory) (main: string) =
-    directory.Write
-        "app/app.nyxp"
-        $"""(
-  package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
-  host = (package = "nanyx.browser.host", from = #version("{Toolchain.version}"))
-  dependencies = [(package = "nanyx.http", from = #version("{Toolchain.version}"))]
-)
-"""
-    directory.Write "app/src/main.nyx" main
-    let built = nanyxIn (Path.Combine(directory.Path, "app")) [ "build" ]
-    Assert.True((0 = built.ExitCode), built.StandardOutput + built.StandardError)
-    Path.Combine(directory.Path, "app", "out")
-
-/// A page's event: when it fires, in milliseconds from the start, the number of the handler that fired, and its text.
-type private PageEvent = { At: int64; Handler: int; Text: string }
-
-/// What the page's `fetch` answers a request for a URL with: how many milliseconds after it is sent, and the
-/// response's status and body.
-type private Answer = { After: int64; Status: int; Body: string }
-
-/// A command of the page's to the app's timeline, in development: when it is given, its number and its step (see the
-/// host's `Command`).
-type private PageCommand = { When: int64; Code: int; Step: int }
-
-/// What a run of the page gives: the views the program rendered, each with the time it was drawn, its answers to the
-/// page's commands, in order, each with the time it was given, and what it told the page to write to its console.
-type private PageRun = { Views: (int64 * string) list; Answers: (int64 * string) list; Notes: string list }
-
-/// Runs the module `app.wasm` in `out`, as the runner's worker does, with a page whose clock is made up: it moves only
-/// when the program waits, to the next thing due, an event of `events`, a command of `commands`, an answer `answers`
-/// gives to a request, or the end of the program's timeout. The page is in development, which keeps a timeline, when
-/// `commands` has any. The program is ended once it waits with nothing left to come.
-let private runPage (events: PageEvent list) (commands: PageCommand list) (answers: string -> Answer) (out: string) =
-    Nanyx.Runtime.ProgramStack.run <| fun () ->
-        use engine = Nanyx.Runtime.ProgramStack.engine id
-        use program = Module.FromFile(engine, Path.Combine(out, "app.wasm"))
-        use linker = new Linker(engine)
-        use store = new Store(engine)
-        store.SetWasiConfiguration(WasiConfiguration())
-        linker.DefineWasi()
-        let views = ResizeArray<int64 * string>()
-        let given = ResizeArray<int64 * string>()
-        let notes = ResizeArray<string>()
-        let mutable now = 0L
-        let mutable pending = events |> List.sortBy _.At
-        let mutable waiting = commands |> List.sortBy _.When
-        let mutable step = 0
-        let mutable paused = false
-        let mutable text = ""
-        // The requests the program sent, by number, each with when its answer is due and what it is, and the tasks
-        // `later` started that have finished.
-        let requests = Collections.Generic.Dictionary<int, int64 * string>()
-        let finished = Collections.Generic.Queue<int>()
-        let mutable sent = 0
-        let mutable reading = ""
-        let browser = "nanyx:browser"
-        linker.DefineFunction(
-            browser,
-            "render",
-            CallerAction<int, int>(fun caller address length ->
-                views.Add(now, Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))))
-        )
-        linker.DefineFunction(
-            browser,
-            "wait",
-            Action<int>(fun timeout ->
-                // A task that has finished is held while the app is paused, as the worker holds it.
-                if finished.Count = 0 || paused then
-                    let due =
-                        [ yield! pending |> List.map _.At
-                          yield! waiting |> List.map _.When
-                          yield! requests.Values |> Seq.map fst
-                          if timeout >= 0 then now + int64 timeout ]
-                        |> List.filter (fun at -> at > now)
-                    match due with
-                    | [] when (pending.IsEmpty || paused) && waiting.IsEmpty && requests.Count = 0 -> raise (InvalidOperationException "The page has no more events")
-                    | [] -> ()
-                    | due -> now <- List.min due)
-        )
-        linker.DefineFunction(
-            browser,
-            "nextEvent",
-            Func<int>(fun () ->
-                match pending with
-                | event :: rest when event.At <= now ->
-                    pending <- rest
-                    text <- event.Text
-                    event.Handler
-                | _ -> -1)
-        )
-        linker.DefineFunction(browser, "eventTextLength", Func<int>(fun () -> Encoding.UTF8.GetByteCount text))
-        linker.DefineFunction(
-            browser,
-            "takeEventText",
-            CallerAction<int>(fun caller address ->
-                let bytes = Encoding.UTF8.GetBytes text
-                bytes.CopyTo((caller.GetMemory "memory").GetSpan(int64 address, bytes.Length)))
-        )
-        linker.DefineFunction(browser, "taskFinished", Action<int>(finished.Enqueue))
-        linker.DefineFunction(browser, "finishedTask", Func<int>(fun () -> if finished.Count = 0 then -1 else finished.Dequeue()))
-        linker.DefineFunction(
-            browser,
-            "fetchStart",
-            CallerFunc<int, int, int>(fun caller address length ->
-                let wire = Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))
-                let answer = answers (wire.Split('\n').[1])
-                let request = sent
-                sent <- sent + 1
-                requests[request] <- (now + answer.After, $"{answer.Status}\n0\n{answer.Body}")
-                request)
-        )
-        linker.DefineFunction(
-            browser,
-            "fetchPoll",
-            CallerFunc<int, int, int>(fun caller request kind ->
-                match requests.TryGetValue request with
-                | true, (due, answer) when due <= now ->
-                    reading <- answer
-                    requests.Remove request |> ignore
-                    BitConverter.GetBytes(0).CopyTo((caller.GetMemory "memory").GetSpan(int64 kind, 4))
-                    Encoding.UTF8.GetByteCount answer
-                | _ -> -1)
-        )
-        linker.DefineFunction(browser, "fetchForget", Action<int>(requests.Remove >> ignore))
-        linker.DefineFunction(
-            browser,
-            "fetchReceive",
-            CallerAction<int>(fun caller address ->
-                let bytes = Encoding.UTF8.GetBytes reading
-                bytes.CopyTo((caller.GetMemory "memory").GetSpan(int64 address, bytes.Length)))
-        )
-        linker.DefineFunction(browser, "development", Func<int>(fun () -> if commands.IsEmpty then 0 else 1))
-        linker.DefineFunction(
-            browser,
-            "nextCommand",
-            Func<int>(fun () ->
-                match waiting with
-                | command :: rest when command.When <= now ->
-                    waiting <- rest
-                    step <- command.Step
-                    command.Code
-                | _ -> -1)
-        )
-        linker.DefineFunction(browser, "commandStep", Func<int>(fun () -> step))
-        linker.DefineFunction(
-            browser,
-            "answerCommand",
-            CallerAction<int, int>(fun caller address length ->
-                given.Add(now, Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))))
-        )
-        linker.DefineFunction(
-            browser,
-            "note",
-            CallerAction<int, int>(fun caller address length ->
-                notes.Add(Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))))
-        )
-        linker.DefineFunction(browser, "paused", Action<int>(fun flag -> paused <- flag <> 0))
-        // What the host's effects answered with while `update` runs, kept between `answersBegin` and `answersEnd`.
-        let mutable answering = false
-        let told = ResizeArray<string>()
-        let mutable kept = ""
-        linker.DefineFunction(
-            browser,
-            "answersBegin",
-            Action(fun () ->
-                answering <- true
-                told.Clear())
-        )
-        linker.DefineFunction(
-            browser,
-            "answered",
-            CallerAction<int, int>(fun caller address length ->
-                if answering then told.Add(Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))))
-        )
-        linker.DefineFunction(
-            browser,
-            "answersEnd",
-            Func<int>(fun () ->
-                answering <- false
-                kept <- String.Join("\n", told)
-                Encoding.UTF8.GetByteCount kept)
-        )
-        linker.DefineFunction(
-            browser,
-            "takeAnswers",
-            CallerAction<int>(fun caller address ->
-                let bytes = Encoding.UTF8.GetBytes kept
-                bytes.CopyTo((caller.GetMemory "memory").GetSpan(int64 address, bytes.Length)))
-        )
-        linker.DefineFunction(browser, "randomBits", Func<int64>(fun () -> 4L))
-        linker.DefineFunction(browser, "now", Func<int64>(fun () -> now))
-        linker.DefineFunction(browser, "ticks", Func<int64>(fun () -> now))
-        let start = linker.Instantiate(store, program).GetAction "__nanyx_start"
-        let ended = Assert.ThrowsAny<WasmtimeException>(fun () -> start.Invoke())
-        Assert.Empty(waiting)
-        // A paused app takes no events.
-        if not paused then Assert.Empty(pending)
-        Assert.Contains("The page has no more events", ended.ToString())
-        { Views = List.ofSeq views; Answers = List.ofSeq given; Notes = List.ofSeq notes }
+open TranspilerWasmTests.Features.Hosts.BrowserPage
 
 /// `runPage` with no commands, out of development: the views the program rendered, each with the time it was drawn.
 let private runAt (events: PageEvent list) (answers: string -> Answer) (out: string) =
@@ -226,33 +25,6 @@ let private runWith (events: (int * string) list) (out: string) =
     runAt (events |> List.map (fun (handler, text) -> { At = 0L; Handler = handler; Text = text })) (fun url -> failwith $"No answer for {url}") out
     |> List.map snd
 
-let private counter =
-    """module main
-
-type Msg = #increment | #decrement
-
-def update: int, Msg -> int = { count, msg ->
-  match msg
-    | #increment -> count + 1
-    | #decrement -> count - 1
-}
-
-def view: int -> Html(Msg) = { count ->
-  div([], [
-    button([onClick(#decrement)], [text("-")])
-    text("{count}")
-    button([onClick(#increment)], [text("+")])
-  ])
-}
-
-@entry
-def main = (init = 0, update = update, view = view)
-"""
-
-/// The counter's view of `count`, as the page reads it.
-let private counterView (count: int) =
-    $"""["div",[],[],"",null,[],[["button",[],[],"",null,[["click",0]],["-"]],"{count}",["button",[],[],"",null,[["click",1]],["+"]]]]"""
-
 [<Fact>]
 let ``nanyx build writes the module with its start exported, and the runner, which reads program.json for its name`` () =
     use directory = new TempDirectory()
@@ -263,6 +35,8 @@ let ``nanyx build writes the module with its start exported, and the runner, whi
     use engine = new Engine()
     use program = Module.FromFile(engine, Path.Combine(out, "app.wasm"))
     Assert.Contains("__nanyx_start", program.Exports |> Seq.map _.Name)
+    // A deployed build carries nothing across a reload, so it has no shape hashes, which `nanyx run` writes.
+    Assert.DoesNotContain("nanyx.shapes", Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(out, "app.wasm"))))
 
 [<Fact>]
 let ``The host gives the page the first view, then a view after each message, and redraws for a handler it doesn't have`` () =
@@ -382,9 +156,6 @@ let ``The messages of tasks later started come in the order the tasks finish, no
     Assert.Equal<(int64 * string) list>(
         [ 0L, "0"; 0L, "0 load"; 100L, "0 load quick"; 200L, "0 load quick slow" ],
         views |> List.map (fun (at, view) -> at, shown view))
-
-/// A command to the timeline at `at`: `code` and `step` (see the host's `Command`).
-let private command (at: int64) (code: int) (step: int) = { When = at; Code = code; Step = step }
 
 /// The counter clicked `+`, `+` and `-` at the start, giving the models 0, 1, 2 and 1, then the commands `commands`.
 let private counterTimeline (commands: PageCommand list) (later: PageEvent list) =

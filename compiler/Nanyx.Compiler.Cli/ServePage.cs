@@ -27,7 +27,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        if (BuildIn(shell, null, false, path, host: host, core: true) is var first and not 0)
+        if (BuildIn(shell, null, false, path, host: host, core: true, development: true) is var first and not 0)
         {
             return first;
         }
@@ -35,6 +35,7 @@ internal static partial class CliCommands
         var root = package.Manifest.Root;
         var output = Path.Combine(root, "out");
         var build = 1;
+        var replays = 0;
         var gate = new object();
         void Report(string line)
         {
@@ -83,7 +84,7 @@ internal static partial class CliCommands
 
                 // What the build says is said in one piece, between what the server says.
                 var said = new StringWriter();
-                var built = BuildIn(shell with { Out = said, Error = said }, null, false, path, host: host, core: true);
+                var built = BuildIn(shell with { Out = said, Error = said }, null, false, path, host: host, core: true, development: true);
                 if (said.ToString().TrimEnd() is { Length: > 0 } text)
                 {
                     Report(text);
@@ -109,10 +110,20 @@ internal static partial class CliCommands
 
         try
         {
+            // Asked to replay from the start, the page reloads too, replaying its app's messages.
+            var development = new SiteServer.Development(
+                FuncConvert.FromFunc(() => Volatile.Read(ref build)),
+                FuncConvert.FromFunc(() => Volatile.Read(ref replays)),
+                FuncConvert.FromAction(() =>
+                {
+                    Interlocked.Increment(ref replays);
+                    Report("Replaying from the start: the page reloads.");
+                }),
+                FuncConvert.FromAction<string>(line => Report($"[reload] {line}")));
             var outcome = SiteServer.serve(
                 output,
                 HostSettings.port(package.Host, package.Manifest.Host),
-                FuncConvert.FromFunc(() => Volatile.Read(ref build)),
+                development,
                 stopping.Token,
                 FuncConvert.FromAction<string>(address => Report($"Serving {address} (Ctrl+C to stop): the page reloads when a source file changes")));
             return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, shell.Error);
