@@ -17,7 +17,11 @@ one. How to use it is in [The browser host](../advanced/hosts#the-browser-host),
 
 1. **The [Nim demo](./nim-demo)**, the host's first real user ([#3685](https://github.com/nanyx-lang/nanyx/issues/3685)).
    Its computer player is `later({ sleep(500ms); #computerMoves })`.
-2. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
+2. **Lost Ping**, [`examples/lostping`](https://github.com/nanyx-lang/nanyx/tree/main/examples/lostping), the second
+   demo: an endless runner, the robot Ping jumping cables and ducking packets in a server room, played with keys or a
+   tap, on a tick each frame that `later` sends, with the tests of its rules in `nanyx test`. It is built; it goes on
+   the docs site under `/demos` beside the [Nim demo](./nim-demo) once `/demos` is.
+3. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
 Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s, and going back through an app's
@@ -38,6 +42,14 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   modifiers held with it (Shift is in the character), and whether it repeats, aren't passed yet. Which keys keep their
   default is the page's rule, by the key and the focus, since the handler runs too late to say; an app that wants a
   key's default kept, or prevented, has no say yet.
+- **A tick each frame.** A game's tick is `later({ sleep(16ms); #tick })`, which isn't the page's animation frame.
+  Measured with Lost Ping in headless Chromium, about 1.2 KB of view a frame, the ticks of a deployed page come 16.6 ms
+  apart at the median and 20 ms at the 99th percentile, and in development, where the timeline keeps each step, 29 ms
+  at the 99th; the page patches a view in 0.1 ms. So a game moves by the time since its last tick, read from `ticks()`,
+  not by the tick. A tick on `requestAnimationFrame` from the host would line its frames up with the screen's, if that's
+  ever seen to judder.
+- **A page that's hidden.** The worker's timers aren't the page's, so a game keeps ticking in a tab that's hidden. A
+  `visibilitychange` message, as a key's, would let it pause itself.
 - **Drawing large views.** Each view is written whole as JSON and patched whole into the page. A binary encoding, or a
   diff the host works out itself and sends as patches, can come once it is measured to matter. An input's text over
   64 KiB is cut short.

@@ -40,6 +40,18 @@ let ``examples/counter, a browser app, builds to a module with the page that run
         Assert.True(File.Exists(Path.Combine(out, file)), $"out/{file} wasn't written")
 
 [<Fact>]
+let ``examples/lostping, a browser game, builds, and the tests of its rules pass`` () =
+    use directory = new TempDirectory()
+    copyExample "lostping" directory.Path
+    let built = nanyxIn directory.Path [ "build" ]
+    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    for file in [ "lostping.wasm"; "index.html"; "program.json"; "lostping.css" ] do
+        Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
+    let tested = nanyxIn directory.Path [ "test" ]
+    Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
+    Assert.Contains("9 passed", tested.StandardOutput)
+
+[<Fact>]
 let ``examples/todo.app, a server and its client sharing a library, builds both, and its library passes its tests`` () =
     use directory = new TempDirectory()
     copyExample "todo.app" directory.Path
