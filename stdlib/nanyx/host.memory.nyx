@@ -82,3 +82,9 @@ export def keepAlive: [HostRuntime] string -> () = { text ->
 export def stringAt: [HostRuntime] I32, I32 -> string = { address, length ->
   __nanyx_string_from_memory(address, length)
 }
+
+--| `value` as `dbg` writes it, whatever its type: `(count = 2, message = #none)`. A host shows a
+  program's values with it, as the browser host's timeline gives its models and messages to the page.
+export def shown: [HostRuntime] a -> string = { value ->
+  __nanyx_shown(value)
+}

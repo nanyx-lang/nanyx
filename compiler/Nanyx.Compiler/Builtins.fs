@@ -221,7 +221,7 @@ module Intrinsics =
     let keepAlive = prefix + "keep_alive"
     /// The address of the block the module sets aside for its host, all zero when the program starts.
     let hostState = prefix + "host_state"
-    /// A value of any type as `dbg` writes it, for a host to show it (see `nanyx/host.runtime`'s `shown`).
+    /// A value of any type as `dbg` writes it, for a host to show it (see `nanyx/host.memory`'s `shown`).
     let shown = prefix + "shown"
 
     /// The intrinsics that give back their argument as a value of another type, which the backend holds the same way.
