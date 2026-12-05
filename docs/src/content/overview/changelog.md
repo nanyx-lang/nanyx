@@ -8,6 +8,58 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.74.0
+
+*5 December 2026*
+
+Browser apps grow up: they are styled, served by their own server, keep their state when the code changes, and can be
+stepped backwards and forwards through a timeline. Programs of every kind reload on a change, and checking and
+building are faster.
+
+**Language**
+
+- A `toString` attached to a dimension is its `ToString`, wherever its values print, so `GBP` can print as pounds and
+  pence ([Units of measure](../advanced/units-of-measure#printing)).
+
+**Standard library**
+
+- The `t` format spec writes a `Time` as a clock, `5:30` or `1.01:01:01`, with `0` and a width for leading zeros and
+  hours, `{d:08t}` → `00:05:30`, and a pace, `{x:t /mi}` → `6:30/mi`, and reads them back
+  ([Units of measure](../advanced/units-of-measure#printing)).
+
+**Tools**
+
+- A browser app has static files, `stylesheets` and a `title`, and `nanyx run` restyles the page when a stylesheet
+  changes ([Styling an app](../advanced/hosts#styling-an-app)).
+- The HTTP host serves a browser client beside its routes, `settings = (client = "../client")`, with one dev loop for
+  both ([Serving a browser client](../advanced/hosts#serving-a-browser-client)).
+- Hot reloading under `nanyx run --watch`: a server swaps its build without closing its port
+  ([Reloading a server](../advanced/hosts#reloading-a-server)), a browser app keeps its model, or replays its messages
+  when the model's type changed ([Reloading an app](../advanced/hosts#reloading-an-app)), and a console program
+  restarts with its last run's inputs replayed.
+- `nanyx run --replay <file> --live` goes on live where the program diverges from its recording
+  ([Command line](../standard-tools/command-line#nanyx-run)).
+- Time-travel debugging for browser apps: `nanyx run` keeps a timeline of messages and models, which VS Code's
+  Timeline view scrubs, pauses and resumes from, a step's update runs under the debugger, and a timeline saves to a
+  file that `nanyx run --replay` opens ([The timeline](../advanced/hosts#the-timeline),
+  [A browser app's update](../standard-tools/debugger#a-browser-apps-update)).
+- `brew install nanyx-lang/nanyx/nanyx` installs the compiler on macOS and Linux
+  ([Installation](../getting-started/installation)).
+
+**Performance**
+
+- A warm compile is about a fifth faster: the core IR is walked without allocating, lowering builds its module-wide
+  maps once, and a library module's imports are merged once rather than on every compile.
+
+**Fixes**
+
+- `dbg` in a generic function prints each type its own way, not as the first type it met.
+- The checker no longer hangs on recursive aliases that differ only in a union's order.
+- `nanyx run` doesn't crash when a directory above the file can't be listed, and reading a package's files lets an
+  editor save them meanwhile.
+- The inliner keeps a fold's starting value when its closure is kept across the call, and a context member's name
+  when an inlined module has a def of that name; a `use` in a lambda supplies what another `use`'s member needs.
+
 # 0.73.0
 
 *4 December 2026*
