@@ -34,11 +34,19 @@ type private PageEvent = { At: int64; Handler: int; Text: string }
 /// response's status and body.
 type private Answer = { After: int64; Status: int; Body: string }
 
+/// A command of the page's to the app's timeline, in development: when it is given, its number and its step (see the
+/// host's `Command`).
+type private PageCommand = { When: int64; Code: int; Step: int }
+
+/// What a run of the page gives: the views the program rendered, each with the time it was drawn, and its answers to the
+/// page's commands, in order, each with the time it was given.
+type private PageRun = { Views: (int64 * string) list; Answers: (int64 * string) list }
+
 /// Runs the module `app.wasm` in `out`, as the runner's worker does, with a page whose clock is made up: it moves only
-/// when the program waits, to the next thing due, an event of `events`, an answer `answers` gives to a request, or the
-/// end of the program's timeout. The program is ended once it waits with nothing left to come. Gives the views the
-/// program rendered, as the JSON the page reads, each with the time it was drawn.
-let private runAt (events: PageEvent list) (answers: string -> Answer) (out: string) =
+/// when the program waits, to the next thing due, an event of `events`, a command of `commands`, an answer `answers`
+/// gives to a request, or the end of the program's timeout. The page is in development, which keeps a timeline, when
+/// `commands` has any. The program is ended once it waits with nothing left to come.
+let private runPage (events: PageEvent list) (commands: PageCommand list) (answers: string -> Answer) (out: string) =
     Nanyx.Runtime.ProgramStack.run <| fun () ->
         use engine = Nanyx.Runtime.ProgramStack.engine id
         use program = Module.FromFile(engine, Path.Combine(out, "app.wasm"))
@@ -47,8 +55,12 @@ let private runAt (events: PageEvent list) (answers: string -> Answer) (out: str
         store.SetWasiConfiguration(WasiConfiguration())
         linker.DefineWasi()
         let views = ResizeArray<int64 * string>()
+        let given = ResizeArray<int64 * string>()
         let mutable now = 0L
         let mutable pending = events |> List.sortBy _.At
+        let mutable waiting = commands |> List.sortBy _.When
+        let mutable step = 0
+        let mutable paused = false
         let mutable text = ""
         // The requests the program sent, by number, each with when its answer is due and what it is, and the tasks
         // `later` started that have finished.
@@ -67,14 +79,16 @@ let private runAt (events: PageEvent list) (answers: string -> Answer) (out: str
             browser,
             "wait",
             Action<int>(fun timeout ->
-                if finished.Count = 0 then
+                // A task that has finished is held while the app is paused, as the worker holds it.
+                if finished.Count = 0 || paused then
                     let due =
                         [ yield! pending |> List.map _.At
+                          yield! waiting |> List.map _.When
                           yield! requests.Values |> Seq.map fst
                           if timeout >= 0 then now + int64 timeout ]
                         |> List.filter (fun at -> at > now)
                     match due with
-                    | [] when pending.IsEmpty && requests.Count = 0 -> raise (InvalidOperationException "The page has no more events")
+                    | [] when (pending.IsEmpty || paused) && waiting.IsEmpty && requests.Count = 0 -> raise (InvalidOperationException "The page has no more events")
                     | [] -> ()
                     | due -> now <- List.min due)
         )
@@ -130,14 +144,75 @@ let private runAt (events: PageEvent list) (answers: string -> Answer) (out: str
                 let bytes = Encoding.UTF8.GetBytes reading
                 bytes.CopyTo((caller.GetMemory "memory").GetSpan(int64 address, bytes.Length)))
         )
+        linker.DefineFunction(browser, "development", Func<int>(fun () -> if commands.IsEmpty then 0 else 1))
+        linker.DefineFunction(
+            browser,
+            "nextCommand",
+            Func<int>(fun () ->
+                match waiting with
+                | command :: rest when command.When <= now ->
+                    waiting <- rest
+                    step <- command.Step
+                    command.Code
+                | _ -> -1)
+        )
+        linker.DefineFunction(browser, "commandStep", Func<int>(fun () -> step))
+        linker.DefineFunction(
+            browser,
+            "answerCommand",
+            CallerAction<int, int>(fun caller address length ->
+                given.Add(now, Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))))
+        )
+        linker.DefineFunction(browser, "note", Action<int, int>(fun _ _ -> ()))
+        linker.DefineFunction(browser, "paused", Action<int>(fun flag -> paused <- flag <> 0))
+        // What the host's effects answered with while `update` runs, kept between `answersBegin` and `answersEnd`.
+        let mutable answering = false
+        let told = ResizeArray<string>()
+        let mutable kept = ""
+        linker.DefineFunction(
+            browser,
+            "answersBegin",
+            Action(fun () ->
+                answering <- true
+                told.Clear())
+        )
+        linker.DefineFunction(
+            browser,
+            "answered",
+            CallerAction<int, int>(fun caller address length ->
+                if answering then told.Add(Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))))
+        )
+        linker.DefineFunction(
+            browser,
+            "answersEnd",
+            Func<int>(fun () ->
+                answering <- false
+                kept <- String.Join("\n", told)
+                Encoding.UTF8.GetByteCount kept)
+        )
+        linker.DefineFunction(
+            browser,
+            "takeAnswers",
+            CallerAction<int>(fun caller address ->
+                let bytes = Encoding.UTF8.GetBytes kept
+                bytes.CopyTo((caller.GetMemory "memory").GetSpan(int64 address, bytes.Length)))
+        )
         linker.DefineFunction(browser, "randomBits", Func<int64>(fun () -> 4L))
         linker.DefineFunction(browser, "now", Func<int64>(fun () -> now))
         linker.DefineFunction(browser, "ticks", Func<int64>(fun () -> now))
         let start = linker.Instantiate(store, program).GetAction "__nanyx_start"
         let ended = Assert.ThrowsAny<WasmtimeException>(fun () -> start.Invoke())
-        Assert.Empty(pending)
+        Assert.Empty(waiting)
+        // A paused app takes no events.
+        if not paused then Assert.Empty(pending)
         Assert.Contains("The page has no more events", ended.ToString())
-        List.ofSeq views
+        { Views = List.ofSeq views; Answers = List.ofSeq given }
+
+/// `runPage` with no commands, out of development: the views the program rendered, each with the time it was drawn.
+let private runAt (events: PageEvent list) (answers: string -> Answer) (out: string) =
+    let run = runPage events [] answers out
+    Assert.Empty(run.Answers)
+    run.Views
 
 /// `runAt` with `events` all at the start, in turn, each the number of the handler that fired and the event's text,
 /// and no requests. Gives the views the program rendered: one before the first event, and one after each.
@@ -301,3 +376,75 @@ let ``The messages of tasks later started come in the order the tasks finish, no
     Assert.Equal<(int64 * string) list>(
         [ 0L, "0"; 0L, "0 load"; 100L, "0 load quick"; 200L, "0 load quick slow" ],
         views |> List.map (fun (at, view) -> at, shown view))
+
+/// A command to the timeline at `at`: `code` and `step` (see the host's `Command`).
+let private command (at: int64) (code: int) (step: int) = { When = at; Code = code; Step = step }
+
+/// The counter clicked `+`, `+` and `-` at the start, giving the models 0, 1, 2 and 1, then the commands `commands`.
+let private counterTimeline (commands: PageCommand list) (later: PageEvent list) =
+    use directory = new TempDirectory()
+    let clicks = [ 1; 1; 0 ] |> List.map (fun handler -> { At = 0L; Handler = handler; Text = "" })
+    build directory counter |> runPage (clicks @ later) commands (fun url -> failwith $"No answer for {url}")
+
+[<Fact>]
+let ``In development the host keeps a timeline: its steps, each step's message and model as dbg writes them, and its view`` () =
+    let run =
+        counterTimeline
+            [ command 10L 1 0
+              command 11L 4 2
+              command 12L 2 2
+              command 13L 2 0
+              command 14L 5 3
+              command 15L 3 1
+              command 16L 4 9 ]
+            []
+    Assert.Equal<string list>(
+        [ "4"; "2"; "#increment"; ""; counterView 1; ""; "There is no step 9: the timeline has 4" ],
+        run.Answers |> List.map snd)
+
+[<Fact>]
+let ``Showing a step draws its view, and resuming from it drops the steps after it`` () =
+    let run =
+        counterTimeline
+            [ command 10L 7 1
+              command 11L 9 1
+              command 12L 1 0
+              command 30L 1 0
+              command 31L 4 2 ]
+            [ { At = 20L; Handler = 1; Text = "" } ]
+    Assert.Equal<string list>([ "showing 1"; "resumed from 1"; "2"; "3"; "2" ], run.Answers |> List.map snd)
+    // Showing step 1 drew its model's view; resuming from it drew it again, and `+` from there gave 2.
+    Assert.Equal<string list>(
+        [ counterView 1; counterView 1; counterView 2 ],
+        run.Views |> List.filter (fun (at, _) -> at >= 10L) |> List.map snd |> List.distinct |> List.truncate 3)
+    Assert.Equal(counterView 2, snd (List.last run.Views))
+
+[<Fact>]
+let ``Pausing stops events reaching update until the app resumes from where it was`` () =
+    let run =
+        counterTimeline
+            [ command 10L 6 0
+              command 30L 1 0
+              command 40L 8 0
+              command 50L 1 0 ]
+            [ { At = 20L; Handler = 1; Text = "" } ]
+    Assert.Equal<string list>([ "paused"; "4"; "resumed"; "5" ], run.Answers |> List.map snd)
+
+[<Fact>]
+let ``A task later started that finishes while the app is paused is held until it resumes`` () =
+    use directory = new TempDirectory()
+    let run =
+        build directory effects
+        |> runPage
+            [ { At = 0L; Handler = 0; Text = "" } ]
+            [ command 100L 6 0; command 900L 1 0; command 1000L 8 0; command 1100L 1 0 ]
+            (fun _ -> { After = 800L; Status = 200; Body = "slow" })
+    // Paused at 100, the tick at 500 and the answer at 800 wait: the steps are `init` and `#load` until it resumes.
+    Assert.Equal<string list>([ "paused"; "2"; "resumed"; "4" ], run.Answers |> List.map snd)
+    Assert.Equal("0 load tick slow", shown (snd (List.last run.Views)))
+
+[<Fact>]
+let ``Out of development the host keeps no timeline and takes no commands`` () =
+    use directory = new TempDirectory()
+    let views = build directory counter |> runWith [ 1, "" ]
+    Assert.Equal<string list>([ counterView 0; counterView 1 ], views)
