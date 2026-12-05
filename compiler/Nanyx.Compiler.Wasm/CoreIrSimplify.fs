@@ -74,12 +74,12 @@ let private heldAlike (taken: IrType) (ty: IrType) = CoreIrLayout.valueType take
 let private reads (e: Expr) : Dictionary<int, int> =
     let counts = Dictionary<int, int>()
     let read (v: Var) = counts.[v.Id] <- (match counts.TryGetValue v.Id with | true, n -> n + 1 | _ -> 1)
-    for e in allExprs e do
+    e |> iterExprs (fun e ->
         for atom in directAtoms e do
             match atom with
             | AVar v -> read v
             | _ -> ()
-        directVars e |> List.iter read
+        directVars e |> List.iter read)
     counts
 
 /// `e` without the bindings that nothing reads of values that have no effect, and without the `do`s of such values. A
@@ -172,15 +172,15 @@ let private copyLimit = 40
 
 /// The variables bound in `e`: by a `let`, a pattern, a guard or a loop.
 let private boundIn (e: Expr) : Var list =
-    allExprs e
-    |> Seq.collect (fun e ->
+    e
+    |> chooseExprs (fun e ->
         match e.Kind with
-        | Let(v, _, _) -> [ v ]
+        | Let(v, _, _) -> Some [ v ]
         | Match(_, arms) ->
-            arms |> List.collect (fun arm -> arm.Patterns |> List.collect (fun p -> Pattern.binds p @ List.map fst (Pattern.guards p)))
-        | ForEach loop -> ForLoop.locals loop
-        | _ -> [])
-    |> List.ofSeq
+            Some (arms |> List.collect (fun arm -> arm.Patterns |> List.collect (fun p -> Pattern.binds p @ List.map fst (Pattern.guards p))))
+        | ForEach loop -> Some (ForLoop.locals loop)
+        | _ -> None)
+    |> List.concat
 
 /// Whether `rest` matches on the value of `var`, or of a variable the chain gives that value to.
 let private matchesOn (var: Var) (rest: Expr) =
@@ -193,8 +193,8 @@ let private matchesOn (var: Var) (rest: Expr) =
                 | Let(alias, { Kind = Atom(AVar v) }, _) when names.Contains v.Id -> names.Add alias.Id
                 | _ -> names)
             (Set.singleton var.Id)
-    allExprs rest
-    |> Seq.exists (fun e ->
+    rest
+    |> existsExpr (fun e ->
         match e.Kind with
         | Match(scrutinees, _) -> scrutinees |> List.exists (fun s -> names.Contains s.Id)
         | _ -> false)
@@ -253,13 +253,13 @@ type private ChainShape(links: Expr list, last: Expr) =
     let readsAt =
         Array.init (n + 1) (fun place ->
             let read = HashSet<int>()
-            for e in allExprs (partAt place) do
+            (partAt place) |> iterExprs (fun e ->
                 for atom in directAtoms e do
                     match atom with
                     | AVar v -> read.Add v.Id |> ignore
                     | _ -> ()
                 for v in directVars e do
-                    read.Add v.Id |> ignore
+                    read.Add v.Id |> ignore)
             read)
     let readers = Dictionary<int, ResizeArray<int>>()
     do
@@ -328,7 +328,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         let bind (v: Var) =
             bound.[(v.Kind, v.Name)] <- (match bound.TryGetValue((v.Kind, v.Name)) with | true, n -> n + 1 | _ -> 1)
         f.Params |> List.iter bind
-        for e in allExprs f.Body do
+        f.Body |> iterExprs (fun e ->
             match e.Kind with
             | Let(v, _, _) -> bind v
             | Match(_, arms) ->
@@ -356,7 +356,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
                     match atom with
                     | AVar v -> usedWhole.Add v.Id |> ignore
                     | _ -> ()
-                directVars e |> List.iter (fun v -> usedWhole.Add v.Id |> ignore)
+                directVars e |> List.iter (fun v -> usedWhole.Add v.Id |> ignore))
 
     /// Whether `atom` can be read again where it was not: a constant, or a variable that nothing assigns, whose local
     /// it has to itself, and that is a parameter, a local or a name a pattern binds: not a temporary, which is used once,

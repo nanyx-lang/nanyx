@@ -93,7 +93,7 @@ type ChainReads(links: Expr list, last: Expr) =
         let parts = (links |> List.map (fun link -> Chain.relink link (Expr.make (Atom AUnit) IrUnit))) @ [ last ]
         parts
         |> List.iteri (fun place part ->
-            for e in CoreIrRewrite.allExprs part do
+            part |> CoreIrRewrite.iterExprs (fun e ->
                 for atom in CoreIrRewrite.directAtoms e do
                     match atom with
                     | AVar var -> lastRead.[var.Id] <- place
@@ -111,7 +111,7 @@ type ChainReads(links: Expr list, last: Expr) =
                     for stream in loop.Streams do
                         for var in [ stream.Element; stream.Cursor; stream.End ] do
                             lastBound.[var.Id] <- place
-                | _ -> ())
+                | _ -> ()))
 
     /// Whether a probe at `place` may write `var`: what follows it reads it, and does not bind it.
     member _.AliveAfter (place: int) (var: Var) =

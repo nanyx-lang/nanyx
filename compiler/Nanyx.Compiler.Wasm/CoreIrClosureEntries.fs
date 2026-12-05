@@ -8,6 +8,7 @@
 /// counted.
 module internal Transpiler.Wasm.CoreIrClosureEntries
 
+open System.Collections.Generic
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrRewrite
 
@@ -16,13 +17,18 @@ let owningName (name: string) = name + "__owning"
 
 /// The functions some closure in `functions` is over: those a `MakeClosure` or a static closure names.
 let targets (functions: Function list) : Set<string> =
-    functions
-    |> Seq.collect (fun func -> allExprs func.Body)
-    |> Seq.collect (fun e ->
-        let made = match e.Kind with MakeClosure(name, _, _) -> [ name ] | _ -> []
-        let static' = directAtoms e |> List.choose (function AStaticClosure(name, _, _) -> Some name | _ -> None)
-        made @ static')
-    |> Set.ofSeq
+    let found = HashSet<string>()
+    for func in functions do
+        func.Body
+        |> iterExprs (fun e ->
+            match e.Kind with
+            | MakeClosure(name, _, _) -> found.Add name |> ignore
+            | _ -> ()
+            for atom in directAtoms e do
+                match atom with
+                | AStaticClosure(name, _, _) -> found.Add name |> ignore
+                | _ -> ())
+    Set.ofSeq found
 
 /// How many context members a call of a function value of type `ty` passes after its arguments (see `IrFunction`).
 let memberCount (ty: IrType) =
@@ -33,13 +39,19 @@ let memberCount (ty: IrType) =
 /// How many context members a closure over each function in `functions` a closure is over is called with, by the
 /// function's name: the last of its parameters are those members, which it borrows (see `CoreIrCounting`).
 let memberCounts (functions: Function list) : Map<string, int> =
-    functions
-    |> Seq.collect (fun func -> allExprs func.Body)
-    |> Seq.collect (fun e ->
-        let made = match e.Kind with MakeClosure(name, _, _) -> [ name, memberCount e.Type ] | _ -> []
-        let static' = directAtoms e |> List.choose (function AStaticClosure(name, _, ty) -> Some(name, memberCount ty) | _ -> None)
-        made @ static')
-    |> Map.ofSeq
+    // In the order a walk finds them, a later count of a function's taking the place of an earlier one.
+    let mutable counts = Map.empty
+    for func in functions do
+        func.Body
+        |> iterExprs (fun e ->
+            match e.Kind with
+            | MakeClosure(name, _, _) -> counts <- counts |> Map.add name (memberCount e.Type)
+            | _ -> ()
+            for atom in directAtoms e do
+                match atom with
+                | AStaticClosure(name, _, ty) -> counts <- counts |> Map.add name (memberCount ty)
+                | _ -> ())
+    counts
 
 /// Whether every closure over `func` captures nothing, and so is static data (see `closureOver`): its environment holds
 /// the table slot alone.
@@ -79,21 +91,21 @@ let signatureOf (func: Function) =
 /// them. Only a function of one of these types can have its owning entry called through a closure.
 let owningCallTypes (functions: Function list) =
     functions
-    |> Seq.collect (fun func -> allExprs func.Body)
-    |> Seq.choose (fun e ->
-        match e.Kind with
-        | CallClosure(closure, args, Owning) -> Some ((closure.Type :: List.map atomType args) |> List.map CoreIrLayout.valueType, CoreIrLayout.valueType e.Type)
-        | _ -> None)
-    |> Set.ofSeq
+    |> List.collect (fun func ->
+        func.Body
+        |> chooseExprs (fun e ->
+            match e.Kind with
+            | CallClosure(closure, args, Owning) -> Some ((closure.Type :: List.map atomType args) |> List.map CoreIrLayout.valueType, CoreIrLayout.valueType e.Type)
+            | _ -> None))
+    |> Set.ofList
 
 /// `functions`, counted, without the owning entries nothing in them or in `others` calls: neither a call by name nor a
 /// call through a closure of the entry's type that calls the owning entry. `owning` are the names of the owning entries.
 let withoutUncalled (owning: Set<string>) (others: Function list) (functions: Function list) : Function list =
     let named =
         functions @ others
-        |> Seq.collect (fun func -> allExprs func.Body)
-        |> Seq.choose (fun e -> match e.Kind with Call(name, _) when owning.Contains name -> Some name | _ -> None)
-        |> Set.ofSeq
+        |> List.collect (fun func -> func.Body |> chooseExprs (fun e -> match e.Kind with Call(name, _) when owning.Contains name -> Some name | _ -> None))
+        |> Set.ofList
     let throughClosures = owningCallTypes (functions @ others)
     functions
     |> List.filter (fun func -> not (owning.Contains func.Name) || named.Contains func.Name || throughClosures.Contains (signatureOf func))

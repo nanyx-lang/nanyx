@@ -17,8 +17,8 @@ open Transpiler.Wasm.CoreIrRewrite
 /// Whether `body` can put an object on the region innermost where it runs by itself: it makes a box, or calls a function
 /// value, which could.
 let private makesBoxes (body: Expr) =
-    allExprs body
-    |> Seq.exists (fun e ->
+    body
+    |> existsExpr (fun e ->
         match e.Kind with
         | CallRuntime(name, _, _) -> name = WasmRegions.Names.regionTrack
         | CallClosure _ -> true
@@ -26,7 +26,7 @@ let private makesBoxes (body: Expr) =
 
 /// The functions `body` calls by name.
 let private callees (body: Expr) =
-    allExprs body |> Seq.choose (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) |> Set.ofSeq
+    body |> chooseExprs (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) |> Set.ofList
 
 /// `e` without its calls of `region_enter` and `region_exit`, each now `()`, but a `region_exit` of a temporary, the
 /// block's result, which is now the temporary: the call was its one use, and a temporary nothing uses is a broken rule
