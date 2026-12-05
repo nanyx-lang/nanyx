@@ -21,7 +21,7 @@ open Transpiler.Wasm.CoreIrLowerKnown
 open Transpiler.Wasm.CoreIrLowerScope
 
 /// Lowers each function, asking for the specialisations its calls need through `request`.
-type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expression>, subst: Map<int, Ty>, self: SpecKey, request: SpecKey -> Map<int, Ty> -> Lowering -> string) =
+type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expression>, moduleLowering: CoreIrLowerCallee.ModuleLowering, subst: Map<int, Ty>, self: SpecKey, request: SpecKey -> Map<int, Ty> -> Lowering -> string) =
     // The type arguments of the specialisation, and the variables of the generic locals lowered at the one use they have
     // (see `Block`).
     let mutable subst = subst
@@ -59,7 +59,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         { var with Name = $"__t{var.Id}" }
 
     let toIrType = toIrTypeIn input.ContextLayouts
-    let declaredMemberTypes = declaredMemberTypes input.ContextLayouts
+    let declaredMemberTypes = moduleLowering.DeclaredMemberTypes
 
     /// The type the member of the key `key` that a `use` binds to the local `local` has: the one in the layout of the
     /// context the `use` names, or else the one context that has a member of the key declares.
@@ -144,7 +144,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | _ -> []
 
     // Which function each call calls, at the function's type arguments as they are where it is asked.
-    let callees = CoreIrLowerCallee.Callees(input, definitions, request)
+    let callees = CoreIrLowerCallee.Callees(input, definitions, moduleLowering, request)
     let membersOf = callees.MembersOf
     let contextVariables = callees.ContextVariables
     let variableMembers = callees.VariableMembers
