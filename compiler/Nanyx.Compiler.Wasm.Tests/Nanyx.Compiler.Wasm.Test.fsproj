@@ -187,6 +187,7 @@
     <Compile Include="Features\Hosts\RunBrowserHostTests.fs" />
     <Compile Include="Features\Hosts\ReloadBrowserAppTests.fs" />
     <Compile Include="Features\Hosts\ServeBrowserAppTests.fs" />
+    <Compile Include="Features\Hosts\TimelineRelayTests.fs" />
     <Compile Include="Features\Hosts\ServeClientTests.fs" />
     <Compile Include="Features\Hosts\ServedReloadTests.fs" />
     <Compile Include="Features\Regex\RunRegexTests.fs" />

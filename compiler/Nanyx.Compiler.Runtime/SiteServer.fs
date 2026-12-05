@@ -82,17 +82,121 @@ module SiteServer =
             response.OutputStream.Write(body, 0, body.Length)
         response.Close()
 
-    /// Whether `path`, a request's path, is one `tryAnswer` answers from `directory`: `reloadPath`, or a file of it.
-    let answers (directory: string) (path: string) = path = reloadPath || (fileFor directory path).IsSome
+    /// The path the editor sends a command for the app's timeline to, as a line, `model 3`, and is answered with what the
+    /// page's `nanyxTimeline` answers (see `TimelineRelay`).
+    [<Literal>]
+    let timelinePath = "/__nanyx/timeline"
 
-    /// Answers `context` with the number of the build `build` gives at `reloadPath`, or a file of `directory`, and gives
-    /// whether it did: not for a path that names neither. A file is read when it is asked for, so a build that writes the
-    /// directory again is served at once. The HTTP host's server answers so where its program doesn't, for the browser
-    /// app its `client` setting names.
+    /// The path the page asks for the editor's next command at, and the one it sends its answer to.
+    let private nextCommandPath = timelinePath + "/next"
+    let private answerPath = timelinePath + "/answer"
+
+    /// How long the editor waits for the page to answer a command, and the page for a command, before it is told there is
+    /// none.
+    let private answerWait = TimeSpan.FromSeconds 5.0
+    let private commandWait = TimeSpan.FromSeconds 20.0
+
+    /// Passes the editor's commands for an app's timeline to its page, which has the timeline, and the page's answers back:
+    /// the editor can't reach the page, which is in the browser, but both can reach the server. A command waits to be
+    /// taken by the page, which asks for one again as soon as it has answered the last; one whose editor stopped waiting
+    /// is dropped, so a page opened later doesn't run it.
+    type private TimelineRelay() =
+        let gate = obj ()
+        let waiting = Collections.Generic.Queue<int * string>()
+        let answers = Collections.Generic.Dictionary<int, Tasks.TaskCompletionSource<string>>()
+        let commandCame = new SemaphoreSlim(0)
+        let mutable lastId = 0
+
+        /// The page's answer to `command`, or none if no page answers in time.
+        member _.Ask(command: string) : string option =
+            let answer = Tasks.TaskCompletionSource<string>(Tasks.TaskCreationOptions.RunContinuationsAsynchronously)
+            let id =
+                lock gate (fun () ->
+                    lastId <- lastId + 1
+                    answers.[lastId] <- answer
+                    waiting.Enqueue((lastId, command))
+                    lastId)
+            commandCame.Release() |> ignore
+            if answer.Task.Wait answerWait then Some answer.Task.Result
+            else
+                lock gate (fun () -> answers.Remove id |> ignore)
+                None
+
+        /// The next command an editor still waits for the answer to, with its number, or none if none comes in time.
+        member _.Next() : (int * string) option =
+            if commandCame.Wait commandWait then
+                lock gate (fun () ->
+                    let mutable found = None
+                    while found.IsNone && waiting.Count > 0 do
+                        let id, command = waiting.Dequeue()
+                        if answers.ContainsKey id then found <- Some(id, command)
+                    found)
+            else None
+
+        /// Gives the editor waiting for command `id` the page's answer, `text`.
+        member _.Answer(id: int, text: string) =
+            let waitingFor =
+                lock gate (fun () ->
+                    match answers.TryGetValue id with
+                    | true, answer ->
+                        answers.Remove id |> ignore
+                        Some answer
+                    | false, _ -> None)
+            waitingFor |> Option.iter (fun answer -> answer.TrySetResult text |> ignore)
+
+    /// The relay of the app served from each directory, by its full path.
+    let private relays = Collections.Concurrent.ConcurrentDictionary<string, TimelineRelay>()
+
+    let private relayOf (directory: string) = relays.GetOrAdd(Path.GetFullPath directory, fun _ -> TimelineRelay())
+
+    /// The body of `context`'s request, as text.
+    let private bodyOf (context: HttpListenerContext) =
+        use reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)
+        reader.ReadToEnd()
+
+    /// Answers a request for the timeline's relay (see `TimelineRelay`): the editor's command, the page's ask for the next,
+    /// written as its number and the command on two lines, and the page's answer, written as the command's number and the
+    /// answer on the lines after.
+    let private answerTimeline (directory: string) (context: HttpListenerContext) =
+        let relay = relayOf directory
+        let text (status: int) (body: string) = reply context status "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes body)
+        match context.Request.Url.AbsolutePath, context.Request.HttpMethod with
+        | path, "POST" when path = timelinePath ->
+            match relay.Ask((bodyOf context).Trim()) with
+            | Some answer -> text 200 answer
+            | None -> text 504 "No page of the app answered: open it in a browser, served by nanyx run."
+        | path, "GET" when path = nextCommandPath ->
+            match relay.Next() with
+            | Some(id, command) -> text 200 $"{id}\n{command}"
+            | None -> text 204 ""
+        | path, "POST" when path = answerPath ->
+            let body = bodyOf context
+            let lineEnd = body.IndexOf '\n'
+            match (if lineEnd > 0 then Int32.TryParse(body.Substring(0, lineEnd)) else (false, 0)) with
+            | true, id ->
+                relay.Answer(id, body.Substring(lineEnd + 1))
+                text 204 ""
+            | _ -> text 400 "An answer is the command's number, then the answer on the lines after."
+        | _ -> text 404 "Not Found"
+
+    /// Whether `path`, a request's path, is one of the server's own, not a file: `reloadPath`, or the timeline's relay.
+    let isOwnPath (path: string) = path = reloadPath || path = timelinePath || path.StartsWith(timelinePath + "/")
+
+    /// Whether `path`, a request's path, is one `tryAnswer` answers from `directory`: one of the server's own (see
+    /// `isOwnPath`), or a file of it.
+    let answers (directory: string) (path: string) = isOwnPath path || (fileFor directory path).IsSome
+
+    /// Answers `context` with the number of the build `build` gives at `reloadPath`, the timeline's relay at
+    /// `timelinePath`, or a file of `directory`, and gives whether it did: not for a path that names none of them. A file
+    /// is read when it is asked for, so a build that writes the directory again is served at once. The HTTP host's server
+    /// answers so where its program doesn't, for the browser app its `client` setting names.
     let tryAnswer (directory: string) (build: unit -> int) (context: HttpListenerContext) : bool =
         let path = context.Request.Url.AbsolutePath
         if path = reloadPath then
             reply context 200 "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes(string (build ())))
+            true
+        elif isOwnPath path then
+            answerTimeline directory context
             true
         else
             match fileFor directory path with
