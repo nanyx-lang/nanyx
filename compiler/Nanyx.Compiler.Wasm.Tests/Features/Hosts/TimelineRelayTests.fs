@@ -12,14 +12,16 @@ open Xunit
 open Nanyx.Runtime
 open TranspilerWasmTestHelpers
 
-/// Runs `test` with a client of a site server serving an empty directory on a port of its own, stopping it after.
+/// Runs `test` with a client of a site server serving an empty directory on a port of its own, stopping it after. The
+/// server runs on a thread of its own, as `nanyx run`'s does on its main thread, not on one of the pool, which the
+/// test run keeps short of threads (#3815).
 let private servingSite (test: HttpClient -> unit) =
     use directory = new TempDirectory()
     let port = freePort ()
     use stop = new CancellationTokenSource()
     use listening = new ManualResetEventSlim(false)
     let development: SiteServer.Development = { Build = (fun () -> 1); Replays = (fun () -> 0); Replay = ignore; Reloaded = ignore; Opened = (fun () -> None) }
-    let server = Tasks.Task.Run(fun () -> SiteServer.serve directory.Path port development stop.Token (fun _ -> listening.Set()) |> ignore)
+    let server = Tasks.Task.Factory.StartNew((fun () -> SiteServer.serve directory.Path port development stop.Token (fun _ -> listening.Set()) |> ignore), Tasks.TaskCreationOptions.LongRunning)
     Assert.True(listening.Wait(TimeSpan.FromSeconds 30.0), "The server never listened")
     use client = new HttpClient(BaseAddress = Uri $"http://localhost:{port}/", Timeout = TimeSpan.FromSeconds 60.0)
     try
@@ -41,9 +43,10 @@ let private get (client: HttpClient) (path: string) =
 [<Fact>]
 let ``The editor's command reaches the page, and the page's answer the editor`` () =
     servingSite (fun client ->
-        // The page, which asks for the next command, and answers each as its timeline would.
+        // The page, which asks for the next command, and answers each as its timeline would: on a thread of its own, as a
+        // browser's page is.
         let page =
-            Tasks.Task.Run(fun () ->
+            Tasks.Task.Factory.StartNew((fun () ->
                 [ for _ in 1..2 do
                       let status, text = get client $"{SiteServer.timelinePath}/next"
                       Assert.Equal(HttpStatusCode.OK, status)
@@ -54,7 +57,7 @@ let ``The editor's command reaches the page, and the page's answer the editor`` 
                           | "model 2" -> "(count = 2,\nname = \"Ada\")"
                           | other -> $"There is no command {other}"
                       Assert.Equal(HttpStatusCode.NoContent, fst (post client $"{SiteServer.timelinePath}/answer" $"{id}\n{answer}"))
-                      command ])
+                      command ]), Tasks.TaskCreationOptions.LongRunning)
         Assert.Equal((HttpStatusCode.OK, "3"), post client SiteServer.timelinePath "count")
         // An answer of several lines comes whole.
         Assert.Equal((HttpStatusCode.OK, "(count = 2,\nname = \"Ada\")"), post client SiteServer.timelinePath "model 2\n")
