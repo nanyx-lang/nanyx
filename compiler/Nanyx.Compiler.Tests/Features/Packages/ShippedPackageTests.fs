@@ -64,7 +64,7 @@ let ``The HTML views package is shipped beside the compiler, with no dependencie
     Assert.Equal(("nanyx.html", Toolchain.version), (html.Name, html.Version))
     Assert.Equal(None, html.Declares)
     Assert.Empty(html.Dependencies)
-    Assert.Equal<string list>([ "attribute"; "html" ], (ShippedPackages.tryModules "nanyx.html").Value.PublicModules |> List.sort)
+    Assert.Equal<string list>([ "attribute"; "html"; "key" ], (ShippedPackages.tryModules "nanyx.html").Value.PublicModules |> List.sort)
 
 [<Fact>]
 let ``The HTTP host is shipped beside the compiler, and takes a port, 3000 by default`` () =
