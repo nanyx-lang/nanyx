@@ -1,0 +1,51 @@
+---
+// The Nim demo, the package in `docs/demos/nim`, a program for the browser host: `site/demos.mjs` builds it into
+// `public/demos/nim/`, and this page starts the host's runner from there, in place of the runner's own `index.html`.
+// The runner titles the page and links the demo's stylesheet, as the package's manifest says. The route is
+// cross-origin isolated (`vercel.json`), which the runner needs to wait for events.
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nim · Nanyx</title>
+    <meta
+      name="description"
+      content="The game of Nim, written in Nanyx for the browser host: each player's strategy is a context the game is played in."
+    />
+    <link rel="icon" href="/nanyx.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <nav class="demo-bar" aria-label="Nanyx">
+      <a href="/">Nanyx</a>
+      <span aria-hidden="true">·</span>
+      <a href="/docs/advanced/hosts#the-browser-host">The browser host</a>
+      <span aria-hidden="true">·</span>
+      <a href="https://github.com/nanyx-lang/nanyx/tree/main/docs/demos/nim">Source</a>
+    </nav>
+    <div id="app"></div>
+    <script is:inline type="module">
+      import { start } from "/demos/nim/nanyx-page.js";
+      start(document.getElementById("app"));
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  .demo-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: center;
+    padding: 0.75rem 1rem 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 0.85rem;
+    color: #8a8f9c;
+  }
+
+  .demo-bar a {
+    color: inherit;
+  }
+</style>

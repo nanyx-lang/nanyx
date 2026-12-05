@@ -321,7 +321,9 @@ page, and gives `#endOfInput` once the input has ended.
 
 The browser host, `nanyx.browser.host`, runs an app in a web page, as Elm does. A program's entry point is a record of
 `init`, the model it starts with, `view`, which draws a model as an `Html` of [`nanyx.html`](../stdlib/html), and
-`update`, which gives the next model from a model and the message one of the view's handlers gave:
+`update`, which gives the next model from a model and the message one of the view's handlers gave. The
+[Nim demo](/demos/nim) is an app for it, whose players' strategies are contexts; its source is in `docs/demos/nim`
+([Demos](../deep-dives/demos)).
 
 ```nanyx fragment
 module main

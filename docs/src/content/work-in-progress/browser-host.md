@@ -11,13 +11,12 @@ web worker with the package's `static/` files beside it, titled and styled as th
 `nanyx run` serves the page and reloads it after a change, or restyles it after a change to a stylesheet, and
 `nanyx new --host nanyx.browser.host` starts
 one. How to use it is in [The browser host](../advanced/hosts#the-browser-host), and how it works in
-[Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section. This page keeps what it still lacks.
+[Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section. Its first real app is the docs site's
+[Nim demo](/demos/nim) ([Demos](../deep-dives/demos)). This page keeps what it still lacks.
 
 # Plan
 
-1. **The [Nim demo](./nim-demo)**, the host's first real user ([#3685](https://github.com/nanyx-lang/nanyx/issues/3685)).
-   Its computer player is `later({ sleep(500ms); #computerMoves })`.
-2. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
+1. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
 Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s, and going back through an app's
@@ -27,7 +26,8 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
 
 - **Work at the start.** `init` is a value, so an app that loads something when it starts has nothing to call `later`
   from: it needs a first message, which the host doesn't give. An `init` that may be a function under `Later`, or a
-  message the host gives `update` before the first event, would do.
+  message the host gives `update` before the first event, would do. The Nim demo starts with a human to move first for
+  this reason: with a computer player first, nothing would start their move.
 - **What a request can carry.** A response's body is read as text, and its headers are those `fetch` lets a page see,
   which a server of another origin limits with CORS. A body that isn't text needs `nanyx.http` to have one.
 - **`Log`.** The plan had the host provide a `Log` that writes to the browser's console, but the standard library has

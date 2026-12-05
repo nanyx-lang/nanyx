@@ -1,0 +1,8 @@
+--| The Nim demo, which the docs site serves at /demos/nim (docs/site/demos.mjs builds it). `nanyx run` in this
+  directory serves it at http://localhost:3000/ on its own, styled by static/nim.css.
+package = (name = "nim", version = "0.1.0", sources = ["src/**/*.nyx"])
+
+host = (
+  package = "nanyx.browser.host"
+  settings = (port = 3000, title = "Nim", stylesheets = ["nim.css"])
+)

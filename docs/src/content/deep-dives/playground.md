@@ -350,5 +350,6 @@ named, and unpacks it into `public/playground/compiler`, so the site serves the 
 release is changing that line, after the release is published: a build that names a release without the asset fails.
 It names release 0.73.0. A release is due whenever the tour uses something the named release can't compile: the page test's run of every example fails until one is out and named here. When it is `null`, the build unpacks nothing and the page says its
 compiler isn't on the site. To build the site with a compiler you built
-yourself, set `NANYX_BROWSER_ZIP` to its zip.
+yourself, set `NANYX_BROWSER_ZIP` to its zip. The site's [demos](./demos) are built with the command-line compiler of
+the same release, so they wait for it too.
 

@@ -170,7 +170,7 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 # Plan
 
 1. **The browser host**: built. What it still lacks is on [Browser host](./browser-host#plan). The
-   [Nim demo](./nim-demo) is its first user.
+   [Nim demo](/demos/nim) is its first real app.
 2. **The test host**: built ([Test builds](../deep-dives/test-builds)).
 3. **The rest of [Serving HTTP](#serving-http).** The HTTP host's component root, exporting `wasi:http/handler`, is
    built ([#2239](https://github.com/nanyx-lang/nanyx/issues/2239)).

@@ -12,6 +12,7 @@ import {
   rehypeShiftHeadings,
 } from "./site/rehype-plugins.mjs";
 import { sectionRedirects } from "./site/sections.mjs";
+import { buildDemos } from "./site/demos.mjs";
 import { unpackPlaygroundCompiler } from "./site/playground-compiler.mjs";
 import { rehypePlaygroundReload, remarkPlaygroundLinks } from "./site/playground-examples.mjs";
 
@@ -36,11 +37,15 @@ export default defineConfig({
     react(),
     sitemap(),
     {
-      // The build unpacks the playground's compiler into public/ before anything reads it.
+      // The build unpacks the playground's compiler into public/, and builds the demos into it with the compiler of the
+      // same release, before anything reads them.
       name: "playground-compiler",
       hooks: {
         "astro:config:setup": async ({ command }) => {
-          if (command === "build") await unpackPlaygroundCompiler();
+          if (command === "build") {
+            await unpackPlaygroundCompiler();
+            await buildDemos();
+          }
         },
       },
     },

@@ -1,4 +1,5 @@
-/// Runs the tests of the example packages in examples/ that nothing else builds, and builds those that run in a page: a
+/// Runs the tests of the example packages in examples/ that nothing else builds, and builds those that run in a page, and the
+/// docs site's demos in docs/demos, which the site builds with a compiler release (docs/site/demos.mjs): a
 /// package under the HTTP or the browser host serves rather than prints, so CI's run of the example packages under
 /// Wasmtime leaves it out. Each is copied out of the
 /// repository first, so that what a run writes beside it stays out of examples/, and built with the tests' package
@@ -9,17 +10,20 @@ open System.IO
 open Xunit
 open TranspilerWasmTestHelpers
 
-let private examplesDirectory = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "..", "examples"))
+let private repository = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", ".."))
 
-/// Copies the example package `name`, its manifest, its lockfile and its sources, into `directory`.
-let private copyExample (name: string) (directory: string) =
-    let source = Path.Combine(examplesDirectory, name)
+/// Copies the package at `path` in the repository, its manifest, its lockfile and its sources, into `directory`.
+let private copyPackage (path: string) (directory: string) =
+    let source = Path.Combine(repository, path)
     for file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories) do
         let relative = Path.GetRelativePath(source, file)
         if not (relative.StartsWith ".nanyx") then
             let target = Path.Combine(directory, relative)
             Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
             File.Copy(file, target)
+
+/// Copies the example package `name` into `directory`.
+let private copyExample (name: string) (directory: string) = copyPackage (Path.Combine("examples", name)) directory
 
 [<Fact>]
 let ``examples/todo.api, which depends on nanyx.json and nanyx.redis from the index, passes its tests`` () =
@@ -50,3 +54,13 @@ let ``examples/todo.app, a server and its client sharing a library, builds both,
         Assert.True(File.Exists(Path.Combine(directory.Path, "server", "out", "client", file)), $"out/client/{file} wasn't written")
     let tested = nanyxIn (Path.Combine(directory.Path, "shared")) [ "test" ]
     Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
+
+[<Fact>]
+let ``docs/demos/nim, the docs site's Nim demo, builds to a module with its stylesheet beside it`` () =
+    use directory = new TempDirectory()
+    copyPackage (Path.Combine("docs", "demos", "nim")) directory.Path
+    let outcome = nanyxIn directory.Path [ "build" ]
+    Assert.True((outcome.ExitCode = 0), $"nanyx build failed:\n{outcome.StandardOutput}\n{outcome.StandardError}")
+    let out = Path.Combine(directory.Path, "out")
+    for file in [ "nim.wasm"; "nanyx-page.js"; "nanyx-worker.js"; "program.json"; "nim.css" ] do
+        Assert.True(File.Exists(Path.Combine(out, file)), $"out/{file} wasn't written")

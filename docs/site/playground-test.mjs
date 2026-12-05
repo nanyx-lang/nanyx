@@ -7,9 +7,10 @@
 // those in the repository's `examples` directory, and every example that an "Open in the playground" link on another
 // page opens, runs under the playground host, and that the menu's others open read-only, saying why; and that a tour page loads the compiler only on an example's first Run, runs an example where it is,
 // edits and runs it again, and opens it in the playground as edited; and that an example that only declares things gets
-// only its playground link. From `docs/`, with a compiler built for the browser:
+// only its playground link; and that the Nim demo, under `/demos`, plays. From `docs/`, with a compiler built for the
+// browser, and the command-line compiler the demos are built with (`site/demos.mjs`):
 //
-//   NANYX_BROWSER_ZIP=<nanyx-browser.zip> npm run build
+//   NANYX_BROWSER_ZIP=<nanyx-browser.zip> NANYX_CLI=<nanyx> npm run build
 //   node site/playground-test.mjs
 //
 // It needs Playwright and its Chromium (`npm install --no-save playwright` and `npx playwright install chromium`, where
@@ -47,8 +48,8 @@ const types = {
 };
 
 /**
- * Serves `dist` with clean URLs, and the playground's route, and the compiler's worker its page starts, with the headers
- * `vercel.json` gives them.
+ * Serves `dist` with clean URLs, and the playground's route, the compiler's worker its page starts and the demos, with
+ * the headers `vercel.json` gives them.
  */
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
@@ -61,7 +62,8 @@ const server = createServer((request, response) => {
     return;
   }
   const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream" };
-  if (pathname === "/playground" || pathname.startsWith("/playground/") || pathname.startsWith("/_astro/compile-worker-")) {
+  const isolated = ["/playground", "/demos"].some((route) => pathname === route || pathname.startsWith(route + "/"));
+  if (isolated || pathname.startsWith("/_astro/compile-worker-")) {
     headers["Cross-Origin-Opener-Policy"] = "same-origin";
     headers["Cross-Origin-Embedder-Policy"] = "require-corp";
   }
@@ -611,6 +613,14 @@ const tests = [
     const added = page.locator("[data-tour-run]").last();
     assert.equal(await added.locator(".tour-run-button").count(), 0);
     assert.equal(await added.locator(".tour-run-open").count(), 1);
+  }],
+  ["the Nim demo is cross-origin isolated, and its computer player answers a human's move after a pause", async () => {
+    await page.goto(`${origin}/demos/nim`);
+    assert.equal(await page.evaluate(() => crossOriginIsolated), true);
+    await page.locator(".take-button", { hasText: "Take 3 sticks" }).click();
+    // Bob plays perfectly, so from the 9 sticks left he takes 1.
+    await page.locator(".moves li", { hasText: "Bob took 1" }).waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator(".stick:not(.taken)").count(), 8);
   }],
 ];
 
