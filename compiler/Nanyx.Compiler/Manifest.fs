@@ -849,7 +849,7 @@ module Manifest =
         Text.Encoding.UTF8.GetString(stream.ToArray()).ReplaceLineEndings "\n"
 
     /// The manifest at `path`, or every problem with it (see `check`).
-    let read (path: string) : Result<Manifest, Diagnostic list> = check path (File.ReadAllText path)
+    let read (path: string) : Result<Manifest, Diagnostic list> = check path (SharedFiles.readText path)
 
     /// The manifest of the package in `directory`, if it has one and it reads: what is wrong with it is left for the
     /// build to report.

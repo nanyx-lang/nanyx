@@ -38,7 +38,7 @@ type LockFailure =
 module PackageDependencies =
     /// The manifest at `manifestPath`, read as data, with its text, line breaks `\n`; or why it can't be.
     let private readData (manifestPath: string) : Result<string * DataField list, string> =
-        let text = Manifest.normalized (File.ReadAllText manifestPath)
+        let text = Manifest.normalized (SharedFiles.readText manifestPath)
         match DataValue.read manifestPath text with
         | Result.Ok { Data = DataRecord fields } -> Result.Ok(text, fields)
         | _ -> Result.Error $"'{manifestPath}' is not a manifest: run `nanyx check` on it to see why"

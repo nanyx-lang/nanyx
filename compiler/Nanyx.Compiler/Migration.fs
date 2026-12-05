@@ -300,7 +300,7 @@ module Migration =
     /// wrong. What a directive names that can't be had yet, a package to download or a directory that isn't there, is
     /// written to the manifest all the same, to be reported when the package is built.
     let private readScript (store: PackageStore) (root: string) (path: string) : Result<Script, string list> =
-        let source = Manifest.normalized (File.ReadAllText path)
+        let source = Manifest.normalized (SharedFiles.readText path)
         let refused = [ DiagnosticCodes.InvalidDirective; DiagnosticCodes.OldFormDirective; DiagnosticCodes.LintWithoutLinter ] |> List.map _.Code
         let wrong = (Script.readFrom store path source).Diagnostics |> List.filter (fun problem -> List.contains problem.Code refused)
         match wrong, parseModuleFileWithNames path source with

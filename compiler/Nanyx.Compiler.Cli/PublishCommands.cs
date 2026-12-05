@@ -290,7 +290,7 @@ internal static partial class CliCommands
     /// settings.</summary>
     private static bool IsFormatted(string file)
     {
-        var text = File.ReadAllText(file);
+        var text = SharedFiles.readText(file);
         return Formatted(file, text) == text;
     }
 }

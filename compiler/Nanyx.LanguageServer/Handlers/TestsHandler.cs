@@ -114,7 +114,7 @@ public sealed class TestsHandler : IJsonRpcRequestHandler<TestsParams, TestsResu
         var manifest = ManifestOf(full);
         var errors = manifest is null
             ? []
-            : PackageModule.compileManifestFrom(_settings.PackageStore(), manifest, File.ReadAllText(manifest)).Diagnostics
+            : PackageModule.compileManifestFrom(_settings.PackageStore(), manifest, SharedFiles.readText(manifest)).Diagnostics
                 .Where(NyxCompiler.Diagnostics.isError)
                 .Select(diagnostic => new ListingErrorResult
                 {

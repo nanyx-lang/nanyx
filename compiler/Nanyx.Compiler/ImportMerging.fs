@@ -77,7 +77,7 @@ module internal ImportMerging =
                 match host.Prelude |> Option.bind (fun prelude -> modules.Modules |> Map.tryFind prelude) with
                 | Some (file :: _) ->
                     preludeSources.GetOrAdd(file, fun file ->
-                        match parseModuleFile file (File.ReadAllText file) with
+                        match parseModuleFile file (SharedFiles.readText file) with
                         | Result.Ok items ->
                             ModuleLinking.reExportsOf items
                             |> List.choose (fun item ->

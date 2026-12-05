@@ -52,7 +52,7 @@ public sealed class WillRenameFilesHandler : WillRenameFilesHandlerBase
 
         foreach (var (path, _) in moves.Where(move => !texts.ContainsKey(move.Old) && File.Exists(move.Old)))
         {
-            texts[path] = File.ReadAllText(path);
+            texts[path] = NyxCompiler.SharedFiles.readText(path);
         }
 
         foreach (var path in texts.Keys.ToList())
