@@ -214,3 +214,41 @@ def each: list(int), ([Note] int -> ()) -> () = { xs, f ->
 """
     let code, _ = singleError (source.ReplaceLineEndings "\n")
     Assert.Equal(DiagnosticCodes.MissingContextMembers.Code, code)
+let private later = """import nanyx/clock as (Clock)
+
+context Later = (startLater: [Async] ([Async, Clock] () -> int) -> ())
+
+def run: [Async, Console] ([Async, Later] () -> ()) -> () = { body ->
+  memory {
+    mut pending = []
+
+"""
+
+[<Fact>]
+let ``A use's member that needs a context a use earlier in the same memory block loads requires nothing of the def`` () =
+    // The member's lambda starts `work`, which requires `Clock`: the `use Clock` before it supplies it, so `memory`'s
+    // block does not require it (#3804).
+    let source =
+        later
+        + """    use Clock(now = { _ -> Instant.epoch }, ticks = { _ -> 5ms }, sleep = { _ -> () })
+    use Later(startLater = { work -> pending := [Async.start({ work() }), ...pending] })
+    body()
+    for pending | task -> println(Async.await(task))
+  }
+}
+"""
+    compileClean (source.ReplaceLineEndings "\n") |> ignore
+
+[<Fact>]
+let ``A use's member that needs a context nothing in its memory block loads is reported where it needs it`` () =
+    let source =
+        later
+        + """    use Later(startLater = { work -> pending := [Async.start({ work() }), ...pending] })
+    body()
+    for pending | task -> println(Async.await(task))
+  }
+}
+"""
+    let code, text = singleError (source.ReplaceLineEndings "\n")
+    Assert.Equal(DiagnosticCodes.UndeclaredContext.Code, code)
+    Assert.Equal("work", text)
