@@ -378,12 +378,13 @@ def commandOf: int, int -> #some(Command) | #unknown = { code, step ->
     | _ -> #unknown
 }
 
---| The app as the loop has it: its model, its timeline, newest step first, with how many steps it has,
-  whether it is paused, and the step shown while it is, if one is.
+--| The app as the loop has it: its model, its timeline, newest step first, with how many steps it has and
+  how many it has dropped, whether it is paused, and the step shown while it is, if one is.
 type Session(m, a) = (
   model: m
   steps: list(Step(m, a))
   count: int
+  dropped: int
   paused: bool
   shown: #some(int) | #none
 )
@@ -453,7 +454,7 @@ def recorded: [HostRuntime] Session(m, a), Step(m, a) -> Session(m, a) = { sessi
   if session.count < timelineLimit then
     session with (model = step.model, steps = [step, ...session.steps], count = session.count + 1)
   else
-    if session.count == timelineLimit then
+    if session.dropped == 0 then
       notePage(
         "The timeline keeps {timelineLimit} steps: the oldest after the first are dropped from here on"
       )
@@ -461,7 +462,7 @@ def recorded: [HostRuntime] Session(m, a), Step(m, a) -> Session(m, a) = { sessi
     def kept = list.take(session.steps, session.count - 2) ++
       list.skip(session.steps, session.count - 1)
 
-    session with (model = step.model, steps = [step, ...kept], count = session.count)
+    session with (model = step.model, steps = [step, ...kept], dropped = session.dropped + 1)
 }
 
 --| `view` of `model` as the page draws it.
@@ -680,7 +681,14 @@ export def run
       def first = Step(message = #none, answers = "", model = app.init)
 
       loop(
-        Session(model = app.init, steps = [first], count = 1, paused = false, shown = #none)
+        Session(
+          model = app.init
+          steps = [first]
+          count = 1
+          dropped = 0
+          paused = false
+          shown = #none
+        )
         app.update
         app.view
         pageDevelopment() != I32.fromInt(0)

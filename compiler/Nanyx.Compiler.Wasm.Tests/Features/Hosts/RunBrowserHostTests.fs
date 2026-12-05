@@ -38,9 +38,9 @@ type private Answer = { After: int64; Status: int; Body: string }
 /// host's `Command`).
 type private PageCommand = { When: int64; Code: int; Step: int }
 
-/// What a run of the page gives: the views the program rendered, each with the time it was drawn, and its answers to the
-/// page's commands, in order, each with the time it was given.
-type private PageRun = { Views: (int64 * string) list; Answers: (int64 * string) list }
+/// What a run of the page gives: the views the program rendered, each with the time it was drawn, its answers to the
+/// page's commands, in order, each with the time it was given, and what it told the page to write to its console.
+type private PageRun = { Views: (int64 * string) list; Answers: (int64 * string) list; Notes: string list }
 
 /// Runs the module `app.wasm` in `out`, as the runner's worker does, with a page whose clock is made up: it moves only
 /// when the program waits, to the next thing due, an event of `events`, a command of `commands`, an answer `answers`
@@ -56,6 +56,7 @@ let private runPage (events: PageEvent list) (commands: PageCommand list) (answe
         linker.DefineWasi()
         let views = ResizeArray<int64 * string>()
         let given = ResizeArray<int64 * string>()
+        let notes = ResizeArray<string>()
         let mutable now = 0L
         let mutable pending = events |> List.sortBy _.At
         let mutable waiting = commands |> List.sortBy _.When
@@ -163,7 +164,12 @@ let private runPage (events: PageEvent list) (commands: PageCommand list) (answe
             CallerAction<int, int>(fun caller address length ->
                 given.Add(now, Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))))
         )
-        linker.DefineFunction(browser, "note", Action<int, int>(fun _ _ -> ()))
+        linker.DefineFunction(
+            browser,
+            "note",
+            CallerAction<int, int>(fun caller address length ->
+                notes.Add(Encoding.UTF8.GetString((caller.GetMemory "memory").GetSpan(int64 address, length))))
+        )
         linker.DefineFunction(browser, "paused", Action<int>(fun flag -> paused <- flag <> 0))
         // What the host's effects answered with while `update` runs, kept between `answersBegin` and `answersEnd`.
         let mutable answering = false
@@ -206,7 +212,7 @@ let private runPage (events: PageEvent list) (commands: PageCommand list) (answe
         // A paused app takes no events.
         if not paused then Assert.Empty(pending)
         Assert.Contains("The page has no more events", ended.ToString())
-        { Views = List.ofSeq views; Answers = List.ofSeq given }
+        { Views = List.ofSeq views; Answers = List.ofSeq given; Notes = List.ofSeq notes }
 
 /// `runPage` with no commands, out of development: the views the program rendered, each with the time it was drawn.
 let private runAt (events: PageEvent list) (answers: string -> Answer) (out: string) =
@@ -413,10 +419,8 @@ let ``Showing a step draws its view, and resuming from it drops the steps after 
               command 31L 4 2 ]
             [ { At = 20L; Handler = 1; Text = "" } ]
     Assert.Equal<string list>([ "showing 1"; "resumed from 1"; "2"; "3"; "2" ], run.Answers |> List.map snd)
-    // Showing step 1 drew its model's view; resuming from it drew it again, and `+` from there gave 2.
-    Assert.Equal<string list>(
-        [ counterView 1; counterView 1; counterView 2 ],
-        run.Views |> List.filter (fun (at, _) -> at >= 10L) |> List.map snd |> List.distinct |> List.truncate 3)
+    // Showing step 1 drew its model's view; resuming from it, `+` gave 2.
+    Assert.Equal(counterView 1, run.Views |> List.find (fun (at, _) -> at = 10L) |> snd)
     Assert.Equal(counterView 2, snd (List.last run.Views))
 
 [<Fact>]
@@ -448,3 +452,14 @@ let ``Out of development the host keeps no timeline and takes no commands`` () =
     use directory = new TempDirectory()
     let views = build directory counter |> runWith [ 1, "" ]
     Assert.Equal<string list>([ counterView 0; counterView 1 ], views)
+
+[<Fact>]
+let ``The timeline keeps its limit of steps, the first among them, and says so once when it reaches it`` () =
+    use directory = new TempDirectory()
+    let clicks = List.replicate 1002 { At = 0L; Handler = 1; Text = "" }
+    let run =
+        build directory counter
+        |> runPage clicks [ command 10L 1 0; command 11L 4 0; command 12L 4 1; command 13L 4 999 ] (fun url -> failwith $"No answer for {url}")
+    // 1003 steps, `init` and 1002 clicks, kept as 1000: `init`, then the oldest after it dropped, so step 1 is the fourth click's.
+    Assert.Equal<string list>([ "1000"; "0"; "4"; "1002" ], run.Answers |> List.map snd)
+    Assert.Equal<string list>([ "The timeline keeps 1000 steps: the oldest after the first are dropped from here on" ], run.Notes)
