@@ -161,11 +161,26 @@ let ``A page's program compiled again compiles no manifest again, since the play
     use directory = new TempPackage([])
     let store = SeededPackages.inMemory (directory.Path "cache") (directory.Path "index") GitHub.unsupported
     let compile source = Script.compileUnder Hosts.playgroundPackage (makeLinter store) store (directory.Path "main.nyx") source
-    let first, _ = ManifestTypes.countingTypeChecks (fun () -> compile "println(\"hi\")\n")
-    Assert.Empty(first.Diagnostics)
-    let second, typeChecks = ManifestTypes.countingTypeChecks (fun () -> compile "println(\"hello\")\n")
-    Assert.Empty(second.Diagnostics)
-    Assert.Equal(0, typeChecks)
+    // With a cache of its own, as a page has its process's, which other tests' manifests can't empty between the two
+    // compiles (#3808).
+    ManifestTypes.withOwnCache (fun () ->
+        let first, firstChecks = ManifestTypes.countingTypeChecks (fun () -> compile "println(\"hi\")\n")
+        Assert.Empty(first.Diagnostics)
+        Assert.NotEqual(0, firstChecks)
+        // Other tests, meanwhile, check enough manifests of their own to empty the process's cache.
+        let others =
+            use _ = System.Threading.ExecutionContext.SuppressFlow()
+            System.Threading.Tasks.Task.Run(fun () ->
+                for index in 1..300 do
+                    let text = $"""(package = (name = "other{index}", version = "0.1.0"))"""
+                    let path = directory.Path $"other{index}.nyxp"
+                    match Parser.Program.DataValues.DataValue.read path text with
+                    | Ok value -> ManifestTypes.check path text value |> ignore
+                    | Error _ -> failwith "An other test's manifest doesn't read")
+        others.Wait()
+        let second, typeChecks = ManifestTypes.countingTypeChecks (fun () -> compile "println(\"hello\")\n")
+        Assert.Empty(second.Diagnostics)
+        Assert.Equal(0, typeChecks))
 
 [<Fact>]
 let ``A page's program that turns on nanyx.lint is linted with the lint build the compiler ships`` () =
