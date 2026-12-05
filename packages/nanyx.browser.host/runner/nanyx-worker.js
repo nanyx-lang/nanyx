@@ -14,6 +14,8 @@
 //
 // The program asks the page for an event, a request's answer and its bytes with `ask`: the worker posts the question
 // and waits until the page has written the answer and set the flag. The page answers at once, so that wait is short.
+// In development, served by `nanyx run`, it asks for the page's commands to its timeline the same way, and gives the
+// answers back as messages (see the host's `Command`).
 
 /** Where the answer's text starts in `shared`, after its numbers, and how much of it fits. */
 const header = 16;
@@ -28,7 +30,7 @@ class Exit {
 
 const decoder = new TextDecoder();
 
-function imports(memory, shared) {
+function imports(memory, shared, development) {
   const numbers = new Int32Array(shared, 0, 4);
   const answerText = new Uint8Array(shared, header, textCapacity);
   // The module's memory, read afresh each time, since it can grow.
@@ -51,6 +53,13 @@ function imports(memory, shared) {
   // The requests the program has started, by number, and the length of the event text the page last gave.
   let nextRequest = 0;
   let eventTextLength = 0;
+  // The step of the command the page last gave, and whether the app is paused, when a task that finishes is held.
+  let commandStep = 0;
+  let paused = false;
+  // What the host's effects answered with while `update` runs, in development, and the text of the last `update`'s.
+  let answering = false;
+  let told = [];
+  let kept = new Uint8Array();
 
   return {
     "nanyx:browser": {
@@ -58,7 +67,7 @@ function imports(memory, shared) {
       // The host's wait: it gives back at once when something has happened since the program last looked, or a task
       // has finished, and otherwise waits for the page, for `timeout` milliseconds, or for good with -1.
       wait: (timeout) => {
-        if (finished.length > 0) return;
+        if (finished.length > 0 && !paused) return;
         const now = Atomics.load(numbers, 0);
         if (now === seen) Atomics.wait(numbers, 0, seen, timeout < 0 ? Infinity : timeout);
         seen = Atomics.load(numbers, 0);
@@ -97,6 +106,31 @@ function imports(memory, shared) {
         }
         postMessage({ kind: "received" });
       },
+      development: () => (development ? 1 : 0),
+      nextCommand: () => {
+        const [code, step] = ask({ question: "command" });
+        commandStep = step;
+        return code;
+      },
+      commandStep: () => commandStep,
+      answerCommand: (address, length) => postMessage({ kind: "answer", text: text(address, length) }),
+      note: (address, length) => postMessage({ kind: "note", text: text(address, length) }),
+      paused: (flag) => {
+        paused = flag !== 0;
+      },
+      answersBegin: () => {
+        answering = true;
+        told = [];
+      },
+      answered: (address, length) => {
+        if (answering) told.push(text(address, length));
+      },
+      answersEnd: () => {
+        answering = false;
+        kept = new TextEncoder().encode(told.join("\n"));
+        return kept.length;
+      },
+      takeAnswers: (address) => bytes(address, kept.length).set(kept),
       randomBits: () => crypto.getRandomValues(new BigInt64Array(1))[0],
       now: () => BigInt(Date.now()),
       ticks: () => BigInt(Math.floor(performance.now() - started)),
@@ -124,10 +158,10 @@ function imports(memory, shared) {
   };
 }
 
-onmessage = async ({ data: { module, shared } }) => {
+onmessage = async ({ data: { module, shared, development } }) => {
   let instance;
   try {
-    instance = await WebAssembly.instantiate(module, imports(() => instance.exports.memory, shared));
+    instance = await WebAssembly.instantiate(module, imports(() => instance.exports.memory, shared, development));
     instance.exports.__nanyx_start();
     postMessage({ kind: "exit", code: 0 });
   } catch (error) {

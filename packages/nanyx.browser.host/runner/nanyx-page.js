@@ -21,16 +21,22 @@ const encoder = new TextEncoder();
 const escapeControls = (json) =>
   json.replace(/[\u0000-\u001f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
+/** The numbers of the host's commands to its timeline (see its `Command`). */
+const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9 };
+
 /**
  * Runs the program in `container`, an element the page owns, on a page titled and styled as its manifest's settings
  * say (see `dress`). Gives a promise that resolves to `{ code }` when the program ends, with `trap`, the trap's message,
- * if it trapped.
+ * if it trapped. In development, served by `nanyx run`, the app keeps a timeline, which `globalThis.nanyxTimeline`
+ * asks for (see `timelineOf`).
  */
 export async function start(container) {
   const base = new URL(".", import.meta.url);
   const program = await (await fetch(new URL("program.json", base))).json();
   const stylesheets = dress(program, base);
   reloadOnRebuild(stylesheets);
+  // Served by `nanyx run`, which answers the number of its build, the page is in development.
+  const development = (await textOf(reloadPath)) !== null;
   if (!globalThis.crossOriginIsolated) {
     container.textContent =
       "This page has to be served cross-origin isolated, with the headers Cross-Origin-Opener-Policy: same-origin " +
@@ -59,10 +65,16 @@ export async function start(container) {
 
   // The events that came, which the program takes one at a time, after it has drawn the view before them.
   const pending = [];
+  // The commands to the timeline waiting for the program to take them, those it took and hasn't answered, in order,
+  // and whether the app is paused, when an event goes nowhere.
+  const commands = [];
+  const asked = [];
+  let paused = false;
 
   // An event an element's handler is for: queued, with a later input of the same element taking the place of one
-  // still waiting, since it reads the element's value when it is given.
+  // still waiting, since it reads the element's value when it is given. While the app is paused, it is dropped.
   const fire = (element, type) => {
+    if (paused) return;
     if (type === "input" && pending.some((event) => event.element === element && event.type === type)) return;
     pending.push({ element, type });
     wake();
@@ -109,6 +121,15 @@ export async function start(container) {
           case "event":
             nextEvent();
             break;
+          case "command": {
+            const command = commands.shift();
+            if (command === undefined) answer(-1, 0);
+            else {
+              asked.push(command);
+              answer(command.code, command.step);
+            }
+            break;
+          }
           case "answer": {
             const answered = requests.get(data.request)?.answer;
             if (answered === undefined) answer(-1, 0);
@@ -137,6 +158,16 @@ export async function start(container) {
         requests.get(data.request)?.controller?.abort();
         requests.delete(data.request);
         break;
+      case "answer": {
+        const command = asked.shift();
+        if (command?.code === commandCodes.pause || command?.code === commandCodes.show) paused = data.text.startsWith("paused") || data.text.startsWith("showing");
+        if (command?.code === commandCodes.resume || command?.code === commandCodes.resumeFrom) paused = !data.text.startsWith("resumed");
+        command?.resolve(data.text);
+        break;
+      }
+      case "note":
+        console.warn(data.text);
+        break;
       case "stdout":
         console.log(data.text.replace(/\n$/, ""));
         break;
@@ -150,8 +181,39 @@ export async function start(container) {
         break;
     }
   };
-  worker.postMessage({ module, shared });
+  if (development) {
+    globalThis.nanyxTimeline = timelineOf((code, step) =>
+      new Promise((resolve) => {
+        commands.push({ code, step, resolve });
+        wake();
+      }),
+    );
+  }
+  worker.postMessage({ module, shared, development });
   return done;
+}
+
+/**
+ * The timeline's commands, each a promise of the host's answer, which `send` gives it: how many steps there are; a
+ * step's message, what its effects were answered with and its model, as `dbg` writes them; its model's view, as the page
+ * draws it; to pause the app, pause it showing a step, and resume it from where it was or from a step, dropping the
+ * steps after it. A step is numbered from 0, `init`'s. Each answer says what went wrong, for a step there isn't.
+ */
+function timelineOf(send) {
+  return {
+    count: async () => Number(await send(commandCodes.count, 0)),
+    message: (step) => send(commandCodes.message, step),
+    answers: (step) => send(commandCodes.answers, step),
+    model: (step) => send(commandCodes.model, step),
+    view: async (step) => {
+      const text = await send(commandCodes.view, step);
+      return text.startsWith("[") || text.startsWith('"') ? JSON.parse(escapeControls(text)) : text;
+    },
+    pause: () => send(commandCodes.pause, 0),
+    show: (step) => send(commandCodes.show, step),
+    resume: () => send(commandCodes.resume, 0),
+    resumeFrom: (step) => send(commandCodes.resumeFrom, step),
+  };
 }
 
 /**

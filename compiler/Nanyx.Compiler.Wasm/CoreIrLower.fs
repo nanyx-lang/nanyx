@@ -403,6 +403,10 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 (tyOf expr)
                 (CoreIrLowerArrayLiterals.parts isList items)
                 k
+        // A value as `dbg` writes it, by the printer of its type here.
+        | FunctionCall(name, _, [ value ]) when name = Intrinsics.shown && not (scope.Vars.ContainsKey name) ->
+            let printer = printerTools.PrinterOf(CoreIrLowerDbg.Showing(unconstrainedAsUnit (substitute subst input.ExprTypes.[value.Id])))
+            this.Atoms scope [ value ] (fun atoms -> k (Expr.make (Call(printer, atoms)) IrString))
         | FunctionCall(name, _, args) when Intrinsics.isIntrinsic name && not (scope.Vars.ContainsKey name) ->
             // A compiler intrinsic (only the standard library can call these, and a built-in property such as
             // `s.length` is one): the runtime helper of the same name. A mutable array is a box on a region, and is

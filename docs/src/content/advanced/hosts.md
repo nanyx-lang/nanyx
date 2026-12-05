@@ -411,6 +411,22 @@ place of the app. What the
 program's `dbg`s print goes to the browser's console. How the host and its runner work is in
 [Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section.
 
+## The timeline
+
+Served by `nanyx run`, the host keeps a timeline of the app: each message it gives `update`, in order, a `later` task's
+among them as the message it comes back as, what `update`'s `Http`, `Clock` and `Random` were answered with while it
+ran, and the model after it. A model shares its parts with the one before it, so keeping each costs what changed. The
+timeline keeps up to 1000 steps, the first, `init`'s model, among them: past that, the oldest after the first are
+dropped, which the page says once in its console. A deployed page, served any other way, keeps none of it.
+
+The page asks for it through `nanyxTimeline`, which it makes in development, each call a promise of the host's answer:
+`count()`, how many steps there are, numbered from 0, `init`'s; `message(n)`, `answers(n)` and `model(n)`, step *n*'s
+message, what its effects were answered with and its model, each as `dbg` writes it; `view(n)`, the view of step
+*n*'s model, as the page draws it, made without running anything else; `pause()`, after which no event reaches `update`
+and a task `later` started that finishes is held until the app resumes; `show(n)`, which pauses it showing step *n*'s
+view; `resume()`, from where it was; and `resumeFrom(n)`, from step *n*'s model, dropping the steps after it. The
+editor's Timeline view will be built on it ([Time-travel debugging](../work-in-progress/time-travel-debugging)).
+
 ## Styling an app
 
 A view gives its elements classes with `class("controls")`, and an inline style with `style("color", "red")`. The

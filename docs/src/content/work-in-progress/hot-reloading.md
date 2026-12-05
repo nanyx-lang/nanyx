@@ -131,9 +131,10 @@ The pinned traces that diverge after a reload are listed under the line, each li
    ([#3784](https://github.com/nanyx-lang/nanyx/issues/3784)), as `nanyx run --replay --live` and, for the runtime's own
    use, a `RecordingWatch` with `WentLive` ([Recording and replay](../deep-dives/recording#wrappers-and-the-trampoline)).
 3. **The browser host:** shape hashes, carrying the model, and the message log, built with the host itself. The log is
-   [Time-travel debugging](./time-travel-debugging)'s timeline, its step 1
-   ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)); the reload itself is [#3785](https://github.com/nanyx-lang/nanyx/issues/3785), after #3776
-   and step 2.
+   [Time-travel debugging](./time-travel-debugging)'s timeline, built
+   ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776), [The timeline](../advanced/hosts#the-timeline)): its
+   messages and models are there to replay, and its effects' answers are kept as `dbg` writes them, which a replay
+   would need in a form it reads back. The reload itself is [#3785](https://github.com/nanyx-lang/nanyx/issues/3785).
 4. **A console program:** done ([#3786](https://github.com/nanyx-lang/nanyx/issues/3786)): `nanyx run --watch` starts the
    new build with its inputs answered from the last run's recording, going on live where it diverges, and says what it
    cost; `--no-replay` turns it off. Left of it: the Live mode view's line for the replay, which shows only the run's

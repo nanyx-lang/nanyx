@@ -25,6 +25,7 @@ the host can keep. Models are immutable and share the parts they have in common,
 - **The timeline.** Under `nanyx run`, the browser host keeps each message it gives `update`, in order (a `later` task's
   result is the message it comes back as), what its effects were answered with, and the model after each `update`. A
   deployed build keeps none of it. This is the message log [Hot reloading](./hot-reloading#the-browser-host) needs too.
+  Built ([The timeline](../advanced/hosts#the-timeline)).
 - **Scrubbing.** With the app paused, choosing step *n* draws the view of model *n*, and the page shows it: backwards
   and forwards are equally quick.
 - **Resuming from a step.** The app carries on from model *n*, and the steps after it are dropped: what if I'd clicked
@@ -44,7 +45,9 @@ step last. The page itself is where a step is shown.
 # Plan
 
 1. **The browser host keeps a timeline,** and the page can ask for a step's message, model and view, and pause and
-   resume ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)).
+   resume: done ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)), as the page's `nanyxTimeline`
+   ([The timeline](../advanced/hosts#the-timeline)). It keeps up to 1000 steps, and each step's effects' answers as the
+   lines `dbg` writes, not yet in a form a replay reads back.
 2. **The Timeline view** in VS Code ([#3777](https://github.com/nanyx-lang/nanyx/issues/3777)).
 3. **Debug this update** under the debugger ([#3778](https://github.com/nanyx-lang/nanyx/issues/3778)).
 4. **Saving a timeline and opening it again** ([#3779](https://github.com/nanyx-lang/nanyx/issues/3779)).

@@ -21,6 +21,12 @@
   `update` also `Async`, [`Http`], whose requests the page sends with `fetch`, and [`Later`]. It
   provides no `Console`, `Env` or `FileSystem`, so a program that needs one is an error naming
   this host. Its imports are its own, from `nanyx:browser`, and the runner implements them.
+
+  In development, served by `nanyx run`, it keeps a timeline of the app: each message it gives
+  `update`, what `update`'s effects were answered with, and the model after it, up to
+  [`timelineLimit`] steps, the first model kept. The page asks it for a step's message, model and
+  view, and to pause the app, show a step, and resume from where it was or from a step (see
+  [`Command`]). A deployed page keeps none of it.
 export module browser.host
 
 import (
@@ -75,6 +81,36 @@ def randomBits: [HostRuntime] () -> I64
 
 @extern("nanyx:browser", "now")
 def pageNow: [HostRuntime] () -> I64
+
+@extern("nanyx:browser", "development")
+def pageDevelopment: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "nextCommand")
+def pageNextCommand: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "commandStep")
+def pageCommandStep: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "answerCommand")
+def pageAnswerCommand: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "note")
+def pageNote: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "paused")
+def pagePaused: [HostRuntime] I32 -> ()
+
+@extern("nanyx:browser", "answersBegin")
+def pageAnswersBegin: [HostRuntime] () -> ()
+
+@extern("nanyx:browser", "answered")
+def pageAnswered: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "answersEnd")
+def pageAnswersEnd: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "takeAnswers")
+def pageTakeAnswers: [HostRuntime] I32 -> ()
 
 @extern("nanyx:browser", "ticks")
 def pageTicks: [HostRuntime] () -> I64
@@ -305,61 +341,307 @@ def eventText: [HostRuntime] () -> string = { _ ->
   text
 }
 
---| The next message for `update`: a task's that `later` started, if one is done, or the message of
-  the handler the page says fired, of `handlers`, the view's, in order, or `#stale` for a number
-  the view has no handler for. Until there is one, it waits on the page while the tasks run.
-def nextMessage
-  : [Async, HostRuntime, Finished(a)] list(Handler(a)) -> #some(a) | #stale
-  = { handlers ->
-    match finishedMessage()
-      | #some(message) -> #some(message)
-      | #none ->
-        def number = pageNextEvent()
+--| How many steps the timeline keeps: past it, the oldest after the first is dropped.
+export def timelineLimit: int = 1000
 
-        if number < 0 then
-          waitOnHost(pageWait, -1)
-          nextMessage(handlers)
-        else
-          match list.at(handlers, I32.toInt(number))
-            | #some(#click(message)) -> #some(message)
-            | #some(#input(toMessage)) -> #some(toMessage(eventText()))
-            | _ -> #stale
+--| A step of the timeline: the message `update` was given, none for the first, which is `init`, what
+  its effects were answered with, a line for each, as `dbg` writes them, and the model it gave.
+type Step(m, a) = (message: #some(a) | #none, answers: string, model: m)
+
+--| What the page asks of the timeline, by its number: how many steps there are (`#count`, 1); a
+  step's message (2), what its effects were answered with (3), its model (4), each as `dbg` writes
+  it, and its model's view (5), as the page draws it; to pause the app (6), to pause it showing a
+  step (7), and to resume it from where it was (8) or from a step, dropping the steps after it (9).
+type Command =
+  | #count
+  | #message(int)
+  | #answers(int)
+  | #model(int)
+  | #view(int)
+  | #pause
+  | #show(int)
+  | #resume
+  | #resumeFrom(int)
+
+--| The command the page's number `code` and step `step` say, if they say one.
+def commandOf: int, int -> #some(Command) | #unknown = { code, step ->
+  match code
+    | 1 -> #some(#count)
+    | 2 -> #some(#message(step))
+    | 3 -> #some(#answers(step))
+    | 4 -> #some(#model(step))
+    | 5 -> #some(#view(step))
+    | 6 -> #some(#pause)
+    | 7 -> #some(#show(step))
+    | 8 -> #some(#resume)
+    | 9 -> #some(#resumeFrom(step))
+    | _ -> #unknown
+}
+
+--| The app as the loop has it: its model, its timeline, newest step first, with how many steps it has and
+  how many it has dropped, whether it is paused, and the step shown while it is, if one is.
+type Session(m, a) = (
+  model: m
+  steps: list(Step(m, a))
+  count: int
+  dropped: int
+  paused: bool
+  shown: #some(int) | #none
+)
+
+--| What the loop does next: give `update` a message, answer a command, or draw the view again for an
+  event that came from a view since drawn over.
+type Input(a) = #message(a) | #command(Command) | #stale
+
+--| Gives the page `text`, the answer to its last command.
+def answerPage: [HostRuntime] string -> () = { text ->
+  pageAnswerCommand(addressOf(text), byteLength(text))
+  keepAlive(text)
+}
+
+--| Tells the page `text`, which it writes to its console.
+def notePage: [HostRuntime] string -> () = { text ->
+  pageNote(addressOf(text), byteLength(text))
+  keepAlive(text)
+}
+
+--| The next thing for the loop: a command the page gives, in development; else, unless the app is
+  paused, a task's message that `later` started, if one is done, or the message of the handler the
+  page says fired, of `handlers`, the view's, in order, or `#stale` for a number the view has no
+  handler for. Until there is one, it waits on the page while the tasks run. A task done while the
+  app is paused is held until it resumes.
+def nextInput
+  : [Async, HostRuntime, Finished(a)] bool, bool, list(Handler(a)) -> Input(a)
+  = { development, paused, handlers ->
+    def code = if development then I32.toInt(pageNextCommand()) else -1
+
+    if code >= 0 then
+      match commandOf(code, I32.toInt(pageCommandStep()))
+        | #some(command) -> #command(command)
+        | #unknown ->
+          answerPage("There is no command {code}")
+          nextInput(development, paused, handlers)
+    else if paused then
+      waitOnHost(pageWait, -1)
+      nextInput(development, paused, handlers)
+    else
+      match finishedMessage()
+        | #some(message) -> #message(message)
+        | #none ->
+          def number = pageNextEvent()
+
+          if number < 0 then
+            waitOnHost(pageWait, -1)
+            nextInput(development, paused, handlers)
+          else
+            match list.at(handlers, I32.toInt(number))
+              | #some(#click(message)) -> #message(message)
+              | #some(#input(toMessage)) -> #message(toMessage(eventText()))
+              | _ -> #stale
   }
 
---| Draws `model` with `view`, waits for a handler of it to fire or a task `later` started to be done,
-  and goes round again with what `update` gives for its message.
+--| The step numbered `number` of `session`, from 0, the first, if the timeline has it.
+def stepAt: Session(m, a), int -> #some(Step(m, a)) | #noStep = { session, number ->
+  if number < 0 or number >= session.count then #noStep else
+    match list.at(session.steps, session.count - 1 - number)
+      | #some(step) -> #some(step)
+      | #notFound -> #noStep
+}
+
+--| `session` with `step` added at its end: past [`timelineLimit`], the oldest after the first is
+  dropped, which the page is told the first time.
+def recorded: [HostRuntime] Session(m, a), Step(m, a) -> Session(m, a) = { session, step ->
+  if session.count < timelineLimit then
+    session with (model = step.model, steps = [step, ...session.steps], count = session.count + 1)
+  else
+    if session.dropped == 0 then
+      notePage(
+        "The timeline keeps {timelineLimit} steps: the oldest after the first are dropped from here on"
+      )
+
+    def kept = list.take(session.steps, session.count - 2) ++
+      list.skip(session.steps, session.count - 1)
+
+    session with (model = step.model, steps = [step, ...kept], dropped = session.dropped + 1)
+}
+
+--| `view` of `model` as the page draws it.
+def viewText: [Clock, Random] ([Clock, Random] m -> Html(a)), m -> string = { view, model ->
+  string.build({ ignore(emitHtml(view(model), 0)) })
+}
+
+--| Answers `command` of the page from `session`, whose views `view` draws, and gives the session it
+  leaves.
+def commanded
+  : [HostRuntime, Clock, Random]
+    Session(m, a), ([Clock, Random] m -> Html(a)), Command -> Session(m, a)
+  = { session, view, command ->
+    def asked = { number, answer ->
+      match stepAt(session, number)
+        | #some(step) -> answerPage(answer(step))
+        | #noStep -> answerPage("There is no step {number}: the timeline has {session.count}")
+    }
+
+    match command
+      | #count ->
+        answerPage("{session.count}")
+        session
+      | #message(number) ->
+        asked(
+          number
+          { step ->
+            match step.message
+              | #some(message) -> shown(message)
+              | #none -> ""
+          }
+        )
+
+        session
+      | #answers(number) ->
+        asked(number, { step -> step.answers })
+        session
+      | #model(number) ->
+        asked(number, { step -> shown(step.model) })
+        session
+      | #view(number) ->
+        asked(number, { step -> viewText(view, step.model) })
+        session
+      | #pause ->
+        pagePaused(1)
+        answerPage("paused")
+        session with (paused = true, shown = #none)
+      | #show(number) ->
+        match stepAt(session, number)
+          | #some(_) ->
+            pagePaused(1)
+            answerPage("showing {number}")
+            session with (paused = true, shown = #some(number))
+          | #noStep ->
+            answerPage("There is no step {number}: the timeline has {session.count}")
+            session
+      | #resume ->
+        pagePaused(0)
+        answerPage("resumed")
+        session with (paused = false, shown = #none)
+      | #resumeFrom(number) ->
+        match stepAt(session, number)
+          | #some(step) ->
+            pagePaused(0)
+            answerPage("resumed from {number}")
+
+            session with (
+              model = step.model
+              steps = list.skip(session.steps, session.count - 1 - number)
+              count = number + 1
+              paused = false
+              shown = #none
+            )
+          | #noStep ->
+            answerPage("There is no step {number}: the timeline has {session.count}")
+            session
+  }
+
+--| Tells the page what one of the host's effects answered with, as `dbg` writes it, which it keeps
+  while `update` runs in development (see `answersOf`).
+def tellAnswer: [HostRuntime] string -> () = { text ->
+  pageAnswered(addressOf(text), byteLength(text))
+  keepAlive(text)
+}
+
+--| What the host's effects answered with while `update` ran, a line for each, which the page kept
+  since `pageAnswersBegin`.
+def answersOf: [HostRuntime] () -> string = { _ ->
+  def length = pageAnswersEnd()
+  def buffer = allocate(length + 1)
+  pageTakeAnswers(buffer)
+  def text = stringAt(buffer, length)
+  free(buffer)
+  text
+}
+
+--| Draws the model with `view`, or the step shown while the app is paused, waits for a handler of it
+  to fire, a task `later` started to be done or, in `development`, a command of the page's, and goes
+  round again: with what `update` gives for a message, kept in the timeline in development, or with
+  what a command leaves.
 def loop
   : [Async, HostRuntime, Clock, Http, Random, Later(a), Finished(a)]
-    m, ([Async, Clock, Http, Random, Later(a)] m, a -> m), ([Clock, Random] m -> Html(a)) -> ()
-  = { model, update, view ->
-    def drawn = view(model)
+    Session(m, a),
+    ([Async, Clock, Http, Random, Later(a)] m, a -> m),
+    ([Clock, Random] m -> Html(a)),
+    bool
+    -> ()
+  = { session, update, view, development ->
+    def drawing =
+      match session.shown
+        | #some(number) ->
+          match stepAt(session, number)
+            | #some(step) -> step.model
+            | #noStep -> session.model
+        | #none -> session.model
+
+    def drawn = view(drawing)
     render(drawn)
     def handlers = list.reverse(handlersOf(drawn, []))
 
-    match nextMessage(handlers)
-      | #some(message) -> loop(update(model, message), update, view)
-      | #stale -> loop(model, update, view)
+    match nextInput(development, session.paused, handlers)
+      | #message(message) ->
+        if development then
+          pageAnswersBegin()
+          def next = update(session.model, message)
+          def answers = answersOf()
+
+          loop(
+            recorded(session, Step(message = #some(message), answers = answers, model = next))
+            update
+            view
+            development
+          )
+        else
+          loop(session with (model = update(session.model, message)), update, view, development)
+      | #command(command) -> loop(commanded(session, view, command), update, view, development)
+      | #stale -> loop(session, update, view, development)
   }
 
 --| Runs `app`, the program's entry point: its `init`, the model it starts with, its `update`, and
   its `view`, in a `Random` that draws from the browser's `crypto.getRandomValues`, a `Clock` that
   reads the browser's time and sleeps on its timers, and an `Http` that sends requests with the
-  page's `fetch`. `update` may start a task with [`later`], whose message comes back to it. It
-  never returns: the page stops the program when it is closed.
+  page's `fetch`, each telling the page what it answered with. `update` may start a task with
+  [`later`], whose message comes back to it. In development it keeps the app's timeline (see the
+  module's comment). It never returns: the page stops the program when it is closed.
 export def run
   : [HostRuntime, Async]
     (init: m, update: [Async, Clock, Http, Random, Later(a)] (m, a) -> m, view: [Clock, Random] m -> Html(a))
     -> ()
   = { app ->
-    use Random(bits = { _ -> randomBits() })
+    use Random(
+      bits = { _ ->
+        def bits = randomBits()
+        tellAnswer("Random.bits() = {bits}")
+        bits
+      }
+    )
 
     use Clock(
-      now = { _ -> Instant.epoch \plus(pageNow() * 1ms) }
-      ticks = { _ -> pageTicks() * 1ms }
+      now = { _ ->
+        def now = Instant.epoch \plus(pageNow() * 1ms)
+        tellAnswer("Clock.now() = {shown(now)}")
+        now
+      }
+      ticks = { _ ->
+        def ticks = pageTicks() * 1ms
+        tellAnswer("Clock.ticks() = {shown(ticks)}")
+        ticks
+      }
       sleep = { time -> sleepUntil(pageTicks() + wholeMilliseconds(time)) }
     )
 
-    use Http(sendRequest = { request -> sendThroughPage(request) })
+    use Http(
+      sendRequest = { request ->
+        def response = sendThroughPage(request)
+        tellAnswer("Http {request.method} {request.url} = {shown(response)}")
+        response
+      }
+    )
 
     memory {
       -- The tasks `later` started that haven't given their message yet, each with its number, and
@@ -396,6 +678,20 @@ export def run
         }
       )
 
-      loop(app.init, app.update, app.view)
+      def first = Step(message = #none, answers = "", model = app.init)
+
+      loop(
+        Session(
+          model = app.init
+          steps = [first]
+          count = 1
+          dropped = 0
+          paused = false
+          shown = #none
+        )
+        app.update
+        app.view
+        pageDevelopment() != I32.fromInt(0)
+      )
     }
   }
