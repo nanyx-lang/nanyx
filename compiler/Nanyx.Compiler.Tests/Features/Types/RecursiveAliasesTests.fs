@@ -180,3 +180,40 @@ def range: int, int -> S = { first, last ->
 def s = range(1, 10)
 """
     Assert.Equal("S", asciiTypeIn typed "s")
+
+/// An element whose handler, `on`, the parameter `parameter` takes, kept in a type of its own.
+let private elements (parameter: string) (handlers: string) = $"""
+type Attr(a) = #onClick(a)
+
+type Html(a) = #element(list(Attr(a)), list(Html(a)))
+
+def onClickOf: (#some(a) | #none) -> list(Attr(a)) = {{
+  | #some(m) -> [#onClick(m)]
+  | #none -> []
+}}
+
+def div: list(Html(a)) -> Html(a) = {{ children -> #element([], children) }}
+
+def button: (list(Html(a)), {parameter}) -> Html(a) = {{ children, onClick -> #element({handlers}, children) }}
+
+def view: () -> Html(#increment | #decrement) = {{
+  div([
+    button(onClick = #decrement, [])
+    button(onClick = #increment, [])
+  ])
+}}
+"""
+
+// Comparing two references to a recursive alias at unions of the same tags in another order unfolded them again and
+// again: joining the unions made a new rest each time, so the pair was never one already being compared (#3765).
+[<Fact>]
+let ``Sibling elements giving tags to an optional handler in a type of its own are checked`` () =
+    let typed, unfolds = Unifier.countingRecursiveUnfolds 100 (fun () -> clean (elements "onClick?: a" "onClickOf(onClick)"))
+    Assert.Equal("() -> Html(#increment | #decrement)", asciiTypeIn typed "view")
+    Assert.InRange(unfolds, 0, 50)
+
+[<Fact>]
+let ``Sibling elements giving tags to a required handler in a type of its own are checked`` () =
+    let typed, unfolds = Unifier.countingRecursiveUnfolds 100 (fun () -> clean (elements "onClick: a" "[#onClick(onClick)]"))
+    Assert.Equal("() -> Html(#increment | #decrement)", asciiTypeIn typed "view")
+    Assert.InRange(unfolds, 0, 50)

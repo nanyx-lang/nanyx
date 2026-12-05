@@ -143,6 +143,25 @@ module HostPackages =
             File.WriteAllText(Path.Combine(directory, programFile), program + "\n")
         | None -> ()
 
+    /// Copies `file` to `target`, over any file there, reading it in a way that lets another process write or delete it
+    /// meanwhile, as an editor saving it while `nanyx run` copies it does, which `File.Copy` doesn't (#3795). The target
+    /// may be read at that moment, as `nanyx run`'s server reads it to serve it, so a write that can't open it is tried
+    /// again a few times. False when `file` is gone, as a file deleted after it was listed is.
+    let private copyLettingWritersIn (file: string) (target: string) : bool =
+        let rec attempt (left: int) =
+            try
+                use source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite ||| FileShare.Delete)
+                use written = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.Read)
+                source.CopyTo written
+                true
+            with
+            | :? FileNotFoundException
+            | :? DirectoryNotFoundException -> false
+            | :? IOException when left > 0 ->
+                System.Threading.Thread.Sleep 20
+                attempt (left - 1)
+        attempt 10
+
     /// Writes the files of the package in `root`'s `staticDirectory`, if it has one, into `directory`, beside a program
     /// built for a host with a runner, each at its path there and over any file there, a runner's included: so a package
     /// gives its page stylesheets, images and fonts, or a page of its own. Gives the files it wrote.
@@ -152,8 +171,7 @@ module HostPackages =
             [ for file in Directory.GetFiles(source, "*", SearchOption.AllDirectories) do
                   let target = Path.Combine(directory, Path.GetRelativePath(source, file))
                   Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
-                  File.Copy(file, target, true)
-                  target ]
+                  if copyLettingWritersIn file target then target ]
         else []
 
     /// The error for naming the package `name` as a host when its manifest doesn't declare it one.

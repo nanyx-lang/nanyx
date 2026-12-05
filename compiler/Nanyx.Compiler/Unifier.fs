@@ -229,6 +229,37 @@ module Unifier =
         | TyTag(name, _) -> name
         | _ -> tyToString ty
 
+    /// How many times two references to recursive aliases have been unfolded, and how many may be, where
+    /// `countingRecursiveUnfolds` asks for it.
+    let private recursiveUnfolds = System.Threading.AsyncLocal<(int ref * int) option>()
+
+    /// Runs `action`, giving what it gives and how many times the unifier unfolded two references to recursive aliases
+    /// to compare what they stand for, on its own thread and those it starts. Past `limit` it raises, so that a test of
+    /// a program the unifier once unfolded without end fails rather than hangs (#3765).
+    let countingRecursiveUnfolds (limit: int) (action: unit -> 'T) : 'T * int =
+        let count = ref 0
+        recursiveUnfolds.Value <- Some (count, limit)
+        try
+            let result = action ()
+            result, count.Value
+        finally
+            recursiveUnfolds.Value <- None
+
+    /// Counts an unfolding, where `countingRecursiveUnfolds` asks for it.
+    let private noteRecursiveUnfold () =
+        match recursiveUnfolds.Value with
+        | Some (count, limit) ->
+            count.Value <- count.Value + 1
+            if count.Value > limit then invalidOp $"The unifier unfolded recursive aliases more than {limit} times"
+        | None -> ()
+
+    /// `ty` with the members of each union in it in one order, by tag name, so that two unions of the same members are
+    /// equal however they were written.
+    let rec private unionsInOrder (ty: Ty) : Ty =
+        match ty with
+        | TyUnion items -> TyUnion(items |> List.map unionsInOrder |> List.sortBy tagUnionKey)
+        | _ -> Ty.map unionsInOrder ty
+
     let private normalizeUnionItems (items: Ty list) =
         items
         |> List.fold (fun acc ty ->
@@ -958,11 +989,15 @@ module Unifier =
                     fail (fieldsMessage origin lFields rFields (lKeys - rKeys) (rKeys - lKeys) left right) origin kind
             // Two references to recursive aliases are compared by what they stand for, taking them to agree while that
             // is checked: unfolded, they may hold the same two references again, which agree if nothing else differs.
+            // Two that the substitution so far makes the same type, but for the order of a union's members, agree: so
+            // `Html(#dec | #inc | r)` and `Html(#inc | #dec | r)`, which joining the two unions makes with a new rest
+            // each time it unfolds them, are not unfolded again and again (#3765).
             let unfoldBoth kind origin l r rest =
-                if assumed.Contains((l, r)) then
+                if assumed.Contains((l, r)) || unionsInOrder (applyIn subst l) = unionsInOrder (applyIn subst r) then
                     loop subst rest
                 else
                     assumed.Add((l, r)) |> ignore
+                    noteRecursiveUnfold ()
                     let result = loop subst (alike (RecursiveAliases.underlying l, RecursiveAliases.underlying r, kind, origin) :: rest)
                     assumed.Remove((l, r)) |> ignore
                     result
