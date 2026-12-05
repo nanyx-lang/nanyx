@@ -26,4 +26,13 @@ context HostRuntime = protected ()
 The capability that marks the host. It has no members: every foreign function, and every function
 of `nanyx/host.memory`, requires it, so only the host's code can call them.
 
+## `shown`
+
+```nanyx fragment
+def shown: [HostRuntime] a -> string
+```
+
+`value` as `dbg` writes it, whatever its type: `(count = 2, message = #none)`. A host shows a
+program's values with it, as the browser host's timeline gives its models and messages to the page.
+
 <!-- End of the generated reference. -->

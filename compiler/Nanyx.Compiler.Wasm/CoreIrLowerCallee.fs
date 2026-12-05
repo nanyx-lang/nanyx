@@ -88,10 +88,10 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, r
                 cache[name] <- found
                 found
 
-    /// The type variables of the values the definition `name` prints, with `dbg`, `assert` or a host's `shown`, of those the lambdas it
-    /// makes print, and of those it gives a definition that prints. A value is printed by its type's printer, and types that share an IR type print differently, `int` and
-    /// `Instant`, so the types these stand for are part of the definition's key, as those a `Type` value stands for are
-    /// (see `SpecKey.Described`).
+    /// The type variables of the values the definition `name` prints, with `dbg`, `assert` or a host's `shown`, of those
+    /// the lambdas it makes print, and of those it gives a definition that prints. A value is printed by its type's
+    /// printer, and types that share an IR type print differently, `int` and `Instant`, so the types these stand for are
+    /// part of the definition's key, as those a `Type` value stands for are (see `SpecKey.Described`).
     let printedVariables =
         let cache = System.Collections.Generic.Dictionary<string, Set<int>>()
         let rec printed (visiting: Set<string>) (name: string) =

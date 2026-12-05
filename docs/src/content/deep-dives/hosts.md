@@ -314,6 +314,16 @@ in progress.
   its properties as pairs, its flags that are there, its styles as one declaration list, its key or `null`, its handlers
   as pairs of event and number, and its children. The host escapes only `\` and `"`; the page escapes control
   characters before it parses.
+- **The timeline.** In development, which `nanyx:browser`'s `development` says (the page is when `nanyx run` answers its
+  reload path), the loop keeps a `Session`: the model, the timeline as `Step`s, newest first, with how many there are and
+  how many were dropped past `timelineLimit`, whether the app is paused and the step shown. Before it takes an event it
+  asks for a command with `nextCommand`, whose step `commandStep` gives, and answers it with `answerCommand` (see
+  `Command`): a message or a model is written with `nanyx/host`'s `shown`, `dbg`'s printer for its type, and a view as
+  `render` writes one. Pausing tells the worker with `paused`, so that its `wait` doesn't give back at once for a task
+  that has finished, which `finishedMessage`, not asked while paused, holds. Around each `update`, `answersBegin` and
+  `answersEnd` mark what `Random`, `Clock` and `Http` tell the page with `answered`; the worker keeps those lines only
+  between the two, and `takeAnswers` gives them back to the step. They go through the worker because a context's member
+  can't yet call another context's member, nor a context provided in `memory` reach a task started there.
 - **The browser host's runner.** `runner/index.html` imports `nanyx-page.js`, whose `start(container)` reads
   `program.json` (which `HostPackages.writeRunner` writes beside any host's runner, naming the module and giving the
   host's settings), titles the page with the `title` setting or the module's name, links each of the `stylesheets`

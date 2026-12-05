@@ -20,13 +20,13 @@ let private onlyReadAndRebuilt (record: Var) (size: int) (e: Expr) =
     let mutable uses = 0
     let mutable reads = 0
     let mutable rebuilt = false
-    for node in allExprs e do
+    e |> iterExprs (fun node ->
         uses <- uses + (directAtoms node |> List.filter (function AVar var -> var.Id = record.Id | _ -> false) |> List.length)
         uses <- uses + (directVars node |> List.filter (fun var -> var.Id = record.Id) |> List.length)
         match node.Kind with
         | Field(AVar var, _) when var.Id = record.Id -> reads <- reads + 1
         | MakeRecord _ when recordBlock node.Type = Some size -> rebuilt <- true
-        | _ -> ()
+        | _ -> ())
     rebuilt && uses = reads
 
 /// `e` with each read of a field of `record` the name `bound` gives for its slot.
@@ -47,12 +47,12 @@ let rec private withFieldsBound (record: Var) (bound: Map<int, Var>) (e: Expr) :
 
 /// The slots of `record` that `e` reads.
 let private slotsRead (record: Var) (e: Expr) =
-    allExprs e
-    |> Seq.choose (fun node ->
+    e
+    |> chooseExprs (fun node ->
         match node.Kind with
         | Field(AVar var, slot) when var.Id = record.Id -> Some slot
         | _ -> None)
-    |> Set.ofSeq
+    |> Set.ofList
 
 type private Rewriter(firstId: int) =
     let mutable nextId = firstId
@@ -96,7 +96,7 @@ type private Rewriter(firstId: int) =
                     let matched = Expr.make (Match([ record ], [ { Patterns = [ pattern ]; Body = body } ])) rest.Type
                     // A temporary is evaluated where it is used, in the chain it is bound in: one bound before the match
                     // and used in its arm is made a local, evaluated where it is bound (as the inliner makes one).
-                    let used = allExprs body |> Seq.collect (fun node -> (directAtoms node |> List.choose (function AVar var -> Some var.Id | _ -> None)) @ (directVars node |> List.map _.Id)) |> Set.ofSeq
+                    let used = body |> chooseExprs (fun node -> Some ((directAtoms node |> List.choose (function AVar var -> Some var.Id | _ -> None)) @ (directVars node |> List.map _.Id))) |> List.concat |> Set.ofList
                     let waiting =
                         before
                         |> List.choose (fun link ->

@@ -794,8 +794,9 @@ module Expr =
 
     /// The expressions directly inside `e`, in the order its code runs them: a let's or a do's value and then what
     /// follows it, an if's branches, each arm's guards and then its body, a loop's condition and body, and what a
-    /// count instruction wraps. An instruction on atoms has none. A walk over the IR recurses through these, and a rewrite
-    /// through `map`, so a new case is added to those two and nowhere else. What follows a link of a chain is the last child, and a function's body is
+    /// count instruction wraps. An instruction on atoms has none. A walk over the IR recurses through these, or pushes
+    /// them with `pushChildren`, and a rewrite goes through `map`, so a new case is added to those three and nowhere else.
+    /// What follows a link of a chain is the last child, and a function's body is
     /// a chain as long as the function: a walk must recurse into the last child in tail position (or walk the chain in
     /// a loop, see `Chain`), or a long function overflows the stack.
     let children (e: Expr) : Expr list =
@@ -833,6 +834,56 @@ module Expr =
         | Crash _
         | CrashWith _
         | Probe _ -> []
+
+    /// Pushes the expressions directly inside `e` onto `pending`, in the order `children` gives them, without making a
+    /// list of them: what a walk that keeps a stack of its own visits next (see `CoreIrRewrite.iterExprs`). A match's
+    /// guards are gathered from its patterns as `children` gathers them.
+    let pushChildren (pending: System.Collections.Generic.Stack<Expr>) (e: Expr) : unit =
+        match e.Kind with
+        | Let(_, value, body)
+        | Do(value, body) ->
+            pending.Push value
+            pending.Push body
+        | If(_, ifTrue, ifFalse) ->
+            pending.Push ifTrue
+            pending.Push ifFalse
+        | Match(_, arms) ->
+            for arm in arms do
+                for pattern in arm.Patterns do
+                    for _, guard in Pattern.guards pattern do
+                        pending.Push guard
+                pending.Push arm.Body
+        | ForEach loop -> pending.Push loop.Body
+        | While loop ->
+            pending.Push loop.Condition
+            pending.Push loop.Body
+        | Dup(_, body)
+        | Drop(_, body)
+        | DropAfter(body, _)
+        | Release(_, body)
+        | Reuse(_, body)
+        | FreeToken(_, body) -> pending.Push body
+        | Atom _
+        | Prim _
+        | Call _
+        | MakeTag _
+        | MakeRecord _
+        | Field _
+        | UpdateRecord _
+        | Assign _
+        | SetField _
+        | MakeList _
+        | CallRuntime _
+        | CopyArrayInto _
+        | CallImport _
+        | MakeClosure _
+        | CallClosure _
+        | Interpolate _
+        | Dbg _
+        | FloatConstant _
+        | Crash _
+        | CrashWith _
+        | Probe _ -> ()
 
     /// `e` with `f` applied to each expression directly inside it, those `children` gives, in the same order. Mapping
     /// a link of a chain maps what follows it too, so a pass that rewrites a long chain splits it (see `Chain`) and
@@ -876,32 +927,64 @@ module Expr =
             | Probe _ -> e.Kind
         { e with Kind = kind }
 
+/// Stacks of expressions that walks of the IR borrow and give back, so that a walk allocates nothing for each node it
+/// visits, and a stack grows once on a thread rather than from empty for each walk. One is borrowed for each walk in
+/// progress, as a walk may start another.
+module ExprStacks =
+    let private free =
+        new System.Threading.ThreadLocal<System.Collections.Generic.Stack<System.Collections.Generic.Stack<Expr>>>(fun () ->
+            System.Collections.Generic.Stack())
+
+    /// A stack, empty, for a walk to use until it gives it back.
+    let rent () : System.Collections.Generic.Stack<Expr> =
+        let stacks = free.Value
+        if stacks.Count > 0 then stacks.Pop() else System.Collections.Generic.Stack<Expr>(64)
+
+    /// Gives back `stack`, which a walk borrowed with `rent`, emptied, so that it holds on to nothing the walk visited.
+    let giveBack (stack: System.Collections.Generic.Stack<Expr>) =
+        stack.Clear()
+        free.Value.Push stack
+
 /// The statements of a block: a chain of `Let`s, `Do`s, `Dup`s, `Drop`s, `Release`s and `FreeToken`s, each followed by the next. A
 /// function's body is a chain as long as the function, so a pass walks one in a loop, and recurses only as deep as an
 /// expression nests.
 module Chain =
-    /// The expression that follows `e` in a chain, if `e` is a link of one.
-    let next (e: Expr) : Expr option =
+    /// The expression that follows `e` in a chain, if `e` is a link of one, as a value option, which a walk of a long
+    /// chain allocates nothing for.
+    let nextLink (e: Expr) : Expr voption =
         match e.Kind with
         | Let(_, _, next)
         | Do(_, next)
         | Dup(_, next)
         | Drop(_, next)
         | Release(_, next)
-        | FreeToken(_, next) -> Some next
-        | _ -> None
+        | FreeToken(_, next) -> ValueSome next
+        | _ -> ValueNone
+
+    /// The expression that follows `e` in a chain, if `e` is a link of one.
+    let next (e: Expr) : Expr option =
+        match nextLink e with
+        | ValueSome following -> Some following
+        | ValueNone -> None
 
     /// The links of the chain `e` starts, outermost first, and the expression the chain ends in (`e` itself when it
-    /// starts none).
+    /// starts none). The links are kept on a stack borrowed for the walk (see `ExprStacks`), and the list is built from
+    /// the last link back, a cell for each.
     let split (e: Expr) : Expr list * Expr =
-        let links = ResizeArray<Expr>()
-        let mutable current = e
-        let mutable following = next e
-        while following.IsSome do
-            links.Add current
-            current <- following.Value
-            following <- next current
-        List.ofSeq links, current
+        let links = ExprStacks.rent ()
+        try
+            let mutable current = e
+            let mutable following = nextLink e
+            while following.IsSome do
+                links.Push current
+                current <- following.Value
+                following <- nextLink current
+            let mutable outermostFirst = []
+            while links.Count > 0 do
+                outermostFirst <- links.Pop() :: outermostFirst
+            outermostFirst, current
+        finally
+            ExprStacks.giveBack links
 
     /// `link` with `following` in place of the expression that follows it.
     let relink (link: Expr) (following: Expr) : Expr =

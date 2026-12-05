@@ -75,8 +75,8 @@ let private armsOnCodes (newVar: string -> IrType -> Var) (tags: (string * IrTyp
 
 /// Whether `var` is read anywhere in `e`.
 let private reads (var: Var) (e: Expr) =
-    allExprs e
-    |> Seq.exists (fun e ->
+    e
+    |> existsExpr (fun e ->
         (directAtoms e |> List.exists (function AVar v -> v.Id = var.Id | _ -> false))
         || (directVars e |> List.exists (fun v -> v.Id = var.Id)))
 
@@ -184,12 +184,11 @@ let rec private rewriteSites (candidates: Map<string, (string * IrType option) l
 
 /// The names of the second versions `e` calls.
 let private partsCalled (e: Expr) : string list =
-    allExprs e
-    |> Seq.choose (fun e ->
+    e
+    |> chooseExprs (fun e ->
         match e.Kind with
         | Call(name, _) when isPartsName name -> Some name
         | _ -> None)
-    |> List.ofSeq
 
 /// `definitions` and `start`, with each call a match takes apart at once calling the second version of the function it
 /// calls, the second version of each such function, and the function itself made a wrapper that calls it and builds the
