@@ -33,8 +33,9 @@ the host can keep. Models are immutable and share the parts they have in common,
 - **Inspecting a step.** Its message, and its model as a tree, with what differs from the step before marked.
 - **Down to statements.** **Debug this update** runs that one `update(model n-1, message n)` under the debugger, its
   effects answered from the timeline, with stepping backwards: one call, not a run from the start.
-- **Saving.** A timeline is a file, of the program's hash, its messages and its effects' answers. Opening it replays the
-  messages from `init`, paused at the end, to scrub. Attached to a bug report, it shows what the reporter did.
+- **Saving.** A timeline is a file, of the shape hashes of the build's types, its messages and its effects' answers.
+  Opening it replays the messages from `init`, paused at the end, to scrub. Attached to a bug report, it shows what the
+  reporter did. Built ([Saving a timeline](../advanced/hosts#saving-a-timeline)).
 
 # In the editor
 
@@ -67,7 +68,9 @@ A deployed page doesn't relay: it keeps no timeline, and nothing answers its ask
 2. **The Timeline view** in VS Code: done ([#3777](https://github.com/nanyx-lang/nanyx/issues/3777)), reaching the page
    through `nanyx run`'s relay.
 3. **Debug this update** under the debugger ([#3778](https://github.com/nanyx-lang/nanyx/issues/3778)).
-4. **Saving a timeline and opening it again** ([#3779](https://github.com/nanyx-lang/nanyx/issues/3779)).
+4. **Saving a timeline and opening it again**: done ([#3779](https://github.com/nanyx-lang/nanyx/issues/3779)). The page
+   and the Timeline view save it, its messages written through their types' descriptions with the build's shape hashes,
+   and `nanyx run --replay <file>` opens it, refusing another build's types (NYX0320) unless `--live`.
 
 Steps 2 to 4 each need step 1 and not each other.
 

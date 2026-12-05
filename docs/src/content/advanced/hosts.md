@@ -429,6 +429,24 @@ view; `resume()`, from where it was; and `resumeFrom(n)`, from step *n*'s model,
 Timeline view is built on it: `nanyx run` relays its commands to the page, as lines such as `model 3`, and the page's
 answers back ([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)).
 
+### Saving a timeline
+
+A timeline is saved to a file and opened again later, as a [recording](../standard-tools/recording) is: attached to a
+bug report, it shows what the reporter did. `nanyxTimeline.save()` gives the file's text, and `download()` saves it as
+`timeline.nyxtimeline`; the Timeline view's **Save** does the same. The file holds the timeline's messages and what
+their effects were answered with, each message written through its type's description, as a reload writes it, and the
+shape hashes of the build's model's and messages' types. It holds no model.
+
+`nanyx run --replay <file>` opens it: the page makes the model again by replaying the messages from `init`, each
+`update`'s effects answered from the file, and pauses at the last step, with every step to look at in the Timeline
+view, as if the app had just run them. A file saved by a build whose model's or messages' types differ is refused
+([NYX0320](../standard-tools/errors#nyx0320-recording-of-another-program)); with `--live` too, its messages are read as
+this build's types are, as a reload reads them, and the replay goes on live from the first effect the new code asks for
+that the file doesn't have. A file that isn't a saved timeline is [NYX0322](../standard-tools/errors#nyx0322-unreadable-recording).
+A page opened while it is served opens the timeline again, and so does each fresh page, until a build changes the app's
+types; a reload for a new build keeps the model as any reload does. A timeline that dropped its oldest steps, past the
+1000 it keeps, can't be replayed, and opens as the app starts, from `init`.
+
 ## Reloading an app
 
 When `nanyx run` builds the app again, the page reloads and the app keeps its model, so a form half filled in is still

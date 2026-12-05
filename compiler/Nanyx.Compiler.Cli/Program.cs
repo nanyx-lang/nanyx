@@ -389,8 +389,9 @@ internal static partial class CliCommands
         {
             var pageRefused = memoryCheck == MemoryCheck.Check ? "--check-memory" : memoryCheck == MemoryCheck.Report ? "--memory"
                 : profile is not null ? "--profile" : dbgTo is not null ? "--dbg-to" : filesInMemory ? "--files-in-memory"
-                : debug is not null ? "--debug" : record is not null ? (record.Record is not null ? "--record" : "--replay") : null;
-            return ServePage(shell, package, single is null ? [] : [single], host, pageRefused);
+                : debug is not null ? "--debug" : record?.Record is not null ? "--record" : null;
+            // `--replay` opens a saved timeline of the app (see `ServePage`).
+            return ServePage(shell, package, single is null ? [] : [single], host, pageRefused, record);
         }
 
         if (filesInMemory)

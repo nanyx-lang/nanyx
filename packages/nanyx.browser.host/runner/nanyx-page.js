@@ -22,7 +22,7 @@ const escapeControls = (json) =>
   json.replace(/[\u0000-\u001f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
 /** The numbers of the host's commands to its timeline (see its `Command`). */
-const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9, save: 10 };
+const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9, save: 10, timeline: 12 };
 
 /**
  * Runs the program in `container`, an element the page owns, on a page titled and styled as its manifest's settings
@@ -47,7 +47,8 @@ export async function start(container) {
   }
   const module = await WebAssembly.compileStreaming(fetch(new URL(program.module, base)));
   const shapes = shapesOf(module);
-  const carried = development ? carriedFrom(shapes) : undefined;
+  // What the last build kept for this one, or else a saved timeline `nanyx run --replay` opens.
+  const carried = development ? carriedFrom(shapes) ?? (await openedTimeline()) : undefined;
   const shared = new SharedArrayBuffer(header + textCapacity);
   const numbers = new Int32Array(shared, 0, 4);
   const answerText = new Uint8Array(shared, header, textCapacity);
@@ -169,6 +170,9 @@ export async function start(container) {
         command?.resolve(data.text);
         break;
       }
+      case "paused":
+        paused = data.paused;
+        break;
       case "note":
         console.warn(data.text);
         break;
@@ -196,7 +200,7 @@ export async function start(container) {
         commands.push({ code, step, resolve });
         wake();
       });
-    globalThis.nanyxTimeline = timelineOf(send);
+    globalThis.nanyxTimeline = timelineOf(send, shapes);
     relayTimeline(globalThis.nanyxTimeline);
     // The app writes its model and its messages, and the page keeps them, with the module's shapes, for the next build.
     leaving.save = async (replay) => {
@@ -236,15 +240,34 @@ function carriedFrom(shapes) {
   return `(mode=#${mode},saved=${last.saved})`;
 }
 
+/** What a saved timeline's file says it is, and the version of its layout. */
+const timelineFormat = "nanyx-timeline";
+const timelineVersion = 1;
+
+/** Where `nanyx run --replay <file>` gives the page the timeline it opens, which it has checked fits this build. */
+const openedPath = "/__nanyx/opened";
+
+/**
+ * The saved timeline `nanyx run --replay` opens, for the app to start from, as the host reads it: `(mode=#opened,saved=…)`,
+ * whose messages it replays from `init` before it pauses at the last step. Undefined where none is opened.
+ */
+async function openedTimeline() {
+  const text = await textOf(openedPath);
+  if (text === null || text === "") return undefined;
+  return `(mode=#opened,saved=${JSON.parse(text).saved})`;
+}
+
 /**
  * The timeline's commands, each a promise of the host's answer, which `send` gives it: how many steps there are; a
  * step's message, what its effects were answered with and its model, as `dbg` writes them; its model's view, as the page
  * draws it; to pause the app, pause it showing a step, and resume it from where it was or from a step, dropping the
  * steps after it; and to reload the page replaying the app's messages from `init`, even when its model's type is
- * unchanged. A step is numbered from 0, `init`'s. Each answer says what went wrong, for a step there isn't.
+ * unchanged; and to save the timeline, the file's text, its messages and their effects' answers as the host writes them,
+ * with the module's `shapes`, or to download that file. A step is numbered from 0, `init`'s. Each answer says what went
+ * wrong, for a step there isn't.
  * `lastReload` is what the page's last reload did, as `nanyx run` prints it: `Kept the model`.
  */
-function timelineOf(send) {
+function timelineOf(send, shapes) {
   return {
     count: async () => Number(await send(commandCodes.count, 0)),
     message: (step) => send(commandCodes.message, step),
@@ -259,6 +282,14 @@ function timelineOf(send) {
     resume: () => send(commandCodes.resume, 0),
     resumeFrom: (step) => send(commandCodes.resumeFrom, step),
     replayFromStart: () => fetch(replayPath, { method: "POST" }).then(() => undefined),
+    save: async () => JSON.stringify({ format: timelineFormat, version: timelineVersion, shapes, saved: await send(commandCodes.timeline, 0) }, null, 2),
+    download: async function (name = "timeline.nyxtimeline") {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([await this.save()], { type: "application/json" }));
+      link.download = name;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    },
     lastReload: null,
   };
 }
@@ -288,6 +319,7 @@ async function relayTimeline(timeline) {
         return timeline[name](step);
       case "pause":
       case "resume":
+      case "save":
         return timeline[name]();
       default:
         return `There is no command ${name}`;
