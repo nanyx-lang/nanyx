@@ -6,7 +6,8 @@ open NyxCompiler.InferState
 /// A `use` may give a context's member a lambda that needs more contexts than the member's type declares, as
 /// `use Log(log = { m -> println(m) })` does for `log: string -> ()`. The member keeps its declared type, so `m` takes
 /// `string` from it, and the contexts the lambda needs besides are required where the `use` is written, as a Koka or
-/// Flix handler's clauses add their effects to the place where the handler is installed. Like any lambda, it is checked
+/// Flix handler's clauses add their effects to the place where the handler is installed: by the lambda the `use` is in,
+/// a `memory` block's among them, unless a `use` in that lambda loads them, as a call there is (#3804). Like any lambda, it is checked
 /// where it is made against the contexts there (see `LambdaContexts`), so it runs with the instances in scope at the
 /// `use`, and the backend's `CoreIrLowerMembers.coerce` captures them where it is given. A function given by its name,
 /// `use Log(log = shout)`, is taken in the same way when an instance of each context it needs besides is in scope
@@ -82,7 +83,8 @@ module internal UseDischarge =
                         else
                             fitted, extras
                     | _ -> fitted, extras) (given, [])
-            TyRecord(fitted, FieldOrder(fields |> List.choose (function NamedField(name, _) -> Some name | PositionalField _ -> None))), LambdaContexts.record (List.distinct extras) state
+            TyRecord(fitted, FieldOrder(fields |> List.choose (function NamedField(name, _) -> Some name | PositionalField _ -> None))),
+            LambdaContexts.recordUnsupplied env (List.distinct extras) state
         | _ -> inputTy, state
 
     /// The type of `members`, the members of `use C(T)(members)`, inferred as `valueTy`, as one that fits `declaredTy`,

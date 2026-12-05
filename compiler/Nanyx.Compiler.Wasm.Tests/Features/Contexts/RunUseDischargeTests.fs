@@ -132,3 +132,23 @@ def each: list(int), ([Emit(int)] int -> ()) -> int = { xs, f ->
 println([1, 2, 3] \each { x -> emit(x) })
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "3\n"
+[<Fact>]
+let ``Run - a use's member starts a task that reads a Clock a use earlier in the same memory block loads`` () =
+    // #3804: the memory block does not require `Clock`, which the task the member starts reads.
+    let source = """import nanyx/clock as (Clock)
+
+context Later = (startLater: [Async] ([Async, Clock] () -> int) -> ())
+
+def run: [Async, Console] ([Async, Clock, Later] () -> ()) -> () = { body ->
+  memory {
+    mut pending = []
+    use Clock(now = { _ -> Instant.epoch }, ticks = { _ -> 5ms }, sleep = { _ -> () })
+    use Later(startLater = { work -> pending := [Async.start({ work() }), ...pending] })
+    body()
+    for pending | task -> println(Async.await(task))
+  }
+}
+
+run({ startLater({ if ticks() == 5ms then 5 else 0 }) })
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "5\n"
