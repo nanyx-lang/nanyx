@@ -556,20 +556,15 @@ module internal ModuleLinking =
         |> Map.fold (fun acc key value ->
             if Map.containsKey key acc then acc else acc |> Map.add key value) target
 
-    /// Brings an imported module's exported values into scope, as references to their symbols (`symbols`, by name).
-    /// Every type variable left in an exported type is quantified, so each use takes fresh ones. The imported
-    /// module numbered its variables separately from the importer, so they are first renumbered below zero, where
-    /// the importer never numbers one: a quantified variable that shared an id with one of its fresh replacements
-    /// would be replaced twice.
-    let internal extendEnvWithImport (env: TypeEnv) (qualifierOpt: string option) (types: Map<string, Ty>) (symbols: Map<string, SymbolId>) =
-        let quantify ty =
-            // A context variable keeps its name, which a call binds it by (see `ContextVariables`).
-            let contextVariables = FunctionContexts.variablesIn ty
-            let renumbered =
-                TypeEnv.freeTyVars ty
-                |> Seq.mapi (fun index id -> id, TyVar (TyVar.ordinary (-(index + 1)) (contextVariables |> Map.tryFind id |> Option.flatten)))
-                |> Map.ofSeq
-            TypeEnv.generalize TypeEnv.empty (Unifier.apply renumbered ty)
-        types
-        |> Map.fold (fun acc name ty ->
-            acc |> TypeEnv.declare (importedName qualifierOpt name) (symbols |> Map.tryFind name) (quantify ty)) env
+    /// The type `ty` of an imported module's exported value as the importer's scope binds it: every type variable left in
+    /// it is quantified, so each use takes fresh ones. The imported module numbered its variables separately from the
+    /// importer, so they are first renumbered below zero, where the importer never numbers one: a quantified variable
+    /// that shared an id with one of its fresh replacements would be replaced twice.
+    let internal quantifyImported (ty: Ty) : TypeScheme =
+        // A context variable keeps its name, which a call binds it by (see `ContextVariables`).
+        let contextVariables = FunctionContexts.variablesIn ty
+        let renumbered =
+            TypeEnv.freeTyVars ty
+            |> Seq.mapi (fun index id -> id, TyVar (TyVar.ordinary (-(index + 1)) (contextVariables |> Map.tryFind id |> Option.flatten)))
+            |> Map.ofSeq
+        TypeEnv.generalize TypeEnv.empty (Unifier.apply renumbered ty)
