@@ -364,12 +364,20 @@ in progress.
   of its asks, loads one whose text changed again in its place, so the app keeps its model; any other file adds one to
   the number, and the page reloads. Options that change how a program runs
   (`--debug`, `--check-memory`, `--profile`, `--record` and the like) are refused for such a package.
+  The server also relays the editor's commands for the app's timeline to its page (`SiteServer`'s `TimelineRelay`, one
+  for each directory served), since the editor can't reach the page but both reach the server: the editor posts a
+  command, a line such as `model 3`, to `SiteServer.timelinePath`, `/__nanyx/timeline`, and waits up to 5 seconds for the
+  answer, or is answered 504; the page, in development, asks `/__nanyx/timeline/next` for a command, which the server
+  waits up to 20 seconds to give, as its number and the command on two lines, or 204, runs it through `nanyxTimeline`
+  (`relayTimeline` in `nanyx-page.js`), and posts the number and its answer to `/__nanyx/timeline/answer`. A command whose
+  editor stopped waiting is dropped, not given to a page that asks later. The HTTP host's server answers these paths for
+  its client too (`SiteServer.isOwnPath`).
   `nanyx run --watch` and `nanyx test --watch` (`RunWatching.cs`) watch with the same `SourceWatcher`, and run any program
   again in the same process on each change. The shell's `Stop` stops a run still going: `WasmRunner.runBinaryUntil`, and
   `WasmTester.run` for tests, interrupt the store at the next epoch once it is cancelled, and the run ends as `Stopped`.
   An HTTP server whose host's `client` setting names a browser app serves it too (`Nanyx.Compiler.Cli/ServeClient.cs`):
   the app is built into the server's `out/client`, and `WasmServer.serve`, given it as a `ClientSite`, answers
-  `SiteServer.reloadPath` without the program and, where the program answers a 404, the client's file with
+  `SiteServer.reloadPath` and the timeline's relay without the program and, where the program answers a 404, the client's file with
   `SiteServer.tryAnswer`. A `SourceWatcher` on the client's directories that the server doesn't depend on builds it again
   while the server serves; the build's number counts the client's builds in the process, so it goes on rising across
   the restarts of `nanyx run --watch`, and a page reloads after one too.

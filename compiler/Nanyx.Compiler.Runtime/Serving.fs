@@ -271,11 +271,12 @@ module WasmServer =
             report $"error: the program stopped while answering {what}: {stoppedText why}"
             reply context 500 [ "Content-Type", "text/plain; charset=utf-8" ] (Encoding.UTF8.GetBytes "Internal Server Error")
 
-    /// `answerWithProgram`, but that with `client`, the number of the client's build is answered at
-    /// `SiteServer.reloadPath` without the program, which the page asks for twice a second.
+    /// `answerWithProgram`, but that with `client`, the server's own paths are answered without the program: the number
+    /// of the client's build at `SiteServer.reloadPath`, which the page asks for twice a second, and the relay of its
+    /// timeline (see `SiteServer.isOwnPath`).
     let private answer engine module' table io arguments keyValue gate report tracing listener (client: ClientSite option) (context: HttpListenerContext) =
         match client with
-        | Some client when context.Request.Url.AbsolutePath = SiteServer.reloadPath -> SiteServer.tryAnswer client.Directory client.Build context |> ignore
+        | Some client when SiteServer.isOwnPath context.Request.Url.AbsolutePath -> SiteServer.tryAnswer client.Directory client.Build context |> ignore
         | _ -> answerWithProgram engine module' table io arguments keyValue gate report tracing listener client context
 
     /// A request's trace replayed (see `replay`): how the instance ended, the response it gave, as its status, headers and

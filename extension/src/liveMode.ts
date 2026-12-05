@@ -12,6 +12,7 @@ import { isOn, LiveInfo, liveArguments, LiveShow, LiveTarget, liveTestArguments,
 import { watchTask } from "./liveTask";
 import { TestExplorer } from "./testController";
 import { liveTestLine } from "./tests";
+import { servedAddress } from "./timelineClient";
 
 /** The command that starts live mode for the active file's script or package. */
 export const COMMAND_START_LIVE = "nanyx.startLiveMode";
@@ -79,7 +80,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     private readonly client: () => LanguageClient | undefined,
     private readonly dbg: DbgView,
     private readonly entered: EnteredView,
-    private readonly tests: TestExplorer
+    private readonly tests: TestExplorer,
+    private readonly servedAt: (address: string) => void
   ) {
     this.view = vscode.window.createTreeView("nanyx.live", { treeDataProvider: this });
     this.disposables.push(
@@ -380,7 +382,12 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
         report = { functions: [], entered: [] };
         reading = setInterval(read, readEvery);
       },
-      ended: runEnded
+      ended: runEnded,
+      // A browser app's page is served, and the Timeline view reaches its timeline there.
+      stderrLine: (line) => {
+        const address = servedAddress(line);
+        if (address !== undefined) this.servedAt(address);
+      }
     });
     const live: LiveTask = {
       name,

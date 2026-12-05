@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.72",
+  "version": "0.9.73",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -126,9 +126,24 @@
           "id": "nanyx.traces",
           "name": "Traces"
         }
+      ],
+      "debug": [
+        {
+          "type": "webview",
+          "id": "nanyx.timeline",
+          "name": "Timeline"
+        },
+        {
+          "id": "nanyx.timelineModel",
+          "name": "Timeline model"
+        }
       ]
     },
     "commands": [
+      {
+        "command": "nanyx.timeline.setAddress",
+        "title": "Nanyx: Set the address of the Timeline's app"
+      },
       {
         "command": "nanyx.startLiveMode",
         "title": "Nanyx: Start live mode",
@@ -467,6 +482,11 @@
           ],
           "default": "dbg",
           "markdownDescription": "What a live run shows in the editor. **Live mode** in the Nanyx sidebar and **Nanyx: Toggle showing every value** switch it."
+        },
+        "nanyx.timeline.address": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The address `nanyx run` serves the browser app at whose timeline the **Timeline** view shows, as `http://localhost:3000/`. Empty, it is the address live mode's task serves the app at, or else the browser host's, `http://localhost:3000/`. **Nanyx: Set the address of the Timeline's app** sets it."
         }
       }
     },

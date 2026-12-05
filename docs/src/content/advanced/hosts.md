@@ -424,8 +424,9 @@ The page asks for it through `nanyxTimeline`, which it makes in development, eac
 message, what its effects were answered with and its model, each as `dbg` writes it; `view(n)`, the view of step
 *n*'s model, as the page draws it, made without running anything else; `pause()`, after which no event reaches `update`
 and a task `later` started that finishes is held until the app resumes; `show(n)`, which pauses it showing step *n*'s
-view; `resume()`, from where it was; and `resumeFrom(n)`, from step *n*'s model, dropping the steps after it. The
-editor's Timeline view will be built on it ([Time-travel debugging](../work-in-progress/time-travel-debugging)).
+view; `resume()`, from where it was; and `resumeFrom(n)`, from step *n*'s model, dropping the steps after it. VS Code's
+Timeline view is built on it: `nanyx run` relays its commands to the page, as lines such as `model 3`, and the page's
+answers back ([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)).
 
 ## Styling an app
 
