@@ -32,7 +32,9 @@ internal static partial class CliCommands
         // will compile with them when it attaches. A dbg still gives what it prints to the runtime, which the console
         // runner leaves to the program and a server writes to its log.
         CodeGen.WasmOptions OptionsExporting(bool exportStart) => new CodeGen.WasmOptions(memoryCheck != MemoryCheck.Off, inlineCalls, false, SourceRoot(packageRoot), true, debugFrom is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: yieldAtEveryWait, frameDrops: false, showValuesIn: ListModule.OfSeq(OwnFiles(result, showValuesOf)));
-        var options = OptionsExporting(record is not null);
+        // Under `nanyx run --watch`, a run that can be recorded is, and the next replays it (see `RunReplayingLast`).
+        var replays = memoryCheck == MemoryCheck.Off && profile is null && debugFrom is null && record is null ? shell.Replays : null;
+        var options = OptionsExporting(record is not null || replays is not null);
         if (!TryEmitWat(shell, result, errors, out var wat, options, errorsDeferred, timings))
         {
             return 1;
@@ -89,6 +91,13 @@ internal static partial class CliCommands
             // A package's traces and store are kept under its root, and a script's beside it.
             var root = packageRoot ?? Path.GetDirectoryName(shell.FullPath(programArguments.Head))!;
             var keepsTraces = !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+            // Built with its start exported for a watched run's recording, which a served program has none of: it is
+            // built again as it is served, unless it is built so for its traces anyway.
+            if (replays is not null && !keepsTraces
+                && !(TryEmitWat(shell, result, errors, out wat, OptionsExporting(false), errorsDeferred, false) && TryAssemble(errors, wat, out wasm)))
+            {
+                return 1;
+            }
 
             // The build with its start exported, which a request's trace is kept and replayed through.
             byte[]? Traced() =>
@@ -124,6 +133,21 @@ internal static partial class CliCommands
         {
             var profiled = WasmRunner.runProfiled(shell.Io, programArguments, directories, wasm, FuncConvert.FromAction<FSharpResult<byte[], string>>(written => WriteProfile(shell, profile, written, errors)), dbg);
             return profiled.IsOk ? 0 : ReportRunError(profiled.ErrorValue, errors);
+        }
+
+        // A program a recording can hold replays the last run's (see `RunReplayingLast`); any other runs afresh.
+        if (replays is not null)
+        {
+            if (WasmRunner.unrecordable(wasm) is { IsOk: true } unrecordable && unrecordable.ResultValue.IsEmpty)
+            {
+                return RunReplayingLast(shell, replays, wasm, programArguments, directories, dbg, errors);
+            }
+
+            // Run as it is when it isn't watched: built again, with its start run as it is instantiated.
+            if (!(TryEmitWat(shell, result, errors, out wat, OptionsExporting(false), errorsDeferred, false) && TryAssemble(errors, wat, out wasm)))
+            {
+                return 1;
+            }
         }
 
         if (memoryCheck == MemoryCheck.Off)

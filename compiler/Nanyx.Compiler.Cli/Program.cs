@@ -54,6 +54,10 @@ internal sealed record Shell(string Directory, TextWriter Out, TextWriter Error,
     /// in place of a restart (see <see cref="ServedReloads"/>): none otherwise.</summary>
     public ServedReloads? Reloads { get; init; }
 
+    /// <summary>Under `nanyx run --watch`, the recording of the last run of a program that runs once, which the next
+    /// run is answered from (see <see cref="WatchedReplays"/>): none otherwise, or with `--no-replay`.</summary>
+    public WatchedReplays? Replays { get; init; }
+
     /// <summary>The process's current directory and its standard streams.</summary>
     public static Shell Process => new(System.IO.Directory.GetCurrentDirectory(), Console.Out, Console.Error, ProgramIo.Inherited);
 
@@ -278,7 +282,8 @@ internal static partial class CliCommands
     /// <param name="live">With --replay, go on live where the program asks for something the recording doesn't have, or the recording ends, rather than stopping: each call from there is made for real, and where it went live is written to stderr. The program may have changed since the recording was made.</param>
     /// <param name="noTraces">Keep no traces of a served program's requests. Without it, each request is kept in the project's .nanyx/traces, in full, to be shown and replayed in the editor, unless the CI environment variable is true.</param>
     /// <param name="filesInMemory">Run the program with its files in memory: it reads the real files until it writes, appends to or deletes them, and nothing it does reaches the disk. The program is built from its host's root for this, which the console host has.</param>
-    /// <param name="watch">Run the program, and again each time a source file or manifest of it or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, a line on stderr marks each run off, and a run's input is empty.</param>
+    /// <param name="watch">Run the program, and again each time a source file or manifest of it or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, a line on stderr marks each run off, and a run's input is empty. A program that runs once is recorded as it runs, and the next run, of the changed program, is given what the last one read, its input, files, HTTP responses and the clock, going on live where the new code asks for something else; a line says how many recorded calls it replayed, and where it went live.</param>
+    /// <param name="noReplay">With --watch, start each run afresh, reading its inputs as they are now, rather than answering it from the last run's recording: for a program whose run is long, which a replay would take as long to run again.</param>
     [Consolo("run")]
     public static int Run(
         [Consolo("check-memory")] bool checkMemory = false,
@@ -299,13 +304,20 @@ internal static partial class CliCommands
         [Consolo("live")] bool live = false,
         [Consolo("no-traces")] bool noTraces = false,
         [Consolo("watch")] bool watch = false,
+        [Consolo("no-replay")] bool noReplay = false,
         params string[] path)
     {
         var memoryCheck = memory ? MemoryCheck.Report : checkMemory ? MemoryCheck.Check : MemoryCheck.Off;
+        if (noReplay && !watch)
+        {
+            Shell.Process.Error.WriteLine("error: --no-replay says how --watch starts a run again: give it with --watch.");
+            return UsageError;
+        }
+
         if (watch)
         {
             return Unwatched(Shell.Process, (debug, "--debug"), (profile is not null, "--profile"), (memoryCheck != MemoryCheck.Off, "--check-memory or --memory"), (record is not null || replay is not null || live, "--record, --replay or --live"))
-                ?? RunWatching(Shell.Process, path, host, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], null, yieldAtEveryWait, dbgTo, filesInMemory, showValues, noTraces: noTraces));
+                ?? RunWatching(Shell.Process, path, host, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], null, yieldAtEveryWait, dbgTo, filesInMemory, showValues, noTraces: noTraces), replaysInputs: !noReplay);
         }
 
         if (!TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode))

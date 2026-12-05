@@ -422,7 +422,9 @@ terminal is brought to the front when you start live mode, not on every save; th
 terminal** button (and the command of that name) brings it forward any time. A live run is also
 [`--files-in-memory`](./command-line#nanyx-run): it reads the real files, and keeps what it writes, appends, makes and
 deletes in memory, so a save never changes a file on disk, and each run starts again from the real files. It is given
-no input, so `readLine` sees the end of input at once. Needs compiler 0.72.0 or later.
+no input, so `readLine` sees the end of input at once. Needs compiler 0.72.0 or later. A run after the first is given
+what the last run read, the clock and HTTP responses among it, as `nanyx run --watch` gives it, going on live where the
+changed code reads something else, and the terminal says what that replay cost.
 
 Live mode never starts by itself. **Nanyx: Start live mode** starts it for the active file's script or package, and
 the file's tests, each in its task, which runs them once and then on every save; on a script or package whose task is
