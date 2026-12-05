@@ -1,3 +1,4 @@
+[<Xunit.Collection(Nanyx.Compiler.Tests.TestSupport.processState)>]
 module Nanyx.Compiler.Tests.Features.Packages.LockfileAndCache
 
 open System.IO
