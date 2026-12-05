@@ -117,3 +117,34 @@ println(messages(outer))
 println(Html.toString(outer) == Html.toString(view))
 """
     Assert.Equal("[#todo(7, #add), #todo(7, #typed(milk))]\ntrue\n", output)
+
+[<Fact>]
+let ``Key.fromName reads the name the browser gives a key, and Html.map turns a key handler's message`` () =
+    let output =
+        printed
+            """import nanyx.html/key as (Key)
+
+println([" ", "Enter", "Escape", "Tab", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"] \map(Key.fromName))
+println(["q", "Q", "é", "🙂", "Shift", "F5", "PageDown", ""] \map(Key.fromName))
+
+def view: Html(#pressed(Key) | #released(Key)) = div([onKeyDown({ key -> #pressed(key) }), onKeyUp({ key -> #released(key) })], [])
+
+def outer: Html(#game(#pressed(Key) | #released(Key))) = Html.map(view, { msg -> #game(msg) })
+
+match outer
+  | #element(_, attributes, _) ->
+    for attributes | attribute ->
+      match attribute
+        | #onKeyDown(toMessage) -> println(toMessage(#arrowUp))
+        | #onKeyUp(toMessage) -> println(toMessage(#space))
+        | _ -> ()
+  | #text(_) -> ()
+
+println(Html.toString(outer))
+"""
+    Assert.Equal(
+        "[#space, #enter, #escape, #tab, #backspace, #delete, #arrowUp, #arrowDown, #arrowLeft, #arrowRight]\n"
+        + "[#character(q), #character(Q), #character(é), #character(🙂), #other(Shift), #other(F5), #other(PageDown), #other()]\n"
+        + "#game(#pressed(#arrowUp))\n#game(#released(#space))\n<div></div>\n",
+        output
+    )

@@ -379,7 +379,14 @@ in progress.
   siblings wherever it moves, one without reuses the next unkeyed node of the same tag, and an input's `value` is set only
   when it differs, which keeps the cursor. Each element listens once per event type and reads its current handler
   number when the event fires; an event waits until the program asks for one, which it does after drawing the view
-  before it, and is resolved against that view, with a later input of the same element replacing one that waits.
+  before it, and is resolved against that view, with a later input of the same element replacing one that waits. Keys
+  are heard on the document instead (`listenForKeys`): a `keydown` or `keyup` goes to the element with a handler for it
+  nearest the focused element, out to the container, or, with the focus outside the app, to the view's outermost
+  element; its text is the event's `key`, which the host reads with `Key.fromName`, and a key pressed again while the
+  same key of the same element waits, as a held key repeats, is dropped. For a key handled so that scrolls the page
+  (space, the arrows, Page Up and Down, Home, End) the page prevents the default, unless the focus is on a field, a
+  button, a link or editable text, or Ctrl, Alt or Meta is held: the handler runs in the worker, too late to say
+  whether it wanted the key, so the page decides by the key and the focus alone.
   `RunBrowserHostTests.fs` builds apps under the host and runs the loop in Wasmtime against a page of its own, whose
   clock moves only when the program waits, to the next event, request's answer or timeout, so requests and sleeps can
   finish in any order the test gives.

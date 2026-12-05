@@ -7,6 +7,9 @@
 // A view comes as JSON. A text node is a string; an element is an array of its tag, its properties as pairs, the names
 // of its flags that are there, its styles as one declaration list, its key or `null`, its handlers as pairs of event
 // and number, and its children. The numbers count the view's handlers in order, so they hold for that view only.
+//
+// A click or an input is heard on its element. A key is heard on the document (see `listenForKeys`), and goes to the
+// element with a handler for it nearest the focus, or to the view's outermost element when nothing of the app's has it.
 
 /** Where an answer's text starts in the shared buffer, after its numbers, and how much of it fits. */
 const header = 16;
@@ -76,23 +79,26 @@ export async function start(container) {
   const asked = [];
   let paused = false;
 
-  // An event an element's handler is for: queued, with a later input of the same element taking the place of one
-  // still waiting, since it reads the element's value when it is given. While the app is paused, it is dropped.
-  const fire = (element, type) => {
+  // An event an element's handler is for, with a key's name: queued, with a later input of the same element taking the
+  // place of one still waiting, since it reads the element's value when it is given, and a key pressed again, as a
+  // held key repeats, dropped while the same key of the same element is still waiting. While the app is paused, it is
+  // dropped.
+  const fire = (element, type, key = "") => {
     if (paused) return;
-    if (type === "input" && pending.some((event) => event.element === element && event.type === type)) return;
-    pending.push({ element, type });
+    if (pending.some((event) => event.element === element && event.type === type && (type === "input" || (keyTypes.has(type) && event.key === key)))) return;
+    pending.push({ element, type, key });
     wake();
   };
+  listenForKeys(container, fire);
 
   // The next pending event whose element is still drawn and still has a handler for it, as its handler's number and
   // its text, written for the worker; or -1 when there is none.
   const nextEvent = () => {
     while (pending.length > 0) {
-      const { element, type } = pending.shift();
+      const { element, type, key } = pending.shift();
       const number = element.isConnected ? element.__nanyx?.events[type] : undefined;
       if (number === undefined) continue;
-      const text = type === "input" ? encoder.encode(element.value ?? "").subarray(0, textCapacity) : new Uint8Array();
+      const text = encoder.encode(type === "input" ? element.value ?? "" : key).subarray(0, textCapacity);
       answerText.set(text);
       return answer(number, text.length);
     }
@@ -463,6 +469,37 @@ async function reloadOnRebuild(stylesheets, save) {
   }, 500);
 }
 
+/** The events of keys, which the document hears for the app's elements (see `listenForKeys`). */
+const keyTypes = new Set(["keydown", "keyup"]);
+
+/** The keys that scroll the page, as `KeyboardEvent.key` names them. */
+const scrollingKeys = new Set([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"]);
+
+/** Whether `element` does something of its own with the keys that scroll: a field, a button, a link or editable text. */
+const usesKeys = (element) =>
+  element instanceof Element &&
+  (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(element.tagName) || (element.tagName === "A" && element.hasAttribute("href")) || element.isContentEditable);
+
+/**
+ * Hears the keys pressed and let go on the page, and gives `fire` each one the app has a handler for: the handler's
+ * element is the nearest to the focus, from the focused element out to `container`'s, or, when the focus is outside
+ * the app, as it is on the page's body when nothing has it, the view's outermost element, if it has a handler. The
+ * page doesn't scroll for a key that scrolls it that a handler hears, unless the focus is on an element that uses the
+ * key (see `usesKeys`) or Ctrl, Alt or Meta is held, so a game's arrows and space bar move it and not the page. Every
+ * other key does what it always does.
+ */
+function listenForKeys(container, fire) {
+  const hear = (event) => {
+    const target = event.target instanceof Node && container.contains(event.target) ? event.target : container.firstChild;
+    let element = target;
+    while (element && element !== container && element.__nanyx?.events[event.type] === undefined) element = element.parentNode;
+    if (!element || element === container) return;
+    if (scrollingKeys.has(event.key) && !usesKeys(event.target) && !event.ctrlKey && !event.altKey && !event.metaKey) event.preventDefault();
+    fire(element, event.type, event.key);
+  };
+  for (const type of keyTypes) document.addEventListener(type, hear);
+}
+
 /** The key of `view`, if it is an element that has one. */
 const keyOf = (view) => (Array.isArray(view) ? view[4] : null);
 
@@ -542,7 +579,7 @@ function patch(node, view, fire) {
   const numbers = {};
   for (const [type, number] of events) {
     numbers[type] = number;
-    if (!(type in state.events)) node.addEventListener(type, () => fire(node, type));
+    if (!(type in state.events) && !keyTypes.has(type)) node.addEventListener(type, () => fire(node, type));
   }
   // A listener stays once added; with no number for its event, firing it gives nothing.
   for (const type of Object.keys(state.events)) {

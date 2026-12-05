@@ -51,6 +51,7 @@ import (
   browser.carry as carry
   nanyx.html/attribute as (Attribute)
   nanyx.html/html as (Html)
+  nanyx.html/key as (Key)
   nanyx.http/client as (Http, HttpError)
   nanyx.http/request as (Request)
   nanyx.http/response as (Response)
@@ -234,8 +235,9 @@ def sleepUntil: [Async, HostRuntime] int -> () = { deadline ->
 }
 
 --| A handler of a view, in the order the view wrote them: one that gives its message when clicked,
-  or one that makes its message from an input's text.
-type Handler(a) = #click(a) | #input(string -> a)
+  one that makes its message from an input's text, or one that makes its message from a key
+  pressed or let go.
+type Handler(a) = #click(a) | #input(string -> a) | #keyDown(Key -> a) | #keyUp(Key -> a)
 
 --| `text` as a JSON string. Only `\` and `"` are escaped here: the runner escapes the control
   characters before it reads the view.
@@ -260,6 +262,8 @@ def handlerOf: Attribute(a) -> #some(Handler(a)) | #skip = { attribute ->
   match attribute
     | #onClick(message) -> #some(#click(message))
     | #onInput(toMessage) -> #some(#input(toMessage))
+    | #onKeyDown(toMessage) -> #some(#keyDown(toMessage))
+    | #onKeyUp(toMessage) -> #some(#keyUp(toMessage))
     | _ -> #skip
 }
 
@@ -339,6 +343,8 @@ def emitHtml: [Emit(string)] Html(a), int -> int = { html, next ->
           match attribute
             | #onClick(_) -> (count + 1, ["[\"click\",{count}]", ...written])
             | #onInput(_) -> (count + 1, ["[\"input\",{count}]", ...written])
+            | #onKeyDown(_) -> (count + 1, ["[\"keydown\",{count}]", ...written])
+            | #onKeyUp(_) -> (count + 1, ["[\"keyup\",{count}]", ...written])
             | _ -> (count, written)
         }
       )
@@ -366,7 +372,7 @@ def render: [HostRuntime] Html(a) -> () = { view ->
   keepAlive(text)
 }
 
---| The text of the event the page last gave, as an input's value.
+--| The text of the event the page last gave: an input's value, or the name the browser gives a key.
 def eventText: [HostRuntime] () -> string = { _ ->
   def length = pageEventTextLength()
   def buffer = allocate(length + 1)
@@ -485,6 +491,8 @@ def nextInput
             match list.at(handlers, I32.toInt(number))
               | #some(#click(message)) -> #message(message)
               | #some(#input(toMessage)) -> #message(toMessage(eventText()))
+              | #some(#keyDown(toMessage)) -> #message(toMessage(Key.fromName(eventText())))
+              | #some(#keyUp(toMessage)) -> #message(toMessage(Key.fromName(eventText())))
               | _ -> #stale
   }
 
