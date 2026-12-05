@@ -65,6 +65,7 @@ let private specialisationName (key: SpecKey) =
 /// where it is written as far as is known.
 let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Function -> 'T) : Lowered<'T> =
     let definitions = input.Definitions |> Map.ofList
+    let moduleLowering = CoreIrLowerCallee.ModuleLowering(input, definitions)
     let names = System.Collections.Generic.Dictionary<SpecKey, string>()
     let usedNames = System.Collections.Generic.HashSet<string>(input.Definitions |> Seq.map (fst >> sanitizeIdentifier))
     let specialisationNames = NameSupply(usedNames)
@@ -114,7 +115,7 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
                     candidate
         let request = requestWith true
         order.Add key
-        let lowering = FunctionLowering(input, definitions, subst, key, request)
+        let lowering = FunctionLowering(input, definitions, moduleLowering, subst, key, request)
         currentSpan.Value <- fun () -> lowering.CurrentSpan
         let attempt () =
             try
@@ -132,7 +133,7 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
             | Some expr when how <> AsStart -> deferredMessages expr
             | _ -> []
         let trapped (messages: string list) (deferred: bool) =
-            let trap = FunctionLowering(input, definitions, subst, key, request)
+            let trap = FunctionLowering(input, definitions, moduleLowering, subst, key, request)
             try
                 let func = trap.Trap how key.Definition functionName key.TypeArguments messages deferred
                 Ok (func, finish func)

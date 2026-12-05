@@ -11,9 +11,48 @@ open Transpiler.Wasm.CoreIrLowerInput
 open Transpiler.Wasm.CoreIrLowerKnown
 open Transpiler.Wasm.CoreIrLowerScope
 
+/// What lowering each function of a module reads of the module as a whole: built once for the module and passed to the
+/// lowering of each function and specialisation, rather than built again for each (#3747).
+type internal ModuleLowering(input: LowerInput, definitions: Map<string, Expression>) =
+    let namedVariables = System.Collections.Generic.Dictionary<string, Map<string, int list>>()
+
+    /// The member type of each context member key that one member type alone is declared for, across the module's contexts
+    /// (see `declaredMemberTypes`).
+    member val DeclaredMemberTypes = declaredMemberTypes input.ContextLayouts
+
+    /// The type variables the types of the definition `name`'s nodes name, the associated types its calls pass on, and
+    /// the types of the members of the contexts it requires, by name. A body need have no value of an associated type it
+    /// passes on: `fraction` in `{ b, e -> b ** e }`, which `__pow` divides with.
+    member _.NamedVariables(name: string) : Map<string, int list> =
+        match namedVariables.TryGetValue name with
+        | true, found -> found
+        | _ ->
+            let rec named (ty: Ty) =
+                match ty with
+                | TyVar { Id = id; Name = Some varName } -> [ varName, id ]
+                | _ -> Ty.children ty |> List.collect named
+            let memberTys =
+                input.ContextParameters |> Map.tryFind name |> Option.map fst |> Option.defaultValue [] |> List.choose _.Type
+            let expressions = SyntaxTree.expressionsWithin definitions.[name]
+            let passedOn =
+                expressions
+                |> List.collect (fun expr -> input.AssociatedArguments |> Map.tryFind expr.Id |> Option.map Map.values |> Option.map List.ofSeq |> Option.defaultValue [])
+            let found =
+                expressions
+                |> List.choose (fun expr -> input.ExprTypes |> Map.tryFind expr.Id)
+                |> List.append passedOn
+                |> List.append memberTys
+                |> List.collect named
+                |> List.distinct
+                |> List.groupBy fst
+                |> List.map (fun (varName, ids) -> varName, List.map snd ids)
+                |> Map.ofList
+            namedVariables[name] <- found
+            found
+
 /// The callees of one function's calls, asking for the specialisations they need through `request`. Each member that
 /// reads types takes `subst`, the function's type arguments as they are where it is called (see `FunctionLowering`).
-type internal Callees(input: LowerInput, definitions: Map<string, Expression>, request: SpecKey -> Map<int, Ty> -> Lowering -> string) =
+type internal Callees(input: LowerInput, definitions: Map<string, Expression>, moduleLowering: ModuleLowering, request: SpecKey -> Map<int, Ty> -> Lowering -> string) =
     let toIrType = toIrTypeIn input.ContextLayouts
 
     /// The members of the contexts in `contexts`, in the order a function value takes them.
@@ -56,37 +95,6 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, r
         | Some scheme -> bindScheme Map.empty scheme (substitute subst instanceTy)
         | None -> Map.empty
 
-    /// The type variables the types of the definition `name`'s nodes name, the associated types its calls pass on, and
-    /// the types of the members of the contexts it requires, by name. A body need have no value of an associated type it
-    /// passes on: `fraction` in `{ b, e -> b ** e }`, which `__pow` divides with.
-    let namedVariables =
-        let cache = System.Collections.Generic.Dictionary<string, Map<string, int list>>()
-        fun (name: string) ->
-            match cache.TryGetValue name with
-            | true, found -> found
-            | _ ->
-                let rec named (ty: Ty) =
-                    match ty with
-                    | TyVar { Id = id; Name = Some varName } -> [ varName, id ]
-                    | _ -> Ty.children ty |> List.collect named
-                let memberTys =
-                    input.ContextParameters |> Map.tryFind name |> Option.map fst |> Option.defaultValue [] |> List.choose _.Type
-                let expressions = SyntaxTree.expressionsWithin definitions.[name]
-                let passedOn =
-                    expressions
-                    |> List.collect (fun expr -> input.AssociatedArguments |> Map.tryFind expr.Id |> Option.map Map.values |> Option.map List.ofSeq |> Option.defaultValue [])
-                let found =
-                    expressions
-                    |> List.choose (fun expr -> input.ExprTypes |> Map.tryFind expr.Id)
-                    |> List.append passedOn
-                    |> List.append memberTys
-                    |> List.collect named
-                    |> List.distinct
-                    |> List.groupBy fst
-                    |> List.map (fun (varName, ids) -> varName, List.map snd ids)
-                    |> Map.ofList
-                cache[name] <- found
-                found
 
     /// `bindings`, the type variables of `name` where `call` calls it, with each associated type of a context it requires
     /// as the call has it (see `LowerInput.AssociatedArguments`): its type need not write them, as `elem` in
@@ -94,7 +102,7 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, r
     let withAssociatedArguments (subst: Map<int, Ty>) (call: NodeId option) (name: string) (bindings: Map<int, Ty>) =
         match call |> Option.bind (fun call -> input.AssociatedArguments |> Map.tryFind call) with
         | Some named when definitions.ContainsKey name ->
-            let variables = namedVariables name
+            let variables = moduleLowering.NamedVariables name
             named
             |> Map.fold (fun acc varName ty ->
                 variables

@@ -592,11 +592,13 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
             | Some (InstanceDerived(_, definition, _)) -> Some [ definition ]
             | _ -> None) >> List.concat)
         |> Set.ofSeq
+    // Each record type's fields, in the order a record stores them, and their types, which lifting leaves as they are.
+    let typeLayouts, typeFieldTypes = extractTypeLayouts module'
     // A lambda lifted out of a function that requires contexts captures the function's members it may call, by the names
     // of the parameters they come in, so that it can call them and pass them on.
     let memberCaptures =
         let defs = module' |> List.choose (function Kind (Def (ValueDef(_, name, typeOpt, expr))) -> Some(name, typeOpt, expr) | _ -> None)
-        contextMemberKeys defs (fst (extractTypeLayouts module'))
+        contextMemberKeys defs typeLayouts
     // A function that is passed context members where it is called: one whose type requires contexts, or context variables,
     // or a local function that requires parameterised ones, whose call may be passed one the def around it has.
     let localsRequiringContexts =
@@ -611,7 +613,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     // inlined from one of them may require (see `TypedModule.InlinedTypeDefs`).
     let typeDefs = typed.InlinedTypeDefs |> Map.fold (fun acc name info -> acc |> Map.add name info) typed.TypeDefs
     // The members of each context, as a function value that requires the context takes them.
-    let contextLayouts = contextLayoutsOf typeDefs (fst (extractTypeLayouts module'))
+    let contextLayouts = contextLayoutsOf typeDefs typeLayouts
     // A lambda is passed the members of the contexts its type requires at each call, so it does not capture them, and
     // a local function those of the parameterised contexts it requires too, which its lambda's type leaves out (see
     // `localContextOf`). Those are keyed as the local writes them (`Eq_b_==`), as a lifted local has them in scope (see
@@ -653,8 +655,6 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
         |> List.choose (function
             | Kind (Expr expr) -> Some expr
             | _ -> None)
-
-    let typeLayouts, typeFieldTypes = extractTypeLayouts module'
 
     let shapeWrappers =
         SyntaxTree.typeDefinitions module'
