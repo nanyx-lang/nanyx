@@ -125,17 +125,17 @@ let withOwnCache (action: unit -> 'T) : 'T =
     finally
         ownCache.Value <- None
 
-/// How many manifests `check` compiled, where `countingTypeChecks` asks for it.
-let private typeChecks = Threading.AsyncLocal<int ref option>()
+/// The manifests `check` compiled, by path, where `typeCheckedIn` asks for them.
+let private typeChecks = Threading.AsyncLocal<Collections.Concurrent.ConcurrentQueue<string> option>()
 
-/// Runs `action`, giving what it gives and how many manifests it compiled to check them, on its own thread and those it
-/// starts: for the tests that check a manifest is compiled once.
-let countingTypeChecks (action: unit -> 'T) : 'T * int =
-    let count = ref 0
-    typeChecks.Value <- Some count
+/// Runs `action`, giving what it gives and the paths of the manifests it compiled to check them, in the order it did, on
+/// its own thread and those it starts: for the tests that check a manifest is compiled once.
+let typeCheckedIn (action: unit -> 'T) : 'T * string list =
+    let paths = Collections.Concurrent.ConcurrentQueue<string>()
+    typeChecks.Value <- Some paths
     try
         let result = action ()
-        result, count.Value
+        result, List.ofSeq paths
     finally
         typeChecks.Value <- None
 
@@ -146,7 +146,7 @@ let check (path: string) (text: string) (value: DataValue) : Diagnostic list =
     match cache.TryGetValue(struct (path, text)) with
     | true, errors -> errors
     | false, _ ->
-        typeChecks.Value |> Option.iter (fun count -> count.Value <- count.Value + 1)
+        typeChecks.Value |> Option.iter (fun paths -> paths.Enqueue path)
         let errors = typeCheck path text value
         if cache.Count >= kept then cache.Clear()
         cache[struct (path, text)] <- errors
