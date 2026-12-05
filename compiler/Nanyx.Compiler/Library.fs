@@ -1371,13 +1371,13 @@ module Compiler =
             let imported = checkedModules.Imported |> List.map snd
             let resolveInlined (raw: CheckedModule -> Map<NodeId, Ty>) =
                 inlinedNodes
-                |> Seq.choose (fun id ->
+                |> Seq.fold (fun acc id ->
                     imported
                     |> List.tryPick (fun read ->
                         match read.Value with
-                        | Result.Ok m -> raw m |> Map.tryFind id |> Option.map (fun ty -> id, Unifier.apply m.Subst ty)
-                        | Result.Error _ -> None))
-                |> Map.ofSeq
+                        | Result.Ok m -> raw m |> Map.tryFind id |> Option.map (Unifier.apply m.Subst)
+                        | Result.Error _ -> None)
+                    |> Option.fold (fun acc ty -> acc |> Map.add id ty) acc) Map.empty
             let typed =
                 { checkedModule.Typed with
                     ExprTypes = resolve checkedModule.RawExprTypes
