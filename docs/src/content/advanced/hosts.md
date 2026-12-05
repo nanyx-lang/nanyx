@@ -400,8 +400,9 @@ the page's timers.
 
 `nanyx run` builds the program and serves the page on the host's `port`, 3000 unless the manifest's
 `settings = (port = 8080)` gives another, and says where: open that address in a browser. Each time a source file or the
-manifest changes, it builds the program again, and the page reloads itself; a build that fails is said where `nanyx
-run` runs, and the page keeps the last one. The model starts again from `init` on each reload.
+manifest changes, it builds the program again, and the page reloads itself, keeping the app's model
+([Reloading an app](#reloading-an-app)); a build that fails is said where `nanyx run` runs, and the page keeps the last
+one.
 
 `nanyx build` writes the module and, beside it, the host's runner: `index.html`, the page's script and the worker's,
 and `program.json`, which names the module and gives the host's settings. Serve `out/` as it is. The program runs in a web worker, which waits for
@@ -427,6 +428,39 @@ and a task `later` started that finishes is held until the app resumes; `show(n)
 view; `resume()`, from where it was; and `resumeFrom(n)`, from step *n*'s model, dropping the steps after it. VS Code's
 Timeline view is built on it: `nanyx run` relays its commands to the page, as lines such as `model 3`, and the page's
 answers back ([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)).
+
+## Reloading an app
+
+When `nanyx run` builds the app again, the page reloads and the app keeps its model, so a form half filled in is still
+half filled in after a change to the view. Before the page reloads, the old build writes the model and the timeline's
+messages through their types; the new one reads the model back as its own type, and draws it. A change to the model's
+type is read by these rules:
+
+- A field added with a [default](../tour/records#fields-with-defaults), or one that may be absent, is filled with it,
+  and a tag added to a union changes nothing: the model is kept.
+- A field removed or renamed, a field whose type changed so that its value no longer reads as it, and a tag removed that
+  the model holds, each stop the model being read, at a path such as `Model.todos[].done`.
+
+A model that can't be read is made again: the new build starts from `init` and is given the timeline's messages, in
+order. What `update` asked of `Http`, `Clock` and `Random` while it handled each is answered as it was the first time,
+not done again, and a `later` task isn't started, since the message it came back as is in the timeline too. Where the
+new code makes a call the timeline doesn't have, it goes on live from there, and the messages after that one are left
+out. Where the messages themselves no longer read as the new message type, the app starts from `init`.
+
+A model holding a map, a set, a function, a sized number or a nominal type isn't carried yet: it is made again from the
+messages. VS Code's **Replay from start** makes it again even when its type is unchanged, as after fixing a bug in
+`update`, when the model kept is still the one the bug made; `nanyx run` takes it at `/__nanyx/replay`
+([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)). What each reload did is
+printed where `nanyx run` runs, and in the page's console:
+
+```text
+[reload] Kept the model
+[reload] The model changed at Model.todos[].done, which is no longer a whole number: replayed 42 messages
+[reload] Replayed 17 of 42 messages: Http GET /api/items differs, live from there
+[reload] Restarted from init: message 3 no longer reads as Msg: Msg no longer has the tag #toggle
+```
+
+A timeline past its limit of steps has dropped messages, so its app starts from `init` when its model can't be read.
 
 ## Styling an app
 

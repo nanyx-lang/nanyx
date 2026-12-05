@@ -536,6 +536,12 @@ message, pauses the app and shows that step's view in the page at once, with not
 you click in the page goes nowhere. **Pause** pauses it at its newest step, **Resume** carries on from where it was, and
 **Resume from here** carries on from the selected step, dropping the steps after it.
 
+When `nanyx run` builds the app again, the page reloads keeping the app's model, or making it again from the timeline's
+messages where its type changed so that it no longer reads ([Reloading an app](../advanced/hosts#reloading-an-app)).
+**Replay from start**, a button of the view and the command **Nanyx: Replay from start**, reloads the page making the
+model again from the messages even when its type is unchanged: after fixing a bug in `update`, the model kept is still
+the one the bug made. The timeline starts again from the replayed messages.
+
 The editor can't reach the page, so it reaches the timeline through the server: `nanyx run` relays the view's commands
 to the page and the page's answers back. The view asks the address in `nanyx.timeline.address`, or, with that empty, the
 address live mode's task serves the app at, or else `http://localhost:3000/`, the browser host's. **Nanyx: Set the

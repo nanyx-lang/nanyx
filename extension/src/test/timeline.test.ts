@@ -3,7 +3,7 @@ import * as assert from "node:assert/strict";
 import * as http from "http";
 import { AddressInfo } from "net";
 import { childrenOf, differs, ModelNode, nodeOf, pageSize, parseValue, PartRange, split, Steps, ValueTree, valueAt } from "../timeline";
-import { commandLine, send, servedAddress, timelinePath } from "../timelineClient";
+import { commandLine, replayFromStart, replayPath, send, servedAddress, timelinePath } from "../timelineClient";
 
 /** The names of a value's parts, and their texts. */
 const partsOf = (value: ValueTree) => value.parts.map(([name, part]) => [name, part.text]);
@@ -159,4 +159,20 @@ test("a command is posted to the relay and answered with the page's answer, or w
   }
   const nothing = await send(address, "count");
   assert.equal(nothing.ok, false);
+});
+
+test("Replay from start asks the server to have the page replay, and says how many times it has been asked", async () => {
+  let replays = 0;
+  const server = http.createServer((request, response) => {
+    if (request.url === replayPath && request.method === "POST") response.writeHead(200).end(String(++replays));
+    else response.writeHead(404).end("Not Found");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  try {
+    assert.deepEqual(await replayFromStart(address), { ok: true, text: "1" });
+    assert.deepEqual(await replayFromStart(address), { ok: true, text: "2" });
+  } finally {
+    server.close();
+  }
 });

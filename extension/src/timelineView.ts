@@ -1,9 +1,10 @@
 import { randomBytes } from "crypto";
 import * as vscode from "vscode";
 import { childrenOf, ModelNode, nodeOf, parseValue, PartRange, Steps, ValueTree, valueAt } from "./timeline";
-import { commandLine, defaultAddress, send } from "./timelineClient";
+import { commandLine, defaultAddress, replayFromStart, send } from "./timelineClient";
 
 export const COMMAND_SET_TIMELINE_ADDRESS = "nanyx.timeline.setAddress";
+export const COMMAND_REPLAY_FROM_START = "nanyx.timeline.replayFromStart";
 
 /** How often the view asks the app how many steps it has, while it follows it. */
 const followEvery = 500;
@@ -21,12 +22,12 @@ interface ViewState {
 }
 
 /** What the webview tells the view: a step chosen, or a button pressed. */
-type ViewMessage = { type: "choose"; step: number } | { type: "pause" } | { type: "resume" } | { type: "resumeFrom" };
+type ViewMessage = { type: "choose"; step: number } | { type: "pause" } | { type: "resume" } | { type: "resumeFrom" } | { type: "replayFromStart" };
 
 /**
  * The Timeline view (#3777), in the Run and Debug sidebar, for a browser app `nanyx run` serves, or live mode's task: a
- * slider with a mark for each step, the list of messages, and **Pause**, **Resume** and **Resume from here**, in a
- * webview; and the **Timeline model** view, the selected step's model as a tree, drawn as the debugger's Variables view
+ * slider with a mark for each step, the list of messages, and **Pause**, **Resume**, **Resume from here** and **Replay
+ * from start**, in a webview; and the **Timeline model** view, the selected step's model as a tree, drawn as the debugger's Variables view
  * draws a value, with the parts that differ from the step before marked. Choosing a step pauses the app showing it, in
  * its page. While the app runs, the view follows it, its newest step selected. It reaches the app's page, which keeps
  * the timeline, through the server (see `timelineClient.ts`), at the address the `nanyx.timeline.address` setting gives,
@@ -54,6 +55,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
       vscode.window.registerWebviewViewProvider("nanyx.timeline", this),
       vscode.window.registerTreeDataProvider("nanyx.timelineModel", this),
       vscode.commands.registerCommand(COMMAND_SET_TIMELINE_ADDRESS, () => this.askAddress()),
+      vscode.commands.registerCommand(COMMAND_REPLAY_FROM_START, () => this.replayFromStart()),
       vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("nanyx.timeline.address") && this.restart())
     );
   }
@@ -226,7 +228,24 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
         this.render();
         return this.follow();
       }
+      case "replayFromStart":
+        return this.replayFromStart();
     }
+  }
+
+  /**
+   * Has the app's page reload, replaying its messages from `init` in the build it has now, as after fixing a bug in its
+   * `update`: the model it keeps across a reload is otherwise the one the bug made. The timeline starts again.
+   */
+  private async replayFromStart(): Promise<void> {
+    const answer = await replayFromStart(this.address);
+    if (!answer.ok) {
+      this.status = answer.reason;
+      return this.render();
+    }
+    this.restart();
+    this.status = "Replaying from the start";
+    this.render();
   }
 
   private async askAddress(): Promise<void> {
@@ -322,6 +341,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   <button id="pause">Pause</button>
   <button id="resume">Resume</button>
   <button id="resumeFrom">Resume from here</button>
+  <button id="replayFromStart" title="Reload the app, replaying its messages from init">Replay from start</button>
 </div>
 <div id="status"></div>
 <input id="slider" type="range" min="0" max="0" value="0">
@@ -333,7 +353,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   const marks = document.getElementById("marks");
   const list = document.getElementById("messages");
   const status = document.getElementById("status");
-  const buttons = { pause: document.getElementById("pause"), resume: document.getElementById("resume"), resumeFrom: document.getElementById("resumeFrom") };
+  const buttons = { pause: document.getElementById("pause"), resume: document.getElementById("resume"), resumeFrom: document.getElementById("resumeFrom"), replayFromStart: document.getElementById("replayFromStart") };
   let shown = { steps: [], selected: undefined, paused: false };
   for (const [type, button] of Object.entries(buttons)) button.addEventListener("click", () => vscode.postMessage({ type }));
   slider.addEventListener("input", () => vscode.postMessage({ type: "choose", step: Number(slider.value) }));
@@ -349,6 +369,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
     buttons.pause.disabled = data.paused || data.steps.length === 0;
     buttons.resume.disabled = !data.paused;
     buttons.resumeFrom.disabled = !data.paused || data.selected === undefined;
+    buttons.replayFromStart.disabled = data.steps.length === 0;
     slider.max = String(Math.max(0, data.steps.length - 1));
     slider.disabled = data.steps.length === 0;
     if (data.selected !== undefined && document.activeElement !== slider) slider.value = String(data.selected);

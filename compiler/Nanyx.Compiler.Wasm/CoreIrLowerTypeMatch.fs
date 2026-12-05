@@ -250,6 +250,20 @@ let private descriptionOf (tools: TypeMatchTools) (ty: Ty, view: string) : Expr 
                 makeList tools (IrList pairTy) pairs (fun arguments ->
                     makeRecord tools attributeTy (Map.ofList [ "name", text attribute.Name; "arguments", Expr.make (Atom arguments) (IrList pairTy) ]) k))
         items, IrList attributeTy
+    // The field's default, if the type gives it one: `#some` of what its function gives, boxed in its canonical form, or
+    // `#none`.
+    let defaultOf (fieldName: string) (fieldType: Ty) (k: Expr -> Expr) =
+        let defaultTy = tools.ToIrType (TyUnion [ TyTag("some", Some boxedTy); TyTag("none", None) ])
+        match definition |> Option.bind (_.FieldDefaults >> Map.tryFind fieldName) with
+        | Some defName ->
+            let valueTy = tools.ToIrType fieldType
+            let given = Expr.make (Call(tools.Callee defName (TyFunc(TyPrimitive "unit", fieldType, [])), [])) valueTy
+            let boxing = tools.Request ("__canonical_value_" + Identifiers.sanitizeIdentifier (Unifier.tyToString fieldType)) (CanonicalisingValue fieldType)
+            bindLocal tools "__default" given (fun value ->
+                bindLocal tools "__boxing" (closure boxing (IrFunction(valueTy, IrBox, [], false))) (fun boxer ->
+                    bindLocal tools "__boxed" (Expr.make (CallClosure(boxer, [ AVar value ], Borrowing)) IrBox) (fun boxed ->
+                        k (Expr.make (MakeTag("some", AVar boxed)) defaultTy))))
+        | None -> k (Expr.make (Atom(ATag "none")) defaultTy)
     match tagOf ty, Unifier.unalias ty with
     // A nominal type shows nothing more than its name outside its home module.
     | _, TyNominal(id, _, _, _) when not (shownTo view id.Home) ->
@@ -283,10 +297,11 @@ let private descriptionOf (tools: TypeMatchTools) (ty: Ty, view: string) : Expr 
                 let getter = tools.Request $"__get_{tools.TypeIds.Of(ty, view)}_{fieldName}" (FieldGetting(ty, fieldName))
                 let attributes, attributesTy = attributesOf fieldName
                 makeList tools attributesTy attributes (fun attributeList ->
-                    let values =
-                        [ "name", text fieldName; "type", typeId fieldType; "get", closure getter getTy
-                          "attributes", Expr.make (Atom attributeList) attributesTy ]
-                    makeRecord tools fieldTy (Map.ofList values) k))
+                    defaultOf fieldName fieldType (fun fieldDefault ->
+                        let values =
+                            [ "name", text fieldName; "type", typeId fieldType; "get", closure getter getTy
+                              "attributes", Expr.make (Atom attributeList) attributesTy; "default", fieldDefault ]
+                        makeRecord tools fieldTy (Map.ofList values) k)))
         let maker = tools.Request $"__make_{tools.TypeIds.Of(ty, view)}" (MakingRecord ty)
         naming (Some ("fields", fieldItems, fieldTy)) (fun values ->
             let values = values |> Map.add makeMember (closure maker (IrFunction(IrList IrBox, IrBox, [], false)))

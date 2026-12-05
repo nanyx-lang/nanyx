@@ -22,19 +22,21 @@ const escapeControls = (json) =>
   json.replace(/[\u0000-\u001f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
 /** The numbers of the host's commands to its timeline (see its `Command`). */
-const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9 };
+const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9, save: 10 };
 
 /**
  * Runs the program in `container`, an element the page owns, on a page titled and styled as its manifest's settings
  * say (see `dress`). Gives a promise that resolves to `{ code }` when the program ends, with `trap`, the trap's message,
  * if it trapped. In development, served by `nanyx run`, the app keeps a timeline, which `globalThis.nanyxTimeline`
- * asks for (see `timelineOf`).
+ * asks for (see `timelineOf`), and keeps its model when the page reloads for a new build (see `reloadOnRebuild`).
  */
 export async function start(container) {
   const base = new URL(".", import.meta.url);
   const program = await (await fetch(new URL("program.json", base))).json();
   const stylesheets = dress(program, base);
-  reloadOnRebuild(stylesheets);
+  // What the app keeps for the next build, asked for just before the page reloads, once there is an app to ask.
+  const leaving = { save: async () => null };
+  reloadOnRebuild(stylesheets, (replay) => leaving.save(replay));
   // Served by `nanyx run`, which answers the number of its build, the page is in development.
   const development = (await textOf(reloadPath)) !== null;
   if (!globalThis.crossOriginIsolated) {
@@ -44,6 +46,8 @@ export async function start(container) {
     return { code: 1 };
   }
   const module = await WebAssembly.compileStreaming(fetch(new URL(program.module, base)));
+  const shapes = shapesOf(module);
+  const carried = development ? carriedFrom(shapes) : undefined;
   const shared = new SharedArrayBuffer(header + textCapacity);
   const numbers = new Int32Array(shared, 0, 4);
   const answerText = new Uint8Array(shared, header, textCapacity);
@@ -168,6 +172,11 @@ export async function start(container) {
       case "note":
         console.warn(data.text);
         break;
+      case "reloaded":
+        console.info(`[reload] ${data.text}`);
+        if (globalThis.nanyxTimeline) globalThis.nanyxTimeline.lastReload = data.text;
+        fetch(reloadedPath, { method: "POST", body: data.text }).catch(() => {});
+        break;
       case "stdout":
         console.log(data.text.replace(/\n$/, ""));
         break;
@@ -182,23 +191,58 @@ export async function start(container) {
     }
   };
   if (development) {
-    globalThis.nanyxTimeline = timelineOf((code, step) =>
+    const send = (code, step) =>
       new Promise((resolve) => {
         commands.push({ code, step, resolve });
         wake();
-      }),
-    );
+      });
+    globalThis.nanyxTimeline = timelineOf(send);
     relayTimeline(globalThis.nanyxTimeline);
-  }
-  worker.postMessage({ module, shared, development });
+    // The app writes its model and its messages, and the page keeps them, with the module's shapes, for the next build.
+    leaving.save = async (replay) => {
+      const saved = await Promise.race([send(commandCodes.save, 0), new Promise((resolve) => setTimeout(() => resolve(null), saveTimeout))]);
+      if (saved === null || !saved.startsWith("(")) return;
+      try {
+        sessionStorage.setItem(carriedKey, JSON.stringify({ shapes, saved, replay }));
+      } catch {
+        // Too big for the page's storage: the next build starts from `init`.
+      }
+    };  }
+  worker.postMessage({ module, shared, development, carried });
   return done;
+}
+
+/** Where the page keeps what the app wrote for the next build while it reloads, and how long it waits for it. */
+const carriedKey = "nanyx.carried";
+const saveTimeout = 2000;
+
+/** The shape hashes `nanyx run` wrote into the module, its model's and its messages', one to a line. */
+function shapesOf(module) {
+  const [section] = WebAssembly.Module.customSections(module, "nanyx.shapes");
+  return section === undefined ? [] : new TextDecoder().decode(section).split("\n");
+}
+
+/**
+ * What the page kept of the last build when it reloaded, for the app to start from, as the host reads it:
+ * `(mode=#same,saved=…)`, with `#same` where the model's shape hash is the same as this module's, `#changed` where it
+ * isn't, and `#replay` where the page was asked to replay from the start. Undefined where it kept nothing.
+ */
+function carriedFrom(shapes) {
+  const kept = sessionStorage.getItem(carriedKey);
+  sessionStorage.removeItem(carriedKey);
+  if (kept === null) return undefined;
+  const last = JSON.parse(kept);
+  const mode = last.replay ? "replay" : last.shapes[0] !== undefined && last.shapes[0] === shapes[0] ? "same" : "changed";
+  return `(mode=#${mode},saved=${last.saved})`;
 }
 
 /**
  * The timeline's commands, each a promise of the host's answer, which `send` gives it: how many steps there are; a
  * step's message, what its effects were answered with and its model, as `dbg` writes them; its model's view, as the page
  * draws it; to pause the app, pause it showing a step, and resume it from where it was or from a step, dropping the
- * steps after it. A step is numbered from 0, `init`'s. Each answer says what went wrong, for a step there isn't.
+ * steps after it; and to reload the page replaying the app's messages from `init`, even when its model's type is
+ * unchanged. A step is numbered from 0, `init`'s. Each answer says what went wrong, for a step there isn't.
+ * `lastReload` is what the page's last reload did, as `nanyx run` prints it: `Kept the model`.
  */
 function timelineOf(send) {
   return {
@@ -214,6 +258,8 @@ function timelineOf(send) {
     show: (step) => send(commandCodes.show, step),
     resume: () => send(commandCodes.resume, 0),
     resumeFrom: (step) => send(commandCodes.resumeFrom, step),
+    replayFromStart: () => fetch(replayPath, { method: "POST" }).then(() => undefined),
+    lastReload: null,
   };
 }
 
@@ -333,6 +379,12 @@ function dress(program, base) {
 /** Where `nanyx run` answers the number of the build it serves, which goes up each time it builds the program again. */
 const reloadPath = "/__nanyx/reload";
 
+/** Where `nanyx run` answers how many times the page has been asked to replay from the start, and is asked again. */
+const replayPath = "/__nanyx/replay";
+
+/** Where the page tells `nanyx run` what its last reload did. */
+const reloadedPath = "/__nanyx/reloaded";
+
 /** The text of `url`, as it is now, or null where it can't be read. */
 async function textOf(url) {
   try {
@@ -345,18 +397,28 @@ async function textOf(url) {
 
 /**
  * Reloads the page when `nanyx run` has built the program again: asks for the build's number twice a second, and
- * reloads when it changes. A stylesheet of `stylesheets`, the page's links, whose text changed is loaded again in its
- * place, so the page is restyled and the app keeps its model. Served any other way, nothing answers there, and the page
- * never asks again.
+ * reloads when it changes, once `save`, given whether to replay, has kept what the app carries to the next build. It
+ * reloads the same way, replaying, when the number of times it has been asked to replay from the start changes. A
+ * stylesheet of `stylesheets`, the page's links, whose text changed is loaded again in its place, so the page is
+ * restyled and the app keeps its model. Served any other way, nothing answers there, and the page never asks again.
  */
-async function reloadOnRebuild(stylesheets) {
-  const ask = async () => (await textOf(reloadPath))?.trim() ?? null;
-  const served = await ask();
+async function reloadOnRebuild(stylesheets, save) {
+  const ask = async (path) => (await textOf(path))?.trim() ?? null;
+  const served = await ask(reloadPath);
   if (served === null) return;
+  const replays = await ask(replayPath);
   const sheets = await Promise.all(stylesheets.map(async (link) => ({ link, url: link.href, text: await textOf(link.href) })));
+  let leaving = false;
   setInterval(async () => {
-    const now = await ask();
-    if (now !== null && now !== served) return location.reload();
+    if (leaving) return;
+    const now = await ask(reloadPath);
+    const replaysNow = await ask(replayPath);
+    const replay = replaysNow !== null && replaysNow !== replays;
+    if (replay || (now !== null && now !== served)) {
+      leaving = true;
+      await save(replay);
+      return location.reload();
+    }
     for (const sheet of sheets) {
       const text = await textOf(sheet.url);
       if (text === null || text === sheet.text) continue;

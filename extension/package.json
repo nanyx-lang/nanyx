@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.73",
+  "version": "0.9.74",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -143,6 +143,10 @@
       {
         "command": "nanyx.timeline.setAddress",
         "title": "Nanyx: Set the address of the Timeline's app"
+      },
+      {
+        "command": "nanyx.timeline.replayFromStart",
+        "title": "Nanyx: Replay from start"
       },
       {
         "command": "nanyx.startLiveMode",

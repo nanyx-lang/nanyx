@@ -200,6 +200,7 @@
     <Compile Include="ParameterNames.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="LiveMode.fs" />
+    <Compile Include="ShapeHashes.fs" />
     <Compile Include="Downloads.fs" />
     <Compile Include="GitHub.fs" />
     <Compile Include="SemanticVersions.fs" />

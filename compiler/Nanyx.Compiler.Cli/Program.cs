@@ -456,7 +456,7 @@ internal static partial class CliCommands
     }
 
     /// <summary>What <c>nanyx build</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int BuildIn(Shell shell, string? outputPath, bool release, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, ProgramFormat format = ProgramFormat.Binary, bool locked = false, bool core = false)
+    internal static int BuildIn(Shell shell, string? outputPath, bool release, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, ProgramFormat format = ProgramFormat.Binary, bool locked = false, bool core = false, bool development = false)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -541,7 +541,7 @@ internal static partial class CliCommands
             ? Path.Combine(package.Manifest.Root, "out", package.Manifest.Name + Extension(format))
             : outputPath!;
         var written = component is null || format == ProgramFormat.Text
-            ? WriteProgram(shell, wat, format, outputFile)
+            ? WriteProgram(shell, wat, format, outputFile, development && entry.Value.Typed is not null && package.Host is { } carrying && carrying.Value.ExportsStart ? ShapeHashes.ofEntry(entry.Value.Typed.Value) : null)
             : WriteComponent(shell, wat, package.Host.Value, library is null ? component.World : component.Library!.Value, witPackage, functions, imports, outputFile);
         if (written is null)
         {
@@ -643,7 +643,7 @@ internal static partial class CliCommands
     /// directory if need be, and gives the path as the shell shows it; <c>null</c>, said on the shell's stderr, when the
     /// text can't be assembled, which is a bug in the compiler.
     /// </summary>
-    private static string? WriteProgram(Shell shell, string wat, ProgramFormat format, string outputPath)
+    private static string? WriteProgram(Shell shell, string wat, ProgramFormat format, string outputPath, FSharpList<string>? shapes = null)
     {
         var fullPath = shell.FullPath(outputPath);
         if (format != ProgramFormat.Binary)
@@ -651,7 +651,7 @@ internal static partial class CliCommands
             return WriteOutput(shell, fullPath, path => File.WriteAllText(path, wat));
         }
 
-        return TryAssemble(shell.Error, wat, out var wasm) ? WriteOutput(shell, fullPath, path => File.WriteAllBytes(path, wasm)) : null;
+        return TryAssemble(shell.Error, wat, out var wasm) ? WriteOutput(shell, fullPath, path => File.WriteAllBytes(path, shapes is null ? wasm : WasmBinary.withShapes(shapes, wasm))) : null;
     }
 
     /// <summary>The extension of a program written in <paramref name="format"/>: <c>.wasm</c>, <c>.wat</c> or <c>.ir</c>.</summary>

@@ -5,9 +5,11 @@ using NyxCompiler;
 /// <summary>
 /// <c>nanyx run</c> for a package whose host runs its program in a web page, as the browser host does
 /// (<see cref="Host.RunsInPage"/>): the program is built as <c>nanyx build</c> builds it, and the directory it was
-/// written to is served, until Ctrl+C, and built again when a source file changes, for the page to reload. A change to
-/// a file of the package's <c>static</c> directory is copied beside the page, which restyles itself when it is a
-/// stylesheet, and reloads otherwise.
+/// written to is served, until Ctrl+C, and built again when a source file changes, for the page to reload, its app
+/// keeping its model. Each build is a development build, with the shape hashes the page compares the model's type by. A
+/// change to a file of the package's <c>static</c> directory is copied beside the page, which restyles itself when it is
+/// a stylesheet, and reloads otherwise. The page asks it to replay its app from the start, and tells it what each reload
+/// did, which it prints.
 /// </summary>
 internal static partial class CliCommands
 {
@@ -27,7 +29,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        if (BuildIn(shell, null, false, path, host: host, core: true) is var first and not 0)
+        if (BuildIn(shell, null, false, path, host: host, core: true, development: true) is var first and not 0)
         {
             return first;
         }
@@ -35,6 +37,7 @@ internal static partial class CliCommands
         var root = package.Manifest.Root;
         var output = Path.Combine(root, "out");
         var build = 1;
+        var replays = 0;
         var gate = new object();
         void Report(string line)
         {
@@ -83,7 +86,7 @@ internal static partial class CliCommands
 
                 // What the build says is said in one piece, between what the server says.
                 var said = new StringWriter();
-                var built = BuildIn(shell with { Out = said, Error = said }, null, false, path, host: host, core: true);
+                var built = BuildIn(shell with { Out = said, Error = said }, null, false, path, host: host, core: true, development: true);
                 if (said.ToString().TrimEnd() is { Length: > 0 } text)
                 {
                     Report(text);
@@ -109,10 +112,20 @@ internal static partial class CliCommands
 
         try
         {
+            // Asked to replay from the start, the page reloads too, replaying its app's messages.
+            var development = new SiteServer.Development(
+                FuncConvert.FromFunc(() => Volatile.Read(ref build)),
+                FuncConvert.FromFunc(() => Volatile.Read(ref replays)),
+                FuncConvert.FromAction(() =>
+                {
+                    Interlocked.Increment(ref replays);
+                    Report("Replaying from the start: the page reloads.");
+                }),
+                FuncConvert.FromAction<string>(line => Report($"[reload] {line}")));
             var outcome = SiteServer.serve(
                 output,
                 HostSettings.port(package.Host, package.Manifest.Host),
-                FuncConvert.FromFunc(() => Volatile.Read(ref build)),
+                development,
                 stopping.Token,
                 FuncConvert.FromAction<string>(address => Report($"Serving {address} (Ctrl+C to stop): the page reloads when a source file changes")));
             return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, shell.Error);

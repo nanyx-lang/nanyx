@@ -1,0 +1,399 @@
+--| How the browser host carries an app's model and its timeline's messages from one build to the
+  next, when `nanyx run` reloads the page: the old instance writes each value as text by walking its
+  type's description, and the new one reads the text back as its own type, by its own description.
+
+  The text is the value's structure. A number is written in decimal, `true` and `false` are
+  themselves, a string is quoted, `()` is the unit, a list or an array is `[a,b]`, a record is
+  `(name=value,…)`, its fields by name, and a tag is `#name`, or `#name(payload)` with a payload.
+
+  Reading follows the new type: a field the text has that the type doesn't, or a tag the type no
+  longer has, can't be read, and nor can a value of another kind. A field the type has that the
+  text doesn't is filled with its default, if the type gives it one. So a field added with a
+  default, and a tag added, change nothing. A failure says the path to the part that can't be read,
+  as `Model.todos[].done`.
+
+  A map, a set, a function, a sized number and a nominal type can't be written. A library's type,
+  such as a map, is written through its own encoding, which isn't settled yet
+  ([#2721](https://github.com/nanyx-lang/nanyx/issues/2721)), and a nominal type of the app's is
+  `#nominal` to the host, which sees it through the prelude's `Typed`.
+export module browser.carry
+
+--| Why a value can't be written or read: the path to the part that can't, and why.
+export type Mismatch = (path: string, reason: string)
+
+--| A value's text, read but not yet given its type: a number or a word, a string, a list's items,
+  a record's fields, each by name, or a tag with its payload, `()` for none.
+export type Written =
+  | #atom(string)
+  | #text(string)
+  | #items(list(Written))
+  | #fields(list((string, Written)))
+  | #tag(string, Written)
+
+--| The name `t` gives its type, or `fallback` for a type with none, which starts each path.
+export def nameOf: Type(a), string -> string = { t, fallback ->
+  def named =
+    match t
+      | #record(r) -> r.name
+      | #union(u) -> u.name
+      | #nominal(n) -> n.name
+      | else -> ""
+
+  if named == "" then fallback else named
+}
+
+--| `text` quoted, with `\`, `"` and the control characters a line can't hold escaped.
+def quoted: string -> string = { text ->
+  def escaped =
+    text
+      \string.replace(pattern = "\\", replacement = "\\\\")
+      \string.replace(pattern = "\"", replacement = "\\\"")
+      \string.replace(pattern = "\n", replacement = "\\n")
+      \string.replace(pattern = "\r", replacement = "\\r")
+      \string.replace(pattern = "\t", replacement = "\\t")
+
+  "\"{escaped}\""
+}
+
+--| `parts` written one after another, each with `write`, between commas, or the first that can't be.
+def writeEach
+  : list(b), (b -> #some(string) | #mismatch(Mismatch)) -> #some(string) | #mismatch(Mismatch)
+  = { items, write ->
+    def nothing: #some(list(string)) | #mismatch(Mismatch) = #some([])
+
+    def written = list.fold(
+      items
+      nothing
+      { done, item ->
+        match done
+          | #some(parts) ->
+            match write(item)
+              | #some(part) -> #some([part, ...parts])
+              | #mismatch(why) -> #mismatch(why)
+          | failure -> failure
+      }
+    )
+
+    match written
+      | #some(parts) -> #some(string.join(list.reverse(parts), ","))
+      | #mismatch(why) -> #mismatch(why)
+  }
+
+--| `value` as text, written by walking `t`, its type, with `path` the path to it; or the path to a
+  part of it that can't be written, and why.
+export def write: a, Type(a), string -> #some(string) | #mismatch(Mismatch) = { value, t, path ->
+  def cannot = { what -> #mismatch(
+      Mismatch(path = path, reason = "is {what}, which isn't carried yet")
+    )
+  }
+
+  match t
+    | #int -> #some("{value}")
+    | #float -> #some("{value}")
+    | #bool -> #some(if value then "true" else "false")
+    | #string -> #some(quoted(value))
+    | #char -> #some(quoted(char.toString(value)))
+    | #unit -> #some("()")
+    | #list(elem) ->
+      match writeEach(value, { item -> write(item, elem, "{path}[]") })
+        | #some(items) -> #some("[{items}]")
+        | #mismatch(why) -> #mismatch(why)
+    | #array(elem) ->
+      match writeEach(array.toList(value), { item -> write(item, elem, "{path}[]") })
+        | #some(items) -> #some("[{items}]")
+        | #mismatch(why) -> #mismatch(why)
+    | #record(r) ->
+      def written = writeEach(
+        r.fields
+        { f ->
+          match write(f.get(value), f.type, "{path}.{f.name}")
+            | #some(text) -> #some("{f.name}={text}")
+            | #mismatch(why) -> #mismatch(why)
+        }
+      )
+
+      match written
+        | #some(fields) -> #some("({fields})")
+        | #mismatch(why) -> #mismatch(why)
+    | #union(u) -> writeCase(u.cases, value, path)
+    | #map(_) -> cannot("a map")
+    | #set(_) -> cannot("a set")
+    | #function -> cannot("a function")
+    | #nominal(n) -> cannot("{n.name}, a nominal type")
+    | else -> cannot("a sized number")
+}
+
+--| `value`, of a union whose cases are `cases`, written as the tag of the case it holds.
+def writeCase
+  : list(Case(a)), a, string -> #some(string) | #mismatch(Mismatch)
+  = { cases, value, path ->
+    match cases
+      | [] -> #mismatch(Mismatch(path = path, reason = "holds no case of its type"))
+      | [c, ...rest] ->
+        match c.get(value)
+          | #some(payload) ->
+            match write(payload, c.type, "{path}(#{c.name})")
+              | #some("()") -> #some("#{c.name}")
+              | #some(text) -> #some("#{c.name}({text})")
+              | #mismatch(why) -> #mismatch(why)
+          | #none -> writeCase(rest, value, path)
+  }
+
+--| The text that reads as `text`, a string's contents, with its escapes, up to its closing quote,
+  and the chars after it.
+def textOf: list(char), list(char) -> #some(string, list(char)) | #malformed = { chars, taken ->
+  match chars
+    | [] -> #malformed
+    | [c, ...rest] ->
+      match char.toString(c)
+        | "\"" -> #some(string.fromChars(list.reverse(taken)), rest)
+        | "\\" ->
+          match rest
+            | [escaped, ...after] ->
+              def meant =
+                match char.toString(escaped)
+                  | "n" -> "\n"
+                  | "r" -> "\r"
+                  | "t" -> "\t"
+                  | other -> other
+
+              textOf(after, list.reverse(string.chars(meant)) ++ taken)
+            | [] -> #malformed
+        | _ -> textOf(rest, [c, ...taken])
+}
+
+--| Whether `c` ends a number or a word: a comma or a closing bracket.
+def ends: char -> bool = { c ->
+  match char.toString(c)
+    | "," | ")" | "]" -> true
+    | _ -> false
+}
+
+--| The chars of `chars` up to the first that `stop` says ends them, and the chars from there.
+def takeUntil
+  : list(char), (char -> bool), list(char) -> (string, list(char))
+  = { chars, stop, taken ->
+    def done = string.fromChars(list.reverse(taken)), chars
+
+    match chars
+      | [c, ...rest] -> (if stop(c) then done else takeUntil(rest, stop, [c, ...taken]))
+      | [] -> done
+  }
+
+--| Whether `chars` starts with `mark`.
+def startsWith: list(char), string -> bool = { chars, mark ->
+  match chars
+    | [c, ..._] -> char.toString(c) == mark
+    | [] -> false
+}
+
+--| The values of a list, after its `[`, each followed by `,` or the closing `]`.
+def itemsOf
+  : list(char), list(Written) -> #some(Written, list(char)) | #malformed
+  = { chars, items ->
+    if list.isEmpty(items) and startsWith(chars, "]") then #some(
+      #items([])
+      list.skip(chars, 1)
+    ) else
+      match writtenOf(chars)
+        | #some(item, [c, ...rest]) ->
+          match char.toString(c)
+            | "," -> itemsOf(rest, [item, ...items])
+            | "]" -> #some(#items(list.reverse([item, ...items])), rest)
+            | _ -> #malformed
+        | _ -> #malformed
+  }
+
+--| The fields of a record, after its `(`, each `name=value`, followed by `,` or the closing `)`.
+def fieldsOf
+  : list(char), list((string, Written)) -> #some(Written, list(char)) | #malformed
+  = { chars, fields ->
+    if list.isEmpty(fields) and startsWith(chars, ")") then #some(
+      #fields([])
+      list.skip(chars, 1)
+    ) else
+      match takeUntil(chars, { c -> char.toString(c) == "=" }, [])
+        | (name, [_, ...valueChars]) ->
+          match writtenOf(valueChars)
+            | #some(value, [c, ...rest]) ->
+              match char.toString(c)
+                | "," -> fieldsOf(rest, [(name, value), ...fields])
+                | ")" -> #some(#fields(list.reverse([(name, value), ...fields])), rest)
+                | _ -> #malformed
+            | _ -> #malformed
+        | _ -> #malformed
+  }
+
+--| The value written at the start of `chars`, and the chars after it.
+def writtenOf: list(char) -> #some(Written, list(char)) | #malformed = { chars ->
+  match chars
+    | [] -> #malformed
+    | [c, ...rest] ->
+      match char.toString(c)
+        | "(" -> fieldsOf(rest, [])
+        | "[" -> itemsOf(rest, [])
+        | "\"" ->
+          match textOf(rest, [])
+            | #some(text, after) -> #some(#text(text), after)
+            | #malformed -> #malformed
+        | "#" ->
+          match takeUntil(rest, { each -> ends(each) or char.toString(each) == "(" }, [])
+            | (name, after) ->
+              if not startsWith(after, "(") then #some(#tag(name, #fields([])), after) else
+                match writtenOf(list.skip(after, 1))
+                  | #some(payload, left) ->
+                    if startsWith(left, ")")
+                      then #some(#tag(name, payload), list.skip(left, 1))
+                      else #malformed
+                  | #malformed -> #malformed
+        | _ ->
+          match takeUntil(chars, ends, [])
+            | ("", _) -> #malformed
+            | (atom, after) -> #some(#atom(atom), after)
+}
+
+--| `text` read as a value's structure, if it is one, with nothing after it.
+export def parse: string -> #some(Written) | #malformed = { text ->
+  match writtenOf(string.chars(text))
+    | #some(written, []) -> #some(written)
+    | _ -> #malformed
+}
+
+--| `written` as the text it was read from.
+export def show: Written -> string = { written ->
+  match written
+    | #atom(atom) -> atom
+    | #text(text) -> quoted(text)
+    | #items(items) -> "[{string.join(list.map(items, show), ",")}]"
+    | #fields(fields) ->
+      "({string.join(list.map(fields, { (name, value) -> "{name}={show(value)}" }), ",")})"
+    | #tag(name, #fields([])) -> "#{name}"
+    | #tag(name, payload) -> "#{name}({show(payload)})"
+}
+
+--| The value of the field `name` of `written`, if it is a record that has one.
+export def fieldOf: Written, string -> #some(Written) | #notFound = { written, name ->
+  match written
+    | #fields(fields) ->
+      match list.find(fields, { (each, _) -> each == name })
+        | #some(_, value) -> #some(value)
+        | #notFound -> #notFound
+    | _ -> #notFound
+}
+
+--| `written` read as a value of `t`, with `path` the path to it; or the path to the part of it that
+  can't be, and why.
+export def read: Type(a), Written, string -> #some(a) | #mismatch(Mismatch) = { t, written, path ->
+  def wrong = { what -> #mismatch(Mismatch(path = path, reason = "is no longer {what}")) }
+
+  match t
+    | #int ->
+      match written
+        | #atom(text) ->
+          match int.fromString(text)
+            | #some(n) -> #some(n)
+            | #invalidInt -> wrong("a whole number")
+        | _ -> wrong("a whole number")
+    | #float ->
+      match written
+        | #atom(text) ->
+          match float.fromString(text)
+            | #some(x) -> #some(x)
+            | #invalidFloat -> wrong("a number")
+        | _ -> wrong("a number")
+    | #bool ->
+      match written
+        | #atom("true") -> #some(true)
+        | #atom("false") -> #some(false)
+        | _ -> wrong("true or false")
+    | #string ->
+      match written
+        | #text(text) -> #some(text)
+        | _ -> wrong("a string")
+    | #char ->
+      match written
+        | #text(text) ->
+          match string.chars(text)
+            | [c] -> #some(c)
+            | _ -> wrong("a char")
+        | _ -> wrong("a char")
+    | #unit ->
+      match written
+        | #fields([]) -> #some()
+        | _ -> wrong("()")
+    | #list(elem) ->
+      match written
+        | #items(items) -> readEach(items, elem, "{path}[]")
+        | _ -> wrong("a list")
+    | #array(elem) ->
+      match written
+        | #items(items) ->
+          match readEach(items, elem, "{path}[]")
+            | #some(values) -> #some(array.fromList(values))
+            | #mismatch(why) -> #mismatch(why)
+        | _ -> wrong("an array")
+    | #record(r) ->
+      match written
+        | #fields(fields) ->
+          def gone = list.find(
+            fields
+            { (name, _) -> not list.any(r.fields, { f -> f.name == name }) }
+          )
+
+          match gone
+            | #some(name, _) ->
+              #mismatch(Mismatch(path = "{path}.{name}", reason = "is no longer a field"))
+            | #notFound ->
+              r.build { f ->
+                match fieldOf(written, f.name)
+                  | #some(value) -> read(f.type, value, "{path}.{f.name}")
+                  | #notFound ->
+                    match f.default
+                      | #some(value) -> #some(value)
+                      | #none ->
+                        #mismatch(
+                          Mismatch(
+                            path = "{path}.{f.name}"
+                            reason = "is a new field, with no default"
+                          )
+                        )
+              }
+        | _ -> wrong("a record")
+    | #union(u) ->
+      match written
+        | #tag(name, payload) ->
+          match list.find(u.cases, { c -> c.name == name })
+            | #some(c) ->
+              match read(c.type, payload, "{path}(#{name})")
+                | #some(value) -> #some(c.build(value))
+                | #mismatch(why) -> #mismatch(why)
+            | #notFound -> #mismatch(
+              Mismatch(path = path, reason = "no longer has the tag #{name}")
+            )
+        | _ -> wrong("a tag")
+    | else -> wrong("a type that is carried")
+}
+
+--| Each of `items` read as a value of `elem`, in order, or the first that can't be.
+def readEach
+  : list(Written), Type(a), string -> #some(list(a)) | #mismatch(Mismatch)
+  = { items, elem, path ->
+    def nothing: #some(list(a)) | #mismatch(Mismatch) = #some([])
+
+    def gathered = list.fold(
+      items
+      nothing
+      { done, item ->
+        match done
+          | #some(values) ->
+            match read(elem, item, path)
+              | #some(value) -> #some([value, ...values])
+              | #mismatch(why) -> #mismatch(why)
+          | failure -> failure
+      }
+    )
+
+    match gathered
+      | #some(values) -> #some(list.reverse(values))
+      | #mismatch(why) -> #mismatch(why)
+  }

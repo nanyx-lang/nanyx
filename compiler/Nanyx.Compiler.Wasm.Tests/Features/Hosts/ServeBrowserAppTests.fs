@@ -58,6 +58,18 @@ let private header (response: HttpResponseMessage) (name: string) =
         | true, values -> String.concat ", " values
         | _ -> ""
 
+/// Writes `text` to the source file `path` as an editor saves it, trying again for a while if `nanyx run` has the file
+/// open, as it may while it reads the package after a build (#3813).
+let private writeSource (path: string) (text: string) =
+    let deadline = DateTime.UtcNow.AddSeconds 10.0
+    let rec attempt () =
+        try
+            File.WriteAllText(path, text)
+        with :? IOException when DateTime.UtcNow < deadline ->
+            Threading.Thread.Sleep 50
+            attempt ()
+    attempt ()
+
 /// The number of the build `nanyx run` serves, as the page asks for it.
 let private build (client: HttpClient) = (get client SiteServer.reloadPath).Content.ReadAsStringAsync().GetAwaiter().GetResult()
 
@@ -103,13 +115,13 @@ let ``A change to a source file builds the program again, for the page to reload
     let outcome =
         serving directory.Path port (fun client ->
             let first = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
-            File.WriteAllText(main, counter.Replace("init = 0", "init = 10"))
+            writeSource main (counter.Replace("init = 0", "init = 10"))
             waitForBuild client "2"
             let second = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
             Assert.NotEqual<byte array>(first, second)
             // A write to what the build writes is no change to the program.
             File.WriteAllText(Path.Combine(directory.Path, "out", "notes.txt"), "built")
-            File.WriteAllText(main, counter.Replace("init = 0", "init = \"ten\" +"))
+            writeSource main (counter.Replace("init = 0", "init = \"ten\" +"))
             let deadline = DateTime.UtcNow.AddSeconds 5.0
             while DateTime.UtcNow < deadline do
                 Assert.Equal("2", build client)
@@ -117,6 +129,40 @@ let ``A change to a source file builds the program again, for the page to reload
             Assert.Equal<byte array>(second, (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()))
     Assert.Contains("Built again: the page reloads.", outcome.StandardError)
     Assert.Contains("The build failed, so the page keeps the last one.", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)
+
+/// The shape hashes the module `nanyx run` serves holds, the model's and the message's, as its custom section
+/// `nanyx.shapes` holds them: 16 hexadecimal digits each, one to a line.
+let private shapes (client: HttpClient) =
+    let wasm = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+    let name = Text.Encoding.UTF8.GetBytes "nanyx.shapes"
+    let at = wasm |> Array.windowed name.Length |> Array.findIndex ((=) name)
+    Text.Encoding.UTF8.GetString(wasm, at + name.Length, 33).Split('\n') |> List.ofArray
+
+[<Fact>]
+let ``nanyx run builds for development, with the shape hashes of the model and the message, and hears the page's replays and reloads`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writeApp directory.Path port counter
+    let main = Path.Combine(directory.Path, "src", "main.nyx")
+    let outcome =
+        serving directory.Path port (fun client ->
+            let first = shapes client
+            Assert.All(first, fun hash -> Assert.Matches("^[0-9a-f]{16}$", hash))
+            // A case added to the message changes its hash, and not the model's.
+            writeSource main (counter.Replace("type Msg = #increment | #decrement", "type Msg = #increment | #decrement | #reset").Replace("    | #decrement -> count - 1", "    | #decrement -> count - 1\n    | #reset -> 0"))
+            waitForBuild client "2"
+            let second = shapes client
+            Assert.Equal(first.[0], second.[0])
+            Assert.NotEqual<string>(first.[1], second.[1])
+            // Asked to replay from the start, it counts the replay, and it prints what the page's reload did.
+            let post (path: string) (body: string) = client.PostAsync(path, new StringContent(body)).GetAwaiter().GetResult().Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            Assert.Equal("0", (get client SiteServer.replayPath).Content.ReadAsStringAsync().GetAwaiter().GetResult())
+            Assert.Equal("1", post SiteServer.replayPath "")
+            Assert.Equal("1", (get client SiteServer.replayPath).Content.ReadAsStringAsync().GetAwaiter().GetResult())
+            post SiteServer.reloadedPath "Kept the model" |> ignore)
+    Assert.Contains("Replaying from the start: the page reloads.", outcome.StandardError)
+    Assert.Contains("[reload] Kept the model", outcome.StandardError)
     Assert.Equal(0, outcome.ExitCode)
 
 [<Fact>]

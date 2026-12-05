@@ -176,22 +176,26 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
             lowerWithRequests (SpecKey.plain name []) Map.empty AsDefined (sanitizeIdentifier name)
     // A module with a start function or exports runs only what they reach (see `CoreIrReach.reachedFrom`), so any other
     // definition is lowered once a function lowered names it; one without either keeps every definition.
-    if input.TopLevel.IsEmpty && input.Exported.IsEmpty then
-        for (name, _) in input.Definitions do
-            lowerDefinition name
-    else
-        let bySanitized = input.Definitions |> List.map (fun (name, _) -> sanitizeIdentifier name, name) |> dict
-        input.Exported |> List.iter lowerDefinition
-        let mutable next = 0
-        while next < order.Count do
-            match results.[order.[next]] with
+    let reachesOnly = not (input.TopLevel.IsEmpty && input.Exported.IsEmpty)
+    let bySanitized = input.Definitions |> List.map (fun (name, _) -> sanitizeIdentifier name, name) |> dict
+    let mutable scanned = 0
+    // Lowers each definition a function lowered since the last time names, and those they name.
+    let lowerNamed () =
+        while scanned < order.Count do
+            match results.[order.[scanned]] with
             | Ok (func, _) ->
                 for name in named func do
                     match bySanitized.TryGetValue name with
                     | true, definition -> lowerDefinition definition
                     | _ -> ()
             | Error _ -> ()
-            next <- next + 1
+            scanned <- scanned + 1
+    if not reachesOnly then
+        for (name, _) in input.Definitions do
+            lowerDefinition name
+    else
+        input.Exported |> List.iter lowerDefinition
+        lowerNamed ()
 
     // A definition may be generic only because an error left its type open. Unless it was specialised, it is lowered
     // with its type variables defaulted, so that it still exists, and reports its errors when it is called.
@@ -201,10 +205,11 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
             lowerWithRequests (SpecKey.plain name []) Map.empty AsDefined (sanitizeIdentifier name)
 
     // The descriptions of the types the module's `Type` values stand for, once every function that numbers one is
-    // lowered (see `CoreIrLowerTypeMatch`).
+    // lowered (see `CoreIrLowerTypeMatch`), and the definitions they name: the functions of the fields' defaults.
     if input.TypeIds.Count > 0 then
         let describe = CoreIrLowerTypeMatch.describeFunction
         lowerWithRequests (SpecKey.plain describe []) Map.empty Describing describe
+        if reachesOnly then lowerNamed ()
 
     let lowered =
         order
