@@ -96,6 +96,37 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
         | None -> Map.empty
 
 
+    /// The type variables of the values the definition `name` prints, with `dbg` or `assert`, of those the lambdas it
+    /// makes print, and of those it gives a definition that prints. A value is printed by its type's printer, and types that share an IR type print differently, `int` and
+    /// `Instant`, so the types these stand for are part of the definition's key, as those a `Type` value stands for are
+    /// (see `SpecKey.Described`).
+    let printedVariables =
+        let cache = System.Collections.Generic.Dictionary<string, Set<int>>()
+        let rec printed (visiting: Set<string>) (name: string) =
+            match cache.TryGetValue name with
+            | true, found -> found
+            | _ when visiting.Contains name || not (definitions.ContainsKey name) -> Set.empty
+            | _ ->
+                let visiting = visiting.Add name
+                let variablesOf (expr: Expression) =
+                    input.ExprTypes |> Map.tryFind expr.Id |> Option.map (freeVars >> Set.ofList) |> Option.defaultValue Set.empty
+                let found =
+                    SyntaxTree.expressionsWithin definitions.[name]
+                    |> List.map (fun expr ->
+                        match expr.Kind with
+                        | FunctionCall(callee, _, [ value ]) when callee = DbgSyntax.builtIn || callee = DbgSyntax.shown -> variablesOf value
+                        | AssertSyntax.Checked(_, _, compared, values) ->
+                            let sides = compared |> Option.map (fun (actual, expected) -> [ actual; expected ]) |> Option.defaultValue []
+                            sides @ List.map snd values |> List.map variablesOf |> Set.unionMany
+                        | ClosureSyntax.Closure(target, _) -> printed visiting target
+                        | FunctionCall(callee, _, args) when not (printed visiting callee).IsEmpty ->
+                            SyntaxTree.flattenCallArgs args |> List.map variablesOf |> Set.unionMany
+                        | _ -> Set.empty)
+                    |> Set.unionMany
+                cache[name] <- found
+                found
+        printed Set.empty
+
     /// `bindings`, the type variables of `name` where `call` calls it, with each associated type of a context it requires
     /// as the call has it (see `LowerInput.AssociatedArguments`): its type need not write them, as `elem` in
     /// `[Iter(c)] c -> int`, though its body has values of them.
@@ -144,7 +175,7 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
                 if contextArguments |> List.forall ((=) (IrFunction(IrUnit, IrUnit, [], false))) then typeArguments
                 else typeArguments @ contextArguments
             let described =
-                let variables = SpecKey.describedVariables scheme
+                let variables = Set.union (SpecKey.describedVariables scheme) (printedVariables name)
                 typeVars |> List.filter variables.Contains |> List.map (fun id -> bindings |> Map.tryFind id |> Option.defaultValue (TyPrimitive "unit"))
             if typeArguments.IsEmpty && knownMembers.IsEmpty then own ()
             else request { Definition = name; TypeArguments = typeArguments; Known = knownMembers; Described = described } bindings AsDefined
