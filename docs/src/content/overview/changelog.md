@@ -8,6 +8,25 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.75.0
+
+*5 December 2026*
+
+Browser apps hear the keyboard, and the docs site gets its first demo: Lost Ping, an endless runner written as a browser
+app, at [nanyx.dev/demos/lost-ping](https://nanyx.dev/demos/lost-ping).
+
+**Standard library**
+
+- `nanyx.html` has a typed `Key` and `onKeyDown` and `onKeyUp`, which give `update` a message for each key pressed or
+  released. A game hears keys with nothing focused, and the keys that would scroll the page don't
+  ([Keys](../advanced/hosts#keys), [key](../stdlib/key)).
+
+**Tools**
+
+- `examples/lostping` is an endless runner on the browser host: a robot that has lost the connection runs through a
+  server room, jumping cables and ducking falling packets. Each release builds it, and the docs site serves it under
+  [/demos](https://nanyx.dev/demos).
+
 # 0.74.0
 
 *5 December 2026*
