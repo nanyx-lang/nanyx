@@ -244,3 +244,20 @@ def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \map.f
 
 println(total(deep))
 println(map.length(deep))""")
+
+[<Fact>]
+let ``A fold that waits, given a record to start from, and matched on, keeps the record while it makes its closure`` () =
+    // The closure is kept until the fold returns, and the starting record is bound before it: both are kept in locals,
+    // or the emitter stores the closure while the record waits (#3811).
+    assertRuns
+        "123\n"
+        (waiting
+         + """
+def total: [Async] list(int), int -> int = { xs, step ->
+  match list.fold(xs, (count = 0, seen = 0), { acc, x ->
+    (count = acc.count + call({ x * step }), seen = acc.seen + 1)
+  })
+    | (count = c, seen = n) -> c * 10 + n
+}
+
+println(total([1, 2, 3], 2))""")
