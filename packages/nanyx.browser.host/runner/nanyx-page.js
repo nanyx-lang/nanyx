@@ -22,7 +22,7 @@ const escapeControls = (json) =>
   json.replace(/[\u0000-\u001f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
 /** The numbers of the host's commands to its timeline (see its `Command`). */
-const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9, save: 10, timeline: 11 };
+const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9, save: 10, timeline: 12 };
 
 /**
  * Runs the program in `container`, an element the page owns, on a page titled and styled as its manifest's settings

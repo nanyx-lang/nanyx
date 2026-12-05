@@ -389,7 +389,7 @@ type Step(m, a) = (message: #some(a) | #none, answers: string, raw: string, mode
   it, and its model's view (5), as the page draws it; to pause the app (6), to pause it showing a
   step (7), and to resume it from where it was (8) or from a step, dropping the steps after it (9);
   before the page reloads, the model and the messages to carry to the next build (10, see
-  `saved`); and the timeline to save to a file, its messages without the model (11, see
+  `saved`); and the timeline to save to a file, its messages without the model (12, see
   `timelineSaved`).
 type Command =
   | #count
@@ -417,7 +417,7 @@ def commandOf: int, int -> #some(Command) | #unknown = { code, step ->
     | 8 -> #some(#resume)
     | 9 -> #some(#resumeFrom(step))
     | 10 -> #some(#save)
-    | 11 -> #some(#timeline)
+    | 12 -> #some(#timeline)
     | _ -> #unknown
 }
 

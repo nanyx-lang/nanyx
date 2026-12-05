@@ -16,7 +16,7 @@ let private noAnswers (url: string) : Answer = failwith $"No answer for {url}"
 [<Fact>]
 let ``A counter's timeline saves its messages and their answers, without the model`` () =
     use directory = new TempDirectory()
-    let run = build directory counter |> runPage (clicks [ 1; 1; 0 ]) [ command 10L 11 0 ] noAnswers
+    let run = build directory counter |> runPage (clicks [ 1; 1; 0 ]) [ command 10L 12 0 ] noAnswers
     Assert.Equal(
         "(dropped=false,messages=[(message=#value(#increment),raw=\"[]\"),(message=#value(#increment),raw=\"[]\"),(message=#value(#decrement),raw=\"[]\")])",
         snd (List.last run.Answers))
@@ -24,7 +24,7 @@ let ``A counter's timeline saves its messages and their answers, without the mod
 [<Fact>]
 let ``A saved timeline opened replays its messages from init, and pauses at its last step with every step to look at`` () =
     use saving = new TempDirectory()
-    let saved = build saving counter |> runPage (clicks [ 1; 1; 1 ]) [ command 10L 11 0 ] noAnswers |> fun run -> snd (List.last run.Answers)
+    let saved = build saving counter |> runPage (clicks [ 1; 1; 1 ]) [ command 10L 12 0 ] noAnswers |> fun run -> snd (List.last run.Answers)
     use opening = new TempDirectory()
     // Clicks after it opens go nowhere while it is paused; the timeline has init and the three steps.
     let run =
@@ -37,7 +37,7 @@ let ``A saved timeline opened replays its messages from init, and pauses at its 
 [<Fact>]
 let ``A timeline opened by a build whose update changed replays its messages through the new code`` () =
     use saving = new TempDirectory()
-    let saved = build saving counter |> runPage (clicks [ 1; 1 ]) [ command 10L 11 0 ] noAnswers |> fun run -> snd (List.last run.Answers)
+    let saved = build saving counter |> runPage (clicks [ 1; 1 ]) [ command 10L 12 0 ] noAnswers |> fun run -> snd (List.last run.Answers)
     use opening = new TempDirectory()
     let run =
         build opening (counter.Replace("count + 1", "count + 10"))
