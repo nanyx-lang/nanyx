@@ -15,7 +15,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assetUrl, playgroundRelease, unzip, writeFiles } from "./playground-compiler.mjs";
-import { repository } from "./playground-examples.mjs";
+import { repository } from "./repository.mjs";
 
 /**
  * The demos: each one's name, the last part of its URL, `/demos/<name>`; its package, from the repository's root; its
