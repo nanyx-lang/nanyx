@@ -437,7 +437,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
                     {
                         var positions = file.Key == document.FileName
                             ? document.Positions
-                            : new SourcePositions(documents.TryGetFile(file.Key)?.Document.Text ?? File.ReadAllText(file.Key));
+                            : new SourcePositions(documents.TryGetFile(file.Key)?.Document.Text ?? NyxCompiler.SharedFiles.readText(file.Key));
                         return (IEnumerable<TextEdit>)file.Select(edit => new TextEdit
                         {
                             Range = positions.ToRange(edit.Span.Start, edit.Span.End),

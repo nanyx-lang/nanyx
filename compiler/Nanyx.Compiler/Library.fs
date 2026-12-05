@@ -65,7 +65,7 @@ module Compiler =
         /// The modules an import brought in with it that have not been needed yet: those read from the checked library are
         /// read only when something needs them (see `CheckedLibrary`).
         let pending = System.Collections.Generic.Dictionary<string, Lazy<Result<CheckedModule, CompilationPhase * Diagnostic list>>>()
-        new(package, edited, listener) = CheckedModules(package, edited, listener, File.ReadAllText)
+        new(package, edited, listener) = CheckedModules(package, edited, listener, SharedFiles.readText)
         new(package) = CheckedModules(package, None, CompileListener.none)
         member _.Package = package
 
@@ -1157,7 +1157,7 @@ module Compiler =
     /// be written (see `CheckedPackages.write`). The modules of other packages its modules import are read from their
     /// own checked files, written first if need be, so that this one can name them.
     and private writeCheckedPackage (listener: CompileListener) (owner: PackageModules) (file: string) : CheckedPackage option =
-        let own = CheckedModules(Some owner, None, listener, File.ReadAllText, Writing = Some file)
+        let own = CheckedModules(Some owner, None, listener, SharedFiles.readText, Writing = Some file)
         let first = CheckedPackages.startIds ()
         let checkedFiles =
             [ for path in owner.Modules |> Map.values |> Seq.choose List.tryHead |> Seq.distinct ->
@@ -1305,7 +1305,7 @@ module Compiler =
                 let declarations =
                     [ for file in shippedPackages |> List.collect _.Files |> List.distinct do
                           match PackageModules.declaration file with
-                          | Some declares -> { CheckedShippedFile.Path = file; Text = File.ReadAllText file; Declares = declares }
+                          | Some declares -> { CheckedShippedFile.Path = file; Text = SharedFiles.readText file; Declares = declares }
                           | None -> () ]
                 CheckedLibrary.write
                     path
@@ -1460,7 +1460,7 @@ module Compiler =
 
     /// `compileFromReporting`, telling nobody, with the files it imports read from disk.
     let compileFrom (options: LinterOptions) (origin: ModuleOrigin) (source: string) : CompileResult =
-        compileFromReporting CompileListener.none File.ReadAllText options origin source
+        compileFromReporting CompileListener.none SharedFiles.readText options origin source
 
     /// The compile of the standard-library module `moduleName` as an import of it checks it (see `typecheckImport`):
     /// from the checked library when its source is the same, else as this process checked it, once. So the tools that
@@ -1469,7 +1469,7 @@ module Compiler =
     let compileStandardLibraryModuleReporting (listener: CompileListener) (moduleName: string) : CompileResult =
         let origin = StandardLibraryModule moduleName
         let source = (StandardLibrary.tryLoadSource moduleName).Value
-        let checkedModules = CheckedModules(None, None, listener, File.ReadAllText)
+        let checkedModules = CheckedModules(None, None, listener, SharedFiles.readText)
         Nanyx.LargeStack.run (fun () ->
             compileChecked checkedModules Linters.none origin source (typecheckImport checkedModules origin (fun () -> source) Set.empty))
 
@@ -1481,7 +1481,7 @@ module Compiler =
 
     /// `compileSourceInReporting`, telling nobody, with the package's files read from disk.
     let compileSourceIn (package: PackageModules) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
-        compileSourceInReporting CompileListener.none File.ReadAllText package options filePath source
+        compileSourceInReporting CompileListener.none SharedFiles.readText package options filePath source
 
     /// `compileFile` with the linters and severities `options` gives.
     let compileFileWith (options: LinterOptions) (filePath: string) : CompileResult =
@@ -1496,7 +1496,7 @@ module Compiler =
               Lowered = Map.empty
               DocComments = lazy DocComments.none }
         else
-            compileFrom options (SourceFile (Path.GetFullPath filePath)) (File.ReadAllText filePath)
+            compileFrom options (SourceFile (Path.GetFullPath filePath)) (SharedFiles.readText filePath)
 
     /// Compiles the file at `filePath` up to the typed module, resolving its imports (standard-library modules
     /// from the embedded library, everything else relative to the file). It runs no linters: `compileFileWith` runs those it is given.
@@ -1532,7 +1532,7 @@ module Compiler =
 
     /// `compileWith`, with each module's check reported to `listener`.
     let compileReporting (listener: CompileListener) (options: LinterOptions) (source: string) : CompileResult =
-        compileFromReporting listener File.ReadAllText options InMemory source
+        compileFromReporting listener SharedFiles.readText options InMemory source
 
     /// `compile` with the linters and severities `options` gives.
     let compileWith (options: LinterOptions) (source: string) : CompileResult =

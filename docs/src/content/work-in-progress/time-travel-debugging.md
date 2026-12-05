@@ -36,8 +36,9 @@ the host can keep. Models are immutable and share the parts they have in common,
   ([A browser app's update](../standard-tools/debugger#a-browser-apps-update)): the page gives the model before the
   step and its message as a reload carries them, through their types, not as `dbg` writes them, so nothing reads
   `dbg`'s text back and a float needn't print exactly.
-- **Saving.** A timeline is a file, of the program's hash, its messages and its effects' answers. Opening it replays the
-  messages from `init`, paused at the end, to scrub. Attached to a bug report, it shows what the reporter did.
+- **Saving.** A timeline is a file, of the shape hashes of the build's types, its messages and its effects' answers.
+  Opening it replays the messages from `init`, paused at the end, to scrub. Attached to a bug report, it shows what the
+  reporter did. Built ([Saving a timeline](../advanced/hosts#saving-a-timeline)).
 
 # In the editor
 
@@ -73,7 +74,9 @@ A deployed page doesn't relay: it keeps no timeline, and nothing answers its ask
    `nanyx run --debug --step`, with the runtime giving the host `nanyx:browser` in place of a page. A step whose model
    holds what a reload can't carry yet, a map, a set or a nominal type ([#2721](https://github.com/nanyx-lang/nanyx/issues/2721)),
    can't be debugged until it can.
-4. **Saving a timeline and opening it again** ([#3779](https://github.com/nanyx-lang/nanyx/issues/3779)).
+4. **Saving a timeline and opening it again**: done ([#3779](https://github.com/nanyx-lang/nanyx/issues/3779)). The page
+   and the Timeline view save it, its messages written through their types' descriptions with the build's shape hashes,
+   and `nanyx run --replay <file>` opens it, refusing another build's types (NYX0320) unless `--live`.
 
 Steps 2 to 4 each need step 1 and not each other.
 

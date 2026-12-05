@@ -62,7 +62,7 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
         let text = StringBuilder(rootSource linter)
         for name, own in files package |> List.distinctBy fst |> List.sortBy fst do
             for relative, file in own |> List.sortBy fst do
-                text.Append(name).Append('/').Append(relative).Append('\n').Append(File.ReadAllText file).Append('\u0000') |> ignore
+                text.Append(name).Append('/').Append(relative).Append('\n').Append(SharedFiles.readText file).Append('\u0000') |> ignore
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant()
 
     /// Where the lint build whose files have the SHA-256 `sha` is kept in the cache of `store`, for this compiler.
@@ -82,7 +82,7 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
     /// build of the compiler wrote it: one another build wrote may not run under this one's runtime.
     let shippedIn (directory: string) (sha: string) : byte array option =
         let file = Path.Combine(directory, sha + ".wasm")
-        if File.Exists file && File.Exists(buildFile directory) && File.ReadAllText(buildFile directory).Trim() = CheckedLibrary.build then
+        if File.Exists file && File.Exists(buildFile directory) && SharedFiles.readText(buildFile directory).Trim() = CheckedLibrary.build then
             Some(File.ReadAllBytes file)
         else None
 
@@ -198,7 +198,7 @@ def lint: [Analysis] Module -> list(Report) = {{ m -> linter.lint(m) }}
             let wasmFile = Path.Combine(directory, sha + ".wasm")
             let unchanged =
                 File.Exists wasmFile && File.Exists(buildFile directory) && File.Exists(inputsFile directory)
-                && File.ReadAllText(inputsFile directory) = inputs
+                && SharedFiles.readText(inputsFile directory) = inputs
             if unchanged then
                 for file in [ wasmFile; buildFile directory; inputsFile directory ] do
                     File.SetLastWriteTimeUtc(file, DateTime.UtcNow)

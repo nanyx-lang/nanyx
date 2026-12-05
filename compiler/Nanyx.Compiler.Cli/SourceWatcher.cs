@@ -119,9 +119,7 @@ internal sealed class SourceWatcher : IDisposable
     {
         try
         {
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
+            return SharedFiles.readText(file);
         }
         catch (IOException)
         {

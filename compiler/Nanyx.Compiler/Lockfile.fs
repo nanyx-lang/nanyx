@@ -115,4 +115,4 @@ module Lockfile =
 
     /// The lockfile at `path`, if there is one, or what is wrong with it.
     let read (path: string) : Result<Lockfile option, string list> =
-        if File.Exists path then check path (File.ReadAllText path) |> Result.map Some else Result.Ok None
+        if File.Exists path then check path (SharedFiles.readText path) |> Result.map Some else Result.Ok None

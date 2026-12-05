@@ -13,6 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="SharedFiles.fs" />
     <Compile Include="Diagnostics.fs" />
     <Compile Include="NameSuggestions.fs" />
     <Compile Include="StandardLibraryImports.fs" />

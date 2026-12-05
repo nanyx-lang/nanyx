@@ -171,7 +171,7 @@ and internal exportsIn (files: string list) (typed: TypedModule) (docOf: Symbol 
 
 /// The source of `file`: a file on disk, or the standard library's file of that resource name.
 let private sourceOf (file: string) : string option =
-    if Path.IsPathRooted file then (if File.Exists file then Some (File.ReadAllText file) else None)
+    if Path.IsPathRooted file then (if File.Exists file then Some (SharedFiles.readText file) else None)
     else StandardLibrary.tryLoadFile file
 
 /// The dimensions and units `file` exports at its top level, in the order it declares them, each written as its
@@ -260,7 +260,7 @@ let private publicModules (pin: (string * SemanticVersion) option) (modules: Pac
         | file :: _ as files ->
             Some
                 { Files = files
-                  Result = Compiler.compileSourceIn modules Linters.none file (File.ReadAllText file)
+                  Result = Compiler.compileSourceIn modules Linters.none file (SharedFiles.readText file)
                   ModuleFile = file
                   Pin = pin }
         | [] -> None)
@@ -458,7 +458,7 @@ let update (store: PackageStore) (directory: string) : (string * PageUpdate) lis
     let pages =
         Directory.GetFiles(directory, "*.md")
         |> Array.sort
-        |> Array.map (fun path -> Path.GetFileNameWithoutExtension path, (path, File.ReadAllText path))
+        |> Array.map (fun path -> Path.GetFileNameWithoutExtension path, (path, SharedFiles.readText path))
         |> Map.ofArray
     let pins = pages |> Map.map (fun _ (_, text) -> pinOf text)
     let pinned = pins |> Map.values |> Seq.choose (function Ok pin -> pin | Error _ -> None) |> Seq.distinct |> List.ofSeq
@@ -507,5 +507,5 @@ let update (store: PackageStore) (directory: string) : (string * PageUpdate) lis
     let nominal =
         let path = Path.Combine(directory, nominalTypesFile)
         let text = nominalTypes compiled
-        path, (if File.Exists path && (File.ReadAllText path).ReplaceLineEndings "\n" = text then UpToDate else OutOfDate text)
+        path, (if File.Exists path && (SharedFiles.readText path).ReplaceLineEndings "\n" = text then UpToDate else OutOfDate text)
     ofLibrary @ stale @ [ nominal ]

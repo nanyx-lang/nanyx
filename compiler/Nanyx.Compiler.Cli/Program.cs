@@ -409,8 +409,9 @@ internal static partial class CliCommands
 
             var pageRefused = memoryCheck == MemoryCheck.Check ? "--check-memory" : memoryCheck == MemoryCheck.Report ? "--memory"
                 : profile is not null ? "--profile" : dbgTo is not null ? "--dbg-to" : filesInMemory ? "--files-in-memory"
-                : debug is not null ? "--debug" : record is not null ? (record.Record is not null ? "--record" : "--replay") : null;
-            return ServePage(shell, package, single is null ? [] : [single], host, pageRefused);
+                : debug is not null ? "--debug" : record?.Record is not null ? "--record" : null;
+            // `--replay` opens a saved timeline of the app (see `ServePage`).
+            return ServePage(shell, package, single is null ? [] : [single], host, pageRefused, record);
         }
 
         if (step is not null)
@@ -811,7 +812,7 @@ internal static partial class CliCommands
             return TryUpdateLockfile(shell, manifest, frozen: false, out _);
         }
 
-        var source = File.ReadAllText(path);
+        var source = SharedFiles.readText(path);
         var pulled = listPulled ? Script.pull(store, path, source) : Script.pullForRun(store, path, source);
         if (pulled.IsError)
         {
@@ -1407,7 +1408,7 @@ internal static partial class CliCommands
 
     private static int ParseAndPrint(Shell shell, string inputFile)
     {
-        var parsed = Parser.Program.Api.parseModuleFile(shell.FullPath(inputFile), File.ReadAllText(shell.FullPath(inputFile)));
+        var parsed = Parser.Program.Api.parseModuleFile(shell.FullPath(inputFile), SharedFiles.readText(shell.FullPath(inputFile)));
 
         if (parsed.IsError)
         {

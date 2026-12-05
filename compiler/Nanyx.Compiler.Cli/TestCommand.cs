@@ -132,7 +132,7 @@ internal static partial class CliCommands
             packageRoot = null;
             directory = Path.GetDirectoryName(shell.FullPath(single))!;
             using var progress = CompileProgress.Start(shell.Error, $"{name} tests", shell.DisplayPath, timings);
-            var built = Script.testBuild(shell.Packages, progress.Listener, filesInMemory, shell.FullPath(single), File.ReadAllText(shell.FullPath(single)));
+            var built = Script.testBuild(shell.Packages, progress.Listener, filesInMemory, shell.FullPath(single), SharedFiles.readText(shell.FullPath(single)));
             progress.Finish();
             if (built.IsError)
             {

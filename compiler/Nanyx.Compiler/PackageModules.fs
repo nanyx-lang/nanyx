@@ -80,7 +80,7 @@ module PackageModules =
         | true, (written, length, declared) when written = info.LastWriteTimeUtc && length = info.Length -> declared
         | _ ->
             let declared =
-                parse filePath (File.ReadAllText filePath)
+                parse filePath (SharedFiles.readText filePath)
                 |> Option.map (fun (declaration, exported, _) -> declaration |> Option.map (fun (name, _) -> name, exported))
             declaredNames.[filePath] <- (info.LastWriteTimeUtc, info.Length, declared)
             declared
@@ -91,7 +91,7 @@ module PackageModules =
     let internal knowDeclaration (filePath: string) (text: string) (declared: (string * bool) option) =
         let info = FileInfo filePath
         let readsTheSame () =
-            try File.ReadAllText filePath = text with _ -> false
+            try SharedFiles.readText filePath = text with _ -> false
         if info.Exists && not (declaredNames.ContainsKey filePath) && readsTheSame () then
             declaredNames.TryAdd(filePath, (info.LastWriteTimeUtc, info.Length, Some declared)) |> ignore
 

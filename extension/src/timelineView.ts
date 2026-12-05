@@ -9,6 +9,7 @@ import { commandLine, defaultAddress, replayFromStart, send } from "./timelineCl
 
 export const COMMAND_SET_TIMELINE_ADDRESS = "nanyx.timeline.setAddress";
 export const COMMAND_REPLAY_FROM_START = "nanyx.timeline.replayFromStart";
+export const COMMAND_SAVE_TIMELINE = "nanyx.timeline.save";
 export const COMMAND_DEBUG_UPDATE = "nanyx.timeline.debugUpdate";
 
 /** How often the view asks the app how many steps it has, while it follows it. */
@@ -27,12 +28,12 @@ interface ViewState {
 }
 
 /** What the webview tells the view: a step chosen, or a button pressed. */
-type ViewMessage = { type: "choose"; step: number } | { type: "pause" } | { type: "resume" } | { type: "resumeFrom" } | { type: "replayFromStart" } | { type: "debugUpdate" };
+type ViewMessage = { type: "choose"; step: number } | { type: "pause" } | { type: "resume" } | { type: "resumeFrom" } | { type: "replayFromStart" } | { type: "save" } | { type: "debugUpdate" };
 
 /**
  * The Timeline view (#3777), in the Run and Debug sidebar, for a browser app `nanyx run` serves, or live mode's task: a
- * slider with a mark for each step, the list of messages, and **Pause**, **Resume**, **Resume from here** and **Replay
- * from start**, in a webview; and the **Timeline model** view, the selected step's model as a tree, drawn as the debugger's Variables view
+ * slider with a mark for each step, the list of messages, and **Pause**, **Resume**, **Resume from here**, **Replay
+ * from start** and **Save**, which saves the timeline to a file for `nanyx run --replay` to open, in a webview; and the **Timeline model** view, the selected step's model as a tree, drawn as the debugger's Variables view
  * draws a value, with the parts that differ from the step before marked. Choosing a step pauses the app showing it, in
  * its page. While the app runs, the view follows it, its newest step selected. It reaches the app's page, which keeps
  * the timeline, through the server (see `timelineClient.ts`), at the address the `nanyx.timeline.address` setting gives,
@@ -63,6 +64,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
       vscode.window.registerTreeDataProvider("nanyx.timelineModel", this),
       vscode.commands.registerCommand(COMMAND_SET_TIMELINE_ADDRESS, () => this.askAddress()),
       vscode.commands.registerCommand(COMMAND_REPLAY_FROM_START, () => this.replayFromStart()),
+      vscode.commands.registerCommand(COMMAND_SAVE_TIMELINE, () => this.save()),
       vscode.commands.registerCommand(COMMAND_DEBUG_UPDATE, () => this.debugUpdate()),
       vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("nanyx.timeline.address") && this.restart())
     );
@@ -242,9 +244,34 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
       }
       case "replayFromStart":
         return this.replayFromStart();
+      case "save":
+        return this.save();
       case "debugUpdate":
         return this.debugUpdate();
     }
+  }
+
+  /**
+   * Saves the app's timeline to a file the user chooses: its messages and what their effects were answered with, as the
+   * page writes them, with the shape hashes of its build (#3779). `nanyx run --replay <file>` opens it, replaying the
+   * messages from `init` and pausing at the last step.
+   */
+  private async save(): Promise<void> {
+    const answer = await send(this.address, commandLine("save"));
+    if (!answer.ok || !answer.text.startsWith("{")) {
+      this.status = answer.ok ? answer.text : answer.reason;
+      return this.render();
+    }
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const uri = await vscode.window.showSaveDialog({
+      defaultUri: folder ? vscode.Uri.joinPath(folder, "timeline.nyxtimeline") : undefined,
+      filters: { "Nanyx timeline": ["nyxtimeline"] },
+      title: "Save the app's timeline"
+    });
+    if (uri === undefined) return;
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(answer.text, "utf8"));
+    this.status = `Saved the timeline to ${vscode.workspace.asRelativePath(uri)}: nanyx run --replay opens it`;
+    this.render();
   }
 
   /**
@@ -394,6 +421,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   <button id="resume">Resume</button>
   <button id="resumeFrom">Resume from here</button>
   <button id="replayFromStart" title="Reload the app, replaying its messages from init">Replay from start</button>
+  <button id="save" title="Save the timeline to a file, which nanyx run --replay opens">Save</button>
   <button id="debugUpdate" title="Run the selected step's update under the debugger">Debug this update</button>
 </div>
 <div id="status"></div>
@@ -406,7 +434,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   const marks = document.getElementById("marks");
   const list = document.getElementById("messages");
   const status = document.getElementById("status");
-  const buttons = { pause: document.getElementById("pause"), resume: document.getElementById("resume"), resumeFrom: document.getElementById("resumeFrom"), replayFromStart: document.getElementById("replayFromStart"), debugUpdate: document.getElementById("debugUpdate") };
+  const buttons = { pause: document.getElementById("pause"), resume: document.getElementById("resume"), resumeFrom: document.getElementById("resumeFrom"), replayFromStart: document.getElementById("replayFromStart"), debugUpdate: document.getElementById("debugUpdate"), save: document.getElementById("save") };
   let shown = { steps: [], selected: undefined, paused: false };
   for (const [type, button] of Object.entries(buttons)) button.addEventListener("click", () => vscode.postMessage({ type }));
   slider.addEventListener("input", () => vscode.postMessage({ type: "choose", step: Number(slider.value) }));
@@ -423,6 +451,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
     buttons.resume.disabled = !data.paused;
     buttons.resumeFrom.disabled = !data.paused || data.selected === undefined;
     buttons.replayFromStart.disabled = data.steps.length === 0;
+    buttons.save.disabled = data.steps.length === 0;
     buttons.debugUpdate.disabled = data.selected === undefined || data.selected === 0;
     slider.max = String(Math.max(0, data.steps.length - 1));
     slider.disabled = data.steps.length === 0;

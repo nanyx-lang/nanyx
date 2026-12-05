@@ -23,6 +23,7 @@
     <Compile Include="Recording/RecordedImports.fs" />
     <Compile Include="Runner.fs" />
     <Compile Include="BrowserStep.fs" />
+    <Compile Include="SavedTimelines.fs" />
     <Compile Include="SiteServer.fs" />
     <Compile Include="Serving.fs" />
     <Compile Include="Testing.fs" />

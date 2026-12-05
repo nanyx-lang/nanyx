@@ -67,7 +67,7 @@ internal static partial class CliCommands
     {
         var parsed = files
             .Where(File.Exists)
-            .Select(file => Nanyx.LargeStack.run(FuncConvert.FromFunc(() => Api.parseModuleFile(file, File.ReadAllText(file)))))
+            .Select(file => Nanyx.LargeStack.run(FuncConvert.FromFunc(() => Api.parseModuleFile(file, SharedFiles.readText(file)))))
             .Where(result => result.IsOk)
             .Select(result => result.ResultValue);
         return ShownValues.withSource(ListModule.OfSeq(parsed), CodeGen.shownFunctions(files, typed));
@@ -81,7 +81,7 @@ internal static partial class CliCommands
     {
         if (!texts.TryGetValue(span.File, out var text))
         {
-            text = File.Exists(span.File) ? File.ReadAllText(span.File).Replace("\r\n", "\n").Replace('\r', '\n') : "";
+            text = File.Exists(span.File) ? SharedFiles.readText(span.File).Replace("\r\n", "\n").Replace('\r', '\n') : "";
             texts[span.File] = text;
         }
 

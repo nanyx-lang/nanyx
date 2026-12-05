@@ -3135,6 +3135,9 @@ error NYX0320: Recording of another program
   = the recording is of another program: the program's code or its build options have changed since it was made
 ```
 
+A browser app's saved timeline whose build's model's or messages' types differ from this build's is refused the same way
+([Saving a timeline](../advanced/hosts#saving-a-timeline)): `--live` reads its messages as this build's types are.
+
 To fix it, record the run again with `nanyx run --record`, with this compiler and the program as it is now
 ([Recording and replay](./recording)), or replay it with `--live`, which replays the program as it is now and goes on
 live where it asks for something else ([Going on live](./recording#going-on-live)).

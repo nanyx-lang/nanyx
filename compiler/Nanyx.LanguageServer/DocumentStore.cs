@@ -349,7 +349,7 @@ public sealed class DocumentStore
     /// </summary>
     private string ReadFile(string file, Dictionary<string, string> read)
     {
-        var text = TryGetFile(file)?.Document.Text ?? File.ReadAllText(file);
+        var text = TryGetFile(file)?.Document.Text ?? SharedFiles.readText(file);
         read[file] = text;
         return text;
     }

@@ -72,7 +72,7 @@ internal static partial class CliCommands
         var files = result.Typed is null ? [] : PackageModulesModule.codeFiles(result.Typed.Value.Module).Where(Path.IsPathRooted);
         foreach (var file in files.Select(file => (Shown: PackageModulesModule.shownFile(root, file), Full: file)).OrderBy(file => file.Shown, StringComparer.Ordinal))
         {
-            text.Append(file.Shown).Append('\0').Append(File.Exists(file.Full) ? File.ReadAllText(file.Full) : "").Append('\0');
+            text.Append(file.Shown).Append('\0').Append(File.Exists(file.Full) ? SharedFiles.readText(file.Full) : "").Append('\0');
         }
 
         return SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));

@@ -90,7 +90,7 @@ module Package =
 
     /// Whether the module at `path` declares an `@entry`. A file that does not parse does not; building it reports why.
     let private declaresEntry (path: string) =
-        match parseModuleFile path (File.ReadAllText path) with
+        match parseModuleFile path (SharedFiles.readText path) with
         | Result.Ok items -> items |> List.exists (function Kind (Attribute(name, _)) -> name = Attributes.entryAttribute | _ -> false)
         | Result.Error _ -> false
 
@@ -865,7 +865,7 @@ module Package =
 
     /// `compileSourceReading`, with the other source files read from disk.
     let compileSourceReporting (store: PackageStore) (listener: CompileListener) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
-        compileSourceReading store listener File.ReadAllText options filePath source
+        compileSourceReading store listener SharedFiles.readText options filePath source
 
     /// `compileSourceReporting`, telling nobody.
     let compileSourceWith (store: PackageStore) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
@@ -876,9 +876,9 @@ module Package =
     /// starts and ends, so a caller can show where a slow build is and how long each module took.
     let buildReporting (listener: CompileListener) (package: Package) : PackageBuild =
         let modules = modules package
-        let sources = package.Sources |> List.map (fun file -> file, File.ReadAllText file)
+        let sources = package.Sources |> List.map (fun file -> file, SharedFiles.readText file)
         let results =
-            compileAll listener File.ReadAllText modules package.Linters sources
+            compileAll listener SharedFiles.readText modules package.Linters sources
             |> List.map2 (fun (_, source) (file, result) ->
                 let directives = directiveErrors package.Manifest.Path file source
                 file,

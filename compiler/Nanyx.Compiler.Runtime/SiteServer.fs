@@ -29,13 +29,20 @@ module SiteServer =
     [<Literal>]
     let reloadedPath = "/__nanyx/reloaded"
 
+    /// The path that answers the saved timeline `nanyx run --replay <file>` opens, the file's text, which a page that has
+    /// nothing carried from a reload starts its app from (#3779): empty when none is opened.
+    [<Literal>]
+    let openedPath = "/__nanyx/opened"
+
     /// What a page served for development asks of `nanyx run` besides its files: the number of the build, how many times
-    /// it has been asked to replay, to ask it once more, and what to do with what a reload did.
+    /// it has been asked to replay, to ask it once more, what to do with what a reload did, and the saved timeline it
+    /// opens, if one is opened.
     type Development =
         { Build: unit -> int
           Replays: unit -> int
           Replay: unit -> unit
-          Reloaded: string -> unit }
+          Reloaded: string -> unit
+          Opened: unit -> string option }
 
     /// The headers every answer has: those that make the page cross-origin isolated, and one that keeps the browser from
     /// keeping a file, so that a reload gets the new build.
@@ -209,7 +216,7 @@ module SiteServer =
                 true
             | None -> false
 
-    /// Answers `context` at `replayPath` or `reloadedPath` as `development` says, and gives whether it did.
+    /// Answers `context` at `replayPath`, `reloadedPath` or `openedPath` as `development` says, and gives whether it did.
     let private tryAnswerDevelopment (development: Development) (context: HttpListenerContext) : bool =
         let path = context.Request.Url.AbsolutePath
         let posted = context.Request.HttpMethod = "POST"
@@ -221,6 +228,11 @@ module SiteServer =
         elif path = reloadedPath && posted then
             development.Reloaded((bodyOf context).Trim())
             text ""
+            true
+        elif path = openedPath then
+            match development.Opened() with
+            | Some opened -> reply context 200 "application/json" (Encoding.UTF8.GetBytes opened)
+            | None -> text ""
             true
         else
             false

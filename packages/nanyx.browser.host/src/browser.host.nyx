@@ -35,6 +35,10 @@
   effects answered as they were when it was logged, going on live from the first call the
   recording doesn't have; messages that can't be read start the app from `init`. Asked to replay
   from the start, it replays even a model that reads. What each reload did is told to `nanyx run`.
+
+  The timeline is saved to a file as its messages, written so, without the model (see `#timeline`),
+  and `nanyx run --replay <file>` opens it: the messages are replayed from `init` as a reload
+  replays them, and the app pauses at its last step.
 export module browser.host
 
 import (
@@ -385,7 +389,8 @@ type Step(m, a) = (message: #some(a) | #none, answers: string, raw: string, mode
   it, and its model's view (5), as the page draws it; to pause the app (6), to pause it showing a
   step (7), and to resume it from where it was (8) or from a step, dropping the steps after it (9);
   before the page reloads, the model and the messages to carry to the next build (10, see
-  `saved`); and a step to debug, its model before and its message (11, see `carried`).
+  `saved`); the timeline to save to a file, its messages without the model (12, see
+  `timelineSaved`); and a step to debug, its model before and its message (11, see `carried`).
 type Command =
   | #count
   | #message(int)
@@ -398,6 +403,7 @@ type Command =
   | #resumeFrom(int)
   | #save
   | #carry(int)
+  | #timeline
 
 --| The command the page's number `code` and step `step` say, if they say one.
 def commandOf: int, int -> #some(Command) | #unknown = { code, step ->
@@ -413,6 +419,7 @@ def commandOf: int, int -> #some(Command) | #unknown = { code, step ->
     | 9 -> #some(#resumeFrom(step))
     | 10 -> #some(#save)
     | 11 -> #some(#carry(step))
+    | 12 -> #some(#timeline)
     | _ -> #unknown
 }
 
@@ -536,6 +543,23 @@ def carriedValue: a, Type(a), string -> string = { value, t, fallback ->
   carried model came with first. It is one value, as [`browser.carry`] writes them:
   `(model=#value(…),dropped=false,messages=[(message=#value(…),raw="…"),…])`.
 def saved: Session(m, a), Types(m, a) -> string = { session, types ->
+  "(model={carriedValue(session.model, types.models, "model")},dropped={session.dropped > 0},messages=[{messagesWritten(
+    session
+    types
+  )}])"
+}
+
+--| What a saved timeline holds: whether the timeline dropped messages, and each message since `init`
+  with what its effects were answered with, as `saved` writes them, but not the model, which opening
+  the file makes again by replaying the messages from `init` (see `restored`'s `#opened`):
+  `(dropped=false,messages=[(message=#value(…),raw="…"),…])`.
+def timelineSaved: Session(m, a), Types(m, a) -> string = { session, types ->
+  "(dropped={session.dropped > 0},messages=[{messagesWritten(session, types)}])"
+}
+
+--| Each message of `session` since `init`, the history a carried model came with first, with what
+  its effects were answered with, written as `saved` writes them and joined by commas.
+def messagesWritten: Session(m, a), Types(m, a) -> string = { session, types ->
   def stepped = list.reverse(session.steps) \filterMap { step ->
     match step.message
       | #some(message) ->
@@ -547,12 +571,7 @@ def saved: Session(m, a), Types(m, a) -> string = { session, types ->
       | #none -> #skip
   }
 
-  def messages = list.map(session.history, carry.show) ++ stepped
-
-  "(model={carriedValue(session.model, types.models, "model")},dropped={session.dropped > 0},messages=[{string.join(
-    messages
-    ","
-  )}])"
+  string.join(list.map(session.history, carry.show) ++ stepped, ",")
 }
 
 --| Step `number` of `session` as the debugger is given it to run its `update` again (`nanyx run
@@ -650,6 +669,9 @@ def commanded
         session
       | #carry(number) ->
         answerPage(carried(session, types, number))
+        session
+      | #timeline ->
+        answerPage(timelineSaved(session, types))
         session
   }
 
@@ -759,7 +781,8 @@ def messagesRead
   which starts from `init`, and what the reload did, as the editor shows it. With the model's type
   unchanged (`#same`) or changed (`#changed`), the model is read as the new type, and kept if it
   reads; else the messages are replayed from `init`, as they are when the page asks for that
-  (`#replay`); and where they can't be read, the app starts from `init`.
+  (`#replay`), or opens a saved timeline (`#opened`, see `timelineSaved`); and where they can't be
+  read, the app starts from `init`.
 def restored
   : [Async, HostRuntime, Clock, Http, Random, Later(a)]
     Written,
@@ -803,6 +826,7 @@ def restored
 
     match mode
       | #some(#tag("replay", _)) -> replay("Replayed {count} messages from the start")
+      | #some(#tag("opened", _)) -> replay("Opened the timeline: replayed its {count} messages")
       | _ ->
         match carry.fieldOf(saved, "model")
           | #some(#tag("value", written)) ->
@@ -1040,16 +1064,25 @@ export def run
       def carriedNow = if development then carriedState() else #none
 
       -- The debugger runs one step's update (`nanyx run --debug --step`), and a reload goes on from
-      -- what it carried.
+      -- what it carried. A saved timeline that is opened is paused at its last step, for its steps to
+      -- be looked at.
       match carriedNow
         | #some(carried) ->
           match carry.fieldOf(carried, "mode")
             | #some(#tag("debug", _)) -> debugged(carried, app.update, types)
-            | _ ->
+            | mode ->
               match restored(carried, fresh, app.update, types)
                 | (reached, said) ->
                   reportReload(said)
-                  loop(reached, app.update, app.view, types, development)
+
+                  def session =
+                    match mode
+                      | #some(#tag("opened", _)) ->
+                        pagePaused(1)
+                        reached with (paused = true)
+                      | _ -> reached
+
+                  loop(session, app.update, app.view, types, development)
         | #none -> loop(fresh, app.update, app.view, types, development)
     }
   }
