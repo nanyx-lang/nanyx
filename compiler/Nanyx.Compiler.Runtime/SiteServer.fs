@@ -114,8 +114,9 @@ module SiteServer =
         let commandCame = new SemaphoreSlim(0)
         let mutable lastId = 0
 
-        /// The page's answer to `command`, or none if no page answers in time.
-        member _.Ask(command: string) : string option =
+        /// The page's answer to `command`, or none if no page answers in time. It waits without holding a thread, so that
+        /// a pool short of threads, as a test run's is, can still run the page's side meanwhile (#3815).
+        member _.Ask(command: string) : Tasks.Task<string option> =
             let answer = Tasks.TaskCompletionSource<string>(Tasks.TaskCreationOptions.RunContinuationsAsynchronously)
             let id =
                 lock gate (fun () ->
@@ -124,21 +125,30 @@ module SiteServer =
                     waiting.Enqueue((lastId, command))
                     lastId)
             commandCame.Release() |> ignore
-            if answer.Task.Wait answerWait then Some answer.Task.Result
-            else
-                lock gate (fun () -> answers.Remove id |> ignore)
-                None
+            task {
+                try
+                    let! given = answer.Task.WaitAsync answerWait
+                    return Some given
+                with :? TimeoutException ->
+                    lock gate (fun () -> answers.Remove id |> ignore)
+                    return None
+            }
 
-        /// The next command an editor still waits for the answer to, with its number, or none if none comes in time.
-        member _.Next() : (int * string) option =
-            if commandCame.Wait commandWait then
-                lock gate (fun () ->
-                    let mutable found = None
-                    while found.IsNone && waiting.Count > 0 do
-                        let id, command = waiting.Dequeue()
-                        if answers.ContainsKey id then found <- Some(id, command)
-                    found)
-            else None
+        /// The next command an editor still waits for the answer to, with its number, or none if none comes in time. It
+        /// waits without holding a thread, as `Ask` does.
+        member _.Next() : Tasks.Task<(int * string) option> =
+            task {
+                let! came = commandCame.WaitAsync commandWait
+                if not came then return None
+                else
+                    return
+                        lock gate (fun () ->
+                            let mutable found = None
+                            while found.IsNone && waiting.Count > 0 do
+                                let id, command = waiting.Dequeue()
+                                if answers.ContainsKey id then found <- Some(id, command)
+                            found)
+            }
 
         /// Gives the editor waiting for command `id` the page's answer, `text`.
         member _.Answer(id: int, text: string) =
@@ -163,19 +173,28 @@ module SiteServer =
 
     /// Answers a request for the timeline's relay (see `TimelineRelay`): the editor's command, the page's ask for the next,
     /// written as its number and the command on two lines, and the page's answer, written as the command's number and the
-    /// answer on the lines after.
+    /// answer on the lines after. The first two wait, so they are answered by a task that holds no thread while it does;
+    /// one that fails, as one whose client went away does, is dropped.
     let private answerTimeline (directory: string) (context: HttpListenerContext) =
         let relay = relayOf directory
         let text (status: int) (body: string) = reply context status "text/plain; charset=utf-8" (Encoding.UTF8.GetBytes body)
+        let later (answering: Tasks.Task<unit>) =
+            answering.ContinueWith(fun (answered: Tasks.Task<unit>) -> if answered.IsFaulted then try context.Response.Abort() with _ -> ())
+            |> ignore
         match context.Request.Url.AbsolutePath, context.Request.HttpMethod with
         | path, "POST" when path = timelinePath ->
-            match relay.Ask((bodyOf context).Trim()) with
-            | Some answer -> text 200 answer
-            | None -> text 504 "No page of the app answered: open it in a browser, served by nanyx run."
+            let command = (bodyOf context).Trim()
+            later (task {
+                match! relay.Ask command with
+                | Some answer -> text 200 answer
+                | None -> text 504 "No page of the app answered: open it in a browser, served by nanyx run."
+            })
         | path, "GET" when path = nextCommandPath ->
-            match relay.Next() with
-            | Some(id, command) -> text 200 $"{id}\n{command}"
-            | None -> text 204 ""
+            later (task {
+                match! relay.Next() with
+                | Some(id, command) -> text 200 $"{id}\n{command}"
+                | None -> text 204 ""
+            })
         | path, "POST" when path = answerPath ->
             let body = bodyOf context
             let lineEnd = body.IndexOf '\n'
