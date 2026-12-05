@@ -173,8 +173,10 @@ function imports(memory, shared, development, carried) {
       commandStep: () => commandStep,
       answerCommand: (address, length) => postMessage({ kind: "answer", text: text(address, length) }),
       note: (address, length) => postMessage({ kind: "note", text: text(address, length) }),
+      // The page is told too, which drops the events that come while the app is paused, as one opened from a file is.
       paused: (flag) => {
         paused = flag !== 0;
+        postMessage({ kind: "paused", paused });
       },
       answersBegin: () => {
         answering = true;

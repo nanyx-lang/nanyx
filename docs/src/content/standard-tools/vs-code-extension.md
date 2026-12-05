@@ -542,6 +542,10 @@ messages where its type changed so that it no longer reads ([Reloading an app](.
 model again from the messages even when its type is unchanged: after fixing a bug in `update`, the model kept is still
 the one the bug made. The timeline starts again from the replayed messages.
 
+**Save**, a button of the view and the command **Nanyx: Save the app's timeline**, saves the timeline to a
+`.nyxtimeline` file you choose, which `nanyx run --replay <file>` opens again, paused at its last step
+([Saving a timeline](../advanced/hosts#saving-a-timeline)). Needs extension 0.9.75 or later.
+
 The editor can't reach the page, so it reaches the timeline through the server: `nanyx run` relays the view's commands
 to the page and the page's answers back. The view asks the address in `nanyx.timeline.address`, or, with that empty, the
 address live mode's task serves the app at, or else `http://localhost:3000/`, the browser host's. **Nanyx: Set the
@@ -627,6 +631,7 @@ at the next replay, on save. Unpicking the trace stops it. Needs compiler 0.66.0
 | **Nanyx: Run the current file** | Saves the file and runs it in a terminal. See [Running a file](#running-a-file). |
 | **Nanyx: Run the current package** | Saves the package's open files and runs the package of the active file in a terminal. See [Running a package](#running-a-package). |
 | **Nanyx: Debug the current file** | Debugs the active file with the debugger. See [Debugging](#debugging). |
+| **Nanyx: Save the app's timeline** | Saves the timeline of the browser app the Timeline view shows to a file, which `nanyx run --replay` opens. See [A browser app's timeline](#a-browser-apps-timeline). |
 | **Nanyx: Set the address of the Timeline's app** | Sets the address of the browser app whose timeline the Timeline view shows, `nanyx.timeline.address`. See [A browser app's timeline](#a-browser-apps-timeline). |
 | **Nanyx: Show dbg values** | Lists every value the `dbg` on the cursor's line gave in the last run, in order, or else the value shown there, and copies the one you choose. See [dbg values](#dbg-values). |
 | **Nanyx: Start live mode** | Starts live mode's task for the active file's script or package, and for the file's tests, or brings a running one's terminal to the front. See [Live mode](#live-mode). |

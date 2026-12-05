@@ -153,6 +153,10 @@ A recording made under the debugger marks each call with the statements the prog
 replay under the debugger checks it: a replay that reaches a call at another statement stops there, as a crash does,
 with the message, and continuing ends it ([NYX0321](./errors#nyx0321-replay-that-diverged)).
 
+A browser app is replayed differently: `nanyx run --replay <file>` opens a timeline saved from its page, replays its
+messages from `init` and pauses at the last step, to step through in the Timeline view rather than the debugger
+([Saving a timeline](../advanced/hosts#saving-a-timeline)).
+
 # Stepping backwards
 
 A replay can go backwards, as the editor offers once it has one (in VS Code, **Step Back** and **Reverse** in the debug

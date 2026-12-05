@@ -1,3 +1,4 @@
+using Microsoft.FSharp.Collections;
 using Microsoft.FSharp.Core;
 using Nanyx.Runtime;
 using NyxCompiler;
@@ -19,9 +20,12 @@ internal static partial class CliCommands
     /// serves that on its host's port (see <c>SiteServer</c>), building it again each time one of its source files or its
     /// manifest changes, or a local dependency's (see <see cref="SourceWatcher"/>). A build that fails is said, and the last one that didn't is served on. With
     /// <paramref name="refused"/>, an option that changes how a program runs, which a page's program can't have, it
-    /// builds nothing and says why.
+    /// builds nothing and says why. With <paramref name="record"/>'s <c>Replay</c>, a saved timeline of the app (see
+    /// <c>SavedTimelines</c>), the page opens it: it replays the timeline's messages from <c>init</c> and pauses at its last
+    /// step. A timeline saved by a build whose model's or messages' types differ from this one's is refused (NYX0320), or,
+    /// with <c>Live</c>, read as this build's types are, going on live where the code diverges.
     /// </summary>
-    private static int ServePage(Shell shell, Package package, string[] path, string? host, string? refused)
+    private static int ServePage(Shell shell, Package package, string[] path, string? host, string? refused, RecordMode? record = null)
     {
         if (refused is not null)
         {
@@ -36,6 +40,17 @@ internal static partial class CliCommands
 
         var root = package.Manifest.Root;
         var output = Path.Combine(root, "out");
+        string? opened = null;
+        if (record?.Replay is { } replay)
+        {
+            if (OpenTimeline(shell, replay, output, record.Live) is not { } text)
+            {
+                return 1;
+            }
+
+            opened = text;
+        }
+
         var build = 1;
         var replays = 0;
         var gate = new object();
@@ -94,6 +109,14 @@ internal static partial class CliCommands
 
                 if (built == 0)
                 {
+                    // A timeline the new build's types no longer fit isn't opened again, unless it is read as they are.
+                    if (opened is not null && record is { Live: false } && SavedTimelines.read(opened) is { IsOk: true } read
+                        && !read.ResultValue.SequenceEqual(SavedTimelines.shapesIn(output)))
+                    {
+                        Volatile.Write(ref opened, null);
+                        Report("The build changed the app's types, so a page opened now starts from init, not from the timeline.");
+                    }
+
                     Interlocked.Increment(ref build);
                     Report("Built again: the page reloads.");
                 }
@@ -121,13 +144,16 @@ internal static partial class CliCommands
                     Interlocked.Increment(ref replays);
                     Report("Replaying from the start: the page reloads.");
                 }),
-                FuncConvert.FromAction<string>(line => Report($"[reload] {line}")));
+                FuncConvert.FromAction<string>(line => Report($"[reload] {line}")),
+                FuncConvert.FromFunc(() => Volatile.Read(ref opened) is { } text ? FSharpOption<string>.Some(text) : FSharpOption<string>.None));
             var outcome = SiteServer.serve(
                 output,
                 HostSettings.port(package.Host, package.Manifest.Host),
                 development,
                 stopping.Token,
-                FuncConvert.FromAction<string>(address => Report($"Serving {address} (Ctrl+C to stop): the page reloads when a source file changes")));
+                FuncConvert.FromAction<string>(address => Report(opened is null
+                    ? $"Serving {address} (Ctrl+C to stop): the page reloads when a source file changes"
+                    : $"Serving {address} (Ctrl+C to stop): open it to see the timeline, paused at its last step")));
             return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, shell.Error);
         }
         finally
@@ -139,5 +165,41 @@ internal static partial class CliCommands
                 Console.CancelKeyPress -= interrupted;
             }
         }
+    }
+
+    /// <summary>
+    /// The text of the saved timeline at <paramref name="file"/>, checked to be one, saved by a build whose model's and
+    /// messages' types are those of the build in <paramref name="output"/>, unless <paramref name="live"/>; or none,
+    /// having said why it can't be opened (NYX0322, NYX0320).
+    /// </summary>
+    private static string? OpenTimeline(Shell shell, string file, string output, bool live)
+    {
+        string? Refuse(DiagnosticCode code, string message)
+        {
+            PrintDiagnostics(shell, ListModule.Singleton(Diagnostics.general(code, message)), shell.Error);
+            return null;
+        }
+
+        var full = shell.FullPath(file);
+        if (!File.Exists(full))
+        {
+            return Refuse(DiagnosticCodes.UnreadableRecording, $"there is no timeline at {shell.DisplayPath(full)}");
+        }
+
+        var text = File.ReadAllText(full);
+        var read = SavedTimelines.read(text);
+        if (read.IsError)
+        {
+            return Refuse(DiagnosticCodes.UnreadableRecording, $"{shell.DisplayPath(full)} can't be opened: {read.ErrorValue}");
+        }
+
+        if (!live && !read.ResultValue.SequenceEqual(SavedTimelines.shapesIn(output)))
+        {
+            return Refuse(
+                DiagnosticCodes.RecordingOfAnotherProgram,
+                "the timeline was saved by a build whose model's or messages' types differ from this one's: give --live to read them as this build's types are");
+        }
+
+        return text;
     }
 }
