@@ -518,6 +518,7 @@ A `launch.json` configuration of type `nanyx` names what to debug. Its snippets,
 | `cwd` | The directory the program runs in. Without it, the script's directory, or the package's. |
 | `record` | Records the run to this file, as [`nanyx run --record`](./recording) does: everything the program reads, in full. Needs compiler 0.56.0 or later. |
 | `replay` | Replays the recording in this file, made by `nanyx run --record` of the same program: the session reads what the recorded run read, and the toolbar's **Step Back** and **Reverse** buttons step and continue backwards ([Stepping backwards](./debugger#stepping-backwards)). Needs compiler 0.56.0 or later, and 0.58.0 or later to step backwards. |
+| `step` | Debugs the recorded step of a browser app's timeline in this file, which **Debug this update** writes: its update runs once, on the model before the step and its message, as `nanyx run --debug --step` runs it, and can step backwards ([A browser app's update](./debugger#a-browser-apps-update)). `program` is the app's package. Needs compiler 0.74.0 or later. |
 
 How breakpoints move to a line with a statement, how stepping goes, and which locals a frame further out shows are on
 the [Debugger](./debugger) page.
@@ -535,6 +536,13 @@ While the app runs, the view follows it, its newest step selected. Choosing a st
 message, pauses the app and shows that step's view in the page at once, with nothing run again; while it is paused, what
 you click in the page goes nowhere. **Pause** pauses it at its newest step, **Resume** carries on from where it was, and
 **Resume from here** carries on from the selected step, dropping the steps after it.
+
+**Debug this update**, a button of the view and the command **Nanyx: Debug this update**, runs the selected step's
+`update` under the debugger, given the model before the step and its message, with breakpoints, stepping and stepping
+backwards, its effects answered from what the step recorded ([A browser app's update](./debugger#a-browser-apps-update)).
+It asks the page for the step, writes it to a file, and starts a `nanyx` debug session with `"step"` naming it, for the
+app live mode serves, or else the active file's package. The first step, `init`'s, has no update to debug. It needs
+compiler 0.74.0 or later.
 
 When `nanyx run` builds the app again, the page reloads keeping the app's model, or making it again from the timeline's
 messages where its type changed so that it no longer reads ([Reloading an app](../advanced/hosts#reloading-an-app)).
@@ -627,6 +635,7 @@ at the next replay, on save. Unpicking the trace stops it. Needs compiler 0.66.0
 | **Nanyx: Run the current file** | Saves the file and runs it in a terminal. See [Running a file](#running-a-file). |
 | **Nanyx: Run the current package** | Saves the package's open files and runs the package of the active file in a terminal. See [Running a package](#running-a-package). |
 | **Nanyx: Debug the current file** | Debugs the active file with the debugger. See [Debugging](#debugging). |
+| **Nanyx: Debug this update** | Runs the update of the step selected in the Timeline view under the debugger. See [A browser app's timeline](#a-browser-apps-timeline). |
 | **Nanyx: Set the address of the Timeline's app** | Sets the address of the browser app whose timeline the Timeline view shows, `nanyx.timeline.address`. See [A browser app's timeline](#a-browser-apps-timeline). |
 | **Nanyx: Show dbg values** | Lists every value the `dbg` on the cursor's line gave in the last run, in order, or else the value shown there, and copies the one you choose. See [dbg values](#dbg-values). |
 | **Nanyx: Start live mode** | Starts live mode's task for the active file's script or package, and for the file's tests, or brings a running one's terminal to the front. See [Live mode](#live-mode). |

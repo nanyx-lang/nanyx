@@ -22,7 +22,7 @@ const escapeControls = (json) =>
   json.replace(/[\u0000-\u001f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
 /** The numbers of the host's commands to its timeline (see its `Command`). */
-const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9, save: 10 };
+const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9, save: 10, carry: 11 };
 
 /**
  * Runs the program in `container`, an element the page owns, on a page titled and styled as its manifest's settings
@@ -240,8 +240,9 @@ function carriedFrom(shapes) {
  * The timeline's commands, each a promise of the host's answer, which `send` gives it: how many steps there are; a
  * step's message, what its effects were answered with and its model, as `dbg` writes them; its model's view, as the page
  * draws it; to pause the app, pause it showing a step, and resume it from where it was or from a step, dropping the
- * steps after it; and to reload the page replaying the app's messages from `init`, even when its model's type is
- * unchanged. A step is numbered from 0, `init`'s. Each answer says what went wrong, for a step there isn't.
+ * steps after it; to reload the page replaying the app's messages from `init`, even when its model's type is
+ * unchanged; and a step to debug, its model before and its message as `browser.carry` writes them, with what its
+ * effects were answered with, which `nanyx run --debug --step` runs `update` on. A step is numbered from 0, `init`'s. Each answer says what went wrong, for a step there isn't.
  * `lastReload` is what the page's last reload did, as `nanyx run` prints it: `Kept the model`.
  */
 function timelineOf(send) {
@@ -258,6 +259,7 @@ function timelineOf(send) {
     show: (step) => send(commandCodes.show, step),
     resume: () => send(commandCodes.resume, 0),
     resumeFrom: (step) => send(commandCodes.resumeFrom, step),
+    carry: (step) => send(commandCodes.carry, step),
     replayFromStart: () => fetch(replayPath, { method: "POST" }).then(() => undefined),
     lastReload: null,
   };
@@ -285,6 +287,7 @@ async function relayTimeline(timeline) {
       case "model":
       case "show":
       case "resumeFrom":
+      case "carry":
         return timeline[name](step);
       case "pause":
       case "resume":

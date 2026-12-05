@@ -165,7 +165,26 @@ toolbar):
 The debugger goes back by running the replay again from its start, to that statement, which a replay does exactly: the
 same values, the same stack, and the same calls in the Calls scope, as of then. It writes nothing the program wrote
 already, so the program's output doesn't repeat. Going back from far into a long run takes as long as the run took to
-get there. A run that isn't a replay can't step back: record it first.
+get there. A run that isn't a replay can't step back: record it first. A browser app's update, debugged from its
+timeline, steps back too (below).
+
+# A browser app's update
+
+A browser app runs in a page, not under the debugger, but each step of its [timeline](../advanced/hosts#the-timeline) can
+be debugged on its own: `nanyx run --debug --step <file> <package>` runs that step's one `update`, given the model before
+it and its message, with breakpoints, stepping and stepping backwards. In VS Code, **Debug this update** in the Timeline
+view starts it for the selected step ([A browser app's timeline](./vs-code-extension#a-browser-apps-timeline)).
+
+The file is the step as the page gives it, which the view writes: the model before the step and its message, each written
+through its type's description as a reload carries them ([Reloading an app](../advanced/hosts#reloading-an-app)), and
+what the step's `Random`, `Clock` and `Http` were answered with. The app is built with debug probes, and its host reads
+the model and the message as the app's types and calls `update` once with them; each effect is answered from what the
+step recorded, in order, so the update does exactly what it did in the page. A call the step doesn't have, as one the
+code makes since it was changed, stops it as a replay that diverged ([NYX0321](./errors#nyx0321-replay-that-diverged)).
+A model or message that no longer reads as the app's type, or one a reload can't carry yet, such as a map, is said, and
+no update runs.
+
+It's one call, not the run from the start, so stepping back, which runs it again to the statement before, is quick.
 
 How the runtime keeps the stack, answers the probes and stops is described in
 [Debug probes](../deep-dives/debug-probes#the-debugger).

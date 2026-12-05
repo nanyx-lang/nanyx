@@ -281,10 +281,12 @@ module WasmRunner =
     /// when the program ended itself, through `proc_exit` with exit code 0, so there is no instance or it stopped without
     /// freeing what it held. Also gives what `inspect` makes of the instance once the program has stopped, however it
     /// stopped: `None` only when it was never instantiated. A program still running when `stop` is cancelled is
-    /// interrupted, and ends as `Stopped`. The store is gone once it returns.
+    /// interrupted, and ends as `Stopped`. The store is gone once it returns. `define` defines imports of its own beside
+    /// the runtime's, as a host's whose programs run elsewhere, such as the browser host's (see `BrowserStep`).
     let private executeIn
         (stop: CancellationToken)
         (configure: Store -> unit)
+        (define: Linker -> unit)
         (program: Program)
         (start: string option)
         (read: Instance option -> 'a)
@@ -322,6 +324,7 @@ module WasmRunner =
                 TcpImport.define linker waits connections
             Probing.define linker (spanTable program) listener
             Probing.defineDbg linker dbg
+            define linker
             let reported = ref None
             CrashImport.defineWith linker reported (ref false) (ref None) (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
             configure store
@@ -390,7 +393,7 @@ module WasmRunner =
         : Result<'a, RunError> * 'b option =
         let mutable finish = ignore
         try
-            executeIn stop (fun store -> finish <- configureIo io arguments directories store) program start read inspect listener profiled dbg recording
+            executeIn stop (fun store -> finish <- configureIo io arguments directories store) ignore program start read inspect listener profiled dbg recording
         finally
             finish ()
 
@@ -428,6 +431,16 @@ module WasmRunner =
     /// `runBinary`, with the program's debug probes answered by `listener` (see `IProbeListener`).
     let runListening (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (listener: IProbeListener) : Result<unit, RunError> =
         executeInspecting CancellationToken.None io arguments directories (Binary wasm) None ignore ignore (Some listener) None Probing.leftToProgram None |> fst
+
+    /// Runs the module `wasm`, which exports its start function as `start`, with its debug probes answered by `listener`,
+    /// and the imports `define` defines beside the runtime's: a browser app's update under the debugger, given
+    /// `nanyx:browser` by the runtime rather than by a page (see `BrowserStep`).
+    let runListeningWith (define: Linker -> unit) (io: ProgramIo) (arguments: string list) (directories: string list) (wasm: byte array) (start: string) (listener: IProbeListener) : Result<unit, RunError> =
+        let mutable finish = ignore
+        try
+            executeIn CancellationToken.None (fun store -> finish <- configureIo io arguments directories store) define (Binary wasm) (Some start) ignore ignore (Some listener) None Probing.leftToProgram None |> fst
+        finally
+            finish ()
 
     /// `runBinary`, with Wasmtime's guest profiler sampling the run every `profileInterval`, giving `profiled` the profile,
     /// in the Firefox profiler's format, once it has stopped, or why it couldn't be written (see `GuestProfiler`).

@@ -39,7 +39,11 @@ type DebugTarget =
       Tests: ((unit -> unit) -> IProbeListener -> Result<unit, RunError>) option
       /// For a served program, how it is served in place of a run, with its standard streams, until the token is
       /// cancelled, each request a thread of the session (see `WasmServer.serveDebugging`).
-      Serve: (ProgramIo -> ServingDebugger -> CancellationToken -> Result<unit, RunError>) option }
+      Serve: (ProgramIo -> ServingDebugger -> CancellationToken -> Result<unit, RunError>) option
+      /// For a recorded step of a browser app (`nanyx run --debug --step`), how it runs in place of the program's start,
+      /// with its standard streams and the listener to answer its probes (see `BrowserStep`). It runs the same each time,
+      /// so the session steps back in it as in a replay.
+      Step: (ProgramIo -> IProbeListener -> Result<unit, RunError>) option }
 
 /// A frame where the program stopped, with the locals the debugger has for it and the line it had them at: the last
 /// time it asked for them, which for a frame it didn't stop in may be never (see `DebugServer`).
@@ -126,7 +130,7 @@ module DebugServer =
         // why it stops there. Each run counts its statements (`steps`) and keeps where each was (`history`), from which
         // the statement it steps back to is found (see `DebugSession.stepBack`). A run again writes what the program writes
         // only from the furthest statement a run had reached when it started (`echoFrom`): it wrote what came before.
-        let isReplay = match target.Recorded with Some (Replaying _, _) -> true | _ -> false
+        let isReplay = target.Step.IsSome || (match target.Recorded with Some (Replaying _, _) -> true | _ -> false)
         let mutable rewinding = false
         let mutable rewindTo: (int64 * StopReason) option = None
         let mutable aiming: (int64 * StopReason) option = None
@@ -350,6 +354,7 @@ module DebugServer =
                     stack.Clear()
                     frameLocals.Clear()
                 match target.Serve, target.Tests, target.Recorded with
+                | _ when target.Step.IsSome -> target.Step.Value io listener
                 | Some serveIt, _, _ ->
                     serveIt
                         io

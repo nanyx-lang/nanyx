@@ -63,7 +63,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const entered = new EnteredView();
   const explorer = new TestExplorer(() => compiler, () => client, log, values);
   const timeline = new TimelineView();
-  const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer, (address) => timeline.servedAt(address));
+  const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer, (address, directory) => timeline.servedAt(address, directory));
   const traces = new TracesView(() => compiler, values, entered);
   liveMode = live;
   testExplorer = explorer;

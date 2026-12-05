@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.74",
+  "version": "0.9.75",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -140,6 +140,10 @@
       ]
     },
     "commands": [
+      {
+        "command": "nanyx.timeline.debugUpdate",
+        "title": "Nanyx: Debug this update"
+      },
       {
         "command": "nanyx.timeline.setAddress",
         "title": "Nanyx: Set the address of the Timeline's app"
@@ -601,6 +605,10 @@
               "replay": {
                 "type": "string",
                 "description": "Replay the recording in this file, made by nanyx run --record of the same program: the session reads what the recorded run read, and can step backwards."
+              },
+              "step": {
+                "type": "string",
+                "description": "Debug the recorded step of a browser app's timeline in this file, which the Timeline view's Debug this update writes: its update runs once, on the model before the step and its message, and the session can step backwards."
               },
               "console": {
                 "type": "string",

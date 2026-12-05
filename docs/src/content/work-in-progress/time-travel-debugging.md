@@ -32,7 +32,10 @@ the host can keep. Models are immutable and share the parts they have in common,
   something else here.
 - **Inspecting a step.** Its message, and its model as a tree, with what differs from the step before marked.
 - **Down to statements.** **Debug this update** runs that one `update(model n-1, message n)` under the debugger, its
-  effects answered from the timeline, with stepping backwards: one call, not a run from the start.
+  effects answered from the timeline, with stepping backwards: one call, not a run from the start. Built
+  ([A browser app's update](../standard-tools/debugger#a-browser-apps-update)): the page gives the model before the
+  step and its message as a reload carries them, through their types, not as `dbg` writes them, so nothing reads
+  `dbg`'s text back and a float needn't print exactly.
 - **Saving.** A timeline is a file, of the program's hash, its messages and its effects' answers. Opening it replays the
   messages from `init`, paused at the end, to scrub. Attached to a bug report, it shows what the reporter did.
 
@@ -66,7 +69,10 @@ A deployed page doesn't relay: it keeps no timeline, and nothing answers its ask
    ([Reloading an app](../advanced/hosts#reloading-an-app)).
 2. **The Timeline view** in VS Code: done ([#3777](https://github.com/nanyx-lang/nanyx/issues/3777)), reaching the page
    through `nanyx run`'s relay.
-3. **Debug this update** under the debugger ([#3778](https://github.com/nanyx-lang/nanyx/issues/3778)).
+3. **Debug this update** under the debugger: done ([#3778](https://github.com/nanyx-lang/nanyx/issues/3778)), as
+   `nanyx run --debug --step`, with the runtime giving the host `nanyx:browser` in place of a page. A step whose model
+   holds what a reload can't carry yet, a map, a set or a nominal type ([#2721](https://github.com/nanyx-lang/nanyx/issues/2721)),
+   can't be debugged until it can.
 4. **Saving a timeline and opening it again** ([#3779](https://github.com/nanyx-lang/nanyx/issues/3779)).
 
 Steps 2 to 4 each need step 1 and not each other.

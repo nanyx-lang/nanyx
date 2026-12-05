@@ -283,6 +283,7 @@ internal static partial class CliCommands
     /// <param name="noTraces">Keep no traces of a served program's requests. Without it, each request is kept in the project's .nanyx/traces, in full, to be shown and replayed in the editor, unless the CI environment variable is true.</param>
     /// <param name="filesInMemory">Run the program with its files in memory: it reads the real files until it writes, appends to or deletes them, and nothing it does reaches the disk. The program is built from its host's root for this, which the console host has.</param>
     /// <param name="watch">Run the program, and again each time a source file or manifest of it or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, a line on stderr marks each run off, and a run's input is empty. A program that runs once is recorded as it runs, and the next run, of the changed program, is given what the last one read, its input, files, HTTP responses and the clock, going on live where the new code asks for something else; a line says how many recorded calls it replayed, and where it went live.</param>
+    /// <param name="step">With --debug, debug one recorded step of a browser app's timeline, in this file, which the Timeline view's Debug this update writes: its update runs once, on the model before the step and its message, with its effects answered from what the step recorded, and stops where it makes a call the step doesn't have.</param>
     /// <param name="noReplay">With --watch, start each run afresh, reading its inputs as they are now, rather than answering it from the last run's recording: for a program whose run is long, which a replay would take as long to run again.</param>
     [Consolo("run")]
     public static int Run(
@@ -305,6 +306,7 @@ internal static partial class CliCommands
         [Consolo("no-traces")] bool noTraces = false,
         [Consolo("watch")] bool watch = false,
         [Consolo("no-replay")] bool noReplay = false,
+        [Consolo("step")] string? step = null,
         params string[] path)
     {
         var memoryCheck = memory ? MemoryCheck.Report : checkMemory ? MemoryCheck.Check : MemoryCheck.Off;
@@ -325,7 +327,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        return TellingWhyNot(Shell.Process, mode, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null && !live ? null : new RecordMode(record, replay, live), noTraces));
+        return TellingWhyNot(Shell.Process, mode, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null && !live ? null : new RecordMode(record, replay, live), noTraces, step));
     }
 
     /// <summary>
@@ -333,7 +335,7 @@ internal static partial class CliCommands
     /// and each of <paramref name="allowedDirectories"/>. With <paramref name="profile"/>, the run is profiled into that
     /// file (see <see cref="RunProgram"/>), and with <paramref name="record"/>, recorded or replayed (see <see cref="RunRecorded"/>).
     /// </summary>
-    internal static int RunIn(Shell shell, MemoryCheck memoryCheck, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, string[]? allowedDirectories = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, bool filesInMemory = false, bool showValues = false, DebugMode? debug = null, RecordMode? record = null, bool noTraces = false)
+    internal static int RunIn(Shell shell, MemoryCheck memoryCheck, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, string[]? allowedDirectories = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, bool filesInMemory = false, bool showValues = false, DebugMode? debug = null, RecordMode? record = null, bool noTraces = false, string? step = null)
     {
         if (RunModesRefused(shell, debug, ref record, profile is not null || memoryCheck != MemoryCheck.Off || dbgTo is not null) is { } refused)
         {
@@ -362,6 +364,18 @@ internal static partial class CliCommands
             return UsageError;
         }
 
+        if (step is not null && debug is null)
+        {
+            shell.Error.WriteLine("error: --step names a step of a browser app's timeline to debug: give --debug too.");
+            return UsageError;
+        }
+
+        if (step is not null && single is not null && !IsPackagePath(shell, single))
+        {
+            shell.Error.WriteLine("error: --step debugs a step of a browser app's timeline, which a script isn't: give the app's package.");
+            return UsageError;
+        }
+
         if (single is not null && !IsPackagePath(shell, single))
         {
             // A test file of a package has no program: running it runs its tests.
@@ -384,13 +398,25 @@ internal static partial class CliCommands
             return testPackage;
         }
 
-        // A program that runs in a web page is built and served, for the browser to run.
+        // A program that runs in a web page is built and served, for the browser to run, or one step of its timeline
+        // debugged.
         if (package.Host is { } pageHost && pageHost.Value.RunsInPage)
         {
+            if (step is not null && debug is not null)
+            {
+                return DebugStep(shell, package, step, debug, timings);
+            }
+
             var pageRefused = memoryCheck == MemoryCheck.Check ? "--check-memory" : memoryCheck == MemoryCheck.Report ? "--memory"
                 : profile is not null ? "--profile" : dbgTo is not null ? "--dbg-to" : filesInMemory ? "--files-in-memory"
                 : debug is not null ? "--debug" : record is not null ? (record.Record is not null ? "--record" : "--replay") : null;
             return ServePage(shell, package, single is null ? [] : [single], host, pageRefused);
+        }
+
+        if (step is not null)
+        {
+            shell.Error.WriteLine($"error: --step debugs a step of a browser app's timeline, and {package.Manifest.Name} doesn't run in a web page.");
+            return UsageError;
         }
 
         if (filesInMemory)

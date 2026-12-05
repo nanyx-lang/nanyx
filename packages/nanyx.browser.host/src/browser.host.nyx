@@ -384,8 +384,8 @@ type Step(m, a) = (message: #some(a) | #none, answers: string, raw: string, mode
   step's message (2), what its effects were answered with (3), its model (4), each as `dbg` writes
   it, and its model's view (5), as the page draws it; to pause the app (6), to pause it showing a
   step (7), and to resume it from where it was (8) or from a step, dropping the steps after it (9);
-  and, before the page reloads, the model and the messages to carry to the next build (10, see
-  `saved`).
+  before the page reloads, the model and the messages to carry to the next build (10, see
+  `saved`); and a step to debug, its model before and its message (11, see `carried`).
 type Command =
   | #count
   | #message(int)
@@ -397,6 +397,7 @@ type Command =
   | #resume
   | #resumeFrom(int)
   | #save
+  | #carry(int)
 
 --| The command the page's number `code` and step `step` say, if they say one.
 def commandOf: int, int -> #some(Command) | #unknown = { code, step ->
@@ -411,6 +412,7 @@ def commandOf: int, int -> #some(Command) | #unknown = { code, step ->
     | 8 -> #some(#resume)
     | 9 -> #some(#resumeFrom(step))
     | 10 -> #some(#save)
+    | 11 -> #some(#carry(step))
     | _ -> #unknown
 }
 
@@ -553,6 +555,27 @@ def saved: Session(m, a), Types(m, a) -> string = { session, types ->
   )}])"
 }
 
+--| Step `number` of `session` as the debugger is given it to run its `update` again (`nanyx run
+  --debug --step`): the model of the step before and the step's message, each as [`browser.carry`]
+  writes them, and what its effects were answered with, as the worker keeps them for a replay:
+  `(model=#value(…),message=#value(…),raw="…")`; or why it can't be, for the first step, `init`'s,
+  which has no message, or a step the timeline doesn't have.
+def carried: Session(m, a), Types(m, a), int -> string = { session, types, number ->
+  match (stepAt(session, number - 1), stepAt(session, number))
+    | (#some(before), #some(step)) ->
+      match step.message
+        | #some(message) ->
+          "(model={carriedValue(before.model, types.models, "model")},message={carriedValue(
+            message
+            types.messages
+            "message"
+          )},raw={carry.show(#text(step.raw))})"
+        | #none -> "Step {number} is the first, which no update made"
+    | _ ->
+      if number == 0 then "Step 0 is the first, which no update made" else
+        "There is no step {number}: the timeline has {session.count}"
+}
+
 --| Answers `command` of the page from `session`, whose views `view` draws and whose model and
   messages are of `types`, and gives the session it leaves.
 def commanded
@@ -624,6 +647,9 @@ def commanded
             session
       | #save ->
         answerPage(saved(session, types))
+        session
+      | #carry(number) ->
+        answerPage(carried(session, types, number))
         session
   }
 
@@ -794,6 +820,63 @@ def restored
           | _ -> (fresh, "Restarted from init: the last build wrote no model")
   }
 
+--| Runs `update` once on the step `carried` holds, as the debugger asks it to, `(mode=#debug,step=…)`
+  (see `carried`): the model before the step and its message, read as `types` says, with its effects
+  answered from what the step recorded, in order, which the runtime stops the program at the first
+  call it doesn't have of. What can't be read is told the page, and no update runs.
+def debugged
+  : [Async, HostRuntime, Clock, Http, Random, Later(a)]
+    Written, ([Async, Clock, Http, Random, Later(a)] m, a -> m), Types(m, a) -> ()
+  = { carried, update, types ->
+    def step =
+      match carry.fieldOf(carried, "step")
+        | #some(written) -> written
+        | #notFound -> #fields([])
+
+    def raw =
+      match carry.fieldOf(step, "raw")
+        | #some(#text(text)) -> text
+        | _ -> "[]"
+
+    def modelName = carry.nameOf(types.models, "model")
+    def messageName = carry.nameOf(types.messages, "message")
+
+    def model =
+      match carry.fieldOf(step, "model")
+        | #some(#tag("value", written)) ->
+          match carry.read(types.models, written, modelName)
+            | #some(value) -> #some(value)
+            | #mismatch(why) -> #unreadable(
+              "The model no longer reads as {modelName}: {why.path} {why.reason}"
+            )
+        | #some(#tag("unwritable", written)) -> #unreadable(
+          "The model couldn't be carried, as {whyOf(written)}"
+        )
+        | _ -> #unreadable("The step has no model")
+
+    def message =
+      match carry.fieldOf(step, "message")
+        | #some(#tag("value", written)) ->
+          match carry.read(types.messages, written, messageName)
+            | #some(value) -> #some(value)
+            | #mismatch(why) -> #unreadable(
+              "The message no longer reads as {messageName}: {why.path} {why.reason}"
+            )
+        | #some(#tag("unwritable", written)) -> #unreadable(
+          "The message couldn't be carried, as {whyOf(written)}"
+        )
+        | _ -> #unreadable("The step has no message")
+
+    match (model, message)
+      | (#some(before), #some(given)) ->
+        pageReplayBegin(addressOf(raw), byteLength(raw))
+        keepAlive(raw)
+        ignore(update(before, given))
+        ignore(keptText(pageReplayEnd()))
+      | (#unreadable(why), _) -> notePage(why)
+      | (_, #unreadable(why)) -> notePage(why)
+  }
+
 --| What the page kept of the last build, when it reloaded for this one, if it kept anything.
 def carriedState: [HostRuntime] () -> #some(Written) | #none = { _ ->
   def length = pageCarried()
@@ -954,16 +1037,19 @@ export def run
         history = []
       )
 
-      def session =
-        if not development then fresh else
-          match carriedState()
-            | #some(carried) ->
+      def carriedNow = if development then carriedState() else #none
+
+      -- The debugger runs one step's update (`nanyx run --debug --step`), and a reload goes on from
+      -- what it carried.
+      match carriedNow
+        | #some(carried) ->
+          match carry.fieldOf(carried, "mode")
+            | #some(#tag("debug", _)) -> debugged(carried, app.update, types)
+            | _ ->
               match restored(carried, fresh, app.update, types)
                 | (reached, said) ->
                   reportReload(said)
-                  reached
-            | #none -> fresh
-
-      loop(session, app.update, app.view, types, development)
+                  loop(reached, app.update, app.view, types, development)
+        | #none -> loop(fresh, app.update, app.view, types, development)
     }
   }
