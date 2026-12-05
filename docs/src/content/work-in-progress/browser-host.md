@@ -46,8 +46,8 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   Measured with Lost Ping in headless Chromium, about 1.2 KB of view a frame, the ticks of a deployed page come 16.6 ms
   apart at the median and 20 ms at the 99th percentile, and in development, where the timeline keeps each step, 29 ms
   at the 99th; the page patches a view in 0.1 ms. So a game moves by the time since its last tick, read from `ticks()`,
-  not by the tick. A tick on `requestAnimationFrame` from the host would line its frames up with the screen's, if that's ever seen
-  to judder.
+  not by the tick. A tick on `requestAnimationFrame` from the host would line its frames up with the screen's, if that's
+  ever seen to judder.
 - **A page that's hidden.** The worker's timers aren't the page's, so a game keeps ticking in a tab that's hidden. A
   `visibilitychange` message, as a key's, would let it pause itself.
 - **Drawing large views.** Each view is written whole as JSON and patched whole into the page. A binary encoding, or a
