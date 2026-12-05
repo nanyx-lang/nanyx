@@ -40,7 +40,21 @@ the host can keep. Models are immutable and share the parts they have in common,
 
 A **Timeline** view beside the Run view: a slider with a mark for each message, the list of messages, and the selected
 step's model as a tree. **Pause**, **Resume** and **Resume from here**. While the app runs, the view follows it, newest
-step last. The page itself is where a step is shown.
+step last. The page itself is where a step is shown. Built
+([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)).
+
+**How the editor reaches the timeline.** The timeline is in the page, which is in a browser the editor can't reach, so
+`nanyx run`'s server relays: the editor posts a command to `/__nanyx/timeline` and waits for the answer, and the page,
+in development, asks the server for the next command, runs it through `nanyxTimeline`, and posts its answer back
+([Serving a page](../deep-dives/hosts)). The server was chosen over the alternatives because both ends already reach it,
+the page for its reload number and the editor at the address live mode's task prints:
+
+- **The page itself**, with the editor driving the browser, through its DevTools protocol, would tie the view to one
+  browser started a particular way, and to a page the editor opened.
+- **The runner relaying it**, the page opening a connection of its own to the editor, needs the page to know where the
+  editor listens, which nothing tells it, and a second server beside `nanyx run`'s.
+
+A deployed page doesn't relay: it keeps no timeline, and nothing answers its asks.
 
 # Plan
 
@@ -48,7 +62,8 @@ step last. The page itself is where a step is shown.
    resume: done ([#3776](https://github.com/nanyx-lang/nanyx/issues/3776)), as the page's `nanyxTimeline`
    ([The timeline](../advanced/hosts#the-timeline)). It keeps up to 1000 steps, and each step's effects' answers as the
    lines `dbg` writes, not yet in a form a replay reads back.
-2. **The Timeline view** in VS Code ([#3777](https://github.com/nanyx-lang/nanyx/issues/3777)).
+2. **The Timeline view** in VS Code: done ([#3777](https://github.com/nanyx-lang/nanyx/issues/3777)), reaching the page
+   through `nanyx run`'s relay.
 3. **Debug this update** under the debugger ([#3778](https://github.com/nanyx-lang/nanyx/issues/3778)).
 4. **Saving a timeline and opening it again** ([#3779](https://github.com/nanyx-lang/nanyx/issues/3779)).
 

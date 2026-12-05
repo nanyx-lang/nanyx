@@ -522,6 +522,30 @@ A `launch.json` configuration of type `nanyx` names what to debug. Its snippets,
 How breakpoints move to a line with a statement, how stepping goes, and which locals a frame further out shows are on
 the [Debugger](./debugger) page.
 
+## A browser app's timeline
+
+A browser app that `nanyx run` serves, or live mode's task, keeps a timeline of each message `update` was given and the
+model after it ([The timeline](../advanced/hosts#the-timeline)). The **Timeline** view, in the Run and Debug sidebar,
+shows it while the app's page is open in a browser: a slider with a mark for each step, and the list of messages, `init`
+first. The **Timeline model** view below it shows the selected step's model as a tree, expanding as the debugger's
+Variables view does, with each part that differs from the step before's marked, a part the step before didn't have marked
+as added, and a value whose parts changed marked with a dot. A list of more than 100 elements is shown 100 at a time.
+
+While the app runs, the view follows it, its newest step selected. Choosing a step, by dragging the slider or clicking a
+message, pauses the app and shows that step's view in the page at once, with nothing run again; while it is paused, what
+you click in the page goes nowhere. **Pause** pauses it at its newest step, **Resume** carries on from where it was, and
+**Resume from here** carries on from the selected step, dropping the steps after it.
+
+The editor can't reach the page, so it reaches the timeline through the server: `nanyx run` relays the view's commands
+to the page and the page's answers back. The view asks the address in `nanyx.timeline.address`, or, with that empty, the
+address live mode's task serves the app at, or else `http://localhost:3000/`, the browser host's. **Nanyx: Set the
+address of the Timeline's app** sets it, as for an app whose manifest gives another port. It needs compiler 0.74.0 or
+later.
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `nanyx.timeline.address` | empty | The address `nanyx run` serves the app at whose timeline the Timeline view shows. Empty, it is the one live mode's task serves at, or else `http://localhost:3000/`. |
+
 # Testing
 
 The **Testing** view lists the [tests](../tour/attributes#test) of each package in the workspace, and of each `.nyx`
@@ -597,6 +621,7 @@ at the next replay, on save. Unpicking the trace stops it. Needs compiler 0.66.0
 | **Nanyx: Run the current file** | Saves the file and runs it in a terminal. See [Running a file](#running-a-file). |
 | **Nanyx: Run the current package** | Saves the package's open files and runs the package of the active file in a terminal. See [Running a package](#running-a-package). |
 | **Nanyx: Debug the current file** | Debugs the active file with the debugger. See [Debugging](#debugging). |
+| **Nanyx: Set the address of the Timeline's app** | Sets the address of the browser app whose timeline the Timeline view shows, `nanyx.timeline.address`. See [A browser app's timeline](#a-browser-apps-timeline). |
 | **Nanyx: Show dbg values** | Lists every value the `dbg` on the cursor's line gave in the last run, in order, or else the value shown there, and copies the one you choose. See [dbg values](#dbg-values). |
 | **Nanyx: Start live mode** | Starts live mode's task for the active file's script or package, and for the file's tests, or brings a running one's terminal to the front. See [Live mode](#live-mode). |
 | **Nanyx: Stop live mode** | Stops every live task, and live mode for every script and package. See [Live mode](#live-mode). |

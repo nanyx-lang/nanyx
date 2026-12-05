@@ -188,6 +188,7 @@ export async function start(container) {
         wake();
       }),
     );
+    relayTimeline(globalThis.nanyxTimeline);
   }
   worker.postMessage({ module, shared, development });
   return done;
@@ -214,6 +215,63 @@ function timelineOf(send) {
     resume: () => send(commandCodes.resume, 0),
     resumeFrom: (step) => send(commandCodes.resumeFrom, step),
   };
+}
+
+/** Where `nanyx run` relays the editor's commands for the timeline: the page asks for the next, and sends its answer. */
+const nextCommandPath = "/__nanyx/timeline/next";
+const answerPath = "/__nanyx/timeline/answer";
+
+/**
+ * Runs the commands the editor's Timeline view sends `timeline`, which `nanyx run` relays, since the editor can't reach
+ * the page: asks the server for the next, which it waits a while to give, runs it, and sends back its answer, for as long
+ * as the page is open. A command is a line of its name and a step, `model 3`, and a view is answered as its JSON.
+ */
+async function relayTimeline(timeline) {
+  const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+  const run = async (name, step) => {
+    switch (name) {
+      case "count":
+        return String(await timeline.count());
+      case "view":
+        return JSON.stringify(await timeline.view(step));
+      case "message":
+      case "answers":
+      case "model":
+      case "show":
+      case "resumeFrom":
+        return timeline[name](step);
+      case "pause":
+      case "resume":
+        return timeline[name]();
+      default:
+        return `There is no command ${name}`;
+    }
+  };
+  for (;;) {
+    let response;
+    try {
+      response = await fetch(nextCommandPath, { cache: "no-store" });
+    } catch {
+      await pause(1000);
+      continue;
+    }
+    // No command came while the server waited; anything else is a server that doesn't relay, asked again later.
+    if (response.status === 204) continue;
+    if (response.status !== 200) {
+      await pause(5000);
+      continue;
+    }
+    const text = await response.text();
+    const lineEnd = text.indexOf("\n");
+    const [name, step] = text.slice(lineEnd + 1).trim().split(" ");
+    let answer;
+    try {
+      answer = await run(name, Number(step ?? 0));
+    } catch (error) {
+      answer = String(error);
+    }
+    await fetch(answerPath, { method: "POST", body: `${text.slice(0, lineEnd)}\n${answer}` }).catch(() => {});
+  }
 }
 
 /**

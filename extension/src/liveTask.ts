@@ -17,6 +17,8 @@ export interface WatchEvents {
    * shown as it is written, a line or not.
    */
   stdoutLine?(line: string): string | undefined;
+  /** A line the watch wrote to stderr, which the terminal shows as it is. */
+  stderrLine?(line: string): void;
 }
 
 /**
@@ -55,6 +57,7 @@ class WatchTerminal implements vscode.Pseudoterminal {
       if (mark?.ended === false) {
         this.events.started(mark.number);
       }
+      this.events.stderrLine?.(line);
       show(`${line}\n`);
       if (mark?.ended) {
         this.events.ended(mark.number);

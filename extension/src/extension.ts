@@ -15,6 +15,7 @@ import {
 import { copyBuild, removeOldCopies, watchBuild } from "./developmentMode";
 import { InfoView } from "./infoView";
 import { LibraryView } from "./library";
+import { TimelineView } from "./timelineView";
 import { TracesView } from "./tracesView";
 import { DbgView } from "./dbgView";
 import { EnteredView } from "./enteredView";
@@ -61,7 +62,8 @@ export async function activate(context: vscode.ExtensionContext) {
   dbgView = values;
   const entered = new EnteredView();
   const explorer = new TestExplorer(() => compiler, () => client, log, values);
-  const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer);
+  const timeline = new TimelineView();
+  const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer, (address) => timeline.servedAt(address));
   const traces = new TracesView(() => compiler, values, entered);
   liveMode = live;
   testExplorer = explorer;
@@ -72,6 +74,7 @@ export async function activate(context: vscode.ExtensionContext) {
     values,
     entered,
     traces,
+    timeline,
     explorer,
     live,
     vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()),
