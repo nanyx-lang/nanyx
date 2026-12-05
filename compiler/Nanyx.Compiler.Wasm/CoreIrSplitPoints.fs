@@ -294,8 +294,55 @@ let plan (machines: Set<string>) (yieldAtEveryWait: bool) (func: Function) : Spl
             | _ -> ()
         if next > first then ranges.[expr] <- (first, next - 1)
 
+    // A temporary kept in a local is computed where it is bound, so the temporaries bound before it that still wait to be
+    // used there are kept in locals too, in the order they are bound: otherwise the emitter would store it while they
+    // wait (see `CoreIrEmit.Sequence`). A temporary a split point keeps, as a closure dropped after the call is, needs
+    // this where the call is a local's value, with the call's other arguments bound before it (#3811).
+    let rec storeBefore (expr: Expr) =
+        let links, last = Chain.split expr
+        let waiting = ResizeArray<Var>()
+        for link in links do
+            match link.Kind with
+            | Let(var, value, _) ->
+                for temp in CoreIrEmitReads.tempsUsedBy value do
+                    waiting.RemoveAll(fun v -> v.Id = temp.Id) |> ignore
+                if var.Kind = Temp && stored.Contains var.Id then
+                    for temp in waiting do
+                        stored.Add temp.Id |> ignore
+                    waiting.Clear()
+                elif var.Kind = Temp then waiting.Add var
+                else waiting.Clear()
+                storeIn value
+            | Do(value, _) ->
+                waiting.Clear()
+                storeIn value
+            | _ -> ()
+        storeIn last
+
+    // The chains inside `expr`, each gone over by `storeBefore`.
+    and storeIn (expr: Expr) =
+        match expr.Kind with
+        | Let _
+        | Do _ -> storeBefore expr
+        | If(_, ifTrue, ifFalse) ->
+            storeBefore ifTrue
+            storeBefore ifFalse
+        | Match(_, arms) -> arms |> List.iter (fun arm -> storeBefore arm.Body)
+        | ForEach loop -> storeBefore loop.Body
+        | While loop ->
+            storeBefore loop.Condition
+            storeBefore loop.Body
+        | Dup(_, body)
+        | Drop(_, body)
+        | Release(_, body)
+        | FreeToken(_, body)
+        | DropAfter(body, _)
+        | Reuse(_, body) -> storeIn body
+        | _ -> ()
+
     let parameters = func.Params |> List.fold (fun acc var -> acc |> Map.add var.Id var) Map.empty
     walk parameters Set.empty func.Body
+    storeBefore func.Body
     if next = 1 then None
     else
         Some
