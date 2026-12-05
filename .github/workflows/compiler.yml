@@ -237,8 +237,9 @@ jobs:
 
   # The playground host's runner, in headless Chromium: the compiler built for the browser compiles programs under the
   # playground host, and the runner runs them in a web worker (see compiler/Nanyx.Browser/playground-test.mjs). Then
-  # the docs site, built with that compiler, and its playground page (docs/site/playground-test.mjs). The build it
-  # tested is the release's nanyx-browser.zip, which the docs site's playground runs (docs/site/playground-compiler.mjs).
+  # the docs site, built with that compiler and the demos, and its playground page and demos
+  # (docs/site/playground-test.mjs). The builds it tested are the release's nanyx-browser.zip, which the docs site's
+  # playground runs (docs/site/playground-compiler.mjs), and nanyx-demos.zip, the demos it serves (docs/site/demos.mjs).
   browser-test:
     name: Browser test
     runs-on: ubuntu-latest
@@ -285,10 +286,24 @@ jobs:
           zip -qr "$GITHUB_WORKSPACE/compiler/dist/nanyx-browser.zip" . -x '*.br' -x '*.gz'
           unzip -l "$GITHUB_WORKSPACE/compiler/dist/nanyx-browser.zip" packages/nanyx.playground.host/runner/playground.js compiler.js _framework/dotnet.js lint-build-files.txt 'lint-builds/*.wasm'
 
-      - name: Test the playground page
+      # The demos the docs site serves under /demos, each a browser app of examples/ that docs/site/demos.mjs names, built
+      # by the compiler this run tested, refusing any error, into a directory of the demo's name: the release's
+      # nanyx-demos.zip, which the site unpacks from the release its playground runs.
+      - name: Build the demos
+        run: |
+          rm -rf "$RUNNER_TEMP/demos" && mkdir -p "$RUNNER_TEMP/demos"
+          node ../docs/site/demos.mjs list | while read -r name package; do
+            dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --configuration Release -- build "../$package" --release
+            cp -r "../$package/out" "$RUNNER_TEMP/demos/$name"
+          done
+          (cd "$RUNNER_TEMP/demos" && zip -qr "$GITHUB_WORKSPACE/compiler/dist/nanyx-demos.zip" .)
+          unzip -l "$GITHUB_WORKSPACE/compiler/dist/nanyx-demos.zip"
+
+      - name: Test the playground page and the demos
         working-directory: docs
         env:
           NANYX_BROWSER_ZIP: ${{ github.workspace }}/compiler/dist/nanyx-browser.zip
+          NANYX_DEMOS_ZIP: ${{ github.workspace }}/compiler/dist/nanyx-demos.zip
         run: |
           npm ci
           npm install --no-save playwright@1.49.1
@@ -299,6 +314,12 @@ jobs:
         with:
           name: nanyx-browser
           path: compiler/dist/nanyx-browser.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nanyx-demos
+          path: compiler/dist/nanyx-demos.zip
           if-no-files-found: error
 
   # The compiler's version, and whether it is new: a version with no compiler/<version> tag yet. A push to main with a new
@@ -479,8 +500,9 @@ jobs:
           if-no-files-found: error
 
   # Merging a version bump is the release: main publishes the binaries it just built and tested
-  # as compiler/<version>, with the browser build, nanyx-browser.zip, and the shipped packages' .nyxpkg files, which the
-  # package index's sync records from the release, unless that tag already exists. Nothing is rebuilt for a release.
+  # as compiler/<version>, with the browser build, nanyx-browser.zip, the docs site's demos, nanyx-demos.zip, and the
+  # shipped packages' .nyxpkg files, which the package index's sync records from the release, unless that tag already
+  # exists. Nothing is rebuilt for a release.
   release:
     name: Release
     needs: [test, wasm-test, browser-test, version, publish]

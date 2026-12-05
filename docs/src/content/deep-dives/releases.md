@@ -37,7 +37,8 @@ so an archive without its packages, or whose embedded Wasmtime library didn't su
 Merging a change to the compiler's `<Version>` on `main` is the release. The `Release` job, which runs only on `main`
 and after the tests, the browser test, the `Version` job and the publish jobs, tags the commit `compiler/<version>` and attaches the
 archives it has just built and tested to a GitHub release named `Compiler <version>`, with the browser build,
-`nanyx-browser.zip`, that the docs site's playground runs ([Playground](./playground#the-measurement)). When that tag
+`nanyx-browser.zip`, that the docs site's playground runs ([Playground](./playground#the-measurement)), and the demos
+it serves, `nanyx-demos.zip`. When that tag
 already exists, it does nothing, and releases are queued, not raced, so a second push of the same version sees the
 first one's tag. Nothing is rebuilt for a release.
 

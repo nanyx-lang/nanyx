@@ -13,6 +13,7 @@ import {
 } from "./site/rehype-plugins.mjs";
 import { sectionRedirects } from "./site/sections.mjs";
 import { unpackPlaygroundCompiler } from "./site/playground-compiler.mjs";
+import { unpackDemos } from "./site/demos.mjs";
 import { rehypePlaygroundReload, remarkPlaygroundLinks } from "./site/playground-examples.mjs";
 
 export default defineConfig({
@@ -41,6 +42,15 @@ export default defineConfig({
       hooks: {
         "astro:config:setup": async ({ command }) => {
           if (command === "build") await unpackPlaygroundCompiler();
+        },
+      },
+    },
+    {
+      // And the demos, from the same release, which `/demos` lists.
+      name: "demos",
+      hooks: {
+        "astro:config:setup": async ({ command }) => {
+          if (command === "build") await unpackDemos();
         },
       },
     },

@@ -58,7 +58,7 @@ export function playgroundLink(/** @type {string} */ code) {
  * The repository, the first directory above this file, or above the directory the build runs in, with the console
  * host's package: the build bundles this file into the site's own chunks, which are elsewhere.
  */
-const repository = (() => {
+export const repository = (() => {
   for (let directory of [dirname(fileURLToPath(import.meta.url)), process.cwd()]) {
     for (;;) {
       if (existsSync(join(directory, "packages", "nanyx.cli.host"))) return directory;
@@ -418,15 +418,16 @@ export function remarkPlaygroundLinks() {
 }
 
 /**
- * A rehype plugin that has every link to the playground load the page afresh (`data-astro-reload`), not through the
- * client router: a page the router swaps in isn't cross-origin isolated, since the headers come with the page's own
- * response, and a program in it couldn't read input.
+ * A rehype plugin that has every link to the playground or to a demo load the page afresh (`data-astro-reload`), not
+ * through the client router: a page the router swaps in isn't cross-origin isolated, since the headers come with the
+ * page's own response, and a program in it couldn't read input, nor a demo wait for an event; and a demo's page isn't
+ * one of the site's.
  */
 export function rehypePlaygroundReload() {
   return (/** @type {any} */ tree) => {
     visit(tree, "element", (/** @type {any} */ node) => {
       const href = node.tagName === "a" ? String(node.properties?.href ?? "") : "";
-      if (href === "/playground" || href.startsWith("/playground#")) node.properties.dataAstroReload = "";
+      if (href === "/playground" || href.startsWith("/playground#") || href.startsWith("/demos/")) node.properties.dataAstroReload = "";
     });
   };
 }

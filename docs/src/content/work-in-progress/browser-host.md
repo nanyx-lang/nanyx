@@ -19,8 +19,8 @@ one. How to use it is in [The browser host](../advanced/hosts#the-browser-host),
    Its computer player is `later({ sleep(500ms); #computerMoves })`.
 2. **Lost Ping**, [`examples/lostping`](https://github.com/nanyx-lang/nanyx/tree/main/examples/lostping), the second
    demo: an endless runner, the robot Ping jumping cables and ducking packets in a server room, played with keys or a
-   tap, on a tick each frame that `later` sends, with the tests of its rules in `nanyx test`. It is built; it goes on
-   the docs site under `/demos` beside the [Nim demo](./nim-demo) once `/demos` is.
+   tap, on a tick each frame that `later` sends, with the tests of its rules in `nanyx test`. It is built, and the docs
+   site serves it at `/demos/lost-ping` from the first release that has it, which [Demos](/demos) then lists.
 3. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
