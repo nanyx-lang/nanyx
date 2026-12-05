@@ -51,11 +51,24 @@ type RecordingWatch =
       /// the call the recording doesn't have, or the first past its end, it makes each call for real, with the state the
       /// replay reached. A program that ends before the recording does then ends as it ends. `None` stops a replay that
       /// diverges, with `ReplayDiverged`.
-      WentLive: (WentLive -> unit) option }
+      WentLive: (WentLive -> unit) option
+      /// Where a replay records its own run, if it does, as a recording does (#3786): each call it answers, as the
+      /// recording has it, and each it makes once it has gone live, so that a later replay is of this run.
+      RecordsTo: BinaryWriter option
+      /// Told, once a replay ends, how many of the recording's calls it answered.
+      Answered: int -> unit }
 
 module RecordingWatch =
     /// Nobody watching: a plain `nanyx run --record` or `--replay`.
-    let none = { Step = None; Called = (fun _ _ -> ()); Diverging = ignore; Echoes = (fun () -> true); WritesUnchecked = false; WentLive = None }
+    let none =
+        { Step = None
+          Called = (fun _ _ -> ())
+          Diverging = ignore
+          Echoes = (fun () -> true)
+          WritesUnchecked = false
+          WentLive = None
+          RecordsTo = None
+          Answered = ignore }
 
 /// The program's calls of what is outside it recorded and replayed at the WebAssembly import boundary: each import the
 /// program has of WASI preview 1, and of the runtime's own HTTP client, wait, key-value store and TCP connections
@@ -326,6 +339,7 @@ module RecordedImports =
         let ended = match mode with Replaying entries -> entries |> List.exists (function Ended _ -> true | _ -> false) | Recording _ -> false
         let mutable made = 0
         let mutable live = false
+        let mutable answered = 0
         let mutable forward: IReadOnlyDictionary<string, Function> = Dictionary<string, Function>()
 
         member internal _.Forward with set (functions: IReadOnlyDictionary<string, Function>) = forward <- functions
@@ -392,6 +406,12 @@ module RecordedImports =
         /// The calls the replay has made.
         member internal _.Made = made
 
+        /// Counts a call answered from the recording.
+        member internal _.Answer() = answered <- answered + 1
+
+        /// How many of the recording's calls the replay has answered.
+        member _.Answered = answered
+
         /// The recorded call the replay is at, checked to be a call of `called` with `args` that read `inputs`, at the
         /// step `step` if the recording and the run both count steps. The arguments numbered `pointers` are addresses,
         /// which another build of the program may have elsewhere: the bytes they point to are among `inputs`. None where
@@ -454,26 +474,33 @@ module RecordedImports =
                             args.[index] <- if parameters.[index] = ValueKind.Int64 then arguments.[index].AsInt64() else int64 (arguments.[index].AsInt32())
                         let memory = caller.GetMemory "memory"
                         let inputs = bytesOf memory (call.Reads memory args [])
+                        // The call made, and written to `writer` as made.
+                        let recording (writer: BinaryWriter) =
+                            let given = session.Call called args parameters
+                            let outputs =
+                                call.Writes
+                                |> List.collect (fun written -> written.Ranges memory args given)
+                                |> List.map (fun (start, length) -> start, memory.GetSpan(int64 start, length).ToArray())
+                            call.After memory args given
+                            let made = { Strand = 0; Import = 0; Step = session.Step; Arguments = List.ofArray args; Inputs = inputs; Results = given; Outputs = outputs }
+                            session.Record writer called made
+                            session.Called called made
+                            given
+                        // The call made for real by a replay gone live, and written down if the replay records its run.
+                        let live () =
+                            match watch.RecordsTo with
+                            | Some writer -> recording writer
+                            | None -> session.Call called args parameters
                         let given =
                             match mode with
-                            | Recording writer ->
-                                let given = session.Call called args parameters
-                                let outputs =
-                                    call.Writes
-                                    |> List.collect (fun written -> written.Ranges memory args given)
-                                    |> List.map (fun (start, length) -> start, memory.GetSpan(int64 start, length).ToArray())
-                                call.After memory args given
-                                let made = { Strand = 0; Import = 0; Step = session.Step; Arguments = List.ofArray args; Inputs = inputs; Results = given; Outputs = outputs }
-                                session.Record writer called made
-                                session.Called called made
-                                given
+                            | Recording writer -> recording writer
                             | Replaying _ when watch.WritesUnchecked && call.Echoed && call.Replayed args -> session.Call called args parameters
                             // A replay gone live makes each call for real.
-                            | Replaying _ when session.Live -> session.Call called args parameters
+                            | Replaying _ when session.Live -> live ()
                             | Replaying _ ->
                                 let next = session.Next called call.Pointers (List.ofArray args) inputs session.Step
                                 // Gone live at this call.
-                                if next.IsNone then session.Call called args parameters else
+                                if next.IsNone then live () else
                                 let recorded = next.Value
                                 session.Called called recorded
                                 if call.Replayed args && (not call.Echoed || watch.Echoes()) then session.Call called args parameters |> ignore
@@ -502,9 +529,11 @@ module RecordedImports =
                                 // Gone live, the call is made, and writes over what the recording's wrote.
                                 | Some message ->
                                     session.Diverge called message
-                                    session.Call called args parameters
+                                    live ()
                                 | None ->
                                     call.After memory args recorded.Results
+                                    session.Answer()
+                                    watch.RecordsTo |> Option.iter (fun writer -> session.Record writer called recorded)
                                     recorded.Results
                         let mutable index = 0
                         for value in given do

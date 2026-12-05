@@ -98,34 +98,39 @@ type RunOutcome =
       StandardError: string }
 
 /// Runs `command` in this process, in a shell (see `Shell`) whose directory is `workingDirectory` and whose program
-/// reads `standardInput` and sees the environment variables `variables`. What the command and the program write to
-/// stdout is captured, and so is what they write to stderr, in the order written.
+/// reads the file `inputFile` as its standard input and sees the environment variables `variables`. What the command
+/// and the program write to stdout is captured, and so is what they write to stderr, in the order written.
+let private inProcessReading (store: NyxCompiler.PackageStore option) (github: NyxCompiler.GitHubClient option) (stop: Threading.CancellationToken) (workingDirectory: string) (inputFile: string) (variables: (string * string) list) (command: Shell -> int) : RunOutcome =
+    use output = new MemoryStream()
+    use error = new MemoryStream()
+    // Flushed at every write, so that the CLI's messages and the program's own output stay in the order written.
+    use outputs = new StreamWriter(output, Text.UTF8Encoding(false), AutoFlush = true)
+    use errors = new StreamWriter(error, Text.UTF8Encoding(false), AutoFlush = true)
+    let shell = Shell(workingDirectory, outputs, errors, Nanyx.Runtime.ProgramIo.Redirected(inputFile, output, error, variables))
+    let shell =
+        Shell(
+            shell.Directory,
+            shell.Out,
+            shell.Error,
+            shell.Io,
+            Packages = (store |> Option.defaultValue shell.Packages),
+            Stop = stop,
+            GitHub = (match github with Some github -> github | None -> Unchecked.defaultof<_>)
+        )
+    let exitCode = command shell
+    { ExitCode = exitCode
+      StandardOutput = Text.Encoding.UTF8.GetString(output.ToArray())
+      StandardError = Text.Encoding.UTF8.GetString(error.ToArray()) }
+
+/// `inProcessReading`, whose program reads `standardInput`.
 let private inProcessWith (store: NyxCompiler.PackageStore option) (github: NyxCompiler.GitHubClient option) (stop: Threading.CancellationToken) (workingDirectory: string) (standardInput: string) (variables: (string * string) list) (command: Shell -> int) : RunOutcome =
     let inputFile = Path.Combine(Path.GetTempPath(), $"nanyx-stdin-{Guid.NewGuid():N}.txt")
     File.WriteAllText(inputFile, standardInput)
     try
-        use output = new MemoryStream()
-        use error = new MemoryStream()
-        // Flushed at every write, so that the CLI's messages and the program's own output stay in the order written.
-        use outputs = new StreamWriter(output, Text.UTF8Encoding(false), AutoFlush = true)
-        use errors = new StreamWriter(error, Text.UTF8Encoding(false), AutoFlush = true)
-        let shell = Shell(workingDirectory, outputs, errors, Nanyx.Runtime.ProgramIo.Redirected(inputFile, output, error, variables))
-        let shell =
-            Shell(
-                shell.Directory,
-                shell.Out,
-                shell.Error,
-                shell.Io,
-                Packages = (store |> Option.defaultValue shell.Packages),
-                Stop = stop,
-                GitHub = (match github with Some github -> github | None -> Unchecked.defaultof<_>)
-            )
-        let exitCode = command shell
-        { ExitCode = exitCode
-          StandardOutput = Text.Encoding.UTF8.GetString(output.ToArray())
-          StandardError = Text.Encoding.UTF8.GetString(error.ToArray()) }
+        inProcessReading store github stop workingDirectory inputFile variables command
     finally
         File.Delete inputFile
+
 
 /// The packages from the index that the tests' programs and the docs' examples use, so that no test needs the network:
 /// the packages the compiler ships, seeded into the store (see `SeededPackages`), and, though the compiler doesn't ship
@@ -379,11 +384,24 @@ let nanyxInUntil (stop: Threading.CancellationToken) (directory: string) (argume
 
 /// `nanyxIn` for `nanyx run` or `nanyx test` and their `arguments`, with `--watch`: run, and again on each change, in
 /// this process, until `stop` is cancelled (see `CliCommands.RunWatching`), `onRun` given each run's number as it starts
-/// and as it ends, with whether it has. The path is the last argument that isn't an option.
-let nanyxWatching (stop: Threading.CancellationToken) (directory: string) (arguments: string list) (onRun: int -> bool -> unit) : RunOutcome =
+/// and as it ends, with whether it has. The path is the last argument that isn't an option. Each run reads the file
+/// `inputFile` as its standard input, as it is when the run reads it, and with `--no-replay` among `arguments` starts afresh
+/// rather than replaying the last run (see `CliCommands.RunReplayingLast`).
+let nanyxWatchingReading (stop: Threading.CancellationToken) (directory: string) (inputFile: string) (arguments: string list) (onRun: int -> bool -> unit) : RunOutcome =
+    let replays = not (List.contains "--no-replay" arguments)
+    let arguments = arguments |> List.filter ((<>) "--no-replay")
     let path = arguments |> List.tail |> List.filter (fun argument -> not (argument.StartsWith "-")) |> List.rev |> List.truncate 1 |> Array.ofList
-    inProcessWith (Some(testStore ())) None stop directory "" [] (fun shell ->
-        CliCommands.RunWatching(shell, path, null, Func<Shell, int>(command arguments), Action<int, bool>(onRun)))
+    inProcessReading (Some(testStore ())) None stop directory inputFile [] (fun shell ->
+        CliCommands.RunWatching(shell, path, null, Func<Shell, int>(command arguments), Action<int, bool>(onRun), replays))
+
+/// `nanyxWatchingReading`, whose runs read nothing.
+let nanyxWatching (stop: Threading.CancellationToken) (directory: string) (arguments: string list) (onRun: int -> bool -> unit) : RunOutcome =
+    let inputFile = Path.Combine(Path.GetTempPath(), $"nanyx-stdin-{Guid.NewGuid():N}.txt")
+    File.WriteAllText(inputFile, "")
+    try
+        nanyxWatchingReading stop directory inputFile arguments onRun
+    finally
+        File.Delete inputFile
 
 /// `nanyxInUntil`, with the environment variables `variables`.
 let nanyxInUntilWith (stop: Threading.CancellationToken) (directory: string) (variables: (string * string) list) (arguments: string list) : RunOutcome =

@@ -15,9 +15,12 @@ internal static partial class CliCommands
     /// it, changes (see <see cref="SourceWatcher.NextChange"/>), until Ctrl+C or the shell's Stop: a run still going then
     /// is stopped first, but for a served program, which is reloaded: the new build is swapped in under its listener (see
     /// <see cref="ReloadServer"/>). A line on stderr says what started each run, and how it ended and how long it took. A run sees
-    /// the end of its input at once. <paramref name="onRun"/> is given each run's number as it starts and as it ends, with whether it has, for the tests.
+    /// the end of its input at once. A program that runs once, and that a recording can hold, is recorded as it runs, and
+    /// the run after it is answered from that recording, going on live where the changed code diverges from it (see
+    /// <see cref="RunReplayingLast"/>), unless <paramref name="replaysInputs"/> is false, `--no-replay`, when each run
+    /// starts afresh. <paramref name="onRun"/> is given each run's number as it starts and as it ends, with whether it has, for the tests.
     /// </summary>
-    internal static int RunWatching(Shell shell, string[] path, string? host, Func<Shell, int> runOnce, Action<int, bool>? onRun = null)
+    internal static int RunWatching(Shell shell, string[] path, string? host, Func<Shell, int> runOnce, Action<int, bool>? onRun = null, bool replaysInputs = true)
     {
         if (!TrySinglePath(shell, path.Take(1).ToArray(), out var single))
         {
@@ -41,6 +44,8 @@ internal static partial class CliCommands
             using var watcher = new SourceWatcher(WatchedRoots(shell, single, host));
             // A served program, while it serves, is reloaded in place of being stopped (see `ReloadServer`).
             var reloads = new ServedReloads();
+            // A program that runs once is answered, each run, from the last run's recording.
+            var replays = replaysInputs ? new WatchedReplays() : null;
             CancellationTokenSource? run = null;
             Task<int>? running = null;
             var cause = "started";
@@ -67,7 +72,7 @@ internal static partial class CliCommands
                     {
                         run?.Dispose();
                         run = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
-                        var runShell = shell with { Io = io, Stop = run.Token, Reloads = reloads };
+                        var runShell = shell with { Io = io, Stop = run.Token, Reloads = reloads, Replays = replays };
                         running = Task.Run(() => runOnce(runShell));
                     }
 
