@@ -9,8 +9,19 @@ open Parser.Program
 open Transpiler.Wasm.CodeGen
 open Xunit
 
-/// The tests run with a package cache of their own (see `TestPackageCache`).
+/// Has the thread pool start a thread as soon as work waits for one, up to many more than it otherwise would, rather
+/// than one or two a second. The tests run in parallel, and many block a pool thread while they wait, so the pool runs
+/// short; `nanyx run` serves in the tests' process, and a server whose requests reach it through the pool, as an
+/// `HttpListener`'s do, then takes its first request a minute late (#3820, #2367).
+type ThreadPoolMinimum() =
+    do
+        let workers, completions = Threading.ThreadPool.GetMinThreads()
+        Threading.ThreadPool.SetMinThreads(max workers 512, max completions 512) |> ignore
+
+/// The tests run with a package cache of their own (see `TestPackageCache`), and a thread pool that doesn't run short
+/// (see `ThreadPoolMinimum`).
 [<assembly: AssemblyFixture(typeof<Nanyx.TestPackageCache.Cache>)>]
+[<assembly: AssemblyFixture(typeof<ThreadPoolMinimum>)>]
 do ()
 
 let private testRootDir = __SOURCE_DIRECTORY__
@@ -1095,17 +1106,23 @@ and servingWith (variables: (string * string) list) (options: string list) (dire
     use client = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 30.0)
     let started = DateTime.UtcNow
     let deadline = started.AddSeconds 60.0
+    // The first request may wait for as long as the server has left to start, not the 30 seconds a later one may: a
+    // machine busy with other work can take a while to answer a new server's first (#3820).
+    use waiting = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = Threading.Timeout.InfiniteTimeSpan)
     let rec waitForServer () =
         let answered =
             try
-                client.GetAsync("/").GetAwaiter().GetResult() |> ignore
+                use left = new Threading.CancellationTokenSource(max TimeSpan.Zero (deadline - DateTime.UtcNow))
+                // Sent and read on this thread, which a pool short of threads can't hold up.
+                use request = new Net.Http.HttpRequestMessage(Net.Http.HttpMethod.Get, "/")
+                waiting.Send(request, left.Token).Dispose()
                 true
             with
             | :? Net.Http.HttpRequestException -> false
-            // A request the server took and didn't answer in time: says what the server said meanwhile.
-            | :? Threading.Tasks.TaskCanceledException as timedOut ->
+            // A request the server took and didn't answer before the deadline: says what the server said meanwhile.
+            | :? OperationCanceledException ->
                 stop.Cancel()
-                failwith $"The server didn't answer its first request in {client.Timeout.TotalSeconds} s, {(DateTime.UtcNow - started).TotalSeconds:F1} s after it was started ({timedOut.Message}):\n{run.Result.StandardError}"
+                failwith $"The server didn't answer its first request within {(DateTime.UtcNow - started).TotalSeconds:F1} s of being started, the thread pool at {Threading.ThreadPool.ThreadCount} threads with {Threading.ThreadPool.PendingWorkItemCount} work items waiting:\n{run.Result.StandardError}"
         if not answered then
             if run.IsCompleted || DateTime.UtcNow > deadline then
                 stop.Cancel()
