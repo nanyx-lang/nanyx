@@ -32,9 +32,12 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   which a server of another origin limits with CORS. A body that isn't text needs `nanyx.http` to have one.
 - **`Log`.** The plan had the host provide a `Log` that writes to the browser's console, but the standard library has
   no `Log` context yet. Until it has one, `dbg` is the way to the console.
-- **More events.** Only clicks and input have handlers. Others, such as a form's submit (which wants its default
-  prevented), a key press with its key, and focus, need `nanyx.html` attributes and the runner to listen for them; an
-  event whose data isn't text needs more than `eventTextLength` and `takeEventText` to pass it.
+- **More events.** Clicks, input and keys have handlers. Others, such as a form's submit (which wants its default
+  prevented) and focus, need `nanyx.html` attributes and the runner to listen for them; an event whose data isn't text
+  needs more than `eventTextLength` and `takeEventText` to pass it. A key handler is given the key alone: the
+  modifiers held with it (Shift is in the character), and whether it repeats, aren't passed yet. Which keys keep their
+  default is the page's rule, by the key and the focus, since the handler runs too late to say; an app that wants a
+  key's default kept, or prevented, has no say yet.
 - **Drawing large views.** Each view is written whole as JSON and patched whole into the page. A binary encoding, or a
   diff the host works out itself and sends as patches, can come once it is measured to matter. An input's text over
   64 KiB is cut short.

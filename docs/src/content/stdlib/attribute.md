@@ -19,19 +19,22 @@ The attributes of an HTML element: its properties, its styles, its event handler
 An [`Attribute`](#attribute) is one of them. A property is a name and a value, as `class` and `"done"`, and
 a flag is a property that is there or not, as `disabled`. A style is one CSS declaration, and
 an element's styles are written together in its `style`. A handler gives a message when its
-event fires: `onClick(#increment)`. A key names a child among its siblings, so that the browser
-host keeps its element across renders. Attributes are given to an element of `nanyx.html/html`.
+event fires: `onClick(#increment)`, or, for a key pressed, the message it makes from the
+keyboard's `Key`: `onKeyDown({ key -> #pressed(key) })`. A key attribute names a child among
+its siblings, so that the browser host keeps its element across renders. Attributes are given
+to an element of `nanyx.html/html`.
 
 ## `Attribute`
 
 ```nanyx fragment
-type Attribute(a) = #property(string, string) | #flag(string, bool) | #style(string, string) | #onClick(a) | #onInput(string -> a) | #key(string)
+type Attribute(a) = #property(string, string) | #flag(string, bool) | #style(string, string) | #onClick(a) | #onInput(string -> a) | #onKeyDown(Key -> a) | #onKeyUp(Key -> a) | #key(string)
 ```
 
 An attribute of an element whose handlers give messages of type `a`: a property, with its name
 and value; a flag, with its name and whether it is there; a style, with its CSS property and
 value; a handler for clicks, with the message it gives; a handler for input, with the function
-that makes its message from the input's text; or a key.
+that makes its message from the input's text; a handler for a key pressed or let go, with the
+function that makes its message from the key; or a key, which names the element.
 
 ## `property`
 
@@ -173,6 +176,29 @@ def onInput: (string -> a) -> Attribute(a)
 
 A handler that gives the message `toMessage` makes from the element's text each time it is
 changed by input: `onInput({ text -> #renamed(text) })`.
+
+## `onKeyDown`
+
+```nanyx fragment
+def onKeyDown: (Key -> a) -> Attribute(a)
+```
+
+A handler that gives the message `toMessage` makes from the key pressed, while the element, or
+an element in it, has the focus: `onKeyDown({ key -> #pressed(key) })`. Held down, a key is
+pressed again each time it repeats. In the browser host, a key handler on the view's outermost
+element also hears the keys pressed while nothing in the app has the focus, as in a game; and
+the page doesn't scroll for the space bar, the arrows, Page Up, Page Down, Home or End that a
+key handler hears, unless the focus is on a field, a button or a link, which uses them, or
+Ctrl, Alt or Meta is held.
+
+## `onKeyUp`
+
+```nanyx fragment
+def onKeyUp: (Key -> a) -> Attribute(a)
+```
+
+A handler that gives the message `toMessage` makes from the key let go, heard as
+[`onKeyDown`](#onkeydown) hears a key pressed: `onKeyUp({ key -> #released(key) })`.
 
 ## `key`
 

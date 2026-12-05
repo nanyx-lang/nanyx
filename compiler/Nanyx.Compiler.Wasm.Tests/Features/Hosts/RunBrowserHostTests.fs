@@ -72,6 +72,29 @@ def main = (init = "", update = update, view = view)
         $"""["div",[],[],"",null,[],[["input",[["value","{name}"]],[],"",null,[["input",0]],[]],["p",[["class","big"]],["disabled"],"color: red; margin: 0","greeting",[],["Hello, {name}"]]]]"""
     Assert.Equal<string list>([ viewOf ""; viewOf """Ada \"the\" \\ first""" ], views)
 
+[<Fact>]
+let ``A key pressed or let go comes to its handler as a Key, read from the name the browser gives it`` () =
+    use directory = new TempDirectory()
+    let main =
+        """module main
+
+def update: list(string), string -> list(string) = { seen, msg -> [...seen, msg] }
+
+def view: list(string) -> Html(string) = { seen ->
+  div([onKeyDown({ key -> "down {key}" }), onKeyUp({ key -> "up {key}" })], [text(string.join(seen, "; "))])
+}
+
+@entry
+def main = (init = [], update = update, view = view)
+"""
+    let views = build directory main |> runWith [ 0, "ArrowUp"; 0, " "; 0, "q"; 1, "ArrowUp"; 0, "Shift"; 0, "é" ]
+    let viewOf (seen: string) = $"""["div",[],[],"",null,[["keydown",0],["keyup",1]],["{seen}"]]"""
+    Assert.Equal(viewOf "", views.Head)
+    Assert.Equal(
+        viewOf "down #arrowUp; down #space; down #character(q); up #arrowUp; down #other(Shift); down #character(é)",
+        List.last views
+    )
+
 /// The text a view of `effects` shows, its last child: the count, then what has come, in order.
 let private shown (view: string) =
     use document = System.Text.Json.JsonDocument.Parse view

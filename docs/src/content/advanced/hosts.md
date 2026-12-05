@@ -347,7 +347,7 @@ def main = (init = 0, update = update, view = view)
 ```
 
 with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brings `nanyx.html`'s elements and
-attributes into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
+attributes, and its [`Key`](../stdlib/key), into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
 browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and `Later`, below. It provides no
 `Console`, `Env` or `FileSystem`.
 
@@ -356,6 +356,38 @@ type is the one `update` and `view` take, so `init` is checked against it, and a
 that field: an `init` that leaves out a field of the model is the error any record that leaves one out is, which says
 it is in field `init`, and a `view`
 of another model, or one that requires `Console`, is `NYX0237` at `view`, with the type the host expects of it.
+
+## Keys
+
+`onKeyDown` and `onKeyUp` give the message their function makes from the [`Key`](../stdlib/key) pressed or let go:
+`#arrowUp`, `#space`, `#character("q")`, or `#other("Shift")` for a key without a case of its own. A key goes to the
+handler of the focused element or the nearest element around it that has one, and, while nothing in the app has the
+focus, as in a game, to a handler on the view's outermost element:
+
+```nanyx fragment
+type Msg = #jump | #duck(bool) | #ignored
+
+def view: Model -> Html(Msg) = { model ->
+  div(
+    [
+      onKeyDown(
+        { key ->
+          match key
+            | #space | #arrowUp -> #jump
+            | #arrowDown -> #duck(true)
+            | _ -> #ignored
+        }
+      )
+      onKeyUp({ key -> if key == #arrowDown then #duck(false) else #ignored })
+    ]
+    [text("...")]
+  )
+}
+```
+
+A key held down is pressed again each time it repeats. The page doesn't scroll for the space bar, the arrows, Page Up,
+Page Down, Home or End that a key handler hears, unless the focus is on a field, a button or a link, which use them, or
+Ctrl, Alt or Meta is held; every other key does what it always does.
 
 ## Effects in `update`
 
