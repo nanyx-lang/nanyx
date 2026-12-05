@@ -58,6 +58,18 @@ let private header (response: HttpResponseMessage) (name: string) =
         | true, values -> String.concat ", " values
         | _ -> ""
 
+/// Writes `text` to the source file `path` as an editor saves it, trying again for a while if `nanyx run` has the file
+/// open, as it may while it reads the package after a build (#3813).
+let private writeSource (path: string) (text: string) =
+    let deadline = DateTime.UtcNow.AddSeconds 10.0
+    let rec attempt () =
+        try
+            File.WriteAllText(path, text)
+        with :? IOException when DateTime.UtcNow < deadline ->
+            Threading.Thread.Sleep 50
+            attempt ()
+    attempt ()
+
 /// The number of the build `nanyx run` serves, as the page asks for it.
 let private build (client: HttpClient) = (get client SiteServer.reloadPath).Content.ReadAsStringAsync().GetAwaiter().GetResult()
 
@@ -103,13 +115,13 @@ let ``A change to a source file builds the program again, for the page to reload
     let outcome =
         serving directory.Path port (fun client ->
             let first = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
-            File.WriteAllText(main, counter.Replace("init = 0", "init = 10"))
+            writeSource main (counter.Replace("init = 0", "init = 10"))
             waitForBuild client "2"
             let second = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
             Assert.NotEqual<byte array>(first, second)
             // A write to what the build writes is no change to the program.
             File.WriteAllText(Path.Combine(directory.Path, "out", "notes.txt"), "built")
-            File.WriteAllText(main, counter.Replace("init = 0", "init = \"ten\" +"))
+            writeSource main (counter.Replace("init = 0", "init = \"ten\" +"))
             let deadline = DateTime.UtcNow.AddSeconds 5.0
             while DateTime.UtcNow < deadline do
                 Assert.Equal("2", build client)
@@ -138,7 +150,7 @@ let ``nanyx run builds for development, with the shape hashes of the model and t
             let first = shapes client
             Assert.All(first, fun hash -> Assert.Matches("^[0-9a-f]{16}$", hash))
             // A case added to the message changes its hash, and not the model's.
-            File.WriteAllText(main, counter.Replace("type Msg = #increment | #decrement", "type Msg = #increment | #decrement | #reset").Replace("    | #decrement -> count - 1", "    | #decrement -> count - 1\n    | #reset -> 0"))
+            writeSource main (counter.Replace("type Msg = #increment | #decrement", "type Msg = #increment | #decrement | #reset").Replace("    | #decrement -> count - 1", "    | #decrement -> count - 1\n    | #reset -> 0"))
             waitForBuild client "2"
             let second = shapes client
             Assert.Equal(first.[0], second.[0])
