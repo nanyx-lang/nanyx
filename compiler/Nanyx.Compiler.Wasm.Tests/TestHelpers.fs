@@ -249,10 +249,14 @@ let private command (arguments: string list) : Shell -> int =
             | "--replay" :: file :: rest -> file, rest
             | _ -> null, rest
         let live, rest = takeFlag "--live" rest
+        let step, rest =
+            match rest with
+            | "--step" :: file :: rest -> file, rest
+            | _ -> null, rest
         let recordMode = if isNull record && isNull replay && not live then null else RecordMode(record, replay, live)
         let _, _, timings, host, path = options (null, false, false, null, []) rest
         fun shell ->
-            CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode, noTraces)
+            CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode, noTraces, step)
     | "build" :: rest ->
         let noInline, rest = takeFlag "--no-inline" rest
         let wat, rest = takeFlag "--wat" rest

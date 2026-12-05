@@ -427,7 +427,9 @@ message, what its effects were answered with and its model, each as `dbg` writes
 and a task `later` started that finishes is held until the app resumes; `show(n)`, which pauses it showing step *n*'s
 view; `resume()`, from where it was; and `resumeFrom(n)`, from step *n*'s model, dropping the steps after it. VS Code's
 Timeline view is built on it: `nanyx run` relays its commands to the page, as lines such as `model 3`, and the page's
-answers back ([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)).
+answers back ([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)). A step can also be
+debugged on its own, its one `update` run again under the debugger with its effects answered from the timeline
+([A browser app's update](../standard-tools/debugger#a-browser-apps-update)).
 
 ### Saving a timeline
 

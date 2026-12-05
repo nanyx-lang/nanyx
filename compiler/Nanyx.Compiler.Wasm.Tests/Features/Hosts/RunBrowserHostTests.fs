@@ -180,6 +180,15 @@ let ``In development the host keeps a timeline: its steps, each step's message a
         run.Answers |> List.map snd)
 
 [<Fact>]
+let ``A step to debug is the model before it and its message, as browser.carry writes them, with its effects' answers`` () =
+    let run = counterTimeline [ command 10L 11 3; command 11L 11 0; command 12L 11 9 ] []
+    Assert.Equal<string list>(
+        [ "(model=#value(2),message=#value(#decrement),raw=\"[]\")"
+          "Step 0 is the first, which no update made"
+          "There is no step 9: the timeline has 4" ],
+        run.Answers |> List.map snd)
+
+[<Fact>]
 let ``Showing a step draws its view, and resuming from it drops the steps after it`` () =
     let run =
         counterTimeline

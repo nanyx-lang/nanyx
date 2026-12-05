@@ -1,11 +1,16 @@
-import { randomBytes } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import * as vscode from "vscode";
-import { childrenOf, ModelNode, nodeOf, parseValue, PartRange, Steps, ValueTree, valueAt } from "./timeline";
+import { packageDirectoryOf } from "./live";
+import { carriedStep, childrenOf, ModelNode, nodeOf, parseValue, PartRange, Steps, ValueTree, valueAt } from "./timeline";
 import { commandLine, defaultAddress, replayFromStart, send } from "./timelineClient";
 
 export const COMMAND_SET_TIMELINE_ADDRESS = "nanyx.timeline.setAddress";
 export const COMMAND_REPLAY_FROM_START = "nanyx.timeline.replayFromStart";
 export const COMMAND_SAVE_TIMELINE = "nanyx.timeline.save";
+export const COMMAND_DEBUG_UPDATE = "nanyx.timeline.debugUpdate";
 
 /** How often the view asks the app how many steps it has, while it follows it. */
 const followEvery = 500;
@@ -23,7 +28,7 @@ interface ViewState {
 }
 
 /** What the webview tells the view: a step chosen, or a button pressed. */
-type ViewMessage = { type: "choose"; step: number } | { type: "pause" } | { type: "resume" } | { type: "resumeFrom" } | { type: "replayFromStart" } | { type: "save" };
+type ViewMessage = { type: "choose"; step: number } | { type: "pause" } | { type: "resume" } | { type: "resumeFrom" } | { type: "replayFromStart" } | { type: "save" } | { type: "debugUpdate" };
 
 /**
  * The Timeline view (#3777), in the Run and Debug sidebar, for a browser app `nanyx run` serves, or live mode's task: a
@@ -32,7 +37,8 @@ type ViewMessage = { type: "choose"; step: number } | { type: "pause" } | { type
  * draws a value, with the parts that differ from the step before marked. Choosing a step pauses the app showing it, in
  * its page. While the app runs, the view follows it, its newest step selected. It reaches the app's page, which keeps
  * the timeline, through the server (see `timelineClient.ts`), at the address the `nanyx.timeline.address` setting gives,
- * or else the one live mode's task said it serves at, or else the browser host's.
+ * or else the one live mode's task said it serves at, or else the browser host's. **Debug this update** runs the
+ * selected step's update under the debugger, given the model before it and its message (`nanyx run --debug --step`).
  */
 export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeDataProvider<Row>, vscode.Disposable {
   private readonly changedTree = new vscode.EventEmitter<Row | undefined>();
@@ -44,8 +50,9 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   private webview: vscode.WebviewView | undefined;
   private following: NodeJS.Timeout | undefined;
   private status = "";
-  /** The address live mode's task said it serves an app at, if it said one. */
+  /** The address live mode's task said it serves an app at, if it said one, and the app's directory. */
   private served: string | undefined;
+  private servedFrom: string | undefined;
   /** Whether a round of following is under way, and the step a choice waits to show once the one before is answered. */
   private busy = false;
   private wanted: number | undefined;
@@ -58,6 +65,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
       vscode.commands.registerCommand(COMMAND_SET_TIMELINE_ADDRESS, () => this.askAddress()),
       vscode.commands.registerCommand(COMMAND_REPLAY_FROM_START, () => this.replayFromStart()),
       vscode.commands.registerCommand(COMMAND_SAVE_TIMELINE, () => this.save()),
+      vscode.commands.registerCommand(COMMAND_DEBUG_UPDATE, () => this.debugUpdate()),
       vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("nanyx.timeline.address") && this.restart())
     );
   }
@@ -67,8 +75,12 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
     this.disposables.forEach((disposable) => disposable.dispose());
   }
 
-  /** Live mode's task says it serves an app at `address`, which the view reaches unless the setting names another. */
-  servedAt(address: string): void {
+  /**
+   * Live mode's task says it serves the app in `directory` at `address`, which the view reaches unless the setting names
+   * another.
+   */
+  servedAt(address: string, directory: string): void {
+    this.servedFrom = directory;
     if (this.served !== address) {
       this.served = address;
       this.restart();
@@ -234,6 +246,8 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
         return this.replayFromStart();
       case "save":
         return this.save();
+      case "debugUpdate":
+        return this.debugUpdate();
     }
   }
 
@@ -258,6 +272,44 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
     await vscode.workspace.fs.writeFile(uri, Buffer.from(answer.text, "utf8"));
     this.status = `Saved the timeline to ${vscode.workspace.asRelativePath(uri)}: nanyx run --replay opens it`;
     this.render();
+  }
+
+  /**
+   * Runs the selected step's update under the debugger: asks the page for the step, the model before it and its message
+   * as `browser.carry` writes them and what its effects were answered with, writes it to a file, and starts a `nanyx`
+   * session that debugs it, of the app live mode serves, or else the active file's package.
+   */
+  private async debugUpdate(): Promise<void> {
+    const step = this.steps.selected;
+    if (step === undefined || step === 0) {
+      void vscode.window.showInformationMessage("Nanyx: choose a step after the first in the Timeline view: init's has no update to debug.");
+      return;
+    }
+    const answer = await this.ask("carry", step);
+    if (answer === undefined) {
+      void vscode.window.showErrorMessage(`Nanyx: step ${step} can't be debugged: ${this.status}`);
+      return this.render();
+    }
+    const carried = carriedStep(answer);
+    if (!carried.ok) {
+      void vscode.window.showErrorMessage(`Nanyx: step ${step} can't be debugged: ${carried.reason}`);
+      return;
+    }
+    const active = vscode.window.activeTextEditor?.document;
+    const program = this.servedFrom ?? (active?.languageId === "nanyx" && active.uri.scheme === "file" ? packageDirectoryOf(active.fileName) : undefined);
+    if (program === undefined) {
+      void vscode.window.showErrorMessage("Nanyx: open a file of the app's package, or serve it with live mode, to debug its update.");
+      return;
+    }
+    const file = path.join(os.tmpdir(), `nanyx-step-${randomUUID()}.txt`);
+    fs.writeFileSync(file, carried.text);
+    await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(program)), {
+      type: "nanyx",
+      request: "launch",
+      name: `Debug update ${step}`,
+      program,
+      step: file
+    });
   }
 
   /**
@@ -370,6 +422,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   <button id="resumeFrom">Resume from here</button>
   <button id="replayFromStart" title="Reload the app, replaying its messages from init">Replay from start</button>
   <button id="save" title="Save the timeline to a file, which nanyx run --replay opens">Save</button>
+  <button id="debugUpdate" title="Run the selected step's update under the debugger">Debug this update</button>
 </div>
 <div id="status"></div>
 <input id="slider" type="range" min="0" max="0" value="0">
@@ -381,7 +434,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   const marks = document.getElementById("marks");
   const list = document.getElementById("messages");
   const status = document.getElementById("status");
-  const buttons = { pause: document.getElementById("pause"), resume: document.getElementById("resume"), resumeFrom: document.getElementById("resumeFrom"), replayFromStart: document.getElementById("replayFromStart"), save: document.getElementById("save") };
+  const buttons = { pause: document.getElementById("pause"), resume: document.getElementById("resume"), resumeFrom: document.getElementById("resumeFrom"), replayFromStart: document.getElementById("replayFromStart"), debugUpdate: document.getElementById("debugUpdate"), save: document.getElementById("save") };
   let shown = { steps: [], selected: undefined, paused: false };
   for (const [type, button] of Object.entries(buttons)) button.addEventListener("click", () => vscode.postMessage({ type }));
   slider.addEventListener("input", () => vscode.postMessage({ type: "choose", step: Number(slider.value) }));
@@ -399,6 +452,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
     buttons.resumeFrom.disabled = !data.paused || data.selected === undefined;
     buttons.replayFromStart.disabled = data.steps.length === 0;
     buttons.save.disabled = data.steps.length === 0;
+    buttons.debugUpdate.disabled = data.selected === undefined || data.selected === 0;
     slider.max = String(Math.max(0, data.steps.length - 1));
     slider.disabled = data.steps.length === 0;
     if (data.selected !== undefined && document.activeElement !== slider) slider.value = String(data.selected);

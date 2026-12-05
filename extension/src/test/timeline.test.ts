@@ -2,7 +2,7 @@ import { test } from "node:test";
 import * as assert from "node:assert/strict";
 import * as http from "http";
 import { AddressInfo } from "net";
-import { childrenOf, differs, ModelNode, nodeOf, pageSize, parseValue, PartRange, split, Steps, ValueTree, valueAt } from "../timeline";
+import { carriedStep, childrenOf, differs, ModelNode, nodeOf, pageSize, parseValue, PartRange, split, Steps, ValueTree, valueAt } from "../timeline";
 import { commandLine, replayFromStart, replayPath, send, servedAddress, timelinePath } from "../timelineClient";
 
 /** The names of a value's parts, and their texts. */
@@ -175,4 +175,14 @@ test("Replay from start asks the server to have the page replay, and says how ma
   } finally {
     server.close();
   }
+});
+
+test("a step the page carried is debugged as it is, and one it couldn't carry says why", () => {
+  const step = '(model=#value(3),message=#value(#increment),raw="[]")';
+  assert.deepEqual(carriedStep(`${step}\n`), { ok: true, text: step });
+  assert.deepEqual(carriedStep("Step 0 is the first, which no update made"), { ok: false, reason: "Step 0 is the first, which no update made" });
+  assert.deepEqual(carriedStep(`(model=#unwritable((path="Model.seen",reason="is a set, which isn't carried yet")),message=#value(#add),raw="[]")`), {
+    ok: false,
+    reason: "its model can't be carried: Model.seen is a set, which isn't carried yet"
+  });
 });

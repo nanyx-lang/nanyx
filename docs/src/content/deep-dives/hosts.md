@@ -347,6 +347,17 @@ in progress.
   run` to print. The type's `Typed` instances give the host the `Type`s, each through a function that takes a value of it
   (`typeOfValue`, `typeTaken`), since `typeOf` alone would make the two one type. `ReloadBrowserAppTests.fs` saves from
   one build and starts another from what it saved.
+- **Debugging a step.** The timeline's command `#carry(n)` (11) answers step *n* as the debugger takes it (`carried`):
+  the model of step *n−1* and the message of step *n*, each written by `carry.write`, and the step's `raw`,
+  `(model=#value(…),message=#value(…),raw="…")`. `nanyx run --debug --step <file>` (`CliCommands.DebugStep`) builds the
+  app with debug probes and its start exported, and the debugger's target runs it with `BrowserStep.runListening`
+  (`Nanyx.Compiler.Runtime/BrowserStep.fs`) in place of the program's start: `WasmRunner.runListeningWith` instantiates
+  it with the runtime's imports and `nanyx:browser` defined by the runtime rather than a page. `carried` gives the host
+  `(mode=#debug,step=…)`, which `run` takes before the loop (`debugged`): it reads the model and the message by their
+  types, gives the worker's side the step's `raw` (`replayBegin`), calls `update` once and returns, ending the program.
+  The runtime answers `Random`, `Clock` and `Http` from `raw` in order, and raises `ReplayDiverged` at the first call that
+  isn't the next, so a step always runs the same, and the debugger steps back in it by running it again, as in a replay
+  (`DebugTarget.Step`). Nothing waits: there is no event, task or command, and a wait gives back at once.
 - **The browser host's runner.** `runner/index.html` imports `nanyx-page.js`, whose `start(container)` reads
   `program.json` (which `HostPackages.writeRunner` writes beside any host's runner, naming the module and giving the
   host's settings), titles the page with the `title` setting or the module's name, links each of the `stylesheets`

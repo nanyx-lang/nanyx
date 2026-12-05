@@ -81,7 +81,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     private readonly dbg: DbgView,
     private readonly entered: EnteredView,
     private readonly tests: TestExplorer,
-    private readonly servedAt: (address: string) => void
+    private readonly servedAt: (address: string, directory: string) => void
   ) {
     this.view = vscode.window.createTreeView("nanyx.live", { treeDataProvider: this });
     this.disposables.push(
@@ -386,7 +386,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       // A browser app's page is served, and the Timeline view reaches its timeline there.
       stderrLine: (line) => {
         const address = servedAddress(line);
-        if (address !== undefined) this.servedAt(address);
+        if (address !== undefined) this.servedAt(address, target.directory);
       }
     });
     const live: LiveTask = {

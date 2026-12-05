@@ -313,3 +313,20 @@ export class Steps {
     this.paused = false;
   }
 }
+
+/**
+ * The step the page's `carry` command answered, `answer`, as `nanyx run --debug --step` reads it: the model before the
+ * step and its message, as `browser.carry` writes them, and what its effects were answered with,
+ * `(model=#value(…),message=#value(…),raw="…")`; or why it can't be debugged, which the page says in its place, as for
+ * the first step, or a model that couldn't be carried.
+ */
+export function carriedStep(answer: string): { ok: true; text: string } | { ok: false; reason: string } {
+  const text = answer.trim();
+  if (!text.startsWith("(model=")) return { ok: false, reason: text };
+  const unwritable = /(model|message)=#unwritable/.exec(text);
+  if (unwritable) {
+    const why = /path="([^"]*)",reason="([^"]*)"/.exec(text.slice(unwritable.index));
+    return { ok: false, reason: `its ${unwritable[1]} can't be carried${why ? `: ${why[1]} ${why[2]}` : ""}` };
+  }
+  return { ok: true, text };
+}

@@ -26,6 +26,11 @@ export interface NanyxLaunch {
   /** A recording to replay, made by `nanyx run --record`, in which the session can step backwards. */
   replay?: string;
   /**
+   * A recorded step of a browser app's timeline, which the Timeline view's **Debug this update** writes: the session runs
+   * that one update, as `nanyx run --debug --step` does, and can step backwards in it.
+   */
+  step?: string;
+  /**
    * The port of 127.0.0.1 a debugger already listens on, which the session connects to rather than starting `nanyx`: a
    * `nanyx test --debug` the Testing view started, which reports the tests to it.
    */
@@ -56,18 +61,20 @@ export function resolvedLaunch(config: NanyxLaunch, active: string | undefined):
 /**
  * The arguments of `nanyx` for a session that debugs `program` with `args`, which follow a `--`: on its standard
  * streams, or, given `portFile`, on a port of 127.0.0.1 the system chooses and `nanyx` writes to that file, the program
- * then having the terminal it runs in. A run `recording` says to record, or to replay, is recorded or replayed.
+ * then having the terminal it runs in. A run `recording` says to record, or to replay, is recorded or replayed, and a
+ * browser app's step it names is the one update debugged.
  */
 export function debugArguments(
   program: string,
   args: string[] = [],
   portFile?: string,
-  recording: Pick<NanyxLaunch, "record" | "replay"> = {}
+  recording: Pick<NanyxLaunch, "record" | "replay" | "step"> = {}
 ): string[] {
   const listening = portFile ? ["--dap-port", "0", "--dap-port-file", portFile] : [];
   const recorded = [
     ...(recording.record ? ["--record", recording.record] : []),
-    ...(recording.replay ? ["--replay", recording.replay] : [])
+    ...(recording.replay ? ["--replay", recording.replay] : []),
+    ...(recording.step ? ["--step", recording.step] : [])
   ];
   return ["run", "--debug", ...listening, ...recorded, program, ...(args.length > 0 ? ["--", ...args] : [])];
 }

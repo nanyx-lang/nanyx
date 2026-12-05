@@ -105,9 +105,10 @@ internal static partial class CliCommands
     /// recorded or replayed, as <see cref="RunRecorded"/> does, built with <paramref name="inlineCalls"/> and
     /// <paramref name="yieldAtEveryWait"/>. With <paramref name="serve"/>, the program is served, each request a thread of
     /// the session (see <see cref="ServeDebugged"/>). With <paramref name="tests"/>, the build is a test build, whose
-    /// tests it runs in place of a program (see <see cref="DebugTests"/>).
+    /// tests it runs in place of a program (see <see cref="DebugTests"/>). With <paramref name="step"/>, a recorded step of a browser
+    /// app runs in place of the program's start (see <see cref="DebugStep"/>).
     /// </summary>
-    private static int Debug(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, string debugFrom, DebugMode? mode, TextWriter errors, RecordMode? record, bool inlineCalls, bool yieldAtEveryWait, FSharpFunc<FSharpFunc<Unit, Unit>, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>? tests = null, FSharpFunc<ProgramIo, FSharpFunc<ServingDebugger, FSharpFunc<CancellationToken, FSharpResult<Unit, RunError>>>>? serve = null)
+    private static int Debug(Shell shell, CompileResult result, byte[] wasm, string wat, FSharpList<string> arguments, FSharpList<string> directories, string? packageRoot, string debugFrom, DebugMode? mode, TextWriter errors, RecordMode? record, bool inlineCalls, bool yieldAtEveryWait, FSharpFunc<FSharpFunc<Unit, Unit>, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>? tests = null, FSharpFunc<ProgramIo, FSharpFunc<ServingDebugger, FSharpFunc<CancellationToken, FSharpResult<Unit, RunError>>>>? serve = null, FSharpFunc<ProgramIo, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>? step = null)
     {
 
         // A run recorded or replayed under the debugger, its calls marked with its steps (see `RecordedImports`).
@@ -164,7 +165,8 @@ internal static partial class CliCommands
                 ? ScriptEvaluator(shell.Packages, result, Path.Combine(debugFrom, Path.GetFileName(arguments.Head)), shown => FileOf(shown))
                 : PackageEvaluator(shell.Packages, OwnSourceFiles(shell.Packages, packageRoot, codeFiles), shown => FileOf(shown), CompileListenerModule.none),
             tests is null ? null : FSharpOption<FSharpFunc<FSharpFunc<Unit, Unit>, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>>.Some(tests),
-            serve is null ? null : FSharpOption<FSharpFunc<ProgramIo, FSharpFunc<ServingDebugger, FSharpFunc<CancellationToken, FSharpResult<Unit, RunError>>>>>.Some(serve));
+            serve is null ? null : FSharpOption<FSharpFunc<ProgramIo, FSharpFunc<ServingDebugger, FSharpFunc<CancellationToken, FSharpResult<Unit, RunError>>>>>.Some(serve),
+            step is null ? null : FSharpOption<FSharpFunc<ProgramIo, FSharpFunc<IProbeListener, FSharpResult<Unit, RunError>>>>.Some(step));
         if (mode?.Port is not { } port)
         {
             using var input = Console.OpenStandardInput();
