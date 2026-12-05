@@ -32,7 +32,7 @@ internal static partial class CliCommands
                 return Failed("The program wasn't checked, so an expression can't be evaluated in it");
             }
 
-            var source = File.ReadAllText(scriptPath).ReplaceLineEndings("\n");
+            var source = SharedFiles.readText(scriptPath).ReplaceLineEndings("\n");
             return EvaluateIn(new EvaluatedFrame(source, program.Typed.Value, program.Syntax.Value, false, snippet => Script.compileSourceIn(store, scriptPath, snippet)), scriptPath, request);
         });
     }
@@ -46,11 +46,11 @@ internal static partial class CliCommands
     /// </summary>
     internal static FSharpFunc<EvaluationRequest, FSharpResult<string, string>> PackageEvaluator(PackageStore store, IEnumerable<string> files, Func<string, string?> fileOf, CompileListener listener)
     {
-        var snapshot = files.Select(Path.GetFullPath).Distinct().ToDictionary(file => file, file => File.ReadAllText(file).ReplaceLineEndings("\n"));
+        var snapshot = files.Select(Path.GetFullPath).Distinct().ToDictionary(file => file, file => SharedFiles.readText(file).ReplaceLineEndings("\n"));
         // A file the frame's module imports is read as it was; the package's `@entry`, if the module imports its file,
         // is blanked, so that the expression's block is the copy's only entry.
         string Read(string path) =>
-            snapshot.TryGetValue(Path.GetFullPath(path), out var text) ? Evaluation.withoutEntry(path, text) : File.ReadAllText(path);
+            snapshot.TryGetValue(Path.GetFullPath(path), out var text) ? Evaluation.withoutEntry(path, text) : SharedFiles.readText(path);
         var readFile = FuncConvert.FromFunc<string, string>(Read);
         CompileResult Compile(string file, string source, CompileListener reporting) =>
             PackageModule.compileSourceReading(store, reporting, readFile, Linters.none, file, source);

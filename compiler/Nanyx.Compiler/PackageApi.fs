@@ -70,7 +70,7 @@ module PackageApi =
             |> List.choose (fun moduleName -> modules.Modules |> Map.tryFind moduleName |> Option.map (fun files -> moduleName, files))
             |> List.map (fun (moduleName, files) ->
                 let file = List.head files
-                moduleName, files, Compiler.compileSourceIn modules Linters.none file (File.ReadAllText file))
+                moduleName, files, Compiler.compileSourceIn modules Linters.none file (SharedFiles.readText file))
         match compiled |> List.collect (fun (_, _, result) -> result.Diagnostics |> List.filter Diagnostics.isError) with
         | _ :: _ as errors -> Result.Error(List.distinct errors)
         | [] ->
@@ -565,7 +565,7 @@ module PackageApi =
                 |> Result.bind (fun directory ->
                     let file = Path.Combine(directory, fileName)
                     if File.Exists file then
-                        ofJson (File.ReadAllText file)
+                        ofJson (SharedFiles.readText file)
                         |> Result.map (fun api -> Some(newest.Version, api))
                         |> Result.mapError (fun message -> $"the {fileName} of {name} {newest.Version} can't be read: {message}")
                     else
@@ -589,7 +589,7 @@ module PackageApi =
     /// published, the version stays.
     let bump (store: PackageStore) (package: Package) : Result<Bumped, string list> =
         let manifest = package.Manifest
-        let text = (File.ReadAllText manifest.Path).ReplaceLineEndings "\n"
+        let text = (SharedFiles.readText manifest.Path).ReplaceLineEndings "\n"
         match SemanticVersion.tryParse manifest.Version with
         | None -> Result.Error [ $"{manifest.Name}'s version {manifest.Version} is not a semantic version" ]
         | Some current ->

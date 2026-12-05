@@ -379,7 +379,7 @@ in progress.
   require-corp` and `Cache-Control: no-store`; a path names a file of `out/` (a directory its `index.html`), never one
   outside it, and a file is read when it is asked for. A `SourceWatcher` (`Nanyx.Compiler.Cli/SourceWatcher.cs`) on the
   package's directory and its local dependencies' sees a change to a `.nyx` file or a manifest outside `out/` and
-  `.nanyx/`, and, once the writes have stopped for 200 ms, builds again; each build that succeeds adds one to the number `SiteServer.reloadPath`, `/__nanyx/reload`, answers. The
+  `.nanyx/`, and, once the writes have stopped for 200 ms, builds again. The watcher, the build and the language server read a package's sources and manifest letting another process write them meanwhile (`SharedFiles`), so an editor's save never finds a file `nanyx run` holds; each build that succeeds adds one to the number `SiteServer.reloadPath`, `/__nanyx/reload`, answers. The
   runner's page asks for that number when it starts, and, when it gets one, asks twice a second and reloads when it
   changes; served by anything else, it gets no number and never asks again. The page's `SourceWatcher` also sees a change
   to a file of the package's `static/` directory, which `ServePage` copies into `out/` with `HostPackages.writeStatic`,

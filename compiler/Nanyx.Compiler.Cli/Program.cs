@@ -786,7 +786,7 @@ internal static partial class CliCommands
             return TryUpdateLockfile(shell, manifest, frozen: false, out _);
         }
 
-        var source = File.ReadAllText(path);
+        var source = SharedFiles.readText(path);
         var pulled = listPulled ? Script.pull(store, path, source) : Script.pullForRun(store, path, source);
         if (pulled.IsError)
         {
@@ -1382,7 +1382,7 @@ internal static partial class CliCommands
 
     private static int ParseAndPrint(Shell shell, string inputFile)
     {
-        var parsed = Parser.Program.Api.parseModuleFile(shell.FullPath(inputFile), File.ReadAllText(shell.FullPath(inputFile)));
+        var parsed = Parser.Program.Api.parseModuleFile(shell.FullPath(inputFile), SharedFiles.readText(shell.FullPath(inputFile)));
 
         if (parsed.IsError)
         {

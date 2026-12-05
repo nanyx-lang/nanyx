@@ -118,7 +118,7 @@ public sealed class WorkspaceIndex
     {
         try
         {
-            return File.ReadAllText(path);
+            return SharedFiles.readText(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

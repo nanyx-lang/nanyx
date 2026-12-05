@@ -35,7 +35,7 @@ module ShippedPackages =
              for name in names () do
                  let root = directoryOf name
                  for file in Directory.GetFiles(root, "*", SearchOption.AllDirectories) |> Array.map (fun file -> Path.GetRelativePath(root, file).Replace('\\', '/')) |> Array.sort do
-                     let text = File.ReadAllText(Path.Combine(root, file)).Replace("\r\n", "\n")
+                     let text = SharedFiles.readText(Path.Combine(root, file)).Replace("\r\n", "\n")
                      hash.AppendData(Text.Encoding.UTF8.GetBytes $"{name}/{file}\n{text.Length}\n{text}")
              Convert.ToHexString(hash.GetHashAndReset()).Substring(0, 16).ToLowerInvariant())
 
@@ -44,7 +44,7 @@ module ShippedPackages =
     /// The manifest of the shipped package `name`, as data.
     let private manifestOf (name: string) =
         let path = Path.Combine(directoryOf name, name + ".nyxp")
-        DataValue.read path (File.ReadAllText path)
+        DataValue.read path (SharedFiles.readText path)
 
     /// The packages the shipped package `name` depends on, as its manifest lists them: a shipped package depends only on
     /// others the compiler ships, by name. The manifest is checked as any other is (see `Manifest`) by the tests of the
