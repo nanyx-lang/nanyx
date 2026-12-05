@@ -23,6 +23,12 @@ type private PackageProgram =
       Root: string
       Evaluate: Lazy<EvaluationRequest -> Result<string, string>> }
 
+/// How long a client waits for the debugger's next message before it takes it to have hung (#3727). Each wait is for
+/// the message a test asserts on, not a time: the debugger may say nothing for a long while, as it compiles the program
+/// and runs it to where it stops, which a machine running every test project at once makes slow. This is only there so
+/// that a debugger that never answers fails the test rather than holding up `dotnet test`.
+let private hung = TimeSpan.FromMinutes 5.0
+
 /// A client of a session for one program, as an editor is: it sends requests and reads the responses and events. The
 /// program is the script `file` in `directory`, or `package`'s, if it is given. Its run is recorded or replayed as
 /// `recorded` says, if it says. A served program is served on the port `served` gives, each request a thread.
@@ -102,6 +108,11 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
     /// What the program has written, as `output` events, so far.
     member val Output = Text.StringBuilder()
 
+    /// What the program has written to its standard output, so far. The debugger sends on what it writes to its
+    /// standard output and error each as it reads it from that stream, so the two may come in another order than the
+    /// program wrote them in (#3727): a test of what the program wrote reads one stream.
+    member val StandardOutput = Text.StringBuilder()
+
     /// The directory the session's files are named from.
     member _.Directory = directory
 
@@ -113,12 +124,15 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
         let mutable found = None
         while found.IsNone do
             let mutable message = null
-            match messages.TryTake(&message, TimeSpan.FromSeconds 30.0) with
+            match messages.TryTake(&message, hung) with
             | true ->
                 if Dap.text "type" message = Some "event" && Dap.text "event" message = Some "output" then
-                    this.Output.Append(message.["body"].["output"].GetValue<string>()) |> ignore
+                    let text = message.["body"].["output"].GetValue<string>()
+                    this.Output.Append text |> ignore
+                    if Dap.text "category" message.["body"] = Some "stdout" then this.StandardOutput.Append text |> ignore
                 if predicate message then found <- Some message
-            | _ -> failwith $"The debugger said nothing for 30 seconds, the program having written:\n{this.Output}"
+            | _ when messages.IsCompleted -> failwith $"The debugger ended its session first, the program having written:\n{this.Output}"
+            | _ -> failwith $"The debugger said nothing for {hung.TotalMinutes} minutes, the program having written:\n{this.Output}"
         found.Value
 
     /// Sends the request `command` with `arguments`, and gives its response's body.
@@ -197,7 +211,7 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
         let body = this.Event "exited"
         this.Event "terminated" |> ignore
         this.Request "disconnect" |> ignore
-        server.Join(TimeSpan.FromSeconds 30.0) |> ignore
+        server.Join hung |> ignore
         body.["exitCode"].GetValue<int>()
 
     interface IDisposable with
@@ -325,7 +339,7 @@ let ``A crash stops the program at the frame that crashed, with its message, and
     Assert.Equal<string list>([ "crash"; "inner"; "<top level>" ], client.Stack() |> List.map fst)
     client.Resume "continue"
     Assert.Equal(1, client.Exited())
-    Assert.StartsWith("1\n", client.Output.ToString())
+    Assert.Equal("1\n", client.StandardOutput.ToString())
 
 [<Fact>]
 let ``A crash shows the crashing frame's locals as they were at the call that crashed, though it never stopped there`` () =
@@ -364,7 +378,7 @@ let private terminalSession (directory: string) (options: string list) (input: s
     with _ ->
         program.Dispose()
         reraise ()
-    program, connectToDebugger program portFile 60.0
+    program, connectToDebugger program portFile hung.TotalSeconds
 
 [<Fact>]
 let ``A debugger the test can't connect to is killed, not left waiting, so that dotnet test ends`` () =
@@ -936,8 +950,8 @@ let ``A served program's requests are threads, answered one at a time, and a cra
         $"dependencies = [(package = \"nanyx.http\", from = #version(\"{NyxCompiler.Toolchain.version}\"))], host = (package = \"nanyx.http.host\", from = #version(\"{NyxCompiler.Toolchain.version}\"))"
     use client = packageSessionWith entries (Some port) [ "main.nyx", handler ] NyxCompiler.CompileListener.none
     Assert.Equal<int list>([ 5 ], client.LaunchIn("src/main.nyx", [ 5 ]))
-    Assert.True(client.Listening.Wait(TimeSpan.FromSeconds 60.0), "The program wasn't served")
-    use http = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 60.0)
+    Assert.True(client.Listening.Wait hung, "The program wasn't served")
+    use http = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = hung)
     let get (path: string) = http.GetAsync path
 
     // The first request stops at the breakpoint, as its thread.
