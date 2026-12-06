@@ -8,6 +8,26 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.77.0
+
+*6 December 2026*
+
+A browser app's large views get cheap: a part of a view that hasn't changed is skipped rather than sent again. And two
+more demos join Lost Ping on [/demos](https://nanyx.dev/demos).
+
+**Standard library**
+
+- `nanyx.html`'s `lazy(key = …, render = …)` marks a part of a view that is drawn again only when its key changes. Until
+  then the browser host sends a marker in its place and the page leaves it alone, so a view of 1,000 unchanging
+  elements and a few moving ones sends about 0.5 KB a frame rather than 130 KB. In development, a key that leaves out
+  something the part depends on is reported in the browser's console ([Large views](../advanced/hosts#large-views)).
+
+**Tools**
+
+- Two new demos on the browser host: Glowworm, a worm crawling a grid eating fireflies, and Stowage, a falling-crate
+  puzzle in a ship's hold. Each release builds them, and the docs site serves them under
+  [/demos](https://nanyx.dev/demos).
+
 # 0.76.0
 
 *6 December 2026*
