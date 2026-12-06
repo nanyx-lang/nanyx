@@ -45,3 +45,55 @@ let ``A package build checks each module once, however many of its files import 
     Assert.Equal(4, seen.Length)
     Assert.All(seen, fun ids -> Assert.Equal(1, ids.Count))
     Assert.Equal(1, (Set.unionMany seen).Count)
+
+/// The package in `directory` of `package`, found as `nanyx build` finds it.
+let private found (package: TempPackage) (directory: string) =
+    match Package.findIn (SeededPackages.user ()) (package.Path directory) with
+    | Result.Ok found -> found
+    | Result.Error errors -> failwith (String.concat "\n" errors)
+
+[<Fact>]
+let ``A package build checks a dependency's module once, though another build checks it between the package's files`` () =
+    // #3834: a later file of the build found the module its earlier file checked only in the process's cache of checked
+    // source files, which keeps one check of each file. A build of another package in the process, meanwhile, put its own
+    // check there, and the later file checked the module again: the program had two checks of it, its syntax from one and
+    // its types from the other, and the backend found a definition without a type.
+    let utilManifest = """(package = (name = "acme.util", version = "0.1.0"))"""
+    let appManifest (name: string) =
+        $"""(package = (name = "{name}", version = "0.1.0", sources = ["src/**/*.nyx"]), {consoleHostEntry}, dependencies = [(package = "acme.util", from = #path("../util"))])"""
+    let importer (name: string) =
+        $"""
+module {name}
+
+import acme.util/numbers
+
+export def run: int -> int = {{ n -> twice(n) }}
+"""
+    let files =
+        [ "util/util.nyxp", utilManifest
+          "util/numbers.nyx", "\nexport module numbers\n\nexport def twice: int -> int = { n -> n * 2 }\n"
+          "app/app.nyxp", appManifest "app"
+          "app/src/a.nyx", importer "a"
+          "app/src/b.nyx", importer "b"
+          "other/other.nyxp", appManifest "other"
+          "other/src/c.nyx", importer "c" ]
+    use package = new TempPackage(files |> List.map (fun (path, text) -> path, text.ReplaceLineEndings "\n"))
+    let other = found package "other"
+    let between =
+        { new CompileListener with
+            member _.FileStarted file =
+                if file.EndsWith "b.nyx" then Assert.Empty((Package.build other).Diagnostics)
+            member _.ModuleStarted _ = ()
+            member _.ModuleFinished(_, _) = ()
+            member _.ModuleReused _ = () }
+    let build = Package.buildReporting between (found package "app")
+    Assert.Empty build.Diagnostics
+    let twiceSymbols (result: CompileResult) =
+        result.Typed.Value.Symbols
+        |> Map.values
+        |> Seq.filter (fun symbol -> symbol.Name = "twice" && symbol.Declaration.File.EndsWith "numbers.nyx")
+        |> Seq.map _.Id
+        |> Set.ofSeq
+    let seen = build.Results |> List.map (snd >> twiceSymbols)
+    Assert.Equal(2, seen.Length)
+    Assert.Equal(1, (Set.unionMany seen).Count)
