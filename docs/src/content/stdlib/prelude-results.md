@@ -74,7 +74,7 @@ The result workflow: inside `proc { ... }`, `try x` continues with the payload o
 gives back any other tag, a failure, as is without running the rest of the block, and `return x`
 wraps the value in `#some`.
 
-```nanyx
+```nanyx fragment
 def total = proc {
   def customer = try getCustomer(5)
   def order = try getLastOrder(customer)
@@ -129,7 +129,7 @@ def fromSome: #some(a) -> a
 The value of an option that can only be `#some`, one whose type has no other tag, such as a
 `proc` block that uses no `try`. A union with any other tag is a type error, so it can't fail.
 
-```nanyx
+```nanyx test
 def sign: int -> string = { n ->
   proc {
     if n < 0 then return "negative"
@@ -137,8 +137,8 @@ def sign: int -> string = { n ->
   } \fromSome
 }
 
-println(sign(-3))
--- negative
+assert(sign(-3) == "negative")
+assert(sign(3) == "not negative")
 ```
 
 ## `someOr`

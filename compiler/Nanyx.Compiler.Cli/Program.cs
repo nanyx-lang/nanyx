@@ -1124,6 +1124,12 @@ internal static partial class CliCommands
             return UsageError;
         }
 
+        // An example in a doc comment is a test or a fragment, so that it is either checked or plainly not (see DocTests).
+        foreach (var fence in StandardLibraryDocs.unmarkedExamples())
+        {
+            Console.Error.WriteLine($"warning: {shell.DisplayPath(fence.File)}:{fence.StartLine + 1}:{fence.StartColumn + 1}: an example in a doc comment fenced ```nanyx is neither a test nor a fragment: fence it ```nanyx test, which nanyx test runs, or ```nanyx fragment");
+        }
+
         var failed = false;
         foreach (var (page, update) in StandardLibraryDocs.update(shell.Packages, path))
         {

@@ -287,6 +287,22 @@ let private documented () : Documented list =
               Pin = None })
     library @ (shippedLibraries () |> List.collect (publicModules None))
 
+/// The opening fence of each example in the doc comments of the standard library and the packages the compiler ships
+/// that is neither a test nor a fragment (see `DocTests.unmarkedFences`): the library's named by their resource names,
+/// `nanyx/list.nyx`, the packages' by their full paths. `nanyx stdlib-docs` warns about each.
+let unmarkedExamples () : SourceSpan list =
+    let library =
+        StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames
+        |> List.collect StandardLibrary.moduleSources
+        |> List.distinctBy fst
+        |> List.collect (fun (resource, source) -> DocTests.unmarkedFences resource source)
+    let packages =
+        ShippedPackages.names ()
+        |> List.choose ShippedPackages.tryModules
+        |> List.collect _.Files
+        |> List.collect (fun file -> DocTests.unmarkedFences file (SharedFiles.readText file))
+    library @ packages
+
 /// The package and version the page `text` pins in its front matter, `package: nanyx.json 0.1.0`, whose reference it
 /// shows rather than the standard library's; none if it pins none; or what is wrong with the pin.
 let pinOf (text: string) : Result<(string * SemanticVersion) option, string> =

@@ -137,6 +137,36 @@ module DocTests =
                         walk (line + 1) found
             walk (first + 1) [])
 
+    /// The opening fence of each code block fenced ```` ```nanyx ```` with nothing after it in the doc comments of
+    /// `source`, the text of the file at `filePath`: an example that is neither a test (```` ```nanyx test ````) nor a
+    /// fragment (```` ```nanyx fragment ````), which the linter and `nanyx stdlib-docs` warn about. Each is the span of
+    /// the fence's text. None for a file that doesn't parse.
+    let unmarkedFences (filePath: string) (source: string) : SourceSpan list =
+        let normalized = normalizeSource source
+        if not (normalized.Contains "```nanyx") then [] else
+        match parseModuleFileWithDocs filePath normalized with
+        | Result.Error _ -> []
+        | Result.Ok (_, docs) ->
+            let lines = LineTable normalized
+            let lineText (line: int) = normalized.Substring(lines.Start line, lines.End line - lines.Start line)
+            docs.Value.Comments
+            |> List.sortBy _.Span.Start
+            |> List.collect (fun comment ->
+                let first = lines.LineOf comment.Span.Start
+                let last = lines.LineOf(max comment.Span.Start (comment.Span.End - 1))
+                // Each line after the comment's first, with whether a block is open before it.
+                seq { first + 1 .. last }
+                |> Seq.fold (fun (inBlock, found) line ->
+                    let text = lineText line
+                    let trimmed = text.Trim()
+                    if inBlock then (trimmed <> "```", found)
+                    elif trimmed.StartsWith "```" then
+                        let start = lines.Start line + (text.Length - text.TrimStart().Length)
+                        (true, if trimmed = "```nanyx" then lines.Span filePath start (start + trimmed.Length) :: found else found)
+                    else (false, found)) (false, [])
+                |> snd
+                |> List.rev)
+
     /// The import a line of an example is, if it is one: an example's imports, at the top of its block, are the
     /// made-up module's.
     let private isImport (text: string) = text.TrimStart().StartsWith "import "

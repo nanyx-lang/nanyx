@@ -1,0 +1,18 @@
+/* The label under an example that is a test, a block fenced ```nanyx test (site/tested-examples.mjs). */
+
+.tested-example {
+  margin-top: -0.75rem;
+  margin-bottom: 1rem;
+  font-size: 0.8125rem;
+  color: hsl(var(--muted-foreground));
+}
+
+.tested-example::before {
+  content: "✓ ";
+  color: hsl(var(--primary));
+}
+
+.tested-example.skipped::before {
+  content: "– ";
+  color: hsl(var(--muted-foreground));
+}
