@@ -8,6 +8,31 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.76.0
+
+*6 December 2026*
+
+A browser app's model can hold measured values, and Lost Ping, the demo, now measures its room in pixels and time.
+Two races between builds in one process are fixed, one of which the language server could hit.
+
+**Language**
+
+- A browser app's model may hold measured values, such as a `Time` or a distance in `px`: they are kept across a reload
+  and shown in the timeline in their units. For now a measured value is described by the number it stores
+  ([Units of measure](../advanced/units-of-measure)).
+
+**Tools**
+
+- Lost Ping measures its world in units: a `Distance` dimension in `px`, speeds in px/s and gravity in px/s², and its
+  tests read in units ([/demos](https://nanyx.dev/demos)).
+
+**Fixes**
+
+- A package build checks each dependency's module once, even while another build in the same process checks the same
+  dependency. A build could fail with NYX0301, "a definition without a type", and so could the language server with two
+  packages open that share a dependency.
+- Node and symbol ids are never given twice when builds in one process run at once.
+
 # 0.75.0
 
 *5 December 2026*
