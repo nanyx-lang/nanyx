@@ -1,0 +1,527 @@
+--| The rules of Stowage: the crane lowers loads into a ship's hold, ten crates wide and eighteen
+  deep, one after another. A load falls a row at a time, faster each level, and the player slides
+  it, turns it and drops it. When it can fall no further it settles, and every row of the hold it
+  fills is stowed: shipped out, with what is above it sinking into its place. The game is over
+  when the next load can't come in.
+
+  Everything here is pure but for dealing the loads, which draws from `Random`, so a test plays a
+  game with `random.seeded` and gets the same loads each time.
+module game
+
+import (
+  nanyx/math as (max, min)
+  nanyx/random as random & (Random)
+  pieces
+)
+
+--| Where the game is: waiting to start, running, paused, or over.
+export type Phase = #ready | #running | #paused | #over
+
+--| A crate settled in the hold, with the load it came in, which colours it.
+export type Crate = (col: int, row: int, piece: Piece)
+
+--| The load on its way down: which load, its crates in its box, as it has turned, and where the
+  box's top left is in the hold.
+export type Falling = (piece: Piece, cells: list(Cell), col: int, row: int)
+
+--| A game: its phase; the crates settled in the hold; the load falling; the bag the next loads come
+  from, whose first is the one shown on the crane; the score, the rows stowed and the best score so
+  far; how long until the load falls a row; how many rows the last settling stowed, and how many
+  times rows have been stowed, which the view numbers its flash with; and `run`, which numbers the
+  ticks that drive one stretch of play, so that a tick left over from before a pause is ignored.
+export type Game = (
+  phase: Phase
+  stack: list(Crate)
+  falling: Falling
+  bag: list(Piece)
+  score: int
+  rows: int
+  best: int
+  due: Time(int)
+  stowed: int
+  stowings: int
+  run: int
+)
+
+--| How wide and how deep the hold is, in crates.
+export def width: int = 10
+export def depth: int = 18
+
+--| How many rows a level is: the level goes up with each ten stowed.
+export def rowsPerLevel: int = 10
+
+--| How long a load takes to fall a row at the first level, how much quicker each level makes it,
+  and the quickest it gets.
+export def firstInterval: Time(int) = 800ms
+export def quickening: Time(int) = 70ms
+export def quickest: Time(int) = 80ms
+
+--| The level of a game that has stowed `rows` rows, from 1.
+export def levelOf: int -> int = { rows ->
+  1 + rows // rowsPerLevel
+}
+
+--| The game's level.
+export def Game.level: Game -> int = { game ->
+  levelOf(game.rows)
+}
+
+--| How long a load takes to fall a row at `level`.
+export def interval: int -> Time(int) = { level ->
+  max(quickest, firstInterval - quickening * (level - 1))
+}
+
+--| What stowing `count` rows at once scores at `level`: ten for one, forty for two, ninety for three
+  and a hundred and sixty for four, the square of the rows, times ten, times the level.
+export def stowScore: int, int -> int = { count, level ->
+  count * count * 10 * level
+}
+
+--| `piece` coming off the crane: its box centred over the hold, at the top.
+export def Falling.enter: Piece -> Falling = { piece ->
+  def cells = Piece.cells(piece)
+  def top = list.fold(cells, depth, { least, cell -> min(least, cell.row) })
+  Falling(piece = piece, cells = cells, col = (width - Piece.box(piece)) // 2, row = -top)
+}
+
+--| The squares of the hold the falling load is on.
+export def Falling.squares: Falling -> list(Cell) = { falling ->
+  falling.cells \map({ cell -> Cell(col = falling.col + cell.col, row = falling.row + cell.row) })
+}
+
+--| Whether a square is in the hold and empty.
+def free: list(Crate), Cell -> bool = { stack, cell ->
+  cell.col >= 0 and cell.col < width and cell.row >= 0 and cell.row < depth and not (stack \any(
+    { c -> c.col == cell.col and c.row == cell.row }
+  ))
+}
+
+--| Whether `falling` fits in the hold: every crate of it on a free square.
+export def fits: list(Crate), Falling -> bool = { stack, falling ->
+  Falling.squares(falling) \all({ cell -> free(stack, cell) })
+}
+
+--| `falling` moved by `cols` and `rows`.
+def shifted: Falling, int, int -> Falling = { falling, cols, rows ->
+  falling with (col = falling.col + cols, row = falling.row + rows)
+}
+
+--| `falling` moved by `cols` and `rows`, if it fits there.
+def moved
+  : list(Crate), Falling, int, int -> #some(Falling) | #notFound
+  = { stack, falling, cols, rows ->
+    def there = shifted(falling, cols, rows)
+    if fits(stack, there) then #some(there) else #notFound
+  }
+
+--| A new game, ready to start, keeping `best`. Its load and its bag are dealt when it starts.
+export def Game.new: int -> Game = { best ->
+  Game(
+    phase = #ready
+    stack = []
+    falling = Falling.enter(#crate)
+    bag = []
+    score = 0
+    rows = 0
+    best = best
+    due = firstInterval
+    stowed = 0
+    stowings = 0
+    run = 0
+  )
+}
+
+--| `game` with the next load from the bag coming in, or over if it can't.
+def dealt: [Random] Game -> Game = { game ->
+  def (piece, bag) = deal(game.bag)
+  def falling = Falling.enter(piece)
+  def next = timed(game with (falling = falling, bag = bag))
+
+  if fits(game.stack, falling)
+    then next
+    else next with (phase = #over, best = max(game.best, game.score))
+}
+
+--| Starts `game` if it is ready, and a new one, keeping the best score, if it is over; on a new run
+  of ticks.
+export def Game.start: [Random] Game -> Game = { game ->
+  match game.phase
+    | #ready | #over ->
+      def fresh = Game.new(game.best) with (bag = round())
+      dealt(fresh) with (phase = #running, run = game.run + 1)
+    | _ -> game
+}
+
+--| Pauses a game that runs, and goes on with one that is paused, on a new run of ticks.
+export def Game.togglePause: Game -> Game = { game ->
+  match game.phase
+    | #running -> game with (phase = #paused)
+    | #paused -> game with (phase = #running, run = game.run + 1)
+    | _ -> game
+}
+
+--| `game` with `change` made to it if it runs, and as it is otherwise.
+def playing: [c] Game, ([c] Game -> Game) -> Game = { game, change ->
+  if game.phase is #running then change(game) else game
+}
+
+--| The load slid `cols` columns, left when negative, if there is room.
+export def Game.slide: Game, int -> Game = { game, cols ->
+  playing(
+    game
+    { g ->
+      match moved(g.stack, g.falling, cols, 0)
+        | #some(falling) -> g with (falling = falling)
+        | #notFound -> g
+    }
+  )
+}
+
+--| The load turned a quarter `turn`, at the first of its kicks where it fits, or not at all.
+export def Game.turn: Game, Turn -> Game = { game, turn ->
+  playing(
+    game
+    { g ->
+      def falling = g.falling with (cells = turned(g.falling.piece, g.falling.cells, turn))
+
+      match list.find(
+        kicks(g.falling.piece)
+        { k -> fits(g.stack, shifted(falling, k.col, k.row)) }
+      )
+        | #some(k) -> g with (falling = shifted(falling, k.col, k.row))
+        | _ -> g
+    }
+  )
+}
+
+--| The rows of the hold that are full, top first.
+def fullRows: list(Crate) -> list(int) = { stack ->
+  list.init(depth, { row -> row }) \filter(
+    { row -> list.length(stack \filter({ c -> c.row == row })) == width }
+  )
+}
+
+--| `stack` with the rows `full` taken out and each crate above them sunk a row for each one below it.
+def stowedOut: list(Crate), list(int) -> list(Crate) = { stack, full ->
+  stack
+    \filter({ c -> not list.contains(full, c.row) })
+    \map({ c -> c with (row = c.row + list.length(full \filter({ r -> r > c.row }))) })
+}
+
+--| `game` with its load settled where it is: its crates join the stack, the full rows are stowed
+  and scored, and the next load comes in.
+def settled: [Random] Game -> Game = { game ->
+  def crates = Falling.squares(game.falling) \map(
+    { cell -> Crate(col = cell.col, row = cell.row, piece = game.falling.piece) }
+  )
+
+  def stack = [...game.stack, ...crates]
+  def full = fullRows(stack)
+  def count = list.length(full)
+
+  dealt(
+    game with (
+      stack = stowedOut(stack, full)
+      score = game.score + stowScore(count, Game.level(game))
+      rows = game.rows + count
+      stowed = count
+      stowings = if count > 0 then game.stowings + 1 else game.stowings
+    )
+  )
+}
+
+--| The load a row lower, or settled if it can't fall. `points` is what a row of falling scores:
+  nothing when the load falls by itself, and a point when the player drops it.
+def fallen: [Random] Game, int -> Game = { game, points ->
+  match moved(game.stack, game.falling, 0, 1)
+    | #some(falling) -> game with (falling = falling, score = game.score + points)
+    | #notFound -> settled(game)
+}
+
+--| `game` with its load's next fall a whole interval of its level away.
+def timed: Game -> Game = { game ->
+  game with (due = interval(Game.level(game)))
+}
+
+--| The load dropped a row by the player, scoring a point, or settled if it is down.
+export def Game.softDrop: [Random] Game -> Game = { game ->
+  playing(game, { g -> timed(fallen(g, 1)) })
+}
+
+--| Where the falling load would come to rest if it fell straight down: the crane's shadow.
+export def Game.landing: Game -> Falling = { game ->
+  match moved(game.stack, game.falling, 0, 1)
+    | #some(lower) -> Game.landing(game with (falling = lower))
+    | #notFound -> game.falling
+}
+
+--| The load dropped straight down and settled, scoring two points a row it fell.
+export def Game.hardDrop: [Random] Game -> Game = { game ->
+  playing(
+    game
+    { g ->
+      def landing = Game.landing(g)
+      settled(g with (falling = landing, score = g.score + 2 * (landing.row - g.falling.row)))
+    }
+  )
+}
+
+--| The game `elapsed` on: when the load's fall is due, it falls a row, or settles if it can't.
+  Only a running game changes.
+export def Game.step: [Random] Game, Time(int) -> Game = { game, elapsed ->
+  playing(
+    game
+    { g ->
+      def due = g.due - elapsed
+      if due > 0ms then g with (due = due) else timed(fallen(g, 0))
+    }
+  )
+}
+
+--| How long until `game` next wants a tick: when its load falls, at least a millisecond away.
+export def Game.untilFall: Game -> Time(int) = { game ->
+  max(1ms, game.due)
+}
+
+--| A game running with `stack` and `falling`, its bag dealt from the seed 1, for the tests.
+def playingWith: list(Crate), Falling -> Game = { stack, falling ->
+  random.seeded(
+    1
+    { Game.new(0) with (phase = #running, stack = stack, falling = falling, bag = round()) }
+  )
+}
+
+--| `game` after `change`, with loads dealt from the seed 1. The tests pass `Game`'s functions to it,
+  and to `list.fold`, in lambdas: one passed by its name in a test can't be compiled yet (#3845).
+def after: Game, ([Random] Game -> Game) -> Game = { game, change ->
+  random.seeded(1, { change(game) })
+}
+
+--| A row of crates of the hold, `row`, full but for the columns `gaps`.
+def rowBut: int, list(int) -> list(Crate) = { row, gaps ->
+  list.init(width, { col -> col })
+    \filter({ col -> not list.contains(gaps, col) })
+    \map({ col -> Crate(col = col, row = row, piece = #crate) })
+}
+
+--| A beam stood on end in column `col`, its top in row `row`.
+def upright: int, int -> Falling = { col, row ->
+  Falling(
+    piece = #beam
+    cells = turned(#beam, Piece.cells(#beam), #clockwise)
+    col = col - 2
+    row = row
+  )
+}
+
+--| The columns of the falling load's crates, least first.
+def columns: Game -> list(int) = { game ->
+  list.sort(list.distinct(Falling.squares(game.falling) \map({ c -> c.col })))
+}
+
+@test
+def `a load comes in at the top, centred` = {
+  def beam = Falling.enter(#beam)
+  assert(Falling.squares(beam) \map({ c -> c.row }) == [0, 0, 0, 0])
+  assert(Falling.squares(beam) \map({ c -> c.col }) == [3, 4, 5, 6])
+  assert(Falling.squares(Falling.enter(#crate)) \all({ c -> c.col == 4 or c.col == 5 }))
+}
+
+@test
+def `a load slides until a wall stops it` = {
+  def game = playingWith([], Falling.enter(#crate))
+  def left = list.fold(list.replicate(-1, count = 9), game, { g, cols -> Game.slide(g, cols) })
+  def right = list.fold(list.replicate(1, count = 9), game, { g, cols -> Game.slide(g, cols) })
+
+  assert(columns(left) == [0, 1])
+  assert(columns(right) == [8, 9])
+}
+
+@test
+def `a load can't slide into the stack` = {
+  def wall = [Crate(col = 6, row = 1, piece = #beam)]
+  def game = playingWith(wall, Falling.enter(#crate))
+
+  assert(columns(Game.slide(game, 1)) == [4, 5])
+  assert(columns(Game.slide(game, -1)) == [3, 4])
+}
+
+@test
+def `a soft drop lowers the load a row and scores a point` = {
+  def game = playingWith([], Falling.enter(#tee))
+  def dropped = after(game, { g -> Game.softDrop(g) })
+
+  assert(dropped.falling.row == game.falling.row + 1)
+  assert(dropped.score == 1)
+}
+
+@test
+def `a load turns both ways, and four turns bring it back` = {
+  def game = playingWith([], Falling.enter(#tee) with (row = 4))
+  def right = Game.turn(game, #clockwise)
+
+  assert(right.falling.cells != game.falling.cells)
+  assert(Game.turn(right, #anticlockwise).falling == game.falling)
+
+  assert(
+    list.fold(list.replicate(#clockwise, count = 4), game, { g, t -> Game.turn(g, t) }).falling ==
+      game.falling
+  )
+}
+
+@test
+def `the crate doesn't turn` = {
+  def game = playingWith([], Falling.enter(#crate) with (row = 4))
+  assert(Game.turn(game, #clockwise).falling == game.falling)
+}
+
+@test
+def `a turn against a wall kicks the load off it` = {
+  -- A beam stood on end against the right wall lies down a column or two in from it.
+  def game = playingWith([], upright(9, 4))
+  assert(columns(game) == [9])
+
+  def lying = Game.turn(game, #clockwise)
+  assert(columns(lying) == [6, 7, 8, 9])
+}
+
+@test
+def `a turn with no room for any kick doesn't happen` = {
+  -- A beam standing in a shaft one column wide can't lie down.
+  def walls =
+    list.init(depth, { row -> row })
+      \filter({ row -> row >= 8 })
+      \flatMap({ row -> rowBut(row, [4]) })
+
+  def game = playingWith(walls, upright(4, 10))
+  assert(columns(game) == [4])
+  assert(Game.turn(game, #clockwise).falling == game.falling)
+  assert(Game.turn(game, #anticlockwise).falling == game.falling)
+}
+
+@test
+def `a load falls a row each interval, and settles on the next fall after it lands` = {
+  def game = playingWith([], Falling.enter(#crate) with (row = 15))
+
+  def waited = after(game, { g -> Game.step(g, 500ms) })
+  assert(waited.falling.row == 15)
+
+  def landed = after(waited, { g -> Game.step(g, 300ms) })
+  assert(landed.falling.row == 16)
+  assert(landed.stack == [])
+
+  def stayed = after(landed, { g -> Game.slide(g, 1) })
+  def settledHere = after(stayed, { g -> Game.step(g, 800ms) })
+  assert(list.length(settledHere.stack) == 4)
+  assert(settledHere.stack \all({ c -> c.row >= 16 and (c.col == 5 or c.col == 6) }))
+  assert(settledHere.falling.row <= 1)
+}
+
+@test
+def `a hard drop settles the load at once, two points a row` = {
+  def game = playingWith([], Falling.enter(#crate))
+  def dropped = after(game, { g -> Game.hardDrop(g) })
+
+  assert(dropped.stack \map({ c -> c.row }) \all({ r -> r >= 16 }))
+  assert(dropped.score == 2 * 16)
+  assert(Game.landing(game).row == 16)
+}
+
+@test
+def `a full row is stowed and what is above sinks into its place` = {
+  -- The bottom row wants the two columns a crate fills; a crate sits above, on the left.
+  def stack = [...rowBut(17, [4, 5]), Crate(col = 0, row = 16, piece = #tee)]
+  def dropped = after(playingWith(stack, Falling.enter(#crate)), { g -> Game.hardDrop(g) })
+
+  assert(dropped.rows == 1)
+  assert(dropped.stowed == 1)
+  assert(dropped.stowings == 1)
+  assert(dropped.stack \any({ c -> c == Crate(col = 0, row = 17, piece = #tee) }))
+  assert(list.length(dropped.stack) == 3)
+  assert(dropped.score == stowScore(1, 1) + 2 * 16)
+}
+
+--| A game after a beam stood on end is dropped down column 0, into `count` rows full but for it.
+def stowing: int -> Game = { count ->
+  def stack = list.init(count, { i -> depth - 1 - i }) \flatMap({ row -> rowBut(row, [0]) })
+
+  after(playingWith(stack, upright(0, 0)), { g -> Game.hardDrop(g) })
+}
+
+@test
+def `two, three and four rows stow at once` = {
+  assert(stowing(2).stowed == 2)
+  assert(stowing(3).stowed == 3)
+
+  def four = stowing(4)
+  assert(four.stowed == 4)
+  assert(four.stack == [])
+  assert(four.score == stowScore(4, 1) + 2 * 14)
+}
+
+@test
+def `a stowing that makes a level gives the next load the new level's interval` = {
+  def nine = playingWith(rowBut(depth - 1, [0]), upright(0, 0)) with (rows = 9)
+  def levelled = after(nine, { g -> Game.hardDrop(g) })
+
+  assert(levelled.rows == 10)
+  assert(Game.level(levelled) == 2)
+  assert(levelled.due == interval(2))
+}
+
+@test
+def `stowing scores the square of the rows, times ten, times the level` = {
+  assert([1, 2, 3, 4] \map({ n -> stowScore(n, 1) }) == [10, 40, 90, 160])
+  assert(stowScore(4, 3) == 480)
+  assert(stowScore(0, 5) == 0)
+}
+
+@test
+def `each ten rows is a level, and each level falls faster, to the quickest` = {
+  assert(levelOf(0) == 1)
+  assert(levelOf(9) == 1)
+  assert(levelOf(10) == 2)
+  assert(interval(1) == 800ms)
+  assert(interval(2) == 730ms)
+  assert(interval(11) == 100ms)
+  assert(interval(20) == quickest)
+}
+
+@test
+def `the game is over when the next load can't come in, and keeps the best score` = {
+  -- The hold is full but for column 0 and the two rows at the top, where a crate settles, so
+  -- nothing stows and the next load has no room.
+  def stack = list.init(depth - 2, { i -> depth - 1 - i }) \flatMap({ row -> rowBut(row, [0]) })
+  def game = playingWith(stack, Falling.enter(#crate)) with (score = 70)
+
+  def over = after(game, { g -> Game.hardDrop(g) })
+  assert(over.phase == #over)
+  assert(over.best == 70)
+  assert(after(over, { g -> Game.softDrop(g) }) == over)
+
+  def again = after(over, { g -> Game.start(g) })
+  assert(again.phase == #running)
+  assert(again.stack == [])
+  assert(again.score == 0)
+  assert(again.best == 70)
+}
+
+@test
+def `a game starts with a load from the bag and the next one on the crane` = {
+  def game = after(Game.new(0), { g -> Game.start(g) })
+
+  assert(game.phase == #running)
+  assert(list.length(game.bag) == 7)
+  assert(not list.contains(game.bag, game.falling.piece))
+}
+
+@test
+def `a pause stops the game, and going on starts a new run of ticks` = {
+  def running = after(Game.new(0), { g -> Game.start(g) })
+  def paused = Game.togglePause(running)
+
+  assert(after(paused, { g -> Game.step(g, 5s) }) == paused)
+  assert(after(paused, { g -> Game.hardDrop(g) }) == paused)
+  assert(Game.togglePause(paused).run == running.run + 1)
+  assert(Game.togglePause(paused).phase == #running)
+}

@@ -21,7 +21,12 @@ one. How to use it is in [The browser host](../advanced/hosts#the-browser-host),
    demo: an endless runner, the robot Ping jumping cables and ducking packets in a server room, played with keys or a
    tap, on a tick each frame that `later` sends, with the tests of its rules in `nanyx test`. It is built, and the docs
    site serves it at `/demos/lost-ping` from the first release that has it, which [Demos](/demos) then lists.
-3. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
+3. **Stowage**, [`examples/stowage`](https://github.com/nanyx-lang/nanyx/tree/main/examples/stowage), the third demo:
+   a falling-crate puzzle, loads of crates lowered into a ship's hold and each full row shipped out, played with keys
+   or pads on a phone. Its loop ticks only when the load is due to fall,
+   `later({ sleep(Game.untilFall(game)); #tick(run) })`, so the page draws a view only for a fall or a key. It is built,
+   and `/demos/stowage` serves it from the first release that has it.
+4. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
 Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s, and going back through an app's
@@ -46,8 +51,10 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   Measured with Lost Ping in headless Chromium, about 1.2 KB of view a frame, the ticks of a deployed page come 16.6 ms
   apart at the median and 20 ms at the 99th percentile, and in development, where the timeline keeps each step, 29 ms
   at the 99th; the page patches a view in 0.1 ms. So a game moves by the time since its last tick, read from `ticks()`,
-  not by the tick. A tick on `requestAnimationFrame` from the host would line its frames up with the screen's, if that's
-  ever seen to judder.
+  not by the tick. A game whose world moves in steps needn't tick each frame: Stowage sleeps until its load's next fall,
+  so it draws a view for each key and each fall, about eight a second played by a bot pressing seven keys a second and
+  little more than one a second left alone, of about 4 KB each, patched in 0.4 ms on average. A tick on
+  `requestAnimationFrame` from the host would line its frames up with the screen's, if that's ever seen to judder.
 - **A page that's hidden.** The worker's timers aren't the page's, so a game keeps ticking in a tab that's hidden. A
   `visibilitychange` message, as a key's, would let it pause itself.
 - **Drawing large views.** Each view is written whole as JSON and patched whole into the page. A binary encoding, or a
