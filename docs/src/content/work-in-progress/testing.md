@@ -37,7 +37,31 @@ Settled with the maintainer on 6 December 2026:
   small programs. In a library or a larger program they are poor style: its tests belong in test files or a test
   package, where they check what its users can see ([Test files](../tour/packages#test-files)).
 
+Settled with the maintainer on 6 December 2026, for tests in doc comments:
+
+- **A block fenced ```` ```nanyx test ```` in a doc comment is a test** of the package's test build, its code what a
+  `@test` def's block would be. It sees only what its module exports, as a test file does, takes `@test`'s arguments
+  after `test`, and is named by what its comment documents, `` random.between.`example 1` ``. Built: see
+  [Tests in doc comments](../tour/attributes#tests-in-doc-comments) and
+  [Test builds](../deep-dives/test-builds#tests-in-doc-comments).
+- **Every example in a doc comment is a test or a fragment.** ```` ```nanyx fragment ```` stays a sample that isn't run,
+  and a plain ```` ```nanyx ```` block in a doc comment is warned about, by `stdlib-docs` and the linter.
+- **An example a library bug breaks is skipped, not marked to crash:** ```` ```nanyx test skip=#<issue> ````, as the
+  docs pages' blocks are, so that it runs again once the issue is fixed and the skip removed.
+- **The standard library and the shipped packages are checked:** their factual examples in prose become test blocks,
+  and CI runs them all.
+
 # What is left
+
+- **Tests in doc comments, the rest of the plan:**
+  1. The warning for a plain ```` ```nanyx ```` block in a doc comment, and `stdlib-docs` showing test blocks as checked.
+  2. `nanyx test --stdlib`, which runs the standard library's doc tests, and a test that runs them and the shipped
+     packages' in CI.
+  3. The formatter formatting the code in doc comments' blocks.
+  4. The standard library's and the shipped packages' examples written as test blocks, module by module.
+  5. A skipped block listed as skipped, with its issue, rather than left out.
+  6. A script's doc tests, and an editor showing a doc test's errors in the doc comment as it shows a test's.
+  7. Later, and only when the maintainer agrees: test blocks on the docs site's hand-written pages.
 
 - **A generated fake.** `NYX0312`, a test that requires a context the test host doesn't provide, could offer a fix that
   loads a fake of the missing context with `use`, each of its members a function that crashes until the test fills it
@@ -73,7 +97,6 @@ These fit the design but are not part of the first version:
 - **Snapshot tests**, which compare a value's printed form with one stored in a file.
 - **Virtual time.** The test host providing an `Async`, in place of the real one every test has now, and a `Clock` whose `sleep` advances at once, with tasks run in a
   fixed order, so tests of `sleep`, `race` and timeouts run instantly and the same way every time.
-- **Docs as tests.** Running the code blocks in docs as tests. The compiler's own tests already run the docs' ([compilation](../deep-dives/compilation#docs-examples)); `nanyx test` could do the same for a package's.
 
 # Prior art
 

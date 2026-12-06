@@ -898,8 +898,43 @@ module Package =
     /// `buildReporting`, telling nobody.
     let build (package: Package) : PackageBuild = buildReporting CompileListener.none package
 
-    /// Checks every source file and every test file of `package` (see `withTests`), as `build` checks its sources; or
-    /// why the test host, found in `store`, can't be read.
+    /// `package`, under test (see `withTests`), with a module made up for each of its source files whose doc comments
+    /// have tests among its sources (see `DocTests`), after them.
+    let private withDocTests (package: Package) : Package =
+        let documented =
+            package.Sources
+            |> List.filter (fun file -> not (package.TestFiles |> List.exists (PackageModules.samePath file)))
+            |> List.choose (fun file -> PackageModules.declaredModule file |> Option.map (fun (moduleName, _) -> moduleName, file))
+            // A module split across files gets a made-up module for each of its files that has doc tests.
+            |> List.groupBy fst
+            |> List.collect (fun (moduleName, files) ->
+                files
+                |> List.fold (fun (made: DocTests.File list) (_, file) ->
+                    let madeUp = DocTests.moduleNameOf moduleName made.Length
+                    match DocTests.ofSource file moduleName madeUp (SharedFiles.readText file) with
+                    | Some docs -> made @ [ docs ]
+                    | None -> made) [])
+        { package with Sources = package.Sources @ (documented |> List.map _.Path) }
+
+    /// `diagnostics` with the places in doc tests' modules mapped back to the doc comments they are written in. Only
+    /// their errors are kept: a linter's rules, and the warnings about the imports every such module makes, are about
+    /// the made-up code, not the examples.
+    let private placed (diagnostics: Diagnostic list) =
+        diagnostics
+        |> List.filter (fun diagnostic ->
+            match diagnostic.Span with
+            | Some span when DocTests.isDocTestFile span.File -> Diagnostics.isError diagnostic
+            | _ -> true)
+        |> List.map DocTests.originalDiagnostic
+
+    /// `build` with its diagnostics `placed`.
+    let private docTestsPlaced (build: PackageBuild) : PackageBuild =
+        { build with
+            Results = build.Results |> List.map (fun (file, result) -> file, { result with Diagnostics = placed result.Diagnostics })
+            Diagnostics = placed build.Diagnostics |> List.distinct }
+
+    /// Checks every source file and every test file of `package` (see `withTests`), and the tests in its doc comments
+    /// (see `DocTests`), as `build` checks its sources; or why the test host, found in `store`, can't be read.
     let testBuild (store: PackageStore) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
         withTests store package
         |> Result.bind (fun underTest ->
@@ -909,7 +944,7 @@ module Package =
                 | Some inMemory -> Result.Ok { underTest with TestHost = Some (inMemory, hostPackage) }
                 | None -> Result.Error (Hosts.noFilesInMemory host)
             | _ -> Result.Ok underTest)
-        |> Result.map build
+        |> Result.map (withDocTests >> build >> docTestsPlaced)
 
     /// The modules of the package `build` built that mark a def `@test`, by name, in the order of its files, each with
     /// how many it marks.
@@ -941,7 +976,7 @@ module Package =
 
     /// The compile of the root a test build of the package `build` built (see `testBuild`) is compiled from, if its
     /// modules have tests: no file of the package's, compiled as `testRootIn` from `testRootSource`. Its `Typed.Tests`
-    /// are every test of the package, in the order its `@entry` counts them.
+    /// are every test of the package, in the order its `@entry` counts them, its doc tests as `DocTests.shown` shows them.
     let testResult (build: PackageBuild) : CompileResult option =
         match testModules build with
         | [] -> None
@@ -952,7 +987,11 @@ module Package =
             let packageModules = { packageModules with Files = packageModules.Files @ [ path ] }
             let result = Compiler.compileSourceIn packageModules Linters.none path (testRootSource counted)
             let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
-            Some { result with Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = inOrder typed.Tests }) }
+            // A doc test is shown by what it documents, at its block (see `DocTests.shown`).
+            Some
+                { result with
+                    Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = inOrder typed.Tests |> List.map DocTests.shown })
+                    Diagnostics = placed result.Diagnostics }
 
     /// `package` as `nanyx run --files-in-memory` builds it, if its host has a root for that: with that root's `run` in
     /// place of its host's (see `Host.InMemory`).

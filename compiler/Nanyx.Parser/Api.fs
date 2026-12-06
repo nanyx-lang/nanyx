@@ -4,7 +4,8 @@ module Parser.Program.Api
 
 open Parser.Program
 
-let internal normalizeSource (input: string) =
+/// `input` with its line endings `\n` and no whitespace at its end, as the parser reads it: the offsets of its spans are into this.
+let normalizeSource (input: string) =
     input.Replace("\r\n", "\n").Replace("\r", "\n").TrimEnd()
 
 /// Parses normalised source, returning the top-level items as written and the final state (`DescentTopLevel`), or the

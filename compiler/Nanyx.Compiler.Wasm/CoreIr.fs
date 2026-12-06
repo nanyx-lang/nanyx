@@ -159,10 +159,13 @@ type Place =
         member _.CompareTo _ = 0
 
 module Place =
-    /// The place of the source `span` starts at; none for a span the compiler made up.
+    /// The place of the source `span` starts at; none for a span the compiler made up. A place in the module made up
+    /// for a file's doc tests is the place in the doc comment it comes from (see `DocTests.originalSpan`).
     let ofSpan (span: Parser.Program.SourceSpan) : Place option =
         if Parser.Program.SourceSpan.isNone span then None
-        else Some { File = span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; InlinedAt = None }
+        else
+            let span = NyxCompiler.DocTests.originalSpan span
+            Some { File = span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; InlinedAt = None }
 
 /// The place the expressions made now come from: set by the lowering as it lowers each source expression, so that
 /// `Expr.make` gives every expression made from one its place; none outside the lowering.

@@ -215,7 +215,7 @@ internal static partial class CliCommands
             }
             else
             {
-                shell.Out.WriteLine($"{name} has no tests: mark a def @test to make it one");
+                shell.Out.WriteLine($"{name} has no tests: mark a def @test, or write a ```nanyx test block in a doc comment, to make one");
             }
 
             return 0;

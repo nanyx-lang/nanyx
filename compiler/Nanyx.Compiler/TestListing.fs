@@ -42,6 +42,7 @@ module TestListing =
                         | Some name, Some typed -> typed.Tests |> List.filter (fun test -> test.Module = name)
                         | _ -> [])
                     |> List.distinctBy (fun test -> test.Module, test.Name, test.Row)
+                    |> List.map DocTests.shown
                 { Built = true; Tests = tests })
 
     /// The tests of the script whose compile is `result` and whose full path is `file`: those it marks itself, not

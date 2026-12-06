@@ -214,6 +214,7 @@ in `Nanyx.Compiler.Wasm.Tests/Packages`, so no example needs the network. A stan
 | ` ```nanyx fragment ` | The block is part of a program: it uses names defined elsewhere, stands for code with `...`, or is one file of several. It is not compiled. |
 | ` ```nanyx skip=#123 ` | The block is a program the compiler gets wrong, until issue #123 is fixed. It is not compiled. When the issue is fixed, remove the tag. |
 | ` ```nanyx unformatted ` | The block is code shown as it was before formatting, on the [Formatter](../standard-tools/formatter) page. It is not compiled. |
+| ` ```nanyx test ` | The block is a [test in a doc comment](../tour/attributes#tests-in-doc-comments), shown inside the doc comment it is part of, in a block fenced with four backticks. It is not compiled on its own. |
 
 A block fenced ` ```nanyx ` must also be formatted, here and on every other docs page: a formatter test checks each one
 that parses and has no `-- error` comment ([Formatter](./formatter#the-repositorys-nanyx)), which leaves

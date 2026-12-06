@@ -16,6 +16,7 @@
     <Compile Include="IsSyntax.fs" />
     <Compile Include="TestRootSyntax.fs" />
     <Compile Include="TestCasesSyntax.fs" />
+    <Compile Include="DocTestSyntax.fs" />
     <Compile Include="TableSyntax.fs" />
     <Compile Include="Keywords.fs" />
     <Compile Include="LineTable.fs" />

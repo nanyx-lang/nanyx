@@ -76,7 +76,7 @@ let ``A type error in one module fails only the tests that reach it, and the oth
 let ``nanyx test says so when a package has no tests`` () =
     let outcome = testing [] [ "src/plain.nyx", "export module plain\n\nexport def one: int = 1\n" ]
     Assert.Equal(0, outcome.ExitCode)
-    Assert.Equal("tested has no tests: mark a def @test to make it one\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.Equal("tested has no tests: mark a def @test, or write a ```nanyx test block in a doc comment, to make one\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 let private geometryTests =
     """module geometry.tests
