@@ -22,7 +22,7 @@ export def allPieces: list(Piece) = [#beam, #crate, #tee, #lhook, #rhook, #lstep
 
 --| How many crates a load is.
 export def Piece.size: Piece -> int = { piece ->
-  list.length(Piece.cells(piece))
+  Piece.cells(piece).length
 }
 
 --| The side of the square box a load turns in: four for the beam, two for the crate and the
@@ -88,13 +88,11 @@ export def turned: Piece, list(Cell), Turn -> list(Cell) = { piece, cells, turn 
   def last = Piece.box(piece) - 1
 
   if piece is #crate then cells else
-    cells \map(
-      { cell ->
-        match turn
-          | #clockwise -> Cell(col = last - cell.row, row = cell.col)
-          | #anticlockwise -> Cell(col = cell.row, row = last - cell.col)
-      }
-    )
+    cells \map { cell ->
+      match turn
+        | #clockwise -> Cell(col = last - cell.row, row = cell.col)
+        | #anticlockwise -> Cell(col = cell.row, row = last - cell.col)
+    }
 }
 
 --| Where a turn tries a load, in order, until one fits: where it is, a column to the left or the
@@ -119,56 +117,47 @@ export def round: [Random] () -> list(Piece) = { _ ->
   that what is left always shows the load after.
 export def deal: [Random] list(Piece) -> (Piece, list(Piece)) = { bag ->
   match bag
-    | [piece, ...rest] -> (piece, if list.isEmpty(rest) then round() else rest)
+    | [piece, ...rest] -> (piece, if rest \isEmpty then round() else rest)
     | [] -> deal(round())
 }
 
 --| `piece`'s crates after `count` quarter turns `turn`.
 def spun: Piece, Turn, int -> list(Cell) = { piece, turn, count ->
-  list.fold(
-    list.replicate(turn, count = count)
-    Piece.cells(piece)
-    { cells, t -> turned(piece, cells, t) }
-  )
+  list.replicate(turn, count = count) \fold(Piece.cells(piece)) { cells, t ->
+    turned(piece, cells, t)
+  }
 }
 
 @test
 def `four turns either way bring each load back to where it started` = {
-  assert(allPieces \all({ p -> spun(p, #clockwise, 4) == Piece.cells(p) }))
-  assert(allPieces \all({ p -> spun(p, #anticlockwise, 4) == Piece.cells(p) }))
+  assert(allPieces \all { p -> spun(p, #clockwise, 4) == Piece.cells(p) })
+  assert(allPieces \all { p -> spun(p, #anticlockwise, 4) == Piece.cells(p) })
   assert(spun(#tee, #clockwise, 1) != Piece.cells(#tee))
 }
 
 @test
 def `a clockwise turn and an anticlockwise one undo each other` = {
   assert(
-    allPieces \all({ p -> turned(p, spun(p, #clockwise, 1), #anticlockwise) == Piece.cells(p) })
+    allPieces \all { p -> turned(p, spun(p, #clockwise, 1), #anticlockwise) == Piece.cells(p) }
   )
 }
 
 @test
 def `seven loads are four crates, the corner three` = {
-  assert(list.length(allPieces \filter({ p -> Piece.size(p) == 4 })) == 7)
+  assert(allPieces \count { p -> Piece.size(p) == 4 } == 7)
   assert(Piece.size(#corner) == 3)
 }
 
 --| The first `count` loads dealt from a new bag, with the seed `seed`.
 def dealt: int, int -> list(Piece) = { seed, count ->
-  random.seeded(
-    seed
-    {
-      def (_, pieces) = list.fold(
-        list.replicate((), count = count)
-        (round(), [])
-        { (bag, got), _ ->
-          def (piece, rest) = deal(bag)
-          (rest, [...got, piece])
-        }
-      )
-
-      pieces
+  random.seeded(seed) {
+    def (_, pieces) = list.replicate((), count = count) \fold((round(), [])) { (bag, got), _ ->
+      def (piece, rest) = deal(bag)
+      (rest, [...got, piece])
     }
-  )
+
+    pieces
+  }
 }
 
 @test
@@ -177,7 +166,7 @@ def `the bag deals every load once a round, the same for the same seed` = {
   assert(pieces == dealt(3, 24))
   assert(pieces != dealt(4, 24))
 
-  def rounds = list.chunks(pieces, 8)
-  assert(list.length(rounds) == 3)
-  assert(rounds \all({ r -> allPieces \all({ p -> list.contains(r, p) }) }))
+  def rounds = pieces \chunks(8)
+  assert(rounds.length == 3)
+  assert(rounds \all { r -> allPieces \all { p -> r \contains(p) } })
 }
