@@ -238,6 +238,7 @@ export const examplePackages = [
   { directory: "counter", title: "Counter", description: "A browser app under the browser host: a count, and buttons that add one to it and take one away." },
   { directory: "lostping", title: "Lost Ping", description: "A game under the browser host: an endless runner, the robot Ping jumping cables and ducking packets, played with keys or a tap, its rules tested with @test." },
   { directory: "stowage", title: "Stowage", description: "A game under the browser host: a falling-crate puzzle, loads of crates lowered into a ship's hold, each full row shipped, played with keys or pads, its rules tested with @test." },
+  { directory: "glowworm", title: "Glowworm", description: "A game under the browser host: a worm in a cave eating fireflies, a grid it crawls a cell at a time, steered with keys or buttons, its rules tested with @test." },
 ];
 
 /**

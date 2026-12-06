@@ -393,8 +393,10 @@ Ctrl, Alt or Meta is held; every other key does what it always does.
 so: its root element's key handlers jump and duck, a tap on the room jumps too, and the game moves on a tick each frame,
 `later({ sleep(16ms); #tick(run) })`, which `update` asks for again after each tick while the game runs.
 [`examples/stowage`](https://github.com/nanyx-lang/nanyx/tree/main/examples/stowage), a falling-crate puzzle, ticks
-only when its load is next due to fall, sleeping for the time left, so it draws a view only for a fall or a key. The
-[Demos](/demos) page has both to play.
+only when its load is next due to fall, sleeping for the time left, so it draws a view only for a fall or a key.
+[`examples/glowworm`](https://github.com/nanyx-lang/nanyx/tree/main/examples/glowworm), a worm crawling a grid, ticks
+only when the worm is next due to crawl, `later({ sleep(wait); #tick(run) })`, and keeps the turns pressed between two
+crawls, so that quick ones aren't lost. The [Demos](/demos) page has all three to play.
 
 ## Effects in `update`
 

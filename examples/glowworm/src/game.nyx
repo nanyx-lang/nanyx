@@ -1,0 +1,407 @@
+--| The rules of Glowworm: a worm crawls a cell at a time across a cave of 20 by 20 cells, eating
+  the fireflies that land in it. Each one makes it a segment longer and a little faster. It dies
+  when it runs into the cave's wall or into itself.
+
+  Everything here is pure but for where a firefly lands, which draws from `Random`, so a test runs
+  a game with `random.seeded` and gets the same one each time.
+module game
+
+import (
+  nanyx/math as (max, min)
+  nanyx/random as random & (Random)
+)
+
+--| A way the worm can crawl.
+export type Direction = #up | #down | #left | #right
+
+--| A cell of the cave, counted from its top left corner.
+export type Cell = (x: int, y: int)
+
+--| Where the game is: waiting for its first turn, running, paused, over, or won, with the cave full
+  of worm.
+export type Phase = #ready | #running | #paused | #over | #won
+
+--| A game: its phase; the worm, its head first; the way it last crawled; the turns asked for that
+  it hasn't made yet, the oldest first; where the firefly is; how long since it last crawled; how
+  many times it has crawled, which numbers its segments for the view; the score and the best score
+  so far; and `run`, which numbers the ticks that drive one stretch of running, so that a tick left
+  over from before a pause or a death is ignored.
+export type Game = (
+  phase: Phase
+  worm: list(Cell)
+  heading: Direction
+  turns: list(Direction)
+  firefly: Cell
+  due: Time(int)
+  moves: int
+  score: int
+  best: int
+  run: int
+)
+
+--| How many cells wide and tall the cave is.
+export def size: int = 20
+
+--| How long a new worm is.
+export def startLength: int = 3
+
+--| How long the worm takes to crawl a cell at first, how much quicker each segment it grows makes
+  it, and the quickest it gets.
+export def startInterval: Time(int) = 150ms
+export def speedUp: Time(int) = 4ms
+export def quickest: Time(int) = 70ms
+
+--| How many turns the worm keeps to make, so that two keys pressed in one crawl both count.
+export def turnsKept: int = 2
+
+--| How many cells the worm catches up in one tick that came late, after the page was busy.
+export def catchUp: int = 2
+
+--| The worm a new game starts with, lying in the middle of the cave and heading right.
+def startWorm: list(Cell) = [Cell(x = 9, y = 10), Cell(x = 8, y = 10), Cell(x = 7, y = 10)]
+
+--| A new game, ready to start, keeping `best`.
+export def Game.new: int -> Game = { best ->
+  Game(
+    phase = #ready
+    worm = startWorm
+    heading = #right
+    turns = []
+    firefly = Cell(x = 14, y = 10)
+    due = 0ms
+    moves = 0
+    score = 0
+    best = best
+    run = 0
+  )
+}
+
+--| The way opposite `direction`.
+export def opposite: Direction -> Direction = { direction ->
+  match direction
+    | #up -> #down
+    | #down -> #up
+    | #left -> #right
+    | #right -> #left
+}
+
+--| The cell next to `cell` in `direction`.
+export def Cell.next: Cell, Direction -> Cell = { cell, direction ->
+  match direction
+    | #up -> cell with (y = cell.y - 1)
+    | #down -> cell with (y = cell.y + 1)
+    | #left -> cell with (x = cell.x - 1)
+    | #right -> cell with (x = cell.x + 1)
+}
+
+--| Whether `cell` is in the cave, not in its wall.
+export def inCave: Cell -> bool = { cell ->
+  cell.x >= 0 and cell.x < size and cell.y >= 0 and cell.y < size
+}
+
+--| The worm's head.
+export def Game.head: Game -> Cell = { game ->
+  match list.head(game.worm)
+    | #some(head) -> head
+    | #empty -> Cell(x = 0, y = 0)
+}
+
+--| How long the worm of `game` takes to crawl a cell: quicker the longer it is.
+export def Game.interval: Game -> Time(int) = { game ->
+  max(quickest, startInterval - speedUp * (list.length(game.worm) - startLength))
+}
+
+--| How long until the worm crawls next, at least 1ms.
+export def Game.untilNext: Game -> Time(int) = { game ->
+  max(1ms, Game.interval(game) - game.due)
+}
+
+--| Every cell of the cave, row by row from the top.
+export def cells: list(Cell) = list.init(size * size, { i -> Cell(x = i % size, y = i // size) })
+
+--| Where a firefly lands: a cell of the cave the worm isn't in, at random, or `#full` when there is
+  none.
+export def landing: [Random] list(Cell) -> #some(Cell) | #full = { worm ->
+  def free = cells \filter({ c -> not list.contains(worm, c) })
+
+  match random.choose(free)
+    | #some(cell) -> #some(cell)
+    | #empty -> #full
+}
+
+--| A new game, running, with its first firefly landed, keeping the best score, on the next run of
+  ticks.
+def started: [Random] Game -> Game = { game ->
+  def fresh = Game.new(game.best)
+
+  match landing(fresh.worm)
+    | #some(cell) -> fresh with (phase = #running, firefly = cell, run = game.run + 1)
+    | #full -> fresh
+}
+
+--| What a start does: starts a game that is ready or over, and goes on with one that is paused.
+export def Game.start: [Random] Game -> Game = { game ->
+  match game.phase
+    | #ready | #over | #won -> started(game)
+    | #paused -> game with (phase = #running, run = game.run + 1)
+    | #running -> game
+}
+
+--| The worm told to turn `direction`: the turn is kept to make after those already kept, unless
+  it is the way the worm will already be heading, or back the way it came, which would crawl into
+  itself, or there are already [`turnsKept`] turns kept. A turn in a game that is ready starts it.
+export def Game.steer: [Random] Game, Direction -> Game = { game, direction ->
+  match game.phase
+    | #ready -> Game.steer(started(game), direction)
+    | #running ->
+      def last =
+        match list.last(game.turns)
+          | #some(turn) -> turn
+          | #empty -> game.heading
+
+      if direction == last or direction == opposite(last) or list.length(game.turns) >= turnsKept
+        then game
+        else game with (turns = [...game.turns, direction])
+    | _ -> game
+}
+
+--| Pauses a game that runs, and goes on with one that is paused, on a new run of ticks.
+export def Game.togglePause: Game -> Game = { game ->
+  match game.phase
+    | #running -> game with (phase = #paused)
+    | #paused -> game with (phase = #running, run = game.run + 1)
+    | _ -> game
+}
+
+--| Whether `game` wants ticks: while it runs.
+export def Game.ticking: Game -> bool = { game ->
+  game.phase is #running
+}
+
+--| The game after one crawl: the worm takes its next kept turn, if it has one, and its head moves a
+  cell on. Onto the firefly, the worm grows a segment, scores, and a new firefly lands; otherwise
+  its tail moves up after it. Into the wall, or into itself, the game is over, with the best score
+  kept. The tail's cell is free to crawl into, unless the worm is growing, since the tail leaves it.
+export def Game.crawl: [Random] Game -> Game = { game ->
+  def (heading, turns) =
+    match game.turns
+      | [turn, ...rest] -> (turn, rest)
+      | [] -> (game.heading, [])
+
+  def head = Cell.next(Game.head(game), heading)
+  def eats = head == game.firefly
+  def body = if eats then game.worm else list.dropLast(game.worm)
+  def turned = game with (heading = heading, turns = turns)
+
+  if not inCave(head) or list.contains(body, head) then turned with (
+    phase = #over
+    best = max(game.best, game.score)
+  ) else
+    def crawled = turned with (worm = [head, ...body], moves = game.moves + 1)
+
+    if not eats then crawled else
+      def score = game.score + 1
+      def fed = crawled with (score = score, best = max(game.best, score))
+
+      match landing(fed.worm)
+        | #some(cell) -> fed with (firefly = cell)
+        | #full -> fed with (phase = #won)
+}
+
+--| `game` after it has crawled each cell due, up to `left` cells.
+def crawlsDue: [Random] Game, int -> Game = { game, left ->
+  def interval = Game.interval(game)
+
+  if left == 0 or not (game.phase is #running) or game.due < interval then game else
+    crawlsDue(Game.crawl(game with (due = game.due - interval)), left - 1)
+}
+
+--| The game `elapsed` on: the worm crawls each cell that is due, but never more than [`catchUp`]
+  in one tick, so that it doesn't leap after the page was busy.
+export def Game.step: [Random] Game, Time(int) -> Game = { game, elapsed ->
+  if not (game.phase is #running) then game else
+    def stepped = crawlsDue(game with (due = game.due + elapsed), catchUp)
+    stepped with (due = min(stepped.due, Game.interval(stepped)))
+}
+
+--| `game` after `f`, with fireflies landing as the seed `seed` has them.
+def seeded: ([Random] () -> a), int -> a = { f, seed ->
+  random.seeded(seed, f)
+}
+
+--| A game running, with the worm `worm` heading `heading` and the firefly far from it.
+def running: list(Cell), Direction -> Game = { worm, heading ->
+  Game.new(0) with (
+    phase = #running
+    worm = worm
+    heading = heading
+    firefly = Cell(x = 0, y = 0)
+    run = 1
+  )
+}
+
+--| `game` after each of `count` steps of `each`.
+def stepped: Game, Time(int), int -> Game = { game, each, count ->
+  seeded({ list.fold(list.replicate(each, count = count), game, { g, t -> Game.step(g, t) }) }, 1)
+}
+
+@test
+def `the worm crawls a cell each interval, its tail following` = {
+  def game = running(startWorm, #right)
+
+  assert(stepped(game, 100ms, 1).worm == startWorm)
+
+  def moved = stepped(game, 150ms, 1)
+  assert(moved.worm == [Cell(x = 10, y = 10), Cell(x = 9, y = 10), Cell(x = 8, y = 10)])
+  assert(moved.due == 0ms)
+  assert(Game.head(stepped(game, 50ms, 9)) == Cell(x = 12, y = 10))
+}
+
+@test
+def `a late tick catches up two cells at most` = {
+  def game = stepped(running(startWorm, #right), 1s, 1)
+
+  assert(Game.head(game) == Cell(x = 11, y = 10))
+  assert(game.due == Game.interval(game))
+}
+
+@test
+def `a turn takes effect at the next crawl` = {
+  def turned = seeded({ Game.steer(running(startWorm, #right), #up) }, 1)
+
+  assert(turned.heading == #right)
+  assert(turned.turns == [#up])
+
+  def moved = stepped(turned, 150ms, 1)
+  assert(Game.head(moved) == Cell(x = 9, y = 9))
+  assert(moved.heading == #up)
+  assert(moved.turns == [])
+}
+
+@test
+def `the worm can't turn back into itself, nor keep a turn it is already making` = {
+  def game = running(startWorm, #right)
+  def steer = { g, d -> seeded({ Game.steer(g, d) }, 1) }
+
+  assert(steer(game, #left).turns == [])
+  assert(steer(game, #right).turns == [])
+  assert(steer(steer(game, #up), #up).turns == [#up])
+  assert(steer(steer(game, #up), #down).turns == [#up])
+}
+
+@test
+def `two quick turns in one crawl are both made, and a third is dropped` = {
+  def game = running(startWorm, #right)
+  def steer = { g, d -> seeded({ Game.steer(g, d) }, 1) }
+
+  -- Up then left, quicker than one crawl, turns the worm around without crawling into itself.
+  def twice = steer(steer(game, #up), #left)
+  assert(twice.turns == [#up, #left])
+  assert(steer(twice, #down).turns == [#up, #left])
+
+  def moved = stepped(twice, 150ms, 2)
+  assert(moved.phase == #running)
+  assert(Game.head(moved) == Cell(x = 8, y = 9))
+}
+
+@test
+def `a firefly makes the worm a segment longer, scores, and lands somewhere else` = {
+  def game = running(startWorm, #right) with (firefly = Cell(x = 10, y = 10), best = 4)
+  def fed = stepped(game, 150ms, 1)
+
+  assert(fed.worm == [Cell(x = 10, y = 10), ...startWorm])
+  assert(fed.score == 1)
+  assert(fed.best == 4)
+  assert(fed.firefly != Cell(x = 10, y = 10))
+  assert(not list.contains(fed.worm, fed.firefly))
+}
+
+@test
+def `a firefly never lands on the worm, the same for the same seed` = {
+  -- The worm fills every cell of the cave but its last row, and three cells of that.
+  def worm = list.take(cells, size * size - size + 3)
+  def lands = { seed -> seeded({ landing(worm) }, seed) }
+
+  def landsFree = { seed ->
+    match lands(seed)
+      | #some(cell) -> cell.y == size - 1 and cell.x >= 3 and lands(seed) == #some(cell)
+      | #full -> false
+  }
+
+  assert([1..50] \all(landsFree))
+
+  assert(seeded({ landing(cells) }, 1) == #full)
+}
+
+@test
+def `the worm dies at the cave's wall` = {
+  def edge = [Cell(x = 19, y = 4), Cell(x = 18, y = 4), Cell(x = 17, y = 4)]
+  def dead = stepped(running(edge, #right) with (score = 7, best = 3), 150ms, 1)
+
+  assert(dead.phase == #over)
+  assert(dead.best == 7)
+  assert(dead.worm == edge)
+
+  assert(
+    stepped(
+        running([Cell(x = 3, y = 0), Cell(x = 3, y = 1), Cell(x = 3, y = 2)], #up)
+        150ms
+        1
+      ).phase == #over
+  )
+}
+
+@test
+def `the worm dies crawling into itself, but not into the cell its tail leaves` = {
+  -- A worm curled into a square of four, its head at the top left, heading down to its tail.
+  def curled = [Cell(x = 5, y = 5), Cell(x = 6, y = 5), Cell(x = 6, y = 6), Cell(x = 5, y = 6)]
+  def chasing = stepped(running(curled, #down), 150ms, 1)
+
+  assert(chasing.phase == #running)
+  assert(Game.head(chasing) == Cell(x = 5, y = 6))
+
+  -- Longer, its head is at the top left of a square its body goes on past.
+  def longer = [...curled, Cell(x = 4, y = 6)]
+  assert(stepped(running(longer, #down), 150ms, 1).phase == #over)
+}
+
+@test
+def `the worm gets quicker as it grows, down to 70ms a cell` = {
+  def grown = { n -> running(list.init(n, { i -> Cell(x = i, y = 0) }), #left) }
+
+  assert(Game.interval(grown(3)) == 150ms)
+  assert(Game.interval(grown(8)) == 130ms)
+  assert(Game.interval(grown(200)) == quickest)
+}
+
+@test
+def `a pause stops the worm, and going on starts a new run of ticks` = {
+  def game = running(startWorm, #right)
+  def paused = Game.togglePause(game)
+
+  assert(stepped(paused, 150ms, 3) == paused)
+  assert(seeded({ Game.steer(paused, #up) }, 1) == paused)
+
+  def resumed = Game.togglePause(paused)
+  assert(resumed.phase == #running)
+  assert(resumed.run == game.run + 1)
+}
+
+@test
+def `a turn starts a ready game, and a start after a death begins again, keeping the best score` = {
+  def started = seeded({ Game.steer(Game.new(5), #down) }, 1)
+
+  assert(started.phase == #running)
+  assert(started.turns == [#down])
+  assert(started.run == 1)
+
+  def dead = started with (phase = #over, score = 9, best = 9)
+  assert(seeded({ Game.steer(dead, #up) }, 1) == dead)
+
+  def again = seeded({ Game.start(dead) }, 1)
+  assert(again.phase == #running)
+  assert(again.score == 0)
+  assert(again.best == 9)
+  assert(again.worm == startWorm)
+  assert(again.run == 2)
+}

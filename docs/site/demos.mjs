@@ -38,6 +38,14 @@ export const demos = [
       "A falling-crate puzzle: the crane lowers loads of crates into a ship's hold, and every row they fill is " +
       "shipped out. Slide, turn and drop them with the keys, or the pads on a phone.",
   },
+  {
+    name: "glowworm",
+    package: "examples/glowworm",
+    title: "Glowworm",
+    description:
+      "A worm crawls through a dark cave eating fireflies, a segment longer and a little faster for each one, until it " +
+      "runs into the wall or its own tail. The arrows or WASD steer it, and on a phone, a pad of buttons.",
+  },
 ];
 
 /** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */

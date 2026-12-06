@@ -1,0 +1,10 @@
+--| Glowworm, a worm in a dark cave eating fireflies: `nanyx run` in this directory serves it at
+  http://localhost:3000/, and `nanyx test` runs the tests of its rules.
+package = (name = "glowworm", version = "0.1.0", sources = ["src/**/*.nyx"])
+
+host = (
+  package = "nanyx.browser.host"
+  settings = (port = 3000, title = "Glowworm", stylesheets = ["glowworm.css"])
+)
+
+linters = [(package = "nanyx.lint")]
