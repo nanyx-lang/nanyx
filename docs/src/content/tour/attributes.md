@@ -227,6 +227,36 @@ Anything else, such as a list a function builds, is an error (`NYX0013`). A row 
 `#cases`. `#cases` goes with `#io` and `#crashes`, `@test(#io, #cases(rows))`, and each row then runs with the real
 contexts, or expects the crash.
 
+### Tests in doc comments
+
+A code block in a [doc comment](../getting-started/basics#doc-comments) fenced ```` ```nanyx test ```` is a test too:
+its code is what a `@test` def's block would be, `assert`s and all, so an example in the documentation is checked
+whenever the tests run.
+
+````nanyx fragment
+--| Doubles `n`.
+
+  ```nanyx test
+  assert(double(21) == 42)
+  ```
+export def double: int -> int = { n -> n * 2 }
+````
+
+It sees what its module exports and nothing else, as a user of the module would: its module is imported, unqualified
+and under the last part of its name, so the block can write `double(21)` or `geometry.double(21)`. An `import` at the
+top of the block imports another module for it. `@test`'s arguments follow `test`, as ```` ```nanyx test(#io) ```` and
+```` ```nanyx test(#crashes("no")) ````, and ```` ```nanyx test skip=#123 ```` is a test that doesn't run until issue
+#123 is fixed and the skip removed. A block fenced ```` ```nanyx fragment ```` is an example that isn't run.
+
+Each is named by what its comment documents and its number there, from 1, and reported at its line in the comment:
+
+```
+PASS geometry.double.`example 1`
+FAIL geometry.double.`example 2`  src/geometry.nyx:16:3
+```
+
+A block in the module's own doc comment is named by the module alone, `` geometry.`example 1` ``.
+
 ## `@allow(...)`
 
 Lets a definition break [linter](../standard-tools/official-linter) rules: before a def, a local one too, or a top-level type, it suppresses the diagnostics of the rules it names inside that definition. Each rule is written as its linter and its name, with no spaces around the `/`, and several are separated by commas. It is the only attribute a block can hold.

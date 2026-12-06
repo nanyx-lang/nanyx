@@ -641,6 +641,9 @@ let private docExampleKind (page: string) (line: int) (info: string) =
     | [ "nanyx"; "fragment" ] -> Fragment
     | [ "nanyx"; "unformatted" ] -> Unformatted
     | [ "nanyx"; tag ] when tag.StartsWith "skip=#" -> Skip(int (tag.Substring "skip=#".Length))
+    // A test block in a doc comment, which a page shows inside a doc comment fenced with four backticks: the doc comment
+    // is the example, and the block is part of it.
+    | "nanyx" :: test :: _ when test = "test" || test.StartsWith "test(" -> Fragment
     | _ -> failwith $"{page}:{line}: a docs example's fence is ```nanyx, ```nanyx fragment, ```nanyx skip=#<issue> or ```nanyx unformatted, not ```{info}"
 
 /// The ```nanyx blocks of the page at `path`, by the line of their opening fence.

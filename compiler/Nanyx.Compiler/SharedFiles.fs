@@ -12,9 +12,25 @@ module SharedFiles =
     let openRead (path: string) : FileStream =
         new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite ||| FileShare.Delete)
 
+    /// The files a build makes up rather than reads, by path, with their text: the modules of the tests in doc comments
+    /// (see `DocTests`). No file on disk has such a path.
+    let private generated = System.Collections.Concurrent.ConcurrentDictionary<string, string>(System.StringComparer.Ordinal)
+
+    /// Holds `text` as the made-up file at `path`, which `readText` then reads.
+    let generate (path: string) (text: string) = generated[path] <- text
+
+    /// The text of the made-up file at `path`, if a build made one up (see `generate`).
+    let tryGenerated (path: string) : string option =
+        match generated.TryGetValue path with
+        | true, text -> Some text
+        | _ -> None
+
     /// The text of `path`, as `File.ReadAllText` reads it (UTF-8 unless a byte order mark says otherwise), letting
-    /// another process write or delete it meanwhile.
+    /// another process write or delete it meanwhile; or of the file a build made up at `path` (see `generate`).
     let readText (path: string) : string =
+        match tryGenerated path with
+        | Some text -> text
+        | None ->
         use stream = openRead path
         use reader = new StreamReader(stream, Encoding.UTF8, true)
         reader.ReadToEnd()

@@ -203,6 +203,43 @@ each test at its index: its module, its name, and its file, line and column, eac
 place names it, its flags, and for a row of a test marked `#cases` (flag 8), its number and values. The runtime reads it
 with `TestTable.read`, to choose tests by name and to say where each is.
 
+# Tests in doc comments
+
+A code block fenced ```` ```nanyx test ```` in a doc comment is a test of the package's test build
+([Tests in doc comments](../tour/attributes#tests-in-doc-comments)). `Package.testBuild` gives each source file whose doc
+comments have one a module of its own, after the package's other files (`Package.withDocTests`), which `DocTests.ofSource`
+makes up from the blocks:
+
+```nanyx fragment
+module geometry.__docs
+import geometry
+import geometry as geometry
+
+@test
+def __doc0 = {
+  assert(double(21) == 42)
+}
+```
+
+It is an ordinary module of the package, so the rest of a test build treats it as it treats a test file: its tests get
+a `testDispatcher`, and the root imports it, after the package's files. It imports the documented module as a user does,
+so a block sees only what that exports, and the imports at the top of a block are its. `@test`'s argument is what follows
+`test` on the fence, and a block marked `skip=#<issue>` is left out. The defs are named `__doc0`, `__doc1` and so on
+(`DocTestSyntax`), which no source can write. A module split across files has a made-up module for each of its files
+with doc tests, `geometry.__docs`, `geometry.__docs2` and so on (`DocTests.moduleNameOf`).
+
+The made-up module has no file. Its path is the documented file's with `#docs` after it, and its text is held in
+`SharedFiles`' generated files, which `SharedFiles.readText` reads, and `PackageModules` reads its declaration from, as
+from any file. It is compiled from its own text, with spans into that text, since passes such as `Asserts` and `DbgSites`
+take an expression's text from the source by its span. Where a place leaves the compiler, it is mapped back to the doc
+comment by `DocTests.originalSpan`, from where each made-up line comes from: a line of a block is copied whole, so a
+place on it is the same place in the comment, and a line the module adds stands for the block's opening fence. The places
+mapped are a diagnostic's (`Package.testBuild` and `testResult`, which keep only a doc test's errors, not a linter's or the
+warnings about its imports), a crash's and an `assert`'s (`Place.ofSpan`, `PackageModules.placeOf`) and a `dbg`'s
+(`CoreIrLowerDbg.site`). `DocTests.shown` gives a test its name, its module and the documented name, as
+`` geometry.double.`example 1` ``, and its place, the fence, for the root's `Tests` and `TestListing`; the runner names
+a doc test's own frame in a stack as the test.
+
 # The runner
 
 `WasmTester.run`, in the runtime, runs the tests of a test build. It compiles the module once, with Wasmtime's epoch

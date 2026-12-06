@@ -75,6 +75,10 @@ module PackageModules =
     /// The module name the file at `filePath` declares as it is on disk, and whether it exports it; None if it declares
     /// none, and None in the outer option if it does not parse.
     let private readDeclaration (filePath: string) =
+        match SharedFiles.tryGenerated filePath with
+        | Some text ->
+            parse filePath text |> Option.map (fun (declaration, exported, _) -> declaration |> Option.map (fun (name, _) -> name, exported))
+        | None ->
         let info = FileInfo filePath
         match declaredNames.TryGetValue filePath with
         | true, (written, length, declared) when written = info.LastWriteTimeUtc && length = info.Length -> declared
@@ -217,8 +221,10 @@ module PackageModules =
         |> List.distinct
 
     /// Where `span` is, as a program that names its files from `root` writes a place in a message: `file:line:column: `,
-    /// the file as `shownFile` names it, or the line and column alone for a span with no file.
+    /// the file as `shownFile` names it, or the line and column alone for a span with no file. A place in a doc test is
+    /// in its doc comment (see `DocTests.originalSpan`).
     let placeOf (root: string option) (span: SourceSpan) =
+        let span = DocTests.originalSpan span
         if span.File = "" then $"{span.StartLine + 1}:{span.StartColumn + 1}: "
         else $"{shownFile root span.File}:{span.StartLine + 1}:{span.StartColumn + 1}: "
 
