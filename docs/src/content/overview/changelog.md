@@ -8,6 +8,24 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.78.0
+
+*6 December 2026*
+
+Browser apps hear pointers, so a phone's on-screen buttons can be held, and the fourth demo walks through a library in
+3D drawn with nothing but CSS.
+
+**Standard library**
+
+- `nanyx.html` has `onPointerDown` and `onPointerUp`, for the mouse, a pen or a finger. A pointer that leaves the element
+  or is cancelled lets go, and the page doesn't scroll or zoom under a held button ([Pointers](../advanced/hosts#pointers)).
+
+**Tools**
+
+- A new demo, Overdue: at closing time in an old library, find the stray books and bring them to the returns desk before
+  the doors lock. It's drawn in 3D with CSS transforms, its level a `lazy` part, so a frame sends about 500 bytes, and
+  it plays on a phone with a held pad ([/demos](https://nanyx.dev/demos)).
+
 # 0.77.0
 
 *6 December 2026*
