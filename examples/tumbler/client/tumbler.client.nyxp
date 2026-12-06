@@ -1,0 +1,16 @@
+--| Tumbler's page, under the browser host. The server serves it, beside its API, so it calls the
+  server on the page's own origin: run `nanyx run --watch` in `../server`, not here.
+package = (name = "tumbler.client", version = "0.1.0", sources = ["src/**/*.nyx"])
+
+host = (
+  package = "nanyx.browser.host"
+  settings = (title = "Tumbler", stylesheets = ["tumbler.css"])
+)
+
+dependencies = [
+  (package = "tumbler.shared", from = #path("../shared"))
+  (package = "nanyx.json", from = #version("0.5"))
+  (package = "nanyx.http")
+]
+
+linters = [(package = "nanyx.lint")]

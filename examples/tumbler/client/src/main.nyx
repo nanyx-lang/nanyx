@@ -1,0 +1,273 @@
+--| Tumbler's page, a word-guessing game: find the five-letter word a vault is locked with in six
+  picks. The server opens the vaults and scores the picks, and only it knows the words
+  (`tumbler.server`); the page keeps the board, refuses a pick that isn't a word at once, and
+  draws it all (`board`, `stats`, `view`).
+
+  There is no tick: every change comes from a key, a click or the server's answer. [`step`] says
+  what a message does to the model and what to ask the server, purely, and `update` asks it with
+  `later`, whose answer comes back as a message.
+module main
+
+import (
+  board
+  nanyx.http/client as http & (HttpError)
+  nanyx.json/json as json
+  stats
+  tumbler.shared/api as (NewVault, PickAsked, Problem, Scored, Vault, VaultKind)
+  view
+)
+
+--| The model: what the page shows, and the record of this visit.
+type Model = (screen: Screen, stats: Stats)
+
+--| What to ask the server: nothing, to open a vault of a kind, or to score a word in the vault
+  with the id given.
+type Ask = #none | #open(VaultKind) | #pick(string, string)
+
+--| The board after a message about it, and the word to send the server, if any.
+def played: Board, Msg -> (Board, (#send(string) | #none)) = { board, msg ->
+  match msg
+    | #letter(letter) -> (Board.type(board, letter), #none)
+    | #erase -> (Board.erase(board), #none)
+    | #submit -> Board.submit(board)
+    | #retry -> Board.retry(board)
+    | #scored(id, scored) -> (
+      (if id == board.vault.vault then Board.scored(board, scored) else board)
+      #none
+    )
+    | #unknown(id) -> ((if id == board.vault.vault then Board.unknown(board) else board), #none)
+    | #failed(id, why) -> (
+      (if id == board.vault.vault then Board.failed(board, why) else board)
+      #none
+    )
+    | _ -> (board, #none)
+}
+
+--| What a message does, and what to ask the server: a start opens a vault, keeping the record, as
+  Enter does in the lobby or once a vault is finished; the server's vault becomes the board; and
+  any other message plays the board, counting it in the record if that finishes it.
+def step: Model, Msg -> (Model, Ask) = { model, msg ->
+  match (model.screen, msg)
+    | (#opening, #opened(vault)) -> (model with (screen = #vault(Board.new(vault))), #none)
+    | (#opening, #unopened(why)) -> (model with (screen = #lobby(#some(why))), #none)
+    | (#opening, _) -> (model, #none)
+    | (_, #start(kind)) -> (model with (screen = #opening), #open(kind))
+    | (#lobby(_), #submit) -> (model with (screen = #opening), #open(#random))
+    | (#lobby(_), _) -> (model, #none)
+    | (#vault(board), _) ->
+      if Board.over(board) and msg is #submit then (
+        model with (screen = #opening)
+        #open(#random)
+      ) else
+        match played(board, msg)
+          | (next, sent) ->
+            def screened = Model(
+              screen = #vault(next)
+              stats = Stats.after(model.stats, board, next)
+            )
+
+            match sent
+              | #send(word) -> (screened, #pick(board.vault.vault, word))
+              | #none -> (screened, #none)
+}
+
+--| What a message does: [`step`]'s model, after asking the server what it says to, in a task
+  whose answer comes back as a message.
+def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
+  match step(model, msg)
+    | (next, ask) ->
+      -- `later` is called here, not in a function of its own, which can't be compiled yet (#3756).
+      match ask
+        | #open(kind) ->
+          def body = NewVault(kind = kind) \json.encode \orCrash("a new vault is written as JSON")
+          later({ openedBy(http.post("/api/vaults", body)) })
+        | #pick(id, word) ->
+          def body = PickAsked(word = word) \json.encode \orCrash("a pick is written as JSON")
+          later({ scoredBy(id, http.post("/api/vaults/{id}/picks", body)) })
+        | #none -> ()
+
+      next
+}
+
+--| Why the server's answer `response` isn't what was asked for: its error, or its status, or that
+  it gave none.
+def whyNot: (#some(Response) | HttpError) -> string = { response ->
+  match response
+    | #some(answer) ->
+      match json.decode(type Problem, answer.body)
+        | #some(problem) -> problem.error
+        | _ -> "status {answer.status}"
+    | #timeout -> "it timed out"
+    | #connectionFailed(_) | #cancelled -> "no connection"
+    | e -> "{e}"
+}
+
+--| The message of the server's answer to opening a vault: the vault, or why there isn't one.
+def openedBy: (#some(Response) | HttpError) -> Msg = { response ->
+  match response
+    | #some(answer) ->
+      if answer.status != 201 then #unopened(whyNot(response)) else
+        match json.decode(type Vault, answer.body)
+          | #some(vault) -> #opened(vault)
+          | failure -> #unopened(json.describe(failure))
+    | _ -> #unopened(whyNot(response))
+}
+
+--| The message of the server's answer to a pick in the vault `id`: its marks, a refusal of a word
+  that isn't one, or why it wasn't answered.
+def scoredBy: string, (#some(Response) | HttpError) -> Msg = { id, response ->
+  match response
+    | #some(answer) ->
+      if answer.status == 422 then #unknown(id) else
+        if answer.status != 200 then #failed(id, whyNot(response)) else
+          match json.decode(type Scored, answer.body)
+            | #some(scored) -> #scored(id, scored)
+            | failure -> #failed(id, json.describe(failure))
+    | _ -> #failed(id, whyNot(response))
+}
+
+@entry
+def main = (
+  init = Model(screen = #lobby(#none), stats = Stats.empty)
+  update = update
+  view = { model -> view(model.screen, model.stats) }
+)
+
+-- Tests ------------------------------------------------------------------------------------------
+
+--| The page at first, as `main`'s `init` has it, for the tests, which can't read `Stats.empty` yet
+  (#3845).
+def start: Model = Model(
+  screen = #lobby(#none)
+  stats = Stats(played = 0, opened = 0, streak = 0, best = 0, spread = [0, 0, 0, 0, 0, 0])
+)
+
+--| A vault, as the server opens one.
+def vault: Vault = Vault(vault = "0123456789abcdef", name = "A random vault", picks = 6)
+
+--| A response of the server's, with the status `status` and the JSON `body`.
+def served: int, string -> #some(Response) | HttpError = { status, body ->
+  #some(Response(status = status, headers = [("content-type", "application/json")], body = body))
+}
+
+--| The model after each of `msgs`, the asks along the way dropped.
+def stepped: Model, list(Msg) -> Model = { model, msgs ->
+  msgs \fold(
+    model
+    { m, msg -> match step(m, msg)
+        | (next, _) -> next
+    }
+  )
+}
+
+--| The ask of `msg` in `model`.
+def asked: Model, Msg -> Ask = { model, msg ->
+  match step(model, msg)
+    | (_, ask) -> ask
+}
+
+@test
+def `a start asks the server for a vault, and its answer opens the board` = {
+  assert(asked(start, #start(#daily)) == #open(#daily))
+  assert(asked(start, #submit) == #open(#random))
+
+  def opening = stepped(start, [#start(#daily)])
+  assert(opening.screen == #opening)
+  assert(asked(opening, #letter("a")) == #none)
+
+  def body = '{"vault":"0123456789abcdef","name":"A random vault","picks":6}'
+  assert(openedBy(served(201, body)) == #opened(vault))
+  assert(stepped(opening, [#opened(vault)]).screen == #vault(Board.new(vault)))
+
+  assert(openedBy(#timeout) == #unopened("it timed out"))
+  assert(openedBy(served(500, '{"error":"The store is full"}')) == #unopened("The store is full"))
+  assert(stepped(opening, [#unopened("it timed out")]).screen == #lobby(#some("it timed out")))
+}
+
+@test
+def `a word is sent to the server, and its answers are read as marks, refusals or failures` = {
+  def opened = stepped(start, [#start(#random), #opened(vault)])
+
+  def typed = stepped(
+    opened
+    [#letter("c"), #letter("r"), #letter("a"), #letter("n"), #letter("e")]
+  )
+
+  assert(asked(typed, #submit) == #pick("0123456789abcdef", "crane"))
+
+  -- A word that isn't one is refused here, and nothing is asked.
+  def notAWord = stepped(
+    opened
+    [#letter("c"), #letter("r"), #letter("a"), #letter("n"), #letter("y")]
+  )
+
+  assert(asked(notAWord, #submit) == #none)
+
+  def body = '{"marks":["dead","dead","loose","dead","loose"],"phase":"picking","left":5}'
+  def marks = [#dead, #dead, #loose, #dead, #loose]
+  def scored = Scored(marks = marks, phase = #picking, left = 5, answer = #none)
+  assert(scoredBy("v", served(200, body)) == #scored("v", scored))
+  assert(scoredBy("v", served(422, '{"error":"Not a word the locksmith knows"}')) == #unknown("v"))
+
+  assert(
+    scoredBy("v", served(409, '{"error":"This vault is finished"}')) ==
+      #failed("v", "This vault is finished")
+  )
+
+  assert(scoredBy("v", #connectionFailed("refused")) == #failed("v", "no connection"))
+  assert(scoredBy("v", served(200, '{}')) is #failed("v", _))
+
+  def answered = stepped(typed, [#submit, #scored("0123456789abcdef", scored)])
+
+  match answered.screen
+    | #vault(board) ->
+      assert(Board.used(board) == 1)
+      assert(board.typing == "")
+    | _ -> assert(false)
+
+  -- An answer about another vault, from before a new one was opened, is dropped.
+  def stale = stepped(typed, [#submit, #scored("fedcba9876543210", scored)])
+  assert(stepped(typed, [#submit]) == stale)
+}
+
+@test
+def `a pick the server doesn't answer is sent again with Try again` = {
+  def opened = stepped(start, [#start(#random), #opened(vault)])
+
+  def typed = stepped(
+    opened
+    [#letter("c"), #letter("r"), #letter("a"), #letter("n"), #letter("e")]
+  )
+
+  def failed = stepped(typed, [#submit, #failed("0123456789abcdef", "no connection")])
+
+  match failed.screen
+    | #vault(board) -> assert(board.sending == #failed("crane", "no connection"))
+    | _ -> assert(false)
+
+  assert(asked(failed, #retry) == #pick("0123456789abcdef", "crane"))
+}
+
+@test
+def `a finished vault is counted once, and Enter then opens a random one` = {
+  def opened = stepped(start, [#start(#random), #opened(vault)])
+
+  def typed = stepped(
+    opened
+    [#letter("a"), #letter("b"), #letter("b"), #letter("e"), #letter("y")]
+  )
+
+  def scored = Scored(
+    marks = [#set, #set, #set, #set, #set]
+    phase = #opened
+    left = 5
+    answer = #none
+  )
+
+  def won = stepped(typed, [#submit, #scored("0123456789abcdef", scored)])
+
+  assert(won.stats.played == 1)
+  assert(won.stats.opened == 1)
+  assert(stepped(won, [#letter("a")]).stats == won.stats)
+  assert(asked(won, #submit) == #open(#random))
+}
