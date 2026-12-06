@@ -1,0 +1,388 @@
+--| The rules of Overdue: it is closing time at the library, and the last volunteer walks the
+  stacks to find the books left lying about and bring them back to the returns desk before the
+  doors lock.
+
+  Everything here is pure. The player is a circle on the floor plan, which walks and turns by the
+  controls held, by the time each step takes, and stops at the shelves, sliding along them.
+module game
+
+import (
+  nanyx/math as math & (max, min)
+  level
+  units
+)
+
+--| What the player can hold down: walk forward or back, step to the left or the right, turn left
+  or right.
+export type Control = #forward | #back | #stepLeft | #stepRight | #turnLeft | #turnRight
+
+--| The controls held down now.
+export type Held = (
+  forward: bool
+  back: bool
+  stepLeft: bool
+  stepRight: bool
+  turnLeft: bool
+  turnRight: bool
+)
+
+--| Nothing held down.
+export def nothingHeld: Held = Held(
+  forward = false
+  back = false
+  stepLeft = false
+  stepRight = false
+  turnLeft = false
+  turnRight = false
+)
+
+--| Where the game is: waiting for the first control, being played, paused, or over, won with
+  every book returned or lost with the doors locked.
+export type Phase = #ready | #playing | #paused | #won | #lost
+
+--| The player: where they stand on the plan, across and down it, and which way they face.
+export type Player = (x: Distance, z: Distance, facing: Angle)
+
+--| A game: its floor plan, its phase, the player, the controls held, the books still lying about,
+  how many have been picked up, the time left till the doors lock, and `run`, which numbers the
+  ticks that drive one stretch of play, so that a tick left over from before a pause is ignored.
+export type Game = (
+  level: Level
+  phase: Phase
+  player: Player
+  held: Held
+  books: list(Spot)
+  carried: int
+  left: Time(int)
+  run: int
+)
+
+--| How fast the player walks and turns.
+export def walkSpeed: Speed(float) = 250px / 1s
+export def turnSpeed: Turning(float) = 120deg / 1s
+
+--| How far the player is from the middle of themselves to a shelf they stand against, and how
+  near they must come to a book to pick it up.
+export def radius: Distance = 20px
+export def reach: Distance = 40px
+
+--| How long the library stays open once the player starts.
+export def closingTime: Time(int) = 150s
+
+--| The longest step the game takes at once: a longer one, after the page was busy, is cut to it.
+export def longestStep: Time(int) = 50ms
+
+--| A new game of `level`, ready to start: the player at the start, facing down the plan.
+export def Game.new: Level -> Game = { level ->
+  def start = centreOf(level.start)
+
+  Game(
+    level = level
+    phase = #ready
+    player = Player(x = start.0, z = start.1, facing = 180deg)
+    held = nothingHeld
+    books = level.books
+    carried = 0
+    left = closingTime
+    run = 0
+  )
+}
+
+--| `held` with `control` held down, or let go.
+def holding: Held, Control, bool -> Held = { held, control, down ->
+  match control
+    | #forward -> held with (forward = down)
+    | #back -> held with (back = down)
+    | #stepLeft -> held with (stepLeft = down)
+    | #stepRight -> held with (stepRight = down)
+    | #turnLeft -> held with (turnLeft = down)
+    | #turnRight -> held with (turnRight = down)
+}
+
+--| A control pressed: held down from now, and the first starts a game that is ready.
+export def Game.press: Game, Control -> Game = { game, control ->
+  def held = holding(game.held, control, true)
+
+  match game.phase
+    | #ready -> game with (phase = #playing, held = held, run = game.run + 1)
+    | #playing -> game with (held = held)
+    | _ -> game
+}
+
+--| A control let go.
+export def Game.release: Game, Control -> Game = { game, control ->
+  game with (held = holding(game.held, control, false))
+}
+
+--| Pauses a game being played, and goes on with one that is paused, on a new run of ticks, with
+  nothing held, since a key let go while paused wasn't heard.
+export def Game.togglePause: Game -> Game = { game ->
+  match game.phase
+    | #playing -> game with (phase = #paused)
+    | #paused -> game with (phase = #playing, held = nothingHeld, run = game.run + 1)
+    | _ -> game
+}
+
+--| A new game of the same plan, ready to start, on a new run of ticks.
+export def Game.restart: Game -> Game = { game ->
+  Game.new(game.level) with (run = game.run + 1)
+}
+
+--| Whether `game` wants ticks: while it is being played.
+export def Game.ticking: Game -> bool = { game ->
+  game.phase == #playing
+}
+
+--| `1.0` for `on`, `0.0` for not.
+def one: bool -> float = { on ->
+  if on then 1.0 else 0.0
+}
+
+--| Whether a player at `x` and `z`, a square `radius` either side, overlaps a shelf of `level`.
+export def overlapsShelf: Level, Distance, Distance -> bool = { level, x, z ->
+  def low = 0.001px
+
+  [
+    spotAt(x - radius, z - radius)
+    spotAt(x + radius - low, z - radius)
+    spotAt(x - radius, z + radius - low)
+    spotAt(x + radius - low, z + radius - low)
+  ]
+    \any({ spot -> Level.blocks(level, spot) })
+}
+
+--| Where `at`, a place along one axis, stops when moving `by` along it would take a player `radius`
+  wide into a shelf, the shelf's edge being on a cell's: against that edge.
+def stopped: Distance, Distance -> Distance = { at, by ->
+  def moved = at + by
+
+  def edgeBefore: Distance -> Distance = { d ->
+    int.toFloat(float.toInt(d / cellSize, #floor)) * cellSize
+  }
+
+  if by > 0px
+    then edgeBefore(moved + radius) - radius
+    else edgeBefore(moved - radius) + cellSize + radius
+}
+
+--| The player moved `dx` across the plan and then `dz` down it, each stopped at a shelf on its own,
+  so that a move into a shelf at a slant slides along it, and a move into a corner stops on both.
+export def Player.moved: Player, Level, Distance, Distance -> Player = { player, level, dx, dz ->
+  def x =
+    if not overlapsShelf(level, player.x + dx, player.z)
+      then player.x + dx
+      else stopped(player.x, dx)
+
+  def z = if not overlapsShelf(level, x, player.z + dz)
+    then player.z + dz
+    else stopped(player.z, dz)
+
+  player with (x = x, z = z)
+}
+
+--| The player `span` on, walking and turning by the controls `held`: forward and back along the
+  way they face, to the side square to it, at the same speed on a slant, and turning at the same
+  speed whatever else they do.
+export def Player.walked
+  : Player, Level, Held, Time(float) -> Player
+  = { player, level, held, span ->
+    def turning = one(held.turnRight) - one(held.turnLeft)
+    def facing = player.facing + turnSpeed * span * turning
+    def ahead = one(held.forward) - one(held.back)
+    def aside = one(held.stepRight) - one(held.stepLeft)
+    def slant = if ahead != 0.0 and aside != 0.0 then math.sqrt(0.5) else 1.0
+    def step = walkSpeed * span * slant
+    def a = radians(facing)
+    def dx = step * (math.sin(a) * ahead + math.cos(a) * aside)
+    def dz = step * (math.sin(a) * aside - math.cos(a) * ahead)
+    Player.moved(player with (facing = facing), level, dx, dz)
+  }
+
+--| Whether a book at `spot` is within `reach` of the player.
+export def withinReach: Player, Spot -> bool = { player, spot ->
+  def centre = centreOf(spot)
+  def dx = centre.0 - player.x
+  def dz = centre.1 - player.z
+  dx * dx + dz * dz <= reach * reach
+}
+
+--| The game `elapsed` on, `elapsed` cut to [`longestStep`]: the player walks, picks up the books
+  within reach, and the time left runs down. Every book picked up and the player at the desk wins
+  the game; the time run out loses it.
+export def Game.step: Game, Time(int) -> Game = { game, elapsed ->
+  if game.phase != #playing then game else
+    def t = min(elapsed, longestStep)
+    def player = Player.walked(game.player, game.level, game.held, int.toFloat(t))
+    def picked = game.books \filter({ spot -> withinReach(player, spot) })
+    def books = game.books \filter({ spot -> not withinReach(player, spot) })
+    def left = max(0ms, game.left - t)
+    def home = list.isEmpty(books) and spotAt(player.x, player.z) == game.level.desk
+
+    def phase =
+      if home then #won else if left == 0ms then #lost else #playing
+
+    game with (
+      phase = phase
+      player = player
+      books = books
+      carried = game.carried + list.length(picked)
+      left = left
+    )
+}
+
+--| A plan for the tests: a room of four by three cells, with the start at the top left, a book
+  beside it and the desk at the bottom right.
+def room: Level = Level.of("room", ["######", "#Sb..#", "#....#", "#...D#", "######"])
+
+--| A game of `level` being played, with `held` held, the player facing up the plan.
+def playingIn: Level, Held -> Game = { level, held ->
+  def game = Game.new(level)
+  game with (phase = #playing, held = held, run = 1, player = game.player with (facing = 0deg))
+}
+
+--| A game of the room being played, with `held` held, the player facing up the plan.
+def playing: Held -> Game = { held ->
+  playingIn(room, held)
+}
+
+--| `game` after `count` steps of `each`.
+def stepped: Game, Time(int), int -> Game = { game, each, count ->
+  list.fold(list.replicate(each, count = count), game, { g, t -> Game.step(g, t) })
+}
+
+@test
+def `the first control starts the game, and a tick of a game not being played changes nothing` = {
+  def ready = Game.new(room)
+
+  assert(Game.step(ready, 16ms) == ready)
+  assert(Game.press(ready, #forward).phase == #playing)
+  assert(Game.press(ready, #forward).held.forward)
+}
+
+@test
+def `walking forward moves the player 250px a second the way they face, and turning 120deg a second` = {
+  def open = Level.of(
+    "open"
+    ["#######", "#.....#", "#.....#", "#..S..#", "#.....#", "#...D.#", "#######"]
+  )
+
+  def start = playingIn(open, nothingHeld)
+  def walked = stepped(start with (held = nothingHeld with (forward = true)), 40ms, 5)
+
+  assert(walked.player.z > start.player.z - 50.001px)
+  assert(walked.player.z < start.player.z - 49.999px)
+  assert(walked.player.x == start.player.x)
+
+  def turned = stepped(start with (held = nothingHeld with (turnRight = true)), 50ms, 15)
+  assert(turned.player.facing > 89.999deg)
+  assert(turned.player.facing < 90.001deg)
+}
+
+@test
+def `a long step is cut to 50ms` = {
+  def start = playing(nothingHeld with (back = true))
+  assert(Game.step(start, 1s).player == Game.step(start, 50ms).player)
+  assert(Game.step(start, 1s).left == closingTime - 50ms)
+}
+
+@test
+def `the player stops at a shelf, 20px from it` = {
+  -- Facing up from the start, the shelf's edge is at the top of the room, 100px.
+  def stopped = stepped(playing(nothingHeld with (forward = true)), 50ms, 20)
+
+  assert(stopped.player.z == 100px + radius)
+}
+
+@test
+def `walking into a shelf at a slant slides along it` = {
+  -- Up and to the right, into the top wall: the player stops against it, and goes on to the right
+  -- at the speed of the walk's sideways part, 250px a second over the square root of two.
+  def start = playing(nothingHeld with (forward = true, stepRight = true))
+  def slid = stepped(start, 50ms, 10)
+
+  assert(slid.player.z == 100px + radius)
+  assert(slid.player.x > start.player.x + 88px)
+  assert(slid.player.x < start.player.x + 89px)
+}
+
+@test
+def `in a corner the player stops on both sides, and walks out of it again` = {
+  def cornered = stepped(playing(nothingHeld with (forward = true, stepLeft = true)), 50ms, 20)
+
+  assert(cornered.player.z == 100px + radius)
+  assert(cornered.player.x == 100px + radius)
+
+  def out = stepped(cornered with (held = nothingHeld with (back = true)), 50ms, 4)
+  assert(out.player.z > cornered.player.z + 40px)
+}
+
+@test
+def `the player can't slip past a shelf's corner` = {
+  -- A pillar at the middle of the room: walking down past its corner, the player's side meets it.
+  def pillar = Level.of("pillar", ["#####", "#S..#", "#.#.#", "#..D#", "#####"])
+  def start = playingIn(pillar, nothingHeld)
+
+  def beside = start with (
+    player = start.player with (x = 200px - radius + 5px, z = 150px)
+    held = nothingHeld with (back = true)
+  )
+
+  def walked = stepped(beside, 50ms, 10)
+
+  assert(walked.player.z == 200px - radius)
+  assert(not overlapsShelf(pillar, walked.player.x, walked.player.z))
+}
+
+@test
+def `a book within 40px is picked up, once, and one further isn't` = {
+  def start = playing(nothingHeld with (stepRight = true))
+
+  assert(not withinReach(start.player, Spot(column = 2, row = 1)))
+
+  def picked = stepped(start, 50ms, 6)
+  assert(picked.books == [])
+  assert(picked.carried == 1)
+  assert(stepped(picked, 50ms, 6).carried == 1)
+}
+
+@test
+def `the doors lock when the time runs out, which loses the game` = {
+  def late = playing(nothingHeld) with (left = 30ms)
+
+  assert(Game.step(late, 16ms).phase == #playing)
+  assert(stepped(late, 16ms, 2).phase == #lost)
+  assert(stepped(late, 16ms, 2).left == 0ms)
+}
+
+@test
+def `the game is won at the desk with every book, and not without them` = {
+  def desk = centreOf(room.desk)
+  def there = playing(nothingHeld) with (player = Player(x = desk.0, z = desk.1, facing = 0deg))
+
+  assert(Game.step(there, 16ms).phase == #playing)
+  assert(Game.step(there with (books = []), 16ms).phase == #won)
+}
+
+@test
+def `a pause stops the clock, and going on lets go of every control, on a new run of ticks` = {
+  def held = playing(nothingHeld with (forward = true))
+  def paused = Game.togglePause(held)
+
+  assert(Game.step(paused, 16ms) == paused)
+
+  def going = Game.togglePause(paused)
+  assert(going.phase == #playing)
+  assert(going.held == nothingHeld)
+  assert(going.run == held.run + 1)
+}
+
+@test
+def `a restart is a new game of the same plan, ready, on a new run of ticks` = {
+  def over = playing(nothingHeld) with (phase = #lost, books = [], carried = 1, left = 0ms)
+  def again = Game.restart(over)
+
+  assert(again.phase == #ready)
+  assert(again.books == room.books)
+  assert(again.left == closingTime)
+  assert(again.run == over.run + 1)
+}
