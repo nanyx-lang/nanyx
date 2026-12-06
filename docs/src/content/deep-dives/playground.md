@@ -348,7 +348,19 @@ downloads it from the release named by `playgroundRelease` in `docs/site/playgro
 named, and unpacks it into `public/playground/compiler`, so the site serves the compiler at `/playground/compiler/`;
 `compiler.js` fetches its files from beside itself, so it works from there. Moving the playground on to a newer
 release is changing that line, after the release is published: a build that names a release without the asset fails.
-It names release 0.73.0. A release is due whenever the tour uses something the named release can't compile: the page test's run of every example fails until one is out and named here. When it is `null`, the build unpacks nothing and the page says its
+It names release 0.75.0. A release is due whenever the tour uses something the named release can't compile: the page test's run of every example fails until one is out and named here. When it is `null`, the build unpacks nothing and the page says its
 compiler isn't on the site. To build the site with a compiler you built
 yourself, set `NANYX_BROWSER_ZIP` to its zip.
+
+**The demos.** The site's [demos](/demos), browser apps of the repository's `examples` directory, are built the same
+way: `docs/site/demos.mjs` names each one, `lost-ping` for `examples/lostping`, and the `Browser test` job builds each
+with the compiler it has just tested, `nanyx build --release`, into a directory of the demo's name, zips them as
+`nanyx-demos.zip`, builds the site with it and checks each demo's page there, and the `Release` job attaches it to the
+release. The docs build unpacks the asset of the release `playgroundRelease` names into `public/demos`, so a demo runs
+on the playground's release, and gives each demo's page a `<base>` of its own directory, since it is served at
+`/demos/<name>`, with no slash after it, and names its scripts relative to itself. A release without the asset has no
+demos, and `/demos` lists only those the build unpacked, so the site never links to a demo it doesn't have. `vercel.json`
+serves `/demos/` cross-origin isolated, which the browser host's worker needs to wait, and links to a demo load it
+afresh, not through the client router. To build the site with demos you built yourself, set `NANYX_DEMOS_ZIP` to their
+zip.
 

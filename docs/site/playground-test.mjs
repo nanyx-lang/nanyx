@@ -7,9 +7,11 @@
 // those in the repository's `examples` directory, and every example that an "Open in the playground" link on another
 // page opens, runs under the playground host, and that the menu's others open read-only, saying why; and that a tour page loads the compiler only on an example's first Run, runs an example where it is,
 // edits and runs it again, and opens it in the playground as edited; and that an example that only declares things gets
-// only its playground link. From `docs/`, with a compiler built for the browser:
+// only its playground link; and that `/demos` lists the demos the build unpacked, each of whose pages runs cross-origin
+// isolated, and Lost Ping's starts on a key. From `docs/`, with a compiler built for the browser, and the demos built
+// (`site/demos.mjs`) for them to be checked:
 //
-//   NANYX_BROWSER_ZIP=<nanyx-browser.zip> npm run build
+//   NANYX_BROWSER_ZIP=<nanyx-browser.zip> NANYX_DEMOS_ZIP=<nanyx-demos.zip> npm run build
 //   node site/playground-test.mjs
 //
 // It needs Playwright and its Chromium (`npm install --no-save playwright` and `npx playwright install chromium`, where
@@ -22,6 +24,7 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
+import { demos, unpackedDemos } from "./demos.mjs";
 import { remarkPlaygroundLinks } from "./playground-examples.mjs";
 
 const docs = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -47,8 +50,8 @@ const types = {
 };
 
 /**
- * Serves `dist` with clean URLs, and the playground's route, and the compiler's worker its page starts, with the headers
- * `vercel.json` gives them.
+ * Serves `dist` with clean URLs, and the playground's route, the compiler's worker its page starts and the demos, with
+ * the headers `vercel.json` gives them.
  */
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
@@ -61,7 +64,7 @@ const server = createServer((request, response) => {
     return;
   }
   const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream" };
-  if (pathname === "/playground" || pathname.startsWith("/playground/") || pathname.startsWith("/_astro/compile-worker-")) {
+  if (pathname === "/playground" || pathname.startsWith("/playground/") || pathname.startsWith("/_astro/compile-worker-") || pathname.startsWith("/demos/")) {
     headers["Cross-Origin-Opener-Policy"] = "same-origin";
     headers["Cross-Origin-Embedder-Policy"] = "require-corp";
   }
@@ -596,6 +599,27 @@ const tests = [
     remarkPlaygroundLinks()(own, { path: "/docs/src/content/advanced/example.md" });
     assert.equal(own.children.length, 2);
     assert.doesNotMatch(readFileSync(join(dist, "docs", "standard-tools", "errors.html"), "utf8"), /class="tour-run-open"/);
+  }],
+  ["/demos lists the demos the build unpacked, and each one's page runs cross-origin isolated", async () => {
+    const unpacked = unpackedDemos();
+    // Built with NANYX_DEMOS_ZIP, as CI builds it, the site has every demo; built from a release, those it has.
+    if (process.env.NANYX_DEMOS_ZIP) assert.deepEqual(unpacked.map((demo) => demo.name), demos.map((demo) => demo.name));
+    await page.goto(`${origin}/demos`);
+    for (const demo of unpacked) assert.equal(await page.locator(`a[href="/demos/${demo.name}"][data-astro-reload]`).count(), 1);
+    for (const demo of unpacked) {
+      const demoPage = await context.newPage();
+      watch(demoPage);
+      await demoPage.goto(`${origin}/demos/${demo.name}`);
+      assert.equal(await demoPage.evaluate(() => globalThis.crossOriginIsolated), true);
+      if (demo.name === "lost-ping") {
+        // Drawn, and started by a key pressed with nothing focused, as a game is played.
+        await demoPage.waitForSelector(".room", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Lost Ping");
+        await demoPage.keyboard.press(" ");
+        await demoPage.waitForSelector(".robot.running, .robot.crashed", { timeout: 10_000 });
+      }
+      await demoPage.close();
+    }
   }],
   ["an example that reads input gets only the playground link", async () => {
     const tree = { type: "root", children: [{ type: "code", lang: "nanyx", meta: "", value: "match readLine()\n  | #some(line) -> println(line)\n  | _ -> ()" }] };

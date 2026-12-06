@@ -21,15 +21,15 @@ import { inflateRawSync } from "node:zlib";
  *
  * @type {string | null}
  */
-export const playgroundRelease = "0.73.0";
+export const playgroundRelease = "0.75.0";
 
 const docs = dirname(dirname(fileURLToPath(import.meta.url)));
 const target = join(docs, "public", "playground", "compiler");
 const marker = join(target, "release.json");
 
-/** Where the release's asset is downloaded from. */
-const assetUrl = (release) =>
-  `https://github.com/nanyx-lang/nanyx/releases/download/compiler%2F${release}/nanyx-browser.zip`;
+/** Where a release's asset is downloaded from: its browser build, `nanyx-browser.zip`, unless `asset` names another. */
+export const assetUrl = (release, asset = "nanyx-browser.zip") =>
+  `https://github.com/nanyx-lang/nanyx/releases/download/compiler%2F${release}/${asset}`;
 
 /**
  * The files in `zip`, a zip archive's bytes, as `[path, bytes]`, read from its central directory. Only what `zip -r`
@@ -66,8 +66,8 @@ export function unzip(zip) {
   return files;
 }
 
-/** Writes `files` under `target`, refusing a path that would land outside it. */
-function writeFiles(files) {
+/** Writes `files` under `target`, in place of what was there, refusing a path that would land outside it. */
+export function writeFiles(target, files) {
   rmSync(target, { recursive: true, force: true });
   for (const [name, bytes] of files) {
     const path = normalize(join(target, name));
@@ -81,7 +81,7 @@ function writeFiles(files) {
 export async function unpackPlaygroundCompiler() {
   const local = process.env.NANYX_BROWSER_ZIP;
   if (local) {
-    writeFiles(unzip(readFileSync(local)));
+    writeFiles(target, unzip(readFileSync(local)));
     writeFileSync(marker, JSON.stringify({ release: null, from: local }) + "\n");
     console.log(`The playground's compiler is ${local}.`);
     return;
@@ -98,7 +98,7 @@ export async function unpackPlaygroundCompiler() {
   const url = assetUrl(playgroundRelease);
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
-  writeFiles(unzip(Buffer.from(await response.arrayBuffer())));
+  writeFiles(target, unzip(Buffer.from(await response.arrayBuffer())));
   writeFileSync(marker, JSON.stringify({ release: playgroundRelease }) + "\n");
   console.log(`The playground's compiler is release ${playgroundRelease}, from ${url}.`);
 }

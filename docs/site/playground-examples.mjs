@@ -7,12 +7,12 @@
 // code it runs as, are in `playground-code.mjs`, which the docs' pages read in the browser too.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, relative } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { visit } from "unist-util-visit";
 import { exampleGroups, examplePackages, exampleWorkspaces } from "./examples.mjs";
 import { isRunnable, playgroundCode, readsInput, runsCode } from "./playground-code.mjs";
+import { repository } from "./repository.mjs";
 
 /**
  * @typedef {{ path: string; text: string }} ProgramFile
@@ -54,20 +54,6 @@ export function playgroundLink(/** @type {string} */ code) {
   return "/playground#" + shareFragment(playgroundCode(code));
 }
 
-/**
- * The repository, the first directory above this file, or above the directory the build runs in, with the console
- * host's package: the build bundles this file into the site's own chunks, which are elsewhere.
- */
-const repository = (() => {
-  for (let directory of [dirname(fileURLToPath(import.meta.url)), process.cwd()]) {
-    for (;;) {
-      if (existsSync(join(directory, "packages", "nanyx.cli.host"))) return directory;
-      if (dirname(directory) === directory) break;
-      directory = dirname(directory);
-    }
-  }
-  throw new Error("The repository's packages/nanyx.cli.host wasn't found above the docs site.");
-})();
 
 /** The repository's `examples` directory, found from the repository as the page's build runs it (see `repository`). */
 const examplesDirectory = join(repository, "examples");
@@ -418,15 +404,16 @@ export function remarkPlaygroundLinks() {
 }
 
 /**
- * A rehype plugin that has every link to the playground load the page afresh (`data-astro-reload`), not through the
- * client router: a page the router swaps in isn't cross-origin isolated, since the headers come with the page's own
- * response, and a program in it couldn't read input.
+ * A rehype plugin that has every link to the playground or to a demo load the page afresh (`data-astro-reload`), not
+ * through the client router: a page the router swaps in isn't cross-origin isolated, since the headers come with the
+ * page's own response, and a program in it couldn't read input, nor a demo wait for an event; and a demo's page isn't
+ * one of the site's.
  */
 export function rehypePlaygroundReload() {
   return (/** @type {any} */ tree) => {
     visit(tree, "element", (/** @type {any} */ node) => {
       const href = node.tagName === "a" ? String(node.properties?.href ?? "") : "";
-      if (href === "/playground" || href.startsWith("/playground#")) node.properties.dataAstroReload = "";
+      if (href === "/playground" || href.startsWith("/playground#") || href.startsWith("/demos/")) node.properties.dataAstroReload = "";
     });
   };
 }

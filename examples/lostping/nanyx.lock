@@ -1,9 +1,9 @@
 -- Written by nanyx, which keeps it up to date: don't edit it by hand.
 version = 1
 packages = [
-  (package = "nanyx.analysis", version = "0.74.0", sha256 = "16f162e8f169214aebb62d267e12930e0bc7bf3113ace799c6799f31e91db5e1", dependencies = [])
-  (package = "nanyx.browser.host", version = "0.74.0", sha256 = "75a0fb253f14d2435aca5b0c548d5e62b7be8d8f8086d09f9950e934b1fa6bc0", dependencies = ["nanyx.html", "nanyx.http"])
-  (package = "nanyx.html", version = "0.74.0", sha256 = "f418f713c05a33834138889f30aeae24a91251d3f78af3439cc558a86c6bea43", dependencies = [])
-  (package = "nanyx.http", version = "0.74.0", sha256 = "e17b11dd44282294c62c04a92a887c5cfd496e52586d644a27ed28dbb35f0b40", dependencies = [])
-  (package = "nanyx.lint", version = "0.74.0", sha256 = "af872a52165368bcac718bd9800bc3c816d7b11851871897feea42835087223c", dependencies = ["nanyx.analysis"])
+  (package = "nanyx.analysis", version = "0.75.0", sha256 = "16f162e8f169214aebb62d267e12930e0bc7bf3113ace799c6799f31e91db5e1", dependencies = [])
+  (package = "nanyx.browser.host", version = "0.75.0", sha256 = "75a0fb253f14d2435aca5b0c548d5e62b7be8d8f8086d09f9950e934b1fa6bc0", dependencies = ["nanyx.html", "nanyx.http"])
+  (package = "nanyx.html", version = "0.75.0", sha256 = "f418f713c05a33834138889f30aeae24a91251d3f78af3439cc558a86c6bea43", dependencies = [])
+  (package = "nanyx.http", version = "0.75.0", sha256 = "e17b11dd44282294c62c04a92a887c5cfd496e52586d644a27ed28dbb35f0b40", dependencies = [])
+  (package = "nanyx.lint", version = "0.75.0", sha256 = "af872a52165368bcac718bd9800bc3c816d7b11851871897feea42835087223c", dependencies = ["nanyx.analysis"])
 ]

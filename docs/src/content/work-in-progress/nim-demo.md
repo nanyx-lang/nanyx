@@ -82,6 +82,6 @@ the playground host from a seed the page gives it; the browser host provides it 
 
 - **How it draws.** Plain DOM elements are enough for sticks and buttons. The game tree may want SVG, which
   `nanyx.html` has no elements for yet.
-- **How `/demos` is built.** The docs site builds the demo's package with the compiler it already fetches for the
-  playground, and serves the page with the cross-origin isolation headers the browser host needs, as it serves the
-  playground's route. [Lost Ping](./browser-host#plan), a game, is the second demo to go there.
+- **On `/demos`.** How the site builds and serves a demo is settled, for [Lost Ping](./browser-host#plan), the first
+  there ([Playground](../deep-dives/playground#the-measurement)): the Nim demo is added to the list in
+  `docs/site/demos.mjs` once its page version is built.

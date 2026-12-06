@@ -1,0 +1,100 @@
+// The demos, browser apps from the repository's `examples` directory that the site serves under `/demos`, each a page of
+// its own, cross-origin isolated (`vercel.json`) since the browser host's worker waits with `Atomics.wait`. Vercel, which
+// builds the site, has no .NET SDK, so the Compiler workflow builds them, with the compiler it has just tested, into a
+// compiler release's `nanyx-demos.zip` asset, a directory for each demo, named as `demos` names it, holding what
+// `nanyx build` wrote. The site's build unpacks the asset of the release the playground runs (`playgroundRelease`) into
+// `public/demos`, so a demo runs on the same release as the playground; a release without the asset, or without a demo
+// in it, has none, and `/demos` lists only the demos there are. To unpack them for `npm run dev`:
+//
+//   node site/demos.mjs
+//
+// To try demos you built yourself, set `NANYX_DEMOS_ZIP` to the path of a zip laid out as the asset is. The Compiler
+// workflow asks which packages to build with `node site/demos.mjs list`, which prints each demo's name and package.
+
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { assetUrl, playgroundRelease, unzip, writeFiles } from "./playground-compiler.mjs";
+import { repository } from "./repository.mjs";
+
+/**
+ * The demos: each one's name, the last part of its URL, `/demos/<name>`; its package, from the repository's root; its
+ * title; and what it shows, for the list on `/demos`.
+ */
+export const demos = [
+  {
+    name: "lost-ping",
+    package: "examples/lostping",
+    title: "Lost Ping",
+    description:
+      "An endless runner: the robot Ping has lost the connection and runs through a server room to find it, jumping " +
+      "tangled cables and ducking dropped packets. Keys, or a tap, play it.",
+  },
+];
+
+/** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */
+const target = join(repository, "docs", "public", "demos");
+const marker = join(target, "release.json");
+
+/** The asset a release carries its demos in. */
+const asset = "nanyx-demos.zip";
+
+/**
+ * `files`, a demos zip's, with each demo's page given a `<base>` of its own directory: a demo's page is served at
+ * `/demos/<name>`, with no slash after it, where the scripts beside it, which it names relative to itself, would be
+ * looked for in `/demos`.
+ *
+ * @param {[string, Buffer][]} files
+ * @returns {[string, Buffer][]}
+ */
+export function based(files) {
+  return files.map(([path, bytes]) => {
+    const [name, file] = path.split("/");
+    if (file !== "index.html" || path !== `${name}/${file}`) return [path, bytes];
+    const page = bytes.toString("utf8");
+    if (!page.includes("<head>")) throw new Error(`${path} has no <head> to give a <base>`);
+    return [path, Buffer.from(page.replace("<head>", `<head>\n    <base href="/demos/${name}/">`), "utf8")];
+  });
+}
+
+/** The demos whose files the build unpacked, in the order `demos` gives them, for `/demos` to list. */
+export function unpackedDemos() {
+  return demos.filter((demo) => existsSync(join(target, demo.name, "program.json")));
+}
+
+/** Unpacks the demos of the release the playground runs, or of `NANYX_DEMOS_ZIP`, into `public/demos`. */
+export async function unpackDemos() {
+  const local = process.env.NANYX_DEMOS_ZIP;
+  if (local) {
+    writeFiles(target, based(unzip(readFileSync(local))));
+    writeFileSync(marker, JSON.stringify({ release: null, from: local }) + "\n");
+    console.log(`The demos are ${local}: ${unpackedDemos().map((demo) => demo.name).join(", ") || "none"}.`);
+    return;
+  }
+  if (playgroundRelease === null) {
+    rmSync(target, { recursive: true, force: true });
+    console.log("No compiler release is named for the playground (site/playground-compiler.mjs), so there are no demos.");
+    return;
+  }
+  if (existsSync(marker) && JSON.parse(readFileSync(marker, "utf8")).release === playgroundRelease) {
+    console.log(`The demos are release ${playgroundRelease}'s, already unpacked.`);
+    return;
+  }
+  const url = assetUrl(playgroundRelease, asset);
+  const response = await fetch(url);
+  // A release made before the demos were built has no such asset: the site then has no demos.
+  if (response.status === 404) {
+    rmSync(target, { recursive: true, force: true });
+    console.log(`Release ${playgroundRelease} has no ${asset}, so there are no demos.`);
+    return;
+  }
+  if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
+  writeFiles(target, based(unzip(Buffer.from(await response.arrayBuffer()))));
+  writeFileSync(marker, JSON.stringify({ release: playgroundRelease }) + "\n");
+  console.log(`The demos are release ${playgroundRelease}'s, from ${url}: ${unpackedDemos().map((demo) => demo.name).join(", ") || "none"}.`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  if (process.argv[2] === "list") for (const demo of demos) console.log(`${demo.name} ${demo.package}`);
+  else await unpackDemos();
+}
