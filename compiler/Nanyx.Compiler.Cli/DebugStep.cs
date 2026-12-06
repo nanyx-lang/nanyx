@@ -40,7 +40,7 @@ internal static partial class CliCommands
 
         var root = package.Manifest.Root;
         // With debug probes, and its start exported, which the runtime calls once it has given the program its imports.
-        var options = new CodeGen.WasmOptions(false, true, false, SourceRoot(root), true, true, crashToRuntime: true, dbgToEmbedder: false, exportStart: true, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: FSharpList<string>.Empty);
+        var options = new CodeGen.WasmOptions(false, true, false, SourceRoot(root), true, true, crashToRuntime: true, dbgToEmbedder: false, exportStart: true, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: FSharpList<string>.Empty, coverageIn: FSharpList<string>.Empty);
         if (!TryEmitWat(shell, entry.Value, shell.Error, out var wat, options, deferred, timings) || !TryAssemble(shell.Error, wat, out var wasm))
         {
             return 1;

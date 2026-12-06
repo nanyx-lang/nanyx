@@ -92,9 +92,10 @@ internal static partial class CliCommands
     /// failed or crashed otherwise, a <c>failure</c>: its <c>kind</c> (<c>crashed</c>, <c>trapped</c>, <c>outOfMemory</c>, <c>stackOverflow</c>,
     /// <c>arithmetic</c>, <c>exited</c> or <c>other</c>), its message, the place of the program's code it crashed in, its
     /// file, line and column, its stack, innermost first, and for a failed <c>assert(a == b)</c>, the <c>expected</c> and
-    /// <c>actual</c> values, <c>b</c> and <c>a</c>, as <c>dbg</c> prints them.
+    /// <c>actual</c> values, <c>b</c> and <c>a</c>, as <c>dbg</c> prints them. A run with <c>--coverage</c> writes what
+    /// the test ran too, through <paramref name="more"/> (see <see cref="WriteJsonCovered"/>).
     /// </summary>
-    private static void WriteJsonTest(TextWriter writer, TestRun run) =>
+    private static void WriteJsonTest(TextWriter writer, TestRun run, Action<Utf8JsonWriter>? more = null) =>
         WriteJsonLine(writer, json =>
         {
             WriteJsonTestFields(json, run.Test);
@@ -153,6 +154,7 @@ internal static partial class CliCommands
             }
 
             json.WriteEndArray();
+            more?.Invoke(json);
         });
 
     /// <summary>

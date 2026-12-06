@@ -86,6 +86,7 @@
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
     <Compile Include="CoreIrEmitArraysInPlace.fs" />
+    <Compile Include="CoverageMarks.fs" />
     <Compile Include="CoreIrEmit.fs" />
     <Compile Include="CoreIrCachedValues.fs" />
     <Compile Include="ComponentValues.fs" />
@@ -93,6 +94,7 @@
     <Compile Include="ComponentImports.fs" />
     <Compile Include="CodeGenContexts.fs" />
     <Compile Include="ShownValues.fs" />
+    <Compile Include="Coverage.fs" />
     <Compile Include="CodeGen.fs" />
     <Compile Include="WatSyntax.fs" />
     <Compile Include="WasmBinary.fs" />

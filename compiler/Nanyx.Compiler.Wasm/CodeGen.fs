@@ -113,7 +113,10 @@ type WasmOptions =
       /// The files, full paths, whose values a debug build shows as it runs, each where it is bound or given, as a `dbg`
       /// of it would be (see `ShownValues`): what `nanyx run --show-values` gives, the program's own files. None for any
       /// other build, which has nothing of it.
-      ShowValuesIn: string list }
+      ShowValuesIn: string list
+      /// The files, full paths, whose coverage points a test build records as they run (see `Coverage`): what `nanyx test
+      /// --coverage` gives, the project's own files. None for any other build, which has nothing of it.
+      CoverageIn: string list }
 
     static member Default =
         { CheckMemory = false
@@ -129,7 +132,8 @@ type WasmOptions =
           ComponentExports = []
           YieldAtEveryWait = false
           FrameDrops = false
-          ShowValuesIn = [] }
+          ShowValuesIn = []
+          CoverageIn = [] }
 
 /// What a module the runtime runs reports a crash through (see `WasmOptions.CrashToRuntime`): the runtime's `nanyx:crash`
 /// `report`, given the address and the length of the message's bytes, which `Helpers.crashed` calls before it traps; and
@@ -575,12 +579,21 @@ let private allExprTypesOf (typed: TypedModule) =
 let shownFunctions (files: string list) (typed: TypedModule) : ShownValues.ShownFunction list =
     ShownValues.functionsIn (Set.ofList files) (allExprTypesOf typed) (snd (foreignFunctions typed))
 
+/// Where each coverage point of `files` that `typed`, built with them as `WasmOptions.CoverageIn`, records is written, by
+/// its number, then those of the functions of `parsed`, the files as written, that the build left out (see `Coverage`).
+let coveragePoints (files: string list) (typed: TypedModule) (parsed: Parser.Program.Module list) : Parser.Program.SourceSpan list =
+    let files = Set.ofList files
+    let built = snd (foreignFunctions typed)
+    Coverage.pointsIn files (allExprTypesOf typed) built |> Coverage.withSource files built parsed
+
 /// `typed` lowered to the core IR, with the first thing that cannot be compiled reported where it is written.
 let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : LoweredModule =
     let contextInstances = typed.ContextInstances
     let checkedTypes = typed.ExprTypes
     let allExprTypes = allExprTypesOf typed
     let externs, module' = foreignFunctions typed
+    // Its coverage points, numbered before anything else is wrapped, as `coveragePoints` numbers them.
+    let module', allExprTypes = Coverage.wrap (Set.ofList options.CoverageIn) allExprTypes module'
     // The values the program's own code binds and gives, each made a `dbg` of it, when it shows them.
     let module', allExprTypes = ShownValues.wrap (Set.ofList options.ShowValuesIn) allExprTypes module'
     // The definitions synthesized instances are made of are passed as function values.
@@ -1060,6 +1073,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     // The table of powers of five that reading a float uses goes after it, 8-byte aligned (see `PowersOfFive`).
     let powersOfFiveAddress = (hostStateEnd + 7) &&& ~~~7
     let staticEnd = if facts.UsesPowersOfFive then powersOfFiveAddress + PowersOfFive.bytes else hostStateEnd
+    // The coverage block, a byte for each point, after them (see `CoverageMarks`).
+    let coverageAddress, staticEnd = staticEnd, staticEnd + facts.CoveragePoints
     // The scratch block that writing a float uses goes just below the heap, where the helpers find it (see `FloatText`).
     let heapBase = heapBaseAfter (if facts.UsesFloatText then staticEnd + FloatText.scratchBytes else staticEnd)
     let memoryDirective = $"  (memory {initialMemoryPages (heapStartOffset heapBase)})"
@@ -1411,7 +1426,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
         || support.Drops <> ""
         || support.Compared |> List.exists (computedOnValue >> not)
     let needsMemory =
-        (not (List.isEmpty stringLiteralData && List.isEmpty facts.StaticClosures) || functionsUseMemory) && not moduleUsesIoHelpers
+        (not (List.isEmpty stringLiteralData && List.isEmpty facts.StaticClosures) || functionsUseMemory || facts.CoveragePoints > 0)
+        && not moduleUsesIoHelpers
     let memorySection =
         if needsMemory then
             memoryDirective + "\n" + """  (export "memory" (memory 0))"""
@@ -1449,7 +1465,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
           // The slots second versions of functions leave payloads in (see `CoreIrTagReturns`).
           for width in Helpers.returnSlotWidths do
               if usedHelperSet.Contains(Helpers.returnSlotSet width) || usedHelperSet.Contains(Helpers.returnSlotTake width) then
-                  $"  (global ${Helpers.returnSlot width} (mut {width}) ({width}.const 0))" ]
+                  $"  (global ${Helpers.returnSlot width} (mut {width}) ({width}.const 0))"
+          yield! CoverageMarks.declarations coverageAddress facts.CoveragePoints ]
         |> String.concat "\n"
 
     let allImports =

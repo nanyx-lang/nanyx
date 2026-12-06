@@ -19,6 +19,10 @@ let probeLimit = 64
 let probe (kind: ProbeKind) (locals: ProbeLocal list) (place: Place option) : Expr =
     { Kind = Probe(kind, locals); Type = IrUnit; Place = place }
 
+/// `rest`, after recording that the coverage point numbered `point` ran (see `ProbeKind.Covered`).
+let covered (point: int) (rest: Expr) : Expr =
+    { rest with Kind = Do(probe (Covered point) [] None, rest) }
+
 /// Whether a call of the function `callee`, whose type `definitionTypes` gives, never returns: its result is `undefined`,
 /// as `crash`'s is.
 let endsTheProgram (definitionTypes: Map<string, NyxCompiler.Ty>) (callee: string) =

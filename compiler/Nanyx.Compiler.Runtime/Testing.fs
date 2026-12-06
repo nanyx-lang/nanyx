@@ -31,6 +31,11 @@ type TestRecording =
     /// test, as a replay that diverged (see `RecordedImports`).
     | ReplayedFrom of Entry list
 
+/// The coverage points a test ran, of a build that records them (`nanyx test --coverage`, see the backend's `Coverage`):
+/// each point's number, in order, and the number of the last that ran, if any did, which is where a test that ran out of
+/// time was.
+type TestCoverage = { Ran: int list; Last: int option }
+
 /// What running one test of a test build did.
 type TestRun =
     { /// The test's index in the build (see `TestTable`).
@@ -49,7 +54,9 @@ type TestRun =
       Calls: Entry list option
       /// For a test that failed an `assert(a == b)`, what was expected, `b`, and what came back, `a`, each as `dbg`
       /// prints it, for an editor to show as a diff.
-      Compared: (string * string) option }
+      Compared: (string * string) option
+      /// The coverage points it ran, for a build that records them.
+      Coverage: TestCoverage option }
 
 /// Running the tests of a test build, whose host imports the runtime's own `nanyx:test` (the test host,
 /// `nanyx.test.host`). Each test runs in a fresh instance of the build, which runs the test at the index `nanyx:test`
@@ -69,6 +76,26 @@ module WasmTester =
 
     /// How long a test may run before it is stopped, unless the runner is given another limit.
     let defaultTimeout = TimeSpan.FromSeconds 10.0
+
+    /// The names a build that records coverage points exports its coverage block's address, its size and the last point
+    /// that ran under, as the backend's `CoverageMarks.Exports` names them.
+    module CoverageExports =
+        let block = "nanyx_coverage"
+        let size = "nanyx_coverage_size"
+        let lastPoint = "nanyx_last_point"
+
+    /// The coverage points `instance`, an instance of a build that records them, ran, read from its coverage block; none
+    /// for a build that doesn't, or an instance that wasn't made.
+    let private coverageOf (instance: Instance) : TestCoverage option =
+        let global' (name: string) = if isNull instance then null else instance.GetGlobal name
+        match global' CoverageExports.block, global' CoverageExports.size, global' CoverageExports.lastPoint with
+        | null, _, _
+        | _, null, _
+        | _, _, null -> None
+        | block, size, last ->
+            let bytes = instance.GetMemory("memory").GetSpan(int64 (unbox<int> (block.GetValue())), unbox<int> (size.GetValue())).ToArray()
+            let last = unbox<int> (last.GetValue())
+            Some { Ran = [ for point in 0 .. bytes.Length - 1 do if bytes.[point] <> 0uy then point ]; Last = if last < 0 then None else Some last }
 
     /// Defines `nanyx:test` in `linker`, for the test at `index`, `test`, with `seed`, adding what it writes to `output`.
     let private define (linker: Linker) (index: int) (test: ListedTest) (seed: int64) (output: StringBuilder) =
@@ -135,6 +162,7 @@ module WasmTester =
             let deferred = ref false
             // What a failed `assert(a == b)` expected and what came back (see `CrashImport`).
             let compared = ref None
+            let mutable coverage = None
             // The store holds the files WASI writes the test's standard streams to until it is disposed, and Windows
             // won't let a file that is open be read or deleted, so they are read and deleted once it is, after the try.
             let outcome =
@@ -172,19 +200,24 @@ module WasmTester =
                     // The store is interrupted at the next epoch, which the timer starts once the test has had its time.
                     store.SetEpochDeadline 1UL
                     use _ = if listener.IsSome then null else new Timer((fun _ -> engine.IncrementEpoch()), null, timeout, Timeout.InfiniteTimeSpan)
-                    try
-                        let instance = linker.Instantiate(store, module')
-                        session |> Option.iter (RecordedImports.connect engine store module' instance connections ignore)
-                        match start |> Option.map instance.GetAction with
-                        | Some null
-                        | None -> ()
-                        | Some action -> action.Invoke()
-                        Passed
-                    with
-                    | :? WasmtimeException as ex when WasmRunner.exitedCleanly ex -> Passed
-                    | :? TrapException as trap when trap.Type = TrapCode.Interrupt -> TimedOut timeout
-                    | :? WasmtimeException as ex when ex.ExitCode.HasValue -> Failed(Exited ex.ExitCode.Value)
-                    | :? WasmtimeException as ex -> Failed(failedWithin test (WasmRunner.trapped table reported.Value ex))
+                    // Made outside the run, so that what it ran is read however the run ended.
+                    let mutable instance: Instance = null
+                    let ran =
+                        try
+                            instance <- linker.Instantiate(store, module')
+                            session |> Option.iter (RecordedImports.connect engine store module' instance connections ignore)
+                            match start |> Option.map instance.GetAction with
+                            | Some null
+                            | None -> ()
+                            | Some action -> action.Invoke()
+                            Passed
+                        with
+                        | :? WasmtimeException as ex when WasmRunner.exitedCleanly ex -> Passed
+                        | :? TrapException as trap when trap.Type = TrapCode.Interrupt -> TimedOut timeout
+                        | :? WasmtimeException as ex when ex.ExitCode.HasValue -> Failed(Exited ex.ExitCode.Value)
+                        | :? WasmtimeException as ex -> Failed(failedWithin test (WasmRunner.trapped table reported.Value ex))
+                    coverage <- coverageOf instance
+                    ran
                 finally
                     finish ()
                     IO.File.Delete input
@@ -203,7 +236,8 @@ module WasmTester =
               Errors = written
               Dbg = lock output (fun () -> List.ofSeq hits)
               Calls = calls
-              Compared = (match outcome with Failed(Crashed _) -> compared.Value | _ -> None) }
+              Compared = (match outcome with Failed(Crashed _) -> compared.Value | _ -> None)
+              Coverage = coverage }
 
     /// `run`, with each test's probes answered by `listener`, if there is one, and `starting` called before each test.
     /// A run still going when `stop` is cancelled is interrupted, and no test after it runs: the run is `Stopped`, and the

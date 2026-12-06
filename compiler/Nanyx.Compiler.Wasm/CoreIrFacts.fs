@@ -32,7 +32,10 @@ type ModuleFacts =
       /// `PowersOfFive`).
       UsesPowersOfFive: bool
       /// Whether some function has a debug probe (see `Probe`), which imports `nanyx:debug`.
-      UsesProbes: bool }
+      UsesProbes: bool
+      /// One more than the highest number of a coverage point some function records (see `ProbeKind.Covered`), the
+      /// size of the module's coverage block; 0 for none.
+      CoveragePoints: int }
 
 /// The facts of a module made of `functions`.
 let collect (functions: Function list) : ModuleFacts =
@@ -43,6 +46,7 @@ let collect (functions: Function list) : ModuleFacts =
     let usesDbgHelpers = ref false
     let usesShownValues = ref false
     let usesEnteredFunctions = ref false
+    let coveragePoints = ref 0
     let usesHostState = ref false
     let usesFloatText = ref false
     let usesPowersOfFive = ref false
@@ -144,6 +148,7 @@ let collect (functions: Function list) : ModuleFacts =
             strings.Add(String.concat "" messages)
         | CrashWith message -> atom message
         // A local's name is written beside its text, from the data segment.
+        | Probe(Covered point, _) -> coveragePoints.Value <- max coveragePoints.Value (point + 1)
         | Probe(_, locals) ->
             usesProbes.Value <- true
             locals |> List.iter (fun local -> strings.Add local.Name)
@@ -185,4 +190,5 @@ let collect (functions: Function list) : ModuleFacts =
       UsesHostState = usesHostState.Value
       UsesFloatText = usesFloatText.Value
       UsesPowersOfFive = usesPowersOfFive.Value
-      UsesProbes = usesProbes.Value }
+      UsesProbes = usesProbes.Value
+      CoveragePoints = coveragePoints.Value }
