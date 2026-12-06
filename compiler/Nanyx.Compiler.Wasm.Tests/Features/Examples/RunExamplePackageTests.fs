@@ -85,7 +85,7 @@ let ``examples/overdue, a first-person game drawn with CSS 3D, builds, and the t
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
     Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
-    Assert.Contains("16 passed", tested.StandardOutput)
+    Assert.Contains("18 passed", tested.StandardOutput)
 
 [<Fact>]
 let ``examples/todo.app, a server and its client sharing a library, builds both, and its library passes its tests`` () =
