@@ -148,3 +148,24 @@ println(Html.toString(outer))
         + "#game(#pressed(#arrowUp))\n#game(#released(#space))\n<div></div>\n",
         output
     )
+
+[<Fact>]
+let ``Html.toString writes a lazy part as its render makes it, and Html.map turns its messages, keeping its key`` () =
+    let output =
+        printed
+            """type Msg = #add
+
+def part: Html(Msg) = lazy(key = "walls-1", render = { ul([], [li([onClick(#add)], [text("wall")])]) })
+
+def outer: Html(#room(Msg)) = Html.map(part, { msg -> #room(msg) })
+
+println(Html.toString(div([], [part, text("!")])))
+
+match outer
+  | #lazy(key, render) ->
+    match render()
+      | #element(_, _, [#element(_, [#onClick(message)], _)]) -> println("{key} {message}")
+      | _ -> println("?")
+  | _ -> println("not lazy")
+"""
+    Assert.Equal("<div><ul><li>wall</li></ul>!</div>\nwalls-1 #room(#add)\n", output)

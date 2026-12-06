@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 open TranspilerWasmTests.Features.Hosts.BrowserPage
 
 /// Clicks of the handlers `handlers`, in turn, at the start.
-let private clicks (handlers: int list) = handlers |> List.map (fun handler -> { At = 0L; Handler = handler; Text = "" })
+let private clicks (handlers: int list) = handlers |> List.map (fun handler -> { At = 0L; Handler = handler; Scope = 0; Text = "" })
 
 /// No request has an answer.
 let private noAnswers (url: string) : Answer = failwith $"No answer for {url}"

@@ -398,6 +398,32 @@ only when its load is next due to fall, sleeping for the time left, so it draws 
 only when the worm is next due to crawl, `later({ sleep(wait); #tick(run) })`, and keeps the turns pressed between two
 crawls, so that quick ones aren't lost. The [Demos](/demos) page has all three to play.
 
+## Large views
+
+Each frame, the host writes the whole view for the page, and the page compares all of it with what it shows. A view with
+a large part that seldom changes, such as the hundreds of walls of a scene drawn in 3D with CSS, can say so with
+[`lazy`](../stdlib/html#lazy): the part is drawn again only when its key changes, and otherwise the page leaves it as it
+is, so it costs almost nothing a frame. Its handlers go on working.
+
+```nanyx fragment
+def view: Model -> Html(Msg) = { model ->
+  div(
+    [class("scene"), style("transform", camera(model.player))]
+    [
+      lazy(key = "walls-{model.level.id}", render = { walls(model.level) })
+      ...model.sprites \map(sprite)
+    ]
+  )
+}
+```
+
+The key is the promise that the part is the same: it names everything `render` reads, here the level, so that the walls
+are drawn again when the level changes and only then. A key that leaves out something `render` reads draws the part as
+it was; in development the host checks the parts it kept now and then, and says on the page's console when one would be
+drawn differently now. `render` reads no context, not the clock nor random numbers, and two lazy parts in one view need
+two keys. In a scene of 1,000 walls under one key, with a camera and three sprites moving each tick, a frame's view is
+471 bytes rather than 133 KB, and the page takes 0.14 ms rather than 0.92 to draw it.
+
 ## Effects in `update`
 
 `update` does effects through contexts, as code under any host does: a request is `Http`'s, from `nanyx.http`, so a

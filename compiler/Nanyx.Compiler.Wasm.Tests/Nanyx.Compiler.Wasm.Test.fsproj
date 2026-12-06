@@ -185,6 +185,7 @@
     <Compile Include="Features\Hosts\RunHostImportNameTests.fs" />
     <Compile Include="Features\Hosts\BrowserPage.fs" />
     <Compile Include="Features\Hosts\RunBrowserHostTests.fs" />
+    <Compile Include="Features\Hosts\LazyBrowserViewTests.fs" />
     <Compile Include="Features\Hosts\ReloadBrowserAppTests.fs" />
     <Compile Include="Features\Hosts\SavedTimelineTests.fs" />
     <Compile Include="Features\Hosts\ServeBrowserAppTests.fs" />

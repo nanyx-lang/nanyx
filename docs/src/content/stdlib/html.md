@@ -24,17 +24,19 @@ HTML views as values, for the browser host to draw and for any program to write 
 
 An [`Html`](#html) is a text node or an element, made with [`text`](#text), with a function for a common
 element, as `div([class("todo")], [text("Milk")])`, or with [`element`](#element) for any other. Its
-attributes come from `nanyx.html/attribute`. [`Html.map`](#htmlmap) turns a part's messages into its
-parent's, and [`Html.toString`](#htmltostring) writes a view as HTML.
+attributes come from `nanyx.html/attribute`. [`lazy`](#lazy) marks a part the browser host draws again
+only when its key changes. [`Html.map`](#htmlmap) turns a part's messages into its parent's, and
+[`Html.toString`](#htmltostring) writes a view as HTML.
 
 ## `Html`
 
 ```nanyx fragment
-type Html(a) = #text(string) | #element(string, list(Attribute($0)), list(self($0)))
+type Html(a) = #text(string) | #element(string, list(Attribute($0)), list(self($0))) | #lazy(string, (() -> self($0)))
 ```
 
-A view whose handlers give messages of type `a`: a text node, with its text, or an element,
-with its tag, its attributes and its children.
+A view whose handlers give messages of type `a`: a text node, with its text; an element, with
+its tag, its attributes and its children; or a lazy part, with its key and the function that
+makes it (see [`lazy`](#lazy)).
 
 ## `text`
 
@@ -53,6 +55,28 @@ def element: string, list(Attribute(a)), list(Html(a)) -> Html(a)
 The element `tag`, with `attributes` and `children`: `element("article", [], [text("...")])`,
 for an element that has no function of its own. A void element, such as `br`, has no children
 and no end tag, so `Html.toString` leaves out any it is given.
+
+## `lazy`
+
+```nanyx fragment
+def lazy: (key: string, render: (() -> Html(a))) -> Html(a)
+```
+
+The part `render` makes, which the browser host draws again only when `key` changes: while a
+view's `key` is the one the page last drew it with, the host doesn't call `render`, writes no
+more than a marker for the part, and the page leaves it as it is, so a large part that seldom
+changes costs almost nothing a frame. Its handlers go on working.
+
+The key is the promise that the part is the same: it must name everything `render` reads, so
+that what it draws changes only when the key does. A level's walls, made from the level, are
+`lazy(key = "walls-{level.id}", render = { walls(level) })`; a key that leaves out something
+`render` reads draws the part as it was. A key also names the part among the view's lazy parts,
+so two in one view need two keys. `render` reads no context, not the clock nor random numbers,
+so that it makes the same part each time it is called. In development the host checks now and then that a part it
+didn't draw again would have drawn the same, and says on the page's console when it wouldn't.
+
+[`Html.toString`](#htmltostring) writes the part as `render` makes it, and a program other than the browser
+host sees it as any view.
 
 ## `div`
 
@@ -262,7 +286,8 @@ def Html.map: Html(a), (a -> b) -> Html(b)
 
 `html` with each message its handlers give turned by `f`, so that a part's view, as
 `Html(TodoMsg)`, can be a child of its parent's, as `Html(Msg)`:
-`Html.map(todo.view(item), { msg -> #todo(item.id, msg) })`.
+`Html.map(todo.view(item), { msg -> #todo(item.id, msg) })`. A [`lazy`](#lazy) part keeps its key, so
+that key must name what `f` depends on too.
 
 ## `Html.toString`
 
@@ -275,7 +300,7 @@ and `>` as character references, and a property's value too, with `"` as well. A
 there is written as its bare name, as `disabled`, and one that isn't is left out. Its styles
 are written together in one `style` property, after its other properties, in the order they
 were given. A void element, such as `input`, `br` or `img`, is written with no end tag and no
-children. Handlers and keys are left out, so that an HTTP handler can write the views the
-browser host draws.
+children. A [`lazy`](#lazy) part is written as `render` makes it. Handlers and keys are left out, so
+that an HTTP handler can write the views the browser host draws.
 
 <!-- End of the generated reference. -->

@@ -7,12 +7,14 @@
 // A view comes as JSON. A text node is a string; an element is an array of its tag, its properties as pairs, the names
 // of its flags that are there, its styles as one declaration list, its key or `null`, its handlers as pairs of event
 // and number, and its children. The numbers count the view's handlers in order, so they hold for that view only.
+// A lazy part is `["lazy", key, scope, part]`, whose handlers are numbered from 0 within its scope, or `["same", key]`
+// when the part of that key is unchanged since the page drew it, which the page leaves as it is (see `patchChildren`).
 //
 // A click or an input is heard on its element. A key is heard on the document (see `listenForKeys`), and goes to the
 // element with a handler for it nearest the focus, or to the view's outermost element when nothing of the app's has it.
 
 /** Where an answer's text starts in the shared buffer, after its numbers, and how much of it fits. */
-const header = 16;
+const header = 20;
 const textCapacity = 64 * 1024;
 
 /** What kind of answer a request had, as the host reads it: a response, or why there is none. */
@@ -53,7 +55,7 @@ export async function start(container) {
   // What the last build kept for this one, or else a saved timeline `nanyx run --replay` opens.
   const carried = development ? carriedFrom(shapes) ?? (await openedTimeline()) : undefined;
   const shared = new SharedArrayBuffer(header + textCapacity);
-  const numbers = new Int32Array(shared, 0, 4);
+  const numbers = new Int32Array(shared, 0, 5);
   const answerText = new Uint8Array(shared, header, textCapacity);
   const worker = new Worker(new URL("nanyx-worker.js", base));
 
@@ -63,10 +65,11 @@ export async function start(container) {
     Atomics.notify(numbers, 0);
   };
 
-  /** Answers the worker's question with `first` and `second`, and wakes it. */
-  const answer = (first, second) => {
+  /** Answers the worker's question with `first`, `second` and `third`, and wakes it. */
+  const answer = (first, second, third = 0) => {
     Atomics.store(numbers, 2, first);
     Atomics.store(numbers, 3, second);
+    Atomics.store(numbers, 4, third);
     Atomics.store(numbers, 1, 1);
     Atomics.notify(numbers, 1);
   };
@@ -91,8 +94,8 @@ export async function start(container) {
   };
   listenForKeys(container, fire);
 
-  // The next pending event whose element is still drawn and still has a handler for it, as its handler's number and
-  // its text, written for the worker; or -1 when there is none.
+  // The next pending event whose element is still drawn and still has a handler for it, as its handler's number, its
+  // text, written for the worker, and its handler's scope; or -1 when there is none.
   const nextEvent = () => {
     while (pending.length > 0) {
       const { element, type, key } = pending.shift();
@@ -100,7 +103,7 @@ export async function start(container) {
       if (number === undefined) continue;
       const text = encoder.encode(type === "input" ? element.value ?? "" : key).subarray(0, textCapacity);
       answerText.set(text);
-      return answer(number, text.length);
+      return answer(number, text.length, element.__nanyx.scope);
     }
     answer(-1, 0);
   };
@@ -125,7 +128,8 @@ export async function start(container) {
   worker.onmessage = ({ data }) => {
     switch (data.kind) {
       case "render":
-        patchChildren(container, [JSON.parse(escapeControls(data.view))], fire);
+        patchChildren(container, [JSON.parse(escapeControls(data.view))], fire, 0);
+        forgetUndrawnLazyParts();
         break;
       case "ask":
         switch (data.question) {
@@ -500,8 +504,29 @@ function listenForKeys(container, fire) {
   for (const type of keyTypes) document.addEventListener(type, hear);
 }
 
-/** The key of `view`, if it is an element that has one. */
-const keyOf = (view) => (Array.isArray(view) ? view[4] : null);
+/**
+ * The lazy parts the page has drawn, by key: each part's node, which a `["same", key]` view keeps as it is, wherever it
+ * is in the view, as a keyed element is kept.
+ */
+const lazyParts = new Map();
+
+/** Forgets the lazy parts no longer in the page, which the next view can't have kept. */
+function forgetUndrawnLazyParts() {
+  for (const [key, node] of lazyParts) if (!node.isConnected) lazyParts.delete(key);
+}
+
+/** Whether `view` is a lazy part, drawn, `["lazy", key, scope, part]`, or kept, `["same", key]`. */
+const isLazy = (view) =>
+  Array.isArray(view) && ((view[0] === "lazy" && view.length === 4) || (view[0] === "same" && view.length === 2));
+
+/** The key a lazy part of `key` is known by among its siblings, apart from any element's. */
+const lazyKey = (key) => "\u0000lazy:" + key;
+
+/** The key of `view` among its siblings: its element's, if it is an element that has one, or its lazy part's. */
+const keyOf = (view) => (isLazy(view) ? lazyKey(view[1]) : Array.isArray(view) ? view[4] : null);
+
+/** The key of `node` among its siblings: its element's key, or its lazy part's. */
+const nodeKey = (node) => (node.__lazyKey !== undefined ? lazyKey(node.__lazyKey) : node.__nanyx?.key);
 
 /** Whether the node `node` can be patched to `view`: the same kind of node, the same tag, and the same key. */
 function fits(node, view) {
@@ -510,25 +535,27 @@ function fits(node, view) {
 }
 
 /**
- * Makes the children of `parent` `views`: a child with a key is the element of that key, wherever it was; one without
- * is the next unkeyed node that fits it; and the rest are made, then each is put in its place. Nodes left over go.
+ * Makes the children of `parent` `views`, whose handlers are in the scope `scope`: a child with a key is the element of
+ * that key, wherever it was; one without is the next unkeyed node that fits it; and the rest are made, then each is put
+ * in its place. A lazy part is its own node, wherever it was (see `lazyPart`). Nodes left over go.
  */
-function patchChildren(parent, views, fire) {
+function patchChildren(parent, views, fire, scope) {
   const keyed = new Map();
   const unkeyed = [];
   for (const node of parent.childNodes) {
-    const key = node.__nanyx?.key;
+    const key = nodeKey(node);
     if (key !== undefined && key !== null) keyed.set(key, node);
     else unkeyed.push(node);
   }
   let next = 0;
   const wanted = views.map((view) => {
+    if (isLazy(view)) return lazyPart(view, fire);
     const key = keyOf(view);
     let node = key !== null ? keyed.get(key) : unkeyed[next];
     if (key !== null) keyed.delete(key);
     else if (node !== undefined) next++;
-    if (node === undefined || !fits(node, view)) return create(view, fire);
-    return patch(node, view, fire);
+    if (node === undefined || !fits(node, view)) return create(view, fire, scope);
+    return patch(node, view, fire, scope);
   });
   wanted.forEach((node, index) => {
     const there = parent.childNodes[index];
@@ -537,22 +564,43 @@ function patchChildren(parent, views, fire) {
   while (parent.childNodes.length > wanted.length) parent.removeChild(parent.lastChild);
 }
 
-/** A new node of `view`. */
-function create(view, fire) {
-  if (typeof view === "string") return document.createTextNode(view);
-  const element = document.createElement(view[0]);
-  element.__nanyx = { tag: view[0], key: view[4], properties: [], flags: [], events: {} };
-  return patch(element, view, fire);
+/**
+ * The node of the lazy part `view`: one kept, `["same", key]`, is the node the page drew it as, untouched, with no
+ * parsing or walking of what is in it; one drawn, `["lazy", key, scope, part]`, is that node patched to the part, or a
+ * new one, with its handlers in the part's own scope.
+ */
+function lazyPart(view, fire) {
+  const [kind, key] = view;
+  const drawn = lazyParts.get(key);
+  if (kind === "same") {
+    if (drawn !== undefined) return drawn;
+    console.error(`The lazy part "${key}" was to be kept, but the page has none`);
+    return document.createTextNode("");
+  }
+  const [, , partScope, part] = view;
+  const node = drawn !== undefined && fits(drawn, part) ? patch(drawn, part, fire, partScope) : create(part, fire, partScope);
+  node.__lazyKey = key;
+  lazyParts.set(key, node);
+  return node;
 }
 
-/** `node`, made to show `view`, which it fits. */
-function patch(node, view, fire) {
+/** A new node of `view`, whose handlers are in the scope `scope`. */
+function create(view, fire, scope) {
+  if (typeof view === "string") return document.createTextNode(view);
+  const element = document.createElement(view[0]);
+  element.__nanyx = { tag: view[0], key: view[4], properties: [], flags: [], events: {}, scope };
+  return patch(element, view, fire, scope);
+}
+
+/** `node`, made to show `view`, which it fits, with its handlers in the scope `scope`. */
+function patch(node, view, fire, scope) {
   if (typeof view === "string") {
     if (node.data !== view) node.data = view;
     return node;
   }
   const [, properties, flags, style, , events, children] = view;
   const state = node.__nanyx;
+  state.scope = scope;
   for (const [name] of state.properties) {
     if (!properties.some(([other]) => other === name)) node.removeAttribute(name);
   }
@@ -588,6 +636,6 @@ function patch(node, view, fire) {
   state.properties = properties;
   state.flags = flags;
   state.events = numbers;
-  patchChildren(node, children, fire);
+  patchChildren(node, children, fire, scope);
   return node;
 }
