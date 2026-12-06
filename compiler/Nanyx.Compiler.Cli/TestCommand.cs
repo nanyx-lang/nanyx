@@ -35,6 +35,7 @@ internal static partial class CliCommands
     /// <param name="dapPortFile">With --dap-port, write the port the debugger listens on to this file too, for the editor that started it.</param>
     /// <param name="coverage">Record which places in the project's own files each test runs, its statements, the arms of its matches, the branches of its ifs and the bodies of its functions, and report how many of each file's the tests ran between them; with --format json, each test's, and where a failing test failed, for an editor to mark. Not with --debug.</param>
     /// <param name="stdlib">Run the standard library's tests, the examples in its doc comments fenced ```nanyx test, rather than a package's or a script's. With a path, a checkout of the library's source (stdlib in the repository), its examples are read from the files there, and failures are shown at them; the code they call is the compiler's own either way.</param>
+    /// <param name="impacted">Run only the tests a change since their last run with --coverage reaches, as the project's .nanyx/coverage keeps it: those that ran a function whose definition has changed, or that ran in a file where something other than a function's definition has changed, and those it has nothing of, as a new test. A change to the manifest, the lockfile, a dependency or the compiler reaches every test. It records coverage, as --coverage does. Not with --debug.</param>
     /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off.</param>
     [Consolo("test")]
     public static int Test(
@@ -54,18 +55,19 @@ internal static partial class CliCommands
         [Consolo("dap-port")] string? dapPort = null,
         [Consolo("dap-port-file")] string? dapPortFile = null,
         [Consolo("coverage")] bool coverage = false,
+        [Consolo("impacted")] bool impacted = false,
         [Consolo("stdlib")] bool stdlib = false,
         [Consolo("watch")] bool watch = false,
         params string[] path) =>
         watch
             ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"), (stdlib, "--stdlib"))
-                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib))
+                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
-            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib))
+            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib, impacted: impacted))
             : UsageError;
 
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -85,11 +87,14 @@ internal static partial class CliCommands
         }
 
         var json = format == JsonFormat;
-        if (coverage && debug is not null)
+        if ((coverage || impacted) && debug is not null)
         {
             shell.Error.WriteLine("error: --coverage records what a test runs in a build of its own, which can't be debugged: give --coverage or --debug");
             return UsageError;
         }
+
+        // What a change reaches is told from what each test last ran, so the tests that run record it again.
+        coverage |= impacted;
 
         long? givenSeed = null;
         if (seed is not null)
@@ -260,6 +265,16 @@ internal static partial class CliCommands
         var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
         var chosenSeed = givenSeed ?? Random.Shared.NextInt64();
         var tests = TestTable.read(wasm);
+        // What the project keeps of its tests' last runs, under its root, as traces are, but for CI's and the standard
+        // library's runs, and a replay's, which keep none.
+        var keepsCoverage = replaying is null && !stdlib && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        var session = coverage
+            ? new CoverageSession(
+                CoveragePointsOf(coveredFiles, root.Value.Typed.Value, packageRoot),
+                DependenciesOf(root.Value.Typed.Value, coveredFiles, packageRoot),
+                keepsCoverage ? tracesIn : null,
+                packageRoot is not null)
+            : null;
         // The tests --test names, exactly, by the name the report writes or the name without backticks, and those of the
         // module --module names: each must be one, so that a list of tests that has gone stale doesn't run nothing. A
         // test marked @test(#cases(rows)) is named by its own name, which runs every row, or by a row's.
@@ -277,11 +292,13 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        var selected = tests
+        var chosen = tests
             .Where(listed => onlyFile is null || listed.File == onlyFile)
             .Where(listed => (named.Count == 0 && module is null) || IsNamed(listed) || listed.Module == module)
             .Where(listed => filter is null || Shown(listed).Contains(filter, StringComparison.Ordinal))
             .ToList();
+        var selected = impacted ? chosen.Where(session!.Impacted).ToList() : chosen;
+        var notImpacted = chosen.Count - selected.Count;
         if (list)
         {
             foreach (var listed in selected)
@@ -313,11 +330,11 @@ internal static partial class CliCommands
 
         // The functions a replay may enter, for an editor to fade those it didn't.
         var shownFunctions = ShownFunctionsOf(options.ShowValuesIn, root.Value.Typed.Value).ToList();
-        var points = coverage ? CoveragePointsOf(coveredFiles, root.Value.Typed.Value, packageRoot) : null;
+        var points = session?.Points;
         var ran = new List<TestRun>();
         if (json)
         {
-            WriteJsonStart(shell.Out, name, selected.Count, chosenSeed, HasErrors(diagnostics) ? diagnostics.Count(diagnostic => diagnostic.Severity.IsError) : 0);
+            WriteJsonStart(shell.Out, name, selected.Count, chosenSeed, HasErrors(diagnostics) ? diagnostics.Count(diagnostic => diagnostic.Severity.IsError) : 0, impacted ? selected.Select(Shown) : null, notImpacted);
             if (replaying is not null)
             {
                 WriteJsonFunctions(shell.Out, shownFunctions, packageRoot);
@@ -330,7 +347,8 @@ internal static partial class CliCommands
         }
         else
         {
-            shell.Out.WriteLine($"Running {Count(selected.Count, "test")} in {name}{WithDeferred(HasErrors(diagnostics), diagnostics)}");
+            var notRun = impacted && notImpacted > 0 ? $", and not {Count(notImpacted, "other test")}, which no change reaches" : "";
+            shell.Out.WriteLine($"Running {Count(selected.Count, "test")} in {name}{notRun}{WithDeferred(HasErrors(diagnostics), diagnostics)}");
             shell.Out.WriteLine();
         }
 
@@ -376,6 +394,7 @@ internal static partial class CliCommands
                 }
 
                 ran.Add(run);
+                session?.Record(run);
                 if (json)
                 {
                     WriteJsonTest(shell.Out, run, points is null ? null : test => WriteJsonCovered(test, run, points));
@@ -390,9 +409,15 @@ internal static partial class CliCommands
             return ReportRunError(runs.ErrorValue, shell.Error);
         }
 
+        session?.Save(tests);
         var failedCount = selected.Count - passed;
         if (json)
         {
+            if (session is not null)
+            {
+                WriteJsonCoverage(shell.Out, session, tests);
+            }
+
             WriteJsonSummary(shell.Out, true, passed, failedCount, chosenSeed);
             return failedCount == 0 ? 0 : 1;
         }
@@ -404,9 +429,24 @@ internal static partial class CliCommands
             shell.Out.WriteLine($"Seed {chosenSeed}: run them again with the same random numbers with --seed {chosenSeed}");
         }
 
-        if (points is not null)
+        if (session is not null)
         {
-            WriteCoverageSummary(shell.Out, points, ran);
+            // Every test's last run counts, from the store, those that didn't run again among them.
+            var everyRun = new SortedDictionary<string, SortedSet<int>>(StringComparer.Ordinal);
+            foreach (var (_, _, covered, _) in session.Carried(tests))
+            {
+                foreach (var (file, indexes) in covered)
+                {
+                    if (!everyRun.TryGetValue(file, out var all))
+                    {
+                        everyRun[file] = all = [];
+                    }
+
+                    all.UnionWith(indexes);
+                }
+            }
+
+            WriteCoverageSummary(shell.Out, session.Points, everyRun);
         }
 
         return failedCount == 0 ? 0 : 1;

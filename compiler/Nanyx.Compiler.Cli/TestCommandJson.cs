@@ -72,8 +72,11 @@ internal static partial class CliCommands
     private static string SeverityName(Severity severity) =>
         severity.IsWarning ? "warning" : severity.IsInfo ? "info" : severity.IsHint ? "hint" : "error";
 
-    /// <summary>The <c>start</c> object: the package's or script's name, how many tests run, the seed, and how many errors are deferred.</summary>
-    private static void WriteJsonStart(TextWriter writer, string name, int count, long seed, int deferredErrors) =>
+    /// <summary>
+    /// The <c>start</c> object: the package's or script's name, how many tests run, the seed, and how many errors are
+    /// deferred; with <c>--impacted</c>, the tests that run, <c>impacted</c>, and how many don't, <c>notImpacted</c>.
+    /// </summary>
+    private static void WriteJsonStart(TextWriter writer, string name, int count, long seed, int deferredErrors, IEnumerable<string>? impacted = null, int notImpacted = 0) =>
         WriteJsonLine(writer, json =>
         {
             json.WriteString("type", "start");
@@ -81,6 +84,18 @@ internal static partial class CliCommands
             json.WriteNumber("tests", count);
             json.WriteNumber("seed", seed);
             json.WriteNumber("deferredErrors", deferredErrors);
+            // With --impacted, the tests a change reaches, which run, by their full names, and how many it doesn't.
+            if (impacted is not null)
+            {
+                json.WriteStartArray("impacted");
+                foreach (var test in impacted)
+                {
+                    json.WriteStringValue(test);
+                }
+
+                json.WriteEndArray();
+                json.WriteNumber("notImpacted", notImpacted);
+            }
         });
 
     /// <summary>
