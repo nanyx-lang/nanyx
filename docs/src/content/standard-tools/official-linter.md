@@ -27,6 +27,7 @@ The rules that report code which is unused or can never run also tell the editor
 | [`noTagInCommon`](#comparison-that-is-always-false) | warning | `==` or `!=` on two unions with no tag in common |
 | [`useInBraces`](#use--in-with-a-body-in-braces) | warning | `use ... in { ... }`, whose body is a function, not a block |
 | [`strayDocComments`](#doc-comment-that-documents-nothing) | warning | a doc comment that documents nothing |
+| [`unmarkedDocExamples`](#example-in-a-doc-comment-neither-a-test-nor-a-fragment) | warning | an example in a doc comment fenced ```` ```nanyx ```` alone, neither a test nor a fragment |
 | [`unreachableCode`](#unreachable-code-path) | warning, faint | statements, or a call's arguments, after one that never gives a value or a `return` |
 | [`redundantTypeName`](#redundant-type-name-in-a-pipe) | hint, faint | a pipe's type name, as in `xs \list.map`, that the piped value's type already says |
 | [`nonTailRecursion`](#recursion-not-in-tail-position) | info | a function calling itself other than in tail position |
@@ -195,6 +196,15 @@ def f = {
 ```
 
 The rule (`strayDocComments`) reports a [doc comment](../getting-started/basics#doc-comments) that isn't followed by something it can document: a definition, a type or context, a member of a context, a field, a tag, a dimension or a unit, or the module itself at the top of the file. Its fix makes it an ordinary `--` comment.
+
+## Example in a doc comment neither a test nor a fragment
+
+An example in a doc comment is either a test, fenced ```` ```nanyx test ````, which `nanyx test` runs, so that it stays
+true ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)), or a fragment, fenced
+```` ```nanyx fragment ````, which isn't run, for an example that uses names it doesn't define. The rule
+(`unmarkedDocExamples`) reports a doc comment with a block fenced ```` ```nanyx ```` alone, which is neither, and its
+fixes fence each such block in the comment ```` ```nanyx test ```` or ```` ```nanyx fragment ````. `nanyx stdlib-docs`
+warns about one in the standard library or a package the compiler ships, and a test keeps them free of any.
 
 ## Unreachable code path
 

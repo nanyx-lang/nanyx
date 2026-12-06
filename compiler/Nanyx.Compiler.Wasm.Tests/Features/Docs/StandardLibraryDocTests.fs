@@ -5,6 +5,7 @@ module TranspilerWasmTests.Features.Docs.StandardLibraryDocTests
 
 open System.IO
 open Xunit
+open NyxCompiler
 open TranspilerWasmTestHelpers
 
 let private repository = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", ".."))
@@ -55,3 +56,10 @@ let ``nanyx test --stdlib with a path that is no directory is a usage error`` ()
     let outcome = nanyxIn repository [ "test"; "--stdlib"; Path.Combine(repository, "no such checkout") ]
     Assert.Equal(2, outcome.ExitCode)
     Assert.Contains("with --stdlib, the path is a checkout of the standard library's source", outcome.StandardError)
+
+[<Fact>]
+let ``Every example in the doc comments of the standard library and the shipped packages is a test or a fragment`` () =
+    let places =
+        StandardLibraryDocs.unmarkedExamples ()
+        |> List.map (fun span -> $"{span.File}:{span.StartLine + 1}: fence it ```nanyx test or ```nanyx fragment")
+    Assert.Equal<string list>([], places)
