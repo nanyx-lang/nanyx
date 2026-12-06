@@ -1,8 +1,8 @@
 package = (
   name = "nanyx.lint"
-  version = "0.76.0"
+  version = "0.77.0"
   repository = "nanyx-lang/nanyx"
-  nanyx = "0.76"
+  nanyx = "0.77"
   sources = ["src/**/*.nyx"]
   linter = (
     root = "lint"
@@ -152,4 +152,4 @@ package = (
   )
 )
 
-dependencies = [(package = "nanyx.analysis", from = #version("0.76.0"))]
+dependencies = [(package = "nanyx.analysis", from = #version("0.77.0"))]

@@ -1,14 +1,14 @@
 package = (
   name = "nanyx.wasi"
-  version = "0.76.0"
+  version = "0.77.0"
   repository = "nanyx-lang/nanyx"
-  nanyx = "=0.76.0"
+  nanyx = "=0.77.0"
   sources = ["src/**/*.nyx"]
   hostLibrary = true
 )
 
 dependencies = [
-  (package = "nanyx.cli", from = #version("0.76.0"))
-  (package = "nanyx.fs", from = #version("0.76.0"))
-  (package = "nanyx.http", from = #version("0.76.0"))
+  (package = "nanyx.cli", from = #version("0.77.0"))
+  (package = "nanyx.fs", from = #version("0.77.0"))
+  (package = "nanyx.http", from = #version("0.77.0"))
 ]

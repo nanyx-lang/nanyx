@@ -1,10 +1,10 @@
 package = (
   name = "nanyx.analysis.host"
-  version = "0.76.0"
+  version = "0.77.0"
   repository = "nanyx-lang/nanyx"
-  nanyx = "=0.76.0"
+  nanyx = "=0.77.0"
   sources = ["src/**/*.nyx"]
   host = (root = "analysis.host", prelude = "analysis.prelude")
 )
 
-dependencies = [(package = "nanyx.analysis", from = #version("0.76.0"))]
+dependencies = [(package = "nanyx.analysis", from = #version("0.77.0"))]

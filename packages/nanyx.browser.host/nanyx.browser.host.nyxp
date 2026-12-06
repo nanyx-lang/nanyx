@@ -1,8 +1,8 @@
 package = (
   name = "nanyx.browser.host"
-  version = "0.76.0"
+  version = "0.77.0"
   repository = "nanyx-lang/nanyx"
-  nanyx = "=0.76.0"
+  nanyx = "=0.77.0"
   sources = ["src/**/*.nyx"]
   host = (
     root = "browser.host"
@@ -14,6 +14,6 @@ package = (
 )
 
 dependencies = [
-  (package = "nanyx.html", from = #version("0.76.0"))
-  (package = "nanyx.http", from = #version("0.76.0"))
+  (package = "nanyx.html", from = #version("0.77.0"))
+  (package = "nanyx.http", from = #version("0.77.0"))
 ]
