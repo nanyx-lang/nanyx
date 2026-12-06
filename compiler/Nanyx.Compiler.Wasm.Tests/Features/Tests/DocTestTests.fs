@@ -127,3 +127,11 @@ let ``Each file of a module split across files has its doc tests`` () =
     Assert.Equal(0, exitCode)
     Assert.Contains("PASS split.one.`example 1`\n", output)
     Assert.Contains("PASS split.two.`example 1`\n", output)
+
+[<Fact>]
+let ``nanyx test --coverage counts what a doc test runs in its module, and lists no made-up file`` () =
+    let covered = "export module covered\n\n--| One.\n\n  ```nanyx test\n  assert(one() == 1)\n  ```\nexport def one: () -> int = { _ -> 1 }\n"
+    let exitCode, output, _ = testing [ "--coverage" ] [ "src/covered.nyx", covered ]
+    Assert.Equal(0, exitCode)
+    Assert.Contains("  src/covered.nyx  100% (1/1)", output)
+    Assert.DoesNotContain("#docs", output)
