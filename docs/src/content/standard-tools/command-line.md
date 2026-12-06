@@ -307,9 +307,9 @@ and in each file:
 ```text
 22 passed
 
-Coverage: 93% of 251 points run
-  src/game.nyx     95% (184/192)
-  src/pieces.nyx   84% (50/59)
+Coverage: 98% of 277 points run
+  src/game.nyx     98% (221/224)
+  src/pieces.nyx   98% (52/53)
 ```
 
 A point is a place a test may run: a statement, an arm of a `match`, a branch of an `if`, or a function's body. A
