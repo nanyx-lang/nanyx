@@ -398,6 +398,18 @@ only when its load is next due to fall, sleeping for the time left, so it draws 
 only when the worm is next due to crawl, `later({ sleep(wait); #tick(run) })`, and keeps the turns pressed between two
 crawls, so that quick ones aren't lost. The [Demos](/demos) page has all three to play.
 
+## Pointers
+
+`onPointerDown` and `onPointerUp` give a message when a pointer, a finger, a pen or a mouse button, is pressed on an
+element and when it lets go, so a button can do something for as long as it is held, as a game's on-screen pad does. A
+pointer lets go when it is lifted, when the browser cancels it, or when it leaves the element, so a finger dragged off a
+button lets it go, and only a pointer pressed on the element lets go of it. A touch on an element with a pointer handler
+doesn't scroll or zoom the page, nor open its menu when held:
+
+```nanyx fragment
+button([class("pad"), onPointerDown(#walk(#forward)), onPointerUp(#stop(#forward))], [text("▲")])
+```
+
 ## Large views
 
 Each frame, the host writes the whole view for the page, and the page compares all of it with what it shows. A view with

@@ -27,14 +27,15 @@ to an element of `nanyx.html/html`.
 ## `Attribute`
 
 ```nanyx fragment
-type Attribute(a) = #property(string, string) | #flag(string, bool) | #style(string, string) | #onClick(a) | #onInput(string -> a) | #onKeyDown(Key -> a) | #onKeyUp(Key -> a) | #key(string)
+type Attribute(a) = #property(string, string) | #flag(string, bool) | #style(string, string) | #onClick(a) | #onPointerDown(a) | #onPointerUp(a) | #onInput(string -> a) | #onKeyDown(Key -> a) | #onKeyUp(Key -> a) | #key(string)
 ```
 
 An attribute of an element whose handlers give messages of type `a`: a property, with its name
 and value; a flag, with its name and whether it is there; a style, with its CSS property and
-value; a handler for clicks, with the message it gives; a handler for input, with the function
-that makes its message from the input's text; a handler for a key pressed or let go, with the
-function that makes its message from the key; or a key, which names the element.
+value; a handler for clicks, or for a pointer pressed or let go, with the message it gives; a
+handler for input, with the function that makes its message from the input's text; a handler
+for a key pressed or let go, with the function that makes its message from the key; or a key,
+which names the element.
 
 ## `property`
 
@@ -167,6 +168,29 @@ def onClick: a -> Attribute(a)
 ```
 
 A handler that gives `message` when the element is clicked.
+
+## `onPointerDown`
+
+```nanyx fragment
+def onPointerDown: a -> Attribute(a)
+```
+
+A handler that gives `message` when a pointer, a finger, a pen or a mouse button, is pressed
+on the element, and goes on being held: `onPointerDown(#walk(#forward))`. With
+[`onPointerUp`](#onpointerup), it makes a button that does something for as long as it is held, as a game's
+on-screen pad does. In the browser host, a touch on an element with a pointer handler doesn't
+scroll or zoom the page, nor open its menu when held.
+
+## `onPointerUp`
+
+```nanyx fragment
+def onPointerUp: a -> Attribute(a)
+```
+
+A handler that gives `message` when a pointer pressed on the element lets go: when it is
+lifted, when the browser cancels it, as it may for a touch it takes for a gesture, or when it
+leaves the element, so a finger dragged off a button lets it go: `onPointerUp(#stop)`. It is
+heard only for a pointer that was pressed on the element.
 
 ## `onInput`
 

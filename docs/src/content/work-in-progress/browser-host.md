@@ -44,12 +44,16 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   which a server of another origin limits with CORS. A body that isn't text needs `nanyx.http` to have one.
 - **`Log`.** The plan had the host provide a `Log` that writes to the browser's console, but the standard library has
   no `Log` context yet. Until it has one, `dbg` is the way to the console.
-- **More events.** Clicks, input and keys have handlers. Others, such as a form's submit (which wants its default
-  prevented) and focus, need `nanyx.html` attributes and the runner to listen for them; an event whose data isn't text
-  needs more than `eventTextLength` and `takeEventText` to pass it. A key handler is given the key alone: the
-  modifiers held with it (Shift is in the character), and whether it repeats, aren't passed yet. Which keys keep their
-  default is the page's rule, by the key and the focus, since the handler runs too late to say; an app that wants a
-  key's default kept, or prevented, has no say yet.
+- **More events.** Clicks, pointers pressed and let go, input and keys have handlers. Others, such as a form's submit
+  (which wants its default prevented) and focus, need `nanyx.html` attributes and the runner to listen for them; an
+  event whose data isn't text needs more than `eventTextLength` and `takeEventText` to pass it. A key handler is
+  given the key alone: the modifiers held with it (Shift is in the character), and whether it repeats, aren't passed
+  yet. Which keys keep their default is the page's rule, by the key and the focus, since the handler runs too late to
+  say; an app that wants a key's default kept, or prevented, has no say yet.
+- **A pointer that moves.** `onPointerDown` and `onPointerUp` say a pointer was pressed and let go, not where it is: a
+  first-person game's mouse-look wants the pointer locked to the page (`requestPointerLock`) and each move's
+  `movementX` and `movementY` given to `update`, and a drag wants each move's position. Both need an event that carries
+  numbers, which the host passes as text today, and a way to ask for the lock, which only a click may do.
 - **A tick each frame.** A game's tick is `later({ sleep(16ms); #tick })`, which isn't the page's animation frame.
   Measured with Lost Ping in headless Chromium, about 1.2 KB of view a frame, the ticks of a deployed page come 16.6 ms
   apart at the median and 20 ms at the 99th percentile, and in development, where the timeline keeps each step, 29 ms

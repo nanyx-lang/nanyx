@@ -476,6 +476,37 @@ async function reloadOnRebuild(stylesheets, save) {
 /** The events of keys, which the document hears for the app's elements (see `listenForKeys`). */
 const keyTypes = new Set(["keydown", "keyup"]);
 
+/** The events of a pointer pressed and let go, which `listenForPointer` hears. */
+const pointerTypes = new Set(["pointerdown", "pointerup"]);
+
+/**
+ * Hears a pointer pressed on `node` (`pointerdown`) or let go (`pointerup`), and gives `fire` each one. A pointer lets
+ * go when it is lifted, when the browser cancels it, or when it leaves the node, so that a finger dragged off a button
+ * lets it go; and only a pointer pressed on the node lets go of it, so a mouse passing over gives nothing. The first
+ * pointer listener on a node also keeps a touch on it from scrolling or zooming the page, or opening its menu when held,
+ * as a game's on-screen pad wants.
+ */
+function listenForPointer(node, type, fire) {
+  if (node.__pressed === undefined) {
+    node.__pressed = new Set();
+    // A touch is captured by the element it started on, which would hear no `pointerleave` till it lifts.
+    node.addEventListener("pointerdown", (event) => {
+      node.__pressed.add(event.pointerId);
+      if (node.hasPointerCapture(event.pointerId)) node.releasePointerCapture(event.pointerId);
+    });
+    node.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+    node.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
+  if (type === "pointerdown") {
+    node.addEventListener("pointerdown", () => fire(node, type));
+    return;
+  }
+  const letGo = (event) => {
+    if (node.__pressed.delete(event.pointerId)) fire(node, type);
+  };
+  for (const ending of ["pointerup", "pointercancel", "pointerleave"]) node.addEventListener(ending, letGo);
+}
+
 /** The keys that scroll the page, as `KeyboardEvent.key` names them. */
 const scrollingKeys = new Set([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"]);
 
@@ -627,7 +658,10 @@ function patch(node, view, fire, scope) {
   const numbers = {};
   for (const [type, number] of events) {
     numbers[type] = number;
-    if (!(type in state.events) && !keyTypes.has(type)) node.addEventListener(type, () => fire(node, type));
+    if (!(type in state.events) && !keyTypes.has(type)) {
+      if (pointerTypes.has(type)) listenForPointer(node, type, fire);
+      else node.addEventListener(type, () => fire(node, type));
+    }
   }
   // A listener stays once added; with no number for its event, firing it gives nothing.
   for (const type of Object.keys(state.events)) {

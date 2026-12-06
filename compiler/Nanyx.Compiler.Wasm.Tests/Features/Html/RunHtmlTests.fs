@@ -169,3 +169,24 @@ match outer
   | _ -> println("not lazy")
 """
     Assert.Equal("<div><ul><li>wall</li></ul>!</div>\nwalls-1 #room(#add)\n", output)
+
+[<Fact>]
+let ``Html.map turns the messages of pointer handlers, and Html.toString leaves them out`` () =
+    let output =
+        printed
+            """def pad: Html(#walk | #stop) = button([onPointerDown(#walk), onPointerUp(#stop)], [text("go")])
+
+def outer: Html(#pad(#walk | #stop)) = Html.map(pad, { msg -> #pad(msg) })
+
+match outer
+  | #element(_, attributes, _) ->
+    for attributes | attribute ->
+      match attribute
+        | #onPointerDown(message) -> println(message)
+        | #onPointerUp(message) -> println(message)
+        | _ -> ()
+  | _ -> ()
+
+println(Html.toString(outer))
+"""
+    Assert.Equal("#pad(#walk)\n#pad(#stop)\n<button>go</button>\n", output)
