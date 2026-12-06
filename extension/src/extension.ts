@@ -18,6 +18,8 @@ import { LibraryView } from "./library";
 import { TimelineView } from "./timelineView";
 import { TracesView } from "./tracesView";
 import { DbgView } from "./dbgView";
+import { CoverageModel } from "./testCoverage";
+import { CoverageView } from "./coverageView";
 import { EnteredView } from "./enteredView";
 import { LiveMode } from "./liveMode";
 import { packageDirectoryOf, targetOf } from "./live";
@@ -61,7 +63,8 @@ export async function activate(context: vscode.ExtensionContext) {
   const values = new DbgView(() => client);
   dbgView = values;
   const entered = new EnteredView();
-  const explorer = new TestExplorer(() => compiler, () => client, log, values);
+  const coverage = new CoverageView(new CoverageModel());
+  const explorer = new TestExplorer(() => compiler, () => client, log, values, coverage);
   const timeline = new TimelineView();
   const live = new LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer, (address, directory) => timeline.servedAt(address, directory));
   const traces = new TracesView(() => compiler, values, entered);
@@ -76,6 +79,7 @@ export async function activate(context: vscode.ExtensionContext) {
     traces,
     timeline,
     explorer,
+    coverage,
     live,
     vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()),
     vscode.commands.registerCommand(COMMAND_DOWNLOAD, async () => {

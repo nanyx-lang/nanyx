@@ -55,6 +55,20 @@ test("the task of a file's tests watches them, as JSON, each stopped after the t
   ]);
 });
 
+test("the task of a file's tests records coverage when asked", () => {
+  assert.deepEqual(liveTestArguments("/work/app/src/geometry.nyx", 10, true), [
+    "test",
+    "--watch",
+    "--format",
+    "json",
+    "--files-in-memory",
+    "--coverage",
+    "--timeout",
+    "10",
+    "/work/app/src/geometry.nyx"
+  ]);
+});
+
 test("live mode's tasks are named for their script or package, or for the file whose tests they run", () => {
   const target = targetOf("/work/app/src/geometry.nyx", "/work/app");
   assert.equal(taskName(target), "Nanyx live: app");

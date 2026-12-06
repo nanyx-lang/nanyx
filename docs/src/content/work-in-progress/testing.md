@@ -54,7 +54,8 @@ Settled with the maintainer on 6 December 2026, for tests in doc comments:
 # What is left
 
 - **Tests in doc comments, the rest of the plan:**
-  1. The warning for a plain ```` ```nanyx ```` block in a doc comment, and `stdlib-docs` showing test blocks as checked.
+  1. The warning for a plain ```` ```nanyx ```` block in a doc comment, and the docs site showing test blocks as checked:
+     built ([`unmarkedDocExamples`](../standard-tools/official-linter#example-in-a-doc-comment-neither-a-test-nor-a-fragment)).
   2. `nanyx test --stdlib`, which runs the standard library's doc tests, and a test that runs them and the shipped
      packages' in CI: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
   3. The formatter formatting the code in doc comments' blocks: built

@@ -37,7 +37,7 @@ let ``The official linter is nanyx.lint's, with the rules its manifest declares,
     Assert.Equal("default", official.Name)
     Assert.Equal(LinterPackages.official, official.Package)
     Assert.Equal<string list>(
-        [ "unusedBindings"; "nonTailRecursion"; "unreachableArms"; "unusedImports"; "noTagInCommon"; "unusedPrivateDefinitions"; "unreachableCode"; "useInBraces"; "strayDocComments"; "unannotatedExports"; "resultOnlyTypeVariable"; "unusedResults"; "uselessExpressions"; "unawaitedTask"; "shadowedPreludeNames"; "semicolons"; "unconstructibleType"; "unusedContexts"; "repeatedPulls"; "redundantTypeName"; "undefinedPayloadArm"; "duplicateItems" ],
+        [ "unusedBindings"; "nonTailRecursion"; "unreachableArms"; "unusedImports"; "noTagInCommon"; "unusedPrivateDefinitions"; "unreachableCode"; "useInBraces"; "strayDocComments"; "unannotatedExports"; "resultOnlyTypeVariable"; "unusedResults"; "uselessExpressions"; "unawaitedTask"; "shadowedPreludeNames"; "semicolons"; "unconstructibleType"; "unusedContexts"; "repeatedPulls"; "redundantTypeName"; "undefinedPayloadArm"; "duplicateItems"; "unmarkedDocExamples" ],
         official.Rules |> List.map (fun rule -> rule.Id))
     // Linters are opt-in: compiling without saying which to run runs none.
     Assert.Empty((Compiler.compile "def f = { x -> 1 }").Diagnostics)

@@ -403,9 +403,12 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
 
   /**
    * Starts live mode's task for the tests written in `file`, of `target`, `nanyx test --watch`, each run shown in the
-   * Testing view, its terminal brought to the front if `reveal`.
+   * Testing view, and its coverage in the editor when it records it, its terminal brought to the front if `reveal`.
    */
   private async startTests(target: LiveTarget, file: string, reveal: boolean): Promise<void> {
+    const executable = this.compiler();
+    // Asked first, so that nothing waits between seeing no task running and starting one.
+    const coverage = executable !== undefined && (await this.tests.recordsCoverage(executable));
     const running = this.tasks.get(testsKey(file));
     if (running) {
       if (reveal) {
@@ -413,14 +416,13 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       }
       return;
     }
-    const executable = this.compiler();
     if (!executable) {
       return;
     }
     const limit = vscode.workspace.getConfiguration("nanyx").get<number>("live.timeLimit", 10);
     const watch = this.tests.liveWatch(file);
     const name = taskName(target, file);
-    const task = watchTask(name, testsKey(file), executable, liveTestArguments(file, limit), path.dirname(file), {
+    const task = watchTask(name, testsKey(file), executable, liveTestArguments(file, limit, coverage), path.dirname(file), {
       started: () => watch.started(),
       ended: () => {
         const counts = watch.ended();
