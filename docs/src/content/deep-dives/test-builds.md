@@ -240,6 +240,15 @@ warnings about its imports), a crash's and an `assert`'s (`Place.ofSpan`, `Packa
 `` geometry.double.`example 1` ``, and its place, the fence, for the root's `Tests` and `TestListing`; the runner names
 a doc test's own frame in a stack as the test.
 
+The standard library has no manifest, and its modules are the compiler's, so `nanyx test --stdlib` runs its doc tests in
+a package made for them (`StandardLibraryTests.package`): a test package whose manifest alone is written, in a directory
+of the system's temporary one for the compiler's version, and whose sources are the modules made up from each of the
+library's files. The prelude's import nothing, and their tests are shown by what they document alone,
+`` list.sum.`example 1` ``; any other module's import the public module a program imports it through
+(`StandardLibrary.publicModuleOf`). Given a checkout of the library's source, the examples are read from it, and it is
+the package's root, so a place is named `nanyx/list.nyx` either way. `StandardLibraryDocTests.fs` runs them, and each
+shipped package's, in CI.
+
 # The runner
 
 `WasmTester.run`, in the runtime, runs the tests of a test build. It compiles the module once, with Wasmtime's epoch

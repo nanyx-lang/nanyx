@@ -911,7 +911,7 @@ module Package =
                 files
                 |> List.fold (fun (made: DocTests.File list) (_, file) ->
                     let madeUp = DocTests.moduleNameOf moduleName made.Length
-                    match DocTests.ofSource file moduleName madeUp (SharedFiles.readText file) with
+                    match DocTests.ofSource file (DocTests.Documented.ofModule moduleName) madeUp (SharedFiles.readText file) with
                     | Some docs -> made @ [ docs ]
                     | None -> made) [])
         { package with Sources = package.Sources @ (documented |> List.map _.Path) }

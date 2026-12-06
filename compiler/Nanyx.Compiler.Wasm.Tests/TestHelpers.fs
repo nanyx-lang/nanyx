@@ -291,9 +291,10 @@ let private command (arguments: string list) : Shell -> int =
         let showOutput, rest = takeFlag "--show-output" rest
         let noTraces, rest = takeFlag "--no-traces" rest
         let coverage, rest = takeFlag "--coverage" rest
+        let stdlib, rest = takeFlag "--stdlib" rest
         let _, release, timings, _, path = options (null, false, false, null, []) rest
         fun shell ->
-            CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput, noTraces, coverage = coverage)
+            CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput, noTraces, coverage = coverage, stdlib = stdlib)
     | "pull" :: path -> fun shell -> CliCommands.PullIn(shell, Array.ofList path)
     | "traces" :: rest ->
         // `--format <format>` and `--dbg-to <file>`, wherever they are, as the command line's parser takes them.

@@ -86,6 +86,14 @@ checker's full solves (`Solving.countingFullSolves`), the tokens the parser read
 function with no count of its own, the bytes it allocates on its thread (`TestSupport.allocatesLinearly`). Those are in
 no category.
 
+The examples in the standard library's doc comments fenced ```` ```nanyx test ```` are tests too, which
+`StandardLibraryDocTests.fs` runs with the shipped packages'. To run the library's alone, after changing one, from
+`compiler/`:
+
+```powershell
+dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj -- test --stdlib ../stdlib
+```
+
 The playground host's runner is tested in headless Chromium, with Playwright (`npm install playwright` and
 `npx playwright install chromium` where they aren't installed):
 
