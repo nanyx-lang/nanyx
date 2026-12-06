@@ -56,7 +56,7 @@ Settled with the maintainer on 6 December 2026, for tests in doc comments:
 - **Tests in doc comments, the rest of the plan:**
   1. The warning for a plain ```` ```nanyx ```` block in a doc comment, and `stdlib-docs` showing test blocks as checked.
   2. `nanyx test --stdlib`, which runs the standard library's doc tests, and a test that runs them and the shipped
-     packages' in CI.
+     packages' in CI: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
   3. The formatter formatting the code in doc comments' blocks.
   4. The standard library's and the shipped packages' examples written as test blocks, module by module.
   5. A skipped block listed as skipped, with its issue, rather than left out.

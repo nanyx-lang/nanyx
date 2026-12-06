@@ -23,6 +23,21 @@ module DocTests =
     /// The name of the def a made-up module gives its `index`th block, from 0.
     let definitionOf (index: int) = DocTestSyntax.definition index
 
+    /// The module a file's doc tests document, as they see it: the name they are grouped under, and the imports that
+    /// bring in what it exports.
+    type Documented =
+        { /// The name the tests are shown under, before what each documents: `geometry`, so `geometry.double`. Empty for
+          /// the standard library's prelude, whose names a program uses with no module before them.
+          Shown: string
+          /// The lines that import the module, as a user of it writes them.
+          Imports: string list }
+
+    module Documented =
+        /// A package's module `moduleName`, imported unqualified and under the last part of its name.
+        let ofModule (moduleName: string) =
+            { Shown = moduleName
+              Imports = [ $"import {moduleName}"; $"import {moduleName} as {moduleName.Substring(moduleName.LastIndexOf '.' + 1)}" ] }
+
     /// A code block fenced ```` ```nanyx test ```` in a doc comment, by its lines in the documented file, from 0.
     type Block =
         { /// The name the doc comment documents; none for the module's own doc comment, or one that documents nothing.
@@ -54,8 +69,8 @@ module DocTests =
         { /// The documented file's full path, and its text, with its line endings normalised as the parser's are.
           Documented: string
           DocumentedSource: string
-          /// The module the documented file declares.
-          DocumentedModule: string
+          /// The module the documented file declares, as its doc tests see it.
+          DocumentedModule: Documented
           /// The made-up file's path (the documented file's with `pathSuffix`), the module it declares, and its text.
           Path: string
           ModuleName: string
@@ -127,22 +142,17 @@ module DocTests =
     let private isImport (text: string) = text.TrimStart().StartsWith "import "
 
     /// The made-up module `madeUpModule` of the blocks `blocks` of the normalised text `source` of the module
-    /// `documentedModule`: it imports the module unqualified and under the last part of its name, and makes each block
-    /// that isn't skipped a test, `definitionOf` its position among them. Each of its lines is given with where it
-    /// comes from.
-    let private moduleOf (documentedModule: string) (madeUpModule: string) (source: string) (blocks: Block list) : (string * LineOrigin) list =
+    /// `documented`: it imports the module as `documented` says, and makes each block that isn't skipped a test,
+    /// `definitionOf` its position among them. Each of its lines is given with where it comes from.
+    let private moduleOf (documented: Documented) (madeUpModule: string) (source: string) (blocks: Block list) : (string * LineOrigin) list =
         let lines = LineTable source
         let lineText (line: int) = source.Substring(lines.Start line, lines.End line - lines.Start line)
         let run = blocks |> List.filter (fun block -> block.Skip.IsNone)
         let first = run |> List.tryHead |> Option.map (fun block -> MadeUp(block.Opening, block.OpeningColumn)) |> Option.defaultValue (MadeUp(0, 0))
-        let alias = documentedModule.Substring(documentedModule.LastIndexOf '.' + 1)
         // An example's imports are the lines at the top of its block that import, blank lines among them.
         let importsOf (block: Block) =
             block.Code |> List.takeWhile (fun line -> String.IsNullOrWhiteSpace(lineText line) || isImport (lineText line))
-        let header =
-            [ $"module {madeUpModule}", first
-              $"import {documentedModule}", first
-              $"import {documentedModule} as {alias}", first ]
+        let header = ($"module {madeUpModule}", first) :: (documented.Imports |> List.map (fun line -> line, first))
         let imports =
             run
             |> List.collect importsOf
@@ -165,11 +175,11 @@ module DocTests =
         header @ imports @ tests
 
     /// The made-up file, declaring the module `madeUpModule` (see `moduleNameOf`), of the doc tests in `source`, the
-    /// text of the file at `filePath`, which declares the module `documentedModule`; none if its doc comments have no
+    /// text of the file at `filePath`, of the module `documented`; none if its doc comments have no
     /// ```` ```nanyx test ```` block, or it doesn't parse. The file is remembered, so that what it reports is mapped
     /// back to `filePath` (see `originalSpan`), and its text is held in `SharedFiles`' generated files, so that a build
     /// reads it as it reads any file.
-    let ofSource (filePath: string) (documentedModule: string) (madeUpModule: string) (source: string) : File option =
+    let ofSource (filePath: string) (documented: Documented) (madeUpModule: string) (source: string) : File option =
         let normalized = normalizeSource source
         // Most files have no doc tests: those are not parsed again.
         if not (normalized.Contains "```nanyx test") then None else
@@ -179,12 +189,12 @@ module DocTests =
             match blocksIn normalized docs.Value with
             | [] -> None
             | blocks ->
-                let lines = moduleOf documentedModule madeUpModule normalized blocks
+                let lines = moduleOf documented madeUpModule normalized blocks
                 let text = (lines |> List.map fst |> String.concat "\n") + "\n"
                 let file =
                     { Documented = filePath
                       DocumentedSource = normalized
-                      DocumentedModule = documentedModule
+                      DocumentedModule = documented
                       Path = filePath + pathSuffix
                       ModuleName = madeUpModule
                       Source = text
@@ -258,9 +268,11 @@ module DocTests =
         | Some file, Some block ->
             { test with
                 Module =
-                    match block.Declaration with
-                    | Some declaration -> $"{file.DocumentedModule}.{declaration}"
-                    | None -> file.DocumentedModule
+                    match file.DocumentedModule.Shown, block.Declaration with
+                    | "", Some declaration -> declaration
+                    | "", None -> ModuleOrigin.preludeName
+                    | shown, Some declaration -> $"{shown}.{declaration}"
+                    | shown, None -> shown
                 Name = exampleName block.Number
                 Span = originalSpan test.Span }
         | _ -> test

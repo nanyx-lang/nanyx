@@ -83,7 +83,14 @@ The number of elements.
 def list.sum: [Add(a)] list(a) -> a
 ```
 
-The elements added together: `[1, 2, 3] \list.sum` is 6, and the sum of no elements is `zero`.
+The elements added together, and the sum of no elements is `zero`.
+
+```nanyx test
+def none: list(int) = []
+
+assert([1, 2, 3] \list.sum == 6)
+assert(list.sum(none) == 0)
+```
 
 ## `list.product`
 
