@@ -53,7 +53,7 @@ public static partial class BrowserCompiler
     /// memory, and what its <c>dbg</c>s print given to the page, apart from what it writes.
     /// </summary>
     private static readonly CodeGen.WasmOptions Options =
-        new(checkMemory: false, @inline: true, release: false, sourceRoot: FSharpOption<string>.None, places: false, probes: false, crashToRuntime: false, dbgToEmbedder: true, exportStart: true, component: null, componentExports: Microsoft.FSharp.Collections.FSharpList<System.Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty);
+        new(checkMemory: false, @inline: true, release: false, sourceRoot: FSharpOption<string>.None, places: false, probes: false, crashToRuntime: false, dbgToEmbedder: true, exportStart: true, component: null, componentExports: Microsoft.FSharp.Collections.FSharpList<System.Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty, coverageIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty);
 
     /// <summary>
     /// Where a page's program of several files is: a package, its manifest at the top of a directory of the runtime's

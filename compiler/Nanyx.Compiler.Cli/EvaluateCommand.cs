@@ -160,7 +160,7 @@ internal static partial class CliCommands
             return Fail("The expression couldn't be checked");
         }
 
-        var options = new CodeGen.WasmOptions(false, true, false, FSharpOption<string>.None, true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: false, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: FSharpList<string>.Empty);
+        var options = new CodeGen.WasmOptions(false, true, false, FSharpOption<string>.None, true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: false, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: FSharpList<string>.Empty, coverageIn: FSharpList<string>.Empty);
         var emitted = CodeGen.tryTranspileTypedModuleWith(options, compiled.Typed.Value);
         if (emitted.IsError)
         {

@@ -45,6 +45,9 @@ that calls `crash` copied the list each time round, 51 times the allocations and
 builds inline alike, and a probe inlined with its function keeps the place it was written at, with the calls it was
 inlined through.
 
+A coverage point of [`nanyx test --coverage`](./test-coverage) is a probe too, of the kind `Covered`, with no locals,
+which the emitter writes as a store to the module's coverage block, not a call of the runtime.
+
 # The code
 
 The emitter writes a probe as a check of whether the runtime is probing: the start function sets a global,

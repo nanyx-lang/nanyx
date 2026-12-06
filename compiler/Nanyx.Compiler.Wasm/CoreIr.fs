@@ -301,6 +301,9 @@ and ProbeKind =
     /// always asks for the locals, which the debugger shows at the crash. Unlike the other probes, it reads its locals
     /// (see `CoreIrCounting`), so that they are still there to write.
     | Crashing
+    /// A coverage point of `nanyx test --coverage` (see `Coverage`), by its number: never a call of the runtime, but a
+    /// store to the point's byte in the module's coverage block (see `CoverageMarks`). It writes no locals.
+    | Covered of point: int
 
 /// A local a probe writes if the runtime asks: its name in the source, its variable, and the printer of its type (see
 /// `CoreIrLowerDbg`).

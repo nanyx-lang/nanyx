@@ -330,6 +330,9 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             match input.Dbg with
             | PrintedFrom root -> CoreIrLowerDbg.entered root functionSpan rest
             | Stripped -> rest
+        // A coverage point, recorded as run before the expression it is around, if any (see `Coverage`).
+        | CoverageSyntax.Point(point, body) ->
+            CoreIrProbes.covered point (match body with Some body -> this.Complex scope body k | None -> k (Expr.make (Atom AUnit) IrUnit))
         | AssertSyntax.Checked(condition, header, compared, values) -> this.Assert scope condition header compared values k
         | WithSyntax.Call(record, Kind (RecordExpr updates)) ->
             // `record with (f = v, ...)`: a copy of the record with those fields replaced.

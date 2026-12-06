@@ -33,6 +33,7 @@ internal static partial class CliCommands
     /// <param name="debug">Run the tests under the debugger, as nanyx run --debug runs a program: built with debug probes, it speaks the Debug Adapter Protocol on stdin and stdout, for an editor such as VS Code, which stops them at breakpoints in the tests and in the code they call. The report goes to stderr, and no test is stopped for running long, nor traced.</param>
     /// <param name="dapPort">With --debug, speak the protocol on this port of 127.0.0.1 instead, and write the report to stdout: 0 has the system choose the port, which is written to stderr.</param>
     /// <param name="dapPortFile">With --dap-port, write the port the debugger listens on to this file too, for the editor that started it.</param>
+    /// <param name="coverage">Record which places in the project's own files each test runs, its statements, the arms of its matches, the branches of its ifs and the bodies of its functions, and report how many of each file's the tests ran between them; with --format json, each test's, and where a failing test failed, for an editor to mark. Not with --debug.</param>
     /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off.</param>
     [Consolo("test")]
     public static int Test(
@@ -51,17 +52,18 @@ internal static partial class CliCommands
         [Consolo("debug")] bool debug = false,
         [Consolo("dap-port")] string? dapPort = null,
         [Consolo("dap-port-file")] string? dapPortFile = null,
+        [Consolo("coverage")] bool coverage = false,
         [Consolo("watch")] bool watch = false,
         params string[] path) =>
         watch
             ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"))
-                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces))
+                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
-            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode))
+            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage))
             : UsageError;
 
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -75,6 +77,11 @@ internal static partial class CliCommands
         }
 
         var json = format == JsonFormat;
+        if (coverage && debug is not null)
+        {
+            shell.Error.WriteLine("error: --coverage records what a test runs in a build of its own, which can't be debugged: give --coverage or --debug");
+            return UsageError;
+        }
 
         long? givenSeed = null;
         if (seed is not null)
@@ -224,7 +231,10 @@ internal static partial class CliCommands
         // Under a package's root, or else beside the script.
         var tracesIn = packageRoot ?? directory;
         var shownFiles = replaying is null ? [] : OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!));
-        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles));
+        // A build that records coverage points runs each test from its exported start function, so that the runner reads
+        // what a test ran from its instance however the test ended (see `WasmTester`).
+        var coveredFiles = ListModule.OfSeq(coverage ? OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!)) : []);
+        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null || coverage, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles), coverageIn: coveredFiles);
         var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
         var chosenSeed = givenSeed ?? Random.Shared.NextInt64();
         var tests = TestTable.read(wasm);
@@ -281,12 +291,19 @@ internal static partial class CliCommands
 
         // The functions a replay may enter, for an editor to fade those it didn't.
         var shownFunctions = ShownFunctionsOf(options.ShowValuesIn, root.Value.Typed.Value).ToList();
+        var points = coverage ? CoveragePointsOf(coveredFiles, root.Value.Typed.Value, packageRoot) : null;
+        var ran = new List<TestRun>();
         if (json)
         {
             WriteJsonStart(shell.Out, name, selected.Count, chosenSeed, HasErrors(diagnostics) ? diagnostics.Count(diagnostic => diagnostic.Severity.IsError) : 0);
             if (replaying is not null)
             {
                 WriteJsonFunctions(shell.Out, shownFunctions, packageRoot);
+            }
+
+            if (points is not null)
+            {
+                WriteJsonPoints(shell.Out, points);
             }
         }
         else
@@ -336,9 +353,10 @@ internal static partial class CliCommands
                     passed++;
                 }
 
+                ran.Add(run);
                 if (json)
                 {
-                    WriteJsonTest(shell.Out, run);
+                    WriteJsonTest(shell.Out, run, points is null ? null : test => WriteJsonCovered(test, run, points));
                 }
                 else
                 {
@@ -362,6 +380,11 @@ internal static partial class CliCommands
         if (failedCount > 0)
         {
             shell.Out.WriteLine($"Seed {chosenSeed}: run them again with the same random numbers with --seed {chosenSeed}");
+        }
+
+        if (points is not null)
+        {
+            WriteCoverageSummary(shell.Out, points, ran);
         }
 
         return failedCount == 0 ? 0 : 1;

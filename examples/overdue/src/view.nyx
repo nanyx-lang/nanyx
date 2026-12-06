@@ -197,6 +197,30 @@ def padView: () -> Html(Msg) = { _ ->
   )
 }
 
+--| `count` books, in words: "1 book", "3 books".
+def books: int -> string = { count ->
+  if count == 1 then "1 book" else "{count} books"
+}
+
+--| What the player has still to do, as the clock shows it: find the books still lying about, with
+  those in hand, or, once every one is found, take them to the desk. A book picked up isn't back
+  till it reaches the desk, so it is never counted as returned before then.
+export def errand: Game -> string = { game ->
+  match list.length(game.books)
+    | 0 -> "Take {books(game.carried)} to the returns desk"
+    | left -> if game.carried == 0
+      then "{books(left)} to find"
+      else "{books(left)} to find · {game.carried} in hand"
+}
+
+--| Why a game that was lost was: books still lying about, or every one found but not brought to
+  the desk in time.
+export def lockedIn: Game -> string = { game ->
+  match list.length(game.books)
+    | 0 -> "You found every book, but didn't reach the returns desk in time. Try again tomorrow."
+    | left -> "{books(left)} still lying about. Try again tomorrow."
+}
+
 --| The words over the library: how to play, that the game is paused, or how it ended.
 def banner: Game -> list(Html(Msg)) = { game ->
   def again: Msg = #restart
@@ -242,7 +266,7 @@ def banner: Game -> list(Html(Msg)) = { game ->
           [class("banner")]
           [
             h1([], [text("Locked in")])
-            p([], [text("{list.length(game.books)} books are still out. Try again tomorrow.")])
+            p([], [text(lockedIn(game))])
             button([class("again"), onClick(again)], [text("Again")])
           ]
         )
@@ -260,10 +284,7 @@ export def view: Game -> Html(Msg) = { game ->
     [
       div(
         [class("hud")]
-        [
-          span([], [text("{list.length(game.books)} books overdue")])
-          span([], [text("Closes in {game.left:.0t}")])
-        ]
+        [span([], [text(errand(game))]), span([], [text("Closes in {game.left:.0t}")])]
       )
       div(
         [class("stage")]
@@ -286,5 +307,36 @@ export def view: Game -> Html(Msg) = { game ->
       )
       lazy(key = "pad", render = { padView() })
     ]
+  )
+}
+
+--| A plan for the tests: a hall with three books and the desk.
+def hall: Level = Level.of("hall", ["#######", "#Sbbb.#", "#....D#", "#######"])
+
+@test
+def `the clock's line counts the books to find and those in hand, and sends the player to the desk once all are found` = {
+  def start = Game.new(hall)
+
+  assert(errand(start) == "3 books to find")
+
+  assert(
+    errand(start with (books = list.skip(hall.books, 2), carried = 2)) ==
+      "1 book to find · 2 in hand"
+  )
+
+  assert(errand(start with (books = [], carried = 3)) == "Take 3 books to the returns desk")
+}
+
+@test
+def `a game lost with every book in hand says the desk wasn't reached, and one lost with books out says how many` = {
+  def lost = Game.new(hall) with (phase = #lost)
+
+  def foundAll = "You found every book, but didn't reach the returns desk in time. Try again tomorrow."
+
+  assert(lockedIn(lost with (books = [], carried = 3)) == foundAll)
+
+  assert(
+    lockedIn(lost with (books = list.skip(hall.books, 1), carried = 1)) ==
+      "2 books still lying about. Try again tomorrow."
   )
 }

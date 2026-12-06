@@ -286,6 +286,7 @@ project's files as they were.
 | `--test <name>` | Runs only the test of that full name, exactly, as the report writes it or without its backticks. Several names go one on each line, a form mainly for tools such as an editor: in a shell, ``--test $'geometry.adds\nshapes.squares'``. A name that names no test is an error, which exits with 2. |
 | `--module <name>` | Runs only the tests of that module. A module with no tests is an error, which exits with 2. |
 | `--no-traces` | Keeps no trace of the tests' runs. |
+| `--coverage` | Records which places of the project's own files each test runs: its statements, the arms of its matches, the branches of its ifs and the bodies of its functions ([Coverage](#coverage)). Not with `--debug`. |
 | `--show-output` | Shows what each test printed, each `dbg` it reached among it, under its line, a passing test's too. Without it, only a failing test's is shown. |
 | `--files-in-memory` | Runs each `@test(#io)` test with its files in memory, over the real ones, as [`nanyx run --files-in-memory`](#nanyx-run) runs a program: it reads the real files, and nothing it writes, appends, makes or deletes reaches the disk. Its `Console` and `Env` are still the real ones. The tests are built from the test host's root for this, `test.host.memory`, and a test build without the flag is built as before. The editor's live mode runs tests so. |
 | `--list` | Lists the tests that would run, each with where it is written, and runs none. A row of a test marked `#cases` is listed with its values. |
@@ -298,6 +299,24 @@ project's files as they were.
 | `--debug` | Runs the tests under the [debugger](./debugger), as `nanyx run --debug` runs a program: built with debug probes, each test in an instance of its own, stopped at breakpoints in the tests and in the code they call. It speaks the Debug Adapter Protocol on standard input and output, and writes the report to standard error. No test is stopped for running long, and none is traced. |
 | `--dap-port <port>` | With `--debug`, speaks the protocol on this port of 127.0.0.1 instead, 0 for one the system chooses, and writes the report to standard output, as the editor's Testing view runs it. |
 | `--dap-port-file <file>` | With `--dap-port`, writes the port to this file too, or, if the tests don't build, `error: ` and the first error. |
+
+### Coverage
+
+With `--coverage`, the report ends with how many of the project's coverage points the tests ran between them, in all
+and in each file:
+
+```text
+22 passed
+
+Coverage: 98% of 277 points run
+  src/game.nyx     98% (221/224)
+  src/pieces.nyx   98% (52/53)
+```
+
+A point is a place a test may run: a statement, an arm of a `match`, a branch of an `if`, or a function's body. A
+function nothing calls has points too, which no test runs. The JSON report gives each test's points, for an editor to
+mark each line by the tests that ran it ([JSON](#json)). How the points are recorded, and what they cost, is in
+[Test coverage](../deep-dives/test-coverage).
 
 ### JSON
 
@@ -319,6 +338,12 @@ With `--format json`, `nanyx test` writes one JSON object on each line of standa
   `column`, its `stack`, innermost first, each frame's `function` with its `file` and `line`, and, for a failed
   `assert(a == b)`, what was `expected`, `b`, and what came back, its `actual` `a`, each as `dbg` prints it, for an
   editor to show as a diff.
+- With `--coverage`, a **`points`** object after `start`: each file with coverage points (`files`), each with its `file`,
+  named as a test's is, and its `points` in the order they are written, each `[line, column, endLine, endColumn]`,
+  from 1, the end just after its last character. Each `test` then has `covered`, each file whose points it ran, with
+  their numbers in that file's list, `{"src/game.nyx": [0, 1, 4]}`; and a test that failed has `failedAt`, the `file`,
+  `line` and `column` where it failed: where it crashed, when that is in the project's files, or else the innermost
+  frame of its stack there, or else, as for a test that ran out of time, the last point it ran.
 - **`summary`**, last: whether the tests were `built`, how many `passed` and `failed`, and the `seed`. A build that
   fails writes its diagnostics and a summary with `built` false, and a package with no tests a summary alone.
 
