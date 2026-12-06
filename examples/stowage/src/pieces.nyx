@@ -1,0 +1,183 @@
+--| Stowage's cargo: the eight loads the crane lowers into the hold, each a few crates fixed together,
+  how each turns, and the bag they are dealt from.
+
+  Seven loads are four crates, the shapes four squares can make; the eighth, the corner, is three,
+  small enough to patch a gap the others leave.
+module pieces
+
+import nanyx/random as random & (Random)
+
+--| A load: a beam of four in a row, a crate of four in a square, a tee, a hook to the left and to
+  the right, a step down to the left and to the right, and a corner of three.
+export type Piece = #beam | #crate | #tee | #lhook | #rhook | #lstep | #rstep | #corner
+
+--| A square of the hold: its column, from 0 at the left, and its row, from 0 at the top.
+export type Cell = (col: int, row: int)
+
+--| A way to turn: clockwise, or anticlockwise.
+export type Turn = #clockwise | #anticlockwise
+
+--| Every load, once each: what a round of the bag deals.
+export def allPieces: list(Piece) = [#beam, #crate, #tee, #lhook, #rhook, #lstep, #rstep, #corner]
+
+--| How many crates a load is.
+export def Piece.size: Piece -> int = { piece ->
+  list.length(Piece.cells(piece))
+}
+
+--| The side of the square box a load turns in: four for the beam, two for the crate and the
+  corner, and three for the rest.
+export def Piece.box: Piece -> int = { piece ->
+  match piece
+    | #beam -> 4
+    | #crate | #corner -> 2
+    | _ -> 3
+}
+
+--| The crates of a load as it comes off the crane, in its box.
+export def Piece.cells: Piece -> list(Cell) = { piece ->
+  match piece
+    | #beam -> [
+      Cell(col = 0, row = 1)
+      Cell(col = 1, row = 1)
+      Cell(col = 2, row = 1)
+      Cell(col = 3, row = 1)
+    ]
+    | #crate -> [
+      Cell(col = 0, row = 0)
+      Cell(col = 1, row = 0)
+      Cell(col = 0, row = 1)
+      Cell(col = 1, row = 1)
+    ]
+    | #tee -> [
+      Cell(col = 1, row = 0)
+      Cell(col = 0, row = 1)
+      Cell(col = 1, row = 1)
+      Cell(col = 2, row = 1)
+    ]
+    | #lhook -> [
+      Cell(col = 0, row = 0)
+      Cell(col = 0, row = 1)
+      Cell(col = 1, row = 1)
+      Cell(col = 2, row = 1)
+    ]
+    | #rhook -> [
+      Cell(col = 2, row = 0)
+      Cell(col = 0, row = 1)
+      Cell(col = 1, row = 1)
+      Cell(col = 2, row = 1)
+    ]
+    | #lstep -> [
+      Cell(col = 0, row = 0)
+      Cell(col = 1, row = 0)
+      Cell(col = 1, row = 1)
+      Cell(col = 2, row = 1)
+    ]
+    | #rstep -> [
+      Cell(col = 1, row = 0)
+      Cell(col = 2, row = 0)
+      Cell(col = 0, row = 1)
+      Cell(col = 1, row = 1)
+    ]
+    | #corner -> [Cell(col = 0, row = 0), Cell(col = 0, row = 1), Cell(col = 1, row = 1)]
+}
+
+--| `cells` of `piece`, turned a quarter `turn` about the centre of its box. The crate,
+  which looks the same each way, doesn't turn.
+export def turned: Piece, list(Cell), Turn -> list(Cell) = { piece, cells, turn ->
+  def last = Piece.box(piece) - 1
+
+  if piece is #crate then cells else
+    cells \map(
+      { cell ->
+        match turn
+          | #clockwise -> Cell(col = last - cell.row, row = cell.col)
+          | #anticlockwise -> Cell(col = cell.row, row = last - cell.col)
+      }
+    )
+}
+
+--| Where a turn tries a load, in order, until one fits: where it is, a column to the left or the
+  right, a row up, and, for the beam, two columns either way.
+export def kicks: Piece -> list(Cell) = { piece ->
+  def near = [
+    Cell(col = 0, row = 0)
+    Cell(col = -1, row = 0)
+    Cell(col = 1, row = 0)
+    Cell(col = 0, row = -1)
+  ]
+
+  if piece is #beam then [...near, Cell(col = -2, row = 0), Cell(col = 2, row = 0)] else near
+}
+
+--| A new round of the bag: every load once, in a random order.
+export def round: [Random] () -> list(Piece) = { _ ->
+  random.shuffle(allPieces)
+}
+
+--| The next load from `bag`, and what is left of it, with a new round put in when it runs out, so
+  that what is left always shows the load after.
+export def deal: [Random] list(Piece) -> (Piece, list(Piece)) = { bag ->
+  match bag
+    | [piece, ...rest] -> (piece, if list.isEmpty(rest) then round() else rest)
+    | [] -> deal(round())
+}
+
+--| `piece`'s crates after `count` quarter turns `turn`.
+def spun: Piece, Turn, int -> list(Cell) = { piece, turn, count ->
+  list.fold(
+    list.replicate(turn, count = count)
+    Piece.cells(piece)
+    { cells, t -> turned(piece, cells, t) }
+  )
+}
+
+@test
+def `four turns either way bring each load back to where it started` = {
+  assert(allPieces \all({ p -> spun(p, #clockwise, 4) == Piece.cells(p) }))
+  assert(allPieces \all({ p -> spun(p, #anticlockwise, 4) == Piece.cells(p) }))
+  assert(spun(#tee, #clockwise, 1) != Piece.cells(#tee))
+}
+
+@test
+def `a clockwise turn and an anticlockwise one undo each other` = {
+  assert(
+    allPieces \all({ p -> turned(p, spun(p, #clockwise, 1), #anticlockwise) == Piece.cells(p) })
+  )
+}
+
+@test
+def `seven loads are four crates, the corner three` = {
+  assert(list.length(allPieces \filter({ p -> Piece.size(p) == 4 })) == 7)
+  assert(Piece.size(#corner) == 3)
+}
+
+--| The first `count` loads dealt from a new bag, with the seed `seed`.
+def dealt: int, int -> list(Piece) = { seed, count ->
+  random.seeded(
+    seed
+    {
+      def (_, pieces) = list.fold(
+        list.replicate((), count = count)
+        (round(), [])
+        { (bag, got), _ ->
+          def (piece, rest) = deal(bag)
+          (rest, [...got, piece])
+        }
+      )
+
+      pieces
+    }
+  )
+}
+
+@test
+def `the bag deals every load once a round, the same for the same seed` = {
+  def pieces = dealt(3, 24)
+  assert(pieces == dealt(3, 24))
+  assert(pieces != dealt(4, 24))
+
+  def rounds = list.chunks(pieces, 8)
+  assert(list.length(rounds) == 3)
+  assert(rounds \all({ r -> allPieces \all({ p -> list.contains(r, p) }) }))
+}

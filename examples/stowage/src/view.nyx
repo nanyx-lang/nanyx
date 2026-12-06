@@ -1,0 +1,229 @@
+--| How Stowage looks: the hold, a grid that `stowage.css` styles, with each crate placed in it by
+  its row and column; the manifest beside it, with the load on the crane next; and the keys and
+  pads that play it.
+module view
+
+import (
+  game
+  pieces
+)
+
+--| What the player and the clock do: slide the load, turn it, lower it a row, drop it, start a
+  game, pause or go on, a tick of a run of ticks, or a key the game doesn't use.
+export type Msg =
+  | #slide(int)
+  | #turn(Turn)
+  | #softDrop
+  | #hardDrop
+  | #start
+  | #pause
+  | #tick(int)
+  | #ignored
+
+--| The message of a key pressed: the arrows or A and D slide, the up arrow, X or W turn clockwise,
+  Z or Q the other way, the down arrow or S lowers, space drops, Enter or R starts, and P or
+  Escape pause.
+export def pressed: Key -> Msg = { key ->
+  match key
+    | #arrowLeft | #character("a") | #character("A") -> #slide(-1)
+    | #arrowRight | #character("d") | #character("D") -> #slide(1)
+    | #arrowUp | #character("x") | #character("X") | #character("w") | #character("W") -> #turn(
+      #clockwise
+    )
+    | #character("z") | #character("Z") | #character("q") | #character("Q") -> #turn(#anticlockwise)
+    | #arrowDown | #character("s") | #character("S") -> #softDrop
+    | #space -> #hardDrop
+    | #enter | #character("r") | #character("R") -> #start
+    | #character("p") | #character("P") | #escape -> #pause
+    | _ -> #ignored
+}
+
+--| The name a load's crates are styled by.
+def cargo: Piece -> string = { piece ->
+  match piece
+    | #beam -> "beam"
+    | #crate -> "crate"
+    | #tee -> "tee"
+    | #lhook -> "lhook"
+    | #rhook -> "rhook"
+    | #lstep -> "lstep"
+    | #rstep -> "rstep"
+    | #corner -> "corner"
+}
+
+--| A crate of `piece` at `cell` of a grid, with `kind`, the class that says what it is: settled,
+  falling or a shadow.
+def crateAt: Piece, Cell, string -> Html(Msg) = { piece, cell, kind ->
+  div(
+    [
+      class("cell {kind} cargo-{cargo(piece)}")
+      style("grid-area", "{cell.row + 1} / {cell.col + 1}")
+    ]
+    []
+  )
+}
+
+--| The crates of `falling`, in the hold, as `kind`.
+def fallingView: Falling, string -> list(Html(Msg)) = { falling, kind ->
+  Falling.squares(falling)
+    \filter({ c -> c.row >= 0 })
+    \map({ c -> crateAt(falling.piece, c, kind) })
+}
+
+--| The load on the crane: its crates in a little grid of their own, from its top row.
+def craneView: Piece -> Html(Msg) = { piece ->
+  def cells = Piece.cells(piece)
+  def top = list.fold(cells, 4, { least, c -> if c.row < least then c.row else least })
+
+  div(
+    [class("crane-load")]
+    cells \map({ c -> crateAt(piece, c with (row = c.row - top), "settled") })
+  )
+}
+
+--| A line of the manifest: what it counts, and the count.
+def entry: string, int -> Html(Msg) = { label, count ->
+  div(
+    [class("entry")]
+    [span([class("label")], [text(label)]), span([class("count")], [text("{count}")])]
+  )
+}
+
+--| The manifest: the load on the crane, the score, the rows stowed, the level and the best score.
+def manifest: Game -> Html(Msg) = { game ->
+  def next =
+    match game.bag
+      | [piece, ..._] -> (if game.phase is #ready then [] else [craneView(piece)])
+      | [] -> []
+
+  div(
+    [class("manifest")]
+    [
+      div([class("crane")], [span([class("label")], [text("On the crane")]), ...next])
+      entry("Score", game.score)
+      entry("Shipped", game.rows)
+      entry("Level", Game.level(game))
+      entry("Best", game.best)
+    ]
+  )
+}
+
+--| The words over the hold: how to start, that the game is paused, or that it is over.
+def banner: Game -> list(Html(Msg)) = { game ->
+  def card = { title, lines -> [div([class("banner")], [h2([], [text(title)]), ...lines])] }
+
+  match game.phase
+    | #ready -> card(
+      "Stowage"
+      [
+        p([], [text("The ship sails at dawn. Fill a row of the hold and it is shipped.")])
+        p([class("hint")], [text("Space, Enter or GO to start")])
+      ]
+    )
+    | #paused -> card("Paused", [p([class("hint")], [text("P to go on")])])
+    | #over -> card(
+      "The hold is full"
+      [
+        p([], [text("{game.rows} rows shipped, for {game.score}.")])
+        p([class("hint")], [text("Enter, R or GO to load another")])
+      ]
+    )
+    | #running -> []
+}
+
+--| The flash when rows are stowed, keyed by how many times they have been, so that each stowing
+  shows it again.
+def shipped: Game -> list(Html(Msg)) = { game ->
+  if game.stowings == 0 or game.phase is #ready then [] else
+    def words =
+      match game.stowed
+        | 1 -> "Row shipped"
+        | 4 -> "Full deck! ×4"
+        | n -> "{n} rows shipped"
+
+    [div([key("s{game.stowings}"), class("shipped rows-{game.stowed}")], [text(words)])]
+}
+
+--| The hold: its settled crates, the crane's shadow of where the load will land, the load, the
+  hatch at the top, and any banner.
+def hold: Game -> Html(Msg) = { game ->
+  def live = game.phase is #running or game.phase is #paused
+
+  def load =
+    if live
+      then [...fallingView(Game.landing(game), "shadow"), ...fallingView(game.falling, "falling")]
+      else []
+
+  div(
+    [class("hold{if game.phase is #over then " over" else ""}")]
+    [
+      div([class("hatch")], [])
+      ...game.stack \map({ c -> crateAt(c.piece, Cell(col = c.col, row = c.row), "settled") })
+      ...load
+      ...shipped(game)
+      ...banner(game)
+    ]
+  )
+}
+
+--| The messages of the pads, named at their type so that each pad's handler gives a `Msg`, not
+  only its own tag, which would not fit its siblings' handlers (#3827).
+def slideLeft: Msg = #slide(-1)
+def slideRight: Msg = #slide(1)
+def turnLeft: Msg = #turn(#anticlockwise)
+def turnRight: Msg = #turn(#clockwise)
+def lower: Msg = #softDrop
+def drop: Msg = #hardDrop
+def pause: Msg = #pause
+def start: Msg = #start
+
+--| A pad for a thumb, labelled `label`, named `name` for a screen reader, that sends `msg`, with the
+  class `kind` beside `pad`. A pad is not a button, which would take the focus and send its message
+  a second time when space drops.
+def pad: string, string, Msg, string -> Html(Msg) = { label, name, msg, kind ->
+  div([class("pad {kind}"), title(name), onClick(msg)], [text(label)])
+}
+
+--| The pads, for a phone: turn, slide, lower and drop, and start or pause.
+def pads: Game -> Html(Msg) = { game ->
+  def go =
+    if game.phase is #running or game.phase is #paused
+      then pad("II", "Pause", pause, "go")
+      else pad("GO", "Start", start, "go")
+
+  div(
+    [class("pads")]
+    [
+      pad("⟲", "Turn anticlockwise", turnLeft, "")
+      pad("◀", "Slide left", slideLeft, "")
+      pad("▼", "Lower", lower, "")
+      pad("▶", "Slide right", slideRight, "")
+      pad("⟳", "Turn clockwise", turnRight, "")
+      pad("⤓", "Drop", drop, "")
+      go
+    ]
+  )
+}
+
+--| The game, drawn: the title, the hold and the manifest, the keys, and the pads. Keys play it
+  wherever the focus is.
+export def view: Game -> Html(Msg) = { game ->
+  div(
+    [class("stowage"), onKeyDown(pressed)]
+    [
+      div(
+        [class("title")]
+        [
+          h1([], [text("STOWAGE")])
+          span([class("tagline")], [text("load the hold · ship the rows")])
+        ]
+      )
+      div([class("deck")], [hold(game), manifest(game)])
+      p(
+        [class("keys")]
+        [text("← → slide · ↑ or X turn · Z turn back · ↓ lower · Space drop · P pause")]
+      )
+      pads(game)
+    ]
+  )
+}

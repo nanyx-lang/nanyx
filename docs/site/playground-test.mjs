@@ -8,7 +8,7 @@
 // page opens, runs under the playground host, and that the menu's others open read-only, saying why; and that a tour page loads the compiler only on an example's first Run, runs an example where it is,
 // edits and runs it again, and opens it in the playground as edited; and that an example that only declares things gets
 // only its playground link; and that `/demos` lists the demos the build unpacked, each of whose pages runs cross-origin
-// isolated, and Lost Ping's and Glowworm's start on a key. From `docs/`, with a compiler built for the browser, and the demos built
+// isolated, and Lost Ping's, Stowage's and Glowworm's start on a key. From `docs/`, with a compiler built for the browser, and the demos built
 // (`site/demos.mjs`) for them to be checked:
 //
 //   NANYX_BROWSER_ZIP=<nanyx-browser.zip> NANYX_DEMOS_ZIP=<nanyx-demos.zip> npm run build
@@ -617,6 +617,13 @@ const tests = [
         assert.equal(await demoPage.title(), "Lost Ping");
         await demoPage.keyboard.press(" ");
         await demoPage.waitForSelector(".robot.running, .robot.crashed", { timeout: 10_000 });
+      }
+      if (demo.name === "stowage") {
+        // Drawn, and started by a key, when a load comes into the hold.
+        await demoPage.waitForSelector(".hold", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Stowage");
+        await demoPage.keyboard.press("Enter");
+        await demoPage.waitForSelector(".hold .cell.falling", { timeout: 10_000 });
       }
       if (demo.name === "glowworm") {
         // Drawn, and started by an arrow pressed with nothing focused, which lands the first firefly.

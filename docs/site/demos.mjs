@@ -31,6 +31,14 @@ export const demos = [
       "tangled cables and ducking dropped packets. Keys, or a tap, play it.",
   },
   {
+    name: "stowage",
+    package: "examples/stowage",
+    title: "Stowage",
+    description:
+      "A falling-crate puzzle: the crane lowers loads of crates into a ship's hold, and every row they fill is " +
+      "shipped out. Slide, turn and drop them with the keys, or the pads on a phone.",
+  },
+  {
     name: "glowworm",
     package: "examples/glowworm",
     title: "Glowworm",
