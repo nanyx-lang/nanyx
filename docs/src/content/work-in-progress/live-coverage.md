@@ -9,7 +9,9 @@ re-runs the tests the change reaches. Each line is marked green when only passin
 test ran it. The line a test failed at shows an X with the failure.
 
 Built so far: [`nanyx test --coverage`](../standard-tools/command-line#coverage), which records which places of the
-project's code each test runs and where a failing test failed ([Test coverage](../deep-dives/test-coverage)).
+project's code each test runs and where a failing test failed ([Test coverage](../deep-dives/test-coverage)); and the
+extension's [coverage marks](../standard-tools/vs-code-extension#coverage) and **Run with Coverage**, from any run of
+the Testing view or live mode.
 
 # Decided
 
@@ -36,9 +38,9 @@ project's code each test runs and where a failing test failed ([Test coverage](.
 # Plan
 
 1. `nanyx test --coverage`: built ([Test coverage](../deep-dives/test-coverage)).
-2. Measure what coverage costs a run of the examples' tests, and how long it takes from a save to the gutters, before
-   anything is optimised.
-3. The extension: the Coverage profile, the gutters, the X at the failing line, and a setting to turn them off.
+2. Measure what coverage costs: done (see [Speed](#speed)).
+3. The extension's Coverage profile, its marks, the cross at the failing line, and `nanyx.testing.coverage`: built
+   ([Coverage](../standard-tools/vs-code-extension#coverage)).
 4. The store, `nanyx test --impacted`, and coverage carried across builds.
 5. Live mode per package, with `--impacted`.
 6. Coverage of traces, and impacted replays (see below). An issue is filed for it once step 4 settles the store's
@@ -57,13 +59,34 @@ another thing that can run code, and is how a request is covered.
 - **The store keys what it covers by kind and name,** a test by its full name and a trace by its path, so that a trace's
   coverage is kept and compared as a test's is.
 
+# Speed
+
+Measured on 6 December 2026, with a release build of the compiler, on the examples' tests:
+
+| Example | Tests | Points | Module, plain → with coverage | Running every test, plain / with coverage |
+|---|---|---|---|---|
+| stowage | 22 | 276 | 179.4 → 187.0 KB (+4%) | 154 / 121 ms |
+| glowworm | 12 | 162 | 112.3 → 115.9 KB (+3%) | 388 / 368 ms |
+| overdue | 16 | 242 | 159.8 → 164.6 KB (+3%) | 133 / 123 ms |
+| lostping | 10 | 118 | 85.8 → 87.7 KB (+2%) | 61 / 69 ms |
+
+The differences in running time are noise, and change sign from one run to the next. Counted in fuel, a loop that
+branches on each of 3,000 elements does 6.5% more work with coverage, about seven units for each point it runs. So a
+plain run from the Testing view records coverage by default.
+
+From a save to the results of `nanyx test --watch` on stowage takes 4.1 to 4.75 s, with or without coverage. About
+3.7 s pass before the run starts. Then Wasmtime compiles the module, 0.6 s, and the 22 tests run in about 20 ms. In
+one process that has done it a few times, the same steps take about 2.3 s: reading the manifest 0.3 s, the check
+1.3 s, the build 0.5 to 0.7 s, and compiling and running the tests 0.14 s. So the watch does about 1.5 s of work
+on each save that a warm process wouldn't.
+
 # Open questions
 
-- **Whether a plain Run collects coverage.** That depends on what it costs, which step 2 measures. It is for the
-  maintainer to decide with those numbers.
-- **Keeping the compiler warm.** A watch keeps its process across saves but checks and builds each time. Reusing the
-  checked modules between runs, or running tests from the language server, which checks the package already, would
-  shorten a save's round trip.
+- **Keeping the compiler warm.** First, `--watch` could keep what it doesn't need to do again between runs: the package
+  store, the host's build and the checked dependencies. That should save about 1.5 s of the 4.4 s. Next, it could
+  check only the modules that changed, since the check is 1.3 s of what is left. Running the tests from the language
+  server, which checks the package already, would go further. That needs its own process for the tests, so that a
+  test that runs away can't stop the server.
 
 # Left for later
 

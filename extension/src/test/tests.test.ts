@@ -84,6 +84,18 @@ test("a run of all of a package's tests, of a module's, or of tests by name has 
     "test", "/p", "--format", "json", "--test", "geometry.adds\nshapes.squares"
   ]);
   assert.deepEqual(runArguments("/p", { kind: "all" }, true), ["test", "/p", "--format", "json", "--files-in-memory"]);
+  assert.deepEqual(runArguments("/p", { kind: "all" }, false, true), ["test", "/p", "--format", "json", "--coverage"]);
+});
+
+test("a run's coverage points are an event, and a test's coverage and where it failed are read with it", () => {
+  const points = parseLine('{"type":"points","files":[{"file":"src/geometry.nyx","points":[[3,3,3,9],[4,5,6,2]]}]}');
+  assert.deepEqual(points, { type: "points", files: [{ file: "src/geometry.nyx", points: [[3, 3, 3, 9], [4, 5, 6, 2]] }] });
+  assert.equal(parseLine('{"type":"points"}'), undefined);
+  const failed = parseLine(
+    listed("geometry.adds", "geometry", "adds", 6, { outcome: "failed", covered: { "src/geometry.nyx": [0, 1] }, failedAt: { file: "src/geometry.nyx", line: 7, column: 3 } })
+  ) as TestRunEvent;
+  assert.deepEqual(failed.covered, { "src/geometry.nyx": [0, 1] });
+  assert.deepEqual(failed.failedAt, { file: "src/geometry.nyx", line: 7, column: 3 });
 });
 
 test("what is chosen becomes a run of all tests, one module's, or tests by name", () => {
