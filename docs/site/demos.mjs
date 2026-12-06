@@ -30,6 +30,14 @@ export const demos = [
       "An endless runner: the robot Ping has lost the connection and runs through a server room to find it, jumping " +
       "tangled cables and ducking dropped packets. Keys, or a tap, play it.",
   },
+  {
+    name: "stowage",
+    package: "examples/stowage",
+    title: "Stowage",
+    description:
+      "A falling-crate puzzle: the crane lowers loads of crates into a ship's hold, and every row they fill is " +
+      "shipped out. Slide, turn and drop them with the keys, or the pads on a phone.",
+  },
 ];
 
 /** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */
