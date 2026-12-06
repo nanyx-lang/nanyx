@@ -133,6 +133,12 @@ multiple of another.
    whether digits are grouped, with a `format` spec still overriding it. Open: the spelling, whether it belongs to the
    unit or the dimension, whether only home units may set it, and how `"£1.50"` reads back
    ([#3741](https://github.com/nanyx-lang/nanyx/issues/3741)).
+8. **A measured value's type description.** For now, `Typed` describes a measured value as its storage, `#int` or
+   `#float`, holding its number of default storage units, so the browser host carries a model with a `Time` in it
+   across a reload as that number, exactly ([#3836](https://github.com/nanyx-lang/nanyx/issues/3836)). This is an
+   interim answer. Open: whether a description of its own, naming the dimension and its storage, should let a `Type`
+   match tell a `Time` from an `int`, and let what a description writes, as `browser.carry` does, write it in its units,
+   `1500ms`, as `dbg` and the timeline already do.
 
 # Prior art
 

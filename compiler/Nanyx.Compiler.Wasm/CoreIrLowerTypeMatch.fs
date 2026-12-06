@@ -69,7 +69,8 @@ let rec private bindLocals (tools: TypeMatchTools) (name: string) (values: Expr 
     | value :: rest -> bindLocal tools name value (fun local -> bindLocals tools name rest (fun atoms -> k (AVar local :: atoms)))
 
 /// The tag of the description of `ty`, a type with nothing left to settle. A nominal type is described by what it is
-/// made from.
+/// made from, and a measured value, for now, by its storage, as the number of its dimension's default storage units it
+/// holds (#3836).
 let rec private tagOf (ty: Ty) : string =
     let ty = Unifier.unalias ty
     match TypeValues.builtInDescriptions |> List.tryFind (snd >> (=) ty), ty with
@@ -82,6 +83,7 @@ let rec private tagOf (ty: Ty) : string =
     | None, (TyTag _ | TyUnion _) -> TypeValues.unionTag
     | None, TyRecord _ -> TypeValues.recordTag
     | None, (TyNominal _ as nominal) -> tagOf (RecursiveNominals.underlying nominal)
+    | None, TyMeasure(_, storage) -> tagOf storage
     | None, other -> cannot $"a description of the type '{Unifier.typeText Map.empty other}'"
 
 /// What the types the checker never learns in `narrowed`, the type an arm says `a` is, are where `a` is `actual`: none
