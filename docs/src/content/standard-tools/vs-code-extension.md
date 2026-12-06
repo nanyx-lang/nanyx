@@ -461,7 +461,7 @@ until you stop its task.
 Live mode re-runs a file's [tests](../tour/attributes#test) on a save too, with the same switch, in a task of their
 own, **Nanyx live tests: <file>**, that runs [`nanyx test --watch`](./command-line#nanyx-test) on the file: the tests
 written in it, as the [Testing](#testing) view runs them, so its results update there and each test's `dbg` values
-show in the editor, and its terminal shows each test's outcome. A file whose tests live mode is on for starts its task
+show in the editor, with their [coverage](#coverage) marks, and its terminal shows each test's outcome. A file whose tests live mode is on for starts its task
 when you start live mode with it open, or save it. Only the saved file's own tests re-run, not those of other files that import its module. Tests are
 safe to re-run by themselves, so they do unless live mode is turned off for the file's script or package: every test
 runs with a `Console` whose output is kept and whose input is empty, a seeded `Random` and `Async`, and a live run keeps
@@ -606,6 +606,37 @@ in a program, and each test's result is shown in the view as it finishes. A test
 it is debugged, and a test that expects a crash stops at it. If the tests don't build, a notification gives the first
 error, and **Show Output** shows the run's output.
 
+## Coverage
+
+A run of tests from the Testing view, or from live mode, records which lines each test runs
+([`nanyx test --coverage`](./command-line#coverage)), and marks each line in the gutter:
+
+- a **green** bar beside a line that only passing tests ran;
+- a **red** bar beside a line that a failing test ran;
+- a **grey** bar beside a line that can run and that no test ran;
+- a red **cross** at the line where a test failed, at its `assert` or its crash, or, for one that ran too long, at the
+  last line it ran. Hovering on the cross shows the test and its failure.
+
+A line with nothing to run, such as a comment or a type, has no mark. A line is marked by the innermost places on it a
+test may run: the arm of a `match` on it, not the `match` around it. The marks show what each test's latest run that
+recorded coverage ran, so after a run of one test, the other tests' marks stay as they were. A file's marks are taken
+down when you edit it, as its lines no longer line up, and come back with the next run that reports it, as live mode's
+does on save. When a file's code has changed, the runs before no longer name its lines, so only the tests that ran
+since mark it. **Nanyx: Show or hide test coverage** shows or hides the marks.
+
+**Run with Coverage**, the Testing view's coverage button, runs the tests as the play button does and fills VS Code's own
+coverage view too: the **Test Coverage** view, with how much of each file the tests ran, and coverage in the editor,
+where VS Code marks each place a test ran, or, filtered by a test, the places that test ran. VS Code's coverage knows
+only whether a place ran, not whether the test that ran it passed, which is why the extension draws marks of its own.
+
+Recording costs a test run little: 2 to 4% more code, and no time that can be measured on the examples' tests
+([Test coverage](../deep-dives/test-coverage#what-it-costs)). `nanyx.testing.coverage` turns it off for the play
+button and live mode. Needs compiler 0.79.0 or later; with an older one, tests run as before, without marks.
+
+| Setting | Default | What it does |
+|---------|---------|--------------|
+| `nanyx.testing.coverage` | on | Record which lines each test runs, when tests run from the Testing view or in live mode, and mark them. **Run with Coverage** records it whatever this says. |
+
 ## Traces
 
 The **Traces** view, in the Nanyx sidebar, lists the traces each workspace folder's project keeps of its functions'
@@ -647,6 +678,7 @@ at the next replay, on save. Unpicking the trace stops it. Needs compiler 0.66.0
 | **Nanyx: Stop live mode** | Stops every live task, and live mode for every script and package. See [Live mode](#live-mode). |
 | **Nanyx: Show live mode's terminal** | Brings the terminal of the active file's live task to the front. See [Live mode](#live-mode). |
 | **Nanyx: Toggle showing every value** | Switches a live run between showing its `dbg`s' values and every value, `nanyx.live.show`. See [Live mode](#live-mode). |
+| **Nanyx: Show or hide test coverage** | Shows or hides the marks beside each line of which tests ran it. See [Coverage](#coverage). |
 | **Nanyx: Show info view** | Shows and focuses the view that shows what the compiler knows at the cursor. See [Info view](#info-view). |
 | **Nanyx: Refresh traces** | Lists the workspace's traces again. See [Traces](#traces). |
 | **Nanyx: Stop replaying the trace** | Unpicks the trace the Traces view replays at each save, and clears what its replay shows. See [Traces](#traces). |
