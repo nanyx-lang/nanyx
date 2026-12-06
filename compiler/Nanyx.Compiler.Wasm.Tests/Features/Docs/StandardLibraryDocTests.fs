@@ -7,7 +7,7 @@ open System.IO
 open Xunit
 open TranspilerWasmTestHelpers
 
-let private repository = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", ".."))
+let private repository = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", ".."))
 
 /// The output of a run that failed, for its assertion.
 let private failure (outcome: RunOutcome) = $"{outcome.StandardOutput}\n{outcome.StandardError}"
@@ -37,3 +37,21 @@ let ``The shipped packages' doc tests pass`` () =
                 File.Copy(file, target)
         let outcome = nanyxIn directory.Path [ "test"; "--no-traces" ]
         Assert.True((outcome.ExitCode = 0), $"{Path.GetFileName package}:\n{failure outcome}")
+
+[<Fact>]
+let ``nanyx test --stdlib reads the examples from a checkout, and shows a broken one's failure there`` () =
+    use checkout = new TempDirectory()
+    let lists = File.ReadAllText(Path.Combine(repository, "stdlib", "nanyx", "prelude-lists.nyx")).ReplaceLineEndings "\n"
+    let broken = lists.Replace("  assert([1, 2, 3] \\list.sum == 6)", "  assert([1, 2, 3] \\list.sum == 7)")
+    Assert.NotEqual<string>(lists, broken)
+    checkout.Write "nanyx/prelude-lists.nyx" broken
+    let line = (broken.Substring(0, broken.IndexOf "\\list.sum == 7").Split '\n').Length
+    let outcome = nanyxIn repository [ "test"; "--stdlib"; checkout.Path ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains($"  nanyx/prelude-lists.nyx:{line}:3: assert([1, 2, 3] \\list.sum == 7)\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``nanyx test --stdlib with a path that is no directory is a usage error`` () =
+    let outcome = nanyxIn repository [ "test"; "--stdlib"; Path.Combine(repository, "no such checkout") ]
+    Assert.Equal(2, outcome.ExitCode)
+    Assert.Contains("with --stdlib, the path is a checkout of the standard library's source", outcome.StandardError)
