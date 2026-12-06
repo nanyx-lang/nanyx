@@ -2,7 +2,10 @@
   obstacles and the robot placed in it by `transform`, and the keys and taps that play it.
 module view
 
-import game
+import (
+  game
+  units
+)
 
 --| What the player and the clock do: jump, duck or stand up again, pause or go on, a tick of a run
   of ticks, or a key the game doesn't use.
@@ -30,9 +33,9 @@ def digits: int -> string = { n ->
   string.padStart("{n}", width = 5, fill = "0")
 }
 
---| `px` pixels, as CSS writes them, rounded to a whole pixel.
-def pixels: float -> string = { px ->
-  "{float.toInt(px, #round)}px"
+--| `d` as a CSS length, in whole pixels: `"12px"`. The one place a distance becomes text.
+def pixels: Distance -> string = { d ->
+  "{d:.0f px}"
 }
 
 --| The element of `obstacle`: a cable is a tangle of loops on the floor, and a packet a box with a
@@ -62,10 +65,7 @@ def obstacleView: Obstacle -> Html(Msg) = { obstacle ->
         [
           key("o{obstacle.id}")
           class("packet")
-          style(
-            "transform"
-            "translate({pixels(obstacle.x)}, {pixels(0.0 - packetHeight(obstacle.x))})"
-          )
+          style("transform", "translate({pixels(obstacle.x)}, {pixels(-packetHeight(obstacle.x))})")
         ]
         [text(label)]
       )
@@ -76,14 +76,14 @@ def robotView: Game -> Html(Msg) = { game ->
   def state =
     match game.phase
       | #over(_) -> " crashed"
-      | _ -> if game.robot.y > 0.0
+      | _ -> if game.robot.y > 0px
         then " airborne"
         else if game.robot.ducking then " ducking" else ""
 
   def running = if game.phase is #running then " running" else ""
 
   div(
-    [class("robot{state}{running}"), style("transform", "translateY({pixels(0.0 - game.robot.y)})")]
+    [class("robot{state}{running}"), style("transform", "translateY({pixels(-game.robot.y)})")]
     [
       div([class("antenna")], [])
       div([class("head")], [div([class("eye")], []), div([class("eye")], [])])
@@ -135,7 +135,7 @@ def tap: Msg = #jump
   floor, with the obstacles, the robot and any banner. Keys play it wherever the focus is, and a
   tap on the room jumps.
 export def view: Game -> Html(Msg) = { game ->
-  def scroll = { rate -> style("background-position-x", pixels(0.0 - game.distance * rate)) }
+  def scroll = { rate -> style("background-position-x", pixels(-game.distance * rate)) }
 
   div(
     [class("lostping"), onKeyDown(pressed), onKeyUp(released)]
