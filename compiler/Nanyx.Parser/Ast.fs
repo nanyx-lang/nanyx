@@ -76,13 +76,23 @@ module SourceSpan =
 /// of the tree. Ids are unique within a process, so nodes from different modules of a compilation never clash.
 type NodeId = int64
 
+/// A counter of the last id given, which threads take ids from at once.
+module IdCounter =
+    /// Moves `last` up to `value`, if it is below it, and never down: an id another thread takes meanwhile is kept, so
+    /// no id is given twice (#3832).
+    let raiseTo (last: int64 ref) (value: int64) =
+        let mutable seen = System.Threading.Volatile.Read(&last.contents)
+        while seen < value do
+            let found = System.Threading.Interlocked.CompareExchange(&last.contents, value, seen)
+            seen <- if found = seen then value else found
+
 module NodeId =
     let private last = ref 0L
     let next () : NodeId = System.Threading.Interlocked.Increment(&last.contents)
 
     /// Makes `first` the next id, if no id from it on has been given: for a process that writes nodes another process
     /// reads, so that their ids never meet those the reading process gives its own.
-    let startAt (first: NodeId) = System.Threading.Interlocked.Exchange(&last.contents, max last.Value (first - 1L)) |> ignore
+    let startAt (first: NodeId) = IdCounter.raiseTo last (first - 1L)
 
 /// A number exactly as written, sign and all: `Digits * 10 ** Exponent`, so `0.001` is 1 and -3 and `1.5e3` is 15 and 2,
 /// and whether it was written as a decimal, with a `.` or an exponent, rather than as a whole number.
