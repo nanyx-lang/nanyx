@@ -97,7 +97,7 @@ A package can keep [tests](./attributes#test) in files of their own. The `tests`
 package = (name = "acme.web", version = "1.2.0", sources = ["src/**/*.nyx"], tests = ["tests/**/*.nyx"])
 ```
 
-A test file is part of the package in a test build alone, and every other build leaves it out. Like a source file, it declares a named module, and it can import the package's modules. A file that both `sources` and `tests` select is an error at the manifest (`NYX0023`). With no `tests`, a package has no test files.
+A test file is part of the package in a test build alone, and every other build leaves it out. Like a source file, it declares a named module, and it can import the package's modules, of which it sees what they export, as any other module does: a private definition is tested beside its code. A file that both `sources` and `tests` select is an error at the manifest (`NYX0023`). With no `tests`, a package has no test files.
 
 ## Test packages
 

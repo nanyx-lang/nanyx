@@ -112,7 +112,10 @@ Only a component can call it, so `nanyx run` and `nanyx test` report an error wh
 
 Marks a def as a test: a block, which takes no arguments and gives back `()`, that checks what it is about with
 `assert`. It can sit beside the code it tests, where it sees the module's private definitions, or in a file the
-manifest's `tests` selects ([Test files](./packages#test-files)).
+manifest's `tests` selects, or a test package, which see only what a module exports
+([Test files](./packages#test-files)). Tests beside their code suit a script or a small program; in a library or a
+larger program they are poor style, and its tests belong in test files or a test package, where they check what its
+users can see.
 
 ```nanyx fragment
 def double: int -> int = { n -> n * 2 }
