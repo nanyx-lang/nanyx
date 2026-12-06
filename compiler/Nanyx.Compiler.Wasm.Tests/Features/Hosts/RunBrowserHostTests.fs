@@ -22,7 +22,7 @@ let private runAt (events: PageEvent list) (answers: string -> Answer) (out: str
 /// `runAt` with `events` all at the start, in turn, each the number of the handler that fired and the event's text,
 /// and no requests. Gives the views the program rendered: one before the first event, and one after each.
 let private runWith (events: (int * string) list) (out: string) =
-    runAt (events |> List.map (fun (handler, text) -> { At = 0L; Handler = handler; Text = text })) (fun url -> failwith $"No answer for {url}") out
+    runAt (events |> List.map (fun (handler, text) -> { At = 0L; Handler = handler; Scope = 0; Text = text })) (fun url -> failwith $"No answer for {url}") out
     |> List.map snd
 
 [<Fact>]
@@ -149,7 +149,7 @@ let ``A request and a sleep later started come back as messages when they finish
     let views =
         build directory effects
         |> runAt
-            [ { At = 0L; Handler = 0; Text = "" }; { At = 50L; Handler = 1; Text = "" } ]
+            [ { At = 0L; Handler = 0; Scope = 0; Text = "" }; { At = 50L; Handler = 1; Scope = 0; Text = "" } ]
             (fun url ->
                 Assert.Equal("https://example.test/slow", url)
                 { After = 800L; Status = 200; Body = "slow" })
@@ -172,7 +172,7 @@ let ``The messages of tasks later started come in the order the tasks finish, no
     let views =
         build directory main
         |> runAt
-            [ { At = 0L; Handler = 0; Text = "" } ]
+            [ { At = 0L; Handler = 0; Scope = 0; Text = "" } ]
             (fun url ->
                 if url.EndsWith "/slow" then { After = 200L; Status = 200; Body = "slow" }
                 else { After = 100L; Status = 200; Body = "quick" })
@@ -183,7 +183,7 @@ let ``The messages of tasks later started come in the order the tasks finish, no
 /// The counter clicked `+`, `+` and `-` at the start, giving the models 0, 1, 2 and 1, then the commands `commands`.
 let private counterTimeline (commands: PageCommand list) (later: PageEvent list) =
     use directory = new TempDirectory()
-    let clicks = [ 1; 1; 0 ] |> List.map (fun handler -> { At = 0L; Handler = handler; Text = "" })
+    let clicks = [ 1; 1; 0 ] |> List.map (fun handler -> { At = 0L; Handler = handler; Scope = 0; Text = "" })
     build directory counter |> runPage (clicks @ later) commands (fun url -> failwith $"No answer for {url}")
 
 [<Fact>]
@@ -220,7 +220,7 @@ let ``Showing a step draws its view, and resuming from it drops the steps after 
               command 12L 1 0
               command 30L 1 0
               command 31L 4 2 ]
-            [ { At = 20L; Handler = 1; Text = "" } ]
+            [ { At = 20L; Handler = 1; Scope = 0; Text = "" } ]
     Assert.Equal<string list>([ "showing 1"; "resumed from 1"; "2"; "3"; "2" ], run.Answers |> List.map snd)
     // Showing step 1 drew its model's view; resuming from it, `+` gave 2.
     Assert.Equal(counterView 1, run.Views |> List.find (fun (at, _) -> at = 10L) |> snd)
@@ -234,7 +234,7 @@ let ``Pausing stops events reaching update until the app resumes from where it w
               command 30L 1 0
               command 40L 8 0
               command 50L 1 0 ]
-            [ { At = 20L; Handler = 1; Text = "" } ]
+            [ { At = 20L; Handler = 1; Scope = 0; Text = "" } ]
     Assert.Equal<string list>([ "paused"; "4"; "resumed"; "5" ], run.Answers |> List.map snd)
 
 [<Fact>]
@@ -243,7 +243,7 @@ let ``A task later started that finishes while the app is paused is held until i
     let run =
         build directory effects
         |> runPage
-            [ { At = 0L; Handler = 0; Text = "" } ]
+            [ { At = 0L; Handler = 0; Scope = 0; Text = "" } ]
             [ command 100L 6 0; command 900L 1 0; command 1000L 8 0; command 1100L 1 0 ]
             (fun _ -> { After = 800L; Status = 200; Body = "slow" })
     // Paused at 100, the tick at 500 and the answer at 800 wait: the steps are `init` and `#load` until it resumes.
@@ -259,7 +259,7 @@ let ``Out of development the host keeps no timeline and takes no commands`` () =
 [<Fact>]
 let ``The timeline keeps its limit of steps, the first among them, and says so once when it reaches it`` () =
     use directory = new TempDirectory()
-    let clicks = List.replicate 1002 { At = 0L; Handler = 1; Text = "" }
+    let clicks = List.replicate 1002 { At = 0L; Handler = 1; Scope = 0; Text = "" }
     let run =
         build directory counter
         |> runPage clicks [ command 10L 1 0; command 11L 4 0; command 12L 4 1; command 13L 4 999 ] (fun url -> failwith $"No answer for {url}")

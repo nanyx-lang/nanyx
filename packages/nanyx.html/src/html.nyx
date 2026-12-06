@@ -2,15 +2,20 @@
 
   An [`Html`] is a text node or an element, made with [`text`], with a function for a common
   element, as `div([class("todo")], [text("Milk")])`, or with [`element`] for any other. Its
-  attributes come from `nanyx.html/attribute`. [`Html.map`] turns a part's messages into its
-  parent's, and [`Html.toString`] writes a view as HTML.
+  attributes come from `nanyx.html/attribute`. [`lazy`] marks a part the browser host draws again
+  only when its key changes. [`Html.map`] turns a part's messages into its parent's, and
+  [`Html.toString`] writes a view as HTML.
 export module html
 
 import nanyx.html/attribute as (Attribute)
 
---| A view whose handlers give messages of type `a`: a text node, with its text, or an element,
-  with its tag, its attributes and its children.
-export type Html(a) = #text(string) | #element(string, list(Attribute(a)), list(Html(a)))
+--| A view whose handlers give messages of type `a`: a text node, with its text; an element, with
+  its tag, its attributes and its children; or a lazy part, with its key and the function that
+  makes it (see [`lazy`]).
+export type Html(a) =
+  | #text(string)
+  | #element(string, list(Attribute(a)), list(Html(a)))
+  | #lazy(string, (() -> Html(a)))
 
 --| The text node `content`. `Html.toString` escapes it.
 export def text: string -> Html(a) = { content ->
@@ -25,6 +30,25 @@ export def element
   = { tag, attributes, children ->
     #element(tag, attributes, children)
   }
+
+--| The part `render` makes, which the browser host draws again only when `key` changes: while a
+  view's `key` is the one the page last drew it with, the host doesn't call `render`, writes no
+  more than a marker for the part, and the page leaves it as it is, so a large part that seldom
+  changes costs almost nothing a frame. Its handlers go on working.
+
+  The key is the promise that the part is the same: it must name everything `render` reads, so
+  that what it draws changes only when the key does. A level's walls, made from the level, are
+  `lazy(key = "walls-{level.id}", render = { walls(level) })`; a key that leaves out something
+  `render` reads draws the part as it was. A key also names the part among the view's lazy parts,
+  so two in one view need two keys. `render` reads no context, not the clock nor random numbers,
+  so that it makes the same part each time it is called. In development the host checks now and then that a part it
+  didn't draw again would have drawn the same, and says on the page's console when it wouldn't.
+
+  [`Html.toString`] writes the part as `render` makes it, and a program other than the browser
+  host sees it as any view.
+export def lazy: (key: string, render: () -> Html(a)) -> Html(a) = { key, render ->
+  #lazy(key, render)
+}
 
 --| A `div`: a block that groups its children.
 export def div: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
@@ -153,7 +177,8 @@ export def hr: list(Attribute(a)) -> Html(a) = { attributes ->
 
 --| `html` with each message its handlers give turned by `f`, so that a part's view, as
   `Html(TodoMsg)`, can be a child of its parent's, as `Html(Msg)`:
-  `Html.map(todo.view(item), { msg -> #todo(item.id, msg) })`.
+  `Html.map(todo.view(item), { msg -> #todo(item.id, msg) })`. A [`lazy`] part keeps its key, so
+  that key must name what `f` depends on too.
 export def Html.map: Html(a), (a -> b) -> Html(b) = { html, f ->
   match html
     | #text(content) -> #text(content)
@@ -163,6 +188,7 @@ export def Html.map: Html(a), (a -> b) -> Html(b) = { html, f ->
         attributes \map { attribute -> Attribute.map(attribute, f) }
         children \map { child -> Html.map(child, f) }
       )
+    | #lazy(key, render) -> #lazy(key, { Html.map(render(), f) })
 }
 
 --| The tags of the void elements, which have no children and no end tag.
@@ -230,6 +256,7 @@ def emitHtml: [Emit(string)] Html(a) -> () = { html ->
       if not list.contains(voidTags, tag) then
         for children | child -> emitHtml(child)
         emit("</{tag}>")
+    | #lazy(_, render) -> emitHtml(render())
 }
 
 --| `html` written as HTML: `<li class="done">Milk &amp; eggs</li>`. Its text is escaped, `&`, `<`
@@ -237,8 +264,8 @@ def emitHtml: [Emit(string)] Html(a) -> () = { html ->
   there is written as its bare name, as `disabled`, and one that isn't is left out. Its styles
   are written together in one `style` property, after its other properties, in the order they
   were given. A void element, such as `input`, `br` or `img`, is written with no end tag and no
-  children. Handlers and keys are left out, so that an HTTP handler can write the views the
-  browser host draws.
+  children. A [`lazy`] part is written as `render` makes it. Handlers and keys are left out, so
+  that an HTTP handler can write the views the browser host draws.
 export def Html.toString: Html(a) -> string = { html ->
   string.build({ emitHtml(html) })
 }

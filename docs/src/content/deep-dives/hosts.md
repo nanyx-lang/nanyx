@@ -387,7 +387,21 @@ in progress.
   same key of the same element waits, as a held key repeats, is dropped. For a key handled so that scrolls the page
   (space, the arrows, Page Up and Down, Home, End) the page prevents the default, unless the focus is on a field, a
   button, a link or editable text, or Ctrl, Alt or Meta is held: the handler runs in the worker, too late to say
-  whether it wanted the key, so the page decides by the key and the focus alone.
+  whether it wanted the key, so the page decides by the key and the focus alone. A lazy part (`nanyx.html`'s `lazy`) is
+  `["lazy",key,scope,part]` the first time its key is drawn and `["same",key]` after it, while each view has it: the
+  host's loop keeps a `Lazies`, the parts the page drew last by key, each with its scope, its handlers and the keys of
+  the lazy parts inside it, and `emitHtml` threads a `Drawing` through the view, giving a part of a key the last view
+  had `["same",key]` without calling its `render`, and keeping it and the parts inside it. A part's handlers are numbered
+  from 0 within its scope, a number the host gives a key when it is first drawn, 0 being the view outside every part;
+  the page keeps each element's scope, gives it with an event (`eventScope`, a third number of the answer), and the host
+  resolves the number against that scope's handlers (`handlersIn`), so a handler in a part kept goes on working. The page
+  keeps each part's node by key (`lazyParts`), reuses it for `["same",key]` wherever it is in the view, as a keyed
+  element, and forgets those no longer in the page after each view. A key twice in one view draws its second part in
+  place, with a note. The timeline's view of a step (`viewText`) is drawn flat, every part in place, and the host's own
+  cache is left as the page has it, since what the host draws, the page draws. In development each part keeps its flat
+  text, and every thirtieth view compares the parts it keeps with what their `render` makes now, noting a key once when
+  they differ. `LazyBrowserViewTests.fs` covers it, with a scene of 100 and 1,000 walls whose views after the first are
+  the same length.
   `RunBrowserHostTests.fs` builds apps under the host and runs the loop in Wasmtime against a page of its own, whose
   clock moves only when the program waits, to the next event, request's answer or timeout, so requests and sleeps can
   finish in any order the test gives.

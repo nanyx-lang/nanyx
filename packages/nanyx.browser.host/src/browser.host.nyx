@@ -85,6 +85,9 @@ def fetchForget: [HostRuntime] I32 -> ()
 @extern("nanyx:browser", "fetchReceive")
 def fetchReceive: [HostRuntime] I32 -> ()
 
+@extern("nanyx:browser", "eventScope")
+def pageEventScope: [HostRuntime] () -> I32
+
 @extern("nanyx:browser", "eventTextLength")
 def pageEventTextLength: [HostRuntime] () -> I32
 
@@ -267,20 +270,6 @@ def handlerOf: Attribute(a) -> #some(Handler(a)) | #skip = { attribute ->
     | _ -> #skip
 }
 
---| The handlers of `html`, in the order a view writes them, after `found`, the latest first.
-def handlersOf: Html(a), list(Handler(a)) -> list(Handler(a)) = { html, found ->
-  match html
-    | #text(_) -> found
-    | #element(_, attributes, children) ->
-      def withOwn = list.fold(
-        attributes \filterMap(handlerOf)
-        found
-        { handlers, handler -> [handler, ...handlers] }
-      )
-
-      list.fold(children, withOwn, { handlers, child -> handlersOf(child, handlers) })
-}
-
 --| The CSS declaration of `attribute`, if it is a style.
 def declarationOf: Attribute(a) -> #some(string) | #skip = { attribute ->
   match attribute
@@ -315,15 +304,68 @@ def keyOf: list(Attribute(a)) -> string = { attributes ->
   )
 }
 
---| Emits `html` as JSON, for the runner to draw, numbering its handlers from `next`, and gives the
-  number after its last. A text node is a string, and an element an array of its tag, its
+--| A lazy part the page has drawn (see `nanyx.html/html`'s `lazy`): its scope, the number of the
+  part its handlers are numbered within, which the page gives with an event of one of them; its
+  handlers, in the order the part writes them; the keys of the lazy parts inside it; and, in
+  development, the part as it was drawn in full, which a check of its key compares it with.
+type Drawn(a) = (scope: int, handlers: list(Handler(a)), nested: list(string), full: string)
+
+--| The lazy parts the page has drawn, by key, from the last view it was given, and the scope the
+  next new part gets; and, in development, the number of views drawn, every thirtieth of which
+  checks the parts it doesn't draw again, and the keys found stale, which are said once.
+type Lazies(a) = (drawn: map(string, Drawn(a)), nextScope: int, frame: int, stale: list(string))
+
+--| No lazy part drawn yet: the scope outside every lazy part is 0, and the first part's is 1.
+def noLazies: () -> Lazies(a) = { _ ->
+  Lazies(drawn = map.empty, nextScope = 1, frame = 0, stale = [])
+}
+
+--| Drawing a view, part way: the handlers of the scope being drawn so far, the latest first, with
+  their count; the lazy parts of the last view, which a part of the same key isn't drawn again
+  for, and those of this one so far; the scope the next new part gets; the keys found stale so
+  far; whether this view checks the parts it doesn't draw again; whether a lazy part is drawn in
+  full, in place, as a stand-alone view is; and whether the app is in development.
+type Drawing(a) = (
+  handlers: list(Handler(a))
+  count: int
+  previous: map(string, Drawn(a))
+  drawn: map(string, Drawn(a))
+  nextScope: int
+  stale: list(string)
+  checking: bool
+  flat: bool
+  development: bool
+)
+
+--| The handler events of `attributes`, as JSON pairs of event and number, numbered from `count`.
+def eventsOf: list(Attribute(a)), int -> list(string) = { attributes, count ->
+  def numbered = list.fold(
+    attributes
+    (count, [])
+    { (next, written), attribute ->
+      match attribute
+        | #onClick(_) -> (next + 1, ["[\"click\",{next}]", ...written])
+        | #onInput(_) -> (next + 1, ["[\"input\",{next}]", ...written])
+        | #onKeyDown(_) -> (next + 1, ["[\"keydown\",{next}]", ...written])
+        | #onKeyUp(_) -> (next + 1, ["[\"keyup\",{next}]", ...written])
+        | _ -> (next, written)
+    }
+  )
+
+  list.reverse(numbered.1)
+}
+
+--| Emits `html` as JSON, for the runner to draw, numbering its handlers on from `drawing`'s, and
+  gives the drawing after it. A text node is a string, and an element an array of its tag, its
   properties as pairs, its flags that are there, its styles as one declaration list, its key or
-  `null`, its handlers as pairs of event and number, and its children.
-def emitHtml: [Emit(string)] Html(a), int -> int = { html, next ->
+  `null`, its handlers as pairs of event and number, and its children. A lazy part is
+  `["lazy",key,scope,part]`, its handlers numbered from 0 within its scope, or `["same",key]` when
+  the last view drew a part of its key, which isn't drawn again (see `emitLazy`).
+def emitHtml: [Emit(string), HostRuntime] Html(a), Drawing(a) -> Drawing(a) = { html, drawing ->
   match html
     | #text(content) ->
       emit(jsonString(content))
-      next
+      drawing
     | #element(tag, attributes, children) ->
       emit("[{jsonString(tag)},")
       emitArray(attributes \filterMap(propertyOf), { pair -> pair })
@@ -336,41 +378,166 @@ def emitHtml: [Emit(string)] Html(a), int -> int = { html, next ->
         )},"
       )
 
-      def events = list.fold(
-        attributes
-        (next, [])
-        { (count, written), attribute ->
-          match attribute
-            | #onClick(_) -> (count + 1, ["[\"click\",{count}]", ...written])
-            | #onInput(_) -> (count + 1, ["[\"input\",{count}]", ...written])
-            | #onKeyDown(_) -> (count + 1, ["[\"keydown\",{count}]", ...written])
-            | #onKeyUp(_) -> (count + 1, ["[\"keyup\",{count}]", ...written])
-            | _ -> (count, written)
+      emitArray(eventsOf(attributes, drawing.count), { event -> event })
+      emit(",[")
+
+      def withOwn = list.fold(
+        attributes \filterMap(handlerOf)
+        drawing
+        { sofar, handler -> sofar with (
+            handlers = [handler, ...sofar.handlers]
+            count = sofar.count + 1
+          )
         }
       )
 
-      emitArray(list.reverse(events.1), { event -> event })
-      emit(",[")
-
       def after = list.fold(
         children
-        (events.0, true)
-        { (number, first), child ->
+        (withOwn, true)
+        { (sofar, first), child ->
           if not first then emit(",")
-          (emitHtml(child, number), false)
+          (emitHtml(child, sofar), false)
         }
       )
 
       emit("]]")
       after.0
+    | #lazy(key, render) -> emitLazy(key, render, drawing)
 }
 
---| Gives the page `view`, to draw.
-def render: [HostRuntime] Html(a) -> () = { view ->
-  def text = string.build({ ignore(emitHtml(view, 0)) })
-  pageRender(addressOf(text), byteLength(text))
-  keepAlive(text)
+--| `drawn` with the part of `key` the last view drew, `previous`'s, and the parts inside it, kept.
+def keptDrawn
+  : string, Drawn(a), map(string, Drawn(a)), map(string, Drawn(a)) -> map(string, Drawn(a))
+  = { key, part, previous, drawn ->
+    list.fold(
+      part.nested
+      map.insert(drawn, key, part)
+      { sofar, inner ->
+        match map.get(previous, inner)
+          | #some(innerPart) -> keptDrawn(inner, innerPart, previous, sofar)
+          | #notFound -> sofar
+      }
+    )
+  }
+
+--| `html` as the page draws it with nothing kept, every lazy part in it drawn in full and in place:
+  what a lazy part of an unchanged key is checked against, and a view given on its own.
+def fullText: [HostRuntime] Html(a) -> string = { html ->
+  def flat = Drawing(
+    handlers = []
+    count = 0
+    previous = map.empty
+    drawn = map.empty
+    nextScope = 0
+    stale = []
+    checking = false
+    flat = true
+    development = false
+  )
+
+  string.build({ ignore(emitHtml(html, flat)) })
 }
+
+--| Emits the lazy part `render` makes, whose key is `key`. A part of a key the last view drew is
+  `["same",key]`, and isn't drawn: in development, a view that checks compares it with what
+  `render` makes now, and says on the page's console, once for each key, when it differs. A part
+  of a new key is drawn, `["lazy",key,scope,part]`, with a scope of its own and its handlers
+  numbered within it. A key already drawn in this view, and every part of a view drawn in full,
+  is drawn in place, as any part of the view.
+def emitLazy
+  : [Emit(string), HostRuntime] string, (() -> Html(a)), Drawing(a) -> Drawing(a)
+  = { key, render, drawing ->
+    def inPlace = drawing.flat or map.get(drawing.drawn, key) is #some(_)
+
+    if inPlace then
+      if not drawing.flat then
+        notePage(
+          "Two lazy parts of this view have the key \"{key}\": the second is drawn in full each time"
+        )
+
+      emitHtml(render(), drawing)
+    else
+      match map.get(drawing.previous, key)
+        | #some(part) ->
+          def stale =
+            drawing.checking and not list.contains(drawing.stale, key) and fullText(
+              render()
+            ) != part.full
+
+          if stale then
+            notePage(
+              "The lazy part \"{key}\" would be drawn differently now: its key leaves out something its render reads"
+            )
+
+          emit("[\"same\",{jsonString(key)}]")
+
+          drawing with (
+            drawn = keptDrawn(key, part, drawing.previous, drawing.drawn)
+            stale = if stale then [key, ...drawing.stale] else drawing.stale
+          )
+        | #notFound ->
+          def scope = drawing.nextScope
+          emit("[\"lazy\",{jsonString(key)},{scope},")
+
+          def inner = emitHtml(
+            render()
+            drawing with (handlers = [], count = 0, nextScope = scope + 1)
+          )
+
+          emit("]")
+
+          def nested = map.keys(inner.drawn) \filter(
+            { inside -> map.get(drawing.drawn, inside) is #notFound }
+          )
+
+          def part = Drawn(
+            scope = scope
+            handlers = list.reverse(inner.handlers)
+            nested = nested
+            full = if drawing.development then fullText(render()) else ""
+          )
+
+          inner with (
+            handlers = drawing.handlers
+            count = drawing.count
+            drawn = map.insert(inner.drawn, key, part)
+          )
+  }
+
+--| Gives the page `view`, to draw, with the lazy parts `lazies` says it has, and gives the view's
+  handlers outside every lazy part, in order, with the lazy parts the page has now.
+def render
+  : [HostRuntime] Html(a), Lazies(a), bool -> (list(Handler(a)), Lazies(a))
+  = { view, lazies, development ->
+    def start = Drawing(
+      handlers = []
+      count = 0
+      previous = lazies.drawn
+      drawn = map.empty
+      nextScope = lazies.nextScope
+      stale = lazies.stale
+      checking = development and lazies.frame % 30 == 29
+      flat = false
+      development = development
+    )
+
+    memory {
+      mut drawn = start
+      def text = string.build({ drawn := emitHtml(view, start) })
+      pageRender(addressOf(text), byteLength(text))
+      keepAlive(text)
+
+      (
+        list.reverse(drawn.handlers)
+        Lazies(
+          drawn = drawn.drawn
+          nextScope = drawn.nextScope
+          frame = lazies.frame + 1
+          stale = drawn.stale
+        )
+      )
+    }
+  }
 
 --| The text of the event the page last gave: an input's value, or the name the browser gives a key.
 def eventText: [HostRuntime] () -> string = { _ ->
@@ -459,14 +626,27 @@ def notePage: [HostRuntime] string -> () = { text ->
   keepAlive(text)
 }
 
+--| The handlers of the scope `scope`: `outside`, those of the view outside every lazy part, for
+  0, and else those of the lazy part of `drawn` that has it, or none.
+def handlersIn
+  : int, list(Handler(a)), map(string, Drawn(a)) -> list(Handler(a))
+  = { scope, outside, drawn ->
+    if scope == 0 then outside else
+      match map.find(drawn, { _, part -> part.scope == scope })
+        | #some(_, part) -> part.handlers
+        | #notFound -> []
+  }
+
 --| The next thing for the loop: a command the page gives, in development; else, unless the app is
   paused, a task's message that `later` started, if one is done, or the message of the handler the
-  page says fired, of `handlers`, the view's, in order, or `#stale` for a number the view has no
-  handler for. Until there is one, it waits on the page while the tasks run. A task done while the
-  app is paused is held until it resumes.
+  page says fired, by its scope and its number within it, of `handlers`, the view's outside every
+  lazy part, in order, or of the lazy part of `drawn` that has the scope; or `#stale` for a handler
+  the view has no longer. Until there is one, it waits on the page while the tasks run. A task done
+  while the app is paused is held until it resumes.
 def nextInput
-  : [Async, HostRuntime, Finished(a)] bool, bool, list(Handler(a)) -> Input(a)
-  = { development, paused, handlers ->
+  : [Async, HostRuntime, Finished(a)]
+    bool, bool, list(Handler(a)), map(string, Drawn(a)) -> Input(a)
+  = { development, paused, handlers, drawn ->
     def code = if development then I32.toInt(pageNextCommand()) else -1
 
     if code >= 0 then
@@ -474,10 +654,10 @@ def nextInput
         | #some(command) -> #command(command)
         | #unknown ->
           answerPage("There is no command {code}")
-          nextInput(development, paused, handlers)
+          nextInput(development, paused, handlers, drawn)
     else if paused then
       waitOnHost(pageWait, -1)
-      nextInput(development, paused, handlers)
+      nextInput(development, paused, handlers, drawn)
     else
       match finishedMessage()
         | #some(message) -> #message(message)
@@ -486,9 +666,11 @@ def nextInput
 
           if number < 0 then
             waitOnHost(pageWait, -1)
-            nextInput(development, paused, handlers)
+            nextInput(development, paused, handlers, drawn)
           else
-            match list.at(handlers, I32.toInt(number))
+            def inScope = handlersIn(I32.toInt(pageEventScope()), handlers, drawn)
+
+            match list.at(inScope, I32.toInt(number))
               | #some(#click(message)) -> #message(message)
               | #some(#input(toMessage)) -> #message(toMessage(eventText()))
               | #some(#keyDown(toMessage)) -> #message(toMessage(Key.fromName(eventText())))
@@ -521,10 +703,12 @@ def recorded: [HostRuntime] Session(m, a), Step(m, a) -> Session(m, a) = { sessi
     session with (model = step.model, steps = [step, ...kept], dropped = session.dropped + 1)
 }
 
---| `view` of `model` as the page draws it.
-def viewText: [Clock, Random] ([Clock, Random] m -> Html(a)), m -> string = { view, model ->
-  string.build({ ignore(emitHtml(view(model), 0)) })
-}
+--| `view` of `model` as the page draws it, on its own: every lazy part drawn in full.
+def viewText
+  : [Clock, HostRuntime, Random] ([Clock, Random] m -> Html(a)), m -> string
+  = { view, model ->
+    fullText(view(model))
+  }
 
 --| The types of an app's model and its messages, which a reload writes and reads them by.
 type Types(m, a) = (models: Type(m), messages: Type(a))
@@ -933,16 +1117,18 @@ def reportReload: [HostRuntime] string -> () = { text ->
 --| Draws the model with `view`, or the step shown while the app is paused, waits for a handler of it
   to fire, a task `later` started to be done or, in `development`, a command of the page's, and goes
   round again: with what `update` gives for a message, kept in the timeline in development, or with
-  what a command leaves. A reload writes the model and the messages by `types`.
+  what a command leaves. The lazy parts of a view, `lazies`, are those the page drew last (see
+  `render`). A reload writes the model and the messages by `types`.
 def loop
   : [Async, HostRuntime, Clock, Http, Random, Later(a), Finished(a)]
     Session(m, a),
+    Lazies(a),
     ([Async, Clock, Http, Random, Later(a)] m, a -> m),
     ([Clock, Random] m -> Html(a)),
     Types(m, a),
     bool
     -> ()
-  = { session, update, view, types, development ->
+  = { session, lazies, update, view, types, development ->
     def drawing =
       match session.shown
         | #some(number) ->
@@ -951,31 +1137,19 @@ def loop
             | #noStep -> session.model
         | #none -> session.model
 
-    def drawn = view(drawing)
-    render(drawn)
-    def handlers = list.reverse(handlersOf(drawn, []))
+    match render(view(drawing), lazies, development)
+      | (handlers, drawn) ->
+        match nextInput(development, session.paused, handlers, drawn.drawn)
+          | #message(message) ->
+            def next =
+              if development
+                then recorded(session, stepOf(update, session.model, message))
+                else session with (model = update(session.model, message))
 
-    match nextInput(development, session.paused, handlers)
-      | #message(message) ->
-        if development then
-          loop(
-            recorded(session, stepOf(update, session.model, message))
-            update
-            view
-            types
-            development
-          )
-        else
-          loop(
-            session with (model = update(session.model, message))
-            update
-            view
-            types
-            development
-          )
-      | #command(command) ->
-        loop(commanded(session, view, types, command), update, view, types, development)
-      | #stale -> loop(session, update, view, types, development)
+            loop(next, drawn, update, view, types, development)
+          | #command(command) ->
+            loop(commanded(session, view, types, command), drawn, update, view, types, development)
+          | #stale -> loop(session, drawn, update, view, types, development)
   }
 
 --| Runs `app`, the program's entry point: its `init`, the model it starts with, its `update`, and
@@ -1095,7 +1269,7 @@ export def run
                         reached with (paused = true)
                       | _ -> reached
 
-                  loop(session, app.update, app.view, types, development)
-        | #none -> loop(fresh, app.update, app.view, types, development)
+                  loop(session, noLazies(), app.update, app.view, types, development)
+        | #none -> loop(fresh, noLazies(), app.update, app.view, types, development)
     }
   }

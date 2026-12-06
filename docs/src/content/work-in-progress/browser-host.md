@@ -62,9 +62,12 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   `requestAnimationFrame` from the host would line its frames up with the screen's, if that's ever seen to judder.
 - **A page that's hidden.** The worker's timers aren't the page's, so a game keeps ticking in a tab that's hidden. A
   `visibilitychange` message, as a key's, would let it pause itself.
-- **Drawing large views.** Each view is written whole as JSON and patched whole into the page. A binary encoding, or a
-  diff the host works out itself and sends as patches, can come once it is measured to matter. An input's text over
-  64 KiB is cut short.
+- **Drawing large views.** A part marked `lazy` is drawn again only when its key changes ([Large
+  views](../advanced/hosts#large-views)); the rest of a view is written whole as JSON and patched whole into the page.
+  Later steps: `lazyOn(value, render)`, which compares a value with `Eq` rather than a key the app writes, once a value's
+  type can be hidden in the view ([Existential types](./existential-types)) or the host can compare values by their type
+  descriptions; and a diff the host works out itself and sends as patches, or a binary encoding, once they are measured to
+  matter. An input's text over 64 KiB is cut short.
 - **A page that isn't cross-origin isolated.** Without `SharedArrayBuffer` the worker can't block, and the page says so
   in place of the app. WebAssembly's JavaScript Promise Integration would let the host's wait suspend the module
   instead, on the page itself with no worker, where a browser supports it.

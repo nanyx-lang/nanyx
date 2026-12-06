@@ -26,8 +26,9 @@ let build (directory: TempDirectory) (main: string) =
     Assert.True((0 = built.ExitCode), built.StandardOutput + built.StandardError)
     Path.Combine(directory.Path, "app", "out")
 
-/// A page's event: when it fires, in milliseconds from the start, the number of the handler that fired, and its text.
-type PageEvent = { At: int64; Handler: int; Text: string }
+/// A page's event: when it fires, in milliseconds from the start, the number of the handler that fired, the scope it is
+/// numbered in (0 outside every lazy part of the view, else the part's), and its text.
+type PageEvent = { At: int64; Handler: int; Scope: int; Text: string }
 
 /// What the page's `fetch` answers a request for a URL with: how many milliseconds after it is sent, and the
 /// response's status and body.
@@ -69,6 +70,7 @@ let runPageCarrying (carried: string option) (events: PageEvent list) (commands:
         let mutable step = 0
         let mutable paused = false
         let mutable text = ""
+        let mutable scope = 0
         // The requests the program sent, by number, each with when its answer is due and what it is, and the tasks
         // `later` started that have finished.
         let requests = Collections.Generic.Dictionary<int, int64 * string>()
@@ -107,9 +109,11 @@ let runPageCarrying (carried: string option) (events: PageEvent list) (commands:
                 | event :: rest when event.At <= now ->
                     pending <- rest
                     text <- event.Text
+                    scope <- event.Scope
                     event.Handler
                 | _ -> -1)
         )
+        linker.DefineFunction(browser, "eventScope", Func<int>(fun () -> scope))
         linker.DefineFunction(browser, "eventTextLength", Func<int>(fun () -> Encoding.UTF8.GetByteCount text))
         linker.DefineFunction(
             browser,

@@ -8,7 +8,7 @@
 //   0. a counter the page adds one to, and wakes the worker on, whenever something the program may be waiting for has
 //      happened: an event, or a request's answer;
 //   1. whether the page has answered the worker's last question (see `ask`);
-//   2, 3. the page's answer, two numbers;
+//   2, 3, 4. the page's answer, up to three numbers;
 //
 // and from `header` on, the text of an answer, up to `textCapacity` bytes.
 //
@@ -24,7 +24,7 @@
 // reads where that was (`replayEnd`).
 
 /** Where the answer's text starts in `shared`, after its numbers, and how much of it fits. */
-const header = 16;
+const header = 20;
 const textCapacity = 64 * 1024;
 
 /** Thrown by `proc_exit`, so that the program unwinds to the code that called its start. */
@@ -37,28 +37,30 @@ class Exit {
 const decoder = new TextDecoder();
 
 function imports(memory, shared, development, carried) {
-  const numbers = new Int32Array(shared, 0, 4);
+  const numbers = new Int32Array(shared, 0, 5);
   const answerText = new Uint8Array(shared, header, textCapacity);
   // The module's memory, read afresh each time, since it can grow.
   const bytes = (address, length) => new Uint8Array(memory().buffer, address, length);
   const text = (address, length) => decoder.decode(bytes(address, length));
   const started = performance.now();
 
-  /** Asks the page `question`, and waits for its answer, the two numbers it gives back. */
+  /** Asks the page `question`, and waits for its answer, the numbers it gives back. */
   const ask = (question) => {
     Atomics.store(numbers, 1, 0);
     postMessage({ kind: "ask", ...question });
     Atomics.wait(numbers, 1, 0);
-    return [Atomics.load(numbers, 2), Atomics.load(numbers, 3)];
+    return [Atomics.load(numbers, 2), Atomics.load(numbers, 3), Atomics.load(numbers, 4)];
   };
 
   // The page's counter as the program last saw it, and the numbers of the tasks `later` started that have finished,
   // in the order they did, which the program takes one at a time.
   let seen = 0;
   const finished = [];
-  // The requests the program has started, by number, and the length of the event text the page last gave.
+  // The requests the program has started, by number, and the length of the event text the page last gave, with the
+  // scope of its handler: 0 outside every lazy part of the view, else the part's.
   let nextRequest = 0;
   let eventTextLength = 0;
+  let eventScope = 0;
   // The step of the command the page last gave, and whether the app is paused, when a task that finishes is held.
   let commandStep = 0;
   let paused = false;
@@ -108,10 +110,12 @@ function imports(memory, shared, development, carried) {
         seen = Atomics.load(numbers, 0);
       },
       nextEvent: () => {
-        const [number, length] = ask({ question: "event" });
+        const [number, length, scope] = ask({ question: "event" });
         eventTextLength = length;
+        eventScope = scope;
         return number;
       },
+      eventScope: () => eventScope,
       eventTextLength: () => eventTextLength,
       takeEventText: (address) => bytes(address, eventTextLength).set(answerText.subarray(0, eventTextLength)),
       taskFinished: (number) => {

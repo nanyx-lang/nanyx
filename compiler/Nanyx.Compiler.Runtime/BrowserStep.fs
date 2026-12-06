@@ -54,6 +54,7 @@ module BrowserStep =
         // Nothing comes from a page: a wait gives back at once, and there is no event, task or command.
         linker.DefineFunction(browser, "wait", Action<int>(ignore))
         linker.DefineFunction(browser, "nextEvent", Func<int>(fun () -> -1))
+        linker.DefineFunction(browser, "eventScope", Func<int>(fun () -> 0))
         linker.DefineFunction(browser, "eventTextLength", Func<int>(fun () -> 0))
         linker.DefineFunction(browser, "takeEventText", Action<int>(ignore))
         linker.DefineFunction(browser, "taskFinished", Action<int>(ignore))
