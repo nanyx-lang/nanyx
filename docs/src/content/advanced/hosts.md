@@ -391,8 +391,10 @@ Ctrl, Alt or Meta is held; every other key does what it always does.
 
 [`examples/lostping`](https://github.com/nanyx-lang/nanyx/tree/main/examples/lostping), an endless runner, is played
 so: its root element's key handlers jump and duck, a tap on the room jumps too, and the game moves on a tick each frame,
-`later({ sleep(16ms); #tick(run) })`, which `update` asks for again after each tick while the game runs. The
-[Demos](/demos) page has it to play.
+`later({ sleep(16ms); #tick(run) })`, which `update` asks for again after each tick while the game runs.
+[`examples/glowworm`](https://github.com/nanyx-lang/nanyx/tree/main/examples/glowworm), a worm crawling a grid, ticks
+only when the worm is next due to crawl, `later({ sleep(wait); #tick(run) })`, and keeps the turns pressed between two
+crawls, so that quick ones aren't lost. The [Demos](/demos) page has both to play.
 
 ## Effects in `update`
 

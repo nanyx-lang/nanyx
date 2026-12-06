@@ -30,6 +30,14 @@ export const demos = [
       "An endless runner: the robot Ping has lost the connection and runs through a server room to find it, jumping " +
       "tangled cables and ducking dropped packets. Keys, or a tap, play it.",
   },
+  {
+    name: "glowworm",
+    package: "examples/glowworm",
+    title: "Glowworm",
+    description:
+      "A worm crawls through a dark cave eating fireflies, a segment longer and a little faster for each one, until it " +
+      "runs into the wall or its own tail. The arrows or WASD steer it, and on a phone, a pad of buttons.",
+  },
 ];
 
 /** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */
