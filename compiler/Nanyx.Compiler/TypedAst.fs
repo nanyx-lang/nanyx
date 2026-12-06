@@ -11,7 +11,7 @@ module SymbolId =
     let next () : SymbolId = System.Threading.Interlocked.Increment(&last.contents)
 
     /// Makes `first` the next id, if no id from it on has been given (see `NodeId.startAt`).
-    let startAt (first: SymbolId) = System.Threading.Interlocked.Exchange(&last.contents, max last.Value (first - 1L)) |> ignore
+    let startAt (first: SymbolId) = IdCounter.raiseTo last (first - 1L)
 
 type SymbolKind =
     /// A def at the top level of a module.

@@ -1228,9 +1228,12 @@ module Compiler =
     /// The module of `source`, the text of the file at `origin` of the package `checkedModules` compiles, checked as a
     /// program's own is (see `typecheckModule`), for a build of each of the package's files (see `compileAll`). It is
     /// kept as an import's check is (see `checkedSourceFiles`), so that a later file that imports it, however deep, does
-    /// not check it again (#3326). The package's modules `checkedModules` has already are offered to the check, so that
-    /// it doesn't check them again either: each one it needs adds the files its own check read, as `checkedSourceFiles`
-    /// keeps them. One whose reads aren't known, because it has errors, say, keeps this module from being kept.
+    /// not check it again (#3326). The modules of source files `checkedModules` has already, the package's and those of
+    /// the packages it depends on, are offered to the check, so that it doesn't check them again either: each one it needs
+    /// adds the files its own check read, as `checkedSourceFiles` keeps them. One whose reads aren't known, because it
+    /// has errors, or because another compilation has since kept its own check of it, keeps this module from being kept.
+    /// A dependency's module is offered too, not left to `checkedSourceFiles`, which keeps one check of each file for the
+    /// whole process: a build of another package meanwhile would leave this build two checks of it (#3834).
     and internal typecheckPackageFile (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
         let read = ResizeArray<string * string>([ key, source ])
@@ -1243,9 +1246,10 @@ module Compiler =
         let offered =
             match checkedModules.Package with
             | None -> []
-            | Some package ->
+            | Some _ ->
                 [ for KeyValue(offeredKey, result) in Seq.toList checkedModules do
-                      if PackageModules.contains package offeredKey then
+                      // A standard-library module is the one check the process keeps of it (`checkedStandardLibrary`).
+                      if not (offeredKey.StartsWith(StandardLibrary.importPrefix, System.StringComparison.Ordinal)) then
                           let offer =
                               lazy
                                   (match checkedSourceFiles.TryGetValue offeredKey, result with
