@@ -28,6 +28,15 @@ Settled with the maintainer on 26 November 2026 ([#2936](https://github.com/nany
   compiler has what its message needs: the source text of the expression, and a printer for the type of each value in
   it. That is why there is no `assertEqual` or `assertContains`: `assert(xs \contains(3))` already prints `xs`.
 
+Settled with the maintainer on 6 December 2026:
+
+- **A test file sees only what a module exports.** A file selected by `tests`, or a test package, reaches no private
+  definition of the modules it imports, and nothing marks a module open to its tests. A test that needs a private
+  definition sits beside it, in the same module.
+- **Where tests go is a matter of style, with a rule of thumb.** Tests beside the code they test are fine for scripts and
+  small programs. In a library or a larger program they are poor style: its tests belong in test files or a test
+  package, where they check what its users can see ([Test files](../tour/packages#test-files)).
+
 # What is left
 
 - **A generated fake.** `NYX0312`, a test that requires a context the test host doesn't provide, could offer a fix that
@@ -91,4 +100,3 @@ These fit the design but are not part of the first version:
 # Open questions
 
 - **Dots in test names.** A name in backticks cannot hold a dot, because dots separate the parts of a qualified name, so a test cannot be called `` `parses 1.5` ``. Is that worth lifting for tests?
-- **Private definitions in test files.** Should a file selected by `tests` be able to reach the private definitions of a module it names, as Go's tests in the same package can?
