@@ -112,9 +112,13 @@ module WasmTester =
     /// `stack`, the stack of a test that failed, innermost first, without the frames that ran the test rather than being
     /// it: those after the last frame in the file the test is written in, which are the build's entry point and the test
     /// host's, and the def that runs a row of a test marked `@test(#cases(rows))` (see `TestCasesSyntax`). A stack with no
-    /// frame in the test's file is left whole.
+    /// frame in the test's file is left whole. The frame of a test in a doc comment is named as the test is (see
+    /// `DocTestSyntax`).
     let private withinTest (test: ListedTest) (stack: Frame list) =
-        let stack = stack |> List.filter (fun frame -> not (Parser.Program.TestCasesSyntax.isHelper frame.Name))
+        let stack =
+            stack
+            |> List.filter (fun frame -> not (Parser.Program.TestCasesSyntax.isHelper frame.Name))
+            |> List.map (fun frame -> if Parser.Program.DocTestSyntax.isDefinition frame.Name then { frame with Name = test.Name } else frame)
         match stack |> List.tryFindIndexBack (fun frame -> frame.Place |> Option.exists (fun (file, _) -> file = test.File)) with
         | Some last -> List.take (last + 1) stack
         | None -> stack

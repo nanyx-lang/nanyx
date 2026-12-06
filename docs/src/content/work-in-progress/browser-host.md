@@ -45,6 +45,12 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
 - **Work at the start.** `init` is a value, so an app that loads something when it starts has nothing to call `later`
   from: it needs a first message, which the host doesn't give. An `init` that may be a function under `Later`, or a
   message the host gives `update` before the first event, would do.
+- **Storage that outlives the page.** The host keeps nothing between visits: a game's record, such as the games played
+  and the streak of [Tumbler](https://github.com/nanyx-lang/nanyx/tree/main/examples/tumbler)'s client, lasts only as
+  long as the page. The host could provide [`KeyValue`](../stdlib/keyvalue), as the HTTP host does under `nanyx run`,
+  kept in the page's `localStorage`: the worker can't reach `localStorage` itself, so the runner would answer its
+  calls, as it does `fetch`'s, and a test gives it `keyvalue.inMemory`
+  ([#3861](https://github.com/nanyx-lang/nanyx/issues/3861)).
 - **What a request can carry.** A response's body is read as text, and its headers are those `fetch` lets a page see,
   which a server of another origin limits with CORS. A body that isn't text needs `nanyx.http` to have one.
 - **`Log`.** The plan had the host provide a `Log` that writes to the browser's console, but the standard library has

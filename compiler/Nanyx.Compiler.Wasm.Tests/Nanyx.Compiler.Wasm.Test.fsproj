@@ -132,6 +132,7 @@
     <Compile Include="Features\Docs\RunDocExampleTests.fs" />
     <Compile Include="Features\Docs\RunDocExampleSectionTests.fs" />
     <Compile Include="Features\Docs\StandardLibraryReferenceTests.fs" />
+    <Compile Include="Features\Docs\StandardLibraryDocTests.fs" />
     <Compile Include="Features\Equality\RunEqualityTests.fs" />
     <Compile Include="Features\Equality\RunImportedEqualityTests.fs" />
     <Compile Include="Features\Errors\RunErrorTests.fs" />
@@ -414,6 +415,7 @@
     <Compile Include="Features\Tests\TestPackageTests.fs" />
     <Compile Include="Features\Tests\TestUseInstanceTests.fs" />
     <Compile Include="Features\Tests\CoverageTests.fs" />
+    <Compile Include="Features\Tests\DocTestTests.fs" />
     <Compile Include="E2E\E2ETests.fs" />
   </ItemGroup>
 

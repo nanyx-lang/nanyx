@@ -17,8 +17,10 @@ open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 
-/// Where a `dbg` of `kind` at `span` is written, in a debug build that names files from `root` (see `DbgBuild`).
+/// Where a `dbg` of `kind` at `span` is written, in a debug build that names files from `root` (see `DbgBuild`): for
+/// one in a doc test, in its doc comment (see `DocTests.originalSpan`).
 let site (kind: DbgKind) (root: string option) (span: Parser.Program.SourceSpan) : DbgSite =
+    let span = DocTests.originalSpan span
     { File = PackageModules.shownFile root span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; Kind = kind }
 
 /// `body`, the lowered body of the function written at `span`, after telling the runtime the function is entered (see

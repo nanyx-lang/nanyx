@@ -19,6 +19,7 @@
     <Compile Include="StandardLibraryImports.fs" />
     <Compile Include="Rationals.fs" />
     <Compile Include="TypedAst.fs" />
+    <Compile Include="DocTests.fs" />
     <Compile Include="ShadowedContextNames.fs" />
     <Compile Include="SizedIntegers.fs" />
     <Compile Include="FormatSpecs.fs" />
@@ -215,6 +216,7 @@
     <Compile Include="HostSettings.fs" />
     <Compile Include="Package.fs" />
     <Compile Include="Project.fs" />
+    <Compile Include="StandardLibraryTests.fs" />
     <Compile Include="ManifestEditing.fs" />
     <Compile Include="LintBuilds.fs" />
     <Compile Include="PackageArchive.fs" />

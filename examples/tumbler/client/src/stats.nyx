@@ -1,0 +1,110 @@
+--| What the safecracker has done this session: the vaults tried and opened, the run of vaults opened
+  in a row, and how many picks each opening took. The browser host keeps nothing between visits, so
+  they start again when the page is loaded (#3861).
+module stats
+
+import (
+  board
+  tumbler.shared/api as (Scored, Vault)
+  tumbler.shared/marks as (pickLimit, score)
+)
+
+--| The vaults finished, those opened, the current run of vaults opened in a row and the longest,
+  and how many vaults were opened with each number of picks, from one to six.
+export type Stats = (played: int, opened: int, streak: int, best: int, spread: list(int))
+
+--| No vaults yet.
+export def Stats.empty: Stats = Stats(
+  played = 0
+  opened = 0
+  streak = 0
+  best = 0
+  spread = list.replicate(0, count = pickLimit)
+)
+
+--| `stats` with the game that went from `before` to `after` counted, if that move finished it.
+export def Stats.after: Stats, Board, Board -> Stats = { stats, before, after ->
+  if Board.over(before) or not Board.over(after) then stats else
+    match after.phase
+      | #opened ->
+        def streak = stats.streak + 1
+        def used = Board.used(after)
+
+        stats with (
+          played = stats.played + 1
+          opened = stats.opened + 1
+          streak = streak
+          best = (if streak > stats.best then streak else stats.best)
+          spread = list.mapIndexed(stats.spread, { i, n -> if i == used - 1 then n + 1 else n })
+        )
+      | _ -> stats with (played = stats.played + 1, streak = 0)
+}
+
+--| The share of the vaults finished that were opened, as a whole percentage.
+export def Stats.percentOpened: Stats -> int = { stats ->
+  if stats.played == 0 then 0 else stats.opened * 100 // stats.played
+}
+
+-- Tests ------------------------------------------------------------------------------------------
+
+--| No vaults yet, as `Stats.empty` has it, for the tests, which can't read that yet (#3845).
+def none: Stats = Stats(played = 0, opened = 0, streak = 0, best = 0, spread = [0, 0, 0, 0, 0, 0])
+
+--| A board of a vault locked with ABBEY after `word` is picked, answered as the server would.
+def picked: Board, string -> Board = { board, word ->
+  def typed = string.chars(word) \fold(board, { b, c -> Board.type(b, c) })
+  def n = Board.used(board) + 1
+  def phase = if word == "abbey" then #opened else if n >= pickLimit then #jammed else #picking
+  def answer = if phase is #jammed then #some("abbey") else #none
+
+  match Board.submit(typed)
+    | (sent, _) ->
+      Board.scored(
+        sent
+        Scored(marks = score("abbey", word), phase = phase, left = pickLimit - n, answer = answer)
+      )
+}
+
+--| `stats` with a vault locked with ABBEY played with `words`, counted pick by pick.
+def counted: Stats, list(string) -> Stats = { stats, words ->
+  def fresh = Board.new(Vault(vault = "0123456789abcdef", name = "A random vault", picks = 6))
+
+  def step = { (s, b), word ->
+    def next = picked(b, word)
+    (Stats.after(s, b, next), next)
+  }
+
+  match words \fold((stats, fresh), step)
+    | (s, _) -> s
+}
+
+@test
+def `a vault opened counts once, in the spread by its picks, and lengthens the streak` = {
+  def once = counted(none, ["crane", "abbey"])
+
+  assert(once.played == 1)
+  assert(once.opened == 1)
+  assert(once.streak == 1)
+  assert(once.spread == [0, 1, 0, 0, 0, 0])
+
+  def twice = counted(once, ["abbey"])
+  assert(twice.streak == 2)
+  assert(twice.best == 2)
+  assert(twice.spread == [1, 1, 0, 0, 0, 0])
+  assert(Stats.percentOpened(twice) == 100)
+}
+
+@test
+def `a jammed lock ends the streak and keeps the best` = {
+  def opened = counted(counted(none, ["abbey"]), ["abbey"])
+  def jammed = counted(opened, ["crane", "ghost", "lumpy", "fried", "dwarf", "jived"])
+
+  assert(jammed.played == 3)
+  assert(jammed.opened == 2)
+  assert(jammed.streak == 0)
+  assert(jammed.best == 2)
+  assert(Stats.percentOpened(jammed) == 66)
+
+  -- A move after the end counts nothing more.
+  assert(counted(opened, ["abbey", "crane"]) == counted(opened, ["abbey"]))
+}

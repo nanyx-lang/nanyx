@@ -225,7 +225,8 @@ the compiler. The released `nanyx` doesn't have it.
 ## `nanyx test`
 
 `nanyx test` runs the tests of a package, the defs marked [`@test`](../tour/attributes#test) beside its code and in the
-files its manifest's [`tests`](../tour/packages#test-files) selects, or of a script, whose top-level statements it
+files its manifest's [`tests`](../tour/packages#test-files) selects, and the
+[tests in its doc comments](../tour/attributes#tests-in-doc-comments), or of a script, whose top-level statements it
 doesn't run. Given one file of a package, a source file or a test file, one the manifest's `tests` selects, it runs
 that file's tests, and only its, in its package's test build. It builds them once, under the test host, and runs each test in a fresh instance of the build, so a test
 that crashes fails alone, and reports each as it ends:
@@ -300,6 +301,7 @@ project's files as they were.
 | `--timeout <seconds>` | How long a test may run before it is stopped, and fails: 10 seconds by default. |
 | `--watch` | Runs the tests, and again each time a source file or manifest changes, as [`nanyx run --watch`](#nanyx-run) runs a program: in the same process until Ctrl+C, each run marked off on standard error, a run still going stopped first. It can be given with `--format json` and `--files-in-memory`, but not with `--debug` or `--list`. |
 | `--release` | Refuses any error, and compiles the tests as a release build does. |
+| `--stdlib [<checkout>]` | Runs the standard library's tests, the examples in its doc comments fenced ```` ```nanyx test ```` ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)), rather than a package's. They are the compiler's own, named by their files in the library, as `nanyx/list.nyx`. Given a checkout of the library's source, `stdlib` in the repository, the examples are read from its files, and a failure is shown there; the code they call is the compiler's either way, so an edited example runs without a rebuild, and an edited function doesn't. It keeps no traces. |
 | `--timings` | As for `run`. |
 | `--format <text \| json>` | How to write the report: `text`, for a person, the default, or `json`, for a tool such as an editor ([JSON](#json)). |
 | `--debug` | Runs the tests under the [debugger](./debugger), as `nanyx run --debug` runs a program: built with debug probes, each test in an instance of its own, stopped at breakpoints in the tests and in the code they call. It speaks the Debug Adapter Protocol on standard input and output, and writes the report to standard error. No test is stopped for running long, and none is traced. |

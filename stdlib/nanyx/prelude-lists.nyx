@@ -43,7 +43,14 @@ export def list.length: list(a) -> int = { xs ->
   list.fold(xs, 0, { count, _ -> count + 1 })
 }
 
---| The elements added together: `[1, 2, 3] \list.sum` is 6, and the sum of no elements is `zero`.
+--| The elements added together, and the sum of no elements is `zero`.
+
+  ```nanyx test
+  def none: list(int) = []
+
+  assert([1, 2, 3] \list.sum == 6)
+  assert(list.sum(none) == 0)
+  ```
 export def list.sum: [Add(a)] list(a) -> a = { xs ->
   list.fold(xs, zero, { total, x -> total + x })
 }

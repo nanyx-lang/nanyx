@@ -1,5 +1,5 @@
 --| The todo app's page, under the browser host. The server serves it, beside its API, so it calls the server on the
-  page's own origin: run `nanyx run --watch` in `../server`, not here.
+  page's own origin: run `nanyx run --watch` in the project's directory, `..`, or in `../server`, not here.
 package = (name = "todo.client", version = "0.1.0", sources = ["src/**/*.nyx"])
 host = (package = "nanyx.browser.host")
 

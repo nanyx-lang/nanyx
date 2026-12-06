@@ -34,6 +34,7 @@ internal static partial class CliCommands
     /// <param name="dapPort">With --debug, speak the protocol on this port of 127.0.0.1 instead, and write the report to stdout: 0 has the system choose the port, which is written to stderr.</param>
     /// <param name="dapPortFile">With --dap-port, write the port the debugger listens on to this file too, for the editor that started it.</param>
     /// <param name="coverage">Record which places in the project's own files each test runs, its statements, the arms of its matches, the branches of its ifs and the bodies of its functions, and report how many of each file's the tests ran between them; with --format json, each test's, and where a failing test failed, for an editor to mark. Not with --debug.</param>
+    /// <param name="stdlib">Run the standard library's tests, the examples in its doc comments fenced ```nanyx test, rather than a package's or a script's. With a path, a checkout of the library's source (stdlib in the repository), its examples are read from the files there, and failures are shown at them; the code they call is the compiler's own either way.</param>
     /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off.</param>
     [Consolo("test")]
     public static int Test(
@@ -53,20 +54,27 @@ internal static partial class CliCommands
         [Consolo("dap-port")] string? dapPort = null,
         [Consolo("dap-port-file")] string? dapPortFile = null,
         [Consolo("coverage")] bool coverage = false,
+        [Consolo("stdlib")] bool stdlib = false,
         [Consolo("watch")] bool watch = false,
         params string[] path) =>
         watch
-            ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"))
-                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage))
+            ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"), (stdlib, "--stdlib"))
+                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
-            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage))
+            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib))
             : UsageError;
 
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
+            return UsageError;
+        }
+
+        if (stdlib && single is not null && !Directory.Exists(shell.FullPath(single)))
+        {
+            shell.Error.WriteLine($"error: with --stdlib, the path is a checkout of the standard library's source, a directory, and there is none at '{single}'");
             return UsageError;
         }
 
@@ -122,13 +130,13 @@ internal static partial class CliCommands
         // A source file or a test file of a package is no script: its tests run as part of its package's test build, where
         // its module is imported by its name, and only they run.
         string? onlyFile = null;
-        if (single is not null && !IsPackagePath(shell, single) && PackageModule.fileOf(shell.FullPath(single)) is { } tested)
+        if (!stdlib && single is not null && !IsPackagePath(shell, single) && PackageModule.fileOf(shell.FullPath(single)) is { } tested)
         {
             onlyFile = Path.GetRelativePath(tested.Value.Root, shell.FullPath(single)).Replace('\\', '/');
             single = tested.Value.Path;
         }
 
-        if (single is not null && !IsPackagePath(shell, single))
+        if (!stdlib && single is not null && !IsPackagePath(shell, single))
         {
             if (!File.Exists(shell.FullPath(single)))
             {
@@ -169,7 +177,20 @@ internal static partial class CliCommands
         }
         else
         {
-            if (!TryUpdateLockfile(shell, single, frozen: false, out var failed) || !TryFindPackage(shell, single, out var package, out failed))
+            Package package;
+            if (stdlib)
+            {
+                // The standard library's tests run in a package made for them (see StandardLibraryTests).
+                var made = StandardLibraryTests.package(shell.Packages, single is null ? null : FSharpOption<string>.Some(shell.FullPath(single)));
+                if (made.IsError)
+                {
+                    shell.Error.WriteLine($"error: {made.ErrorValue}");
+                    return 1;
+                }
+
+                package = made.ResultValue;
+            }
+            else if (!TryUpdateLockfile(shell, single, frozen: false, out var failed) || !TryFindPackage(shell, single, out package, out failed))
             {
                 return failed;
             }
@@ -221,7 +242,7 @@ internal static partial class CliCommands
             }
             else
             {
-                shell.Out.WriteLine($"{name} has no tests: mark a def @test to make it one");
+                shell.Out.WriteLine($"{name} has no tests: mark a def @test, or write a ```nanyx test block in a doc comment, to make one");
             }
 
             return 0;
@@ -233,7 +254,8 @@ internal static partial class CliCommands
         // that is turned off, or the run is CI's, which leaves the project's files alone. A test replayed from a trace
         // (see `nanyx traces replay`) keeps none, and shows each value its project's own code binds or gives.
         // A run under the debugger keeps none either: its probes would be in the trace's code.
-        var traced = replaying is null && debug is null && !noTraces && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        // The standard library's tests leave no traces: they would be kept in its checkout.
+        var traced = replaying is null && debug is null && !noTraces && !stdlib && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
         // Under a package's root, or else beside the script.
         var tracesIn = packageRoot ?? directory;
         var shownFiles = replaying is null ? [] : OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!));

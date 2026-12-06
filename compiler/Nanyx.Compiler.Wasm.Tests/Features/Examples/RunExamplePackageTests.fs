@@ -100,3 +100,37 @@ let ``examples/todo.app, a server and its client sharing a library, builds both,
     let tested = nanyxIn directory.Path [ "test" ]
     Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
     Assert.Contains("Tested the 3 packages of project todo.app.", tested.StandardOutput)
+
+[<Fact>]
+let ``examples/tumbler, a word game whose server keeps the words, builds both, its project's tests pass, and the client has no answers`` () =
+    use directory = new TempDirectory()
+    copyExample "tumbler" directory.Path
+    let server = Path.Combine(directory.Path, "server")
+    // Its server keeps the games in the host's `KeyValue`, which only `nanyx run`'s core module provides.
+    let built = nanyxIn server [ "build"; "--core" ]
+    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    for file in [ "tumbler.client.wasm"; "index.html"; "program.json"; "tumbler.css" ] do
+        Assert.True(File.Exists(Path.Combine(server, "out", "client", file)), $"out/client/{file} wasn't written")
+    // The answers, packed 32 to a string in the server's source: every one is in the server's module, and none is in
+    // anything written for the client, whose guesses hold each answer too, but never in the answers' order.
+    let answers =
+        File.ReadAllLines(Path.Combine(server, "src", "answers.nyx"))
+        |> Array.map (fun line -> line.Trim())
+        |> Array.filter (fun line -> line.Length > 10 && line.StartsWith "\"" && line.EndsWith "\"" && line |> Seq.forall (fun c -> c = '"' || System.Char.IsAsciiLetterLower c))
+        |> Array.map (fun line -> line.Trim('"'))
+    Assert.Equal(25, answers.Length)
+    let serverModule = File.ReadAllText(Path.Combine(server, "out", "tumbler.server.wasm"), System.Text.Encoding.Latin1)
+    for packed in answers do
+        Assert.Contains(packed, serverModule)
+    for file in Directory.EnumerateFiles(Path.Combine(server, "out", "client")) do
+        let written = File.ReadAllText(file, System.Text.Encoding.Latin1)
+        for packed in answers do
+            Assert.False(written.Contains packed, $"{Path.GetFileName file} has the answers {packed}")
+    // Its project tests the three packages, the library first.
+    let tested = nanyxIn directory.Path [ "test" ]
+    Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
+    let output = tested.StandardOutput.ReplaceLineEndings "\n"
+    for (package, count) in [ ("tumbler.shared", 6); ("tumbler.server", 7); ("tumbler.client", 11) ] do
+        Assert.Contains($"Running {count} tests in {package}", output)
+    Assert.True(output.IndexOf "tumbler.shared" < output.IndexOf "tumbler.server", output)
+    Assert.Contains("Tested the 3 packages of project tumbler.", output)
