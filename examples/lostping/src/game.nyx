@@ -2,29 +2,30 @@
   it and ducking the packets that drop in from the ceiling, faster the further it gets.
 
   Everything here is pure but for the obstacles' spawning, which draws from `Random`, so a test runs
-  a game with `random.seeded` and gets the same one each time. Distances are pixels, from the left
-  of the room and up from its floor, and times are milliseconds.
+  a game with `random.seeded` and gets the same one each time. Positions and sizes are distances
+  in pixels, from the left of the room and up from its floor (see `units`).
 module game
 
 import (
   nanyx/math as (max, min)
   nanyx/random as random & (Random)
+  units
 )
 
 --| Where the game is: waiting for its first jump, running, paused, or over, with how long ago the
   robot crashed.
-export type Phase = #ready | #running | #paused | #over(int)
+export type Phase = #ready | #running | #paused | #over(Time(int))
 
 --| An obstacle: a tangle of cable on the floor, with its width and height, to jump; or a packet,
   which drops from the ceiling to head height, to duck under.
-export type Kind = #cable(float, float) | #packet
+export type Kind = #cable(Distance, Distance) | #packet
 
 --| An obstacle at `x`, the left of it, numbered so that the view can keep its element.
-export type Obstacle = (id: int, x: float, kind: Kind)
+export type Obstacle = (id: int, x: Distance, kind: Kind)
 
 --| The robot: how high it is off the floor, how fast it is rising (falling when negative), and
   whether it is ducking.
-export type Robot = (y: float, rising: float, ducking: bool)
+export type Robot = (y: Distance, rising: Speed(float), ducking: bool)
 
 --| A game: its phase, the robot, the obstacles in the room, oldest first, how far the robot has
   run, how fast, where the next obstacle comes, the number the next obstacle gets, the best score
@@ -34,51 +35,51 @@ export type Game = (
   phase: Phase
   robot: Robot
   obstacles: list(Obstacle)
-  distance: float
-  speed: float
-  nextAt: float
+  distance: Distance
+  speed: Speed(float)
+  nextAt: Distance
   nextId: int
   best: int
   run: int
 )
 
 --| How wide the room is, where the robot runs, and how wide it is.
-export def roomWidth: float = 640.0
-export def robotX: float = 64.0
-export def robotWidth: float = 34.0
+export def roomWidth: Distance = 640px
+export def robotX: Distance = 64px
+export def robotWidth: Distance = 34px
 
 --| How tall the robot is standing, and ducking.
-export def standingHeight: float = 46.0
-export def duckingHeight: float = 26.0
+export def standingHeight: Distance = 46px
+export def duckingHeight: Distance = 26px
 
 --| How high a packet's underside is once it has dropped to head height, and how big a packet is.
-export def packetFloor: float = 30.0
-export def packetSize: float = 22.0
+export def packetFloor: Distance = 30px
+export def packetSize: Distance = 22px
 
---| How fast the robot leaves the floor when it jumps, and how fast it falls back, in pixels a
-  millisecond and pixels a millisecond squared; falling is faster while it ducks in the air.
-export def jumpSpeed: float = 0.62
-export def gravity: float = 0.0021
-export def duckingGravity: float = 0.006
+--| How fast the robot leaves the floor when it jumps, and how fast it falls back, which makes a
+  jump 90px high and 0.6s long; it falls faster while it ducks in the air.
+export def jumpSpeed: Speed(float) = 600px / 1s
+export def gravity: Acceleration(float) = 2_000px / 1s / 1s
+export def duckingGravity: Acceleration(float) = 6_000px / 1s / 1s
 
---| How fast the robot starts, the most it reaches, and how much it gains each pixel it runs.
-export def startSpeed: float = 0.32
-export def topSpeed: float = 0.8
-export def speedUp: float = 0.000012
+--| How fast the robot starts, the most it reaches, and how fast it speeds up.
+export def startSpeed: Speed(float) = 320px / 1s
+export def topSpeed: Speed(float) = 800px / 1s
+export def speedUp: Acceleration(float) = 6px / 1s / 1s
 
 --| The longest tick the game takes in one step: a longer one, after the page was busy, is cut to it.
-export def longestStep: int = 50
+export def longestStep: Time(int) = 50ms
 
 --| How long after a crash a jump starts a new game, so that a key still held doesn't.
-export def restartDelay: int = 400
+export def restartDelay: Time(int) = 400ms
 
 --| A new game, ready to start, keeping `best`.
 export def Game.new: int -> Game = { best ->
   Game(
     phase = #ready
-    robot = Robot(y = 0.0, rising = 0.0, ducking = false)
+    robot = still
     obstacles = []
-    distance = 0.0
+    distance = 0px
     speed = startSpeed
     nextAt = roomWidth
     nextId = 0
@@ -87,14 +88,17 @@ export def Game.new: int -> Game = { best ->
   )
 }
 
+--| The robot standing on the floor.
+export def still: Robot = Robot(y = 0px, rising = 0px / 1s, ducking = false)
+
 --| The score of `game`: one point for each ten pixels run.
 export def Game.score: Game -> int = { game ->
-  float.toInt(game.distance / 10.0, #floor)
+  float.toInt(game.distance / 10px, #floor)
 }
 
 --| Whether the robot is on the floor.
 def onFloor: Robot -> bool = { robot ->
-  robot.y <= 0.0 and robot.rising <= 0.0
+  robot.y <= 0px and robot.rising <= 0px / 1s
 }
 
 --| The robot after a jump, which it makes only from the floor.
@@ -111,11 +115,7 @@ export def Game.jump: Game -> Game = { game ->
     | #paused -> game
     | #over(since) ->
       if since < restartDelay then game else
-        Game.new(game.best) with (
-          phase = #running
-          robot = jumped(Robot(y = 0.0, rising = 0.0, ducking = false))
-          run = game.run + 1
-        )
+        Game.new(game.best) with (phase = #running, robot = jumped(still), run = game.run + 1)
 }
 
 --| The robot ducking, or standing again, while the game runs.
@@ -139,36 +139,35 @@ export def Game.ticking: Game -> bool = { game ->
     | _ -> false
 }
 
---| The robot `elapsed` milliseconds on: rising or falling, and back on the floor when it lands.
-export def Robot.moved: Robot, int -> Robot = { robot, elapsed ->
-  def t = int.toFloat(elapsed)
+--| The robot `t` on: rising or falling, and back on the floor when it lands.
+export def Robot.moved: Robot, Time(float) -> Robot = { robot, t ->
   def pull = if robot.ducking then duckingGravity else gravity
   def y = robot.y + robot.rising * t - pull * t * t / 2.0
 
-  if y <= 0.0
-    then robot with (y = 0.0, rising = 0.0)
+  if y <= 0px
+    then robot with (y = 0px, rising = 0px / 1s)
     else robot with (y = y, rising = robot.rising - pull * t)
 }
 
 --| How high the underside of a packet at `x` is: it drops in from the ceiling as it comes, and is
   at head height from the middle of the room on.
-export def packetHeight: float -> float = { x ->
-  packetFloor + max(0.0, (x - roomWidth / 2.0) * 0.6)
+export def packetHeight: Distance -> Distance = { x ->
+  packetFloor + max(0px, (x - roomWidth / 2.0) * 0.6)
 }
 
 --| A box: its left, its underside, its width and its height.
-type Box = (left: float, bottom: float, width: float, height: float)
+type Box = (left: Distance, bottom: Distance, width: Distance, height: Distance)
 
 --| The robot's box, a little inside what is drawn, so that a graze isn't a crash.
 def robotBox: Robot -> Box = { robot ->
   def height = if robot.ducking then duckingHeight else standingHeight
-  Box(left = robotX + 4.0, bottom = robot.y + 2.0, width = robotWidth - 8.0, height = height - 6.0)
+  Box(left = robotX + 4px, bottom = robot.y + 2px, width = robotWidth - 8px, height = height - 6px)
 }
 
 --| The box of `obstacle`.
 def obstacleBox: Obstacle -> Box = { obstacle ->
   match obstacle.kind
-    | #cable(width, height) -> Box(left = obstacle.x, bottom = 0.0, width = width, height = height)
+    | #cable(width, height) -> Box(left = obstacle.x, bottom = 0px, width = width, height = height)
     | #packet -> Box(
       left = obstacle.x
       bottom = packetHeight(obstacle.x)
@@ -187,20 +186,25 @@ export def hits: Robot, Obstacle -> bool = { robot, obstacle ->
   overlap(robotBox(robot), obstacleBox(obstacle))
 }
 
+--| A distance of between `low` and `high` whole pixels, both included, at random.
+def pixelsBetween: [Random] int, int -> Distance = { low, high ->
+  int.toFloat(random.between(low, high)) * 1px
+}
+
 --| The obstacle numbered `id` at `x`, drawn at random: a packet one time in four, once the robot has
-  run `distance` 1500 pixels, and otherwise a cable of a random size.
-export def obstacleAt: [Random] int, float, float -> Obstacle = { id, x, distance ->
+  run `distance` 1500px, and otherwise a cable of a random size.
+export def obstacleAt: [Random] int, Distance, Distance -> Obstacle = { id, x, distance ->
   def kind =
-    if distance > 1500.0 and random.below(4) == 0 then #packet else
-      #cable(int.toFloat(random.between(18, 44)), int.toFloat(random.between(20, 34)))
+    if distance > 1500px and random.below(4) == 0 then #packet else
+      #cable(pixelsBetween(18, 44), pixelsBetween(20, 34))
 
   Obstacle(id = id, x = x, kind = kind)
 }
 
 --| How far after one obstacle the next comes, at random, further apart the faster the robot runs,
   so that there is always room to land between them.
-export def gapAt: [Random] float -> float = { speed ->
-  int.toFloat(random.between(240, 520)) + speed * 380.0
+export def gapAt: [Random] Speed(float) -> Distance = { speed ->
+  pixelsBetween(240, 520) + speed * 0.38s
 }
 
 --| `game` with a new obstacle at the room's right edge, once the robot has run to where it comes.
@@ -216,36 +220,45 @@ def spawned: [Random] Game -> Game = { game ->
 }
 
 --| `game` with each obstacle moved `by` to the left, and those that have left the room gone.
-def scrolled: Game, float -> Game = { game, by ->
+def scrolled: Game, Distance -> Game = { game, by ->
   game with (
-    obstacles = game.obstacles \map({ o -> o with (x = o.x - by) }) \filter({ o -> o.x > -60.0 })
+    obstacles = game.obstacles \map({ o -> o with (x = o.x - by) }) \filter({ o -> o.x > -60px })
   )
 }
 
---| The game `elapsed` milliseconds on, `elapsed` cut to [`longestStep`]: the robot moves, the room
-  scrolls by what it ran, it speeds up, a new obstacle comes if it is due, and the game is over if
-  the robot hits one, with the best score kept. A game over counts the time since the crash.
-export def Game.step: [Random] Game, int -> Game = { game, elapsed ->
+--| The game `elapsed` on, `elapsed` cut to [`longestStep`]: the robot moves, the room scrolls by
+  what it ran, it speeds up, a new obstacle comes if it is due, and the game is over if the robot
+  hits one, with the best score kept. A game over counts the time since the crash.
+export def Game.step: [Random] Game, Time(int) -> Game = { game, elapsed ->
   def t = min(elapsed, longestStep)
+  def span = int.toFloat(t)
 
   match game.phase
     | #running ->
-      def by = game.speed * int.toFloat(t)
-      def robot = Robot.moved(game.robot, t)
+      def by = game.speed * span
+      def robot = Robot.moved(game.robot, span)
 
       def moved = spawned(
         scrolled(game, by) with (
           robot = robot
           distance = game.distance + by
-          speed = min(topSpeed, game.speed + by * speedUp)
+          speed = min(topSpeed, game.speed + speedUp * span)
         )
       )
 
       if moved.obstacles \any({ o -> hits(moved.robot, o) })
-        then moved with (phase = #over(0), best = max(moved.best, Game.score(moved)))
+        then moved with (phase = #over(0ms), best = max(moved.best, Game.score(moved)))
         else moved
     | #over(since) -> game with (phase = #over(since + t))
     | _ -> game
+}
+
+--| `game` after each of `count` steps of `each`, with obstacles drawn from the seed `seed`.
+def stepped: Game, Time(int), int, int -> Game = { game, each, count, seed ->
+  random.seeded(
+    seed
+    { list.fold(list.replicate(each, count = count), game, { g, t -> Game.step(g, t) }) }
+  )
 }
 
 @test
@@ -255,37 +268,42 @@ def `a jump starts the game, and the robot lands where it left` = {
   assert(started.phase == #running)
   assert(started.robot.rising == jumpSpeed)
 
-  def landed = random.seeded(
-    1
-    { list.fold(list.replicate(30, count = 40), started, { g, t -> Game.step(g, t) }) }
-  )
+  def landed = stepped(started, 30ms, 40, 1)
+  assert(landed.robot.y == 0px)
+  assert(landed.robot.rising == 0px / 1s)
+}
 
-  assert(landed.robot.y == 0.0)
-  assert(landed.robot.rising == 0.0)
+@test
+def `a jump peaks at 90px, 300ms after it leaves the floor` = {
+  def peak = stepped(Game.new(0) \jump, 10ms, 30, 1)
+
+  assert(peak.robot.y > 89.99px)
+  assert(peak.robot.y < 90.01px)
+  assert(peak.robot.rising < 1px / 1s)
 }
 
 @test
 def `the robot jumps only from the floor` = {
-  def airborne = random.seeded(1, { Game.step(Game.jump(Game.new(0)), 100) })
+  def airborne = stepped(Game.new(0) \jump, 100ms, 1, 1)
   def again = Game.jump(airborne)
 
   assert(again.robot.rising == airborne.robot.rising)
 }
 
 @test
-def `a cable stops a robot on the floor, and not one high above it` = {
-  def cable = Obstacle(id = 0, x = robotX + 10.0, kind = #cable(30.0, 30.0))
+def `a cable stops a robot on the floor, and not one 40px above it` = {
+  def cable = Obstacle(id = 0, x = robotX + 10px, kind = #cable(30px, 30px))
 
-  assert(hits(Robot(y = 0.0, rising = 0.0, ducking = false), cable))
-  assert(not hits(Robot(y = 40.0, rising = 0.0, ducking = false), cable))
+  assert(hits(still, cable))
+  assert(not hits(still with (y = 40px), cable))
 }
 
 @test
 def `a packet at head height stops a robot standing, and not one ducking` = {
   def packet = Obstacle(id = 0, x = robotX, kind = #packet)
 
-  assert(hits(Robot(y = 0.0, rising = 0.0, ducking = false), packet))
-  assert(not hits(Robot(y = 0.0, rising = 0.0, ducking = true), packet))
+  assert(hits(still, packet))
+  assert(not hits(still with (ducking = true), packet))
 }
 
 @test
@@ -295,19 +313,10 @@ def `a packet drops to head height as it comes` = {
 }
 
 @test
-def `obstacles come at the room's edge, further apart than a jump, the same for the same seed` = {
-  def run = { seed ->
-    -- The robot floats far above, so that it runs into nothing.
-    def start = Game.new(0) with (
-      phase = #running
-      robot = Robot(y = 100_000.0, rising = 0.0, ducking = false)
-    )
-
-    random.seeded(
-      seed
-      { list.fold(list.replicate(16, count = 300), start, { g, t -> Game.step(g, t) }) }
-    )
-  }
+def `obstacles come at the room's edge, at least 240px apart, the same for the same seed` = {
+  -- The robot floats far above, so that it runs into nothing.
+  def start = Game.new(0) with (phase = #running, robot = still with (y = 100_000px))
+  def run = { seed -> stepped(start, 16ms, 300, seed) }
 
   def game = run(7)
   assert(game.obstacles == run(7).obstacles)
@@ -315,41 +324,36 @@ def `obstacles come at the room's edge, further apart than a jump, the same for 
 
   def xs = game.obstacles \map({ o -> o.x })
   def gaps = list.zip(xs, list.skip(xs, 1)) \map({ (a, b) -> b - a })
-  assert(gaps \all({ gap -> gap >= 240.0 }))
+  assert(gaps \all({ gap -> gap >= 240px }))
 }
 
 @test
-def `running scores a point each ten pixels and speeds up, to the top speed` = {
-  def game = Game.new(0) with (phase = #running, nextAt = 1_000_000.0)
+def `running scores a point each 10px and speeds up, to the top speed` = {
+  def game = Game.new(0) with (phase = #running, nextAt = 1_000_000px)
+  def later = stepped(game, 50ms, 100, 1)
 
-  def later = random.seeded(
-    1
-    { list.fold(list.replicate(50, count = 100), game, { g, t -> Game.step(g, t) }) }
-  )
-
-  assert(Game.score(later) == float.toInt(later.distance / 10.0, #floor))
+  assert(Game.score(later) == float.toInt(later.distance / 10px, #floor))
   assert(later.speed > startSpeed)
   assert(later.speed <= topSpeed)
 }
 
 @test
-def `a crash ends the game, keeps the best score, and a jump restarts it only after a moment` = {
-  def cable = Obstacle(id = 0, x = robotX + 8.0, kind = #cable(30.0, 30.0))
+def `a crash ends the game, keeps the best score, and a jump restarts it only after 400ms` = {
+  def cable = Obstacle(id = 0, x = robotX + 8px, kind = #cable(30px, 30px))
 
   def game = Game.new(5) with (
     phase = #running
     obstacles = [cable]
-    distance = 900.0
-    nextAt = 1_000_000.0
+    distance = 900px
+    nextAt = 1_000_000px
   )
 
-  def crashed = random.seeded(1, { Game.step(game, 16) })
-
+  def crashed = stepped(game, 16ms, 1, 1)
   assert(crashed.phase is #over(_))
   assert(crashed.best == 90)
   assert(Game.jump(crashed).phase is #over(_))
 
-  def later = random.seeded(1, { Game.step(Game.step(crashed with (phase = #over(380)), 16), 16) })
+  def later = stepped(crashed with (phase = #over(380ms)), 16ms, 2, 1)
   def restarted = Game.jump(later)
   assert(restarted.phase == #running)
   assert(restarted.best == 90)
@@ -361,6 +365,6 @@ def `a pause stops the game, and going on starts a new run of ticks` = {
   def running = Game.new(0) \jump
   def paused = Game.togglePause(running)
 
-  assert(random.seeded(1, { Game.step(paused, 16) }) == paused)
+  assert(stepped(paused, 16ms, 1, 1) == paused)
   assert(Game.togglePause(paused).run == running.run + 1)
 }

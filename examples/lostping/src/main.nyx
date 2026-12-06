@@ -5,13 +5,12 @@
 module main
 
 import (
-  nanyx/clock as (wholeMilliseconds)
   game
   view
 )
 
 --| The model: the game, and the clock's time at its last tick, which the next measures from.
-type Model = (game: Game, last: int)
+type Model = (game: Game, last: Time(int))
 
 --| `game` after `msg`, a player's: a jump, a duck, or a pause.
 def played: Game, Msg -> Game = { game, msg ->
@@ -27,7 +26,7 @@ def played: Game, Msg -> Game = { game, msg ->
   changes the game. Whenever the game is left running, the next tick is asked for: after a tick
   of the run, or when the message started a new run.
 def update: [Async, Clock, Random, Later(Msg)] Model, Msg -> Model = { model, msg ->
-  def now = wholeMilliseconds(ticks())
+  def now = ticks()
 
   def next =
     match msg
@@ -62,7 +61,7 @@ def update: [Async, Clock, Random, Later(Msg)] Model, Msg -> Model = { model, ms
 
 @entry
 def main = (
-  init = Model(game = Game.new(0), last = 0)
+  init = Model(game = Game.new(0), last = 0ms)
   update = update
   view = { model -> view(model.game) }
 )
