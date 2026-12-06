@@ -49,7 +49,7 @@ let ``examples/lostping, a browser game, builds, and the tests of its rules pass
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
     Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
-    Assert.Contains("9 passed", tested.StandardOutput)
+    Assert.Contains("10 passed", tested.StandardOutput)
 
 [<Fact>]
 let ``examples/todo.app, a server and its client sharing a library, builds both, and its library passes its tests`` () =
