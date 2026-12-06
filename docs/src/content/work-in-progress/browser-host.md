@@ -29,7 +29,12 @@ one. How to use it is in [The browser host](../advanced/hosts#the-browser-host),
 4. **Glowworm**, [`examples/glowworm`](https://github.com/nanyx-lang/nanyx/tree/main/examples/glowworm), the fourth: a
    worm crawling a grid in a cave, eating fireflies, steered with keys or a pad of buttons, on a tick only when it is
    next due to crawl. It is built, and served at `/demos/glowworm` from the first release that has it.
-5. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
+5. **Overdue**, [`examples/overdue`](https://github.com/nanyx-lang/nanyx/tree/main/examples/overdue), the fifth: a
+   first-person walk through a library at closing time, drawn in 3D with CSS transforms, finding stray books before the
+   doors lock. Its shelves, its books and its pad are lazy parts of the view, so a frame writes only the camera, the
+   clock and the lights, about 500 bytes, and on a phone its pad is held with `onPointerDown` and `onPointerUp`. It is
+   built, and served at `/demos/overdue` from the first release that has it.
+6. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
 Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s, and going back through an app's

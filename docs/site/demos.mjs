@@ -46,6 +46,14 @@ export const demos = [
       "A worm crawls through a dark cave eating fireflies, a segment longer and a little faster for each one, until it " +
       "runs into the wall or its own tail. The arrows or WASD steer it, and on a phone, a pad of buttons.",
   },
+  {
+    name: "overdue",
+    package: "examples/overdue",
+    title: "Overdue",
+    description:
+      "A walk through a library at closing time, drawn in 3D with CSS: find the eight stray books and bring them back " +
+      "to the returns desk before the doors lock. WASD and the arrows walk and turn, and on a phone, a pad to hold.",
+  },
 ];
 
 /** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */

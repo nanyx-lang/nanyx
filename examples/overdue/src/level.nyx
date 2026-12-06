@@ -1,0 +1,241 @@
+--| The library's floor plan: a grid of cells, each a shelf, which is a wall, or open floor, with
+  the books left lying about, the returns desk and where the player starts, read from rows of
+  text; and the faces of its shelves that the player can see, which the view draws.
+module level
+
+import units
+
+--| A cell of the plan: a shelf, open floor, a stray book on the floor, the returns desk, or
+  where the player starts.
+export type Cell = #shelf | #floor | #book | #desk | #start
+
+--| A place on the plan, by column and row from the top left.
+export type Spot = (column: int, row: int)
+
+--| A floor plan: its name, which the view's lazy part is keyed by, its rows of cells, and where
+  its books, its desk and its start are.
+export type Level = (
+  name: string
+  rows: list(list(Cell))
+  books: list(Spot)
+  desk: Spot
+  start: Spot
+)
+
+--| The side of a cell each pixel of the plan's grid is: 100px.
+export def cellSize: Distance = 100px
+
+--| The cell `c` stands for in a plan's text: `#` a shelf, `b` a book, `D` the desk, `S` the
+  start, and anything else open floor.
+def cellOf: char -> Cell = { c ->
+  match c
+    | '#' -> #shelf
+    | 'b' -> #book
+    | 'D' -> #desk
+    | 'S' -> #start
+    | _ -> #floor
+}
+
+--| The spots of `rows` whose cell is `wanted`, row by row.
+def spotsOf: list(list(Cell)), Cell -> list(Spot) = { rows, wanted ->
+  list.init(list.length(rows), { row -> row }) \flatMap(
+    { row ->
+      def cells = list.at(rows, row) \someOr([])
+
+      list.init(list.length(cells), { column -> column }) \filterMap(
+        { column ->
+          if list.at(cells, column) == #some(wanted)
+            then #some(Spot(column = column, row = row))
+            else #skip
+        }
+      )
+    }
+  )
+}
+
+--| The plan `name` read from `text`, a row of cells to a line, or why it can't be: it needs one
+  start and one desk.
+export def Level.read: string, list(string) -> #some(Level) | #invalid(string) = { name, text ->
+  def rows = text \map({ line -> string.chars(line) \map(cellOf) })
+
+  match (spotsOf(rows, #start), spotsOf(rows, #desk))
+    | ([start], [desk]) ->
+      #some(
+        Level(name = name, rows = rows, books = spotsOf(rows, #book), desk = desk, start = start)
+      )
+    | ([_], _) -> #invalid("A plan needs one returns desk, D")
+    | _ -> #invalid("A plan needs one start, S")
+}
+
+--| The plan `name` read from `text`, which a program writes and knows to be a plan: one that isn't
+  stops it, saying why.
+export def Level.of: string, list(string) -> Level = { name, text ->
+  match Level.read(name, text)
+    | #some(level) -> level
+    | #invalid(why) -> crash("The plan {name} can't be read: {why}")
+}
+
+--| The cell of `level` at `spot`: a shelf outside the plan, so that its edge is a wall.
+export def Level.at: Level, Spot -> Cell = { level, spot ->
+  match list.at(level.rows, spot.row)
+    | #some(cells) ->
+      match list.at(cells, spot.column)
+        | #some(cell) -> cell
+        | #notFound -> #shelf
+    | #notFound -> #shelf
+}
+
+--| Whether the cell of `level` at `spot` stops the player.
+export def Level.blocks: Level, Spot -> bool = { level, spot ->
+  Level.at(level, spot) == #shelf
+}
+
+--| How many columns and rows `level` has.
+export def Level.columns: Level -> int = { level ->
+  list.fold(
+    level.rows
+    0
+    { most, cells -> if list.length(cells) > most then list.length(cells) else most }
+  )
+}
+
+--| The spot of the cell a distance across and down the plan is in.
+export def spotAt: Distance, Distance -> Spot = { x, z ->
+  Spot(column = float.toInt(x / cellSize, #floor), row = float.toInt(z / cellSize, #floor))
+}
+
+--| The middle of the cell at `spot`, across and down the plan.
+export def centreOf: Spot -> (Distance, Distance) = { spot ->
+  ((int.toFloat(spot.column) + 0.5) * cellSize, (int.toFloat(spot.row) + 0.5) * cellSize)
+}
+
+--| Which way a shelf's face looks: up the plan, toward a row above it, down, left or right.
+export type Facing = #up | #down | #left | #right
+
+--| A face of the shelves the player can see: a run of shelves side by side whose `facing` side
+  is open floor, from the spot of its first shelf, `length` shelves long, along a row for a face
+  that looks up or down and along a column for one that looks left or right.
+export type Face = (from: Spot, length: int, facing: Facing)
+
+--| The spot next to `spot` on its `facing` side.
+def beside: Spot, Facing -> Spot = { spot, facing ->
+  match facing
+    | #up -> spot with (row = spot.row - 1)
+    | #down -> spot with (row = spot.row + 1)
+    | #left -> spot with (column = spot.column - 1)
+    | #right -> spot with (column = spot.column + 1)
+}
+
+--| Whether the shelf at `spot` has a face looking `facing`: a shelf there, and open floor on that
+  side.
+def facesOpen: Level, Spot, Facing -> bool = { level, spot, facing ->
+  Level.blocks(level, spot) and not Level.blocks(level, beside(spot, facing))
+}
+
+--| The faces looking `facing` along one line of spots, `line`, in order: the runs of its spots
+  that have such a face, neighbours joined into one.
+def facesAlong: Level, list(Spot), Facing -> list(Face) = { level, line, facing ->
+  def start: list(Face), (#some(Face) | #none) = [], #none
+
+  def runs = list.fold(
+    line
+    start
+    { (done, current), spot ->
+      if facesOpen(level, spot, facing) then
+        match current
+          | #some(face) -> (done, #some(face with (length = face.length + 1)))
+          | #none -> (done, #some(Face(from = spot, length = 1, facing = facing)))
+      else
+        match current
+          | #some(face) -> ([face, ...done], #none)
+          | #none -> (done, #none)
+    }
+  )
+
+  def finished =
+    match runs.1
+      | #some(face) -> [face, ...runs.0]
+      | #none -> runs.0
+
+  list.reverse(finished)
+}
+
+--| The faces of `level`'s shelves that look onto open floor, which are all the player can see:
+  those looking up or down joined along rows, and those looking left or right along columns, so a
+  long shelf is one face. A plan of 16 by 16 has a few dozen.
+export def Level.faces: Level -> list(Face) = { level ->
+  def rowCount = list.length(level.rows)
+  def columnCount = Level.columns(level)
+  def rowLine = { row -> list.init(columnCount, { column -> Spot(column = column, row = row) }) }
+  def columnLine = { column -> list.init(rowCount, { row -> Spot(column = column, row = row) }) }
+  def rows = list.init(rowCount, { row -> row })
+  def columns = list.init(columnCount, { column -> column })
+
+  def along = { line, first, second -> facesAlong(level, line, first) ++
+      facesAlong(level, line, second)
+  }
+
+  def acrossRows = rows \flatMap({ row -> along(rowLine(row), #up, #down) })
+  def downColumns = columns \flatMap({ column -> along(columnLine(column), #left, #right) })
+  acrossRows ++ downColumns
+}
+
+--| The spots of `level` a player at `from` can walk to, through open cells side by side.
+export def Level.reachable: Level, Spot -> list(Spot) = { level, from ->
+  rec step = { seen, frontier ->
+    match frontier
+      | [] -> seen
+      | [spot, ...rest] ->
+        def next =
+          [#up, #down, #left, #right]
+            \map({ facing -> beside(spot, facing) })
+            \filter({ near -> not Level.blocks(level, near) and not list.contains(seen, near) })
+
+        step(seen ++ next, rest ++ next)
+  }
+
+  step([from], [from])
+}
+
+@test
+def `a plan is read with its start, its desk and its books` = {
+  match Level.read("small", ["####", "#Sb#", "#.D#", "####"])
+    | #some(small) ->
+      assert(small.start == Spot(column = 1, row = 1))
+      assert(small.desk == Spot(column = 2, row = 2))
+      assert(small.books == [Spot(column = 2, row = 1)])
+      assert(Level.blocks(small, Spot(column = 0, row = 0)))
+      assert(not Level.blocks(small, Spot(column = 2, row = 1)))
+      assert(Level.blocks(small, Spot(column = 9, row = 9)))
+    | #invalid(why) -> assert(why == "")
+}
+
+@test
+def `a plan with no start, or no desk, is refused` = {
+  assert(Level.read("x", ["#.D#"]) == #invalid("A plan needs one start, S"))
+  assert(Level.read("x", ["#S.#"]) == #invalid("A plan needs one returns desk, D"))
+}
+
+@test
+def `only the faces of shelves onto open floor are drawn, a row of shelves as one face` = {
+  match Level.read("hall", ["#####", "#S.D#", "#####"])
+    | #some(hall) ->
+      def faces = Level.faces(hall)
+
+      assert(
+        list.contains(faces, Face(from = Spot(column = 1, row = 0), length = 3, facing = #down))
+      )
+
+      assert(list.contains(faces, Face(from = Spot(column = 1, row = 2), length = 3, facing = #up)))
+
+      assert(
+        list.contains(faces, Face(from = Spot(column = 0, row = 1), length = 1, facing = #right))
+      )
+
+      assert(
+        list.contains(faces, Face(from = Spot(column = 4, row = 1), length = 1, facing = #left))
+      )
+
+      assert(list.length(faces) == 4)
+    | #invalid(_) -> assert(false)
+}

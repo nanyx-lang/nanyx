@@ -435,6 +435,8 @@ it was; in development the host checks the parts it kept now and then, and says 
 drawn differently now. `render` reads no context, not the clock nor random numbers, and two lazy parts in one view need
 two keys. In a scene of 1,000 walls under one key, with a camera and three sprites moving each tick, a frame's view is
 471 bytes rather than 133 KB, and the page takes 0.14 ms rather than 0.92 to draw it.
+[`examples/overdue`](https://github.com/nanyx-lang/nanyx/tree/main/examples/overdue), a first-person walk through a
+library drawn so, keeps its shelves, its books and its on-screen pad in three lazy parts.
 
 ## Effects in `update`
 
