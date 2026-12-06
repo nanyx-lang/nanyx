@@ -31,7 +31,7 @@ internal static partial class CliCommands
         // Without debug probes: nothing listens to them on a run, and they made most of a program's code. The debugger
         // will compile with them when it attaches. A dbg still gives what it prints to the runtime, which the console
         // runner leaves to the program and a server writes to its log.
-        CodeGen.WasmOptions OptionsExporting(bool exportStart) => new CodeGen.WasmOptions(memoryCheck != MemoryCheck.Off, inlineCalls, false, SourceRoot(packageRoot), true, debugFrom is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: yieldAtEveryWait, frameDrops: false, showValuesIn: ListModule.OfSeq(OwnFiles(result, showValuesOf)));
+        CodeGen.WasmOptions OptionsExporting(bool exportStart) => new CodeGen.WasmOptions(memoryCheck != MemoryCheck.Off, inlineCalls, false, SourceRoot(packageRoot), true, debugFrom is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: yieldAtEveryWait, frameDrops: false, showValuesIn: ListModule.OfSeq(OwnFiles(result, showValuesOf)), coverageIn: FSharpList<string>.Empty);
         // Under `nanyx run --watch`, a run that can be recorded is, and the next replays it (see `RunReplayingLast`).
         var replays = memoryCheck == MemoryCheck.Off && profile is null && debugFrom is null && record is null ? shell.Replays : null;
         var options = OptionsExporting(record is not null || replays is not null);

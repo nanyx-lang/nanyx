@@ -465,7 +465,13 @@ type private FunctionEmitter(context: EmitContext) =
     /// that they are written (`CoreIrEmitImports.probeWritten`). Before it
     /// go the marker of its place and its own, `;;@probe 3 statement` (with the function's name after `entry`), from which `WasmBinary` tells the runtime where
     /// each probe is.
+    /// A coverage point is a store, and never calls the runtime (see `CoverageMarks`).
     member this.Probe (probe: Expr) (kind: ProbeKind) (locals: ProbeLocal list) (isAlive: Var -> bool) : string =
+        match kind with
+        | Covered point -> CoverageMarks.mark point
+        | _ -> this.RuntimeProbe probe kind locals isAlive
+
+    member private this.RuntimeProbe (probe: Expr) (kind: ProbeKind) (locals: ProbeLocal list) (isAlive: Var -> bool) : string =
         let id = context.ProbeId ()
         let place =
             match probe.Place, context.ShownFile with
@@ -477,6 +483,7 @@ type private FunctionEmitter(context: EmitContext) =
             | ProbeKind.Statement -> "statement"
             | Return -> "return"
             | Crashing -> "crashing"
+            | Covered _ -> internalError "a coverage point isn't a probe the runtime answers"
         // A probe before a call that never returns reads its locals, so each is alive at it, though nothing after it
         // reads them (see `ProbeKind.Crashing`).
         let isAlive = match kind with Crashing -> (fun _ -> true) | _ -> isAlive

@@ -34,7 +34,7 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        var options = new CodeGen.WasmOptions(false, true, false, SourceRoot(null), true, false, crashToRuntime: false, dbgToEmbedder: false, exportStart: false, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: FSharpList<string>.Empty);
+        var options = new CodeGen.WasmOptions(false, true, false, SourceRoot(null), true, false, crashToRuntime: false, dbgToEmbedder: false, exportStart: false, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: FSharpList<string>.Empty, coverageIn: FSharpList<string>.Empty);
         var times = new List<(double Check, double Emit)>();
         shell.Out.WriteLine("run\tcheck ms\temit ms\ttotal ms");
         for (var run = 1; run <= runs; run++)
