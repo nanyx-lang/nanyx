@@ -2,7 +2,8 @@
   next, when `nanyx run` reloads the page: the old instance writes each value as text by walking its
   type's description, and the new one reads the text back as its own type, by its own description.
 
-  The text is the value's structure. A number is written in decimal, `true` and `false` are
+  The text is the value's structure. A number is written in decimal, and a measured value as its
+  number of its dimension's default storage units, `1500ms` as `1500000000`; `true` and `false` are
   themselves, a string is quoted, `()` is the unit, a list or an array is `[a,b]`, a record is
   `(name=value,…)`, its fields by name, and a tag is `#name`, or `#name(payload)` with a payload.
 

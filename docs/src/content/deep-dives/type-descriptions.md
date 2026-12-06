@@ -115,7 +115,9 @@ A `Type` value is a number at run time, an `IrInt`: the number of the type it st
 `__describe` function, lowered after every other function (`CoreIrLowerModule`), builds the description of the type of
 each number: a tag of `TypeValues.descriptionUnion`, with a record's `RecordInfo` and its fields, each field's type as
 a number in turn, so `__describe` goes on until every type numbered has one. The module holds descriptions of the
-types its `Type` values name and of the types of their parts, and of no others.
+types its `Type` values name and of the types of their parts, and of no others. A measured value, a `Time(int)`, is
+described as its storage, `#int`, the number of its dimension's default storage units it holds (`CoreIrLowerTypeMatch.tagOf`),
+for now ([Units and dimensions](../work-in-progress/units-and-dimensions#open-questions)).
 
 A type is numbered as seen from the file of the `type X` that names it (`CoreIrTypeIds`), and a description's parts
 are seen from there too: a nominal type seen from outside its home module (`ModuleOrigins.sourceFileName` of its home is

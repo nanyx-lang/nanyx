@@ -34,6 +34,45 @@ let ``With the model's type unchanged, a reload keeps the model, and the new vie
     Assert.Equal<string list>([ "Kept the model" ], run.Reloads)
     Assert.Contains("\"Count: 3\"", snd (List.head run.Views))
 
+/// An app whose model holds measured values: a `Time(int)` of the prelude's, and a `Distance` of its own, a `float` of
+/// pixels, each moving on with each `#step`.
+let private measured =
+    """module main
+
+dimension Distance(float)
+
+@baseUnit unit px: Distance
+
+type Model = (took: Time(int), at: Distance)
+
+type Msg = #step
+
+def update: Model, Msg -> Model = { model, msg ->
+  match msg
+    | #step -> Model(took = model.took + 1500ms, at = model.at + 0.25px)
+}
+
+def view: Model -> Html(Msg) = { model ->
+  div([], [button([onClick(#step)], [text("step")]), text("{model.took} {model.at}")])
+}
+
+@entry
+def main = (init = Model(took = 0ms, at = 0px), update = update, view = view)
+"""
+
+[<Fact>]
+let ``A model holding measured values is carried across a reload exactly, and the timeline writes them in units (#3836)`` () =
+    let saved = savedAfter measured (clicks [ 0; 0 ]) noAnswers
+    // Carried as the number of default storage units each holds, as its storage is described.
+    Assert.Equal("(model=#value((took=3000000000,at=0.5)),dropped=false,messages=[(message=#value(#step),raw=\"[]\"),(message=#value(#step),raw=\"[]\")])", saved)
+    use directory = new TempDirectory()
+    let timeline = build directory measured |> runPage (clicks [ 0; 0 ]) [ command 10L 4 2 ] noAnswers
+    // The timeline writes a step's model as `dbg` does, in units.
+    Assert.Equal("(at = 0.5px, took = 3s)", snd (List.last timeline.Answers))
+    let run = reloaded measured "same" saved [] noAnswers
+    Assert.Equal<string list>([ "Kept the model" ], run.Reloads)
+    Assert.Contains("\"3s 0.5px\"", snd (List.head run.Views))
+
 /// An app whose model is a list of todos, `+` adding one that is done when there is an odd number.
 let private todos =
     """module main

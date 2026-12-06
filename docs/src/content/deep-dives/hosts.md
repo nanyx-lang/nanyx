@@ -331,7 +331,8 @@ in progress.
   (`ShapeHashes.ofEntry`, written by `WasmBinary.withShapes` when `BuildIn` is given `development`): a hash of the
   structure of each type the variables of the host's `run` stand for at the `@entry`, the model's then the message's. The
   answer is one value, as `browser.carry` writes them, by walking each type's description: a record `(name=value,…)`, a
-  tag `#name(payload)`, a list `[…]`, a string quoted, a number in decimal; `(model=#value(…),dropped=false,messages=[
+  tag `#name(payload)`, a list `[…]`, a string quoted, a number in decimal, a measured value as its number of
+  default storage units; `(model=#value(…),dropped=false,messages=[
   (message=#value(…),raw="…"),…])`, with `#unwritable(…)` and its path for a value that holds a map, a set, a function, a
   sized number or a nominal type. The new page compares the model's hash with its module's and gives the worker
   `(mode=#same,saved=…)`, `#changed` or, when `nanyx run` counted a replay asked for at `SiteServer.replayPath`,
