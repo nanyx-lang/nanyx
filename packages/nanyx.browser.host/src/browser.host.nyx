@@ -238,9 +238,15 @@ def sleepUntil: [Async, HostRuntime] int -> () = { deadline ->
 }
 
 --| A handler of a view, in the order the view wrote them: one that gives its message when clicked,
-  one that makes its message from an input's text, or one that makes its message from a key
-  pressed or let go.
-type Handler(a) = #click(a) | #input(string -> a) | #keyDown(Key -> a) | #keyUp(Key -> a)
+  or when a pointer is pressed or lets go; one that makes its message from an input's text; or one
+  that makes its message from a key pressed or let go.
+type Handler(a) =
+  | #click(a)
+  | #pointerDown(a)
+  | #pointerUp(a)
+  | #input(string -> a)
+  | #keyDown(Key -> a)
+  | #keyUp(Key -> a)
 
 --| `text` as a JSON string. Only `\` and `"` are escaped here: the runner escapes the control
   characters before it reads the view.
@@ -264,6 +270,8 @@ def emitArray: [Emit(string)] list(b), (b -> string) -> () = { items, write ->
 def handlerOf: Attribute(a) -> #some(Handler(a)) | #skip = { attribute ->
   match attribute
     | #onClick(message) -> #some(#click(message))
+    | #onPointerDown(message) -> #some(#pointerDown(message))
+    | #onPointerUp(message) -> #some(#pointerUp(message))
     | #onInput(toMessage) -> #some(#input(toMessage))
     | #onKeyDown(toMessage) -> #some(#keyDown(toMessage))
     | #onKeyUp(toMessage) -> #some(#keyUp(toMessage))
@@ -345,6 +353,8 @@ def eventsOf: list(Attribute(a)), int -> list(string) = { attributes, count ->
     { (next, written), attribute ->
       match attribute
         | #onClick(_) -> (next + 1, ["[\"click\",{next}]", ...written])
+        | #onPointerDown(_) -> (next + 1, ["[\"pointerdown\",{next}]", ...written])
+        | #onPointerUp(_) -> (next + 1, ["[\"pointerup\",{next}]", ...written])
         | #onInput(_) -> (next + 1, ["[\"input\",{next}]", ...written])
         | #onKeyDown(_) -> (next + 1, ["[\"keydown\",{next}]", ...written])
         | #onKeyUp(_) -> (next + 1, ["[\"keyup\",{next}]", ...written])
@@ -672,6 +682,8 @@ def nextInput
 
             match list.at(inScope, I32.toInt(number))
               | #some(#click(message)) -> #message(message)
+              | #some(#pointerDown(message)) -> #message(message)
+              | #some(#pointerUp(message)) -> #message(message)
               | #some(#input(toMessage)) -> #message(toMessage(eventText()))
               | #some(#keyDown(toMessage)) -> #message(toMessage(Key.fromName(eventText())))
               | #some(#keyUp(toMessage)) -> #message(toMessage(Key.fromName(eventText())))

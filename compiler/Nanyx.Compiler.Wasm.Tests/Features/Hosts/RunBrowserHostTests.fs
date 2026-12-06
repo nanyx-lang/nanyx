@@ -95,6 +95,25 @@ def main = (init = [], update = update, view = view)
         List.last views
     )
 
+[<Fact>]
+let ``A pointer pressed and let go comes to its handlers, which the view gives the page as pointerdown and pointerup`` () =
+    use directory = new TempDirectory()
+    let main =
+        """module main
+
+def update: list(string), string -> list(string) = { seen, msg -> [...seen, msg] }
+
+def view: list(string) -> Html(string) = { seen ->
+  button([onPointerDown("down"), onPointerUp("up")], [text(string.join(seen, " "))])
+}
+
+@entry
+def main = (init = [], update = update, view = view)
+"""
+    let views = build directory main |> runWith [ 0, ""; 1, ""; 0, "" ]
+    let viewOf (seen: string) = $"""["button",[],[],"",null,[["pointerdown",0],["pointerup",1]],["{seen}"]]"""
+    Assert.Equal<string list>([ viewOf ""; viewOf "down"; viewOf "down up"; viewOf "down up down" ], views)
+
 /// The text a view of `effects` shows, its last child: the count, then what has come, in order.
 let private shown (view: string) =
     use document = System.Text.Json.JsonDocument.Parse view

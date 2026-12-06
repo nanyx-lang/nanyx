@@ -13,14 +13,17 @@ import nanyx.html/key as (Key)
 
 --| An attribute of an element whose handlers give messages of type `a`: a property, with its name
   and value; a flag, with its name and whether it is there; a style, with its CSS property and
-  value; a handler for clicks, with the message it gives; a handler for input, with the function
-  that makes its message from the input's text; a handler for a key pressed or let go, with the
-  function that makes its message from the key; or a key, which names the element.
+  value; a handler for clicks, or for a pointer pressed or let go, with the message it gives; a
+  handler for input, with the function that makes its message from the input's text; a handler
+  for a key pressed or let go, with the function that makes its message from the key; or a key,
+  which names the element.
 export type Attribute(a) =
   | #property(string, string)
   | #flag(string, bool)
   | #style(string, string)
   | #onClick(a)
+  | #onPointerDown(a)
+  | #onPointerUp(a)
   | #onInput(string -> a)
   | #onKeyDown(Key -> a)
   | #onKeyUp(Key -> a)
@@ -110,6 +113,23 @@ export def onClick: a -> Attribute(a) = { message ->
   #onClick(message)
 }
 
+--| A handler that gives `message` when a pointer, a finger, a pen or a mouse button, is pressed
+  on the element, and goes on being held: `onPointerDown(#walk(#forward))`. With
+  [`onPointerUp`], it makes a button that does something for as long as it is held, as a game's
+  on-screen pad does. In the browser host, a touch on an element with a pointer handler doesn't
+  scroll or zoom the page, nor open its menu when held.
+export def onPointerDown: a -> Attribute(a) = { message ->
+  #onPointerDown(message)
+}
+
+--| A handler that gives `message` when a pointer pressed on the element lets go: when it is
+  lifted, when the browser cancels it, as it may for a touch it takes for a gesture, or when it
+  leaves the element, so a finger dragged off a button lets it go: `onPointerUp(#stop)`. It is
+  heard only for a pointer that was pressed on the element.
+export def onPointerUp: a -> Attribute(a) = { message ->
+  #onPointerUp(message)
+}
+
 --| A handler that gives the message `toMessage` makes from the element's text each time it is
   changed by input: `onInput({ text -> #renamed(text) })`.
 export def onInput: (string -> a) -> Attribute(a) = { toMessage ->
@@ -146,6 +166,8 @@ export def Attribute.map: Attribute(a), (a -> b) -> Attribute(b) = { attribute, 
     | #flag(name, on) -> #flag(name, on)
     | #style(name, value) -> #style(name, value)
     | #onClick(message) -> #onClick(f(message))
+    | #onPointerDown(message) -> #onPointerDown(f(message))
+    | #onPointerUp(message) -> #onPointerUp(f(message))
     | #onInput(toMessage) -> #onInput({ text -> f(toMessage(text)) })
     | #onKeyDown(toMessage) -> #onKeyDown({ key -> f(toMessage(key)) })
     | #onKeyUp(toMessage) -> #onKeyUp({ key -> f(toMessage(key)) })

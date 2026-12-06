@@ -6,7 +6,7 @@ event handlers give messages, which the browser host draws and any program can w
 | Module | What it has |
 | --- | --- |
 | `nanyx.html/html` | `Html`, `text`, `element`, `lazy`, the common elements (`div`, `button`, `input`, `ul`, `li`, ...), `Html.map` and `Html.toString`. |
-| `nanyx.html/attribute` | `Attribute`: properties (`class`, `id`, `value`, `href`, ...), flags, styles, `onClick`, `onInput`, `onKeyDown`, `onKeyUp` and `key`. |
+| `nanyx.html/attribute` | `Attribute`: properties (`class`, `id`, `value`, `href`, ...), flags, styles, `onClick`, `onPointerDown`, `onPointerUp`, `onInput`, `onKeyDown`, `onKeyUp` and `key`. |
 | `nanyx.html/key` | `Key`, the key a key handler is given, and `Key.fromName`. |
 
 The compiler ships this package, at its own version. It needs no context and no host.

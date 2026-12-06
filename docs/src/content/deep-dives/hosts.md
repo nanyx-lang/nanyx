@@ -387,7 +387,11 @@ in progress.
   same key of the same element waits, as a held key repeats, is dropped. For a key handled so that scrolls the page
   (space, the arrows, Page Up and Down, Home, End) the page prevents the default, unless the focus is on a field, a
   button, a link or editable text, or Ctrl, Alt or Meta is held: the handler runs in the worker, too late to say
-  whether it wanted the key, so the page decides by the key and the focus alone. A lazy part (`nanyx.html`'s `lazy`) is
+  whether it wanted the key, so the page decides by the key and the focus alone. A pointer handler is heard on its
+  element (`listenForPointer`): `pointerdown` as it comes, and `pointerup` on a `pointerup`, `pointercancel` or
+  `pointerleave` of a pointer the element saw pressed, which it keeps by `pointerId`; a press releases the capture a
+  touch has of the element it started on, so that a finger dragged off it is heard to leave. The first pointer listener
+  on an element prevents its `touchstart`'s default, so a touch there doesn't scroll or zoom, and its `contextmenu`. A lazy part (`nanyx.html`'s `lazy`) is
   `["lazy",key,scope,part]` the first time its key is drawn and `["same",key]` after it, while each view has it: the
   host's loop keeps a `Lazies`, the parts the page drew last by key, each with its scope, its handlers and the keys of
   the lazy parts inside it, and `emitHtml` threads a `Drawing` through the view, giving a part of a key the last view
