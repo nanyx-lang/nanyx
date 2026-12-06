@@ -654,7 +654,7 @@ module Manifest =
         severities, problems.All
 
     /// What is wrong with a file that is not one data value, as diagnostics.
-    let private dataErrors (errors: DataError list) =
+    let internal dataErrors (errors: DataError list) =
         errors
         |> List.map (function
             | NotParsed error -> Diagnostics.ofParseError error

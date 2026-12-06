@@ -37,6 +37,13 @@ A _package_ here is a package's directory or its `.nyxp` manifest. Where a comma
 uses the package the current directory is in: the manifest in that directory or the nearest directory above it. A
 path that ends in `.nyx` is a script, run or checked on its own (see [Files and projects](../getting-started/files-and-projects)).
 
+A [project](../tour/packages#projects)'s directory, one with a `.nyxproj` and no `.nyxp`, or its `.nyxproj` file, can
+be given in place of a package. `nanyx check`, `nanyx build`, `nanyx test` and `nanyx pull` then work on each of its
+packages in turn, each after those of them it depends on, and end by saying how many they did or which failed; an
+option for one package's output, `nanyx build --out` or `--host`, or `nanyx test --format json`, `--list`, `--debug`,
+`--dbg-to` or `--replay`, is refused there. `nanyx run` runs the package the project's `run` names, and says so when
+it names none.
+
 # Running and checking code
 
 ## `nanyx run`

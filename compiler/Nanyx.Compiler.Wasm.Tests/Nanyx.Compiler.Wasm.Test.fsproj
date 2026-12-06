@@ -275,6 +275,7 @@
     <Compile Include="Features\Packages\ManifestCommandTests.fs" />
     <Compile Include="Features\Packages\PackageCommandTests.fs" />
     <Compile Include="Features\Packages\PathDependencyRunTests.fs" />
+    <Compile Include="Features\Packages\ProjectCommandTests.fs" />
     <Compile Include="Features\Packages\ScriptIndexDependencyTests.fs" />
     <Compile Include="Features\Packages\UnlistedVersionTests.fs" />
     <Compile Include="Features\Packages\OfflineShippedPackageTests.fs" />

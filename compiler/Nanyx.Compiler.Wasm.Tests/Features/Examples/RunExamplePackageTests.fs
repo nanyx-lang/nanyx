@@ -88,7 +88,7 @@ let ``examples/overdue, a first-person game drawn with CSS 3D, builds, and the t
     Assert.Contains("18 passed", tested.StandardOutput)
 
 [<Fact>]
-let ``examples/todo.app, a server and its client sharing a library, builds both, and its library passes its tests`` () =
+let ``examples/todo.app, a server and its client sharing a library, builds both, and its project tests all three`` () =
     use directory = new TempDirectory()
     copyExample "todo.app" directory.Path
     // Its server keeps the todos in the host's `KeyValue`, which only `nanyx run`'s core module provides.
@@ -96,5 +96,7 @@ let ``examples/todo.app, a server and its client sharing a library, builds both,
     Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
     for file in [ "todo.client.wasm"; "index.html"; "program.json" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "server", "out", "client", file)), $"out/client/{file} wasn't written")
-    let tested = nanyxIn (Path.Combine(directory.Path, "shared")) [ "test" ]
+    // Its project tests the three packages, the library first.
+    let tested = nanyxIn directory.Path [ "test" ]
     Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
+    Assert.Contains("Tested the 3 packages of project todo.app.", tested.StandardOutput)

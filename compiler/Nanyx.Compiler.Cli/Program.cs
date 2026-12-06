@@ -117,6 +117,11 @@ internal static partial class CliCommands
             return UsageError;
         }
 
+        if (ForEachMember(shell, single, "Checked", member => CheckIn(shell, [member], timings), host is null ? null : "--host") is { } project)
+        {
+            return project;
+        }
+
         if (single is not null && !IsPackagePath(shell, single))
         {
             return NoHostForScript(shell, host) ?? Execute(shell, single, Target.Check, outputPath: null, timings: timings);
@@ -310,6 +315,11 @@ internal static partial class CliCommands
         params string[] path)
     {
         var memoryCheck = memory ? MemoryCheck.Report : checkMemory ? MemoryCheck.Check : MemoryCheck.Off;
+        if (RunTarget(Shell.Process, ref path) is { } noTarget)
+        {
+            return noTarget;
+        }
+
         if (noReplay && !watch)
         {
             Shell.Process.Error.WriteLine("error: --no-replay says how --watch starts a run again: give it with --watch.");
@@ -337,6 +347,10 @@ internal static partial class CliCommands
     /// </summary>
     internal static int RunIn(Shell shell, MemoryCheck memoryCheck, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, string[]? allowedDirectories = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, bool filesInMemory = false, bool showValues = false, DebugMode? debug = null, RecordMode? record = null, bool noTraces = false, string? step = null)
     {
+        if (RunTarget(shell, ref path) is { } noTarget)
+        {
+            return noTarget;
+        }
         if (RunModesRefused(shell, debug, ref record, profile is not null || memoryCheck != MemoryCheck.Off || dbgTo is not null) is { } refused)
         {
             return refused;
@@ -488,6 +502,12 @@ internal static partial class CliCommands
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;
+        }
+
+        var refused = outputPath is not null ? "--out" : host is not null ? "--host" : null;
+        if (ForEachMember(shell, single, "Built", member => BuildIn(shell, null, release, [member], timings, null, inlineCalls, format, locked, core, development), refused) is { } project)
+        {
+            return project;
         }
 
         if (!TryUpdateLockfile(shell, single, locked, out var failed) || !TryFindPackage(shell, single, host, out var package, out failed))

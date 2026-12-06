@@ -214,6 +214,7 @@
     <Compile Include="Manifest.fs" />
     <Compile Include="HostSettings.fs" />
     <Compile Include="Package.fs" />
+    <Compile Include="Project.fs" />
     <Compile Include="ManifestEditing.fs" />
     <Compile Include="LintBuilds.fs" />
     <Compile Include="PackageArchive.fs" />

@@ -212,7 +212,9 @@ server doesn't depend on, changes, and the page reloads. With `nanyx run --watch
 library both depend on, restarts the server, which builds the client again, and the page reloads once the server is up.
 So a workspace of three packages, `shared`, a library of the types both sides use, `server` and `client`, each of the
 last two depending on `shared` with `from = #path("../shared")`, has one origin and one dev loop:
-[`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app) is one.
+[`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app) is one. A `.nyxproj` beside the
+three makes them a [project](../tour/packages#projects), whose `run` names `server`: `nanyx run --watch` in its
+directory serves both, and `nanyx test` there tests the three.
 
 ## Reloading a server
 
