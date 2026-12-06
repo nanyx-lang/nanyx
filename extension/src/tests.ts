@@ -94,6 +94,22 @@ export interface TestRunEvent extends ListedTest {
   dbg?: { file: string; line: number; column: number; value: string; kind?: string }[];
   /** Each function a replay entered, where it starts, of those its `functions` event lists (see `entered.ts`). */
   entered?: { file: string; line: number; column: number }[];
+  /**
+   * With `--coverage` (compiler 0.79.0 and later), the coverage points it ran: each file's, by their numbers in that
+   * file's list in the `points` event (see `testCoverage.ts`).
+   */
+  covered?: Record<string, number[]>;
+  /** With `--coverage`, where a test that failed failed: its file, named as a place's is, and line and column, from 1. */
+  failedAt?: Place;
+}
+
+/**
+ * With `--coverage`, the coverage points of the run's build, after `start`: each file's, in the order they are
+ * written, each `[line, column, endLine, endColumn]`, from 1, the end just after its last character.
+ */
+export interface PointsEvent {
+  type: "points";
+  files: { file: string; points: [number, number, number, number][] }[];
 }
 
 /** The functions a replay may enter, which it lists after `start` (see `entered.ts`). */
@@ -131,7 +147,7 @@ export interface SummaryEvent {
   seed?: string;
 }
 
-export type TestEvent = DiagnosticEvent | StartEvent | FunctionsEvent | TestRunEvent | SummaryEvent;
+export type TestEvent = DiagnosticEvent | StartEvent | FunctionsEvent | PointsEvent | TestRunEvent | SummaryEvent;
 
 /** One line of `nanyx test --format json` as an event; none for a line that isn't one, such as a blank one. */
 export function parseLine(line: string): TestEvent | undefined {
@@ -152,6 +168,8 @@ export function parseLine(line: string): TestEvent | undefined {
         return parsed as TestEvent;
       case "functions":
         return Array.isArray(parsed.functions) ? (parsed as TestEvent) : undefined;
+      case "points":
+        return Array.isArray(parsed.files) ? (parsed as TestEvent) : undefined;
       default:
         return undefined;
     }
@@ -277,10 +295,11 @@ export type Selection = { kind: "all" } | { kind: "module"; module: string } | {
 
 /**
  * The arguments of `nanyx test` that run `selection` of `target`, a package's directory or a script, reporting as JSON,
- * with an `#io` test's files in memory when `filesInMemory`, as live mode runs tests.
+ * with an `#io` test's files in memory when `filesInMemory`, as live mode runs tests, and recording which places each
+ * test runs when `coverage` (see `testCoverage.ts`).
  */
-export function runArguments(target: string, selection: Selection, filesInMemory = false): string[] {
-  const args = ["test", target, "--format", "json", ...(filesInMemory ? ["--files-in-memory"] : [])];
+export function runArguments(target: string, selection: Selection, filesInMemory = false, coverage = false): string[] {
+  const args = ["test", target, "--format", "json", ...(filesInMemory ? ["--files-in-memory"] : []), ...(coverage ? ["--coverage"] : [])];
   switch (selection.kind) {
     case "all":
       return args;

@@ -27,7 +27,7 @@ export context Proc = (
   gives back any other tag, a failure, as is without running the rest of the block, and `return x`
   wraps the value in `#some`.
 
-  ```nanyx
+  ```nanyx fragment
   def total = proc {
     def customer = try getCustomer(5)
     def order = try getLastOrder(customer)
@@ -103,7 +103,7 @@ export def bindSome: [c] (#some(a) | r), ([c] a -> #some(b) | r) -> #some(b) | r
 --| The value of an option that can only be `#some`, one whose type has no other tag, such as a
   `proc` block that uses no `try`. A union with any other tag is a type error, so it can't fail.
 
-  ```nanyx
+  ```nanyx test
   def sign: int -> string = { n ->
     proc {
       if n < 0 then return "negative"
@@ -111,8 +111,8 @@ export def bindSome: [c] (#some(a) | r), ([c] a -> #some(b) | r) -> #some(b) | r
     } \fromSome
   }
 
-  println(sign(-3))
-  -- negative
+  assert(sign(-3) == "negative")
+  assert(sign(3) == "not negative")
   ```
 export def fromSome: #some(a) -> a = { | #some(value) -> value }
 

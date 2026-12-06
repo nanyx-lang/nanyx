@@ -85,5 +85,7 @@ A failing test's `failedAt` is where it failed:
 # What it costs
 
 A point that runs is five instructions, with no branch and no call, and a point that doesn't run costs nothing. In a
-loop that branches on each of its elements, recording coverage adds about five units of fuel for each point run, and
-leaves the rest of the loop's work as it was (`CoverageTests.fs`).
+loop that branches on each of its elements, recording coverage adds about seven units of fuel for each point run, 6.5%
+of the loop's work, and leaves the rest as it was (`CoverageTests.fs`). On the examples' tests it adds 2 to 4% to the
+module and nothing that can be measured to a run of the tests, which is a small part of `nanyx test`'s time: the
+check and the build take most of it.
