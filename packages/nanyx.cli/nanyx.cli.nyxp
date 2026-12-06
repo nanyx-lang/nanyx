@@ -1,7 +1,7 @@
 package = (
   name = "nanyx.cli"
-  version = "0.75.0"
+  version = "0.76.0"
   repository = "nanyx-lang/nanyx"
-  nanyx = "0.75"
+  nanyx = "0.76"
   sources = ["src/**/*.nyx"]
 )
