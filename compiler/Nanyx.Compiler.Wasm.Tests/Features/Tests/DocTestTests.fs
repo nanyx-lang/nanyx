@@ -82,7 +82,8 @@ let ``A doc test sees only what its module exports, and a private name is an err
     Assert.Equal(1, exitCode)
     Assert.Contains("FAIL secretive.one.`example 1`  src/secretive.nyx:5:3", output)
     Assert.Contains("src/secretive.nyx:6:17: error NYX0101: Unknown identifier 'secret'", output)
-    Assert.Contains("--> src/secretive.nyx:6:17", errors)
+    // The file is named as any diagnostic's is, with the system's separators.
+    assertDiagnostic "NYX0101" "Unknown identifier 'secret'" "secretive.nyx:6:17" "'secret' is not in scope" errors
     Assert.DoesNotContain("#docs", errors)
 
 [<Fact>]
