@@ -213,6 +213,13 @@ library both depend on, restarts the server, which builds the client again, and 
 So a workspace of three packages, `shared`, a library of the types both sides use, `server` and `client`, each of the
 last two depending on `shared` with `from = #path("../shared")`, has one origin and one dev loop:
 [`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app) is one.
+[`examples/tumbler`](https://github.com/nanyx-lang/nanyx/tree/main/examples/tumbler), a word-guessing game, is another,
+split so for what the client mustn't have: the server keeps the words, and each game in its `KeyValue`, and scores
+each pick with the scoring both sides share, so the page is sent the marks and never the word until the lock jams. It
+keeps every game for good, where a real deployment would let old ones expire. Its client has no tick: it
+asks the server with `later` in `update`, and shows a pick as being checked until the answer comes back as a message.
+The requests the client makes are the server's requests, so `nanyx run` keeps a trace of each, with what the route
+read from the store, to show and replay in the editor as any request's.
 
 ## Reloading a server
 
