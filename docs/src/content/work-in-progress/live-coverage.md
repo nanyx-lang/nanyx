@@ -41,6 +41,21 @@ project's code each test runs and where a failing test failed ([Test coverage](.
 3. The extension: the Coverage profile, the gutters, the X at the failing line, and a setting to turn them off.
 4. The store, `nanyx test --impacted`, and coverage carried across builds.
 5. Live mode per package, with `--impacted`.
+6. Coverage of traces, and impacted replays (see below). An issue is filed for it once step 4 settles the store's
+   format.
+
+# Traces
+
+Tests are covered by their own runs. A trace of a test or of an HTTP request ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)) is
+another thing that can run code, and is how a request is covered.
+
+- **Coverage of a trace.** `nanyx traces replay` in a coverage build gives the lines that request or test ran. The
+  editor can then show what `GET /orders` touches with the same gutters. A replay reports the same `covered` and
+  `failedAt` as `nanyx test --coverage` does, with the place a replay diverged as its `failedAt`.
+- **Impacted replays.** On save, each trace whose last coverage touched a changed definition replays by itself, as an
+  impacted test re-runs, showing its new values or where it now diverges.
+- **The store keys what it covers by kind and name,** a test by its full name and a trace by its path, so that a trace's
+  coverage is kept and compared as a test's is.
 
 # Open questions
 
