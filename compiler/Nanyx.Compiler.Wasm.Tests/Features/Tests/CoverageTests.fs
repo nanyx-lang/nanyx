@@ -234,3 +234,21 @@ let ``Recording coverage adds a store at each point a loop runs, and leaves the 
     // five instructions each.
     let perPoint = float (covered - plain) / (3000.0 * 8.0 / 3.0)
     Assert.True(perPoint > 3.0 && perPoint < 8.0, $"plain: {plain}, with coverage: {covered}, {perPoint:F1} more for each point run")
+
+[<Fact>]
+let ``A module whose points are all it keeps in memory has a memory for them`` () =
+    use directory = new TempDirectory()
+    directory.Write "double.nyx" "def double: int -> int = { x -> x * 2 }\n"
+    let file = Path.Combine(directory.Path, "double.nyx")
+    use program = instantiateWat (transpileWatFileWith { Transpiler.Wasm.CodeGen.WasmOptions.Default with CoverageIn = [ file ] } file) []
+    Assert.Equal(8, program.Call("double", 4))
+
+[<Fact>]
+let ``A block the compiler made up has no points, so a call at the end of a lambda whose result is annotated stays a tail call`` () =
+    // The annotated result is a def of the made-up `__result` that the body gives back (see `LambdaResultSyntax`).
+    let source =
+        "export module counting\n\nexport def countdown = { (n: int), (acc: int): int -> if n == 0 then acc else countdown(n - 1, acc + 1) }\n\n@test\ndef `counts down a million` = {\n  assert(countdown(1000000, 0) == 1000000)\n}\n"
+    let exitCode, objects = jsonOf [] [ "src/counting.nyx", source ]
+    Assert.Equal(0, exitCode)
+    let points = pointsOf "src/counting.nyx" objects
+    Assert.Contains(pointAt 3 79 points, coveredBy "counts down a million" "src/counting.nyx" objects)

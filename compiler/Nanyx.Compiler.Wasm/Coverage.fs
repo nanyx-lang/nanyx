@@ -66,7 +66,7 @@ type private Rewriter(files: Set<string>, types: Map<NodeId, Ty>, listing: bool)
 
     /// A block's statements with a point before each that runs, before the attribute lines it has, since an attribute
     /// applies to the statement after it. A local function's `def` has none: its body has points, and the lowering
-    /// reads functions written one after another together.
+    /// reads functions written one after another together. Nor has a block the compiler made up.
     member this.Statements(statements: Statement list) : Statement list =
         let runs (statement: Statement) =
             this.Covers statement.Span
@@ -75,6 +75,10 @@ type private Rewriter(files: Set<string>, types: Map<NodeId, Ty>, listing: bool)
                 | ExprStatement value -> not (value.Kind.IsWorkflowBindExpr || value.Kind.IsWorkflowReturnExpr)
                 | UseStatement _ -> true
                 | _ -> false)
+        // A block the compiler made up, around a def of a made-up name, as an annotated result is (see
+        // `LambdaResultSyntax`), has a shape the lowering reads, and is left as it is.
+        let madeUpBlock =
+            statements |> List.exists (function { Kind = DefStatement(_, name, _, _) } -> madeUp name | _ -> false)
         let rec go (attributes: Statement list) (remaining: Statement list) =
             match remaining with
             | [] -> List.rev attributes
@@ -82,7 +86,7 @@ type private Rewriter(files: Set<string>, types: Map<NodeId, Ty>, listing: bool)
             | statement :: rest ->
                 let point = if runs statement then [ this.Statement statement.Span ] else []
                 point @ List.rev attributes @ statement :: go [] rest
-        go [] statements
+        if madeUpBlock then statements else go [] statements
 
     /// `expr` with its points made calls, from the inside out.
     member this.Expression(expr: Expression) : Expression =

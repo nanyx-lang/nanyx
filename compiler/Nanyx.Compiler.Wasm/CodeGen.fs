@@ -1426,7 +1426,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
         || support.Drops <> ""
         || support.Compared |> List.exists (computedOnValue >> not)
     let needsMemory =
-        (not (List.isEmpty stringLiteralData && List.isEmpty facts.StaticClosures) || functionsUseMemory) && not moduleUsesIoHelpers
+        (not (List.isEmpty stringLiteralData && List.isEmpty facts.StaticClosures) || functionsUseMemory || facts.CoveragePoints > 0)
+        && not moduleUsesIoHelpers
     let memorySection =
         if needsMemory then
             memoryDirective + "\n" + """  (export "memory" (memory 0))"""
