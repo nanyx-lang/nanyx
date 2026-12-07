@@ -380,8 +380,8 @@ parts' default display units (see [Units of a derived dimension](#units-of-a-der
 no whole number of them in their default storage units. A module that can't see a dimension's default storage unit
 prints its value as the dimension around its number of default storage units, `Time(1500000000)`.
 
-`dbg` writes a measured value as `toString` does, in the units the program's main module sees, and so do the debugger
-and a test's output. In a generic function it can do better than `toString` there: it is compiled for the storage the
+`dbg` writes a measured value as `toString` does, in the units the program's main module sees, and so does the
+debugger. A test's output writes it in the units the modules with tests see, their own and those they import. In a generic function it can do better than `toString` there: it is compiled for the storage the
 function is called with, so a `Time(a)` called with a `Time(int)` is written `1500ms`, where the function's `toString`
 writes `1500000000ns`.
 
