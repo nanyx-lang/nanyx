@@ -3359,6 +3359,21 @@ def xs = [0, 2..4]  -- error NYX0336: A range in a square-bracket literal is exp
 
 To fix it, join a literal of the range to the others with `++`, as in `[0] ++ [2..4]`.
 
+# NYX0337: Contexts with a member of the same name
+
+A call requires a context without parameters whose member is in scope by its name as another context's member, where
+both contexts are available. The backend passes a member of such a context by its name alone, so it would pass the
+other's. This is a limitation of the compiler for now ([#3480](https://github.com/nanyx-lang/nanyx/issues/3480)), not a
+mistake in the program:
+
+```nanyx
+context Sock = (write: (int, string) -> ())
+
+def go: [Console, Sock] () -> () = { println("done") }  -- error NYX0337: 'println' requires the context 'Console', but 'write' here is the member of 'Sock', ...
+```
+
+To fix it, rename the member of your own context, here `Sock`'s `write`.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it
