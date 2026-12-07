@@ -293,3 +293,29 @@ let isInstance (context: Ty) =
     match context with
     | TyApply(_, _ :: _) -> true
     | _ -> false
+
+/// The contexts each of `defs`, the top-level functions, declares, as the type checker found them
+/// (`TypedModule.ContextTypes`), by the function's name, its symbol being declared in the file of its value.
+let declaredContextsOf (typed: TypedModule) (defs: (string * TypeExpr option * Expression) list) : Map<string, Ty list> =
+    let bySymbol =
+        typed.Symbols
+        |> Map.values
+        |> Seq.filter (fun symbol -> symbol.Kind = TopLevelValue)
+        |> Seq.choose (fun symbol -> typed.ContextTypes |> Map.tryFind symbol.Id |> Option.map (fun contexts -> (symbol.Name, symbol.Declaration.File), contexts))
+        |> Map.ofSeq
+    defs
+    |> List.choose (fun (name, _, value) -> bySymbol |> Map.tryFind (name, value.Span.File) |> Option.map (fun contexts -> name, contexts))
+    |> Map.ofList
+
+/// The type the argument at `argumentIndex` of the context at `contextIndex` is, among the `count` contexts a function's
+/// annotation writes, as the type checker found them (`declared`, see `declaredContextsOf`), where it names no type
+/// variable: a type the annotation writes only there, `Item` in `[Pushed(Item)] int -> ()`, which nothing else in the
+/// annotation says the type of (see `writtenArgumentType`).
+let declaredContextArgument (declared: Ty list option) (count: int) (contextIndex: int) (argumentIndex: int) : Ty option =
+    declared
+    |> Option.filter (fun found -> found.Length = count)
+    |> Option.bind (List.item contextIndex >> function
+        | TyAlias(_, args, _)
+        | TyApply(_, args) -> List.tryItem argumentIndex args
+        | _ -> None)
+    |> Option.filter (TypeEnv.freeTyVars >> Set.isEmpty)
