@@ -166,7 +166,12 @@ match readToEnd()
     assert.deepEqual(result.exit, { code: 0 });
   }],
   ["a package's diagnostics name their file, and Check places them in it", async (playground, page) => {
-    const files = greeter().map((file) => (file.path === "src/greetings.nyx" ? { ...file, text: file.text.replace('"Hello, " ++ p.name', '"Hello, " ++ 1') } : file));
+    const files = greeter().map((file) => {
+      if (file.path !== "src/greetings.nyx") return file;
+      const text = file.text.replace('"Hello, {p.name}!"', '"Hello, " ++ 1');
+      assert.notEqual(text, file.text, 'src/greetings.nyx has no "Hello, {p.name}!" for this test to make a type error of');
+      return { ...file, text };
+    });
     const result = await playground(files);
     assert.equal(result.exit, null);
     assert.match(result.diagnostics[0], /^src\/greetings\.nyx: NYX\d{4}: /);
