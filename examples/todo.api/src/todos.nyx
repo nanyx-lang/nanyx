@@ -48,7 +48,7 @@ export def keptInRedis: [Async, Tcp, c] Client, ([c, TodoStore] () -> a) -> a = 
     allTodos = { _ ->
       def ids = redis.smembers(client, idsKey) \answered
 
-      if list.isEmpty(ids) then [] else
+      if ids \isEmpty then [] else
         redis.pipeline(client, ids \list.map { id -> ["GET", "todo:{id}"] })
           \answered
           \list.map { reply ->
@@ -204,6 +204,6 @@ def `lists only the todos still there, however many were deleted` = {
       assert(allTodos() \list.map { .id } == [10, 20, 30, 40, 50])
     }
 
-    assert(redis.smembers(client, "todo:ids") \mapSome { \list.length } == #some(5))
+    assert(redis.smembers(client, "todo:ids") \mapSome { .length } == #some(5))
   }
 }
