@@ -133,6 +133,18 @@ type CommentPlacement(parsed: SourceModule, indentSize: int, sourceText: SourceT
               if sourceText.LineOf span.Start = sourceText.LineOf (max 0 (lastEnd - 1)) then Doc.trailingComment comment
               else cat [ Doc.hardLine; Doc.comment comment ] ]
 
+    /// The comments not yet placed on the line `start` is on, from it to `finish`, placed at the end of that line: those
+    /// after the opening bracket of what is laid out one per line from `start`, before its first item, `( -- why`, which
+    /// stay after the bracket as the first formatting put them there (#3797).
+    member _.PlaceOnOpeningLine (start: int) (finish: int) : Doc list =
+        [ for i in unplacedIn start finish do
+              let comment, span = comments[i]
+              match comment with
+              | WrittenComment _ when sourceText.LineOf span.Start = sourceText.LineOf start ->
+                  placed[i] <- true
+                  yield Doc.trailingComment comment
+              | _ -> () ]
+
     /// The text and span of the comment at `index`, which stays unplaced.
     member _.Comment(index: int) = comments[index]
 
