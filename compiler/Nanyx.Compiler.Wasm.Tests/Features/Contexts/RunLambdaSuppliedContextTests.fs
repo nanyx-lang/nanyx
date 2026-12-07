@@ -193,3 +193,29 @@ def main = {
 }
 """
     runSource (normalized source) |> assertRan "inner a\n[0]\n"
+
+// A handler generic in a type only the context it supplies has, `a` in `([Pushed(a)] () -> ()) -> int`, is specialised
+// at the type each call's lambda uses the context at, so it passes the lambda the instance's members (#3963).
+[<Fact>]
+let ``Run - a handler generic in a type only its block's context has passes the block the instance`` () =
+    let source =
+        """context Pushed(a) = (push: a -> ())
+
+def collect: ([Pushed(a)] () -> ()) -> int = { block ->
+  use Pushed(push = { x -> () }) in block()
+  1
+}
+
+def counted: ([Pushed(a)] () -> ()) -> int = { block ->
+  memory {
+    mut n = 0
+    use Pushed(push = { _ -> n := n + 1 }) in block()
+    n
+  }
+}
+
+println(collect { push(1); push(2) })
+println(counted { push(1); push(2) })
+println(counted { push("a") })
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "1\n2\n1\n"
