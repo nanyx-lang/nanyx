@@ -5,7 +5,7 @@
 -- Lazy -------------------------------------------------------------------------------------------
 
 --| A value worked out the first time it is read, and kept: an index that may never be looked
-  up, a table that is costly to build and seldom read. [`Lazy.of`] takes a function and doesn't
+  up, a table that is costly to build and seldom read. [`lazy`] takes a function and doesn't
   call it. The first [`Lazy.value`] calls it, and every later read gives back what it gave.
 
   The function is pure: it requires no contexts. So nothing a program does can tell whether a
@@ -18,18 +18,18 @@
 export type Lazy(a) = private lazycell(#pending(() -> a) | #ready(a))
 
 --| A lazy value whose value is what `work` gives back. `work` is not called until the value is
-  first read.
+  first read. Written with a trailing lambda, `lazy { e }`, the braces mark what is put off.
 
   ```nanyx test
-  def squares = Lazy.of { [1, 2, 3] \list.map { n -> n * n } }
+  def squares = lazy { [1, 2, 3] \list.map { n -> n * n } }
   assert(Lazy.value(squares) == [1, 4, 9])
   assert(Lazy.value(squares) == [1, 4, 9])
   ```
-export def Lazy.of: (() -> a) -> Lazy(a) = { work ->
+export def lazy: (() -> a) -> Lazy(a) = { work ->
   Lazy(__nanyx_lazy_new(#pending(work)))
 }
 
---| A lazy value already worked out, which reading gives back `value`: what [`Lazy.of`] of a
+--| A lazy value already worked out, which reading gives back `value`: what [`lazy`] of a
   function that gives `value` is once it has been read, without the function.
 
   ```nanyx test
@@ -39,12 +39,12 @@ export def Lazy.ready: a -> Lazy(a) = { value ->
   Lazy(__nanyx_lazy_new(#ready(value)))
 }
 
---| The value of a lazy value. The first read calls the function [`Lazy.of`] was given and keeps
+--| The value of a lazy value. The first read calls the function [`lazy`] was given and keeps
   what it gives back; every later read gives that back without calling it. A function that
   crashes leaves the value unread, so the next read calls it again.
 
   ```nanyx test
-  def total = Lazy.of { list.sum([1, 2, 3, 4]) }
+  def total = lazy { list.sum([1, 2, 3, 4]) }
   assert(total \Lazy.value == 10)
   ```
 export def Lazy.value: Lazy(a) -> a = { Lazy(cell) ->

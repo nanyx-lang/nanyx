@@ -14,7 +14,7 @@ let private runsBothWays (output: string) (dbg: string) (source: string) =
 [<Fact>]
 let ``Run - a lazy value's function runs at the first read, and never again`` () =
     """
-def make = { n -> Lazy.of { dbg(n * 2) } }
+def make = { n -> lazy { dbg(n * 2) } }
 
 @entry
 def main = {
@@ -28,7 +28,7 @@ def main = {
 [<Fact>]
 let ``Run - a lazy value that is never read never runs its function, and is freed`` () =
     """
-def make = { n -> Lazy.of { dbg(n * 2) } }
+def make = { n -> lazy { dbg(n * 2) } }
 
 @entry
 def main = {
@@ -41,7 +41,7 @@ def main = {
 [<Fact>]
 let ``Run - a lazy value holding values on the heap frees them once read and once not`` () =
     """
-def words = { prefix -> Lazy.of { ["a", "b"] \list.map { s -> prefix ++ s } } }
+def words = { prefix -> lazy { ["a", "b"] \list.map { s -> prefix ++ s } } }
 
 @entry
 def main = {
@@ -72,7 +72,7 @@ def counted = {
     mut total = 0
     total := total + 1
     def seen = total
-    Lazy.of { ["seen {seen}"] }
+    lazy { ["seen {seen}"] }
   }
 }
 
@@ -89,9 +89,9 @@ let ``Run - a lazy value in a record field and in a top-level value is read once
     """
 type Text = (bytes: string, length: Lazy(int))
 
-def text = { s -> Text(bytes = s, length = Lazy.of { dbg(string.length(s)) }) }
+def text = { s -> Text(bytes = s, length = lazy { dbg(string.length(s)) }) }
 
-def table = Lazy.of { dbg([1, 2, 3]) }
+def table = lazy { dbg([1, 2, 3]) }
 
 @entry
 def main = {
@@ -108,7 +108,7 @@ let ``Run - dbg writes a lazy value as it stands, without reading it`` () =
     """
 @entry
 def main = {
-  def x = Lazy.of { [1] }
+  def x = lazy { [1] }
   dbg(x)
   println(Lazy.value(x))
   dbg(x)

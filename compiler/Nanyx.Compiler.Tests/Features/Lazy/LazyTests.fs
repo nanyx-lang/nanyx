@@ -9,7 +9,7 @@ open Nanyx.Compiler.Tests.TestSupport
 [<Fact>]
 let ``A lazy value needs no context to make or read`` () =
     let source =
-        """def index: string -> Lazy(int) = { s -> Lazy.of { string.length(s) } }
+        """def index: string -> Lazy(int) = { s -> lazy { string.length(s) } }
 
 def length: Lazy(int) -> int = { index -> Lazy.value(index) }"""
     Assert.Empty((Compiler.compile (normalized source)).Diagnostics)
@@ -18,7 +18,7 @@ def length: Lazy(int) -> int = { index -> Lazy.value(index) }"""
 let ``A lazy value's function that requires a context is NYX0227`` () =
     let source =
         """def greeting = { name ->
-  Lazy.of {
+  lazy {
     println(name)
     1
   }
@@ -35,7 +35,7 @@ let ``A lazy value's function can't capture a mutable reference, so it can't tak
 def escaped = { n ->
   memory {
     def r = MRef.new(n)
-    Lazy.of { r }
+    lazy { r }
   }
 }"""
     let code, text = singleError (normalized source)

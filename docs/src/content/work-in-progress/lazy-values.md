@@ -6,14 +6,12 @@ order: 42
 
 > **Status: decided; the type built.** The stages:
 >
-> 1. `Lazy(a)`, with `Lazy.of`, `Lazy.ready` and `Lazy.value`, [#3901](https://github.com/nanyx-lang/nanyx/issues/3901):
+> 1. `Lazy(a)`, with `lazy`, `Lazy.ready` and `Lazy.value`, [#3901](https://github.com/nanyx-lang/nanyx/issues/3901):
 >    built ([prelude: lazy values](../stdlib/prelude-lazy), and its representation in
 >    [Memory management](../deep-dives/memory-management)).
 > 2. A lazy value that refers to itself is a compile error, [#3903](https://github.com/nanyx-lang/nanyx/issues/3903):
 >    open.
-> 3. `lazy! e` for `Lazy.of({ e })`, [#3902](https://github.com/nanyx-lang/nanyx/issues/3902): open, with its
->    spelling undecided.
-> 4. One block per lazy value, and thunks the compiler sees through,
+> 3. One block per lazy value, and thunks the compiler sees through,
 >    [#3904](https://github.com/nanyx-lang/nanyx/issues/3904): open.
 >
 > Code in plain blocks is proposed syntax, which the compiler does not read.
@@ -23,7 +21,7 @@ table built from a configuration, a value that is costly and seldom read. A `Laz
 first read runs it and keeps what it gives back. Every later read gives back the same value.
 
 ```
-def table = Lazy.of { buildTable(config) }
+def table = lazy { buildTable(config) }
 
 def lookup = { key -> map.get(table \Lazy.value, key) }
 ```
@@ -52,13 +50,13 @@ its first read and kept ([Memory management](../deep-dives/memory-management)), 
 
 ```
 export type Lazy(a) = private ...
-export def Lazy.of: (() -> a) -> Lazy(a)
+export def lazy: (() -> a) -> Lazy(a)
 export def Lazy.ready: a -> Lazy(a)
 export def Lazy.value: Lazy(a) -> a
 ```
 
-- **`Lazy.of(f)`** doesn't call `f`. **`Lazy.value(x)`** calls it the first time and gives back what it gave every
-  time. **`Lazy.ready(v)`** is a lazy value already worked out. Nothing can tell it from `Lazy.of { v }` read at once,
+- **`lazy { e }`** doesn't run `e`. **`Lazy.value(x)`** runs it the first time and gives back what it gave every
+  time. **`Lazy.ready(v)`** is a lazy value already worked out. Nothing can tell it from `lazy { v }` read at once,
   and it costs no closure.
 - **The function is pure.** Its type requires no contexts, so making or reading a lazy value needs none either. A
   function that prints, reads a file, waits or reads a `mut` would make the time of its first read observable, and that
@@ -75,7 +73,7 @@ export def Lazy.value: Lazy(a) -> a
 # What it leaves out
 
 - **A lazy value that refers to itself** is a compile error ([#3903](https://github.com/nanyx-lang/nanyx/issues/3903)).
-  `def rec ones = Lazy.of { #cons(1, ones) }` would hold the cell that holds it, a cycle counting never frees, and
+  `def rec ones = lazy { #cons(1, ones) }` would hold the cell that holds it, a cycle counting never frees, and
   reading it while it is being worked out would never end. Haskell ties such knots and has a tracing collector to free
   them; Nanyx's lazy recursion goes through functions, as a [`seq`](../deep-dives/lazy-sequences)'s tails do.
 - **Asking whether it has been read.** A `Lazy.peek: Lazy(a) -> #some(a) | #notRead` would let a `Text` slice reuse its
@@ -89,18 +87,18 @@ export def Lazy.value: Lazy(a) -> a
   works its tails out again on each walk. `Lazy(a)` doesn't change that. A `seq.cache` could now be written in the
   library, but it is still not planned ([#2705](https://github.com/nanyx-lang/nanyx/issues/2705)).
 
-# The keyword
+# A function, not a keyword
 
-`lazy! e` is to be `Lazy.of({ e })`, as `start! e` is `Async.start({ e })`
-([#3902](https://github.com/nanyx-lang/nanyx/issues/3902)):
+`lazy` is a prelude function called with a trailing lambda, as `memory { }` is, not a keyword such as `start!`
+([#3902](https://github.com/nanyx-lang/nanyx/issues/3902) asked which):
 
-```
-def index = lazy! buildIndex(bytes)
-```
-
-A `#delay` keyword is in scope where its context is ([Workflows](../advanced/workflows)), and `Lazy.of` has no
-context, so this needs either a keyword the language reserves or a way to declare one on a prelude def. Until then, it
-is `Lazy.of { e }`.
+- **It needs nothing new.** A `#delay` keyword is in scope only where its context is ([Workflows](../advanced/workflows)),
+  and `lazy` has none, so a keyword would have needed a word the language reserves or a new way to declare one.
+- **The braces show what is put off.** A `#delay` keyword takes the whole expression after it, so
+  `start! client.get(url) \orCrash("failed")` puts off the `orCrash` too. In `lazy { buildIndex(bytes) } \Lazy.value`,
+  what is put off is what is in the braces.
+- **It takes no word from programs.** A reserved `lazy` would break every local and field of that name; a prelude
+  function is shadowed by them.
 
 # Representation
 
