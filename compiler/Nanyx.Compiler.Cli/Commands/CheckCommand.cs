@@ -1,0 +1,99 @@
+using Consolo;
+using NyxCompiler;
+
+internal static partial class CliCommands
+{
+    /// <summary>
+    /// Check a Nanyx source file, or every source file of a package, and write nothing.
+    /// </summary>
+    /// <param name="path">A .nyx file, or a package's directory or .nyxp manifest; none means the package the current directory is in.</param>
+    /// <param name="timings">Write how long each module took to check to stderr, as a tree of the modules each one imported. On a terminal, the tree is shown live while the compile runs.</param>
+    /// <param name="host">The host to run the package's @entry under, in place of its manifest's host: a host package the compiler ships, such as nanyx.cli.host, or the directory of one. A script names its host with a ::host directive.</param>
+    [Consolo("check")]
+    public static int Check(
+        [Consolo("timings")] bool timings = false,
+        [Consolo("host")] string? host = null,
+        params string[] path)
+    {
+        return CheckIn(Shell.Process, path, timings, host);
+    }
+
+    /// <summary>What <c>nanyx check</c> does, run in <paramref name="shell"/>.</summary>
+    internal static int CheckIn(Shell shell, string[] path, bool timings = false, string? host = null)
+    {
+        if (!TrySinglePath(shell, path, out var single))
+        {
+            return UsageError;
+        }
+
+        if (ForEachMember(shell, single, "Checked", member => CheckIn(shell, [member], timings), host is null ? null : "--host") is { } project)
+        {
+            return project;
+        }
+
+        if (single is not null && !IsPackagePath(shell, single))
+        {
+            return NoHostForScript(shell, host) ?? Execute(shell, single, Target.Check, outputPath: null, timings: timings);
+        }
+
+        // As a build does, the lockfile is brought up to date first, so that a check needs no `nanyx pull` before it. A
+        // resolution that fails is reported, and the check goes on, since what it finds wrong with the package (a host
+        // with no path, a linter for another compiler) says more than the resolver can.
+        var resolved = TryUpdateLockfile(shell, single, frozen: false, out _);
+        if (!TryFindPackage(shell, single, host, out var package, out var failed))
+        {
+            return failed;
+        }
+
+        // A test package has only test files, so it is checked as its test build compiles them.
+        if (ManifestModule.isTestPackage(package.Manifest))
+        {
+            var withTests = PackageModule.withTests(shell.Packages, package);
+            if (withTests.IsError)
+            {
+                shell.Error.WriteLine($"error: the test host can't be read: {withTests.ErrorValue}");
+                return 1;
+            }
+
+            package = withTests.ResultValue;
+        }
+
+        var build = BuildPackage(shell, package, timings);
+        PrintDiagnostics(shell, build.Diagnostics, shell.Out);
+        shell.Out.WriteLine($"{Checked(package)}.");
+        return HasErrors(build.Diagnostics) || !resolved ? 1 : 0;
+    }
+
+    /// <summary>
+    /// The type of each top-level def <paramref name="inputFile"/> declares, not the prelude's or an import's, in source
+    /// order, written as hover writes it, with type variables <c>a</c>, <c>b</c>, ... since this is a terminal.
+    /// </summary>
+    private static void PrintTypes(Shell shell, string inputFile, CompileResult result)
+    {
+        var types = TypeHints.topLevelTypes(TypeNotation.Ascii, shell.FullPath(inputFile), result);
+        if (types.IsEmpty)
+        {
+            shell.Out.WriteLine("(no definitions)");
+            return;
+        }
+
+        foreach (var type in types)
+        {
+            shell.Out.WriteLine($"{type.Name} : {type.Type}");
+        }
+    }
+
+    private static int RunCheck(Shell shell, CompileResult result, string inputFile)
+    {
+        if (result.Typed is null || !result.TypeChecked)
+        {
+            return 1;
+        }
+
+        shell.Out.WriteLine("Types:");
+        PrintTypes(shell, inputFile, result);
+
+        // The module type-checked, but a linter rule configured as an error fails the check all the same.
+        return HasErrors(result.Diagnostics) ? 1 : 0;
+    }
+}

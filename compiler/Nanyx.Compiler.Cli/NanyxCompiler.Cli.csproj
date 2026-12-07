@@ -51,10 +51,40 @@
     belong in the help; Features/Commands/HelpCommandTests.fs checks the order.
   -->
   <ItemGroup>
-    <Compile Remove="Commands/CompileTimesCommand.cs;Commands/PackageCommands.cs;Program.cs;Commands/PublishCommands.cs;Commands/TestCommand.cs;Commands/TracesCommand.cs" />
+    <Compile Remove="
+      Commands/CompileTimesCommand.cs;
+      Commands/PackageCommands.cs;
+      Commands/ParseCommand.cs;
+      Commands/CheckCommand.cs;
+      Commands/ManifestCommand.cs;
+      Commands/NewCommand.cs;
+      Commands/WasmCommand.cs;
+      Commands/RunCommand.cs;
+      Commands/BuildCommand.cs;
+      Commands/VersionCommand.cs;
+      Commands/HelloCommand.cs;
+      Commands/FormatCommand.cs;
+      Commands/StdlibDocsCommand.cs;
+      Commands/SearchCommand.cs;
+      Commands/LspCommand.cs;
+      Commands/PublishCommands.cs;
+      Commands/TestCommand.cs;
+      Commands/TracesCommand.cs" />
     <Compile Include="Commands/CompileTimesCommand.cs" />
     <Compile Include="Commands/PackageCommands.cs" />
-    <Compile Include="Program.cs" />
+    <Compile Include="Commands/ParseCommand.cs" />
+    <Compile Include="Commands/CheckCommand.cs" />
+    <Compile Include="Commands/ManifestCommand.cs" />
+    <Compile Include="Commands/NewCommand.cs" />
+    <Compile Include="Commands/WasmCommand.cs" />
+    <Compile Include="Commands/RunCommand.cs" />
+    <Compile Include="Commands/BuildCommand.cs" />
+    <Compile Include="Commands/VersionCommand.cs" />
+    <Compile Include="Commands/HelloCommand.cs" />
+    <Compile Include="Commands/FormatCommand.cs" />
+    <Compile Include="Commands/StdlibDocsCommand.cs" />
+    <Compile Include="Commands/SearchCommand.cs" />
+    <Compile Include="Commands/LspCommand.cs" />
     <Compile Include="Commands/PublishCommands.cs" />
     <Compile Include="Commands/TestCommand.cs" />
     <Compile Include="Commands/TracesCommand.cs" />
