@@ -184,6 +184,19 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
              |> List.groupBy snd
              |> List.map (fun (symbol, nodes) -> symbol, nodes |> List.map fst |> List.distinct)
              |> Map.ofList)
+    // The one name of each context the module can name, by each name it can name it by: of the names that name the
+    // same context, `Logger` and `logging.Logger` for one an import lists, the longest, its qualified one (#3622).
+    let contextNames =
+        lazy
+            (let contexts = model.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext)
+             contexts
+             |> List.map (fun (name, info) ->
+                 let same =
+                     match info.Symbol with
+                     | Some symbol -> contexts |> List.filter (fun (_, other) -> other.Symbol = Some symbol) |> List.map fst
+                     | None -> [ name ]
+                 name, same |> List.maxBy (fun other -> other.Length, other))
+             |> Map.ofList)
     // The context each member of a context the module can name belongs to, by the member's symbol.
     let contextOfMember =
         lazy
@@ -296,6 +309,7 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
         | DTag("redundantTypeName", DInt node) -> Ok (DBool(model.RedundantTypeNames.Contains node))
         | DTag("docComments", _) -> Ok (DList(model.DocComments.Value |> List.map docComment))
         | DTag("isContext", DText name) -> Ok (DBool(model.TypeDefs |> Map.tryFind name |> Option.exists _.IsContext))
+        | DTag("contextNamed", DText name) -> Ok (contextNames.Value |> Map.tryFind name |> Option.map DText |> option "none")
         | DTag("contextOfMember", DInt node) ->
             Ok (model.References |> Map.tryFind node |> Option.bind contextOfMember.Value.TryFind |> Option.map DText |> option "none")
         | DTag("instanceDefinitions", _) -> Ok (DList(instanceDefinitions.Value |> List.map DText))

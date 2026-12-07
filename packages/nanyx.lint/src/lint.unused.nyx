@@ -380,9 +380,9 @@ def usedIn: [Analysis] Expr -> list(string) = { value ->
   list.flatten([ofCallee, ofDefs, members])
 }
 
---| The name of the context a type written in a def's contexts names, if it names one the module
-  knows: not a context variable.
-def contextNamed: [Analysis] TypeExpr -> #some(string) | #none = { context ->
+--| The name of the context a type written in a def's contexts names, as written, if it names one
+  the module knows: not a context variable.
+def writtenContext: [Analysis] TypeExpr -> #some(string) | #none = { context ->
   def name =
     match context.kind
       | #name(n) -> #some(n)
@@ -392,6 +392,12 @@ def contextNamed: [Analysis] TypeExpr -> #some(string) | #none = { context ->
   match name
     | #some(n) -> (if isContext(n) then #some(n) else #none)
     | #none -> #none
+}
+
+--| The one name of the context `name` names, whichever name the module writes it by (see
+  [`Analysis`]'s `contextNamed`), or `name` itself where it names none.
+def oneName: [Analysis] string -> string = { name ->
+  contextNamed(name) ?? name
 }
 
 --| A def that isn't exported, whose value is a lambda, with its name, its signature and its
@@ -467,14 +473,16 @@ export def unusedContexts: [Analysis] Module -> list(Report) = { m ->
   def reportsOf: string, TypeExpr, Expr -> list(Report) = { name, annotation, value ->
     match annotation.kind
       | #withContexts(w) ->
-        def used = usedIn(value)
+        -- A context is compared by its one name, which an import's list and a qualified name both
+        -- give (#3622).
+        def used = list.map(usedIn(value), oneName)
 
         list.filterMap(
           w.contexts
           { context ->
-            match contextNamed(context)
+            match writtenContext(context)
               | #some(contextName) ->
-                if context.span.start >= 0 and not list.contains(used, contextName) then
+                if context.span.start >= 0 and not list.contains(used, oneName(contextName)) then
                   def fix = (
                     title = "Remove `{contextName}`"
                     edits = [removing(annotation.span, w.contexts, w.inner, context)]
