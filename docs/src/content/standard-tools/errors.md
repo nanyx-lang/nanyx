@@ -83,8 +83,17 @@ messages say what the mistake is and what to write instead.
 def total = (1 + 2  -- error NYX0001: the closing parenthesis is missing
 ```
 
+A line that gives a name already bound a new value with `=`, as `x = 20` does after `def x = 10`, says that a def can't be
+reassigned: the value a def binds never changes.
+
+```nanyx
+def x = 10
+x = 20  -- error NYX0001: A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`
+```
+
 To fix it, write what the message says is expected. When the position is at the end of the file, a bracket or brace
-is usually left open further up.
+is usually left open further up. To give a name a new value, bind a new name with `def`, or, inside a `memory` block,
+make it a cell with `mut` and change it with `:=` ([Memory](../advanced/memory)).
 
 # NYX0002: File not found
 

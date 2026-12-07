@@ -22,7 +22,7 @@ Once a value is bound, it cannot be reassigned:
 
 ```nanyx
 def x = 10
-x = 20  -- ✗ error NYX0001: cannot reassign a value
+x = 20  -- ✗ error NYX0001: A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`
 ```
 
 > **Mutation:** In Nanyx mutation is considered an advanced topic and makes use of a context called `Memory`. Inside a `memory { ... }` block, `mut total = 0` makes a cell, and `total := total + 1` changes what it holds; a `def` without `mut` still cannot be reassigned. See [Memory](../advanced/memory) for more on how mutation works and how to use it safely.
