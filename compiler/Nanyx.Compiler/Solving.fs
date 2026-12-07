@@ -210,6 +210,17 @@ module Solving =
     let unify (constraints: ConstraintSet) : Result<Subst, string * SourceSpan> =
         unifyDetailed constraints |> Result.mapError (fun (message, span, _) -> messageText Map.empty message, span)
 
+    /// Solves `constraints` from the start, as `unify` would with nothing solved before, neither reading nor filling
+    /// what this thread solved lately. For a question asked once of a list made for it, a constraint or two in front of
+    /// a module's (`agreeing`): solved on top of a list solved lately, the answer could depend on what was solved
+    /// before, as the two solve the constraints in another order (#3705), and solving the same question twice could
+    /// give two answers (#3702).
+    let unifyFresh (constraints: ConstraintSet) : Result<Subst, string * SourceSpan> =
+        fullSolves.Value |> Option.iter (fun count -> count.Value <- count.Value + 1)
+        unifyFrom empty 0 constraints
+        |> Result.map (fun (subst, _, _) -> subst)
+        |> Result.mapError (fun (message, span, _) -> messageText Map.empty message, span)
+
     /// Each variable of the expected sides of `constraints`, once: of a call's argument's constraint, those of the
     /// parameter's type, which the argument would have fixed.
     let private expectedVars (constraints: ConstraintSet) : TyVar list =

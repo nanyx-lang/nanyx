@@ -13,7 +13,16 @@ let cannot message = raise (CannotLower message)
 let rec freeVars (ty: Ty) : int list =
     match ty with
     | TyVar v -> [ v.Id ]
-    | TyFunc(input, output, _) -> freeVars input @ freeVars output
+    // The arguments of a parameterised context the function requires are its types too: a variable only one of them
+    // has, `a` in `([Pushed(a)] () -> ()) -> int`, is what the function's caller passes the context's members at
+    // (#3963). A scope and a context variable are not.
+    | TyFunc(input, output, contexts) ->
+        let ofContexts =
+            contexts
+            |> List.collect (function
+                | TyApply(_, args) -> args |> List.filter (function TyScope _ -> false | _ -> true) |> List.collect freeVars
+                | _ -> [])
+        freeVars input @ freeVars output @ ofContexts
     | TyContexts _ -> []
     // What a nominal type is made from has no variables its arguments don't have, and what one that names itself is
     // made from has the contexts it carries as a value (see `RecursiveNominals`).
@@ -397,6 +406,17 @@ and private bindContexts (bindings: Map<int, Ty>) (contexts: Ty list) (contexts'
             | TyApply(name, args), TyApply(name', args') -> name = name' && args.Length = args'.Length && not (freeVars namedContext).IsEmpty
             | _ -> false)
     let others = concreteContexts contexts' |> List.filter (fun context -> not (List.contains context named || instanceOfNamed context))
+    // A named context's arguments are bound to those of the one context of its name the instance requires: `a` in
+    // `[Pushed(a)]` is `int` where the instance requires `Pushed(int)` (#3963).
+    let bindings =
+        named
+        |> List.fold (fun acc context ->
+            match context with
+            | TyApply(name, args) when not (freeVars context).IsEmpty ->
+                match contexts' |> List.filter (function TyApply(name', args') -> name' = name && args'.Length = args.Length | _ -> false) with
+                | [ TyApply(_, args') ] -> List.fold2 bindScheme acc args args'
+                | _ -> acc
+            | _ -> acc) bindings
     contexts
     |> List.choose (function TyVar v -> Some v | _ -> None)
     |> List.mapi (fun index v -> v, (if index = 0 then others else []))

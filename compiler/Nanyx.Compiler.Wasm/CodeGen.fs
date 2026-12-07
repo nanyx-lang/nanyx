@@ -429,6 +429,7 @@ let private coreIrContextParameters
     (definitionTypes: Map<string, Ty>)
     (declaredContexts: Map<string, Ty list>)
     (exprTypes: Map<NodeId, Ty>)
+    (liftedFrom: string -> Expression list)
     (name: string) =
     // The function's own type variables, by the names its annotation gives them. A context's associated type may be
     // written only in the contexts, `elem` in `[Iter(c)] c -> int`; one its parameters or result write is that one.
@@ -457,11 +458,16 @@ let private coreIrContextParameters
             | _ -> TypeExpr.children typeExpr |> List.collect written
         signature |> Option.map (written >> Set.ofList) |> Option.defaultValue Set.empty
     let argumentTy = writtenArgumentType (definitionTypes |> Map.tryFind name |> Option.map namedVars |> Option.defaultValue []) annotated
-    // The variables its body's types name, by name.
+    // The variables its body's types name, by name, and those of the lambdas lifted out of it, where a member may be
+    // called, as `each` is in a `memory` block.
     let bodyVars =
         lazy (
             match defs |> List.tryFind (fun (defName, _, _) -> defName = name) with
-            | Some (_, _, value) -> SyntaxTree.expressionsWithin value |> List.choose (fun expr -> exprTypes |> Map.tryFind expr.Id) |> List.collect namedVars
+            | Some (_, _, value) ->
+                value :: liftedFrom name
+                |> List.collect SyntaxTree.expressionsWithin
+                |> List.choose (fun expr -> exprTypes |> Map.tryFind expr.Id)
+                |> List.collect namedVars
             | None -> [])
     let contextTypes = functionContextTypes |> Map.tryFind name |> Option.defaultValue []
     // The names of the associated types its contexts write, which another of its contexts may name too, as
@@ -499,8 +505,10 @@ let private coreIrContextParameters
                     // the body has neither, as an unannotated def's body names none, and its signature writes it, as the
                     // inferred `[Iterable(a, b)] a -> Sequence(b)` does, it is a variable of the name the context writes,
                     // apart from the def's own, which each call binds by that name too: held boxed, it would not be the
-                    // type a member known at the call has it at (`list.loop`'s `a`). One the signature leaves out, `item`
-                    // in `[Each(c, item)] c -> int`, no call binds, so it is held boxed, as a member's own type variables are.
+                    // type a member known at the call has it at (`list.loop`'s `a`). The body's types include those of
+                    // the lambdas lifted out of it, where a member is often called, as `each` is in a `memory` block, so
+                    // one the signature leaves out, `item` in `[Each(c, item)] c -> int`, is found there (#3603). One
+                    // nothing names, which no call binds, is held boxed, as a member's own type variables are.
                     let firstAssociated = info.Parameters.Length - info.AssociatedTypes.Length
                     let bodyVar (varName: string) = bodyVars.Value |> List.tryFind (fst >> (=) varName) |> Option.map snd
                     let argumentTys =
@@ -762,7 +770,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
               DefinitionTypes = typed.Types
               ContextParameters =
                 functionContextRequirements
-                |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts allExprTypes name)
+                |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts allExprTypes (LambdaLifting.liftedFrom liftedOrigins) name)
               ContextArguments =
                 fun name callId scopeKeys passed ->
                     try

@@ -93,3 +93,18 @@ export def (low, high) = (1, 2)
 def used = helper(low + high)
 """
     Assert.Empty(reported source)
+
+[<Fact>]
+let ``A test build's def that runs the package's tests is not reported (#3555)`` () =
+    use package =
+        new TempPackage(
+            [ "demo.nyxp", """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], host = (package = "nanyx.cli.host"))"""
+              "main.nyx", "module main\n\n@entry\ndef main = {\n  println(\"hi\")\n}\n\n@test\ndef `adds` = {\n  assert(1 + 1 == 2)\n}\n" ]
+        )
+    let store = SeededPackages.user ()
+    match Package.findIn store package.Root with
+    | Result.Ok found ->
+        let build = Package.testBuild store false (Package.withLinters (makeLinter store) found) |> Result.defaultWith failwith
+        let diagnostics = build.Diagnostics @ (build.Results |> List.collect (snd >> _.Diagnostics))
+        Assert.Empty(diagnostics |> List.map (fun d -> d.Code + " " + d.Message))
+    | Result.Error errors -> failwith (String.concat "\n" errors)

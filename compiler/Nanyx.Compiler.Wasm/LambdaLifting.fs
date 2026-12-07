@@ -34,6 +34,10 @@ type LiftedOrigin =
 /// A local def whose value is a lambda: its name, and where its `def` statement is written.
 and LocalDefinition = { Name: string; Statement: SourceSpan }
 
+/// The lambdas, as written, that lifting took out of the definition `owner`, of those `origins` gives.
+let liftedFrom (origins: Map<string, LiftedOrigin>) (owner: string) : Expression list =
+    origins |> Map.values |> Seq.filter (fun origin -> origin.Owner = owner) |> Seq.map _.Lambda |> List.ofSeq
+
 /// `ty` with the type parameters of a context replaced by the arguments of one of its instances.
 let rec private substituteTypeParameters (arguments: Map<string, TypeExpr>) (ty: TypeExpr) : TypeExpr =
     let recur = substituteTypeParameters arguments

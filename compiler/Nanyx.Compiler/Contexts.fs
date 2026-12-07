@@ -810,25 +810,28 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
         match qualifiedName.LastIndexOf '.' with
         | dot when dot > 0 -> Some (qualifiedName.Substring(0, dot))
         | _ -> None
-    let inScopeAs (ctx: TypeExpr) (memberName: Identifier) =
+    // Only the member itself, where it is known, or the ambient instance's: `list.loop`, attached to `list`, is not
+    // `Iterable`'s `loop` in scope for `list.fromIterable` (#3603).
+    let inScopeAs (ctx: TypeExpr) (memberName: Identifier) (symbol: SymbolId option) =
         let ctxQualifier =
             match ctx.Kind with
             | TypeName ctxName
             | TypeApply(ctxName, _) -> qualifier ctxName
             | _ -> None
+        let isMember (scheme: TypeScheme) = symbol.IsNone || scheme.Symbol = symbol
         if (TypeEnv.tryFind memberName env).IsSome then
             memberName
         else
             [ qualifier name; ctxQualifier ]
             |> List.choose id
             |> List.map (fun prefix -> $"{prefix}.{memberName}")
-            |> List.tryFind (fun qualified -> (TypeEnv.tryFind qualified env).IsSome)
+            |> List.tryFind (fun qualified -> TypeEnv.tryFind qualified env |> Option.exists isMember || isAmbientMember env state qualified)
             |> Option.defaultValue memberName
     let requiredMembers =
         contexts
         |> List.map (fun ctx ->
             let members, _ = collectContextMembers state ctx
-            ctx, members |> List.map (fun (memberName, _, _) -> inScopeAs ctx memberName))
+            ctx, members |> List.map (fun (memberName, _, symbol) -> inScopeAs ctx memberName symbol))
     let isCarried (ctx: TypeExpr) =
         match ctx.Kind with
         | TypeName ctxName
@@ -896,7 +899,7 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
                 | Some info when info.IsContext && info.IsNominal ->
                     let members, _ = collectContextMembers state ctx
                     let isOther (memberName, _, symbol: SymbolId option) =
-                        match TypeEnv.tryFind (inScopeAs ctx memberName) env with
+                        match TypeEnv.tryFind (inScopeAs ctx memberName symbol) env with
                         | Some scheme -> symbol.IsSome && scheme.Symbol <> symbol
                         | None -> false
                     if members |> List.exists isOther then Some (ctxName, info) else None
@@ -920,6 +923,33 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
             | TypeApply(ctxName, _) -> state.UnprovidedContexts |> Map.tryFind ctxName |> Option.map (fun hostImport -> ctxName, hostImport)
             | _ -> None)
         |> List.distinct
+    // A context without parameters that is available here, as the def declares it or the host provides it, one of
+    // whose members is in scope by its name as another context's: the backend passes such a member by its name alone,
+    // so it would pass the other's (#3480). The context, the other, and the member.
+    let shared =
+        let declared =
+            match state.ContextScope with
+            | DefScope(defName, _) -> state.ContextRequirements |> Map.tryFind defName |> Option.defaultValue []
+            | _ -> []
+            |> List.choose (fun ctx -> match ctx.Kind with TypeName ctxName -> Some ctxName | _ -> None)
+            |> Set.ofList
+        let available = Set.union declared (ambientContexts state)
+        contexts
+        |> List.tryPick (fun ctx ->
+            match ctx.Kind, ctx.Kind |> function TypeName ctxName -> tryFindTypeDef ctxName state | _ -> None with
+            | TypeName ctxName, Some info when available.Contains ctxName && info.IsContext && info.Parameters.IsEmpty ->
+                info.Members
+                |> Map.toList
+                |> List.tryPick (fun (memberName, own) ->
+                    match TypeEnv.tryFind memberName env |> Option.bind _.Symbol with
+                    | Some symbol when symbol <> own ->
+                        state.TypeDefs
+                        |> Map.tryPick (fun otherName other ->
+                            if other.IsContext && TypeDefInfo.nominalId other <> TypeDefInfo.nominalId info && other.Members |> Map.exists (fun _ id -> id = symbol) then
+                                Some (ctxName, otherName, memberName)
+                            else None)
+                    | _ -> None)
+            | _ -> None)
     if reportMissing && not unprovided.IsEmpty then
         let hostImport = snd unprovided.Head
         let contextsText =
@@ -938,6 +968,12 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
         let message =
             $"'{name}' requires the context '{ctxName}', which is not available here: '{ctxName}' is {kind}, so only an instance its own module makes serves for it, not another context with the same members"
         Error [ Diagnostics.at DiagnosticCodes.MissingContextMembers span message |> Diagnostics.about ctxName ]
+    elif reportMissing && shared.IsSome then
+        let ctxName, other, memberName = shared.Value
+        let message =
+            $"'{name}' requires the context '{ctxName}', but '{memberName}' here is the member of '{other}', which has one of the same name: "
+            + $"the WebAssembly backend can't pass two contexts' members of one name yet, so rename one of them"
+        Error [ Diagnostics.at DiagnosticCodes.ContextsShareMember span message |> Diagnostics.about ctxName ]
     elif missing.IsEmpty || not reportMissing then
         // Every member is in scope, but one the ambient instance supplies is only available where its context is.
         requiredMembers

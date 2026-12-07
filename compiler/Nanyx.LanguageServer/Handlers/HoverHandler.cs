@@ -67,6 +67,7 @@ public sealed class HoverHandler : HoverHandlerBase
         var info = CompilerHover.unitAt(compiled, offset)
             ?? CompilerHover.builtInTypeAt(compiled, offset)
             ?? Definition.typeDefinitionAt(_settings.TypeNotation, lastGood.FileName, compiled, offset)
+            ?? CompilerHover.importedValueAt(_settings.TypeNotation, lastGood.FileName, compiled, offset)
             ?? CompilerHover.holeAt(_settings.TypeNotation, compiled, offset)
             ?? CompilerHover.typeAt(_settings.TypeNotation, compiled, offset);
         if (info is null || document.FromLastGood(info.Value.Span.Start, info.Value.Span.End) is not { } span)

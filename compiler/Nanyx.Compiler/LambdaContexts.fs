@@ -185,6 +185,11 @@ let private settleUseWithin (env: TypeEnv) (state: InferState) (ctx: Ty) : Infer
                 && instanceArgs.Length = argTys.Length
                 && instanceArgs |> List.exists (TypeEnv.freeTyVars >> Set.isEmpty >> not) ->
                 let pairs = List.zip instanceArgs argTys
+                // Solved on top of the module's list as it was solved lately, not afresh (see `Solving.unifyFresh`): the
+                // instance's variable is a union of the tags the calls before this one gave it, which solving the module's
+                // list first makes it, and this call's tags join (`FilledArgumentInstances` tests). Solved afresh, this
+                // call's would bind it first, and the earlier calls' would not fit. Its answer may depend on what was
+                // solved before (#3705, #3974).
                 match Solving.unify ((pairs |> List.map (fun (instanceArg, argTy) -> instanceArg, argTy, Equal, SourceSpan.none)) @ Solving.agreeing state.Constraints) with
                 | Ok _ -> Some (pairs |> List.fold (fun current (instanceArg, argTy) -> addConstraint instanceArg argTy current) state)
                 | Error _ -> None

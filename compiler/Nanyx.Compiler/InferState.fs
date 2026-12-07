@@ -1021,7 +1021,7 @@ let internal annotationsAt (origin: SourceSpan) (state: InferState) : (SourceSpa
         noted
         |> List.filter (fun (_, declared, _) ->
             let others = fromThere |> List.filter (fun (_, right, _, _) -> right <> declared)
-            others.Length < fromThere.Length && Solving.unify (others @ agreeing.Value) |> Result.isOk)
+            others.Length < fromThere.Length && Solving.unifyFresh (others @ agreeing.Value) |> Result.isOk)
         |> List.map (fun (written, _, label) -> written, label)
     | None -> []
 
