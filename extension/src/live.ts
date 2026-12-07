@@ -75,6 +75,8 @@ export interface LiveTests {
   /** How many are marked `@test(#io)`, which run with the real `Console`, `Env` and `FileSystem`. */
   io: number;
   last?: { passed: number; failed: number };
+  /** Whether they are the whole script's or package's, of which a save re-runs those the change reaches. */
+  wholeTarget?: boolean;
 }
 
 /**
@@ -94,15 +96,26 @@ export function liveArguments(target: string, dbgTo: string, show: LiveShow = "d
 }
 
 /**
- * The arguments of `nanyx test --watch` for live mode's task for the tests of `file`, each stopped after
- * `timeoutSeconds` (`nanyx.live.timeLimit`), recording which places each test runs when `coverage`
- * (`nanyx.testing.coverage`).
+ * The arguments of `nanyx test --watch` for live mode's task for the tests of `subject`, a file or, with `impacted`, a
+ * package's directory or a script, each stopped after `timeoutSeconds` (`nanyx.live.timeLimit`), recording which places
+ * each test runs when `coverage` (`nanyx.testing.coverage`). With `impacted`, each run runs only the tests a change
+ * reaches (`nanyx test --impacted`), which records coverage too.
  */
-export function liveTestArguments(file: string, timeoutSeconds: number, coverage = false): string[] {
-  return ["test", "--watch", "--format", "json", "--files-in-memory", ...(coverage ? ["--coverage"] : []), "--timeout", String(timeoutSeconds), file];
+export function liveTestArguments(subject: string, timeoutSeconds: number, coverage = false, impacted = false): string[] {
+  const recording = impacted ? ["--impacted"] : coverage ? ["--coverage"] : [];
+  return ["test", "--watch", "--format", "json", "--files-in-memory", ...recording, "--timeout", String(timeoutSeconds), subject];
 }
 
-/** What a task of live mode is called, in VS Code's list of running tasks: its run's, or `file`'s tests'. */
+/**
+ * What live mode's task for tests runs, given whether it runs what a change reaches (`impacted`): with it, the tests of
+ * the whole script or package `target`, of which a save re-runs those the change reaches; without it, an older
+ * compiler's, the tests written in `file` alone.
+ */
+export function testsSubjectOf(target: LiveTarget, file: string, impacted: boolean): string {
+  return impacted ? target.target : file;
+}
+
+/** What a task of live mode is called, in VS Code's list of running tasks: its run's, or `testsOf`'s tests'. */
 export function taskName(target: LiveTarget, testsOf?: string): string {
   return testsOf === undefined ? `Nanyx live: ${target.name}` : `Nanyx live tests: ${path.basename(testsOf)}`;
 }
@@ -195,10 +208,17 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
   }
   if (hasTests) {
     const last = tests.last ? `, last run: ${tests.last.passed} passed, ${tests.last.failed} failed` : "";
+    const reaches = "a save re-runs those its change reaches (nanyx test --impacted)";
     rows.push({
       label: "Tests",
-      description: `${tests.count} in this file${last}`,
-      tooltip: testsAreOn ? "Their task re-runs them on every save, in the Testing view." : "They re-run on every save once live mode is started."
+      description: `${tests.count} in this ${tests.wholeTarget ? target.kind : "file"}${last}`,
+      tooltip: tests.wholeTarget
+        ? testsAreOn
+          ? `Their task watches them all: ${reaches}, in the Testing view.`
+          : `Once live mode is started, ${reaches}.`
+        : testsAreOn
+          ? "Their task re-runs them on every save, in the Testing view."
+          : "They re-run on every save once live mode is started."
     });
     if (tests.io > 0) {
       rows.push({

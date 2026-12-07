@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
 import * as path from "path";
-import { heldBackBy, isOn, liveArguments, liveTestArguments, packageDirectoryOf, rowsOf, showRow, targetOf, taskName, testsOn, watchMark } from "../live";
+import { heldBackBy, isOn, liveArguments, liveTestArguments, packageDirectoryOf, rowsOf, showRow, targetOf, taskName, testsOn, testsSubjectOf, watchMark } from "../live";
 
 const printing = { entry: "statements" as const, contexts: ["Console"] };
 const fetching = { entry: "statements" as const, contexts: ["Console", "Http", "Env"] };
@@ -143,4 +143,29 @@ test("the sidebar says how many tests the file has, how their last run went, and
     ]
   );
   assert.equal(rowsOf(target, { entry: null, contexts: [] }, false, { count: 3, io: 0 }, false)[0].label, "Live mode is off");
+});
+
+test("the sidebar says the tests are the package's when a save re-runs those its change reaches", () => {
+  const target = targetOf("/work/app/src/geometry.nyx", "/work/app");
+  const rows = rowsOf(target, { entry: null, contexts: [] }, false, { count: 22, io: 0, last: { passed: 3, failed: 0 }, wholeTarget: true }, true);
+  assert.deepEqual(rows[1].description, "22 in this package, last run: 3 passed, 0 failed");
+  assert.match(rows[1].tooltip ?? "", /nanyx test --impacted/);
+});
+
+test("the task of a package's tests runs the whole package's, the tests a change reaches, and an older compiler's a file's", () => {
+  const target = targetOf("/work/app/src/geometry.nyx", "/work/app");
+  assert.equal(testsSubjectOf(target, "/work/app/src/geometry.nyx", true), "/work/app");
+  assert.equal(testsSubjectOf(target, "/work/app/src/geometry.nyx", false), "/work/app/src/geometry.nyx");
+  assert.deepEqual(liveTestArguments("/work/app", 10, true, true), [
+    "test",
+    "--watch",
+    "--format",
+    "json",
+    "--files-in-memory",
+    "--impacted",
+    "--timeout",
+    "10",
+    "/work/app"
+  ]);
+  assert.equal(taskName(target, "/work/app"), "Nanyx live tests: app");
 });

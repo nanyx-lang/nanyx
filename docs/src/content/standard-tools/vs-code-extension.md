@@ -458,21 +458,26 @@ The values, a live run's, a test's or a [replayed trace](#traces)'s, are drawn i
 A save while a run is still going stops it and starts another. A program that never ends runs until the next save, or
 until you stop its task.
 
-Live mode re-runs a file's [tests](../tour/attributes#test) on a save too, with the same switch, in a task of their
-own, **Nanyx live tests: <file>**, that runs [`nanyx test --watch`](./command-line#nanyx-test) on the file: the tests
-written in it, as the [Testing](#testing) view runs them, so its results update there and each test's `dbg` values
-show in the editor, with their [coverage](#coverage) marks, and its terminal shows each test's outcome. A file whose tests live mode is on for starts its task
-when you start live mode with it open, or save it. Only the saved file's own tests re-run, not those of other files that import its module. Tests are
+Live mode re-runs [tests](../tour/attributes#test) on a save too, with the same switch, in a task of their own,
+**Nanyx live tests: <name>**, that runs [`nanyx test --watch --impacted`](./command-line#coverage) on the whole script
+or package. Each save re-runs every test of it that the change reaches, wherever the test is written: a test that ran
+a function you changed, or that ran in a file where you changed something else, such as a type or an import, and any
+new test. The tests the change doesn't reach don't run, and keep their results. The tests run as the
+[Testing](#testing) view runs them, so their results update there and each test's `dbg` values show in the editor,
+with their [coverage](#coverage) marks, and the task's terminal shows each test's outcome. The task starts when you
+start live mode on a file of a script or package with tests, or save one. With `nanyx.testing.coverage` off, or a
+compiler older than 0.79.0, nothing tells what a change reaches, so the task is the saved file's, **Nanyx live tests: <file>**, and runs the tests
+written in that file alone. Tests are
 safe to re-run by themselves, so they do unless live mode is turned off for the file's script or package: every test
 runs with a `Console` whose output is kept and whose input is empty, a seeded `Random` and `Async`, and a live run keeps
 a `@test(#io)` test's files in memory over the real ones ([`nanyx test --files-in-memory`](./command-line#nanyx-test)),
-so it reads the real files and writes none, while its `Env` is only read. The view says how many tests the file has,
-how the last live run of them went, and that its `#io` tests' files are in memory. A save while they are still running
+so it reads the real files and writes none, while its `Env` is only read. The view says how many tests the script or
+package has, how the last live run of them went, and that its `#io` tests' files are in memory. A save while they are still running
 stops the run and starts another, and a test that runs longer than `nanyx.live.timeLimit` seconds is stopped and fails.
 
 | Setting | Default | What it does |
 |---------|---------|--------------|
-| `nanyx.live.timeLimit` | 10 | How many seconds each test may run, in live mode's task for a file's tests, before it is stopped and fails (`nanyx test --timeout`). |
+| `nanyx.live.timeLimit` | 10 | How many seconds each test may run, in live mode's task for tests, before it is stopped and fails (`nanyx test --timeout`). |
 | `nanyx.live.show` | `dbg` | What a live run shows in the editor: `dbg`, what each `dbg` writes, or `every`, every value its code binds or gives as well. |
 
 # Debugging
@@ -621,8 +626,9 @@ A line with nothing to run, such as a comment or a type, has no mark. A line is 
 test may run: the arm of a `match` on it, not the `match` around it. The marks show what each test's latest run that
 recorded coverage ran, so after a run of one test, the other tests' marks stay as they were. A file's marks are taken
 down when you edit it, as its lines no longer line up, and come back with the next run that reports it, as live mode's
-does on save. When a file's code has changed, the runs before no longer name its lines, so only the tests that ran
-since mark it. **Nanyx: Show or hide test coverage** shows or hides the marks.
+does on save. A run gives every test's last coverage, as the project keeps it, moved with its code, so a test that
+didn't run again keeps its marks where its code is now (needs compiler 0.79.0 or later; with an older one, only the
+tests that ran since a file's code changed mark it). **Nanyx: Show or hide test coverage** shows or hides the marks.
 
 **Run with Coverage**, the Testing view's coverage button, runs the tests as the play button does and fills VS Code's own
 coverage view too: the **Test Coverage** view, with how much of each file the tests ran, and coverage in the editor,
@@ -635,7 +641,7 @@ button and live mode. Needs compiler 0.79.0 or later; with an older one, tests r
 
 | Setting | Default | What it does |
 |---------|---------|--------------|
-| `nanyx.testing.coverage` | on | Record which lines each test runs, when tests run from the Testing view or in live mode, and mark them. **Run with Coverage** records it whatever this says. |
+| `nanyx.testing.coverage` | on | Record which lines each test runs, when tests run from the Testing view or in live mode, and mark them. Live mode then re-runs, on each save, the tests of the whole script or package that the change reaches; off, it re-runs the saved file's own tests. **Run with Coverage** records it whatever this says. |
 
 ## Traces
 

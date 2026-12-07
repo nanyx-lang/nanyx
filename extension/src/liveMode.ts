@@ -8,7 +8,7 @@ import { DbgHit, HitReader, parseHit } from "./dbgValues";
 import { DbgView } from "./dbgView";
 import { EnteredReport, parseChannelLine } from "./entered";
 import { EnteredView } from "./enteredView";
-import { isOn, LiveInfo, liveArguments, LiveShow, LiveTarget, liveTestArguments, LiveTests, packageDirectoryOf, Row, rowsOf, targetOf, taskName, testsOn } from "./live";
+import { isOn, LiveInfo, liveArguments, LiveShow, LiveTarget, liveTestArguments, LiveTests, packageDirectoryOf, Row, rowsOf, targetOf, taskName, testsOn, testsSubjectOf } from "./live";
 import { watchTask } from "./liveTask";
 import { TestExplorer } from "./testController";
 import { liveTestLine } from "./tests";
@@ -35,8 +35,11 @@ const settingsKey = "nanyx.liveMode";
 /** How often a live run's `dbg` file is read for what it has written since. */
 const readEvery = 200;
 
-/** The key of live mode's task for the tests written in `file`, apart from a script's run's, whose key is its path. */
-const testsKey = (file: string) => `tests:${file}`;
+/**
+ * The key of live mode's task for the tests of `subject`, a file, or a script or package whose task runs what a change
+ * reaches, apart from a script's run's, whose key is its path.
+ */
+const testsKey = (subject: string) => `tests:${subject}`;
 
 /** A task of live mode: the task, its running execution once it has started, and whether live mode is stopping it. */
 interface LiveTask {
@@ -70,6 +73,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
   /** The live tasks, by their target's key for a run's, and by `testsKey` for a file's tests'. */
   private readonly tasks = new Map<string, LiveTask>();
   private readonly lastTests = new Map<string, { passed: number; failed: number }>();
+  /** Whether the tests' task ran what a change reaches, as last asked (see `runsImpacted`), for the view to say. */
+  private impactedKnown = false;
   private readonly disposables: vscode.Disposable[] = [];
   private view: vscode.TreeView<Row> | undefined;
   private restored = false;
@@ -150,6 +155,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
 
   /** Asks the language server what the active file's entry point is, and shows it. */
   async refresh(): Promise<void> {
+    await this.runsImpacted();
     const active = this.activeTarget();
     if (active) {
       const info = await this.infoOf(active.document);
@@ -246,7 +252,9 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     const file = active.document.fileName;
     const tests = this.testsOf(file);
     const hasEntry = info !== undefined && info.entry !== null;
-    if (!hasEntry && tests.count === 0) {
+    const impacted = await this.runsImpacted();
+    const anyTests = this.hasTests(active.target, file, impacted);
+    if (!hasEntry && !anyTests) {
       void vscode.window.showInformationMessage(`${active.target.name} has no entry point or tests to run.`);
       return;
     }
@@ -255,7 +263,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     if (hasEntry) {
       await this.startRun(active.target, true);
     }
-    if (tests.count > 0) {
+    if (anyTests) {
       await this.startTests(active.target, file, !hasEntry);
     }
   }
@@ -278,7 +286,9 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
   /** Brings the terminal of the active file's live task, its run's or its tests', to the front. */
   private showTerminal(): void {
     const active = this.activeTarget();
-    const task = active && (this.tasks.get(active.target.key) ?? this.tasks.get(testsKey(active.document.fileName)));
+    const task =
+      active &&
+      (this.tasks.get(active.target.key) ?? this.tasks.get(testsKey(active.document.fileName)) ?? this.tasks.get(testsKey(active.target.target)));
     if (!task) {
       void vscode.window.showInformationMessage("Live mode isn't on for this file: start it with Nanyx: Start live mode.");
       return;
@@ -291,9 +301,32 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     vscode.window.terminals.find((terminal) => terminal.name === task.name || terminal.name.endsWith(task.name))?.show(true);
   }
 
-  /** The tests written in `file`, as the Testing view last listed them, and how its last live run of them went. */
+  /**
+   * The tests live mode runs for `file`, as the Testing view last listed them, and how its last live run of them went:
+   * the whole script's or package's, when its task runs what a change reaches, as it did when last asked, or else the
+   * file's own.
+   */
   private testsOf(file: string): LiveTests {
-    return { ...this.tests.testsOf(file), last: this.lastTests.get(file) };
+    const target = targetOf(file, packageDirectoryOf(file));
+    return this.impactedKnown
+      ? { ...this.tests.testsOfRoot(target.target), last: this.lastTests.get(target.target), wholeTarget: true }
+      : { ...this.tests.testsOf(file), last: this.lastTests.get(file) };
+  }
+
+  /**
+   * Whether live mode's task for tests runs what a change reaches, of the whole script or package, as a compiler with
+   * `nanyx test --impacted` can while runs record coverage (`nanyx.testing.coverage`), or else only the saved file's
+   * own tests.
+   */
+  private async runsImpacted(): Promise<boolean> {
+    const executable = this.compiler();
+    this.impactedKnown = executable !== undefined && (await this.tests.runsImpacted(executable));
+    return this.impactedKnown;
+  }
+
+  /** Whether live mode has tests to run for `file` of `target`: the file's own, or, with `impacted`, the whole target's. */
+  private hasTests(target: LiveTarget, file: string, impacted: boolean): boolean {
+    return (impacted ? this.tests.testsOfRoot(target.target) : this.tests.testsOf(file)).count > 0;
   }
 
   /**
@@ -318,8 +351,11 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     if (isOn(this.infos.get(target.key), setting) && !this.tasks.has(target.key)) {
       await this.startRun(target, false);
     }
-    // A file's own tests: the tests of the modules that import it aren't re-run (#3157).
-    if (testsOn(this.testsOf(document.fileName), setting) && !this.tasks.has(testsKey(document.fileName))) {
+    // The tests a change reaches, of the whole script or package, which its task's watch finds itself; with an older
+    // compiler, the file's own tests alone.
+    const impacted = await this.runsImpacted();
+    const subject = testsSubjectOf(target, document.fileName, impacted);
+    if (setting === true && this.hasTests(target, document.fileName, impacted) && !this.tasks.has(testsKey(subject))) {
       await this.startTests(target, document.fileName, false);
     }
   }
@@ -407,9 +443,11 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
    */
   private async startTests(target: LiveTarget, file: string, reveal: boolean): Promise<void> {
     const executable = this.compiler();
-    // Asked first, so that nothing waits between seeing no task running and starting one.
-    const coverage = executable !== undefined && (await this.tests.recordsCoverage(executable));
-    const running = this.tasks.get(testsKey(file));
+    // Asked first, so that nothing waits between seeing no task running and starting one. A compiler that records
+    // coverage runs what a change reaches, of the whole script or package.
+    const impacted = await this.runsImpacted();
+    const subject = testsSubjectOf(target, file, impacted);
+    const running = this.tasks.get(testsKey(subject));
     if (running) {
       if (reveal) {
         this.reveal(running);
@@ -420,14 +458,15 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       return;
     }
     const limit = vscode.workspace.getConfiguration("nanyx").get<number>("live.timeLimit", 10);
-    const watch = this.tests.liveWatch(file);
-    const name = taskName(target, file);
-    const task = watchTask(name, testsKey(file), executable, liveTestArguments(file, limit, coverage), path.dirname(file), {
+    const watch = this.tests.liveWatch(subject, impacted);
+    const name = taskName(target, subject);
+    const directory = impacted ? target.directory : path.dirname(file);
+    const task = watchTask(name, testsKey(subject), executable, liveTestArguments(subject, limit, impacted, impacted), directory, {
       started: () => watch.started(),
       ended: () => {
         const counts = watch.ended();
         if (counts) {
-          this.lastTests.set(file, counts);
+          this.lastTests.set(subject, counts);
           this.changed.fire();
         }
       },
@@ -436,7 +475,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
         return liveTestLine(line);
       }
     });
-    await this.execute(testsKey(file), { name, target, stopping: false, ended: () => void watch.ended() }, task, reveal);
+    await this.execute(testsKey(subject), { name, target, stopping: false, ended: () => void watch.ended() }, task, reveal);
   }
 
   /** Runs `task`, live mode's `live`, kept by `key`, its terminal brought to the front if `reveal`. */

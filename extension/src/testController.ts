@@ -117,6 +117,8 @@ interface RunState {
   ended: Set<string>;
   /** The files whose coverage points it reported, with `--coverage`. */
   covered: Set<string>;
+  /** Whether its tests are those its `start` says a change reaches (`--impacted`), not those it was asked to run. */
+  impactedOnly?: boolean;
 }
 
 /** What the explorer knows of a package, or a script: where `nanyx test` runs it, and its modules' tests. */
@@ -151,8 +153,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   /** The refresh running last, and what cancels its listings, which a newer one does. */
   private generation = 0;
   private listingsCancelled: vscode.CancellationTokenSource | undefined;
-  /** Whether each compiler, by its executable, can record coverage (`nanyx test --coverage`, 0.79.0 and later). */
-  private readonly coverageSupport = new Map<string, Promise<boolean>>();
+  /** What `nanyx test --help` says, by each compiler's executable, which tells the options it has (see `testHas`). */
+  private readonly testHelp = new Map<string, Promise<string>>();
 
   constructor(
     private readonly compiler: () => string | undefined,
@@ -417,17 +419,27 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
    * once.
    */
   async recordsCoverage(executable: string, requested = false): Promise<boolean> {
-    if (!requested && !coverageWanted()) {
-      return false;
-    }
-    let supported = this.coverageSupport.get(executable);
-    if (!supported) {
-      supported = new Promise<boolean>((resolve) =>
-        execFile(executable, ["test", "--help"], { timeout: 30_000 }, (_error, stdout, stderr) => resolve(`${stdout}${stderr}`.includes("--coverage")))
+    return (requested || coverageWanted()) && (await this.testHas(executable, "--coverage"));
+  }
+
+  /**
+   * Whether live mode's task for tests runs what a change reaches, with the compiler `executable`: when runs record
+   * coverage (see `recordsCoverage`) and the compiler has `nanyx test --impacted`.
+   */
+  async runsImpacted(executable: string): Promise<boolean> {
+    return (await this.recordsCoverage(executable)) && (await this.testHas(executable, "--impacted"));
+  }
+
+  /** Whether the compiler `executable`'s `nanyx test` has the option `option`, as its `--help` says, asked once. */
+  private async testHas(executable: string, option: string): Promise<boolean> {
+    let help = this.testHelp.get(executable);
+    if (!help) {
+      help = new Promise<string>((resolve) =>
+        execFile(executable, ["test", "--help"], { timeout: 30_000 }, (_error, stdout, stderr) => resolve(`${stdout}${stderr}`))
       );
-      this.coverageSupport.set(executable, supported);
+      this.testHelp.set(executable, help);
     }
-    return supported;
+    return (await help).includes(option);
   }
 
   /**
@@ -489,6 +501,12 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       }
     }
     return undefined;
+  }
+
+  /** How many tests the script or package `target` has, and how many of them are `@test(#io)`, as last listed. */
+  testsOfRoot(target: string): { count: number; io: number } {
+    const tests = this.roots.get(rootId(target))?.modules.flatMap((module) => module.tests) ?? [];
+    return { count: tests.length, io: tests.filter((test) => test.io).length };
   }
 
   /** How many tests are written in `file`, a full path, and how many of them are `@test(#io)`, as last listed. */
@@ -620,7 +638,19 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
         break;
       case "start":
         run.appendOutput(`Running ${event.tests} tests in ${event.name}${event.deferredErrors > 0 ? ` with ${event.deferredErrors} deferred errors` : ""}, with seed ${event.seed}\r\n`);
+        // A run of what a change reaches says which tests it runs: they are the run's, whatever it was asked to run.
+        if (event.impacted && state.impactedOnly) {
+          items.clear();
+          for (const name of event.impacted) {
+            const item = this.itemOf(root, name);
+            items.set(name, item);
+            item && run.enqueued(item);
+          }
+        }
         items.forEach((item) => item && run.started(item));
+        break;
+      case "coverage":
+        this.coverage.changed([...state.covered, ...this.coverage.model.setCarried(root.directory, event, (name) => testId(root.target, name))]);
         break;
       case "test":
         state.ended.add(event.name);
@@ -650,9 +680,11 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   /**
    * What live mode's task for the tests written in `file`, a full path, tells of each run of its watch, `nanyx test
    * --watch --format json`: each is a run of the Testing view of the file's tests, as last listed when it starts, their
-   * `dbg` values shown in the editor, and a test it didn't report, as one a run stopped before, is skipped.
+   * `dbg` values shown in the editor, and a test it didn't report, as one a run stopped before, is skipped. With
+   * `wholeRoot`, `file` is a script or a package's directory, whose watch runs what a change reaches
+   * (`nanyx test --watch --impacted`), and each run's tests are those its `start` names.
    */
-  liveWatch(file: string): LiveTestWatch {
+  liveWatch(file: string, wholeRoot = false): LiveTestWatch {
     let current: RunState | undefined;
     const finish = (): TestCounts | undefined => {
       if (!current) {
@@ -667,7 +699,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     return {
       started: () => {
         finish();
-        const found = this.testsIn(file);
+        const root = wholeRoot ? this.roots.get(rootId(file)) : undefined;
+        const found = wholeRoot ? root && { root, names: [] as string[] } : this.testsIn(file);
         if (!found) {
           return;
         }
@@ -675,7 +708,17 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
         const request = new vscode.TestRunRequest([...items.values()].filter((item): item is vscode.TestItem => item !== undefined));
         const run = this.controller.createTestRun(request, `Live: ${path.basename(file)}`, false);
         items.forEach((item) => item && run.enqueued(item));
-        current = { run, root: found.root, items, counts: { passed: 0, failed: 0 }, dbgRun: this.dbg.beginRun(), diagnostics: [], ended: new Set(), covered: new Set() };
+        current = {
+          run,
+          root: found.root,
+          items,
+          counts: { passed: 0, failed: 0 },
+          dbgRun: this.dbg.beginRun(),
+          diagnostics: [],
+          ended: new Set(),
+          covered: new Set(),
+          impactedOnly: wholeRoot
+        };
       },
       line: (line) => current && this.take(current, line),
       ended: finish
