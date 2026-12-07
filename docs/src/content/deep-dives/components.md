@@ -20,6 +20,21 @@ A component is built in three steps:
 2. The backend writes a core module in wit-component's conventions (`WasmOptions.Component`).
 3. The componentizer wraps it as a component of the root's world (`Nanyx.Runtime.Componentizer.componentize`).
 
+`nanyx build` takes those steps so (`BuildCommand.BuildIn`), writing the WIT of the program's own exports and imports,
+when it has any, for the componentizer to read in place of the host's:
+
+```mermaid
+flowchart TD
+  package(["nanyx build of a package<br/>(BuildCommand.BuildIn)"]) --> swap["Swap in the host's component root<br/>(Package.asComponent)"]
+  swap --> checked["Check the program under that root<br/>(BuildPackage)"]
+  checked --> root["Take the @entry's module, or a library root<br/>(Package.entryResult, libraryResult)"]
+  root --> find["Find its @component exports and the @imports it calls<br/>(ComponentInterface.functions, imports)"]
+  find --> emit["Write the core module<br/>(WasmOptions.Component)"]
+  emit --> interface["Write their WIT to out/wit, if there are any<br/>(ComponentInterface.write)"]
+  interface --> wrap["Wrap it as a component of the world<br/>(Componentizer.componentize)"]
+  wrap --> component(["The component, in out/"])
+```
+
 # The core module
 
 `WasmOptions.Component` changes three things about the module the backend writes (`ComponentAbi.fs`). It holds the
@@ -94,6 +109,19 @@ given no start function to leave out), and its task, the main task, is one the s
 (`ComponentCallback`). A program whose start function never stops is run, gives its result and is done with EXIT at once.
 A program's own export that can wait is an entry of the same kind ([Exports that wait](#exports-that-wait)). What follows
 is `run`'s; `handle` does the same, with what it does before and after the start function ([The handler](#the-handler)).
+
+`run`'s round trips with the host, which the steps below take in turn:
+
+```mermaid
+flowchart TD
+  run(["The host calls run"]) --> start["Raise backpressure, call the start function"]
+  start --> tasks["Run the tasks in turn<br/>(ComponentCallback)"]
+  tasks -->|every task waits on the host| wait["Return WAIT, with the waitable set<br/>(ComponentAbi.Callback.atTop)"]
+  wait --> event["The host calls the callback with an event, and the tasks run again"]
+  event -->|every task waits again| wait
+  event -->|the start function ends| done["Tear cached values down, task.return ok"]
+  done --> exit(["Lower backpressure, return EXIT"])
+```
 
 0. `run` raises backpressure (`[backpressure-inc]`), and lowers it once it is done, so that the host starts no other
    task in the instance meanwhile, as `handle` does: one task at a time per instance, whichever entry it is, so one main

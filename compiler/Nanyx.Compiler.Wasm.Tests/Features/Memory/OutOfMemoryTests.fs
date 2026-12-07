@@ -33,6 +33,24 @@ let ``A block that would end past 4 GB is out of memory`` () =
           runCheckedHost [ "test" ] (hostWatWith checkedOptions source) |> Result.map ignore ]
     Assert.Equal<Result<unit, Nanyx.Runtime.RunError> list>(List.replicate 3 (Error Nanyx.Runtime.OutOfMemory), errors)
 
+[<Fact>]
+let ``A block after one that ends at the last word below 4 GB is out of memory, not a block at address 0 (#3734)`` () =
+    // The second block takes the heap to the last word below 4 GB, so the third's pointer wraps round to 0: the
+    // allocator once handed that out, and the program went on over the memory at the start, its constants among it.
+    let source =
+        host
+            """def main: [HostRuntime] () -> () = { ->
+  def first = allocate(I32.fromInt(4))
+  -- Read as unsigned, 4 GB less 12 bytes and less where the first block is.
+  ignore(allocate(I32.fromInt(-12 - I32.toInt(first))))
+  ignore(allocate(I32.fromInt(4)))
+}
+"""
+    let errors =
+        [ runHost [ "test" ] (hostWatWith WasmOptions.Default source) |> Result.map ignore
+          runCheckedHost [ "test" ] (hostWatWith checkedOptions source) |> Result.map ignore ]
+    Assert.Equal<Result<unit, Nanyx.Runtime.RunError> list>(List.replicate 2 (Error Nanyx.Runtime.OutOfMemory), errors)
+
 /// What `main`, which runs `body`, ends with when the runtime runs it.
 let private runMain (body: string) =
     runHost [ "main" ] (transpileWatWith WasmOptions.Default $"@entry\ndef main = {{\n{body}\n}}\n") |> Result.map ignore

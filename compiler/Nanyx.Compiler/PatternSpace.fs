@@ -169,8 +169,9 @@ module PatternSpace =
         | LiteralPattern (BoolLit value) -> Bool value
         | LiteralPattern literal -> Lit literal
         | RangePattern(low, high, includesEnd) ->
-            match intOf low, intOf high |> Option.map (fun high -> if includesEnd then high else high - 1L) with
-            | Some low, Some high when low <= high -> Ints(low, high)
+            // Compared before `..<` takes one off its end, which would wrap at `int.minValue`.
+            match intOf low, intOf high with
+            | Some low, Some high when low < high || includesEnd && low = high -> Ints(low, if includesEnd then high else high - 1L)
             | _ -> uncertain
         | TagPattern(name, payload) -> Tag(name, payload |> Option.map (spaceOf certain) |> Option.defaultValue Any)
         | TuplePattern(elements, _) -> elements |> List.mapi (fun index element -> string index, spaceOf certain element) |> Map.ofList |> Fields

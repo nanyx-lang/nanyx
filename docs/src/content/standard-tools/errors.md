@@ -83,8 +83,17 @@ messages say what the mistake is and what to write instead.
 def total = (1 + 2  -- error NYX0001: the closing parenthesis is missing
 ```
 
+A line that gives a name already bound a new value with `=`, as `x = 20` does after `def x = 10`, says that a def can't be
+reassigned: the value a def binds never changes.
+
+```nanyx
+def x = 10
+x = 20  -- error NYX0001: A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`
+```
+
 To fix it, write what the message says is expected. When the position is at the end of the file, a bracket or brace
-is usually left open further up.
+is usually left open further up. To give a name a new value, bind a new name with `def`, or, inside a `memory` block,
+make it a cell with `mut` and change it with `:=` ([Memory](../advanced/memory)).
 
 # NYX0002: File not found
 
@@ -1368,17 +1377,27 @@ def count: int = "three"  -- error NYX0201: 'string' vs 'int'
 To fix it, change the value, or the annotation, so that the two types agree. Where the types come from far apart, an
 annotation on a definition in between shows which of them is wrong.
 
-Where the two types differ inside a record, a tuple, a tag's payload or a function, the message says where, from the
-outside in: "in field 'origin'", "in the input of field 'step'", "in field 'y' of the payload of '#ok'". Two records
-that don't have the same fields are named by the type they were written as, where they were, and the message lists the
-fields each has no place for, with their types, and the fields both have whose types differ. A long list stops after
-four, with how many more there are.
+A record literal checked against a record type whose fields' types are known checks each field's value where it is
+written, so each field that is wrong is reported at its value, with its own message, however many there are. Where the
+two types differ inside a value that isn't written out there, a record, a tuple, a tag's payload or a function, the
+message says where, from the outside in: "in field 'origin'", "in the input of field 'step'", "in field 'y' of the
+payload of '#ok'". Two records that don't have the same fields are named by the type they were written as, where they
+were, and the message lists the fields each has no place for, with their types, and the fields both have whose types
+differ. A long list stops after four, with how many more there are.
 
 ```nanyx
 type Point = (x: int, y: int)
 type Shape = (origin: Point, name: string)
 
-def shape: Shape = (origin = (x = 1), name = "s")  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
+def shape: Shape = (origin = (x = 1), name = "s")  -- error NYX0201: '(x: int)' has no 'y: int'
+```
+
+```nanyx
+type Point = (x: int, y: int)
+type Shape = (origin: Point, name: string)
+
+def drawn = (origin = (x = 1), name = "s")
+def shape: Shape = drawn  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
 ```
 
 Two fields of one record value can make a type variable two different types. The message then names both fields and
@@ -1719,7 +1738,15 @@ for each of its items.
 
 # NYX0215: Name bound twice in a pattern
 
-Two parts of an and-pattern (`p & q`) bind the same name.
+A pattern binds the same name twice: two items of a tuple, a list or a tag's payload, two holes of a string pattern, or
+two parts of an and-pattern (`p & q`). A name matches any value, so `(a, a)` doesn't match a pair of equal values: the
+error is at the second binding, and points at the first. A `scan` whose template names a hole twice is the same error,
+as the record it gives has a field for each hole by its name.
+
+```nanyx
+match ("x", "y")
+  | (a, a) -> println(a)  -- error NYX0215: This pattern binds 'a' already, and a name binds one value: give this one another name, and compare the two in the arm if they must be equal
+```
 
 ```nanyx
 def pick: (int, int) -> int = { p ->
@@ -1728,7 +1755,8 @@ def pick: (int, int) -> int = { p ->
 }
 ```
 
-To fix it, give each part its own names.
+To fix it, give each binding its own name, and compare them in the arm if they must be equal. Each arm of a match
+binds its own names, so two arms may bind the same one.
 
 # NYX0216: Misplaced type hole
 
@@ -1857,6 +1885,10 @@ def pass: ([Console] int -> int) -> int = { f -> runPure(f) }  -- error NYX0227:
 
 To fix it, write the contexts the function may require on the type expected, as in `([Console] int -> int)`, or a
 context variable for any, as in `[c] (int -> int)`.
+
+A `use` may give a member a function that needs more contexts than the member's type writes, but not one that waits:
+a function that requires `Async`, given for a member whose type doesn't, is this error at the function, since what
+calls the member would not wait for it. Write `[Async]` on the member's type.
 
 The same goes for a value of a type generic in contexts (see
 [Types generic in contexts](../advanced/contexts#types-generic-in-contexts)): a `[Console] Thunk(int)` given where a

@@ -143,6 +143,7 @@
     <Compile Include="Features\Errors\WrittenFrameNameTests.fs" />
     <Compile Include="Features\Errors\ImportedDeferredErrorTests.fs" />
     <Compile Include="Features\Errors\GenericDeferredErrorTests.fs" />
+    <Compile Include="Features\Errors\DeferredErrorTypeTests.fs" />
     <Compile Include="Features\Examples\RunExampleTests.fs" />
     <Compile Include="Features\Examples\RunExamplePackageTests.fs" />
     <Compile Include="Features\Except\RunExceptTests.fs" />
@@ -199,6 +200,7 @@
     <Compile Include="Features\Regex\RunRegexTests.fs" />
     <Compile Include="Features\Lazy\RunLazyTests.fs" />
     <Compile Include="Features\Lists\RunListTests.fs" />
+    <Compile Include="Features\Lists\RunEmptyListTests.fs" />
     <Compile Include="Features\Lists\RunListKeyTests.fs" />
     <Compile Include="Features\Lists\ListFromSeqAllocationTests.fs" />
     <Compile Include="Features\Lists\ListBuildAllocationTests.fs" />
@@ -257,6 +259,7 @@
     <Compile Include="Features\Names\RunImportedTypeInstanceTests.fs" />
     <Compile Include="Features\Names\RunModuleBlockTests.fs" />
     <Compile Include="Features\Names\RunAttachedThroughAliasTests.fs" />
+    <Compile Include="Features\Names\RunConstructorThroughAliasTests.fs" />
     <Compile Include="Features\Names\RunDefNamedAsTypeTests.fs" />
     <Compile Include="Features\Nominals\RunNominalTests.fs" />
     <Compile Include="Features\Nominals\RunConstructorPatternTests.fs" />

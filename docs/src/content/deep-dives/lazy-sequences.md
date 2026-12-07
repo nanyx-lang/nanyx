@@ -164,7 +164,8 @@ A range is an [interval](../stdlib/prelude-intervals): `a..b` is read as the pre
 `Interval.between(a, b)` and `a..` as `Interval.from(a)` (`InferCalls.inferRange`, `Seqs`). One written as a `for`'s
 input, or alone in `seq[...]`, is read as a sequence instead (`InferState.RangesAsSequences`): `seq.range(a, b)`,
 `seq.until(a, b)` or `seq.from(a)`, of any type with an `Enumerable` (its `next`) and an `Ord`, and for `int`s the
-prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed no instances. `seq[a..b]` is read as
+prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed no instances. Each stops at its last value,
+`int.maxValue` at most, before counting past it, as a `for` loop over a range of `int`s does ([#3732](https://github.com/nanyx-lang/nanyx/issues/3732)). `seq[a..b]` is read as
 `__seqItself` of the range, so `seq[0..]` is pulled only as far as it is. The bounds are inferred once, before either call, which is checked with each bound by a name of its own
 (`RangeSyntax.bound`), so a range in a range's bound is not inferred again for each call
 ([#2307](https://github.com/nanyx-lang/nanyx/issues/2307)).
@@ -198,6 +199,20 @@ time round it pulls the sequence, calling its function with the members of the c
 and holds the rest for the next time round, so the body runs between pulls. A list or a range walked beside it is
 walked in the same loop, and the loop ends when the first of them does.
 
+Here is that loop pulling `seq.map(seq[1..n], f)`: the loop calls the map's step, which pulls the range's, and each
+`#next` hands back the element and the rest to pull next time round. Past `n` the range's step gives `#done`, so the
+map's does, and the loop ends.
+
+```mermaid
+flowchart TD
+  loop(["for x in seq.map(seq[1..n], f)<br/>(CoreIrLowerLoops.forEachPulling)"]) --> pull["Call the sequence's next"]
+  pull --> map["The map's step pulls the range<br/>(seq.map)"]
+  map --> range["The range's step gives #next(1, rest)<br/>(__intRange)"]
+  range --> give["The map's gives #next(f(1), the map of rest)"]
+  give --> body["The body runs on f(1), and the loop keeps the rest"]
+  body -->|next time round| pull
+```
+
 # `yield`
 
 A block with `yield` in it is a sequence, and `seq { ... }` makes one: the code after a `yield` doesn't run until the
@@ -221,6 +236,19 @@ sequence ([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)). `seq` is an
 function, `seq.delay` by another name. Where the branches of an `if` join, a pure `seq.empty()` joins a branch whose sequence prints: the whole
 carries what any branch's sequence does. There is no `yield` in a `while` loop: a `while` needs a cell, and a sequence
 that reads one can't leave its `memory` block anyway.
+
+So `seq { yield 1  yield 2 }` is built and pulled like this, a step at a time:
+
+```mermaid
+flowchart TD
+  block(["seq { yield 1  yield 2 }"]) --> rewrite["Rewritten as seq of<br/>seq.cons(1, { __seqLast(2) })<br/>(WorkflowDesugaring)"]
+  rewrite --> delay["Nothing runs yet<br/>(seq, seq.delay)"]
+  delay --> first["First pull runs the block<br/>(seq.delay)"]
+  first --> one["Gives 1 and the delayed rest<br/>(seq.cons)"]
+  one --> second["Second pull runs the rest<br/>(seq.delay)"]
+  second --> two["Gives 2 and the empty sequence<br/>(__seqLast)"]
+  two --> done(["Third pull gives #done<br/>(seq.empty)"])
+```
 
 # Pushing with `Emit`
 

@@ -59,6 +59,7 @@
     <Compile Include="ScrutineeRests.fs" />
     <Compile Include="UnknownTagArms.fs" />
     <Compile Include="PayloadFieldArms.fs" />
+    <Compile Include="RepeatedBinders.fs" />
     <Compile Include="NestedCatchAlls.fs" />
     <Compile Include="InterpolationHoles.fs" />
     <Compile Include="WellKnownContexts.fs" />
@@ -115,6 +116,7 @@
     <Compile Include="RecordSpread.fs" />
     <Compile Include="CollectionLiterals.fs" />
     <Compile Include="ExpectedLiterals.fs" />
+    <Compile Include="RecordFieldChecks.fs" />
     <Compile Include="EntryRecords.fs" />
     <Compile Include="FieldDefaults.fs" />
     <Compile Include="CharLiterals.fs" />
@@ -196,6 +198,7 @@
     <Compile Include="ModuleLinking.fs" />
     <Compile Include="OwnedDefinitions.fs" />
     <Compile Include="ModuleOrigins.fs" />
+    <Compile Include="ReachedTypes.fs" />
     <Compile Include="ImportMerging.fs" />
     <Compile Include="TestChecks.fs" />
     <Compile Include="TypedItems.fs" />

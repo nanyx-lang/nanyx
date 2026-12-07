@@ -51,6 +51,21 @@ releases, downloads each new version's asset, and reads its manifest with the la
 it, whose `repository` isn't the one registered, or which has a dependency found by its path or on GitHub. It commits
 the index changes with the workflow's own token and publishes the site.
 
+What a run of Sync does with each new release of a registered package, as the index's `scripts/sync.mjs` does it:
+
+```mermaid
+flowchart TD
+  start["Hourly, on a push or by hand<br/>(Sync)"]
+  compiler["Download the latest<br/>compiler release<br/>(Sync)"]
+  releases["Read the registered<br/>repository's releases<br/>(listReleases)"]
+  tag["Version from the tag,<br/>its &lt;name&gt;-&lt;version&gt;.nyxpkg<br/>(releasedVersions)"]
+  manifest["Check name, version<br/>and repository<br/>(nanyx manifest --json)"]
+  api["Check the API against<br/>the version below<br/>(nanyx api-check)"]
+  record["Record url, sha256,<br/>nanyx, dependencies<br/>(syncPackage)"]
+  publish["Commit the index,<br/>publish the site<br/>(Sync)"]
+  start --> compiler --> releases --> tag --> manifest --> api --> record --> publish
+```
+
 A version's hash is recorded once: a replaced asset is reported and the old hash kept, so clients refuse the new
 asset. A version whose release disappears is marked `available: false` and reported, never removed.
 
