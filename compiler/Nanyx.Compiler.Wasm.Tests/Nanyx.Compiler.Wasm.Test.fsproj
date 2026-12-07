@@ -67,6 +67,7 @@
     <Compile Include="Features\Contexts\RunTypedContextTests.fs" />
     <Compile Include="Features\Contexts\RunAttachedInstanceContextTests.fs" />
     <Compile Include="Features\Contexts\RunUseInstanceTests.fs" />
+    <Compile Include="Features\Contexts\RunMemberCallInstanceTests.fs" />
     <Compile Include="Features\Contexts\RunContextKeyTests.fs" />
     <Compile Include="Features\Contexts\RunContextMemberValueTests.fs" />
     <Compile Include="Features\Contexts\RunGenericContextMemberTests.fs" />

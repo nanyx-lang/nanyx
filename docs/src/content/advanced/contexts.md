@@ -269,6 +269,23 @@ def main = {
 }
 ```
 
+Where a function requires a context at several types, a member called by its own name is the one of the instance its
+arguments fit, as if it named it, so `show(x)` below calls `Show(p)`'s `show` and `show(y)` calls `Show(v)`'s:
+
+```nanyx
+context Show(a) = (show: a -> string)
+
+def pair: [Show(p), Show(v)] p, v -> string = { x, y ->
+  "{show(x)} and {show(y)}"
+}
+
+def main = {
+  use Show(int)(show = { n -> "#{n}" })
+  use Show(string)(show = { s -> "'{s}'" })
+  println(pair(1, "a")) -- #1 and 'a'
+}
+```
+
 The type can be left out where the rest of the def settles it, `use C(members)`: the instance is the one the block's
 calls need, or the one the members are called at. A handler that pushes each value into a list it builds loads the
 instance at the builder's own element type, whichever type that is where the builder is called:
