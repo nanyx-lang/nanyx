@@ -308,6 +308,9 @@ it (`CoreIrLowerCallee.withAssociatedArguments`), so `countAll` at a `Bag` of in
 at the type the call fixes. A body need have no value of an associated type it passes on: `{ b, e -> b ** e }` on
 `[Num(a)]` passes its `fraction` on to `__pow`, which divides with it. A context member's type that names an
 associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGen.fs`).
+One the signature leaves out, `item` in `[Each(c)] c -> int`, is the variable of that name in the body's types, the
+lambdas lifted out of it included, as a member called in a `memory` block is in one, so each call binds it
+([#3603](https://github.com/nanyx-lang/nanyx/issues/3603)).
 
 Another of a function's contexts may name an associated type, as `ToString(elem)` does in
 `[Iterable(c), ToString(elem)] c -> ()`: it is determined, since the instance of `Iterable` fixes it
