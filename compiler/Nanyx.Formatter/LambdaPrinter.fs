@@ -146,8 +146,8 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
             cat [ text "("; text (Names.written n); text ": "; typeExpr t; text " = "; expr (Position.itemPosition true value) value; text ")" ]
         | None, LambdaDefaultSyntax.Defaulted(None, None) -> text $"{Names.written n}?"
         | None, LambdaDefaultSyntax.Defaulted(Some t, None) -> cat [ text $"({Names.written n}?: "; typeExpr t; text ")" ]
-        | None, Some t -> cat [ text "("; text n; text ": "; typeExpr t; text ")" ]
-        | None, None -> text n
+        | None, Some t -> cat [ text "("; text (Names.written n); text ": "; typeExpr t; text ")" ]
+        | None, None -> text (Names.written n)
 
     /// The shorthand lambdas the parser expands: `{ }`, `{ * }`, a body that leaves out its first operand (`{ * 2 }`,
     /// `{ .name }`, which the implicit argument is printed as nothing in), `{ | pattern -> ... }` and
