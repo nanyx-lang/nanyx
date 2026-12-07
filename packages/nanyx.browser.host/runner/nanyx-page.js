@@ -7,9 +7,14 @@
 // A view comes as JSON. A text node is a string; an element is an array of its tag, its properties as pairs, the names
 // of its flags that are there, its styles as one declaration list, its key or `null`, its handlers as pairs of event
 // and number, and its children. The numbers count the view's handlers in order, so they hold for that view only.
+// A lazy part is `["lazy", key, scope, part]`, whose handlers are numbered from 0 within its scope, or `["same", key]`
+// when the part of that key is unchanged since the page drew it, which the page leaves as it is (see `patchChildren`).
+//
+// A click or an input is heard on its element. A key is heard on the document (see `listenForKeys`), and goes to the
+// element with a handler for it nearest the focus, or to the view's outermost element when nothing of the app's has it.
 
 /** Where an answer's text starts in the shared buffer, after its numbers, and how much of it fits. */
-const header = 16;
+const header = 20;
 const textCapacity = 64 * 1024;
 
 /** What kind of answer a request had, as the host reads it: a response, or why there is none. */
@@ -21,16 +26,24 @@ const encoder = new TextEncoder();
 const escapeControls = (json) =>
   json.replace(/[\u0000-\u001f]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 
+/** The numbers of the host's commands to its timeline (see its `Command`). */
+const commandCodes = { count: 1, message: 2, answers: 3, model: 4, view: 5, pause: 6, show: 7, resume: 8, resumeFrom: 9, save: 10, carry: 11, timeline: 12 };
+
 /**
  * Runs the program in `container`, an element the page owns, on a page titled and styled as its manifest's settings
  * say (see `dress`). Gives a promise that resolves to `{ code }` when the program ends, with `trap`, the trap's message,
- * if it trapped.
+ * if it trapped. In development, served by `nanyx run`, the app keeps a timeline, which `globalThis.nanyxTimeline`
+ * asks for (see `timelineOf`), and keeps its model when the page reloads for a new build (see `reloadOnRebuild`).
  */
 export async function start(container) {
   const base = new URL(".", import.meta.url);
   const program = await (await fetch(new URL("program.json", base))).json();
   const stylesheets = dress(program, base);
-  reloadOnRebuild(stylesheets);
+  // What the app keeps for the next build, asked for just before the page reloads, once there is an app to ask.
+  const leaving = { save: async () => null };
+  reloadOnRebuild(stylesheets, (replay) => leaving.save(replay));
+  // Served by `nanyx run`, which answers the number of its build, the page is in development.
+  const development = (await textOf(reloadPath)) !== null;
   if (!globalThis.crossOriginIsolated) {
     container.textContent =
       "This page has to be served cross-origin isolated, with the headers Cross-Origin-Opener-Policy: same-origin " +
@@ -38,8 +51,11 @@ export async function start(container) {
     return { code: 1 };
   }
   const module = await WebAssembly.compileStreaming(fetch(new URL(program.module, base)));
+  const shapes = shapesOf(module);
+  // What the last build kept for this one, or else a saved timeline `nanyx run --replay` opens.
+  const carried = development ? carriedFrom(shapes) ?? (await openedTimeline()) : undefined;
   const shared = new SharedArrayBuffer(header + textCapacity);
-  const numbers = new Int32Array(shared, 0, 4);
+  const numbers = new Int32Array(shared, 0, 5);
   const answerText = new Uint8Array(shared, header, textCapacity);
   const worker = new Worker(new URL("nanyx-worker.js", base));
 
@@ -49,35 +65,45 @@ export async function start(container) {
     Atomics.notify(numbers, 0);
   };
 
-  /** Answers the worker's question with `first` and `second`, and wakes it. */
-  const answer = (first, second) => {
+  /** Answers the worker's question with `first`, `second` and `third`, and wakes it. */
+  const answer = (first, second, third = 0) => {
     Atomics.store(numbers, 2, first);
     Atomics.store(numbers, 3, second);
+    Atomics.store(numbers, 4, third);
     Atomics.store(numbers, 1, 1);
     Atomics.notify(numbers, 1);
   };
 
   // The events that came, which the program takes one at a time, after it has drawn the view before them.
   const pending = [];
+  // The commands to the timeline waiting for the program to take them, those it took and hasn't answered, in order,
+  // and whether the app is paused, when an event goes nowhere.
+  const commands = [];
+  const asked = [];
+  let paused = false;
 
-  // An event an element's handler is for: queued, with a later input of the same element taking the place of one
-  // still waiting, since it reads the element's value when it is given.
-  const fire = (element, type) => {
-    if (type === "input" && pending.some((event) => event.element === element && event.type === type)) return;
-    pending.push({ element, type });
+  // An event an element's handler is for, with a key's name: queued, with a later input of the same element taking the
+  // place of one still waiting, since it reads the element's value when it is given, and a key pressed again, as a
+  // held key repeats, dropped while the same key of the same element is still waiting. While the app is paused, it is
+  // dropped.
+  const fire = (element, type, key = "") => {
+    if (paused) return;
+    if (pending.some((event) => event.element === element && event.type === type && (type === "input" || (keyTypes.has(type) && event.key === key)))) return;
+    pending.push({ element, type, key });
     wake();
   };
+  listenForKeys(container, fire);
 
-  // The next pending event whose element is still drawn and still has a handler for it, as its handler's number and
-  // its text, written for the worker; or -1 when there is none.
+  // The next pending event whose element is still drawn and still has a handler for it, as its handler's number, its
+  // text, written for the worker, and its handler's scope; or -1 when there is none.
   const nextEvent = () => {
     while (pending.length > 0) {
-      const { element, type } = pending.shift();
+      const { element, type, key } = pending.shift();
       const number = element.isConnected ? element.__nanyx?.events[type] : undefined;
       if (number === undefined) continue;
-      const text = type === "input" ? encoder.encode(element.value ?? "").subarray(0, textCapacity) : new Uint8Array();
+      const text = encoder.encode(type === "input" ? element.value ?? "" : key).subarray(0, textCapacity);
       answerText.set(text);
-      return answer(number, text.length);
+      return answer(number, text.length, element.__nanyx.scope);
     }
     answer(-1, 0);
   };
@@ -102,13 +128,23 @@ export async function start(container) {
   worker.onmessage = ({ data }) => {
     switch (data.kind) {
       case "render":
-        patchChildren(container, [JSON.parse(escapeControls(data.view))], fire);
+        patchChildren(container, [JSON.parse(escapeControls(data.view))], fire, 0);
+        forgetUndrawnLazyParts();
         break;
       case "ask":
         switch (data.question) {
           case "event":
             nextEvent();
             break;
+          case "command": {
+            const command = commands.shift();
+            if (command === undefined) answer(-1, 0);
+            else {
+              asked.push(command);
+              answer(command.code, command.step);
+            }
+            break;
+          }
           case "answer": {
             const answered = requests.get(data.request)?.answer;
             if (answered === undefined) answer(-1, 0);
@@ -137,6 +173,24 @@ export async function start(container) {
         requests.get(data.request)?.controller?.abort();
         requests.delete(data.request);
         break;
+      case "answer": {
+        const command = asked.shift();
+        if (command?.code === commandCodes.pause || command?.code === commandCodes.show) paused = data.text.startsWith("paused") || data.text.startsWith("showing");
+        if (command?.code === commandCodes.resume || command?.code === commandCodes.resumeFrom) paused = !data.text.startsWith("resumed");
+        command?.resolve(data.text);
+        break;
+      }
+      case "paused":
+        paused = data.paused;
+        break;
+      case "note":
+        console.warn(data.text);
+        break;
+      case "reloaded":
+        console.info(`[reload] ${data.text}`);
+        if (globalThis.nanyxTimeline) globalThis.nanyxTimeline.lastReload = data.text;
+        fetch(reloadedPath, { method: "POST", body: data.text }).catch(() => {});
+        break;
       case "stdout":
         console.log(data.text.replace(/\n$/, ""));
         break;
@@ -150,8 +204,165 @@ export async function start(container) {
         break;
     }
   };
-  worker.postMessage({ module, shared });
+  if (development) {
+    const send = (code, step) =>
+      new Promise((resolve) => {
+        commands.push({ code, step, resolve });
+        wake();
+      });
+    globalThis.nanyxTimeline = timelineOf(send, shapes);
+    relayTimeline(globalThis.nanyxTimeline);
+    // The app writes its model and its messages, and the page keeps them, with the module's shapes, for the next build.
+    leaving.save = async (replay) => {
+      const saved = await Promise.race([send(commandCodes.save, 0), new Promise((resolve) => setTimeout(() => resolve(null), saveTimeout))]);
+      if (saved === null || !saved.startsWith("(")) return;
+      try {
+        sessionStorage.setItem(carriedKey, JSON.stringify({ shapes, saved, replay }));
+      } catch {
+        // Too big for the page's storage: the next build starts from `init`.
+      }
+    };  }
+  worker.postMessage({ module, shared, development, carried });
   return done;
+}
+
+/** Where the page keeps what the app wrote for the next build while it reloads, and how long it waits for it. */
+const carriedKey = "nanyx.carried";
+const saveTimeout = 2000;
+
+/** The shape hashes `nanyx run` wrote into the module, its model's and its messages', one to a line. */
+function shapesOf(module) {
+  const [section] = WebAssembly.Module.customSections(module, "nanyx.shapes");
+  return section === undefined ? [] : new TextDecoder().decode(section).split("\n");
+}
+
+/**
+ * What the page kept of the last build when it reloaded, for the app to start from, as the host reads it:
+ * `(mode=#same,saved=…)`, with `#same` where the model's shape hash is the same as this module's, `#changed` where it
+ * isn't, and `#replay` where the page was asked to replay from the start. Undefined where it kept nothing.
+ */
+function carriedFrom(shapes) {
+  const kept = sessionStorage.getItem(carriedKey);
+  sessionStorage.removeItem(carriedKey);
+  if (kept === null) return undefined;
+  const last = JSON.parse(kept);
+  const mode = last.replay ? "replay" : last.shapes[0] !== undefined && last.shapes[0] === shapes[0] ? "same" : "changed";
+  return `(mode=#${mode},saved=${last.saved})`;
+}
+
+/** What a saved timeline's file says it is, and the version of its layout. */
+const timelineFormat = "nanyx-timeline";
+const timelineVersion = 1;
+
+/** Where `nanyx run --replay <file>` gives the page the timeline it opens, which it has checked fits this build. */
+const openedPath = "/__nanyx/opened";
+
+/**
+ * The saved timeline `nanyx run --replay` opens, for the app to start from, as the host reads it: `(mode=#opened,saved=…)`,
+ * whose messages it replays from `init` before it pauses at the last step. Undefined where none is opened.
+ */
+async function openedTimeline() {
+  const text = await textOf(openedPath);
+  if (text === null || text === "") return undefined;
+  return `(mode=#opened,saved=${JSON.parse(text).saved})`;
+}
+
+/**
+ * The timeline's commands, each a promise of the host's answer, which `send` gives it: how many steps there are; a
+ * step's message, what its effects were answered with and its model, as `dbg` writes them; its model's view, as the page
+ * draws it; to pause the app, pause it showing a step, and resume it from where it was or from a step, dropping the
+ * steps after it; to reload the page replaying the app's messages from `init`, even when its model's type is
+ * unchanged; to save the timeline, the file's text, its messages and their effects' answers as the host writes them,
+ * with the module's `shapes`, or to download that file; and a step to debug, its model before and its message as
+ * `browser.carry` writes them, with what its effects were answered with, which `nanyx run --debug --step` runs
+ * `update` on. A step is numbered from 0, `init`'s. Each answer says what went wrong, for a step there isn't.
+ * `lastReload` is what the page's last reload did, as `nanyx run` prints it: `Kept the model`.
+ */
+function timelineOf(send, shapes) {
+  return {
+    count: async () => Number(await send(commandCodes.count, 0)),
+    message: (step) => send(commandCodes.message, step),
+    answers: (step) => send(commandCodes.answers, step),
+    model: (step) => send(commandCodes.model, step),
+    view: async (step) => {
+      const text = await send(commandCodes.view, step);
+      return text.startsWith("[") || text.startsWith('"') ? JSON.parse(escapeControls(text)) : text;
+    },
+    pause: () => send(commandCodes.pause, 0),
+    show: (step) => send(commandCodes.show, step),
+    resume: () => send(commandCodes.resume, 0),
+    resumeFrom: (step) => send(commandCodes.resumeFrom, step),
+    carry: (step) => send(commandCodes.carry, step),
+    replayFromStart: () => fetch(replayPath, { method: "POST" }).then(() => undefined),
+    save: async () => JSON.stringify({ format: timelineFormat, version: timelineVersion, shapes, saved: await send(commandCodes.timeline, 0) }, null, 2),
+    download: async function (name = "timeline.nyxtimeline") {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([await this.save()], { type: "application/json" }));
+      link.download = name;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    },
+    lastReload: null,
+  };
+}
+
+/** Where `nanyx run` relays the editor's commands for the timeline: the page asks for the next, and sends its answer. */
+const nextCommandPath = "/__nanyx/timeline/next";
+const answerPath = "/__nanyx/timeline/answer";
+
+/**
+ * Runs the commands the editor's Timeline view sends `timeline`, which `nanyx run` relays, since the editor can't reach
+ * the page: asks the server for the next, which it waits a while to give, runs it, and sends back its answer, for as long
+ * as the page is open. A command is a line of its name and a step, `model 3`, and a view is answered as its JSON.
+ */
+async function relayTimeline(timeline) {
+  const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+  const run = async (name, step) => {
+    switch (name) {
+      case "count":
+        return String(await timeline.count());
+      case "view":
+        return JSON.stringify(await timeline.view(step));
+      case "message":
+      case "answers":
+      case "model":
+      case "show":
+      case "resumeFrom":
+      case "carry":
+        return timeline[name](step);
+      case "pause":
+      case "resume":
+      case "save":
+        return timeline[name]();
+      default:
+        return `There is no command ${name}`;
+    }
+  };
+  for (;;) {
+    let response;
+    try {
+      response = await fetch(nextCommandPath, { cache: "no-store" });
+    } catch {
+      await pause(1000);
+      continue;
+    }
+    // No command came while the server waited; anything else is a server that doesn't relay, asked again later.
+    if (response.status === 204) continue;
+    if (response.status !== 200) {
+      await pause(5000);
+      continue;
+    }
+    const text = await response.text();
+    const lineEnd = text.indexOf("\n");
+    const [name, step] = text.slice(lineEnd + 1).trim().split(" ");
+    let answer;
+    try {
+      answer = await run(name, Number(step ?? 0));
+    } catch (error) {
+      answer = String(error);
+    }
+    await fetch(answerPath, { method: "POST", body: `${text.slice(0, lineEnd)}\n${answer}` }).catch(() => {});
+  }
 }
 
 /**
@@ -213,6 +424,12 @@ function dress(program, base) {
 /** Where `nanyx run` answers the number of the build it serves, which goes up each time it builds the program again. */
 const reloadPath = "/__nanyx/reload";
 
+/** Where `nanyx run` answers how many times the page has been asked to replay from the start, and is asked again. */
+const replayPath = "/__nanyx/replay";
+
+/** Where the page tells `nanyx run` what its last reload did. */
+const reloadedPath = "/__nanyx/reloaded";
+
 /** The text of `url`, as it is now, or null where it can't be read. */
 async function textOf(url) {
   try {
@@ -225,18 +442,28 @@ async function textOf(url) {
 
 /**
  * Reloads the page when `nanyx run` has built the program again: asks for the build's number twice a second, and
- * reloads when it changes. A stylesheet of `stylesheets`, the page's links, whose text changed is loaded again in its
- * place, so the page is restyled and the app keeps its model. Served any other way, nothing answers there, and the page
- * never asks again.
+ * reloads when it changes, once `save`, given whether to replay, has kept what the app carries to the next build. It
+ * reloads the same way, replaying, when the number of times it has been asked to replay from the start changes. A
+ * stylesheet of `stylesheets`, the page's links, whose text changed is loaded again in its place, so the page is
+ * restyled and the app keeps its model. Served any other way, nothing answers there, and the page never asks again.
  */
-async function reloadOnRebuild(stylesheets) {
-  const ask = async () => (await textOf(reloadPath))?.trim() ?? null;
-  const served = await ask();
+async function reloadOnRebuild(stylesheets, save) {
+  const ask = async (path) => (await textOf(path))?.trim() ?? null;
+  const served = await ask(reloadPath);
   if (served === null) return;
+  const replays = await ask(replayPath);
   const sheets = await Promise.all(stylesheets.map(async (link) => ({ link, url: link.href, text: await textOf(link.href) })));
+  let leaving = false;
   setInterval(async () => {
-    const now = await ask();
-    if (now !== null && now !== served) return location.reload();
+    if (leaving) return;
+    const now = await ask(reloadPath);
+    const replaysNow = await ask(replayPath);
+    const replay = replaysNow !== null && replaysNow !== replays;
+    if (replay || (now !== null && now !== served)) {
+      leaving = true;
+      await save(replay);
+      return location.reload();
+    }
     for (const sheet of sheets) {
       const text = await textOf(sheet.url);
       if (text === null || text === sheet.text) continue;
@@ -246,8 +473,91 @@ async function reloadOnRebuild(stylesheets) {
   }, 500);
 }
 
-/** The key of `view`, if it is an element that has one. */
-const keyOf = (view) => (Array.isArray(view) ? view[4] : null);
+/** The events of keys, which the document hears for the app's elements (see `listenForKeys`). */
+const keyTypes = new Set(["keydown", "keyup"]);
+
+/** The events of a pointer pressed and let go, which `listenForPointer` hears. */
+const pointerTypes = new Set(["pointerdown", "pointerup"]);
+
+/**
+ * Hears a pointer pressed on `node` (`pointerdown`) or let go (`pointerup`), and gives `fire` each one. A pointer lets
+ * go when it is lifted, when the browser cancels it, or when it leaves the node, so that a finger dragged off a button
+ * lets it go; and only a pointer pressed on the node lets go of it, so a mouse passing over gives nothing. The first
+ * pointer listener on a node also keeps a touch on it from scrolling or zooming the page, or opening its menu when held,
+ * as a game's on-screen pad wants.
+ */
+function listenForPointer(node, type, fire) {
+  if (node.__pressed === undefined) {
+    node.__pressed = new Set();
+    // A touch is captured by the element it started on, which would hear no `pointerleave` till it lifts.
+    node.addEventListener("pointerdown", (event) => {
+      node.__pressed.add(event.pointerId);
+      if (node.hasPointerCapture(event.pointerId)) node.releasePointerCapture(event.pointerId);
+    });
+    node.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+    node.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
+  if (type === "pointerdown") {
+    node.addEventListener("pointerdown", () => fire(node, type));
+    return;
+  }
+  const letGo = (event) => {
+    if (node.__pressed.delete(event.pointerId)) fire(node, type);
+  };
+  for (const ending of ["pointerup", "pointercancel", "pointerleave"]) node.addEventListener(ending, letGo);
+}
+
+/** The keys that scroll the page, as `KeyboardEvent.key` names them. */
+const scrollingKeys = new Set([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"]);
+
+/** Whether `element` does something of its own with the keys that scroll: a field, a button, a link or editable text. */
+const usesKeys = (element) =>
+  element instanceof Element &&
+  (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(element.tagName) || (element.tagName === "A" && element.hasAttribute("href")) || element.isContentEditable);
+
+/**
+ * Hears the keys pressed and let go on the page, and gives `fire` each one the app has a handler for: the handler's
+ * element is the nearest to the focus, from the focused element out to `container`'s, or, when the focus is outside
+ * the app, as it is on the page's body when nothing has it, the view's outermost element, if it has a handler. The
+ * page doesn't scroll for a key that scrolls it that a handler hears, unless the focus is on an element that uses the
+ * key (see `usesKeys`) or Ctrl, Alt or Meta is held, so a game's arrows and space bar move it and not the page. Every
+ * other key does what it always does.
+ */
+function listenForKeys(container, fire) {
+  const hear = (event) => {
+    const target = event.target instanceof Node && container.contains(event.target) ? event.target : container.firstChild;
+    let element = target;
+    while (element && element !== container && element.__nanyx?.events[event.type] === undefined) element = element.parentNode;
+    if (!element || element === container) return;
+    if (scrollingKeys.has(event.key) && !usesKeys(event.target) && !event.ctrlKey && !event.altKey && !event.metaKey) event.preventDefault();
+    fire(element, event.type, event.key);
+  };
+  for (const type of keyTypes) document.addEventListener(type, hear);
+}
+
+/**
+ * The lazy parts the page has drawn, by key: each part's node, which a `["same", key]` view keeps as it is, wherever it
+ * is in the view, as a keyed element is kept.
+ */
+const lazyParts = new Map();
+
+/** Forgets the lazy parts no longer in the page, which the next view can't have kept. */
+function forgetUndrawnLazyParts() {
+  for (const [key, node] of lazyParts) if (!node.isConnected) lazyParts.delete(key);
+}
+
+/** Whether `view` is a lazy part, drawn, `["lazy", key, scope, part]`, or kept, `["same", key]`. */
+const isLazy = (view) =>
+  Array.isArray(view) && ((view[0] === "lazy" && view.length === 4) || (view[0] === "same" && view.length === 2));
+
+/** The key a lazy part of `key` is known by among its siblings, apart from any element's. */
+const lazyKey = (key) => "\u0000lazy:" + key;
+
+/** The key of `view` among its siblings: its element's, if it is an element that has one, or its lazy part's. */
+const keyOf = (view) => (isLazy(view) ? lazyKey(view[1]) : Array.isArray(view) ? view[4] : null);
+
+/** The key of `node` among its siblings: its element's key, or its lazy part's. */
+const nodeKey = (node) => (node.__lazyKey !== undefined ? lazyKey(node.__lazyKey) : node.__nanyx?.key);
 
 /** Whether the node `node` can be patched to `view`: the same kind of node, the same tag, and the same key. */
 function fits(node, view) {
@@ -256,25 +566,27 @@ function fits(node, view) {
 }
 
 /**
- * Makes the children of `parent` `views`: a child with a key is the element of that key, wherever it was; one without
- * is the next unkeyed node that fits it; and the rest are made, then each is put in its place. Nodes left over go.
+ * Makes the children of `parent` `views`, whose handlers are in the scope `scope`: a child with a key is the element of
+ * that key, wherever it was; one without is the next unkeyed node that fits it; and the rest are made, then each is put
+ * in its place. A lazy part is its own node, wherever it was (see `lazyPart`). Nodes left over go.
  */
-function patchChildren(parent, views, fire) {
+function patchChildren(parent, views, fire, scope) {
   const keyed = new Map();
   const unkeyed = [];
   for (const node of parent.childNodes) {
-    const key = node.__nanyx?.key;
+    const key = nodeKey(node);
     if (key !== undefined && key !== null) keyed.set(key, node);
     else unkeyed.push(node);
   }
   let next = 0;
   const wanted = views.map((view) => {
+    if (isLazy(view)) return lazyPart(view, fire);
     const key = keyOf(view);
     let node = key !== null ? keyed.get(key) : unkeyed[next];
     if (key !== null) keyed.delete(key);
     else if (node !== undefined) next++;
-    if (node === undefined || !fits(node, view)) return create(view, fire);
-    return patch(node, view, fire);
+    if (node === undefined || !fits(node, view)) return create(view, fire, scope);
+    return patch(node, view, fire, scope);
   });
   wanted.forEach((node, index) => {
     const there = parent.childNodes[index];
@@ -283,22 +595,43 @@ function patchChildren(parent, views, fire) {
   while (parent.childNodes.length > wanted.length) parent.removeChild(parent.lastChild);
 }
 
-/** A new node of `view`. */
-function create(view, fire) {
-  if (typeof view === "string") return document.createTextNode(view);
-  const element = document.createElement(view[0]);
-  element.__nanyx = { tag: view[0], key: view[4], properties: [], flags: [], events: {} };
-  return patch(element, view, fire);
+/**
+ * The node of the lazy part `view`: one kept, `["same", key]`, is the node the page drew it as, untouched, with no
+ * parsing or walking of what is in it; one drawn, `["lazy", key, scope, part]`, is that node patched to the part, or a
+ * new one, with its handlers in the part's own scope.
+ */
+function lazyPart(view, fire) {
+  const [kind, key] = view;
+  const drawn = lazyParts.get(key);
+  if (kind === "same") {
+    if (drawn !== undefined) return drawn;
+    console.error(`The lazy part "${key}" was to be kept, but the page has none`);
+    return document.createTextNode("");
+  }
+  const [, , partScope, part] = view;
+  const node = drawn !== undefined && fits(drawn, part) ? patch(drawn, part, fire, partScope) : create(part, fire, partScope);
+  node.__lazyKey = key;
+  lazyParts.set(key, node);
+  return node;
 }
 
-/** `node`, made to show `view`, which it fits. */
-function patch(node, view, fire) {
+/** A new node of `view`, whose handlers are in the scope `scope`. */
+function create(view, fire, scope) {
+  if (typeof view === "string") return document.createTextNode(view);
+  const element = document.createElement(view[0]);
+  element.__nanyx = { tag: view[0], key: view[4], properties: [], flags: [], events: {}, scope };
+  return patch(element, view, fire, scope);
+}
+
+/** `node`, made to show `view`, which it fits, with its handlers in the scope `scope`. */
+function patch(node, view, fire, scope) {
   if (typeof view === "string") {
     if (node.data !== view) node.data = view;
     return node;
   }
   const [, properties, flags, style, , events, children] = view;
   const state = node.__nanyx;
+  state.scope = scope;
   for (const [name] of state.properties) {
     if (!properties.some(([other]) => other === name)) node.removeAttribute(name);
   }
@@ -325,7 +658,10 @@ function patch(node, view, fire) {
   const numbers = {};
   for (const [type, number] of events) {
     numbers[type] = number;
-    if (!(type in state.events)) node.addEventListener(type, () => fire(node, type));
+    if (!(type in state.events) && !keyTypes.has(type)) {
+      if (pointerTypes.has(type)) listenForPointer(node, type, fire);
+      else node.addEventListener(type, () => fire(node, type));
+    }
   }
   // A listener stays once added; with no number for its event, firing it gives nothing.
   for (const type of Object.keys(state.events)) {
@@ -334,6 +670,6 @@ function patch(node, view, fire) {
   state.properties = properties;
   state.flags = flags;
   state.events = numbers;
-  patchChildren(node, children, fire);
+  patchChildren(node, children, fire, scope);
   return node;
 }

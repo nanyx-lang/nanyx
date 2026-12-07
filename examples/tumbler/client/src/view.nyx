@@ -1,0 +1,380 @@
+--| How Tumbler looks: a vault door with a column of letter dials, one row for each pick, and a
+  keyboard below it whose keys show what the picks have told of each letter. Every mark is a
+  shape as well as a colour: a pin for a set letter, a ring for a loose one and a dash for a dead
+  one, which `tumbler.css` draws.
+module view
+
+import (
+  nanyx/math as (max)
+  board
+  stats
+  tumbler.shared/api as (Scored, Vault, VaultKind)
+  tumbler.shared/marks as (Mark, Pick, letterOf, pickLimit, wordLength)
+)
+
+--| What the safecracker does, and what the server answers: type a letter, erase one, make the
+  pick typed, send again a pick the server didn't answer, or start a vault; a vault opened, or
+  why it couldn't be; a pick of the vault with the id given scored, refused as not a word, or not
+  answered, and why; or a key the game doesn't use.
+export type Msg =
+  | #letter(char)
+  | #erase
+  | #submit
+  | #retry
+  | #start(VaultKind)
+  | #opened(Vault)
+  | #unopened(string)
+  | #scored(string, Scored)
+  | #unknown(string)
+  | #failed(string, string)
+  | #ignored
+
+--| What the page shows: the lobby, before the first vault, with why the last vault couldn't be
+  opened, if it couldn't; a vault being opened; or a vault.
+export type Screen = #lobby(#some(string) | #none) | #opening | #vault(Board)
+
+--| The message of a key pressed: a letter types it, Backspace and Delete erase, and Enter makes
+  the pick, or, once a vault is finished, starts a random one.
+export def pressed: Key -> Msg = { key ->
+  match key
+    | #enter -> #submit
+    | #backspace | #delete -> #erase
+    | #character(name) ->
+      match letterOf(name)
+        | #some(letter) -> #letter(letter)
+        | #notALetter -> #ignored
+    | _ -> #ignored
+}
+
+--| The messages of the buttons, named at their type so that each handler gives a `Msg`, not only
+  its own tag, which the root's handler would not fit: written in place, `onClick(#submit)` is
+  checked as `#submit` alone (#3827).
+def letterTyped: char -> Msg = { letter ->
+  #letter(letter)
+}
+
+def erased: Msg = #erase
+def submitted: Msg = #submit
+def retried: Msg = #retry
+def daily: Msg = #start(#daily)
+def randomly: Msg = #start(#random)
+
+--| The name of `mark`, as the CSS classes have it.
+def markName: Mark -> string = { mark ->
+  match mark
+    | #set -> "set"
+    | #loose -> "loose"
+    | #dead -> "dead"
+}
+
+--| What a screen reader says of `mark`.
+def markSaid: Mark -> string = { mark ->
+  match mark
+    | #set -> "set"
+    | #loose -> "elsewhere"
+    | #dead -> "not in the word"
+}
+
+--| A dial showing `letter`, with `state` as its classes after `dial`.
+def dial: string, string -> Html(Msg) = { letter, state ->
+  div([class("dial {state}")], [span([class("letter")], [text(letter)])])
+}
+
+--| A pick made: its letters on dials marked as the lock told. It never changes once made, so it is
+  drawn as a lazy part keyed by its row, word and marks.
+def pickRow: int, Pick -> Html(Msg) = { row, pick ->
+  def code = pick.marks \map(markName) \string.join(".")
+
+  lazy(
+    key = "pick-{row}-{pick.word}-{code}"
+    render = {
+      def letters = pick.word \chars
+
+      div(
+        [class("row picked"), property("aria-label", pick.word)]
+        letters
+          \zip(pick.marks)
+          \map { (letter, mark) ->
+            div(
+              [class("dial mark-{markName(mark)}"), property("title", markSaid(mark))]
+              [span([class("letter")], [text(char.toString(letter))]), span([class("pin")], [])]
+            )
+          }
+      )
+    }
+  )
+}
+
+--| The row being typed: its letters, then empty dials, pulsing while the server checks them. It
+  is keyed by the count of refusals, so that each refusal makes it anew and the stylesheet's shake
+  plays again.
+def typingRow: Board -> Html(Msg) = { board ->
+  def typed = board.typing \chars \map { c -> dial(char.toString(c), "typed") }
+  def empty = list.replicate(emptyDial, count = wordLength - typed.length)
+  def refused = if board.refusals > 0 then " refused" else ""
+  def checking = if board.sending is #checking(_) then " checking" else ""
+
+  div(
+    [key("typing-{board.refusals}"), class("row typing{refused}{checking}")]
+    [...typed, ...empty]
+  )
+}
+
+--| A dial with no letter on it.
+def emptyDial: Html(Msg) = div([class("dial empty")], [])
+
+--| `count` rows of empty dials, for the picks not yet made. They change only when a pick is made,
+  so they are a lazy part keyed by how many there are, in an element the stylesheet lays out as if
+  its rows were the lock's own.
+def emptyRows: int -> Html(Msg) = { count ->
+  lazy(
+    key = "empty-{count}"
+    render = {
+      def row = div([class("row")], list.replicate(emptyDial, count = wordLength))
+      div([class("rows")], list.replicate(row, count = count))
+    }
+  )
+}
+
+--| The rows of the lock: the picks made, the one being typed, and the rest, empty.
+def lockRows: Board -> list(Html(Msg)) = { board ->
+  def made = board.picks \mapIndexed(pickRow)
+  def typing = if board.phase is #picking then [typingRow(board)] else []
+  def left = pickLimit - made.length - typing.length
+
+  [...made, ...typing, emptyRows(left)]
+}
+
+--| The keys of the keyboard, a row to each string.
+def keyRows: list(string) = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+
+--| The key of `letter`, marked with what the picks of `board` have told of it.
+def letterKey: Board, char -> Html(Msg) = { board, letter ->
+  def state =
+    match Board.known(board, letter)
+      | #untried -> "untried"
+      | #tried(mark) -> "mark-{markName(mark)}"
+
+  button([class("key {state}"), onClick(letterTyped(letter))], [text(char.toString(letter))])
+}
+
+--| The keyboard. It changes only when a pick is made, so it is a lazy part keyed by the picks.
+def keyboard: Board -> Html(Msg) = { board ->
+  def made = board.picks \map { pick -> pick.word } \string.join(".")
+
+  lazy(
+    key = "keys-{made}"
+    render = {
+      def row = { i, letters ->
+        def keys = letters \string.chars \map { c -> letterKey(board, c) }
+
+        if i == 2
+          then div(
+            [class("keys")]
+            [
+              button([class("key wide"), onClick(submitted)], [text("Enter")])
+              ...keys
+              button(
+                [class("key wide"), onClick(erased), property("aria-label", "Erase")]
+                [text("⌫")]
+              )
+            ]
+          )
+          else div([class("keys")], keys)
+      }
+
+      div([class("keyboard")], keyRows \mapIndexed(row))
+    }
+  )
+}
+
+--| The line under the lock: that the pick is being checked, that the server didn't answer it, with
+  a button to send it again, why a pick was refused, or nothing.
+def noticeView: Board -> Html(Msg) = { board ->
+  def said = { line -> p([class("notice"), property("role", "status")], [text(line)]) }
+
+  match (board.sending, board.notice)
+    | (#checking(_), _) -> p(
+      [class("notice checking"), property("role", "status")]
+      [text("Checking…")]
+    )
+    | (#failed(_, why), _) ->
+      p(
+        [class("notice"), property("role", "status")]
+        [
+          text("The lock didn't answer ({why}). ")
+          button([class("retry"), onClick(retried)], [text("Try again")])
+        ]
+      )
+    | (_, #short) -> said("A pick needs five letters.")
+    | (_, #unknown(word)) -> said("“{string.uppercase(word)}” isn't in the locksmith's book.")
+    | _ -> said(" ")
+}
+
+--| The buttons that start a vault.
+def choices: Html(Msg) = div(
+  [class("choices")]
+  [
+    button([class("choice"), onClick(daily)], [text("Vault of the day")])
+    button([class("choice"), onClick(randomly)], [text("Random vault")])
+  ]
+)
+
+--| The session's record: the vaults finished, the share opened, the streaks, and a bar for each
+  number of picks the openings took.
+def statsView: Stats -> Html(Msg) = { stats ->
+  def figure = { value, label ->
+    div([class("figure")], [strong([], [text(value)]), span([], [text(label)])])
+  }
+
+  def most = stats.spread \fold(1, max)
+
+  def bar = { i, n ->
+    div(
+      [class("bar")]
+      [
+        span([class("picks")], [text("{i + 1}")])
+        div([class("fill"), style("width", "{n * 100 // most}%")], [])
+        span([class("count")], [text("{n}")])
+      ]
+    )
+  }
+
+  div(
+    [class("stats")]
+    [
+      div(
+        [class("figures")]
+        [
+          figure("{stats.played}", "tried")
+          figure("{Stats.percentOpened(stats)}%", "opened")
+          figure("{stats.streak}", "streak")
+          figure("{stats.best}", "best")
+        ]
+      )
+      div([class("spread")], stats.spread \mapIndexed(bar))
+      p([class("hint")], [text("Kept for this visit only.")])
+    ]
+  )
+}
+
+--| The words over the lock once the vault is finished: opened or jammed, the record, and what's
+  next.
+def endView: Board, Stats -> list(Html(Msg)) = { board, stats ->
+  def told =
+    match board.answer
+      | #some(word) -> "It was locked with {string.uppercase(word)}."
+      | #none -> "The word stays in the vault."
+
+  def (title, line) =
+    match board.phase
+      | #opened -> ("Click. It's open.", "Opened with {Board.used(board)} of {pickLimit} picks.")
+      | _ -> ("The lock jammed.", told)
+
+  [
+    div(
+      [class("end {if board.phase is #opened then "opened" else "jammed"}")]
+      [
+        h2([], [text(title)])
+        p([], [text(line)])
+        statsView(stats)
+        choices
+        p([class("hint")], [text("Enter for a random vault")])
+      ]
+    )
+  ]
+}
+
+--| A vault: its name and the picks left, the lock, the notice, the keyboard, and once it is
+  finished, how it went.
+def vaultView: Board, Stats -> Html(Msg) = { board, stats ->
+  def state =
+    match board.phase
+      | #opened -> " opened"
+      | #jammed -> " jammed"
+      | #picking -> ""
+
+  div(
+    [class("vault")]
+    [
+      div(
+        [class("plate")]
+        [
+          span([class("name")], [text(board.vault.name)])
+          span([class("left")], [text("{Board.left(board)} picks left")])
+        ]
+      )
+      div([class("door{state}")], [div([class("lock")], lockRows(board))])
+      noticeView(board)
+      ...if Board.over(board) then endView(board, stats) else [keyboard(board)]
+    ]
+  )
+}
+
+--| A mark of the legend: a dial showing `letter` marked with `mark`, and what it means.
+def legendItem: string, Mark, string -> Html(Msg) = { letter, mark, said ->
+  div(
+    [class("legend-item")]
+    [
+      div(
+        [class("dial mark-{markName(mark)}")]
+        [span([class("letter")], [text(letter)]), span([class("pin")], [])]
+      )
+      span([], [text(said)])
+    ]
+  )
+}
+
+--| The lobby: what the game is, how the lock answers a pick, the buttons to start, and why the
+  last vault couldn't be opened, if it couldn't.
+def lobbyView: Stats, (#some(string) | #none) -> Html(Msg) = { stats, problem ->
+  def trouble =
+    match problem
+      | #some(why) -> [
+        p(
+          [class("notice"), property("role", "status")]
+          [text("The vault wouldn't open ({why}). Try again.")]
+        )
+      ]
+      | #none -> []
+
+  div(
+    [class("lobby")]
+    [
+      p(
+        [class("tagline")]
+        [
+          text(
+            "Every vault in the city is locked with a five-letter word. You have six picks to find it."
+          )
+        ]
+      )
+      div(
+        [class("legend")]
+        [
+          legendItem("s", #set, "A pin: the letter is set, in its place.")
+          legendItem("l", #loose, "A ring: it's in the word, somewhere else.")
+          legendItem("d", #dead, "A dash: it isn't in the word, or not again.")
+        ]
+      )
+      choices
+      ...trouble
+      ...(if stats.played > 0 then [statsView(stats)] else [])
+      p([class("hint")], [text("Type on your keyboard or tap the keys · Enter picks · ⌫ erases")])
+    ]
+  )
+}
+
+--| The page: the title, and the lobby or the vault. Keys play it wherever the focus is.
+export def view: Screen, Stats -> Html(Msg) = { screen, stats ->
+  def shown =
+    match screen
+      | #lobby(problem) -> lobbyView(stats, problem)
+      | #opening -> div([class("lobby")], [p([class("tagline")], [text("Opening the vault…")])])
+      | #vault(board) -> vaultView(board, stats)
+
+  div(
+    [class("tumbler"), onKeyDown(pressed)]
+    [header([class("title")], [h1([], [text("TUMBLER")])]), shown]
+  )
+}

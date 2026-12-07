@@ -1,0 +1,228 @@
+/* Overdue: a library at closing time, in 3D drawn by CSS. The world is a point at the middle of the stage, with
+   everything placed in it by `transform`; the stage's `perspective` is the eye, 400px from the screen. */
+
+:root {
+  --wood: #5b3a24;
+  --wood-dark: #3b2416;
+  --lamp: #ffd89a;
+  --ink: #1b130d;
+  --paper: #f4ead8;
+  --muted: #c7b79e;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #0f0a07;
+  color: var(--paper);
+  font-family: Georgia, "Iowan Old Style", serif;
+}
+
+.overdue {
+  width: min(720px, 100vw);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hud {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 6px 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--lamp);
+}
+
+.stage {
+  position: relative;
+  height: min(420px, 60vh);
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--ink);
+  perspective: 400px;
+}
+
+/* The world: a point at the middle of the stage, which the camera moves and turns. */
+.world {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+
+.level,
+.desk {
+  position: absolute;
+  transform-style: preserve-3d;
+}
+
+.level > *,
+.book,
+.desk > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* A face of shelves, a cell's height, its books' spines in rows: drawn only from the side it faces. */
+.shelf {
+  height: 100px;
+  backface-visibility: hidden;
+  background-color: var(--wood);
+  background-image:
+    linear-gradient(var(--wood-dark) 0 4px, transparent 4px 46px, var(--wood-dark) 46px 50px, transparent 50px 96px, var(--wood-dark) 96px),
+    repeating-linear-gradient(90deg, #7a2e2e 0 7px, #2e4a6b 7px 13px, #c99a3c 13px 17px, #3d5e3a 17px 25px, #6b4a7a 25px 30px, #a35a2b 30px 37px, transparent 37px 40px),
+    linear-gradient(90deg, var(--wood-dark) 0 3px, transparent 3px calc(100% - 3px), var(--wood-dark) calc(100% - 3px));
+  background-size: 100% 100%, 100px 42px, 100% 100%;
+  background-position: 0 0, 0 6px, 0 0;
+  background-repeat: no-repeat, repeat, no-repeat;
+  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.45);
+}
+
+.floor,
+.ceiling {
+  transform-origin: 0 0;
+}
+
+.floor {
+  background-color: #6d5a45;
+  background-image:
+    linear-gradient(45deg, rgba(0, 0, 0, 0.14) 25%, transparent 25% 75%, rgba(0, 0, 0, 0.14) 75%),
+    linear-gradient(45deg, rgba(0, 0, 0, 0.14) 25%, transparent 25% 75%, rgba(0, 0, 0, 0.14) 75%);
+  background-size: 50px 50px;
+  background-position: 0 0, 25px 25px;
+}
+
+.ceiling {
+  background-color: #2a1d14;
+  background-image: linear-gradient(90deg, rgba(255, 216, 154, 0.08) 2px, transparent 2px), linear-gradient(rgba(255, 216, 154, 0.08) 2px, transparent 2px);
+  background-size: 100px 100px;
+}
+
+/* The returns desk: a box 60px square and 40px high, with a lamp's glow on its top. */
+.desk-side {
+  width: 60px;
+  height: 40px;
+  margin: -20px 0 0 -30px;
+  background: linear-gradient(#8a5a34, #5b3a24);
+  border-top: 3px solid #a8744a;
+}
+
+.desk-top {
+  width: 60px;
+  height: 60px;
+  margin: -50px 0 0 -30px;
+  transform: rotateX(90deg);
+  background: radial-gradient(circle, rgba(255, 216, 154, 0.9), #8a5a34 70%);
+}
+
+/* A book lying about: a small cover, turned to face the player by the world's `--turn`, bobbing on its own. */
+.books {
+  position: absolute;
+  transform-style: preserve-3d;
+}
+
+.book {
+  width: 26px;
+  height: 36px;
+  margin: -18px 0 0 -13px;
+}
+
+.cover {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px 4px 4px 2px;
+  border-left: 4px solid rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 14px rgba(255, 216, 154, 0.55);
+  animation: bob 1.6s ease-in-out infinite alternate;
+}
+
+.book-1 .cover { animation-delay: -0.4s; }
+.book-2 .cover { animation-delay: -0.8s; }
+.book-3 .cover { animation-delay: -1.2s; }
+
+@keyframes bob {
+  to {
+    translate: 0 -10px;
+  }
+}
+
+.book-0 .cover { background: #8e2f2f; }
+.book-1 .cover { background: #2f5a8e; }
+.book-2 .cover { background: #c99a3c; }
+.book-3 .cover { background: #3d6b3a; }
+
+/* The lights going down as closing time comes. */
+.dim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 30%, #000 100%);
+}
+
+.banner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 0 28px;
+  background: rgba(15, 10, 7, 0.7);
+}
+
+.banner h1 {
+  margin: 0 0 8px;
+  color: var(--lamp);
+  font-size: 2rem;
+  letter-spacing: 0.04em;
+}
+
+.banner p {
+  margin: 3px 0;
+  max-width: 34em;
+}
+
+.banner .hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.again,
+.pad button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--lamp);
+  border: 0;
+  border-radius: 8px;
+}
+
+.again {
+  margin-top: 12px;
+  padding: 6px 18px;
+}
+
+/* The on-screen pad, for a phone: hold a button to walk or turn. */
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  gap: 8px;
+  justify-content: center;
+  padding-top: 12px;
+}
+
+.pad button {
+  height: 52px;
+  font-size: 1.3rem;
+  touch-action: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pad {
+    display: none;
+  }
+}

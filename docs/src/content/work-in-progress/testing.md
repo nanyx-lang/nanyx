@@ -28,32 +28,56 @@ Settled with the maintainer on 26 November 2026 ([#2936](https://github.com/nany
   compiler has what its message needs: the source text of the expression, and a printer for the type of each value in
   it. That is why there is no `assertEqual` or `assertContains`: `assert(xs \contains(3))` already prints `xs`.
 
+Settled with the maintainer on 6 December 2026:
+
+- **A test file sees only what a module exports.** A file selected by `tests`, or a test package, reaches no private
+  definition of the modules it imports, and nothing marks a module open to its tests. A test that needs a private
+  definition sits beside it, in the same module.
+- **Where tests go is a matter of style, with a rule of thumb.** Tests beside the code they test are fine for scripts and
+  small programs. In a library or a larger program they are poor style: its tests belong in test files or a test
+  package, where they check what its users can see ([Test files](../tour/packages#test-files)).
+
+Settled with the maintainer on 6 December 2026, for tests in doc comments:
+
+- **A block fenced ```` ```nanyx test ```` in a doc comment is a test** of the package's test build, its code what a
+  `@test` def's block would be. It sees only what its module exports, as a test file does, takes `@test`'s arguments
+  after `test`, and is named by what its comment documents, `` random.between.`example 1` ``. Built: see
+  [Tests in doc comments](../tour/attributes#tests-in-doc-comments) and
+  [Test builds](../deep-dives/test-builds#tests-in-doc-comments).
+- **Every example in a doc comment is a test or a fragment.** ```` ```nanyx fragment ```` stays a sample that isn't run,
+  and a plain ```` ```nanyx ```` block in a doc comment is warned about, by `stdlib-docs` and the linter.
+- **An example a library bug breaks is skipped, not marked to crash:** ```` ```nanyx test skip=#<issue> ````, as the
+  docs pages' blocks are, so that it runs again once the issue is fixed and the skip removed.
+- **The standard library and the shipped packages are checked:** their factual examples in prose become test blocks,
+  and CI runs them all.
+
 # What is left
+
+- **Tests in doc comments, the rest of the plan:**
+  1. The warning for a plain ```` ```nanyx ```` block in a doc comment, and the docs site showing test blocks as checked:
+     built ([`unmarkedDocExamples`](../standard-tools/official-linter#example-in-a-doc-comment-neither-a-test-nor-a-fragment)).
+  2. `nanyx test --stdlib`, which runs the standard library's doc tests, and a test that runs them and the shipped
+     packages' in CI: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
+  3. The formatter formatting the code in doc comments' blocks: built
+     ([Examples in doc comments](../standard-tools/formatter#examples-in-doc-comments)).
+  4. The standard library's and the shipped packages' examples written as test blocks, module by module.
+  5. A skipped block listed as skipped, with its issue, rather than left out.
+  6. A script's doc tests, and an editor showing a doc test's errors in the doc comment as it shows a test's.
+  7. Later, and only when the maintainer agrees: test blocks on the docs site's hand-written pages.
 
 - **A generated fake.** `NYX0312`, a test that requires a context the test host doesn't provide, could offer a fix that
   loads a fake of the missing context with `use`, each of its members a function that crashes until the test fills it
   in ([#2932](https://github.com/nanyx-lang/nanyx/issues/2932)).
 - **`@test(#io)` under another host.** It gives the console host's contexts, which a program under the HTTP host, whose
   prelude has no `Env` or `FileSystem`, can't name, so such a test is `NYX0312` for now.
-- **Live mode and the importing modules' tests.** Live mode re-runs a saved file's tests, but not the tests of the
-  modules that import it: knowing them needs the package's imports, which `nanyx test --list` doesn't give.
 
 # Tests from a table
 
-Built in [#3597](https://github.com/nanyx-lang/nanyx/issues/3597): see
-[Tests from a table](../tour/attributes#tests-from-a-table). Decided with the maintainer on 2 December 2026: the rows
-are a list of records, each row is a test of its own, named by its number with its values beside it, one report line
-per row, and no generated rows yet.
-
-What was open, and how the first version settles it:
-
-- **`#cases` with `#io` and `#crashes`.** They combine in one tuple, `@test(#io, #cases(rows))`, in any order, and
-  each row runs with the real contexts or expects the crash, as any test so marked does. A row is a test like any other.
-- **Rows the editor can list.** The rows must be written out, in the attribute or as the value of a def of the same
-  module, so that `nanyx test --list` and the editor know them from a check, without running anything. Rows a function
-  builds, and rows from another module, are `NYX0013` for now; allowing them would need the runner to ask the build
-  for its rows, and the editor to list them only after a run.
-- **Numbered from 1,** as a table's rows are counted, so `[2]` is the second row.
+Built in [#3597](https://github.com/nanyx-lang/nanyx/issues/3597), and described on
+[Tests from a table](../tour/attributes#tests-from-a-table). What is left: rows a function builds, and rows from another
+module, are `NYX0013`, because the rows must be known from a check so that `nanyx test --list` and the editor can list
+them without running anything. Allowing them would need the runner to ask the build for its rows, and the editor to
+list them only after a run.
 
 # Left for later
 
@@ -64,7 +88,6 @@ These fit the design but are not part of the first version:
 - **Snapshot tests**, which compare a value's printed form with one stored in a file.
 - **Virtual time.** The test host providing an `Async`, in place of the real one every test has now, and a `Clock` whose `sleep` advances at once, with tasks run in a
   fixed order, so tests of `sleep`, `race` and timeouts run instantly and the same way every time.
-- **Docs as tests.** Running the code blocks in docs as tests. The compiler's own tests already run the docs' ([compilation](../deep-dives/compilation#docs-examples)); `nanyx test` could do the same for a package's.
 
 # Prior art
 
@@ -91,4 +114,3 @@ These fit the design but are not part of the first version:
 # Open questions
 
 - **Dots in test names.** A name in backticks cannot hold a dot, because dots separate the parts of a qualified name, so a test cannot be called `` `parses 1.5` ``. Is that worth lifting for tests?
-- **Private definitions in test files.** Should a file selected by `tests` be able to reach the private definitions of a module it names, as Go's tests in the same package can?

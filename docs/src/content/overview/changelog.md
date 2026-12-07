@@ -8,6 +8,179 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.79.0
+
+*7 December 2026*
+
+Tests learn what they cover. `nanyx test` records which code each test runs, reruns only the tests an edit reaches, and
+runs the examples in doc comments as tests. And a project groups packages that are developed together.
+
+**Language**
+
+- A code block in a doc comment fenced ```` ```nanyx test ```` is a test: its `assert`s run whenever the tests do, in a
+  package or a single file, so an example in the documentation is checked. A block fenced ```` ```nanyx fragment ```` is
+  an example that isn't run ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)).
+- A test file, or a test package, sees only what a module exports. Tests beside their code suit scripts and small
+  programs; a library's belong in test files ([Test files](../tour/packages#test-files)).
+
+**Tools**
+
+- `nanyx test --coverage` records which places of the code each test runs, and whether a failing test ran them
+  ([Coverage](../standard-tools/command-line#coverage)).
+- `nanyx test --impacted` reruns only the tests a change reaches: those that ran a function you changed, or anything in a
+  file where something else changed, and new tests. With `--watch`, a save on Stowage's 22 tests reran 18 after an edit
+  to one function, and none with no edit ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
+- A `.nyxproj` groups packages developed together: in its directory, `nanyx check`, `build`, `test` and `pull` work on
+  each package in turn, and `nanyx run` runs the one the project names ([Projects](../tour/packages#projects)).
+- `nanyx test --stdlib` runs the standard library's doc tests ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
+- The official linter warns about an example in a doc comment that is neither a test nor a fragment
+  ([Example in a doc comment neither a test nor a fragment](../standard-tools/official-linter#example-in-a-doc-comment-neither-a-test-nor-a-fragment)).
+- The formatter formats the code of the examples in doc comments
+  ([Examples in doc comments](../standard-tools/formatter#examples-in-doc-comments)).
+- A new example, Tumbler: crack a vault's five-letter word in six picks, its marks shapes as well as colours. It's a
+  server and a browser client, so the answers never reach the page: `nanyx run --watch` in `examples/tumbler/server`.
+
+**Fixes**
+
+- A test that gives back a value, a doc test or a `@test`, is reported as one error that says to `assert` it, not with an
+  `if` that has no `else`.
+- A single file with a `module` line can run its tests.
+- Overdue no longer counts a book picked up as returned: a game lost with every book in hand says so.
+
+# 0.78.0
+
+*6 December 2026*
+
+Browser apps hear pointers, so a phone's on-screen buttons can be held, and the fourth demo walks through a library in
+3D drawn with nothing but CSS.
+
+**Standard library**
+
+- `nanyx.html` has `onPointerDown` and `onPointerUp`, for the mouse, a pen or a finger. A pointer that leaves the element
+  or is cancelled lets go, and the page doesn't scroll or zoom under a held button ([Pointers](../advanced/hosts#pointers)).
+
+**Tools**
+
+- A new demo, Overdue: at closing time in an old library, find the stray books and bring them to the returns desk before
+  the doors lock. It's drawn in 3D with CSS transforms, its level a `lazy` part, so a frame sends about 500 bytes, and
+  it plays on a phone with a held pad ([/demos](https://nanyx.dev/demos)).
+
+# 0.77.0
+
+*6 December 2026*
+
+A browser app's large views get cheap: a part of a view that hasn't changed is skipped rather than sent again. And two
+more demos join Lost Ping on [/demos](https://nanyx.dev/demos).
+
+**Standard library**
+
+- `nanyx.html`'s `lazy(key = …, render = …)` marks a part of a view that is drawn again only when its key changes. Until
+  then the browser host sends a marker in its place and the page leaves it alone, so a view of 1,000 unchanging
+  elements and a few moving ones sends about 0.5 KB a frame rather than 130 KB. In development, a key that leaves out
+  something the part depends on is reported in the browser's console ([Large views](../advanced/hosts#large-views)).
+
+**Tools**
+
+- Two new demos on the browser host: Glowworm, a worm crawling a grid eating fireflies, and Stowage, a falling-crate
+  puzzle in a ship's hold. Each release builds them, and the docs site serves them under
+  [/demos](https://nanyx.dev/demos).
+
+# 0.76.0
+
+*6 December 2026*
+
+A browser app's model can hold measured values, and Lost Ping, the demo, now measures its room in pixels and time.
+Two races between builds in one process are fixed, one of which the language server could hit.
+
+**Language**
+
+- A browser app's model may hold measured values, such as a `Time` or a distance in `px`: they are kept across a reload
+  and shown in the timeline in their units. For now a measured value is described by the number it stores
+  ([Units of measure](../advanced/units-of-measure)).
+
+**Tools**
+
+- Lost Ping measures its world in units: a `Distance` dimension in `px`, speeds in px/s and gravity in px/s², and its
+  tests read in units ([/demos](https://nanyx.dev/demos)).
+
+**Fixes**
+
+- A package build checks each dependency's module once, even while another build in the same process checks the same
+  dependency. A build could fail with NYX0301, "a definition without a type", and so could the language server with two
+  packages open that share a dependency.
+- Node and symbol ids are never given twice when builds in one process run at once.
+
+# 0.75.0
+
+*5 December 2026*
+
+Browser apps hear the keyboard, and the docs site gets its first demo: Lost Ping, an endless runner written as a browser
+app, at [nanyx.dev/demos/lost-ping](https://nanyx.dev/demos/lost-ping).
+
+**Standard library**
+
+- `nanyx.html` has a typed `Key` and `onKeyDown` and `onKeyUp`, which give `update` a message for each key pressed or
+  released. A game hears keys with nothing focused, and the keys that would scroll the page don't
+  ([Keys](../advanced/hosts#keys), [key](../stdlib/key)).
+
+**Tools**
+
+- `examples/lostping` is an endless runner on the browser host: a robot that has lost the connection runs through a
+  server room, jumping cables and ducking falling packets. Each release builds it, and the docs site serves it under
+  [/demos](https://nanyx.dev/demos).
+
+# 0.74.0
+
+*5 December 2026*
+
+Browser apps grow up: they are styled, served by their own server, keep their state when the code changes, and can be
+stepped backwards and forwards through a timeline. Programs of every kind reload on a change, and checking and
+building are faster.
+
+**Language**
+
+- A `toString` attached to a dimension is its `ToString`, wherever its values print, so `GBP` can print as pounds and
+  pence ([Units of measure](../advanced/units-of-measure#printing)).
+
+**Standard library**
+
+- The `t` format spec writes a `Time` as a clock, `5:30` or `1.01:01:01`, with `0` and a width for leading zeros and
+  hours, `{d:08t}` → `00:05:30`, and a pace, `{x:t /mi}` → `6:30/mi`, and reads them back
+  ([Units of measure](../advanced/units-of-measure#printing)).
+
+**Tools**
+
+- A browser app has static files, `stylesheets` and a `title`, and `nanyx run` restyles the page when a stylesheet
+  changes ([Styling an app](../advanced/hosts#styling-an-app)).
+- The HTTP host serves a browser client beside its routes, `settings = (client = "../client")`, with one dev loop for
+  both ([Serving a browser client](../advanced/hosts#serving-a-browser-client)).
+- Hot reloading under `nanyx run --watch`: a server swaps its build without closing its port
+  ([Reloading a server](../advanced/hosts#reloading-a-server)), a browser app keeps its model, or replays its messages
+  when the model's type changed ([Reloading an app](../advanced/hosts#reloading-an-app)), and a console program
+  restarts with its last run's inputs replayed.
+- `nanyx run --replay <file> --live` goes on live where the program diverges from its recording
+  ([Command line](../standard-tools/command-line#nanyx-run)).
+- Time-travel debugging for browser apps: `nanyx run` keeps a timeline of messages and models, which VS Code's
+  Timeline view scrubs, pauses and resumes from, a step's update runs under the debugger, and a timeline saves to a
+  file that `nanyx run --replay` opens ([The timeline](../advanced/hosts#the-timeline),
+  [A browser app's update](../standard-tools/debugger#a-browser-apps-update)).
+- `brew install nanyx-lang/nanyx/nanyx` installs the compiler on macOS and Linux
+  ([Installation](../getting-started/installation)).
+
+**Performance**
+
+- A warm compile is about a fifth faster: the core IR is walked without allocating, lowering builds its module-wide
+  maps once, and a library module's imports are merged once rather than on every compile.
+
+**Fixes**
+
+- `dbg` in a generic function prints each type its own way, not as the first type it met.
+- The checker no longer hangs on recursive aliases that differ only in a union's order.
+- `nanyx run` doesn't crash when a directory above the file can't be listed, and reading a package's files lets an
+  editor save them meanwhile.
+- The inliner keeps a fold's starting value when its closure is kept across the call, and a context member's name
+  when an inlined module has a def of that name; a `use` in a lambda supplies what another `use`'s member needs.
+
 # 0.73.0
 
 *4 December 2026*

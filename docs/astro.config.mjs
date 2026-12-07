@@ -12,9 +12,10 @@ import {
   rehypeShiftHeadings,
 } from "./site/rehype-plugins.mjs";
 import { sectionRedirects } from "./site/sections.mjs";
-import { buildDemos } from "./site/demos.mjs";
 import { unpackPlaygroundCompiler } from "./site/playground-compiler.mjs";
+import { unpackDemos } from "./site/demos.mjs";
 import { rehypePlaygroundReload, remarkPlaygroundLinks } from "./site/playground-examples.mjs";
+import { remarkTestedExamples } from "./site/tested-examples.mjs";
 
 export default defineConfig({
   site: "https://nanyx.dev",
@@ -37,22 +38,27 @@ export default defineConfig({
     react(),
     sitemap(),
     {
-      // The build unpacks the playground's compiler into public/, and builds the demos into it with the compiler of the
-      // same release, before anything reads them.
+      // The build unpacks the playground's compiler into public/ before anything reads it.
       name: "playground-compiler",
       hooks: {
         "astro:config:setup": async ({ command }) => {
-          if (command === "build") {
-            await unpackPlaygroundCompiler();
-            await buildDemos();
-          }
+          if (command === "build") await unpackPlaygroundCompiler();
+        },
+      },
+    },
+    {
+      // And the demos, from the same release, which `/demos` lists.
+      name: "demos",
+      hooks: {
+        "astro:config:setup": async ({ command }) => {
+          if (command === "build") await unpackDemos();
         },
       },
     },
   ],
   markdown: {
     processor: unified({
-      remarkPlugins: [remarkPlaygroundLinks],
+      remarkPlugins: [remarkPlaygroundLinks, remarkTestedExamples],
       rehypePlugins: [
         rehypeShiftHeadings,
         rehypeDiagnosticCodeIds,

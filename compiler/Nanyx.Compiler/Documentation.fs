@@ -29,7 +29,7 @@ let private ofOtherFile (file: string) : FileDocComments option =
             match others.TryGetValue file with
             | true, (stamp, docs) when stamp = written -> Some docs
             | _ ->
-                let docs = ofSource file (File.ReadAllText file)
+                let docs = ofSource file (SharedFiles.readText file)
                 others[file] <- (written, docs)
                 Some docs
         else

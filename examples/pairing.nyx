@@ -16,7 +16,7 @@ def Element.subtag: Element, string -> #some(Tag) | #notFound = { el, name ->
 }
 
 def Element.subtagText: Element, string -> #some(string) | #notFound = { el, name ->
-  el \subtag(name) \mapSome { tag -> tag.text }
+  el \subtag(name) \mapSome { .text }
 }
 
 def Tag.attr: Tag, string -> #some(string) | #notFound = { tag, name ->
@@ -158,6 +158,6 @@ def main = {
   match extractPairDevicePayload(trustCircle, #trustCircleOnboarding)
     | #some(payload) ->
       def reply = pairSuccessReply("device-7", payload)
-      println("{reply.name}: {reply.children \map { t -> t.name } \string.join(", ")}")
+      println("{reply.name}: {reply.children \map { .name } \string.join(", ")}")
     | #extractionFailed -> println("no reply")
 }

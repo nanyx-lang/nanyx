@@ -486,7 +486,7 @@ module Script =
     /// The host the script at `filePath` runs under, as its `::host` names it, found in `store`; none for a script with
     /// no directives, which runs under the console host.
     let hostOf (store: PackageStore) (filePath: string) : Host option =
-        (readFrom store filePath (File.ReadAllText filePath)).Build |> Option.bind _.Host
+        (readFrom store filePath (SharedFiles.readText filePath)).Build |> Option.bind _.Host
 
     /// `result` with the problems with `directives` before its own diagnostics. An error in a directive is not
     /// deferred: it stops a debug run too.
@@ -526,14 +526,14 @@ module Script =
     /// packages its directives name are found in `store`, and each module's check is reported to `listener`.
     let compileSourceMakingIn (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (listener: CompileListener) (filePath: string) (source: string) : CompileResult =
         let directives = readFrom store filePath source
-        compileSourceReading store listener File.ReadAllText directives (linterOptions make directives) filePath source
+        compileSourceReading store listener SharedFiles.readText directives (linterOptions make directives) filePath source
         |> withDirectives directives
 
     /// `compileSourceMakingIn`, running no linter: linter packages run on WebAssembly, which the compiler's core can't
     /// run.
     let compileSourceReportingIn (store: PackageStore) (listener: CompileListener) (filePath: string) (source: string) : CompileResult =
         let directives = readFrom store filePath source
-        compileSourceReading store listener File.ReadAllText directives Linters.none filePath source
+        compileSourceReading store listener SharedFiles.readText directives Linters.none filePath source
         |> withDirectives directives
 
     /// `compileSourceReportingIn`, telling nobody.
@@ -546,25 +546,25 @@ module Script =
     /// WebAssembly engine.
     let compileUnder (defaultHost: string) (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (filePath: string) (source: string) : CompileResult =
         let directives = readFromUnder defaultHost store filePath source
-        compileSourceReading store CompileListener.none File.ReadAllText directives (linterOptions make directives) filePath source
+        compileSourceReading store CompileListener.none SharedFiles.readText directives (linterOptions make directives) filePath source
         |> withDirectives directives
 
     /// `compileSourceMakingIn` for the file at `filePath` as it is on disk.
     let compileFileMakingIn (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (listener: CompileListener) (filePath: string) : CompileResult =
-        if File.Exists filePath then compileSourceMakingIn make store listener filePath (File.ReadAllText filePath) else Compiler.compileFile filePath
+        if File.Exists filePath then compileSourceMakingIn make store listener filePath (SharedFiles.readText filePath) else Compiler.compileFile filePath
 
     /// `compileSourceReportingIn` for the file at `filePath` as it is on disk.
     let compileFileReportingIn (store: PackageStore) (listener: CompileListener) (filePath: string) : CompileResult =
-        if File.Exists filePath then compileSourceReportingIn store listener filePath (File.ReadAllText filePath) else Compiler.compileFile filePath
+        if File.Exists filePath then compileSourceReportingIn store listener filePath (SharedFiles.readText filePath) else Compiler.compileFile filePath
 
     /// `compileFileMakingIn`, with the host the script runs under made what `rehost` makes of it: as
     /// `nanyx run --files-in-memory` builds it under its host's `Host.InMemory`.
     let compileFileRehostedMakingIn (rehost: Host -> Host) (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (listener: CompileListener) (filePath: string) : CompileResult =
         if File.Exists filePath then
-            let source = File.ReadAllText filePath
+            let source = SharedFiles.readText filePath
             let directives = readFrom store filePath source
             let directives = { directives with Build = directives.Build |> Option.map (fun build -> { build with Host = build.Host |> Option.map rehost }) }
-            compileSourceReading store listener File.ReadAllText directives (linterOptions make directives) filePath source
+            compileSourceReading store listener SharedFiles.readText directives (linterOptions make directives) filePath source
             |> withDirectives directives
         else Compiler.compileFile filePath
 
@@ -591,23 +591,49 @@ module Script =
                 | None -> Result.Error [ Diagnostics.general DiagnosticCodes.InvalidManifestValue (Hosts.noFilesInMemory host) ]
             | _ -> Result.Ok (own, testHost))
         |> Result.map (fun (own, testHost) ->
-            let root = Path.Combine(Path.GetDirectoryName filePath, Package.testRootFile)
+            let directory = Path.GetDirectoryName filePath
+            let root = Path.Combine(directory, Package.testRootFile)
+            // The module the script declares, if it declares one, which its doc tests are shown in.
+            let declared =
+                match parseModuleFileWithNames filePath source with
+                | Result.Ok (syntax, _, moduleBlocks) -> FileImports.declaration moduleBlocks syntax |> Option.map fst
+                | Result.Error _ -> None
+            // With doc tests, the script is compiled with them after it, as tests of its own (see `DocTests.ofScript`).
+            let docs = DocTests.ofScript filePath (declared |> Option.defaultValue (Path.GetFileNameWithoutExtension filePath)) source
+            let compiledPath, compiledSource =
+                match docs with
+                | Some docs -> docs.Path, docs.Source
+                | None -> filePath, source
             // The script keeps its own host, whose prelude it sees; only the root runs under the test host.
             let build =
                 { own with
                     TestRoot = Some root
                     TestHost = Option.map2 (fun host hostPackage -> host, hostPackage) testHost.Host testHost.HostPackage }
-            let script = Compiler.compileSourceInReporting listener File.ReadAllText build Linters.none filePath source |> withDirectives directives
-            let own (tests: Test list) = tests |> List.filter (fun test -> PackageModules.samePath test.Span.File filePath)
+            let script =
+                Compiler.compileSourceInReporting listener SharedFiles.readText build Linters.none compiledPath compiledSource
+                |> withDirectives directives
+            let own (tests: Test list) = tests |> List.filter (fun test -> PackageModules.samePath test.Span.File compiledPath)
+            // What the script with its doc tests reports is mapped back to the script (see `DocTests.originalSpan`).
+            let placed (result: CompileResult) =
+                match docs with
+                | Some _ ->
+                    { result with
+                        Diagnostics = result.Diagnostics |> List.map DocTests.originalDiagnostic
+                        Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = typed.Tests |> List.map DocTests.shown }) }
+                | None -> result
             match script.Typed |> Option.map (_.Tests >> own) with
             | Some (_ :: _ as tests) ->
-                let imported = $"\"./{Path.GetFileNameWithoutExtension filePath}\""
-                let result = Compiler.compileSourceInReporting listener File.ReadAllText build Linters.none root (Package.testRootSource [ imported, tests.Length ])
-                script,
-                Some
-                    { result with
-                        // The root imports the script, so it reports the script's errors again, through that import.
-                        Diagnostics = script.Diagnostics @ result.Diagnostics |> List.map Diagnostics.inItsModule |> List.distinct
-                        ErrorsDeferred = script.ErrorsDeferred && result.ErrorsDeferred
-                        Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = own typed.Tests }) }
-            | _ -> script, None)
+                // By its path, though it declares a module (see `Library`'s check of a test root's imports).
+                let imported =
+                    let relative = Path.GetRelativePath(directory, compiledPath).Replace('\\', '/')
+                    $"\"./{relative.Substring(0, relative.Length - Path.GetExtension(relative).Length)}\""
+                let result = Compiler.compileSourceInReporting listener SharedFiles.readText build Linters.none root (Package.testRootSource [ imported, tests.Length ])
+                placed script,
+                Some (
+                    placed
+                        { result with
+                            // The root imports the script, so it reports the script's errors again, through that import.
+                            Diagnostics = script.Diagnostics @ result.Diagnostics |> List.map Diagnostics.inItsModule |> List.distinct
+                            ErrorsDeferred = script.ErrorsDeferred && result.ErrorsDeferred
+                            Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = own typed.Tests }) })
+            | _ -> placed script, None)

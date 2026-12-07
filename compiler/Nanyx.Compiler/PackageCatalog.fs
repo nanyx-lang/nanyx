@@ -75,7 +75,7 @@ let private compileOf (modules: PackageModules) (file: string) : CompileResult =
     match compiled.TryGetValue file with
     | true, (stamp, result) when stamp = written -> result.Value
     | _ ->
-        let result = lazy (Compiler.compileSourceIn modules Linters.none file (File.ReadAllText file))
+        let result = lazy (Compiler.compileSourceIn modules Linters.none file (SharedFiles.readText file))
         compiled[file] <- (written, result)
         result.Value
 

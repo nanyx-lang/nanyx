@@ -339,7 +339,7 @@ public sealed class DiagnosticsPublisher
                 positions = document.Sources.TryGetValue(span.File, out var source)
                     ? new SourcePositions(source)
                     : Path.IsPathRooted(span.File) && File.Exists(span.File)
-                    ? new SourcePositions(File.ReadAllText(span.File))
+                    ? new SourcePositions(NyxCompiler.SharedFiles.readText(span.File))
                     : null;
                 _files[span.File] = positions;
             }

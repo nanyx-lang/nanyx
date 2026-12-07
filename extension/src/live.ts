@@ -10,6 +10,24 @@ import * as path from "path";
  * run in a task of their own, `nanyx test --watch`.
  */
 
+/**
+ * The two switches of live mode for a script or package, each started, stopped and remembered on its own: its live
+ * run, `nanyx run --watch` of its entry point, and its live tests, `nanyx test --watch` of its tests.
+ */
+export type LiveSwitch = "run" | "tests";
+
+/**
+ * The switches the workspace remembers as on, by script or package: `run` and `tests` as they are kept, with what an
+ * older extension kept, one switch for both, `old`, turned into both.
+ */
+export function migratedSettings(
+  old: Record<string, boolean> | undefined,
+  run: Record<string, boolean>,
+  tests: Record<string, boolean>
+): Record<LiveSwitch, Record<string, boolean>> {
+  return { run: { ...old, ...run }, tests: { ...old, ...tests } };
+}
+
 /** What a live run shows in the editor (`nanyx.live.show`): its `dbg`s' values, or every value its code binds or gives. */
 export type LiveShow = "dbg" | "every";
 
@@ -75,6 +93,8 @@ export interface LiveTests {
   /** How many are marked `@test(#io)`, which run with the real `Console`, `Env` and `FileSystem`. */
   io: number;
   last?: { passed: number; failed: number };
+  /** Whether they are the whole script's or package's, of which a save re-runs those the change reaches. */
+  wholeTarget?: boolean;
 }
 
 /**
@@ -94,14 +114,26 @@ export function liveArguments(target: string, dbgTo: string, show: LiveShow = "d
 }
 
 /**
- * The arguments of `nanyx test --watch` for live mode's task for the tests of `file`, each stopped after
- * `timeoutSeconds` (`nanyx.live.timeLimit`).
+ * The arguments of `nanyx test --watch` for live mode's task for the tests of `subject`, a file or, with `impacted`, a
+ * package's directory or a script, each stopped after `timeoutSeconds` (`nanyx.live.timeLimit`), recording which places
+ * each test runs when `coverage` (`nanyx.testing.coverage`). With `impacted`, each run runs only the tests a change
+ * reaches (`nanyx test --impacted`), which records coverage too.
  */
-export function liveTestArguments(file: string, timeoutSeconds: number): string[] {
-  return ["test", "--watch", "--format", "json", "--files-in-memory", "--timeout", String(timeoutSeconds), file];
+export function liveTestArguments(subject: string, timeoutSeconds: number, coverage = false, impacted = false): string[] {
+  const recording = impacted ? ["--impacted"] : coverage ? ["--coverage"] : [];
+  return ["test", "--watch", "--format", "json", "--files-in-memory", ...recording, "--timeout", String(timeoutSeconds), subject];
 }
 
-/** What a task of live mode is called, in VS Code's list of running tasks: its run's, or `file`'s tests'. */
+/**
+ * What live mode's task for tests runs, given whether it runs what a change reaches (`impacted`): with it, the tests of
+ * the whole script or package `target`, of which a save re-runs those the change reaches; without it, an older
+ * compiler's, the tests written in `file` alone.
+ */
+export function testsSubjectOf(target: LiveTarget, file: string, impacted: boolean): string {
+  return impacted ? target.target : file;
+}
+
+/** What a task of live mode is called, in VS Code's list of running tasks: its run's, or `testsOf`'s tests'. */
 export function taskName(target: LiveTarget, testsOf?: string): string {
   return testsOf === undefined ? `Nanyx live: ${target.name}` : `Nanyx live tests: ${path.basename(testsOf)}`;
 }
@@ -152,17 +184,15 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
       }
     ];
   }
-  const live = on || testsAreOn;
-  const rows: Row[] = [
-    {
-      label: live ? "Live mode is on" : "Live mode is off",
-      description: target.name,
-      tooltip: live
-        ? `Its task, ${taskName(target)}, re-runs it on every save. Stop it with Nanyx: Stop live mode, or stop the task.`
-        : "Start it with Nanyx: Start live mode to re-run on every save, in a task of its own."
-    }
-  ];
+  const rows: Row[] = [];
   if (hasEntry) {
+    rows.push({
+      label: on ? "Live run is on" : "Live run is off",
+      description: target.name,
+      tooltip: on
+        ? `Its task, ${taskName(target)}, re-runs the program on every save. Stop it with Nanyx: Stop live run, or stop the task.`
+        : "Start it with Nanyx: Start live run to re-run the program on every save, in a task of its own."
+    });
     rows.push(
       showRow(show),
       {
@@ -194,10 +224,24 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
   }
   if (hasTests) {
     const last = tests.last ? `, last run: ${tests.last.passed} passed, ${tests.last.failed} failed` : "";
+    const reaches = "a save re-runs those its change reaches (nanyx test --impacted)";
+    rows.push({
+      label: testsAreOn ? "Live tests are on" : "Live tests are off",
+      description: target.name,
+      tooltip: testsAreOn
+        ? "Their task re-runs them on every save, in the Testing view. Stop it with Nanyx: Stop live tests, the Testing view's continuous run, or by stopping the task."
+        : "Start them with Nanyx: Start live tests, or the Testing view's continuous run, to re-run them on every save."
+    });
     rows.push({
       label: "Tests",
-      description: `${tests.count} in this file${last}`,
-      tooltip: testsAreOn ? "Their task re-runs them on every save, in the Testing view." : "They re-run on every save once live mode is started."
+      description: `${tests.count} in this ${tests.wholeTarget ? target.kind : "file"}${last}`,
+      tooltip: tests.wholeTarget
+        ? testsAreOn
+          ? `Their task watches them all: ${reaches}, in the Testing view.`
+          : `Once live mode is started, ${reaches}.`
+        : testsAreOn
+          ? "Their task re-runs them on every save, in the Testing view."
+          : "They re-run on every save once live mode is started."
     });
     if (tests.io > 0) {
       rows.push({

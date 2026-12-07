@@ -13,11 +13,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="SharedFiles.fs" />
     <Compile Include="Diagnostics.fs" />
     <Compile Include="NameSuggestions.fs" />
     <Compile Include="StandardLibraryImports.fs" />
     <Compile Include="Rationals.fs" />
     <Compile Include="TypedAst.fs" />
+    <Compile Include="DocTests.fs" />
     <Compile Include="ShadowedContextNames.fs" />
     <Compile Include="SizedIntegers.fs" />
     <Compile Include="FormatSpecs.fs" />
@@ -200,6 +202,7 @@
     <Compile Include="ParameterNames.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="LiveMode.fs" />
+    <Compile Include="ShapeHashes.fs" />
     <Compile Include="Downloads.fs" />
     <Compile Include="GitHub.fs" />
     <Compile Include="SemanticVersions.fs" />
@@ -212,6 +215,8 @@
     <Compile Include="Manifest.fs" />
     <Compile Include="HostSettings.fs" />
     <Compile Include="Package.fs" />
+    <Compile Include="Project.fs" />
+    <Compile Include="StandardLibraryTests.fs" />
     <Compile Include="ManifestEditing.fs" />
     <Compile Include="LintBuilds.fs" />
     <Compile Include="PackageArchive.fs" />

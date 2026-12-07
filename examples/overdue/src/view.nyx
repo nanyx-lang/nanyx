@@ -1,0 +1,340 @@
+--| How Overdue looks: the library drawn in 3D with CSS. The shelves, the floor, the ceiling and
+  the desk are one lazy part, drawn once for the plan, and the books still lying about another,
+  drawn again when one is picked up; each frame moves only the camera, the clock and the lights.
+module view
+
+import (
+  game
+  level
+  units
+)
+
+--| What the player and the clock do: press or let go of a control, pause, start again, a tick of a
+  run of ticks, or a key the game doesn't use.
+export type Msg = #press(Control) | #release(Control) | #pause | #restart | #tick(int) | #ignored
+
+--| The control a key holds: W or the up arrow walk forward, S or the down arrow back, A and D
+  step to the side, and the left and right arrows, or Q and E, turn.
+def controlOf: Key -> #some(Control) | #none = { key ->
+  match key
+    | #arrowUp | #character("w") | #character("W") -> #some(#forward)
+    | #arrowDown | #character("s") | #character("S") -> #some(#back)
+    | #character("a") | #character("A") -> #some(#stepLeft)
+    | #character("d") | #character("D") -> #some(#stepRight)
+    | #arrowLeft | #character("q") | #character("Q") -> #some(#turnLeft)
+    | #arrowRight | #character("e") | #character("E") -> #some(#turnRight)
+    | _ -> #none
+}
+
+--| The message of a key pressed: a control held, P or Escape to pause, Enter to start again.
+export def pressed: Key -> Msg = { key ->
+  match controlOf(key)
+    | #some(control) -> #press(control)
+    | #none ->
+      match key
+        | #character("p") | #character("P") | #escape -> #pause
+        | #enter -> #restart
+        | _ -> #ignored
+}
+
+--| The message of a key let go: a control let go.
+export def released: Key -> Msg = { key ->
+  match controlOf(key)
+    | #some(control) -> #release(control)
+    | #none -> #ignored
+}
+
+--| `d` as a CSS length, to the nearest pixel, which a frame moves the player a few of: `"12px"`.
+def pixels: Distance -> string = { d ->
+  "{d:.0f px}"
+}
+
+--| `a` as a CSS angle, to a tenth of a degree: `"90.0deg"`.
+def degrees: Angle -> string = { a ->
+  "{a:.1f deg}"
+}
+
+--| How far the eye is from the screen, in CSS's `perspective`, and how far it is above the floor
+  and below the ceiling, the middle of a shelf's height, which is a cell's side.
+def eyeDistance: Distance = 400px
+def halfHeight: Distance = 50px
+
+--| A face of the shelves, placed and turned to look onto the floor it faces. A face looking up the
+  plan is turned round, so that its front looks the way the player sees it from; its back is
+  hidden, so a face is drawn only from its own side.
+def faceView: Face -> Html(Msg) = { face ->
+  def length = int.toFloat(face.length) * cellSize
+  def column = int.toFloat(face.from.column) * cellSize
+  def row = int.toFloat(face.from.row) * cellSize
+
+  def placed =
+    match face.facing
+      | #up -> (column + length / 2.0, row, 180deg)
+      | #down -> (column + length / 2.0, row + cellSize, 0deg)
+      | #left -> (column, row + length / 2.0, -90deg)
+      | #right -> (column + cellSize, row + length / 2.0, 90deg)
+
+  div(
+    [
+      class("shelf")
+      style("width", pixels(length))
+      style(
+        "transform"
+        "translate3d({pixels(placed.0 - length / 2.0)}, {pixels(-halfHeight)}, {pixels(
+          placed.1
+        )}) rotateY({degrees(placed.2)})"
+      )
+    ]
+    []
+  )
+}
+
+--| A flat plane of the plan's size, at `y` below the eye, turned to lie flat: the floor or the
+  ceiling, with the class `kind`.
+def plane: Level, string, Distance -> Html(Msg) = { level, kind, y ->
+  def width = int.toFloat(Level.columns(level)) * cellSize
+  def depth = int.toFloat(level.rows.length) * cellSize
+
+  div(
+    [
+      class(kind)
+      style("width", pixels(width))
+      style("height", pixels(depth))
+      style("transform", "translate3d(0px, {pixels(y)}, 0px) rotateX(90deg)")
+    ]
+    []
+  )
+}
+
+--| The returns desk, a box of four sides and a top, in the middle of its cell.
+def deskView: Level -> Html(Msg) = { level ->
+  def centre = centreOf(level.desk)
+
+  def side = { turn -> div(
+      [class("desk-side"), style("transform", "rotateY({degrees(turn)}) translateZ(30px)")]
+      []
+    )
+  }
+
+  div(
+    [
+      class("desk")
+      style(
+        "transform"
+        "translate3d({pixels(centre.0)}, {pixels(halfHeight - 20px)}, {pixels(centre.1)})"
+      )
+    ]
+    [side(0deg), side(90deg), side(180deg), side(270deg), div([class("desk-top")], [])]
+  )
+}
+
+--| The parts of the library that never change while the plan is the same: its shelves, floor,
+  ceiling and desk, drawn as one lazy part keyed by the plan's name.
+def levelView: Level -> Html(Msg) = { level ->
+  div(
+    [class("level")]
+    [
+      plane(level, "floor", halfHeight)
+      plane(level, "ceiling", -halfHeight)
+      deskView(level)
+      ...Level.faces(level) \map(faceView)
+    ]
+  )
+}
+
+--| A book still lying about, standing at the middle of its cell, turned by `--turn`, which the
+  world sets each frame to face the player, so the book itself never changes.
+def bookView: Spot -> Html(Msg) = { spot ->
+  def centre = centreOf(spot)
+
+  div(
+    [
+      key("book-{spot.column}-{spot.row}")
+      class("book book-{(spot.column + spot.row) % 4}")
+      style(
+        "transform"
+        "translate3d({pixels(centre.0)}, {pixels(halfHeight - 40px)}, {pixels(
+          centre.1
+        )}) rotateY(var(--turn))"
+      )
+    ]
+    [div([class("cover")], [])]
+  )
+}
+
+--| The books still lying about, which change only when one is picked up.
+def booksView: list(Spot) -> Html(Msg) = { books ->
+  div([class("books")], books \map(bookView))
+}
+
+--| The camera: the world moved and turned so that the player's eye is at the screen's, looking the
+  way they face.
+def camera: Player -> string = { player ->
+  "translateZ({pixels(eyeDistance)}) rotateY({degrees(player.facing)}) translate3d({pixels(
+    -player.x
+  )}, 0px, {pixels(-player.z)})"
+}
+
+--| A button of the on-screen pad, which holds `control` for as long as it is pressed.
+def padButton: Control, string, string -> Html(Msg) = { control, name, label ->
+  def held: Msg = #press(control)
+  def letGo: Msg = #release(control)
+  button([class("pad-{name}"), onPointerDown(held), onPointerUp(letGo)], [text(label)])
+}
+
+--| The on-screen pad, for a phone, which never changes: hold a button to walk, step or turn.
+def padView: () -> Html(Msg) = { _ ->
+  div(
+    [class("pad")]
+    [
+      padButton(#turnLeft, "turn-left", "⟲")
+      padButton(#forward, "forward", "▲")
+      padButton(#turnRight, "turn-right", "⟳")
+      padButton(#stepLeft, "step-left", "◀")
+      padButton(#back, "back", "▼")
+      padButton(#stepRight, "step-right", "▶")
+    ]
+  )
+}
+
+--| `count` books, in words: "1 book", "3 books".
+def books: int -> string = { count ->
+  if count == 1 then "1 book" else "{count} books"
+}
+
+--| What the player has still to do, as the clock shows it: find the books still lying about, with
+  those in hand, or, once every one is found, take them to the desk. A book picked up isn't back
+  till it reaches the desk, so it is never counted as returned before then.
+export def errand: Game -> string = { game ->
+  match game.books.length
+    | 0 -> "Take {books(game.carried)} to the returns desk"
+    | left -> if game.carried == 0
+      then "{books(left)} to find"
+      else "{books(left)} to find · {game.carried} in hand"
+}
+
+--| Why a game that was lost was: books still lying about, or every one found but not brought to
+  the desk in time.
+export def lockedIn: Game -> string = { game ->
+  match game.books.length
+    | 0 -> "You found every book, but didn't reach the returns desk in time. Try again tomorrow."
+    | left -> "{books(left)} still lying about. Try again tomorrow."
+}
+
+--| The words over the library: how to play, that the game is paused, or how it ended.
+def banner: Game -> list(Html(Msg)) = { game ->
+  def again: Msg = #restart
+
+  match game.phase
+    | #ready ->
+      [
+        div(
+          [class("banner")]
+          [
+            h1([], [text("Overdue")])
+            p(
+              []
+              [
+                text(
+                  "The library is closing. Find the {game.books.length} stray books and bring them back to the returns desk before the doors lock."
+                )
+              ]
+            )
+            p([class("hint")], [text("W A S D or ↑ ↓ to walk · ← → to turn · P to pause")])
+          ]
+        )
+      ]
+    | #paused -> [
+      div([class("banner")], [h1([], [text("Paused")]), p([class("hint")], [text("P to go on")])])
+    ]
+    | #won ->
+      [
+        div(
+          [class("banner")]
+          [
+            h1([], [text("All returned")])
+            p([], [text("Every book is back, with {game.left:.0t} to spare.")])
+            button([class("again"), onClick(again)], [text("Again")])
+          ]
+        )
+      ]
+    | #lost ->
+      [
+        div(
+          [class("banner")]
+          [
+            h1([], [text("Locked in")])
+            p([], [text(lockedIn(game))])
+            button([class("again"), onClick(again)], [text("Again")])
+          ]
+        )
+      ]
+    | #playing -> []
+}
+
+--| The game, drawn: the clock and the books left, the library through the player's eyes, the lights
+  dimming as closing time comes, any banner, and the pad. Keys play it wherever the focus is.
+export def view: Game -> Html(Msg) = { game ->
+  def dimming = 0.65 * (1.0 - game.left / closingTime)
+
+  div(
+    [class("overdue"), onKeyDown(pressed), onKeyUp(released)]
+    [
+      div(
+        [class("hud")]
+        [span([], [text(errand(game))]), span([], [text("Closes in {game.left:.0t}")])]
+      )
+      div(
+        [class("stage")]
+        [
+          div(
+            [
+              class("world")
+              style("transform", camera(game.player))
+              style("--turn", degrees(-game.player.facing))
+            ]
+            [
+              lazy(key = "level-{game.level.name}", render = { levelView(game.level) })
+              -- Within a run the books only go, so how many have gone names which are left.
+              lazy(key = "books-{game.run}-{game.carried}", render = { booksView(game.books) })
+            ]
+          )
+          div([class("dim"), style("opacity", "{dimming:.3f}")], [])
+          ...banner(game)
+        ]
+      )
+      lazy(key = "pad", render = { padView() })
+    ]
+  )
+}
+
+--| A plan for the tests: a hall with three books and the desk.
+def hall: Level = Level.of("hall", ["#######", "#Sbbb.#", "#....D#", "#######"])
+
+@test
+def `the clock's line counts the books to find and those in hand, and sends the player to the desk once all are found` = {
+  def start = Game.new(hall)
+
+  assert(errand(start) == "3 books to find")
+
+  assert(
+    errand(start with (books = hall.books \list.skip(2), carried = 2)) ==
+      "1 book to find · 2 in hand"
+  )
+
+  assert(errand(start with (books = [], carried = 3)) == "Take 3 books to the returns desk")
+}
+
+@test
+def `a game lost with every book in hand says the desk wasn't reached, and one lost with books out says how many` = {
+  def lost = Game.new(hall) with (phase = #lost)
+
+  def foundAll = "You found every book, but didn't reach the returns desk in time. Try again tomorrow."
+
+  assert(lockedIn(lost with (books = [], carried = 3)) == foundAll)
+
+  assert(
+    lockedIn(lost with (books = hall.books \list.skip(1), carried = 1)) ==
+      "2 books still lying about. Try again tomorrow."
+  )
+}

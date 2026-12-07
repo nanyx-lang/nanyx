@@ -39,6 +39,29 @@ public sealed class InfoViewTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Info_view_writes_a_name_that_needs_backticks_in_them()
+    {
+        var uri = DocumentUri.Parse("untitled:InfoView-backticks");
+
+        Open(uri, """
+            def `a turn with no room` = { () ->
+              def `the count` = 3
+              `the count`
+            }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var view = await InfoViewAt(uri, 2, 3);
+
+        Assert.Equal("def `a turn with no room`", view.Scopes.Single(scope => scope.Kind == "function").Heading);
+        var local = Assert.Single(Section(view, "function", "names"));
+        Assert.Equal("`the count`: int", local.Text);
+        Assert.Equal("`the count`".Length, local.Name?.Length);
+        Assert.Contains(Section(view, "module", "names"), item => item.Text == "`a turn with no room`: () -> int");
+    }
+
+    [Fact]
     public async Task Info_view_shows_the_contexts_of_the_signature_and_of_a_use()
     {
         var uri = DocumentUri.Parse("untitled:InfoView-2");

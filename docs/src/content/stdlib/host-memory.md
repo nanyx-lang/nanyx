@@ -131,4 +131,13 @@ def stringAt: [HostRuntime] I32, I32 -> string
 
 A new string holding a copy of the `length` bytes at `address`, which are taken to be UTF-8.
 
+## `shown`
+
+```nanyx fragment
+def shown: [HostRuntime] a -> string
+```
+
+`value` as `dbg` writes it, whatever its type: `(count = 2, message = #none)`. A host shows a
+program's values with it, as the browser host's timeline gives its models and messages to the page.
+
 <!-- End of the generated reference. -->

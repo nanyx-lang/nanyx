@@ -67,7 +67,7 @@ internal static class SourceExcerpt
         {
             try
             {
-                return File.ReadAllText(file);
+                return NyxCompiler.SharedFiles.readText(file);
             }
             catch (IOException)
             {

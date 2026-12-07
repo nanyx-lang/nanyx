@@ -152,6 +152,18 @@ let ``One local used after is defined by the call`` () =
     Assert.True(after.Contains "def doubled = extracted(w)", after)
 
 [<Fact>]
+let ``A local whose name needs backticks is defined by the call in them`` () =
+    let after =
+        rewritten
+            """def area = { (w: int) ->
+  [[def `twice the width` = w * 2]]
+  `twice the width` + 1
+}
+"""
+    Assert.True(after.Contains "def `twice the width` = extracted(w)", after)
+    Assert.True(after.Contains "  `twice the width`\n", after)
+
+[<Fact>]
 let ``The type written requires the contexts the selection does`` () =
     let after =
         rewritten

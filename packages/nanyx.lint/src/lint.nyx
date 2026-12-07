@@ -7,7 +7,7 @@ import (
   lint.pulls as (repeatedPulls)
   lint.recursion as (nonTailRecursion)
   lint.results as (unawaitedTask, unusedResults, uselessExpressions)
-  lint.style as (semicolons, shadowedPreludeNames, strayDocComments, useInBraces)
+  lint.style as (semicolons, shadowedPreludeNames, strayDocComments, unmarkedDocExamples, useInBraces)
   lint.types as (noTagInCommon, redundantTypeNames, resultOnlyTypeVariable, unannotatedExports, unconstructibleType)
   lint.unreachable as (undefinedPayloadArm, unreachableArms, unreachableCode)
   lint.unused as (unusedBindings, unusedContexts, unusedImports, unusedPrivateDefinitions)
@@ -42,6 +42,7 @@ export def lint: [Analysis] Module -> list(Report) = { m ->
       redundantTypeNames(m)
       undefinedPayloadArm(m)
       duplicateItems(m)
+      unmarkedDocExamples(m)
     ]
   )
 }

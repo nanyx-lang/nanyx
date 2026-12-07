@@ -4,12 +4,14 @@ description: "What is left of the Nim demo, a playable game of Nim in the browse
 order: 3
 ---
 
-The [Nim demo](/demos/nim) is built: the game of Nim in a page of the docs site, on the
+The Nim demo's page is built:
+[`examples/nim.page`](https://github.com/nanyx-lang/nanyx/tree/main/examples/nim.page), the game of Nim on the
 [browser host](../advanced/hosts#the-browser-host), with a strategy menu for each player (Perfect, Random, Cheating or
 Human), moves by buttons for a human, a pause before a computer player's move, a "Check moves" switch that catches a
-cheat, and a scoreboard that plays a hundred rounds at once between two computer players. How it is written, built and
-served is on [Demos](../deep-dives/demos) in the Deep dives section. Its console version, `examples/Nim.nyx`, after the
-Nim examples in Hillerström and Lindley's "Liberating effects with rows and handlers" (TyDe 2016), runs in the
+cheat, and a scoreboard that plays a hundred rounds at once between two computer players. The site serves it at
+`/demos/nim` from the first release that has it, as it serves its other [demos](/demos). How it is written is on
+[Demos](../deep-dives/demos) in the Deep dives section. Its console version, `examples/Nim.nyx`, after the Nim examples
+in Hillerström and Lindley's "Liberating effects with rows and handlers" (TyDe 2016), runs in the
 [playground](/playground). This page keeps what is left.
 
 # Plan
@@ -23,5 +25,5 @@ Nim examples in Hillerström and Lindley's "Liberating effects with rows and han
 
 - **How the tree draws.** Plain elements are enough for sticks and buttons. The tree may want SVG, which `nanyx.html`
   has no elements for yet; nested lists, styled as a tree, would do without.
-- **Which source the pane shows.** The page version's own `game.nyx`, which the site would have to give the page
-  as text, or the console version, which the playground already has as an example.
+- **Which source the pane shows.** The page version's own `game.nyx`, which the page would have to be given as text, or
+  the console version, which the playground already has as an example.

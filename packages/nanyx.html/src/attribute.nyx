@@ -3,20 +3,30 @@
   An [`Attribute`] is one of them. A property is a name and a value, as `class` and `"done"`, and
   a flag is a property that is there or not, as `disabled`. A style is one CSS declaration, and
   an element's styles are written together in its `style`. A handler gives a message when its
-  event fires: `onClick(#increment)`. A key names a child among its siblings, so that the browser
-  host keeps its element across renders. Attributes are given to an element of `nanyx.html/html`.
+  event fires: `onClick(#increment)`, or, for a key pressed, the message it makes from the
+  keyboard's [`Key`]: `onKeyDown({ key -> #pressed(key) })`. A key attribute names a child among
+  its siblings, so that the browser host keeps its element across renders. Attributes are given
+  to an element of `nanyx.html/html`.
 export module attribute
+
+import nanyx.html/key as (Key)
 
 --| An attribute of an element whose handlers give messages of type `a`: a property, with its name
   and value; a flag, with its name and whether it is there; a style, with its CSS property and
-  value; a handler for clicks, with the message it gives; a handler for input, with the function
-  that makes its message from the input's text; or a key.
+  value; a handler for clicks, or for a pointer pressed or let go, with the message it gives; a
+  handler for input, with the function that makes its message from the input's text; a handler
+  for a key pressed or let go, with the function that makes its message from the key; or a key,
+  which names the element.
 export type Attribute(a) =
   | #property(string, string)
   | #flag(string, bool)
   | #style(string, string)
   | #onClick(a)
+  | #onPointerDown(a)
+  | #onPointerUp(a)
   | #onInput(string -> a)
+  | #onKeyDown(Key -> a)
+  | #onKeyUp(Key -> a)
   | #key(string)
 
 --| The property `name` with the value `value`: `property("lang", "en")`. `Html.toString` writes it
@@ -103,10 +113,44 @@ export def onClick: a -> Attribute(a) = { message ->
   #onClick(message)
 }
 
+--| A handler that gives `message` when a pointer, a finger, a pen or a mouse button, is pressed
+  on the element, and goes on being held: `onPointerDown(#walk(#forward))`. With
+  [`onPointerUp`], it makes a button that does something for as long as it is held, as a game's
+  on-screen pad does. In the browser host, a touch on an element with a pointer handler doesn't
+  scroll or zoom the page, nor open its menu when held.
+export def onPointerDown: a -> Attribute(a) = { message ->
+  #onPointerDown(message)
+}
+
+--| A handler that gives `message` when a pointer pressed on the element lets go: when it is
+  lifted, when the browser cancels it, as it may for a touch it takes for a gesture, or when it
+  leaves the element, so a finger dragged off a button lets it go: `onPointerUp(#stop)`. It is
+  heard only for a pointer that was pressed on the element.
+export def onPointerUp: a -> Attribute(a) = { message ->
+  #onPointerUp(message)
+}
+
 --| A handler that gives the message `toMessage` makes from the element's text each time it is
   changed by input: `onInput({ text -> #renamed(text) })`.
 export def onInput: (string -> a) -> Attribute(a) = { toMessage ->
   #onInput(toMessage)
+}
+
+--| A handler that gives the message `toMessage` makes from the key pressed, while the element, or
+  an element in it, has the focus: `onKeyDown({ key -> #pressed(key) })`. Held down, a key is
+  pressed again each time it repeats. In the browser host, a key handler on the view's outermost
+  element also hears the keys pressed while nothing in the app has the focus, as in a game; and
+  the page doesn't scroll for the space bar, the arrows, Page Up, Page Down, Home or End that a
+  key handler hears, unless the focus is on a field, a button or a link, which uses them, or
+  Ctrl, Alt or Meta is held.
+export def onKeyDown: (Key -> a) -> Attribute(a) = { toMessage ->
+  #onKeyDown(toMessage)
+}
+
+--| A handler that gives the message `toMessage` makes from the key let go, heard as
+  [`onKeyDown`] hears a key pressed: `onKeyUp({ key -> #released(key) })`.
+export def onKeyUp: (Key -> a) -> Attribute(a) = { toMessage ->
+  #onKeyUp(toMessage)
 }
 
 --| The key `name`, which names the element among its siblings, so that the browser host keeps it
@@ -122,6 +166,10 @@ export def Attribute.map: Attribute(a), (a -> b) -> Attribute(b) = { attribute, 
     | #flag(name, on) -> #flag(name, on)
     | #style(name, value) -> #style(name, value)
     | #onClick(message) -> #onClick(f(message))
+    | #onPointerDown(message) -> #onPointerDown(f(message))
+    | #onPointerUp(message) -> #onPointerUp(f(message))
     | #onInput(toMessage) -> #onInput({ text -> f(toMessage(text)) })
+    | #onKeyDown(toMessage) -> #onKeyDown({ key -> f(toMessage(key)) })
+    | #onKeyUp(toMessage) -> #onKeyUp({ key -> f(toMessage(key)) })
     | #key(name) -> #key(name)
 }

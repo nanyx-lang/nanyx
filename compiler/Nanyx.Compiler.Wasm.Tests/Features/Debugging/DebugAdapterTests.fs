@@ -23,10 +23,18 @@ type private PackageProgram =
       Root: string
       Evaluate: Lazy<EvaluationRequest -> Result<string, string>> }
 
+/// How long a client waits for the debugger's next message before it takes it to have hung (#3727). Each wait is for
+/// the message a test asserts on, not a time: the debugger may say nothing for a long while, as it compiles the program
+/// and runs it to where it stops, which a machine running every test project at once makes slow. This is only there so
+/// that a debugger that never answers fails the test rather than holding up `dotnet test`.
+let private hung = TimeSpan.FromMinutes 5.0
+
 /// A client of a session for one program, as an editor is: it sends requests and reads the responses and events. The
 /// program is the script `file` in `directory`, or `package`'s, if it is given. Its run is recorded or replayed as
-/// `recorded` says, if it says. A served program is served on the port `served` gives, each request a thread.
-type private Client(directory: string, file: string, recorded: RecordingMode option, package: PackageProgram option, served: int option) =
+/// `recorded` says, if it says. A served program is served on the port `served` gives, each request a thread. A browser
+/// app's recorded step, `step`, runs its update in place of the program's start (see `BrowserStep`), what its host tells
+/// the page written as the program's output.
+type private Client(directory: string, file: string, recorded: RecordingMode option, package: PackageProgram option, served: int option, step: string option) =
     let toServer = new AnonymousPipeServerStream(PipeDirection.Out)
     let fromServer = new AnonymousPipeServerStream(PipeDirection.In)
     let messages = new BlockingCollection<JsonObject>()
@@ -34,8 +42,9 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
     let mutable exitCode = -1
     let mutable evaluations = 0
     let listening = new ManualResetEventSlim()
+    let notes = ConcurrentQueue<string>()
     let server =
-        let options = { WasmOptions.Default with Places = true; Probes = true; CrashToRuntime = true; ExportStart = recorded.IsSome }
+        let options = { WasmOptions.Default with Places = true; Probes = true; CrashToRuntime = true; ExportStart = recorded.IsSome || step.IsSome }
         let wat =
             Nanyx.LargeStack.run (fun () ->
                 match package with
@@ -72,7 +81,8 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
               Serve =
                 served
                 |> Option.map (fun port io debugger stop ->
-                    WasmServer.serveDebugging io [ file ] (Binary wasm) (KeyValueImport.Store.InMemory()) port stop (fun _ -> listening.Set()) ignore debugger) }
+                    WasmServer.serveDebugging io [ file ] (Binary wasm) (KeyValueImport.Store.InMemory()) port stop (fun _ -> listening.Set()) ignore debugger)
+              Step = step |> Option.map (fun text io listener -> BrowserStep.runListening io wasm CheckedExports.start text (fun note -> notes.Enqueue note) listener) }
         let serverIn = new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle)
         let serverOut = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle)
         Thread(
@@ -94,13 +104,21 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
             IsBackground = true)
             .Start()
 
-    new(directory: string, file: string, recorded: RecordingMode option, package: PackageProgram option) = new Client(directory, file, recorded, package, None)
+    new(directory: string, file: string, recorded: RecordingMode option, package: PackageProgram option) = new Client(directory, file, recorded, package, None, None)
+
+    /// What a browser app's host told the page, in order.
+    member _.Notes = List.ofSeq notes
 
     /// Set once a served program is listening.
     member _.Listening = listening
 
     /// What the program has written, as `output` events, so far.
     member val Output = Text.StringBuilder()
+
+    /// What the program has written to its standard output, so far. The debugger sends on what it writes to its
+    /// standard output and error each as it reads it from that stream, so the two may come in another order than the
+    /// program wrote them in (#3727): a test of what the program wrote reads one stream.
+    member val StandardOutput = Text.StringBuilder()
 
     /// The directory the session's files are named from.
     member _.Directory = directory
@@ -113,12 +131,15 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
         let mutable found = None
         while found.IsNone do
             let mutable message = null
-            match messages.TryTake(&message, TimeSpan.FromSeconds 30.0) with
+            match messages.TryTake(&message, hung) with
             | true ->
                 if Dap.text "type" message = Some "event" && Dap.text "event" message = Some "output" then
-                    this.Output.Append(message.["body"].["output"].GetValue<string>()) |> ignore
+                    let text = message.["body"].["output"].GetValue<string>()
+                    this.Output.Append text |> ignore
+                    if Dap.text "category" message.["body"] = Some "stdout" then this.StandardOutput.Append text |> ignore
                 if predicate message then found <- Some message
-            | _ -> failwith $"The debugger said nothing for 30 seconds, the program having written:\n{this.Output}"
+            | _ when messages.IsCompleted -> failwith $"The debugger ended its session first, the program having written:\n{this.Output}"
+            | _ -> failwith $"The debugger said nothing for {hung.TotalMinutes} minutes, the program having written:\n{this.Output}"
         found.Value
 
     /// Sends the request `command` with `arguments`, and gives its response's body.
@@ -197,7 +218,7 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
         let body = this.Event "exited"
         this.Event "terminated" |> ignore
         this.Request "disconnect" |> ignore
-        server.Join(TimeSpan.FromSeconds 30.0) |> ignore
+        server.Join hung |> ignore
         body.["exitCode"].GetValue<int>()
 
     interface IDisposable with
@@ -325,7 +346,7 @@ let ``A crash stops the program at the frame that crashed, with its message, and
     Assert.Equal<string list>([ "crash"; "inner"; "<top level>" ], client.Stack() |> List.map fst)
     client.Resume "continue"
     Assert.Equal(1, client.Exited())
-    Assert.StartsWith("1\n", client.Output.ToString())
+    Assert.Equal("1\n", client.StandardOutput.ToString())
 
 [<Fact>]
 let ``A crash shows the crashing frame's locals as they were at the call that crashed, though it never stopped there`` () =
@@ -364,7 +385,7 @@ let private terminalSession (directory: string) (options: string list) (input: s
     with _ ->
         program.Dispose()
         reraise ()
-    program, connectToDebugger program portFile 60.0
+    program, connectToDebugger program portFile hung.TotalSeconds
 
 [<Fact>]
 let ``A debugger the test can't connect to is killed, not left waiting, so that dotnet test ends`` () =
@@ -828,11 +849,11 @@ let ``Hovering shows a local or a part of one from the frame's locals, without c
 /// builds it, with an expression evaluated as `nanyx run --debug` evaluates one in a package, each module's check told to
 /// `listener`. The package's files are read when the session starts.
 let rec private packageSession (files: (string * string) list) (listener: NyxCompiler.CompileListener) =
-    packageSessionWith $"dependencies = [], {consoleHostEntry}" None files listener
+    packageSessionWith $"dependencies = [], {consoleHostEntry}" None None files listener
 
 /// `packageSession`, for a package whose manifest gives `entries` after its `package`, its program served on the port
-/// `served` gives, if it gives one.
-and private packageSessionWith (entries: string) (served: int option) (files: (string * string) list) (listener: NyxCompiler.CompileListener) =
+/// `served` gives, if it gives one, or, for a browser app, its recorded step `step` run, if it gives one.
+and private packageSessionWith (entries: string) (served: int option) (step: string option) (files: (string * string) list) (listener: NyxCompiler.CompileListener) =
     let root = Directory.CreateTempSubdirectory("nanyx-dap-package-").FullName
     Directory.CreateDirectory(Path.Combine(root, "src")) |> ignore
     File.WriteAllText(Path.Combine(root, "app.nyxp"), $"(package = (name = \"app\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"]), {entries})")
@@ -847,7 +868,7 @@ and private packageSessionWith (entries: string) (served: int option) (files: (s
     Assert.Empty(build.Diagnostics |> List.filter NyxCompiler.Diagnostics.isError)
     let sources = (NyxCompiler.Package.sourceFilesOf store (Path.Combine(root, "src", "main.nyx"))).Value
     let evaluate = CliCommands.PackageEvaluator(store, sources, Func<string, string>(fun shown -> Path.Combine(root, shown)), listener)
-    new Client(root, "src/main.nyx", None, Some { Entry = (NyxCompiler.Package.entryResult build).Value; Root = root; Evaluate = lazy evaluate }, served)
+    new Client(root, "src/main.nyx", None, Some { Entry = (NyxCompiler.Package.entryResult build).Value; Root = root; Evaluate = lazy evaluate }, served, step)
 
 /// A package of two modules: `shapes`, with a protected type, a private function and an export that binds one of each,
 /// and `main`, whose entry calls it.
@@ -934,10 +955,10 @@ let ``A served program's requests are threads, answered one at a time, and a cra
     let port = freePort ()
     let entries =
         $"dependencies = [(package = \"nanyx.http\", from = #version(\"{NyxCompiler.Toolchain.version}\"))], host = (package = \"nanyx.http.host\", from = #version(\"{NyxCompiler.Toolchain.version}\"))"
-    use client = packageSessionWith entries (Some port) [ "main.nyx", handler ] NyxCompiler.CompileListener.none
+    use client = packageSessionWith entries (Some port) None [ "main.nyx", handler ] NyxCompiler.CompileListener.none
     Assert.Equal<int list>([ 5 ], client.LaunchIn("src/main.nyx", [ 5 ]))
-    Assert.True(client.Listening.Wait(TimeSpan.FromSeconds 60.0), "The program wasn't served")
-    use http = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 60.0)
+    Assert.True(client.Listening.Wait hung, "The program wasn't served")
+    use http = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = hung)
     let get (path: string) = http.GetAsync path
 
     // The first request stops at the breakpoint, as its thread.
@@ -982,3 +1003,89 @@ let ``A served program's requests are threads, answered one at a time, and a cra
     // Ending the session stops serving: it answers once the program has ended.
     client.Request "terminate" |> ignore
     Assert.ThrowsAny<Net.Http.HttpRequestException>(fun () -> http.GetAsync("/gone").GetAwaiter().GetResult() |> ignore) |> ignore
+/// A browser app whose update counts, or rolls a die, which draws a random number.
+let private dieApp =
+    """module main
+
+import nanyx/random as random
+
+type Msg = #increment | #roll
+
+def update: [Random] int, Msg -> int = { count, msg ->
+  match msg
+    | #increment ->
+      def next = count + 1
+      next
+    | #roll ->
+      def rolled = random.between(1, 6)
+      count + rolled
+}
+
+def view: int -> Html(Msg) = { count -> text("{count}") }
+
+@entry
+def main = (init = 0, update = update, view = view)
+"""
+
+/// A session for a recorded step of `dieApp`'s timeline, `step`, as the page's `carry` gives one (see `BrowserStep`).
+let private stepSession (step: string) =
+    let browserHost =
+        $"host = (package = \"nanyx.browser.host\", from = #version(\"{NyxCompiler.Toolchain.version}\")), dependencies = [(package = \"nanyx.http\", from = #version(\"{NyxCompiler.Toolchain.version}\"))]"
+    packageSessionWith browserHost None (Some step) [ "main.nyx", dieApp ] NyxCompiler.CompileListener.none
+
+[<Fact>]
+let ``A recorded step of a browser app runs its update once under the debugger, given the model before it and its message`` () =
+    use client = stepSession "(model=#value(3),message=#value(#increment),raw=\"[]\")"
+    Assert.Equal<int list>([ 10 ], client.Launch [ 10 ])
+    Assert.Equal(("breakpoint", "update", 10, [ "count", "3" ]), stoppedWith client)
+    client.Resume "next"
+    let reason, name, line, locals = stoppedWith client
+    Assert.Equal(("step", "update", 11), (reason, name, line))
+    Assert.Contains(("next", "4"), locals)
+    // The step runs the same each time, so the session steps back in it as in a replay.
+    client.Resume "stepBack"
+    Assert.Equal(("step", "update", 10, [ "count", "3" ]), stoppedWith client)
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+
+[<Fact>]
+let ``A recorded step's effects are answered from what it recorded, the same each time it steps back`` () =
+    use client = stepSession "(model=#value(10),message=#value(#roll),raw=\"[[\\\"random\\\",\\\"12345\\\"]]\")"
+    Assert.Equal<int list>([ 14 ], client.Launch [ 14 ])
+    let reason, name, line, locals = stoppedWith client
+    Assert.Equal(("breakpoint", "update", 14), (reason, name, line))
+    let rolled = locals |> List.find (fst >> (=) "rolled") |> snd
+    client.Resume "stepBack"
+    Assert.Equal(("step", "update", 13), (let reason, name, line, _ = stoppedWith client in reason, name, line))
+    client.Resume "continue"
+    Assert.Equal(("breakpoint", "update", 14, locals), stoppedWith client)
+    Assert.Equal(rolled, locals |> List.find (fst >> (=) "rolled") |> snd)
+    client.Resume "continue"
+    Assert.Equal(0, client.Exited())
+
+[<Fact>]
+let ``A recorded step whose update makes a call the step doesn't have stops as a replay that diverged`` () =
+    use client = stepSession "(model=#value(10),message=#value(#roll),raw=\"[]\")"
+    client.Launch [] |> ignore
+    Assert.NotEqual(0, client.Exited())
+    Assert.Contains("ReplayDiverged", client.Output.ToString())
+    Assert.Contains("Random.bits() is past what the step recorded", client.Output.ToString())
+
+[<Fact>]
+let ``A recorded step whose message no longer reads as the app's says so, and runs no update`` () =
+    use client = stepSession "(model=#value(3),message=#value(#reset),raw=\"[]\")"
+    client.Launch [ 10 ] |> ignore
+    Assert.Equal(0, client.Exited())
+    Assert.Equal<string list>([ "The message no longer reads as Msg: Msg no longer has the tag #reset" ], client.Notes)
+
+[<Fact>]
+let ``nanyx run --step is refused without --debug, and for a program that doesn't run in a web page`` () =
+    use directory = new TempDirectory()
+    directory.Write "main.nyx" "println(1)\n"
+    directory.Write "step.txt" "(model=#value(1),message=#value(#increment),raw=\"[]\")"
+    let undebugged = nanyxIn directory.Path [ "run"; "--step"; "step.txt"; "main.nyx" ]
+    Assert.Equal(2, undebugged.ExitCode)
+    Assert.Contains("--step names a step of a browser app's timeline to debug: give --debug too.", undebugged.StandardError)
+    let script = nanyxIn directory.Path [ "run"; "--debug"; "--step"; "step.txt"; "main.nyx" ]
+    Assert.Equal(2, script.ExitCode)
+    Assert.Contains("--step debugs a step of a browser app's timeline, which a script isn't", script.StandardError)

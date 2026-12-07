@@ -123,7 +123,7 @@ def read: Type(a), string -> #some(a) | #problem(int, string) = { t, body ->
 
 --| `title` trimmed, or a 400 if it is blank.
 def titled: string -> #some(string) | #problem(int, string) = { title ->
-  if string.isBlank(title) then #problem(400, "A todo needs a title") else #some(string.trim(title))
+  if title \isBlank then #problem(400, "A todo needs a title") else #some(title \trim)
 }
 
 --| Answers `status` with `value` as JSON.

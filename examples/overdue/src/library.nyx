@@ -1,0 +1,38 @@
+--| The library's floor plan: the stacks, sixteen cells square, with eight books left lying about
+  and the returns desk in the middle.
+module library
+
+import level
+
+--| The plan's text, a row of cells to a line: `#` a shelf, `.` open floor, `b` a book, `D` the
+  returns desk and `S` where the player starts.
+def plan = [
+  "################"
+  "#S..#.....b....#"
+  "#.#.#.###.####.#"
+  "#.#...#b#....#.#"
+  "#.#####.#.##.#.#"
+  "#b....#...#..#.#"
+  "###.#.#####.##.#"
+  "#...#....D...#b#"
+  "#.###.##.###.#.#"
+  "#...b.#...#....#"
+  "#.#####.#.#.##.#"
+  "#.#b....#.#..#.#"
+  "#.#.#####.##.#.#"
+  "#...#..b.....#b#"
+  "#.#...#.####...#"
+  "################"
+]
+
+--| The stacks, read from the plan.
+export def stacks: Level = Level.of("stacks", plan)
+
+@test
+def `every book and the desk can be reached from the start` = {
+  def reachable = Level.reachable(stacks, stacks.start)
+
+  assert(stacks.books.length == 8)
+  assert(reachable \contains(stacks.desk))
+  assert(stacks.books \all { book -> reachable \contains(book) })
+}

@@ -162,6 +162,7 @@
     <Compile Include="Features\Imports\PackageImportTests.fs" />
     <Compile Include="Features\Imports\PackageImportFixTests.fs" />
     <Compile Include="Features\Imports\PackageBuildTests.fs" />
+    <Compile Include="Features\Imports\PackageReadWhileSavedTests.fs" />
     <Compile Include="Features\Imports\PartialModuleTests.fs" />
     <Compile Include="Features\Imports\ImportedTypeTests.fs" />
     <Compile Include="Features\Imports\ImportedGenericTypeTests.fs" />
@@ -202,6 +203,7 @@
     <Compile Include="Features\Linters\UnreachableCodeTests.fs" />
     <Compile Include="Features\Linters\UseInBracesTests.fs" />
     <Compile Include="Features\Linters\StrayDocCommentsTests.fs" />
+    <Compile Include="Features\Linters\UnmarkedDocExamplesTests.fs" />
     <Compile Include="Features\Linters\UnannotatedExportsTests.fs" />
     <Compile Include="Features\Linters\ResultOnlyTypeVariableTests.fs" />
     <Compile Include="Features\Linters\UnusedResultsTests.fs" />
@@ -250,6 +252,7 @@
     <Compile Include="Features\Packages\HostNameTests.fs" />
     <Compile Include="Features\Packages\KeptModuleTests.fs" />
     <Compile Include="Features\Packages\LockfileAndCacheTests.fs" />
+    <Compile Include="Features\Packages\CheckedPackageIdTests.fs" />
     <Compile Include="Features\Packages\ManifestTests.fs" />
     <Compile Include="Features\Packages\LinterManifestTests.fs" />
     <Compile Include="Features\Packages\PackageDescriptionTests.fs" />
@@ -303,6 +306,7 @@
     <Compile Include="Features\Tooling\DocumentationTests.fs" />
     <Compile Include="Features\Tooling\EvaluationTests.fs" />
     <Compile Include="Features\Tooling\HoverTests.fs" />
+    <Compile Include="Features\Tooling\WrittenNameTests.fs" />
     <Compile Include="Features\Tooling\DefaultHoverTests.fs" />
     <Compile Include="Features\Tooling\LibrarySearchTests.fs" />
     <Compile Include="Features\Tooling\LibrarySearchTimeTests.fs" />

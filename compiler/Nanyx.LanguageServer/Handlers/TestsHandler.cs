@@ -1,4 +1,6 @@
 using MediatR;
+using Microsoft.FSharp.Core;
+using Newtonsoft.Json;
 using NyxCompiler;
 using OmniSharp.Extensions.JsonRpc;
 using OmniSharp.Extensions.LanguageServer.Protocol;
@@ -36,7 +38,10 @@ public sealed record ListedTestResult
     public required int Column { get; init; }
     public required bool Io { get; init; }
     public ExpectedCrashResult? Crashes { get; init; }
+    /// <summary>Left out for a test that isn't a row, rather than written <c>null</c>, which an extension before 0.9.80 read as a row.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public int? Row { get; init; }
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public string? Values { get; init; }
 }
 
@@ -100,9 +105,14 @@ public sealed class TestsHandler : IJsonRpcRequestHandler<TestsParams, TestsResu
             return listed.IsError ? Failed(full, listed.ErrorValue) : Of(listed.ResultValue);
         }
 
-        var compiled = _documents.TryGet(DocumentUri.File(full))?.LastGood?.Compiled
-            ?? Script.compileFileIn(_settings.PackageStore(), full);
-        return Of(TestListing.ofScript(full, compiled));
+        // A script with tests in its doc comments is listed from its test build, which has them (see TestListing).
+        var lastGood = _documents.TryGet(DocumentUri.File(full))?.LastGood;
+        var text = lastGood?.Text ?? (File.Exists(full) ? SharedFiles.readText(full) : string.Empty);
+        return Of(TestListing.ofScriptBuild(
+            _settings.PackageStore(),
+            full,
+            text,
+            FuncConvert.FromFunc(() => lastGood?.Compiled ?? Script.compileFileIn(_settings.PackageStore(), full))));
     }
 
     /// <summary>
@@ -114,7 +124,7 @@ public sealed class TestsHandler : IJsonRpcRequestHandler<TestsParams, TestsResu
         var manifest = ManifestOf(full);
         var errors = manifest is null
             ? []
-            : PackageModule.compileManifestFrom(_settings.PackageStore(), manifest, File.ReadAllText(manifest)).Diagnostics
+            : PackageModule.compileManifestFrom(_settings.PackageStore(), manifest, SharedFiles.readText(manifest)).Diagnostics
                 .Where(NyxCompiler.Diagnostics.isError)
                 .Select(diagnostic => new ListingErrorResult
                 {

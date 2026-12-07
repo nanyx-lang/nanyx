@@ -213,6 +213,16 @@ library both depend on, restarts the server, which builds the client again, and 
 So a workspace of three packages, `shared`, a library of the types both sides use, `server` and `client`, each of the
 last two depending on `shared` with `from = #path("../shared")`, has one origin and one dev loop:
 [`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app) is one.
+[`examples/tumbler`](https://github.com/nanyx-lang/nanyx/tree/main/examples/tumbler), a word-guessing game, is another,
+split so for what the client mustn't have: the server keeps the words, and each game in its `KeyValue`, and scores
+each pick with the scoring both sides share, so the page is sent the marks and never the word until the lock jams. It
+keeps every game for good, where a real deployment would let old ones expire. Its client has no tick: it
+asks the server with `later` in `update`, and shows a pick as being checked until the answer comes back as a message.
+The requests the client makes are the server's requests, so `nanyx run` keeps a trace of each, with what the route
+read from the store, to show and replay in the editor as any request's.
+A `.nyxproj` beside the three packages makes such a workspace a [project](../tour/packages#projects), as both examples
+are, whose `run` names `server`: `nanyx run --watch` in its directory serves both, and `nanyx test` there tests the
+three.
 
 ## Reloading a server
 
@@ -321,8 +331,8 @@ page, and gives `#endOfInput` once the input has ended.
 
 The browser host, `nanyx.browser.host`, runs an app in a web page, as Elm does. A program's entry point is a record of
 `init`, the model it starts with, `view`, which draws a model as an `Html` of [`nanyx.html`](../stdlib/html), and
-`update`, which gives the next model from a model and the message one of the view's handlers gave. The
-[Nim demo](/demos/nim) is an app for it, whose players' strategies are contexts; its source is in `docs/demos/nim`
+`update`, which gives the next model from a model and the message one of the view's handlers gave. The site's
+[demos](/demos) are apps for it, among them Nim, whose players' strategies are contexts
 ([Demos](../deep-dives/demos)).
 
 ```nanyx fragment
@@ -349,7 +359,7 @@ def main = (init = 0, update = update, view = view)
 ```
 
 with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brings `nanyx.html`'s elements and
-attributes into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
+attributes, and its [`Key`](../stdlib/key), into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
 browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and `Later`, below. It provides no
 `Console`, `Env` or `FileSystem`.
 
@@ -358,6 +368,87 @@ type is the one `update` and `view` take, so `init` is checked against it, and a
 that field: an `init` that leaves out a field of the model is the error any record that leaves one out is, which says
 it is in field `init`, and a `view`
 of another model, or one that requires `Console`, is `NYX0237` at `view`, with the type the host expects of it.
+
+## Keys
+
+`onKeyDown` and `onKeyUp` give the message their function makes from the [`Key`](../stdlib/key) pressed or let go:
+`#arrowUp`, `#space`, `#character("q")`, or `#other("Shift")` for a key without a case of its own. A key goes to the
+handler of the focused element or the nearest element around it that has one, and, while nothing in the app has the
+focus, as in a game, to a handler on the view's outermost element:
+
+```nanyx fragment
+type Msg = #jump | #duck(bool) | #ignored
+
+def view: Model -> Html(Msg) = { model ->
+  div(
+    [
+      onKeyDown(
+        { key ->
+          match key
+            | #space | #arrowUp -> #jump
+            | #arrowDown -> #duck(true)
+            | _ -> #ignored
+        }
+      )
+      onKeyUp({ key -> if key == #arrowDown then #duck(false) else #ignored })
+    ]
+    [text("...")]
+  )
+}
+```
+
+A key held down is pressed again each time it repeats. The page doesn't scroll for the space bar, the arrows, Page Up,
+Page Down, Home or End that a key handler hears, unless the focus is on a field, a button or a link, which use them, or
+Ctrl, Alt or Meta is held; every other key does what it always does.
+
+[`examples/lostping`](https://github.com/nanyx-lang/nanyx/tree/main/examples/lostping), an endless runner, is played
+so: its root element's key handlers jump and duck, a tap on the room jumps too, and the game moves on a tick each frame,
+`later({ sleep(16ms); #tick(run) })`, which `update` asks for again after each tick while the game runs.
+[`examples/stowage`](https://github.com/nanyx-lang/nanyx/tree/main/examples/stowage), a falling-crate puzzle, ticks
+only when its load is next due to fall, sleeping for the time left, so it draws a view only for a fall or a key.
+[`examples/glowworm`](https://github.com/nanyx-lang/nanyx/tree/main/examples/glowworm), a worm crawling a grid, ticks
+only when the worm is next due to crawl, `later({ sleep(wait); #tick(run) })`, and keeps the turns pressed between two
+crawls, so that quick ones aren't lost. The [Demos](/demos) page has all three to play.
+
+## Pointers
+
+`onPointerDown` and `onPointerUp` give a message when a pointer, a finger, a pen or a mouse button, is pressed on an
+element and when it lets go, so a button can do something for as long as it is held, as a game's on-screen pad does. A
+pointer lets go when it is lifted, when the browser cancels it, or when it leaves the element, so a finger dragged off a
+button lets it go, and only a pointer pressed on the element lets go of it. A touch on an element with a pointer handler
+doesn't scroll or zoom the page, nor open its menu when held:
+
+```nanyx fragment
+button([class("pad"), onPointerDown(#walk(#forward)), onPointerUp(#stop(#forward))], [text("▲")])
+```
+
+## Large views
+
+Each frame, the host writes the whole view for the page, and the page compares all of it with what it shows. A view with
+a large part that seldom changes, such as the hundreds of walls of a scene drawn in 3D with CSS, can say so with
+[`lazy`](../stdlib/html#lazy): the part is drawn again only when its key changes, and otherwise the page leaves it as it
+is, so it costs almost nothing a frame. Its handlers go on working.
+
+```nanyx fragment
+def view: Model -> Html(Msg) = { model ->
+  div(
+    [class("scene"), style("transform", camera(model.player))]
+    [
+      lazy(key = "walls-{model.level.id}", render = { walls(model.level) })
+      ...model.sprites \map(sprite)
+    ]
+  )
+}
+```
+
+The key is the promise that the part is the same: it names everything `render` reads, here the level, so that the walls
+are drawn again when the level changes and only then. A key that leaves out something `render` reads draws the part as
+it was; in development the host checks the parts it kept now and then, and says on the page's console when one would be
+drawn differently now. `render` reads no context, not the clock nor random numbers, and two lazy parts in one view need
+two keys. In a scene of 1,000 walls under one key, with a camera and three sprites moving each tick, a frame's view is
+471 bytes rather than 133 KB, and the page takes 0.14 ms rather than 0.92 to draw it.
+[`examples/overdue`](https://github.com/nanyx-lang/nanyx/tree/main/examples/overdue), a first-person walk through a
+library drawn so, keeps its shelves, its books and its on-screen pad in three lazy parts.
 
 ## Effects in `update`
 
@@ -402,8 +493,9 @@ the page's timers.
 
 `nanyx run` builds the program and serves the page on the host's `port`, 3000 unless the manifest's
 `settings = (port = 8080)` gives another, and says where: open that address in a browser. Each time a source file or the
-manifest changes, it builds the program again, and the page reloads itself; a build that fails is said where `nanyx
-run` runs, and the page keeps the last one. The model starts again from `init` on each reload.
+manifest changes, it builds the program again, and the page reloads itself, keeping the app's model
+([Reloading an app](#reloading-an-app)); a build that fails is said where `nanyx run` runs, and the page keeps the last
+one.
 
 `nanyx build` writes the module and, beside it, the host's runner: `index.html`, the page's script and the worker's,
 and `program.json`, which names the module and gives the host's settings. Serve `out/` as it is. The program runs in a web worker, which waits for
@@ -412,6 +504,76 @@ same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, as `nanyx run` se
 place of the app. What the
 program's `dbg`s print goes to the browser's console. How the host and its runner work is in
 [Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section.
+
+## The timeline
+
+Served by `nanyx run`, the host keeps a timeline of the app: each message it gives `update`, in order, a `later` task's
+among them as the message it comes back as, what `update`'s `Http`, `Clock` and `Random` were answered with while it
+ran, and the model after it. A model shares its parts with the one before it, so keeping each costs what changed. The
+timeline keeps up to 1000 steps, the first, `init`'s model, among them: past that, the oldest after the first are
+dropped, which the page says once in its console. A deployed page, served any other way, keeps none of it.
+
+The page asks for it through `nanyxTimeline`, which it makes in development, each call a promise of the host's answer:
+`count()`, how many steps there are, numbered from 0, `init`'s; `message(n)`, `answers(n)` and `model(n)`, step *n*'s
+message, what its effects were answered with and its model, each as `dbg` writes it; `view(n)`, the view of step
+*n*'s model, as the page draws it, made without running anything else; `pause()`, after which no event reaches `update`
+and a task `later` started that finishes is held until the app resumes; `show(n)`, which pauses it showing step *n*'s
+view; `resume()`, from where it was; and `resumeFrom(n)`, from step *n*'s model, dropping the steps after it. VS Code's
+Timeline view is built on it: `nanyx run` relays its commands to the page, as lines such as `model 3`, and the page's
+answers back ([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)). A step can also be
+debugged on its own, its one `update` run again under the debugger with its effects answered from the timeline
+([A browser app's update](../standard-tools/debugger#a-browser-apps-update)).
+
+### Saving a timeline
+
+A timeline is saved to a file and opened again later, as a [recording](../standard-tools/recording) is: attached to a
+bug report, it shows what the reporter did. `nanyxTimeline.save()` gives the file's text, and `download()` saves it as
+`timeline.nyxtimeline`; the Timeline view's **Save** does the same. The file holds the timeline's messages and what
+their effects were answered with, each message written through its type's description, as a reload writes it, and the
+shape hashes of the build's model's and messages' types. It holds no model.
+
+`nanyx run --replay <file>` opens it: the page makes the model again by replaying the messages from `init`, each
+`update`'s effects answered from the file, and pauses at the last step, with every step to look at in the Timeline
+view, as if the app had just run them. A file saved by a build whose model's or messages' types differ is refused
+([NYX0320](../standard-tools/errors#nyx0320-recording-of-another-program)); with `--live` too, its messages are read as
+this build's types are, as a reload reads them, and the replay goes on live from the first effect the new code asks for
+that the file doesn't have. A file that isn't a saved timeline is [NYX0322](../standard-tools/errors#nyx0322-unreadable-recording).
+A page opened while it is served opens the timeline again, and so does each fresh page, until a build changes the app's
+types; a reload for a new build keeps the model as any reload does. A timeline that dropped its oldest steps, past the
+1000 it keeps, can't be replayed, and opens as the app starts, from `init`.
+
+## Reloading an app
+
+When `nanyx run` builds the app again, the page reloads and the app keeps its model, so a form half filled in is still
+half filled in after a change to the view. Before the page reloads, the old build writes the model and the timeline's
+messages through their types; the new one reads the model back as its own type, and draws it. A change to the model's
+type is read by these rules:
+
+- A field added with a [default](../tour/records#fields-with-defaults), or one that may be absent, is filled with it,
+  and a tag added to a union changes nothing: the model is kept.
+- A field removed or renamed, a field whose type changed so that its value no longer reads as it, and a tag removed that
+  the model holds, each stop the model being read, at a path such as `Model.todos[].done`.
+
+A model that can't be read is made again: the new build starts from `init` and is given the timeline's messages, in
+order. What `update` asked of `Http`, `Clock` and `Random` while it handled each is answered as it was the first time,
+not done again, and a `later` task isn't started, since the message it came back as is in the timeline too. Where the
+new code makes a call the timeline doesn't have, it goes on live from there, and the messages after that one are left
+out. Where the messages themselves no longer read as the new message type, the app starts from `init`.
+
+A model holding a map, a set, a function, a sized number or a nominal type isn't carried yet: it is made again from the
+messages. VS Code's **Replay from start** makes it again even when its type is unchanged, as after fixing a bug in
+`update`, when the model kept is still the one the bug made; `nanyx run` takes it at `/__nanyx/replay`
+([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)). What each reload did is
+printed where `nanyx run` runs, and in the page's console:
+
+```text
+[reload] Kept the model
+[reload] The model changed at Model.todos[].done, which is no longer a whole number: replayed 42 messages
+[reload] Replayed 17 of 42 messages: Http GET /api/items differs, live from there
+[reload] Restarted from init: message 3 no longer reads as Msg: Msg no longer has the tag #toggle
+```
+
+A timeline past its limit of steps has dropped messages, so its app starts from `init` when its model can't be read.
 
 ## Styling an app
 

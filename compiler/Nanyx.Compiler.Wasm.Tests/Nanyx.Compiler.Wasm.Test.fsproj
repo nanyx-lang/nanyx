@@ -45,6 +45,7 @@
     <Compile Include="Features\Commands\ExitCodeTests.fs" />
     <Compile Include="Features\Commands\RunBoxTests.fs" />
     <Compile Include="Features\Commands\VersionCommandTests.fs" />
+    <Compile Include="Features\Commands\HelpCommandTests.fs" />
     <Compile Include="Features\Commands\MigrateCommandTests.fs" />
     <Compile Include="Features\Commands\PublishCommandTests.fs" />
     <Compile Include="Features\Commands\PullCommandTests.fs" />
@@ -132,6 +133,7 @@
     <Compile Include="Features\Docs\RunDocExampleTests.fs" />
     <Compile Include="Features\Docs\RunDocExampleSectionTests.fs" />
     <Compile Include="Features\Docs\StandardLibraryReferenceTests.fs" />
+    <Compile Include="Features\Docs\StandardLibraryDocTests.fs" />
     <Compile Include="Features\Equality\RunEqualityTests.fs" />
     <Compile Include="Features\Equality\RunImportedEqualityTests.fs" />
     <Compile Include="Features\Errors\RunErrorTests.fs" />
@@ -183,8 +185,13 @@
     <Compile Include="Features\Hosts\HostRunnerTests.fs" />
     <Compile Include="Features\Hosts\RunScriptTests.fs" />
     <Compile Include="Features\Hosts\RunHostImportNameTests.fs" />
+    <Compile Include="Features\Hosts\BrowserPage.fs" />
     <Compile Include="Features\Hosts\RunBrowserHostTests.fs" />
+    <Compile Include="Features\Hosts\LazyBrowserViewTests.fs" />
+    <Compile Include="Features\Hosts\ReloadBrowserAppTests.fs" />
+    <Compile Include="Features\Hosts\SavedTimelineTests.fs" />
     <Compile Include="Features\Hosts\ServeBrowserAppTests.fs" />
+    <Compile Include="Features\Hosts\TimelineRelayTests.fs" />
     <Compile Include="Features\Hosts\ServeClientTests.fs" />
     <Compile Include="Features\Hosts\ServedReloadTests.fs" />
     <Compile Include="Features\Regex\RunRegexTests.fs" />
@@ -270,6 +277,7 @@
     <Compile Include="Features\Packages\ManifestCommandTests.fs" />
     <Compile Include="Features\Packages\PackageCommandTests.fs" />
     <Compile Include="Features\Packages\PathDependencyRunTests.fs" />
+    <Compile Include="Features\Packages\ProjectCommandTests.fs" />
     <Compile Include="Features\Packages\ScriptIndexDependencyTests.fs" />
     <Compile Include="Features\Packages\UnlistedVersionTests.fs" />
     <Compile Include="Features\Packages\OfflineShippedPackageTests.fs" />
@@ -387,6 +395,7 @@
     <Compile Include="Features\Units\RunDimensionDivisionTests.fs" />
     <Compile Include="Features\Units\RunDerivedUnitTests.fs" />
     <Compile Include="Features\Units\RunAttachedMeasuredOperatorTests.fs" />
+    <Compile Include="Features\Units\RunMeasuredDescriptionTests.fs" />
     <Compile Include="Features\Workflows\RunWorkflowTests.fs" />
     <Compile Include="Features\Workflows\RunWorkflowLoopTests.fs" />
     <Compile Include="Features\Workflows\RunKeywordKindTests.fs" />
@@ -406,6 +415,9 @@
     <Compile Include="Features\Tests\TestSelectionTests.fs" />
     <Compile Include="Features\Tests\TestPackageTests.fs" />
     <Compile Include="Features\Tests\TestUseInstanceTests.fs" />
+    <Compile Include="Features\Tests\CoverageTests.fs" />
+    <Compile Include="Features\Tests\ImpactedTests.fs" />
+    <Compile Include="Features\Tests\DocTestTests.fs" />
     <Compile Include="E2E\E2ETests.fs" />
   </ItemGroup>
 

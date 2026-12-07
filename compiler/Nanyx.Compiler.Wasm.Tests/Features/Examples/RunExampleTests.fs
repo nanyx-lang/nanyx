@@ -141,22 +141,22 @@ x.y.z: not a version number
 
 Receipt for Ada
 -------------------------------------------
-Breakfast tea          2 x  £2.89   £5.78
-Semi-skimmed milk      1 x  £1.25   £1.25
-Sourdough loaf         1 x  £3.50   £3.50
+Breakfast tea          2 x   £2.89    £5.78
+Semi-skimmed milk      1 x   £1.25    £1.25
+Sourdough loaf         1 x   £3.50    £3.50
 -------------------------------------------
-Subtotal                            £10.53
-Total (4 items)                     £10.53
+Subtotal                             £10.53
+Total (4 items)                      £10.53
 
 Receipt for Grace
 -------------------------------------------
-Free-range eggs        6 x  £3.10  £18.60
-Raspberry jam          2 x  £2.15   £4.30
-Semi-skimmed milk      4 x  £1.25   £5.00
+Free-range eggs        6 x   £3.10   £18.60
+Raspberry jam          2 x   £2.15    £4.30
+Semi-skimmed milk      4 x   £1.25    £5.00
 -------------------------------------------
-Subtotal                            £27.90
-Bulk discount                       -£2.79
-Total (12 items)                    £25.11
+Subtotal                             £27.90
+Bulk discount                        -£2.79
+Total (12 items)                     £25.11
 
 Order for Alan refused: there is no product COF
 Order for Edsger refused: not enough Mature cheddar in stock

@@ -11,6 +11,8 @@ import {
   failureShownAs,
   hasEntry,
   isListed,
+  isRow,
+  isUnder,
   mapLimited,
   ownerOf,
   LineSplitter,
@@ -19,6 +21,7 @@ import {
   modulesOf,
   parseLine,
   positionOf,
+  reportedTests,
   resultOf,
   rootId,
   rowLabel,
@@ -26,7 +29,8 @@ import {
   selectionOf,
   testId,
   TestRunEvent,
-  liveTestLine
+  liveTestLine,
+  vscodeTestId
 } from "../tests";
 
 // Lines as `nanyx test --format json` writes them.
@@ -84,6 +88,26 @@ test("a run of all of a package's tests, of a module's, or of tests by name has 
     "test", "/p", "--format", "json", "--test", "geometry.adds\nshapes.squares"
   ]);
   assert.deepEqual(runArguments("/p", { kind: "all" }, true), ["test", "/p", "--format", "json", "--files-in-memory"]);
+  assert.deepEqual(runArguments("/p", { kind: "all" }, false, true), ["test", "/p", "--format", "json", "--coverage"]);
+});
+
+test("a run's coverage points are an event, and a test's coverage and where it failed are read with it", () => {
+  const points = parseLine('{"type":"points","files":[{"file":"src/geometry.nyx","points":[[3,3,3,9],[4,5,6,2]]}]}');
+  assert.deepEqual(points, { type: "points", files: [{ file: "src/geometry.nyx", points: [[3, 3, 3, 9], [4, 5, 6, 2]] }] });
+  assert.equal(parseLine('{"type":"points"}'), undefined);
+  const failed = parseLine(
+    listed("geometry.adds", "geometry", "adds", 6, { outcome: "failed", covered: { "src/geometry.nyx": [0, 1] }, failedAt: { file: "src/geometry.nyx", line: 7, column: 3 } })
+  ) as TestRunEvent;
+  assert.deepEqual(failed.covered, { "src/geometry.nyx": [0, 1] });
+  assert.deepEqual(failed.failedAt, { file: "src/geometry.nyx", line: 7, column: 3 });
+});
+
+test("a run's carried coverage is an event, and a start says which tests a change reaches", () => {
+  const coverage = parseLine('{"type":"coverage","tests":[{"name":"geometry.adds","outcome":"passed","covered":{"src/geometry.nyx":[0]}}]}');
+  assert.equal(coverage?.type, "coverage");
+  assert.equal(parseLine('{"type":"coverage"}'), undefined);
+  const start = parseLine('{"type":"start","name":"p","tests":1,"seed":7,"deferredErrors":0,"impacted":["geometry.adds"],"notImpacted":3}');
+  assert.deepEqual(start, { type: "start", name: "p", tests: 1, seed: "7", deferredErrors: 0, impacted: ["geometry.adds"], notImpacted: 3 });
 });
 
 test("what is chosen becomes a run of all tests, one module's, or tests by name", () => {
@@ -286,4 +310,43 @@ test("a failed assert(a == b) shows what was expected and what came back as a di
 test("a failure without expected and actual, as from compiler 0.72.0 or another comparison, has no diff", () => {
   const result = resultOf(ran({ outcome: "failed", failure: { kind: "crashed", message: "src/a.nyx:2:1: assert(n < 2)\n  n = 3\n" } }));
   assert.equal(result.diff, undefined);
+});
+
+test("a whole package's run reports the tests a change reaches, all of them from an older compiler, and of those a continuous run's", () => {
+  const all = ["geometry.adds", "geometry.scales", "shapes.squares"];
+  assert.deepEqual(reportedTests(["geometry.scales", "shapes.squares"], all), ["geometry.scales", "shapes.squares"]);
+  assert.deepEqual(reportedTests(undefined, all), all);
+  // A continuous run on the geometry module reports what the change reaches of it, and not shapes', though that runs.
+  const geometry = (name: string) => name.startsWith("geometry.");
+  assert.deepEqual(reportedTests(["geometry.scales", "shapes.squares"], all, geometry), ["geometry.scales"]);
+  assert.deepEqual(reportedTests([], all, geometry), []);
+});
+
+test("VS Code's own ID of a test item is the controller's and the item's path, each after a NUL", () => {
+  assert.equal(vscodeTestId("nanyx", ["/work/app"]), "nanyx\0/work/app");
+  assert.equal(vscodeTestId("nanyx", ["/work/app", "/work/app|module|geometry"]), "nanyx\0/work/app\0/work/app|module|geometry");
+});
+
+test("a test a language server lists with a null row and values is an ordinary test, not a row", () => {
+  // As `nanyx/tests` wrote an ordinary test before 0.80.0: `"row": null`, which made a `[null]` child under it.
+  const ordinary = JSON.parse('{"name":"game.`moves`","module":"game","test":"moves","file":"/p/src/game.nyx","line":3,"column":1,"io":false,"crashes":null,"row":null,"values":null}') as ListedTest;
+  assert.equal(isRow(ordinary), false);
+  assert.equal(caseTestOf(ordinary), "game.`moves`");
+  assert.deepEqual(chosenNames([ordinary], (name) => name === "game.`moves`"), ["game.`moves`"]);
+  const event = { ...ordinary, type: "test" as const, outcome: "failed" as const, failure: { kind: "crashed", message: "boom" } };
+  assert.equal(resultOf(event).message, "boom");
+  const row = testOf(listed("geometry.`doubles each` [2]", "geometry", "doubles each", 9, { row: 2, values: "(input = 2)" }));
+  assert.equal(isRow(row), true);
+});
+
+test("a continuous run includes a test by the IDs of what it asked for, among the items as they are listed now", () => {
+  const root = { id: "/work/app", parent: undefined };
+  const geometry = { id: "/work/app|module|geometry", parent: root };
+  const adds = { id: "/work/app|test|geometry.adds", parent: geometry };
+  const row = { id: "/work/app|test|geometry.scales [1]", parent: { id: "/work/app|test|geometry.scales", parent: geometry } };
+  assert.equal(isUnder(adds, new Set([root.id])), true);
+  assert.equal(isUnder(row, new Set([geometry.id])), true);
+  assert.equal(isUnder(adds, new Set([adds.id])), true);
+  assert.equal(isUnder(adds, new Set(["/work/app|module|shapes"])), false);
+  assert.equal(isUnder(undefined, new Set([root.id])), false);
 });

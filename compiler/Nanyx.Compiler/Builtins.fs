@@ -221,6 +221,8 @@ module Intrinsics =
     let keepAlive = prefix + "keep_alive"
     /// The address of the block the module sets aside for its host, all zero when the program starts.
     let hostState = prefix + "host_state"
+    /// A value of any type as `dbg` writes it, for a host to show it (see `nanyx/host.memory`'s `shown`).
+    let shown = prefix + "shown"
 
     /// The intrinsics that give back their argument as a value of another type, which the backend holds the same way.
     let reinterpretations : Set<string> = set [ mapOfStore; mapStore; setOfStore; setStore; measuredStorage; measuredOf ]
@@ -284,6 +286,7 @@ module Intrinsics =
           stringFromMemory, TypeEnv.mono (TyFunc(tuple [ i32Ty; i32Ty ], stringTy, []))
           keepAlive, TypeEnv.mono (TyFunc(stringTy, unitTy, []))
           hostState, TypeEnv.mono (TyFunc(unitTy, i32Ty, []))
+          shown, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, stringTy, []); Symbol = None; ProvidedBy = None }
           stringLength, TypeEnv.mono (TyFunc(stringTy, intTy, []))
           stringByteAt, TypeEnv.mono (TyFunc(tuple [ stringTy; intTy ], intTy, []))
           stringSlice, TypeEnv.mono (TyFunc(tuple [ stringTy; intTy; intTy ], stringTy, []))

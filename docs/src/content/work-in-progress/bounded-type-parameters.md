@@ -59,8 +59,5 @@ The first three are [#3345](https://github.com/nanyx-lang/nanyx/issues/3345).
 
 # Related
 
-- [#2788](https://github.com/nanyx-lang/nanyx/issues/2788): contexts in front of a bare type variable, as in
-  `(val: [ToString(a)] a)`, are accepted and do nothing. That syntax reads as a requirement on using the value, not as
-  a bound, and should be an error.
 - A value that hides its type and carries its instance is a different feature, an
   [existential type](./existential-types).

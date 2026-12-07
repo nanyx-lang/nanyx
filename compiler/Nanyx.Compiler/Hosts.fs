@@ -223,6 +223,18 @@ module Hosts =
             $"It doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host expected found required}"
         |> Diagnostics.about entry.Name
 
+    /// `errors` without a `Typed` said to be missing where an entry point doesn't fit its host, as `mismatches` says: the
+    /// variables of the host's `run` are then unsettled, and the browser host's `run` requires the `Typed` of its model
+    /// and its message, which only a settled type has.
+    let withoutUnsettledTyped (mismatches: Diagnostic list) (errors: Diagnostic list) =
+        let unfitting = mismatches |> List.exists (fun diagnostic -> diagnostic.Code = DiagnosticCodes.EntryDoesNotFitHost.Code)
+        // Said of the call of `run` the entry point is passed to, which is named as the module imports it.
+        let unsettled (diagnostic: Diagnostic) =
+            diagnostic.Code = DiagnosticCodes.MissingContextMembers.Code
+            && diagnostic.Subject = Some TypeValues.typedContext
+            && diagnostic.Message.StartsWith $"'{importAlias}.{runFunction}'"
+        if unfitting then errors |> List.filter (unsettled >> not) else errors
+
     /// The error for an export marked `@component`, `export`, that requires contexts its host's root doesn't provide:
     /// `required` is the contexts it requires, and `provides` the type of the parameter of the root's `provide`, if it
     /// has one.

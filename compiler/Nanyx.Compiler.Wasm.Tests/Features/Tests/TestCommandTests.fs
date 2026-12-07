@@ -76,7 +76,7 @@ let ``A type error in one module fails only the tests that reach it, and the oth
 let ``nanyx test says so when a package has no tests`` () =
     let outcome = testing [] [ "src/plain.nyx", "export module plain\n\nexport def one: int = 1\n" ]
     Assert.Equal(0, outcome.ExitCode)
-    Assert.Equal("tested has no tests: mark a def @test to make it one\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.Equal("tested has no tests: mark a def @test, or write a ```nanyx test block in a doc comment, to make one\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 let private geometryTests =
     """module geometry.tests
@@ -322,3 +322,11 @@ let ``nanyx test --files-in-memory runs an #io test over the real files, and kee
     let written = nanyxIn directory.Path [ "test"; "main.nyx" ]
     Assert.True(written.ExitCode = 0, written.StandardOutput + written.StandardError)
     Assert.Equal("hello", System.IO.File.ReadAllText(System.IO.Path.Combine(directory.Path, "out.txt")))
+
+[<Fact>]
+let ``A test whose block gives back a value is NYX0310 alone, with no error from the build that runs it`` () =
+    let valued = "export module valued\n\nexport def add: int, int -> int = { x, y -> x + y }\n\n@test\ndef `adds` = {\n  add(2, 3) == 5\n}\n"
+    let outcome = testing [] [ "src/valued.nyx", valued ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains("NYX0310", outcome.StandardError)
+    Assert.DoesNotContain("NYX0201", outcome.StandardError)

@@ -30,10 +30,18 @@ export interface ListedTest {
   column: number;
   io: boolean;
   crashes: ExpectedCrash | null;
-  /** For a row of a test marked `@test(#cases(rows))`, which runs as a test of its own: its number, from 1. */
-  row?: number;
-  /** For a row, its values as they are written: `(input = 1, expected = 2)`. */
-  values?: string;
+  /**
+   * For a row of a test marked `@test(#cases(rows))`, which runs as a test of its own: its number, from 1. Any other
+   * test has none, which a language server before 0.80.0 writes as `null` (`nanyx/tests`), so `null` is none too.
+   */
+  row?: number | null;
+  /** For a row, its values as they are written: `(input = 1, expected = 2)`; none, or `null`, for any other test. */
+  values?: string | null;
+}
+
+/** Whether `test` is a row of a test marked `@test(#cases(rows))`: whether it has a number, not none or `null`. */
+export function isRow(test: ListedTest): test is ListedTest & { row: number } {
+  return test.row != null;
 }
 
 /**
@@ -42,7 +50,7 @@ export interface ListedTest {
  */
 export function caseTestOf(test: ListedTest): string {
   const suffix = ` [${test.row}]`;
-  return test.row !== undefined && test.name.endsWith(suffix) ? test.name.slice(0, -suffix.length) : test.name;
+  return isRow(test) && test.name.endsWith(suffix) ? test.name.slice(0, -suffix.length) : test.name;
 }
 
 /** How the Testing view labels a row of a test marked `#cases`, under its test: its number, `[2]`. */
@@ -55,7 +63,7 @@ export function rowLabel(row: number): string {
  * `#cases` whose own name or whose test's is chosen.
  */
 export function chosenNames(tests: ListedTest[], isChosen: (name: string) => boolean): string[] {
-  return tests.filter((test) => isChosen(test.name) || (test.row !== undefined && isChosen(caseTestOf(test)))).map((test) => test.name);
+  return tests.filter((test) => isChosen(test.name) || (isRow(test) && isChosen(caseTestOf(test)))).map((test) => test.name);
 }
 
 /** A frame of a failed test's stack, innermost first. */
@@ -94,6 +102,22 @@ export interface TestRunEvent extends ListedTest {
   dbg?: { file: string; line: number; column: number; value: string; kind?: string }[];
   /** Each function a replay entered, where it starts, of those its `functions` event lists (see `entered.ts`). */
   entered?: { file: string; line: number; column: number }[];
+  /**
+   * With `--coverage` (compiler 0.79.0 and later), the coverage points it ran: each file's, by their numbers in that
+   * file's list in the `points` event (see `testCoverage.ts`).
+   */
+  covered?: Record<string, number[]>;
+  /** With `--coverage`, where a test that failed failed: its file, named as a place's is, and line and column, from 1. */
+  failedAt?: Place;
+}
+
+/**
+ * With `--coverage`, the coverage points of the run's build, after `start`: each file's, in the order they are
+ * written, each `[line, column, endLine, endColumn]`, from 1, the end just after its last character.
+ */
+export interface PointsEvent {
+  type: "points";
+  files: { file: string; points: [number, number, number, number][] }[];
 }
 
 /** The functions a replay may enter, which it lists after `start` (see `entered.ts`). */
@@ -121,6 +145,23 @@ export interface StartEvent {
   /** As written: a seed is a 64-bit number, more than a JavaScript number holds exactly. */
   seed: string;
   deferredErrors: number;
+  /** With `--impacted`, the full names of the tests a change reaches, which run, and how many it doesn't reach. */
+  impacted?: string[];
+  notImpacted?: number;
+}
+
+/**
+ * With `--coverage`, after the tests: each test the project keeps coverage of, those that didn't run among them, as its
+ * last run left it, carried onto the code as it is now (see `testCoverage.ts`).
+ */
+export interface CoverageEvent {
+  type: "coverage";
+  tests: {
+    name: string;
+    outcome: "passed" | "failed";
+    covered: Record<string, number[]>;
+    failedAt?: Place & { message: string };
+  }[];
 }
 
 export interface SummaryEvent {
@@ -131,7 +172,7 @@ export interface SummaryEvent {
   seed?: string;
 }
 
-export type TestEvent = DiagnosticEvent | StartEvent | FunctionsEvent | TestRunEvent | SummaryEvent;
+export type TestEvent = DiagnosticEvent | StartEvent | FunctionsEvent | PointsEvent | CoverageEvent | TestRunEvent | SummaryEvent;
 
 /** One line of `nanyx test --format json` as an event; none for a line that isn't one, such as a blank one. */
 export function parseLine(line: string): TestEvent | undefined {
@@ -152,6 +193,10 @@ export function parseLine(line: string): TestEvent | undefined {
         return parsed as TestEvent;
       case "functions":
         return Array.isArray(parsed.functions) ? (parsed as TestEvent) : undefined;
+      case "points":
+        return Array.isArray(parsed.files) ? (parsed as TestEvent) : undefined;
+      case "coverage":
+        return Array.isArray(parsed.tests) ? (parsed as TestEvent) : undefined;
       default:
         return undefined;
     }
@@ -271,16 +316,55 @@ export function testId(root: string, name: string): string {
   return `${root}|test|${name}`;
 }
 
+/**
+ * The tests a run of a whole script's or package's watch reports, by full name: those its `start` says a change reaches,
+ * `impacted`, or, from a compiler without `--impacted` or when the tests didn't build, all of them, `all`; and of those,
+ * with `included`, as a continuous run on a test or a file asks, only the ones it includes.
+ */
+export function reportedTests(impacted: string[] | undefined, all: string[], included?: (name: string) => boolean): string[] {
+  return (impacted ?? all).filter((name) => included === undefined || included(name));
+}
+
+/** An item of a tree, such as a test item, as far as `isUnder` reads it. */
+export interface Nested {
+  readonly id: string;
+  readonly parent: Nested | undefined;
+}
+
+/**
+ * Whether `item` is one of the items whose IDs are `chosen`, or is under one, by its parents: as an item a run's request
+ * includes is. It goes by IDs, which stay the same when the tests are listed again, not by the request's items, which
+ * a listing replaces, so that a run asked for before a listing still includes the tests it lists.
+ */
+export function isUnder(item: Nested | undefined, chosen: ReadonlySet<string>): boolean {
+  for (let at = item; at; at = at.parent) {
+    if (chosen.has(at.id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The ID VS Code itself gives a test item, which its own commands name items by: the controller's ID, then the IDs of
+ * the item's parents and its own, `path`, from the top, each after a NUL. It isn't part of VS Code's API, so a command
+ * that takes it may not find the item in a later version, and is used where that only means falling back.
+ */
+export function vscodeTestId(controllerId: string, path: string[]): string {
+  return [controllerId, ...path].join("\0");
+}
+
 /** What a run runs of a package: all its tests, a module's, or the tests named. */
 export type Selection = { kind: "all" } | { kind: "module"; module: string } | { kind: "tests"; names: string[] };
 
 
 /**
  * The arguments of `nanyx test` that run `selection` of `target`, a package's directory or a script, reporting as JSON,
- * with an `#io` test's files in memory when `filesInMemory`, as live mode runs tests.
+ * with an `#io` test's files in memory when `filesInMemory`, as live mode runs tests, and recording which places each
+ * test runs when `coverage` (see `testCoverage.ts`).
  */
-export function runArguments(target: string, selection: Selection, filesInMemory = false): string[] {
-  const args = ["test", target, "--format", "json", ...(filesInMemory ? ["--files-in-memory"] : [])];
+export function runArguments(target: string, selection: Selection, filesInMemory = false, coverage = false): string[] {
+  const args = ["test", target, "--format", "json", ...(filesInMemory ? ["--files-in-memory"] : []), ...(coverage ? ["--coverage"] : [])];
   switch (selection.kind) {
     case "all":
       return args;
@@ -378,7 +462,7 @@ function failureText(failure: Failure | undefined, errors: string | undefined): 
 /** The result of the test `event` (see `Result`): a row's failure starts with the row's values. */
 export function resultOf(event: TestRunEvent): Result {
   const result = outcomeOf(event);
-  return event.values !== undefined && result.message !== undefined ? { ...result, message: `${event.values}\n${result.message}` } : result;
+  return event.values != null && result.message !== undefined ? { ...result, message: `${event.values}\n${result.message}` } : result;
 }
 
 /** The result of the test `event`, whichever test it is. */

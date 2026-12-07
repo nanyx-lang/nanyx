@@ -159,10 +159,13 @@ type Place =
         member _.CompareTo _ = 0
 
 module Place =
-    /// The place of the source `span` starts at; none for a span the compiler made up.
+    /// The place of the source `span` starts at; none for a span the compiler made up. A place in the module made up
+    /// for a file's doc tests is the place in the doc comment it comes from (see `DocTests.originalSpan`).
     let ofSpan (span: Parser.Program.SourceSpan) : Place option =
         if Parser.Program.SourceSpan.isNone span then None
-        else Some { File = span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; InlinedAt = None }
+        else
+            let span = NyxCompiler.DocTests.originalSpan span
+            Some { File = span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; InlinedAt = None }
 
 /// The place the expressions made now come from: set by the lowering as it lowers each source expression, so that
 /// `Expr.make` gives every expression made from one its place; none outside the lowering.
@@ -298,6 +301,9 @@ and ProbeKind =
     /// always asks for the locals, which the debugger shows at the crash. Unlike the other probes, it reads its locals
     /// (see `CoreIrCounting`), so that they are still there to write.
     | Crashing
+    /// A coverage point of `nanyx test --coverage` (see `Coverage`), by its number: never a call of the runtime, but a
+    /// store to the point's byte in the module's coverage block (see `CoverageMarks`). It writes no locals.
+    | Covered of point: int
 
 /// A local a probe writes if the runtime asks: its name in the source, its variable, and the printer of its type (see
 /// `CoreIrLowerDbg`).

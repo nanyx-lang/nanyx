@@ -69,6 +69,40 @@ public sealed class TestsRequestTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task A_test_that_isnt_a_row_has_no_row_or_values_in_the_reply_rather_than_nulls()
+    {
+        // An extension before 0.9.80 read "row": null as a row, and showed a [null] child under every test.
+        WritePackage(("src/geometry.nyx", """
+            export module geometry
+
+            def doubles = [
+              | input | expected |
+              | 1     | 2        |
+            ]
+
+            @test
+            def adds = {
+              assert(1 + 1 == 2)
+            }
+
+            @test(#cases(doubles))
+            def `doubles each` = { (input, expected) ->
+              assert(input * 2 == expected)
+            }
+            """));
+
+        var reply = await _client
+            .SendRequest(TestsHandler.Method, new TestsParams { Target = TempPath() })
+            .Returning<Newtonsoft.Json.Linq.JObject>(_cancellation.Token);
+
+        var tests = reply["tests"]!.Children<Newtonsoft.Json.Linq.JObject>().ToDictionary(test => (string)test["test"]!);
+        Assert.False(tests["adds"].ContainsKey("row"));
+        Assert.False(tests["adds"].ContainsKey("values"));
+        Assert.Equal(1, (int)tests["doubles each"]["row"]!);
+        Assert.Equal("(input = 1, expected = 2)", (string)tests["doubles each"]["values"]!);
+    }
+
+    [Fact]
     public async Task Each_row_of_a_test_marked_cases_is_listed_with_its_number_and_values()
     {
         WritePackage(("src/geometry.nyx", """
@@ -162,5 +196,33 @@ public sealed class TestsRequestTests : LanguageServerTestBase
         Assert.True(result.Built);
         var test = Assert.Single(result.Tests);
         Assert.Equal(("one is one", 2, 1), (test.Test, test.Line, test.Column));
+    }
+
+    [Fact]
+    public async Task A_scripts_doc_tests_are_listed_with_its_tests_at_their_fences()
+    {
+        var script = TempPath("adder.nyx");
+        var uri = DocumentUri.FromFileSystemPath(script);
+        Open(uri, """
+            --| Adds.
+
+              ```nanyx test
+              assert(add(1, 2) == 3)
+              ```
+            def add = { x, y -> x + y }
+
+            @test
+            def `adds` = {
+              assert(add(1, 1) == 2)
+            }
+            """.ReplaceLineEndings("\n"));
+        await NextPublished(uri);
+
+        var result = await Tests(script);
+
+        Assert.True(result.Built);
+        Assert.Equal(
+            new[] { ("adds", 9, 1), ("example 1", 3, 3) },
+            result.Tests.Select(test => (test.Test, test.Line, test.Column)).ToArray());
     }
 }

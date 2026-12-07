@@ -133,7 +133,7 @@ def mainLoop
       def completed = sequences \list.all { s -> s \list.last == #some(eot) }
 
       if completed or i >= sampleLen then sequences else
-        def extended = sequences \list.zip(logits(sequences, audio)) \map { (tokens, raw) ->
+        def extended = sequences \zip(logits(sequences, audio)) \map { (tokens, raw) ->
           def filtered = filters \fold(raw) { l, filter -> filter(tokens, l) }
           [...tokens, decoder.next(tokens, filtered)]
         }
@@ -212,22 +212,17 @@ def main = {
 
   use Model(logits = { sequences, _ -> sequences \map(nextScores) })
 
-  random.seeded(
-    7
-    {
-      def audio = [[0.0]]
+  random.seeded(7) {
+    def audio = [[0.0]]
 
-      println(describe(transcribe(audio, defaultOptions)))
-      println(describe(transcribe(audio, (...defaultOptions, sampleLen = #some(2)))))
-      println(describe(transcribe(audio, (...defaultOptions, temperature = 0.5))))
+    println(describe(transcribe(audio, defaultOptions)))
+    println(describe(transcribe(audio, (...defaultOptions, sampleLen = #some(2)))))
+    println(describe(transcribe(audio, (...defaultOptions, temperature = 0.5))))
 
-      println(
-        describe(
-          transcribe(audio, (...defaultOptions, suppressBlank = false, sampleLen = #some(3)))
-        )
-      )
+    println(
+      describe(transcribe(audio, (...defaultOptions, suppressBlank = false, sampleLen = #some(3))))
+    )
 
-      println(describe(transcribe(audio, (...defaultOptions, bestOf = #some(5)))))
-    }
-  )
+    println(describe(transcribe(audio, (...defaultOptions, bestOf = #some(5)))))
+  }
 }

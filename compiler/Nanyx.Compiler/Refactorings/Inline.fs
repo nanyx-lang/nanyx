@@ -182,7 +182,7 @@ let private inlineCall
     let statements = Option.get statements
     let result = Option.get result
     let hoisted =
-        (bound |> List.map (fun (symbol, argument) -> $"def {symbol.Name} = {argumentText argument}"))
+        (bound |> List.map (fun (symbol, argument) -> $"def {CodeNames.written symbol.Name} = {argumentText argument}"))
         @ (statements |> List.map (fun statement -> textWith source statement.Span substitutions))
     let hoistedNames =
         (bound |> List.map (fun (symbol, _) -> symbol.Name))

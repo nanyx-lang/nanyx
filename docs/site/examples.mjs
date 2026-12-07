@@ -236,6 +236,11 @@ export const examplePackages = [
   { directory: "racers", title: "Racers", description: "A package whose race cancels the loser's sleep as soon as the winner wakes." },
   { directory: "todo.api", title: "Todo API", description: "A todo API under the HTTP host, with its routes matched on the path's parts, and its todos behind a context its tests keep in memory." },
   { directory: "counter", title: "Counter", description: "A browser app under the browser host: a count, and buttons that add one to it and take one away." },
+  { directory: "nim.page", title: "Nim (page)", description: "A game under the browser host: Nim, each player a strategy that is a context the game is played in, a human's clicks among them, with a switch that checks the moves, its rules tested with @test." },
+  { directory: "lostping", title: "Lost Ping", description: "A game under the browser host: an endless runner, the robot Ping jumping cables and ducking packets, played with keys or a tap, its rules tested with @test." },
+  { directory: "stowage", title: "Stowage", description: "A game under the browser host: a falling-crate puzzle, loads of crates lowered into a ship's hold, each full row shipped, played with keys or pads, its rules tested with @test." },
+  { directory: "glowworm", title: "Glowworm", description: "A game under the browser host: a worm in a cave eating fireflies, a grid it crawls a cell at a time, steered with keys or buttons, its rules tested with @test." },
+  { directory: "overdue", title: "Overdue", description: "A game under the browser host drawn in 3D with CSS: a walk through a library at closing time, finding stray books before the doors lock, its shelves one lazy part of the view." },
 ];
 
 /**
@@ -250,6 +255,12 @@ export const exampleWorkspaces = [
     directory: "todo.app",
     title: "Todo app",
     description:
-      "A server under the HTTP host and a browser client, sharing a library of their types: `nanyx run --watch` in its `server` serves the API and the client's page from one origin, and builds again as either changes.",
+      "A server under the HTTP host and a browser client, sharing a library of their types: `nanyx run --watch` in its directory, a project's, serves the API and the client's page from one origin, and builds again as either changes.",
+  },
+  {
+    directory: "tumbler",
+    title: "Tumbler",
+    description:
+      "A word-guessing game as a server and a browser client: the server keeps the words and scores each pick, so the page never has them, and the two share the scoring and the API's types. `nanyx run --watch` in its directory, a project's, serves both.",
   },
 ];

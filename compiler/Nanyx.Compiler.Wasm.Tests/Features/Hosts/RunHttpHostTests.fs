@@ -81,10 +81,7 @@ def main: Request -> Response = { request -> Response.text(200, "ok") }
     let errors = Text.StringBuilder()
     program.ErrorDataReceived.Add(fun line -> if not (isNull line.Data) then lock errors (fun () -> errors.AppendLine line.Data |> ignore))
     program.BeginErrorReadLine()
-    let deadline = DateTime.UtcNow.AddSeconds 120.0
-    while not (File.Exists portFile) && DateTime.UtcNow < deadline && not program.HasExited do
-        Thread.Sleep 50
-    use session = new TcpClient("127.0.0.1", int (File.ReadAllText portFile))
+    use session = connectToDebugger program portFile 120.0
     let stream = session.GetStream()
     let request (sequence: int) (command: string) =
         Dap.write stream (Dap.object [ "seq", Dap.number sequence; "type", Dap.string "request"; "command", Dap.string command; "arguments", Dap.object [] ])

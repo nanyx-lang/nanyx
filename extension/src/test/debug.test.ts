@@ -92,3 +92,6 @@ test("a port file that says why the debugger won't start gives the reason, and a
   assert.equal(refusalIn(""), undefined);
   assert.equal(portIn("error: no"), undefined);
 });
+test("a session that debugs a browser app's step passes the step's file before the package", () => {
+  assert.deepEqual(debugArguments("/work/app", [], undefined, { step: "/tmp/step.txt" }), ["run", "--debug", "--step", "/tmp/step.txt", "/work/app"]);
+});

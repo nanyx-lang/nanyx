@@ -112,7 +112,10 @@ Only a component can call it, so `nanyx run` and `nanyx test` report an error wh
 
 Marks a def as a test: a block, which takes no arguments and gives back `()`, that checks what it is about with
 `assert`. It can sit beside the code it tests, where it sees the module's private definitions, or in a file the
-manifest's `tests` selects ([Test files](./packages#test-files)).
+manifest's `tests` selects, or a test package, which see only what a module exports
+([Test files](./packages#test-files)). Tests beside their code suit a script or a small program; in a library or a
+larger program they are poor style, and its tests belong in test files or a test package, where they check what its
+users can see.
 
 ```nanyx fragment
 def double: int -> int = { n -> n * 2 }
@@ -223,6 +226,40 @@ attribute, `@test(#cases([(word = "a", length = 1)]))`, or the name of a def of 
 Anything else, such as a list a function builds, is an error (`NYX0013`). A row the test can't take is a type error at
 `#cases`. `#cases` goes with `#io` and `#crashes`, `@test(#io, #cases(rows))`, and each row then runs with the real
 contexts, or expects the crash.
+
+### Tests in doc comments
+
+A code block in a [doc comment](../getting-started/basics#doc-comments) fenced ```` ```nanyx test ```` is a test too:
+its code is what a `@test` def's block would be, `assert`s and all, so an example in the documentation is checked
+whenever the tests run.
+
+````nanyx fragment
+--| Doubles `n`.
+
+  ```nanyx test
+  assert(double(21) == 42)
+  ```
+export def double: int -> int = { n -> n * 2 }
+````
+
+It sees what its module exports and nothing else, as a user of the module would: its module is imported, unqualified
+and under the last part of its name, so the block can write `double(21)` or `geometry.double(21)`. An `import` at the
+top of the block imports another module for it. `@test`'s arguments follow `test`, as ```` ```nanyx test(#io) ```` and
+```` ```nanyx test(#crashes("no")) ````, and ```` ```nanyx test skip=#123 ```` is a test that doesn't run until issue
+#123 is fixed and the skip removed. A block fenced ```` ```nanyx fragment ```` is an example that isn't run.
+
+In a script, which nothing imports, an example sees all the script's definitions, as its other tests do. The block is a
+test's, so it gives back nothing: one that ends in a value, as `add(2, 3) == 5` does, is an error (`NYX0310`) until the
+value is checked, `assert(add(2, 3) == 5)`.
+
+Each is named by what its comment documents and its number there, from 1, and reported at its line in the comment:
+
+```
+PASS geometry.double.`example 1`
+FAIL geometry.double.`example 2`  src/geometry.nyx:16:3
+```
+
+A block in the module's own doc comment is named by the module alone, `` geometry.`example 1` ``.
 
 ## `@allow(...)`
 

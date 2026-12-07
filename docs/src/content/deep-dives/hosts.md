@@ -314,6 +314,51 @@ in progress.
   its properties as pairs, its flags that are there, its styles as one declaration list, its key or `null`, its handlers
   as pairs of event and number, and its children. The host escapes only `\` and `"`; the page escapes control
   characters before it parses.
+- **The timeline.** In development, which `nanyx:browser`'s `development` says (the page is when `nanyx run` answers its
+  reload path), the loop keeps a `Session`: the model, the timeline as `Step`s, newest first, with how many there are and
+  how many were dropped past `timelineLimit`, whether the app is paused and the step shown. Before it takes an event it
+  asks for a command with `nextCommand`, whose step `commandStep` gives, and answers it with `answerCommand` (see
+  `Command`): a message or a model is written with `nanyx/host`'s `shown`, `dbg`'s printer for its type, and a view as
+  `render` writes one. Pausing tells the worker with `paused`, so that its `wait` doesn't give back at once for a task
+  that has finished, which `finishedMessage`, not asked while paused, holds. Around each `update`, `answersBegin` and
+  `answersEnd` mark what `Random`, `Clock` and `Http` tell the page with `answered`; the worker keeps those lines only
+  between the two, and `takeKept` gives them back to the step, as it gives any text the worker kept for the host. The
+  worker keeps the same answers as JSON too, `["random", bits]`, `["now", ms]`, `["ticks", ms]` and `["http", "GET url",
+  kind, answer]`, which `rawAnswers` gives the step's `raw`, for a replay. They go through the worker because a context's
+  member can't yet call another context's member, nor a context provided in `memory` reach a task started there.
+- **Reloading.** Before the page reloads for a new build, it asks the app for `#save` (`saved`), and keeps the answer in
+  `sessionStorage` with the module's shape hashes, which `nanyx run`'s builds hold in the custom section `nanyx.shapes`
+  (`ShapeHashes.ofEntry`, written by `WasmBinary.withShapes` when `BuildIn` is given `development`): a hash of the
+  structure of each type the variables of the host's `run` stand for at the `@entry`, the model's then the message's. The
+  answer is one value, as `browser.carry` writes them, by walking each type's description: a record `(name=value,…)`, a
+  tag `#name(payload)`, a list `[…]`, a string quoted, a number in decimal, a measured value as its number of
+  default storage units; `(model=#value(…),dropped=false,messages=[
+  (message=#value(…),raw="…"),…])`, with `#unwritable(…)` and its path for a value that holds a map, a set, a function, a
+  sized number or a nominal type. The new page compares the model's hash with its module's and gives the worker
+  `(mode=#same,saved=…)`, `#changed` or, when `nanyx run` counted a replay asked for at `SiteServer.replayPath`,
+  `#replay`, which the host takes with `carried` before it draws anything (`restored`). It reads the model by its new
+  type's description (`carry.read`), which fills a field it doesn't find with the field's `default`, and fails at a path
+  on a field the type no longer has, a tag it no longer has, or a value of another kind. A model that reads is kept, with
+  the messages that made it in the session's `history`, to be written again at the next reload. One that doesn't is
+  replayed (`replayed`): each message is read as the new message type, and given to `update` from `init` with its step's
+  `raw` given to the worker first (`replayBegin`), which answers `Random`, `Clock` and `Http` from it in order instead of
+  doing them, and a `later` task isn't started (`replaying`); from the first call the next answer isn't for, it goes on
+  live, and `replayEnd` says where, after which no more messages are given. Messages that don't read start the app from
+  `init`. What the reload did goes to the page with `reloaded`, which posts it to `SiteServer.reloadedPath` for `nanyx
+  run` to print. The type's `Typed` instances give the host the `Type`s, each through a function that takes a value of it
+  (`typeOfValue`, `typeTaken`), since `typeOf` alone would make the two one type. `ReloadBrowserAppTests.fs` saves from
+  one build and starts another from what it saved.
+- **Debugging a step.** The timeline's command `#carry(n)` (11) answers step *n* as the debugger takes it (`carried`):
+  the model of step *n−1* and the message of step *n*, each written by `carry.write`, and the step's `raw`,
+  `(model=#value(…),message=#value(…),raw="…")`. `nanyx run --debug --step <file>` (`CliCommands.DebugStep`) builds the
+  app with debug probes and its start exported, and the debugger's target runs it with `BrowserStep.runListening`
+  (`Nanyx.Compiler.Runtime/BrowserStep.fs`) in place of the program's start: `WasmRunner.runListeningWith` instantiates
+  it with the runtime's imports and `nanyx:browser` defined by the runtime rather than a page. `carried` gives the host
+  `(mode=#debug,step=…)`, which `run` takes before the loop (`debugged`): it reads the model and the message by their
+  types, gives the worker's side the step's `raw` (`replayBegin`), calls `update` once and returns, ending the program.
+  The runtime answers `Random`, `Clock` and `Http` from `raw` in order, and raises `ReplayDiverged` at the first call that
+  isn't the next, so a step always runs the same, and the debugger steps back in it by running it again, as in a replay
+  (`DebugTarget.Step`). Nothing waits: there is no event, task or command, and a wait gives back at once.
 - **The browser host's runner.** `runner/index.html` imports `nanyx-page.js`, whose `start(container)` reads
   `program.json` (which `HostPackages.writeRunner` writes beside any host's runner, naming the module and giving the
   host's settings), titles the page with the `title` setting or the module's name, links each of the `stylesheets`
@@ -330,12 +375,37 @@ in progress.
   which the page sends with `fetch` (a relative URL read against the page's) and keeps the answer of, written as
   `nanyx.http/wire` writes a response or as the console host's runtime writes why there is none; `fetchPoll` asks for
   it, and `fetchReceive` copies it in parts of 64 KiB; `fetchForget` aborts it; `randomBits` is
-  `crypto.getRandomValues`; `now` and `ticks` as the playground's. And WASI's `fd_write`, to the browser's console, and
+  `crypto.getRandomValues`; `now` and `ticks` as the playground's, and `clockTicks` the same time for `Clock.ticks`, kept apart from the `ticks` `sleep` waits by so that a replay answers only the clock's. And WASI's `fd_write`, to the browser's console, and
   `proc_exit`. The page patches the container's DOM to each view: an element with a key keeps its node among its
   siblings wherever it moves, one without reuses the next unkeyed node of the same tag, and an input's `value` is set only
   when it differs, which keeps the cursor. Each element listens once per event type and reads its current handler
   number when the event fires; an event waits until the program asks for one, which it does after drawing the view
-  before it, and is resolved against that view, with a later input of the same element replacing one that waits.
+  before it, and is resolved against that view, with a later input of the same element replacing one that waits. Keys
+  are heard on the document instead (`listenForKeys`): a `keydown` or `keyup` goes to the element with a handler for it
+  nearest the focused element, out to the container, or, with the focus outside the app, to the view's outermost
+  element; its text is the event's `key`, which the host reads with `Key.fromName`, and a key pressed again while the
+  same key of the same element waits, as a held key repeats, is dropped. For a key handled so that scrolls the page
+  (space, the arrows, Page Up and Down, Home, End) the page prevents the default, unless the focus is on a field, a
+  button, a link or editable text, or Ctrl, Alt or Meta is held: the handler runs in the worker, too late to say
+  whether it wanted the key, so the page decides by the key and the focus alone. A pointer handler is heard on its
+  element (`listenForPointer`): `pointerdown` as it comes, and `pointerup` on a `pointerup`, `pointercancel` or
+  `pointerleave` of a pointer the element saw pressed, which it keeps by `pointerId`; a press releases the capture a
+  touch has of the element it started on, so that a finger dragged off it is heard to leave. The first pointer listener
+  on an element prevents its `touchstart`'s default, so a touch there doesn't scroll or zoom, and its `contextmenu`. A lazy part (`nanyx.html`'s `lazy`) is
+  `["lazy",key,scope,part]` the first time its key is drawn and `["same",key]` after it, while each view has it: the
+  host's loop keeps a `Lazies`, the parts the page drew last by key, each with its scope, its handlers and the keys of
+  the lazy parts inside it, and `emitHtml` threads a `Drawing` through the view, giving a part of a key the last view
+  had `["same",key]` without calling its `render`, and keeping it and the parts inside it. A part's handlers are numbered
+  from 0 within its scope, a number the host gives a key when it is first drawn, 0 being the view outside every part;
+  the page keeps each element's scope, gives it with an event (`eventScope`, a third number of the answer), and the host
+  resolves the number against that scope's handlers (`handlersIn`), so a handler in a part kept goes on working. The page
+  keeps each part's node by key (`lazyParts`), reuses it for `["same",key]` wherever it is in the view, as a keyed
+  element, and forgets those no longer in the page after each view. A key twice in one view draws its second part in
+  place, with a note. The timeline's view of a step (`viewText`) is drawn flat, every part in place, and the host's own
+  cache is left as the page has it, since what the host draws, the page draws. In development each part keeps its flat
+  text, and every thirtieth view compares the parts it keeps with what their `render` makes now, noting a key once when
+  they differ. `LazyBrowserViewTests.fs` covers it, with a scene of 100 and 1,000 walls whose views after the first are
+  the same length.
   `RunBrowserHostTests.fs` builds apps under the host and runs the loop in Wasmtime against a page of its own, whose
   clock moves only when the program waits, to the next event, request's answer or timeout, so requests and sleeps can
   finish in any order the test gives.
@@ -346,20 +416,31 @@ in progress.
   require-corp` and `Cache-Control: no-store`; a path names a file of `out/` (a directory its `index.html`), never one
   outside it, and a file is read when it is asked for. A `SourceWatcher` (`Nanyx.Compiler.Cli/SourceWatcher.cs`) on the
   package's directory and its local dependencies' sees a change to a `.nyx` file or a manifest outside `out/` and
-  `.nanyx/`, and, once the writes have stopped for 200 ms, builds again; each build that succeeds adds one to the number `SiteServer.reloadPath`, `/__nanyx/reload`, answers. The
+  `.nanyx/`, and, once the writes have stopped for 200 ms, builds again. The watcher, the build and the language server read a package's sources and manifest letting another process write them meanwhile (`SharedFiles`), so an editor's save never finds a file `nanyx run` holds; each build that succeeds adds one to the number `SiteServer.reloadPath`, `/__nanyx/reload`, answers. The
   runner's page asks for that number when it starts, and, when it gets one, asks twice a second and reloads when it
   changes; served by anything else, it gets no number and never asks again. The page's `SourceWatcher` also sees a change
   to a file of the package's `static/` directory, which `ServePage` copies into `out/` with `HostPackages.writeStatic`,
   building nothing: a stylesheet leaves the number as it is, and the page, which reads each stylesheet it links on each
   of its asks, loads one whose text changed again in its place, so the app keeps its model; any other file adds one to
-  the number, and the page reloads. Options that change how a program runs
+  the number, and the page reloads, carrying the app's model (see **Reloading** above). `SiteServer.replayPath`,
+  `/__nanyx/replay`, answers how many times the page has been asked to replay from the start, which a `POST` asks once
+  more, and the page reloads replaying when it changes; the page posts what each reload did to
+  `SiteServer.reloadedPath`, which `nanyx run` prints as `[reload] Kept the model`. Options that change how a program runs
   (`--debug`, `--check-memory`, `--profile`, `--record` and the like) are refused for such a package.
+  The server also relays the editor's commands for the app's timeline to its page (`SiteServer`'s `TimelineRelay`, one
+  for each directory served), since the editor can't reach the page but both reach the server: the editor posts a
+  command, a line such as `model 3`, to `SiteServer.timelinePath`, `/__nanyx/timeline`, and waits up to 5 seconds for the
+  answer, or is answered 504; the page, in development, asks `/__nanyx/timeline/next` for a command, which the server
+  waits up to 20 seconds to give, as its number and the command on two lines, or 204, runs it through `nanyxTimeline`
+  (`relayTimeline` in `nanyx-page.js`), and posts the number and its answer to `/__nanyx/timeline/answer`. A command whose
+  editor stopped waiting is dropped, not given to a page that asks later. The HTTP host's server answers these paths for
+  its client too (`SiteServer.isOwnPath`).
   `nanyx run --watch` and `nanyx test --watch` (`RunWatching.cs`) watch with the same `SourceWatcher`, and run any program
   again in the same process on each change. The shell's `Stop` stops a run still going: `WasmRunner.runBinaryUntil`, and
   `WasmTester.run` for tests, interrupt the store at the next epoch once it is cancelled, and the run ends as `Stopped`.
-  An HTTP server whose host's `client` setting names a browser app serves it too (`Nanyx.Compiler.Cli/ServeClient.cs`):
+  An HTTP server whose host's `client` setting names a browser app serves it too (`Nanyx.Compiler.Cli/Commands/ServeClient.cs`):
   the app is built into the server's `out/client`, and `WasmServer.serve`, given it as a `ClientSite`, answers
-  `SiteServer.reloadPath` without the program and, where the program answers a 404, the client's file with
+  `SiteServer.reloadPath` and the timeline's relay without the program and, where the program answers a 404, the client's file with
   `SiteServer.tryAnswer`. A `SourceWatcher` on the client's directories that the server doesn't depend on builds it again
   while the server serves; the build's number counts the client's builds in the process, so it goes on rising across
   the restarts of `nanyx run --watch`, and a page reloads after one too.

@@ -256,6 +256,13 @@ def two = 2
 Blank lines inside an expression, between a lambda's match cases or a record's fields, are removed. Imports in a row
 stay together, and an attribute such as `@entry` stays on the line before its item.
 
+# Examples in doc comments
+
+The code of a block fenced ```` ```nanyx ```` in a [doc comment](../getting-started/basics#doc-comments), a
+[test](../tour/attributes#tests-in-doc-comments), a fragment or a plain one, is formatted as a file is, and stays
+indented as its fence is. A block whose code doesn't parse, as a fragment that stands for code with `...` may not, is
+left as it is.
+
 # Imports
 
 Imports in a row go in one bracketed `import (...)`, and their names are sorted: standard library modules (`nanyx/...`) first, then other packages' modules, then imports by path, each alphabetical. A blank line keeps groups of imports apart, and a comment on a line of its own (or a `---` block comment) starts a new group inside the brackets. A comment at the end of an import's line moves with it.

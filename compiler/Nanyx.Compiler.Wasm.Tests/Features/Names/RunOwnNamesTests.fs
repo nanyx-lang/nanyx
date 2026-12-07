@@ -34,3 +34,44 @@ let ``A module the program imports may define a name the prelude exports, and it
     let ran, _ = nanyxOnPackage [ "shapes.nyx", shapes; "main.nyx", main ] [ "run"; "{package}" ]
     Assert.Equal("", ran.StandardError)
     Assert.Equal("bent: 3\n1\n", ran.StandardOutput)
+
+[<Fact>]
+let ``A context member named like a def of an imported module is the one its code calls`` () =
+    // `effects` is inlined with its defs renamed, and the `answered` that `Random`'s member calls is the context's, which
+    // `Answered` supplies, not the def of that name (#3804).
+    let effects =
+        """module effects
+
+import nanyx/random as (Random)
+
+export context Answered = (answered: string -> ())
+
+def answered: int, int -> int = { a, b -> a + b }
+
+export def withEffects: [Answered] ([Random] () -> int) -> int = { body ->
+  use Random(
+    bits = { _ ->
+      answered("Random.bits() = 4")
+      4
+    }
+  )
+  body()
+}
+
+export def sum: int, int -> int = { a, b -> answered(a, b) }
+"""
+    let main =
+        """module main
+
+import effects as (Answered, sum, withEffects)
+
+@entry
+def main = {
+  use Answered(answered = { line -> println(line) })
+  println(withEffects({ bits() + 1 }))
+  println(sum(1, 2))
+}
+"""
+    let ran, _ = nanyxOnPackage [ "effects.nyx", effects; "main.nyx", main ] [ "run"; "{package}" ]
+    Assert.Equal("", ran.StandardError)
+    Assert.Equal("Random.bits() = 4\n5\n3\n", ran.StandardOutput.ReplaceLineEndings "\n")

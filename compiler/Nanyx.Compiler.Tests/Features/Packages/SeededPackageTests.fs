@@ -1,6 +1,7 @@
 /// The packages the compiler ships, seeded into a package store (#2701): packed as the compiler's release packs them,
 /// unpacked into the cache, and listed in an index of their own beside the package index, so a build finds them offline
 /// and locks them with the SHA-256 the package index records for the release's copies (see `SeededPackages`).
+[<Xunit.Collection(Nanyx.Compiler.Tests.TestSupport.processState)>]
 module Nanyx.Compiler.Tests.Features.Packages.SeededPackages
 
 open System.IO

@@ -10,6 +10,19 @@ open Parser.Program
 [<assembly: Nanyx.TestPackageCache.Framework("Nanyx.TestPackageCache+PackageCacheFramework", "Nanyx.Compiler.Tests")>]
 do ()
 
+/// The collection of the modules whose tests reset what the process keeps for every test, such as the packages it has
+/// seeded or the packages it has checked: `[<Xunit.Collection(TestSupport.processState)>]`. Its tests run one at a time,
+/// after the others, so that a reset never comes between two steps of another test, as one did between the two compiles
+/// of the playground's manifest-cache test (#3808).
+[<Literal>]
+let processState = "Process state"
+
+/// The definition of the collection that resets the process's state (see `processState`).
+[<CollectionDefinition(processState, DisableParallelization = true)>]
+type ProcessStateCollection() =
+    class
+    end
+
 /// Matches an `IntLit` whose value fits an `int64`, which a pattern can name: F# has no `bigint` constant patterns.
 let (|IntLit64|_|) (literal: Literal) =
     match literal with

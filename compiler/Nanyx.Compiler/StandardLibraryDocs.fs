@@ -55,13 +55,9 @@ let private entryOf (export: Export) : Entry =
       Doc = export.Doc
       Members = export.Members }
 
-/// A name written as source writes it: an operator in backticks, after the type it is attached to if it is, as
-/// `` `==` `` or `` int.`+` ``, and the prelude's sequence type by its alias, `seq.map` (see `Seqs`).
-let private writtenName (name: string) =
-    let name = Seqs.shownName name
-    let at = name.LastIndexOf '.'
-    let qualifier, own = if at > 0 then name.Substring(0, at + 1), name.Substring(at + 1) else "", name
-    if Regex.IsMatch(own, @"^[A-Za-z_][A-Za-z0-9_]*$") then name else $"{qualifier}`{own}`"
+/// A name written as source writes it (see `CodeNames.written`), as `` `==` `` or `` int.`+` ``, and the prelude's
+/// sequence type by its alias, `seq.map` (see `Seqs`).
+let private writtenName (name: string) = CodeNames.written (Seqs.shownName name)
 
 /// `text` as inline code: in double backticks, with a space inside each, if it has a backtick of its own.
 let private code (text: string) =
@@ -117,7 +113,7 @@ let private typeSignature (typed: TypedModule) (symbol: Symbol) (info: TypeDefIn
             let types = Unifier.tysToDisplayStringsIn typeDefs Source (List.map snd written)
             // A context's associated types come first, as it declares them (see `AssociatedTypes`).
             let associated = info.AssociatedTypes |> List.map (fun name -> $"  {name}: type")
-            let lines = associated @ List.map2 (fun (name, _) ty -> $"  {writtenName name}: {ty}") written types
+            let lines = associated @ List.map2 (fun (name, _) ty -> $"  {Names.written name}: {ty}") written types
             "(\n" + String.concat "\n" lines + "\n)"
         | _ -> Unifier.tyToDisplayStringIn typeDefs Source shape
     fst (Definition.writtenTypeDefinition None writeShape symbol info true)
@@ -171,7 +167,7 @@ and internal exportsIn (files: string list) (typed: TypedModule) (docOf: Symbol 
 
 /// The source of `file`: a file on disk, or the standard library's file of that resource name.
 let private sourceOf (file: string) : string option =
-    if Path.IsPathRooted file then (if File.Exists file then Some (File.ReadAllText file) else None)
+    if Path.IsPathRooted file then (if File.Exists file then Some (SharedFiles.readText file) else None)
     else StandardLibrary.tryLoadFile file
 
 /// The dimensions and units `file` exports at its top level, in the order it declares them, each written as its
@@ -236,7 +232,7 @@ let private render (moduleDoc: string option) (exports: (Entry * string) list) =
     let entry (export: Entry, _) =
         let members =
             export.Members
-            |> List.choose (fun (name, doc) -> doc |> Option.map (fun doc -> $"- {code (writtenName name)}: {indented 2 doc}"))
+            |> List.choose (fun (name, doc) -> doc |> Option.map (fun doc -> $"- {code (Names.written name)}: {indented 2 doc}"))
         [ $"## {code (headingName export.Name)}"
           $"```nanyx fragment\n{export.Written}\n```"
           yield! Option.toList export.Doc
@@ -260,7 +256,7 @@ let private publicModules (pin: (string * SemanticVersion) option) (modules: Pac
         | file :: _ as files ->
             Some
                 { Files = files
-                  Result = Compiler.compileSourceIn modules Linters.none file (File.ReadAllText file)
+                  Result = Compiler.compileSourceIn modules Linters.none file (SharedFiles.readText file)
                   ModuleFile = file
                   Pin = pin }
         | [] -> None)
@@ -286,6 +282,22 @@ let private documented () : Documented list =
               ModuleFile = StandardLibrary.resourceName moduleName
               Pin = None })
     library @ (shippedLibraries () |> List.collect (publicModules None))
+
+/// The opening fence of each example in the doc comments of the standard library and the packages the compiler ships
+/// that is neither a test nor a fragment (see `DocTests.unmarkedFences`): the library's named by their resource names,
+/// `nanyx/list.nyx`, the packages' by their full paths. `nanyx stdlib-docs` warns about each.
+let unmarkedExamples () : SourceSpan list =
+    let library =
+        StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames
+        |> List.collect StandardLibrary.moduleSources
+        |> List.distinctBy fst
+        |> List.collect (fun (resource, source) -> DocTests.unmarkedFences resource source)
+    let packages =
+        ShippedPackages.names ()
+        |> List.choose ShippedPackages.tryModules
+        |> List.collect _.Files
+        |> List.collect (fun file -> DocTests.unmarkedFences file (SharedFiles.readText file))
+    library @ packages
 
 /// The package and version the page `text` pins in its front matter, `package: nanyx.json 0.1.0`, whose reference it
 /// shows rather than the standard library's; none if it pins none; or what is wrong with the pin.
@@ -458,7 +470,7 @@ let update (store: PackageStore) (directory: string) : (string * PageUpdate) lis
     let pages =
         Directory.GetFiles(directory, "*.md")
         |> Array.sort
-        |> Array.map (fun path -> Path.GetFileNameWithoutExtension path, (path, File.ReadAllText path))
+        |> Array.map (fun path -> Path.GetFileNameWithoutExtension path, (path, SharedFiles.readText path))
         |> Map.ofArray
     let pins = pages |> Map.map (fun _ (_, text) -> pinOf text)
     let pinned = pins |> Map.values |> Seq.choose (function Ok pin -> pin | Error _ -> None) |> Seq.distinct |> List.ofSeq
@@ -507,5 +519,5 @@ let update (store: PackageStore) (directory: string) : (string * PageUpdate) lis
     let nominal =
         let path = Path.Combine(directory, nominalTypesFile)
         let text = nominalTypes compiled
-        path, (if File.Exists path && (File.ReadAllText path).ReplaceLineEndings "\n" = text then UpToDate else OutOfDate text)
+        path, (if File.Exists path && (SharedFiles.readText path).ReplaceLineEndings "\n" = text then UpToDate else OutOfDate text)
     ofLibrary @ stale @ [ nominal ]

@@ -195,7 +195,7 @@ def main = {
 }
 ```
 
-`log` keeps its type, `string -> ()`, so `greet` knows nothing of `Console`, and `message` is a `string`. The member runs with the instances in scope at the `use`, so `use Log(log = { m -> log("[app] {m}") })` calls the `Log` loaded before it.
+`log` keeps its type, `string -> ()`, so `greet` knows nothing of `Console`, and `message` is a `string`. The member runs with the instances in scope at the `use`, so `use Log(log = { m -> log("[app] {m}") })` calls the `Log` loaded before it. A `use` before it in the same block supplies what it needs, as it would a call there, in a `memory` block or a lambda as anywhere else.
 
 A function given by its name works the same way, when an instance of each context it needs besides is in scope at the `use`: with `def shout: [Console] string -> ()`, `use Log(log = shout)` runs `shout` with the `Console` there. When one is not, it is an error (`NYX0227`), as it would be anywhere else a function that needs a context is given where one that doesn't is expected.
 

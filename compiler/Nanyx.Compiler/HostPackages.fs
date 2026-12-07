@@ -150,7 +150,7 @@ module HostPackages =
     let private copyLettingWritersIn (file: string) (target: string) : bool =
         let rec attempt (left: int) =
             try
-                use source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite ||| FileShare.Delete)
+                use source = SharedFiles.openRead file
                 use written = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.Read)
                 source.CopyTo written
                 true
@@ -187,7 +187,7 @@ module HostPackages =
              let path = Path.Combine(directory, Hosts.consolePackage + ".nyxp")
              let declared =
                  if File.Exists path then
-                     match DataValue.read path (File.ReadAllText path) with
+                     match DataValue.read path (SharedFiles.readText path) with
                      | Ok manifest -> ofManifest Hosts.consolePackage directory manifest
                      | Error _ -> None
                  else

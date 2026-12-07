@@ -7,10 +7,11 @@
 // those in the repository's `examples` directory, and every example that an "Open in the playground" link on another
 // page opens, runs under the playground host, and that the menu's others open read-only, saying why; and that a tour page loads the compiler only on an example's first Run, runs an example where it is,
 // edits and runs it again, and opens it in the playground as edited; and that an example that only declares things gets
-// only its playground link; and that the Nim demo, under `/demos`, plays. From `docs/`, with a compiler built for the
-// browser, and the command-line compiler the demos are built with (`site/demos.mjs`):
+// only its playground link; and that `/demos` lists the demos the build unpacked, each of whose pages runs cross-origin
+// isolated, Nim's computer player answers a move, and Lost Ping's, Stowage's and Glowworm's start on a key. From `docs/`, with a compiler built for the browser, and the demos built
+// (`site/demos.mjs`) for them to be checked:
 //
-//   NANYX_BROWSER_ZIP=<nanyx-browser.zip> NANYX_CLI=<nanyx> npm run build
+//   NANYX_BROWSER_ZIP=<nanyx-browser.zip> NANYX_DEMOS_ZIP=<nanyx-demos.zip> npm run build
 //   node site/playground-test.mjs
 //
 // It needs Playwright and its Chromium (`npm install --no-save playwright` and `npx playwright install chromium`, where
@@ -23,6 +24,7 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
+import { demos, unpackedDemos } from "./demos.mjs";
 import { remarkPlaygroundLinks } from "./playground-examples.mjs";
 
 const docs = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -62,8 +64,7 @@ const server = createServer((request, response) => {
     return;
   }
   const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream" };
-  const isolated = ["/playground", "/demos"].some((route) => pathname === route || pathname.startsWith(route + "/"));
-  if (isolated || pathname.startsWith("/_astro/compile-worker-")) {
+  if (pathname === "/playground" || pathname.startsWith("/playground/") || pathname.startsWith("/_astro/compile-worker-") || pathname.startsWith("/demos/")) {
     headers["Cross-Origin-Opener-Policy"] = "same-origin";
     headers["Cross-Origin-Embedder-Policy"] = "require-corp";
   }
@@ -122,6 +123,12 @@ watch(page);
 /** The editor's code, from its lines (`innerText` doubles an empty line). */
 const linesOf = (target) => target.locator(".cm-line").allTextContents().then((lines) => lines.join("\n").replace(/\u00a0/g, " ").trimEnd());
 const editorText = () => linesOf(page);
+/** `text` with `from` replaced by `to`, failing if `text` has no `from`, as when an example it edits is rewritten. */
+const edited = (text, from, to) => {
+  const result = text.replace(from, to);
+  assert.notEqual(result, text, `the text has no ${from} for the test to edit`);
+  return result;
+};
 const outputText = () => page.locator("[data-log]").innerText();
 const readyOn = (target) => target.waitForSelector("html[data-playground=ready]", { timeout: 180_000 });
 const ready = () => readyOn(page);
@@ -374,7 +381,7 @@ const tests = [
     assert.match(await page.locator(".pg-run").last().innerText(), /Hello, Ada![\s\S]*Goodbye, everyone\./);
     await openFile(page, "src/greetings.nyx");
     const greetings = exampleFiles("example-greeter").find((file) => file.path === "src/greetings.nyx").text;
-    await setEditor(greetings.replace('"Hello, "', '"Hi, "'));
+    await setEditor(edited(greetings, '"Hello, {p.name}!"', '"Hi, {p.name}!"'));
     await runToTheEnd();
     assert.match(await page.locator(".pg-run").last().innerText(), /Hi, Ada![\s\S]*Goodbye, everyone\./);
     // The other files are as they were.
@@ -392,7 +399,7 @@ const tests = [
     await opened.waitForFunction(() => document.querySelector("[data-log]")?.textContent?.includes("Opened the code from a link"));
     assert.deepEqual((await treeOf(opened)).files, ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"]);
     await openFile(opened, "src/greetings.nyx");
-    assert.match(await linesOf(opened), /"Hi, "/);
+    assert.match(await linesOf(opened), /"Hi, \{p\.name\}!"/);
     await readyOn(opened);
     await runToTheEndOn(opened);
     assert.match(await opened.locator(".pg-run").last().innerText(), /Hi, Ada!/);
@@ -401,7 +408,7 @@ const tests = [
   ["a package's diagnostic names its file, which a click opens, and the tree marks it", async () => {
     await openFile(page, "src/greetings.nyx");
     const greetings = exampleFiles("example-greeter").find((file) => file.path === "src/greetings.nyx").text;
-    await setEditor(greetings.replace('"Hello, " ++ p.name', '"Hello, " ++ 1'));
+    await setEditor(edited(greetings, '"Hello, {p.name}!"', '"Hello, " ++ 1'));
     await openFile(page, "src/main.nyx");
     await run();
     const link = page.locator(".pg-run").last().locator(".pg-file-link").first();
@@ -599,6 +606,48 @@ const tests = [
     assert.equal(own.children.length, 2);
     assert.doesNotMatch(readFileSync(join(dist, "docs", "standard-tools", "errors.html"), "utf8"), /class="tour-run-open"/);
   }],
+  ["/demos lists the demos the build unpacked, and each one's page runs cross-origin isolated", async () => {
+    const unpacked = unpackedDemos();
+    // Built with NANYX_DEMOS_ZIP, as CI builds it, the site has every demo; built from a release, those it has.
+    if (process.env.NANYX_DEMOS_ZIP) assert.deepEqual(unpacked.map((demo) => demo.name), demos.map((demo) => demo.name));
+    await page.goto(`${origin}/demos`);
+    for (const demo of unpacked) assert.equal(await page.locator(`a[href="/demos/${demo.name}"][data-astro-reload]`).count(), 1);
+    for (const demo of unpacked) {
+      const demoPage = await context.newPage();
+      watch(demoPage);
+      await demoPage.goto(`${origin}/demos/${demo.name}`);
+      assert.equal(await demoPage.evaluate(() => globalThis.crossOriginIsolated), true);
+      if (demo.name === "nim") {
+        // Drawn, and a human's move answered by Bob, who plays perfectly, after a pause: from 9 sticks he takes 1.
+        await demoPage.waitForSelector(".heap", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Nim");
+        await demoPage.locator(".take-button", { hasText: "Take 3 sticks" }).click();
+        await demoPage.locator(".moves li", { hasText: "Bob took 1" }).waitFor({ timeout: 10_000 });
+      }
+      if (demo.name === "lost-ping") {
+        // Drawn, and started by a key pressed with nothing focused, as a game is played.
+        await demoPage.waitForSelector(".room", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Lost Ping");
+        await demoPage.keyboard.press(" ");
+        await demoPage.waitForSelector(".robot.running, .robot.crashed", { timeout: 10_000 });
+      }
+      if (demo.name === "stowage") {
+        // Drawn, and started by a key, when a load comes into the hold.
+        await demoPage.waitForSelector(".hold", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Stowage");
+        await demoPage.keyboard.press("Enter");
+        await demoPage.waitForSelector(".hold .cell.falling", { timeout: 10_000 });
+      }
+      if (demo.name === "glowworm") {
+        // Drawn, and started by an arrow pressed with nothing focused, which lands the first firefly.
+        await demoPage.waitForSelector(".cave", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Glowworm");
+        await demoPage.keyboard.press("ArrowUp");
+        await demoPage.waitForSelector(".firefly", { timeout: 10_000 });
+      }
+      await demoPage.close();
+    }
+  }],
   ["an example that reads input gets only the playground link", async () => {
     const tree = { type: "root", children: [{ type: "code", lang: "nanyx", meta: "", value: "match readLine()\n  | #some(line) -> println(line)\n  | _ -> ()" }] };
     remarkPlaygroundLinks()(tree, { path: "/docs/src/content/tour/example.md" });
@@ -613,14 +662,6 @@ const tests = [
     const added = page.locator("[data-tour-run]").last();
     assert.equal(await added.locator(".tour-run-button").count(), 0);
     assert.equal(await added.locator(".tour-run-open").count(), 1);
-  }],
-  ["the Nim demo is cross-origin isolated, and its computer player answers a human's move after a pause", async () => {
-    await page.goto(`${origin}/demos/nim`);
-    assert.equal(await page.evaluate(() => crossOriginIsolated), true);
-    await page.locator(".take-button", { hasText: "Take 3 sticks" }).click();
-    // Bob plays perfectly, so from the 9 sticks left he takes 1.
-    await page.locator(".moves li", { hasText: "Bob took 1" }).waitFor({ timeout: 10_000 });
-    assert.equal(await page.locator(".stick:not(.taken)").count(), 8);
   }],
 ];
 

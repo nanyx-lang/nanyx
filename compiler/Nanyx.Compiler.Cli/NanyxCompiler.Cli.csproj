@@ -44,6 +44,52 @@
     <PackageReference Include="Consolo" Version="0.36.0" />
   </ItemGroup>
 
+  <!--
+    The files that declare commands, in the order nanyx lists them in its help. Consolo lists commands in the order the
+    compiler reads their methods, which follows the order of the files, so these are taken out of the default glob and
+    put back after every other file, in this order. A file that declares a command goes in this list, where its commands
+    belong in the help; Features/Commands/HelpCommandTests.fs checks the order.
+  -->
+  <ItemGroup>
+    <Compile Remove="
+      Commands/CompileTimesCommand.cs;
+      Commands/PackageCommands.cs;
+      Commands/ParseCommand.cs;
+      Commands/CheckCommand.cs;
+      Commands/ManifestCommand.cs;
+      Commands/NewCommand.cs;
+      Commands/WasmCommand.cs;
+      Commands/RunCommand.cs;
+      Commands/BuildCommand.cs;
+      Commands/VersionCommand.cs;
+      Commands/HelloCommand.cs;
+      Commands/FormatCommand.cs;
+      Commands/StdlibDocsCommand.cs;
+      Commands/SearchCommand.cs;
+      Commands/LspCommand.cs;
+      Commands/PublishCommands.cs;
+      Commands/TestCommand.cs;
+      Commands/TracesCommand.cs" />
+    <Compile Include="Commands/CompileTimesCommand.cs" />
+    <Compile Include="Commands/PackageCommands.cs" />
+    <Compile Include="Commands/ParseCommand.cs" />
+    <Compile Include="Commands/CheckCommand.cs" />
+    <Compile Include="Commands/ManifestCommand.cs" />
+    <Compile Include="Commands/NewCommand.cs" />
+    <Compile Include="Commands/WasmCommand.cs" />
+    <Compile Include="Commands/RunCommand.cs" />
+    <Compile Include="Commands/BuildCommand.cs" />
+    <Compile Include="Commands/VersionCommand.cs" />
+    <Compile Include="Commands/HelloCommand.cs" />
+    <Compile Include="Commands/FormatCommand.cs" />
+    <Compile Include="Commands/StdlibDocsCommand.cs" />
+    <Compile Include="Commands/SearchCommand.cs" />
+    <Compile Include="Commands/LspCommand.cs" />
+    <Compile Include="Commands/PublishCommands.cs" />
+    <Compile Include="Commands/TestCommand.cs" />
+    <Compile Include="Commands/TracesCommand.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The Wasm tests run programs and commands in their own process through what the CLI calls (CliCommands). -->
     <InternalsVisibleTo Include="Nanyx.Compiler.Wasm.Test" />

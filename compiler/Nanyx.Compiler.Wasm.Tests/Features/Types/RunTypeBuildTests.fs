@@ -183,3 +183,39 @@ match copyOf(stock, type Stock)
 """
     runSource (source.ReplaceLineEndings "\n")
     |> assertRan "true\n#some(2)\nfalse\ntrue\ntrue\ntrue\ntrue\n"
+
+[<Fact>]
+let ``Run - a field's description gives its default, so a build can fill a field it has no value for`` () =
+    let source =
+        """type Box(a) = (label: string, items: list(a) = [], size: int = 3, note?: string)
+
+type Sizes = (size: int = 7, count: int = 2)
+
+def filled: Type(a) -> #some(a) | #missing(string) = { t ->
+  match t
+    | #record(r) ->
+      r.build { f ->
+        match f.default
+          | #some(value) -> #some(value)
+          | #none -> #missing(f.name)
+      }
+    | else -> #missing("not a record")
+}
+
+def defaults: Type(a) -> list(string) = { t ->
+  match t
+    | #record(r) ->
+      r.fields \list.map { f ->
+        match f.default
+          | #some(_) -> f.name
+          | #none -> "no {f.name}"
+      }
+    | else -> []
+}
+
+println(defaults(type Box(int)))
+println(filled(type Sizes))
+println(filled(type Box(int)))
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRan "[no label, items, size, note]\n#some((count = 2, size = 7))\n#missing(label)\n"

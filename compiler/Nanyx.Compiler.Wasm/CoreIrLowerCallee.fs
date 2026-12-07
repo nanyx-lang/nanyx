@@ -96,10 +96,10 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
         | None -> Map.empty
 
 
-    /// The type variables of the values the definition `name` prints, with `dbg` or `assert`, of those the lambdas it
-    /// makes print, and of those it gives a definition that prints. A value is printed by its type's printer, and types that share an IR type print differently, `int` and
-    /// `Instant`, so the types these stand for are part of the definition's key, as those a `Type` value stands for are
-    /// (see `SpecKey.Described`).
+    /// The type variables of the values the definition `name` prints, with `dbg`, `assert` or a host's `shown`, of those
+    /// the lambdas it makes print, and of those it gives a definition that prints. A value is printed by its type's
+    /// printer, and types that share an IR type print differently, `int` and `Instant`, so the types these stand for are
+    /// part of the definition's key, as those a `Type` value stands for are (see `SpecKey.Described`).
     let printedVariables =
         let cache = System.Collections.Generic.Dictionary<string, Set<int>>()
         let rec printed (visiting: Set<string>) (name: string) =
@@ -114,7 +114,7 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
                     SyntaxTree.expressionsWithin definitions.[name]
                     |> List.map (fun expr ->
                         match expr.Kind with
-                        | FunctionCall(callee, _, [ value ]) when callee = DbgSyntax.builtIn || callee = DbgSyntax.shown -> variablesOf value
+                        | FunctionCall(callee, _, [ value ]) when callee = DbgSyntax.builtIn || callee = DbgSyntax.shown || callee = Intrinsics.shown -> variablesOf value
                         | AssertSyntax.Checked(_, _, compared, values) ->
                             let sides = compared |> Option.map (fun (actual, expected) -> [ actual; expected ]) |> Option.defaultValue []
                             sides @ List.map snd values |> List.map variablesOf |> Set.unionMany

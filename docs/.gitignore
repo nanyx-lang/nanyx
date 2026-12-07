@@ -27,7 +27,5 @@ pnpm-debug.log*
 # the playground's compiler, which the build unpacks from a compiler release (site/playground-compiler.mjs)
 public/playground/compiler/
 
-# the demos as the site serves them, which the build builds from demos/ (site/demos.mjs), and their lockfiles, which
-# hold the shipped packages of whichever compiler built them last
+# the demos, which the build unpacks from the same release (site/demos.mjs)
 public/demos/
-demos/*/nanyx.lock

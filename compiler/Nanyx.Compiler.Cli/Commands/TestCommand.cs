@@ -1,0 +1,654 @@
+using Consolo;
+using Microsoft.FSharp.Collections;
+using Microsoft.FSharp.Core;
+using Nanyx.Runtime;
+using Nanyx.Runtime.Recording;
+using NyxCompiler;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Transpiler.Wasm;
+
+/// <summary>
+/// <c>nanyx test</c>: builds the tests of a package or a script as a test build, under the test host, and runs each in
+/// an instance of its own (see <see cref="WasmTester"/>), reporting each as it ends.
+/// </summary>
+internal static partial class CliCommands
+{
+    /// <summary>
+    /// Run the tests of a package, the defs marked @test, beside its code and in the files its manifest's tests field selects, or of a script, whose top-level statements are not run.
+    /// </summary>
+    /// <param name="path">A .nyx script, a source file or test file of a package, whose tests alone run, in its package's test build, or a package's directory or .nyxp manifest; none means the package the current directory is in.</param>
+    /// <param name="filter">Run only the tests whose full name, as geometry.`adds points`, contains this text.</param>
+    /// <param name="seed">The seed of each test's Random, as random.seeded takes one. Without it, a seed is chosen at random, and printed when a test fails, so that a run can be repeated.</param>
+    /// <param name="timeout">How many seconds a test may run before it is stopped, and fails; 10 by default.</param>
+    /// <param name="release">Refuse any error. Without it, type and name errors are deferred, as nanyx run defers them.</param>
+    /// <param name="timings">Write how long each module took to check to stderr, as a tree of the modules each one imported. On a terminal, the tree is shown live while the compile runs.</param>
+    /// <param name="format">How to write the report: text, for a person to read, as without it, or json, one JSON object on each line, for a tool such as an editor to read.</param>
+    /// <param name="list">List the tests that would run, each with where it is written, and run none.</param>
+    /// <param name="test">Run only the test of this full name, as the report writes it, geometry.`adds points`; several, one on each line. A name that names no test is an error.</param>
+    /// <param name="module">Run only the tests of the module of this name. A name that names no module with tests is an error.</param>
+    /// <param name="filesInMemory">Run each @test(#io) test with its files in memory, over the real ones: it reads the real files, and nothing it writes, appends, makes or deletes reaches the disk. The tests are built from the test host's root for this.</param>
+    /// <param name="showOutput">Write what each test printed, each dbg it reached among it, under its line, a passing test's too. Without it, only a failing test's is written: a passing test's is dropped.</param>
+    /// <param name="noTraces">Keep no traces of the tests' runs. Without it, each test's run is kept in the project's .nanyx/traces, to be shown and replayed in the editor, unless the CI environment variable is true.</param>
+    /// <param name="debug">Run the tests under the debugger, as nanyx run --debug runs a program: built with debug probes, it speaks the Debug Adapter Protocol on stdin and stdout, for an editor such as VS Code, which stops them at breakpoints in the tests and in the code they call. The report goes to stderr, and no test is stopped for running long, nor traced.</param>
+    /// <param name="dapPort">With --debug, speak the protocol on this port of 127.0.0.1 instead, and write the report to stdout: 0 has the system choose the port, which is written to stderr.</param>
+    /// <param name="dapPortFile">With --dap-port, write the port the debugger listens on to this file too, for the editor that started it.</param>
+    /// <param name="coverage">Record which places in the project's own files each test runs, its statements, the arms of its matches, the branches of its ifs and the bodies of its functions, and report how many of each file's the tests ran between them; with --format json, each test's, and where a failing test failed, for an editor to mark. Not with --debug.</param>
+    /// <param name="stdlib">Run the standard library's tests, the examples in its doc comments fenced ```nanyx test, rather than a package's or a script's. With a path, a checkout of the library's source (stdlib in the repository), its examples are read from the files there, and failures are shown at them; the code they call is the compiler's own either way.</param>
+    /// <param name="impacted">Run only the tests a change since their last run with --coverage reaches, as the project's .nanyx/coverage keeps it: those that ran a function whose definition has changed, or that ran in a file where something other than a function's definition has changed, and those it has nothing of, as a new test. A change to the manifest, the lockfile, a dependency or the compiler reaches every test. It records coverage, as --coverage does. Not with --debug.</param>
+    /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off.</param>
+    [Consolo("test")]
+    public static int Test(
+        [Consolo("filter")] string? filter = null,
+        [Consolo("seed")] string? seed = null,
+        [Consolo("timeout")] string? timeout = null,
+        [Consolo("release")] bool release = false,
+        [Consolo("timings")] bool timings = false,
+        [Consolo("format")] string? format = null,
+        [Consolo("list")] bool list = false,
+        [Consolo("test")] string? test = null,
+        [Consolo("module")] string? module = null,
+        [Consolo("files-in-memory")] bool filesInMemory = false,
+        [Consolo("show-output")] bool showOutput = false,
+        [Consolo("no-traces")] bool noTraces = false,
+        [Consolo("debug")] bool debug = false,
+        [Consolo("dap-port")] string? dapPort = null,
+        [Consolo("dap-port-file")] string? dapPortFile = null,
+        [Consolo("coverage")] bool coverage = false,
+        [Consolo("impacted")] bool impacted = false,
+        [Consolo("stdlib")] bool stdlib = false,
+        [Consolo("watch")] bool watch = false,
+        params string[] path) =>
+        watch
+            ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"), (stdlib, "--stdlib"))
+                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted))
+            : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
+            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib, impacted: impacted))
+            : UsageError;
+
+    /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false)
+    {
+        if (!TrySinglePath(shell, path, out var single))
+        {
+            return UsageError;
+        }
+
+        if (stdlib && single is not null && !Directory.Exists(shell.FullPath(single)))
+        {
+            shell.Error.WriteLine($"error: with --stdlib, the path is a checkout of the standard library's source, a directory, and there is none at '{single}'");
+            return UsageError;
+        }
+
+        if (format is not null && format != TextFormat && format != JsonFormat)
+        {
+            shell.Error.WriteLine($"error: --format is {TextFormat} or {JsonFormat}, not '{format}'");
+            return UsageError;
+        }
+
+        var json = format == JsonFormat;
+        var refused = json ? "--format json" : debug is not null ? "--debug" : replaying is not null ? "--replay" : dbgTo is not null ? "--dbg-to" : list ? "--list" : null;
+        // Each member of a project keeps its own coverage, so --impacted runs what a change reaches in each.
+        if (ForEachMember(shell, single, "Tested", member => TestIn(shell, [member], filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, impacted: impacted), refused) is { } project)
+        {
+            return project;
+        }
+
+        if ((coverage || impacted) && debug is not null)
+        {
+            shell.Error.WriteLine("error: --coverage records what a test runs in a build of its own, which can't be debugged: give --coverage or --debug");
+            return UsageError;
+        }
+
+        // What a change reaches is told from what each test last ran, so the tests that run record it again.
+        coverage |= impacted;
+
+        long? givenSeed = null;
+        if (seed is not null)
+        {
+            if (!long.TryParse(seed, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed))
+            {
+                shell.Error.WriteLine($"error: --seed is a whole number, as a failed run prints it, not '{seed}'");
+                return UsageError;
+            }
+
+            givenSeed = parsed;
+        }
+
+        var limit = WasmTester.defaultTimeout;
+        if (timeout is not null)
+        {
+            if (!double.TryParse(timeout, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds) || seconds <= 0)
+            {
+                shell.Error.WriteLine($"error: --timeout is how many seconds a test may run, a number more than 0, not '{timeout}'");
+                return UsageError;
+            }
+
+            limit = TimeSpan.FromSeconds(seconds);
+        }
+
+        string name;
+        string? packageRoot;
+        string directory;
+        FSharpList<Diagnostic> diagnostics;
+        bool deferred;
+        FSharpOption<CompileResult> root;
+        // A source file or a test file of a package is no script: its tests run as part of its package's test build, where
+        // its module is imported by its name, and only they run.
+        string? onlyFile = null;
+        if (!stdlib && single is not null && !IsPackagePath(shell, single) && PackageModule.fileOf(shell.FullPath(single)) is { } tested)
+        {
+            onlyFile = Path.GetRelativePath(tested.Value.Root, shell.FullPath(single)).Replace('\\', '/');
+            single = tested.Value.Path;
+        }
+
+        if (!stdlib && single is not null && !IsPackagePath(shell, single))
+        {
+            if (!File.Exists(shell.FullPath(single)))
+            {
+                shell.Error.WriteLine($"There is no file or directory '{single}'");
+                return UsageError;
+            }
+
+            if (!TryPullScript(shell, single))
+            {
+                return 1;
+            }
+
+            name = shell.DisplayPath(shell.FullPath(single));
+            packageRoot = null;
+            directory = Path.GetDirectoryName(shell.FullPath(single))!;
+            using var progress = CompileProgress.Start(shell.Error, $"{name} tests", shell.DisplayPath, timings);
+            var built = Script.testBuild(shell.Packages, progress.Listener, filesInMemory, shell.FullPath(single), SharedFiles.readText(shell.FullPath(single)));
+            progress.Finish();
+            if (built.IsError)
+            {
+                if (json)
+                {
+                    WriteJsonDiagnostics(shell.Out, built.ErrorValue, false, null);
+                    WriteJsonSummary(shell.Out, false, 0, 0, null);
+                }
+                else
+                {
+                    PrintDiagnostics(shell, built.ErrorValue, shell.Error);
+                }
+
+                return 1;
+            }
+
+            var (script, scriptRoot) = built.ResultValue;
+            root = scriptRoot;
+            diagnostics = root is null ? script.Diagnostics : root.Value.Diagnostics;
+            deferred = ErrorsDeferred(root is null ? script : root.Value);
+        }
+        else
+        {
+            Package package;
+            if (stdlib)
+            {
+                // The standard library's tests run in a package made for them (see StandardLibraryTests).
+                var made = StandardLibraryTests.package(shell.Packages, single is null ? null : FSharpOption<string>.Some(shell.FullPath(single)));
+                if (made.IsError)
+                {
+                    shell.Error.WriteLine($"error: {made.ErrorValue}");
+                    return 1;
+                }
+
+                package = made.ResultValue;
+            }
+            else if (!TryUpdateLockfile(shell, single, frozen: false, out var failed) || !TryFindPackage(shell, single, out package, out failed))
+            {
+                return failed;
+            }
+
+            var built = PackageModule.testBuild(shell.Packages, filesInMemory, package);
+            if (built.IsError)
+            {
+                shell.Error.WriteLine($"error: the test host can't be read: {built.ErrorValue}");
+                return 1;
+            }
+
+            name = package.Manifest.Name;
+            packageRoot = package.Manifest.Root;
+            directory = package.Manifest.Root;
+            using var progress = CompileProgress.Start(shell.Error, $"{name} tests", shell.DisplayPath, timings);
+            var build = built.ResultValue;
+            root = PackageModule.testResult(build);
+            progress.Finish();
+            // A module's errors are reported once, though the root, which imports it, reports them too (see PackageModule.buildReporting).
+            diagnostics = root is null ? build.Diagnostics : ListModule.Distinct(ListModule.Map(FuncConvert.FromFunc<Diagnostic, Diagnostic>(NyxCompiler.Diagnostics.inItsModule), ListModule.Append(build.Diagnostics, root.Value.Diagnostics)));
+            deferred = ErrorsDeferred(build);
+        }
+
+        var stops = HasErrors(diagnostics) && (release || !deferred || root is { Value.Typed: null });
+        if (json)
+        {
+            WriteJsonDiagnostics(shell.Out, WorthStoppingFor(diagnostics), !stops, packageRoot);
+        }
+        else
+        {
+            PrintDiagnostics(shell, WorthStoppingFor(diagnostics), shell.Error);
+        }
+
+        if (stops)
+        {
+            if (json)
+            {
+                WriteJsonSummary(shell.Out, false, 0, 0, null);
+            }
+
+            return 1;
+        }
+
+        if (root is null)
+        {
+            if (json)
+            {
+                WriteJsonSummary(shell.Out, true, 0, 0, null);
+            }
+            else
+            {
+                shell.Out.WriteLine($"{name} has no tests: mark a def @test, or write a ```nanyx test block in a doc comment, to make one");
+            }
+
+            return 0;
+        }
+
+        // As nanyx run compiles a program, without debug probes, which nothing listens to; the test build gives its dbgs
+        // and crashes to the runtime itself (see TestBuild.assemble).
+        // Each test's run is kept as a trace, recorded through its start function, which the build exports for it, unless
+        // that is turned off, or the run is CI's, which leaves the project's files alone. A test replayed from a trace
+        // (see `nanyx traces replay`) keeps none, and shows each value its project's own code binds or gives.
+        // A run under the debugger keeps none either: its probes would be in the trace's code.
+        // The standard library's tests leave no traces: they would be kept in its checkout.
+        var traced = replaying is null && debug is null && !noTraces && !stdlib && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        // Under a package's root, or else beside the script.
+        var tracesIn = packageRoot ?? directory;
+        var shownFiles = replaying is null ? [] : OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!));
+        // A build that records coverage points runs each test from its exported start function, so that the runner reads
+        // what a test ran from its instance however the test ended (see `WasmTester`).
+        var coveredFiles = ListModule.OfSeq(coverage ? OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!)) : []);
+        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null || coverage, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles), coverageIn: coveredFiles);
+        var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
+        var chosenSeed = givenSeed ?? Random.Shared.NextInt64();
+        var tests = TestTable.read(wasm);
+        // What the project keeps of its tests' last runs, under its root, as traces are, but for CI's and the standard
+        // library's runs, and a replay's, which keep none.
+        var keepsCoverage = replaying is null && !stdlib && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
+        var session = coverage
+            ? new CoverageSession(
+                CoveragePointsOf(coveredFiles, root.Value.Typed.Value, packageRoot),
+                DependenciesOf(root.Value.Typed.Value, coveredFiles, packageRoot),
+                keepsCoverage ? tracesIn : null,
+                packageRoot is not null)
+            : null;
+        // The tests --test names, exactly, by the name the report writes or the name without backticks, and those of the
+        // module --module names: each must be one, so that a list of tests that has gone stale doesn't run nothing. A
+        // test marked @test(#cases(rows)) is named by its own name, which runs every row, or by a row's.
+        var named = test?.Split('\n').Select(written => written.TrimEnd('\r')).Where(written => written.Length > 0).ToList() ?? [];
+        bool IsNamed(ListedTest listed) => NamesOf(listed).Any(named.Contains);
+        if (named.FirstOrDefault(written => !tests.Any(listed => NamesOf(listed).Contains(written))) is { } unknown)
+        {
+            shell.Error.WriteLine($"error: --test names {unknown}, which is no test of {name}: nanyx test --list lists them");
+            return UsageError;
+        }
+
+        if (module is not null && !tests.Any(listed => listed.Module == module))
+        {
+            shell.Error.WriteLine($"error: --module names {module}, which is no module of {name} with tests: nanyx test --list lists them");
+            return UsageError;
+        }
+
+        var chosen = tests
+            .Where(listed => onlyFile is null || listed.File == onlyFile)
+            .Where(listed => (named.Count == 0 && module is null) || IsNamed(listed) || listed.Module == module)
+            .Where(listed => filter is null || Shown(listed).Contains(filter, StringComparison.Ordinal))
+            .ToList();
+        var selected = impacted ? chosen.Where(session!.Impacted).ToList() : chosen;
+        var notImpacted = chosen.Count - selected.Count;
+        if (list)
+        {
+            foreach (var listed in selected)
+            {
+                if (json)
+                {
+                    WriteJsonListedTest(shell.Out, listed);
+                }
+                else
+                {
+                    var crashes = FSharpOption<Nanyx.Runtime.ExpectedCrash>.get_IsSome(listed.Crashes) ? " (crashes)" : "";
+                    shell.Out.WriteLine($"{Shown(listed)}{Values(listed)}{Io(listed)}{crashes}  {listed.File}:{listed.Line}:{listed.Column}");
+                }
+            }
+
+            if (json)
+            {
+                WriteJsonSummary(shell.Out, true, 0, 0, null);
+            }
+
+            return 0;
+        }
+
+        if (debug is not null)
+        {
+            var deferredErrors = HasErrors(diagnostics) ? diagnostics.Count(diagnostic => diagnostic.Severity.IsError) : 0;
+            return DebugTests(shell, root.Value, wasm, selected, json, name, deferredErrors, chosenSeed, directory, packageRoot, packageRoot is null ? shell.FullPath(single!) : name, debug);
+        }
+
+        // The functions a replay may enter, for an editor to fade those it didn't.
+        var shownFunctions = ShownFunctionsOf(options.ShowValuesIn, root.Value.Typed.Value).ToList();
+        var points = session?.Points;
+        var ran = new List<TestRun>();
+        if (json)
+        {
+            WriteJsonStart(shell.Out, name, selected.Count, chosenSeed, HasErrors(diagnostics) ? diagnostics.Count(diagnostic => diagnostic.Severity.IsError) : 0, impacted ? selected.Select(Shown) : null, notImpacted);
+            if (replaying is not null)
+            {
+                WriteJsonFunctions(shell.Out, shownFunctions, packageRoot);
+            }
+
+            if (points is not null)
+            {
+                WriteJsonPoints(shell.Out, points);
+            }
+        }
+        else
+        {
+            var notRun = impacted && notImpacted > 0 ? $", and not {Count(notImpacted, "other test")}, which no change reaches" : "";
+            shell.Out.WriteLine($"Running {Count(selected.Count, "test")} in {name}{notRun}{WithDeferred(HasErrors(diagnostics), diagnostics)}");
+            shell.Out.WriteLine();
+        }
+
+        var passed = 0;
+        using var channel = dbgTo is null ? null : DbgChannel.Open(shell.FullPath(dbgTo), root.Value, packageRoot, shell.Error);
+        if (dbgTo is not null && channel is null)
+        {
+            return 1;
+        }
+
+        channel?.WriteFunctions(shownFunctions);
+
+        var recording = replaying is not null ? TestRecording.NewReplayedFrom(replaying.Entries) : traced ? TestRecording.Recorded : TestRecording.Unrecorded;
+        var runs = WasmTester.run(
+            wasm,
+            directory,
+            EnvironmentOf(shell),
+            FuncConvert.FromFunc<ListedTest, bool>(selected.Contains),
+            chosenSeed,
+            limit,
+            options.ExportStart ? FSharpOption<string>.Some(CodeGen.CheckedExports.start) : FSharpOption<string>.None,
+            recording,
+            shell.Stop,
+            FuncConvert.FromAction<TestRun>(run =>
+            {
+                // A replay's values go to the channel, for an editor to show where they are, or else under its line.
+                foreach (var hit in channel is null ? [] : run.Dbg)
+                {
+                    channel!.Write(hit);
+                }
+
+                if (FSharpOption<FSharpList<Entry>>.get_IsSome(run.Calls))
+                {
+                    // A row's traces are kept apart from its test's other rows', so that each row keeps as many.
+                    var traced = FSharpOption<ListedRow>.get_IsSome(run.Test.Row) ? $"{run.Test.Name} [{run.Test.Row.Value.Number}]" : run.Test.Name;
+                    var header = new TraceHeader(new TracedFunction(run.Test.Module, traced), TraceStart.NewTest(Shown(run.Test)), DateTimeOffset.Now, Toolchain.version);
+                    TraceStore.save(tracesIn, header, run.Calls.Value);
+                }
+
+                if (run.Outcome.IsPassed)
+                {
+                    passed++;
+                }
+
+                ran.Add(run);
+                session?.Record(run);
+                if (json)
+                {
+                    WriteJsonTest(shell.Out, run, points is null ? null : test => WriteJsonCovered(test, run, points));
+                }
+                else
+                {
+                    Report(shell.Out, run, showOutput || (replaying is not null && channel is null));
+                }
+            }));
+        // What the tests that ended ran is kept, a run stopped part way among them, as a watch stops one when a file
+        // changes: those tests' results are shown, so the next run tells what reaches them from what they ran then.
+        session?.Save(tests);
+        if (runs.IsError)
+        {
+            return ReportRunError(runs.ErrorValue, shell.Error);
+        }
+
+        var failedCount = selected.Count - passed;
+        if (json)
+        {
+            if (session is not null)
+            {
+                WriteJsonCoverage(shell.Out, session, tests);
+            }
+
+            WriteJsonSummary(shell.Out, true, passed, failedCount, chosenSeed);
+            return failedCount == 0 ? 0 : 1;
+        }
+
+        shell.Out.WriteLine();
+        shell.Out.WriteLine(failedCount == 0 ? $"{passed} passed" : $"{passed} passed, {failedCount} failed");
+        if (failedCount > 0)
+        {
+            shell.Out.WriteLine($"Seed {chosenSeed}: run them again with the same random numbers with --seed {chosenSeed}");
+        }
+
+        if (session is not null)
+        {
+            // Every test's last run counts, from the store, those that didn't run again among them.
+            var everyRun = new SortedDictionary<string, SortedSet<int>>(StringComparer.Ordinal);
+            foreach (var (_, _, covered, _) in session.Carried(tests))
+            {
+                foreach (var (file, indexes) in covered)
+                {
+                    if (!everyRun.TryGetValue(file, out var all))
+                    {
+                        everyRun[file] = all = [];
+                    }
+
+                    all.UnionWith(indexes);
+                }
+            }
+
+            WriteCoverageSummary(shell.Out, session.Points, everyRun);
+        }
+
+        return failedCount == 0 ? 0 : 1;
+    }
+
+    /// <summary>"1 test", "3 tests".</summary>
+    private static string Count(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
+
+    /// <summary>A test's full name as the runner shows it and filters it (see <see cref="TestListing.fullName"/>):
+    /// geometry.`adds points`, or a row's, geometry.`polish notation` [2] (see <see cref="TestListing.rowName"/>).</summary>
+    private static string Shown(ListedTest test) =>
+        FSharpOption<ListedRow>.get_IsSome(test.Row)
+            ? TestListing.rowName(test.Module, test.Name, test.Row.Value.Number)
+            : TestListing.fullName(test.Module, test.Name);
+
+    /// <summary>
+    /// The names --test runs <paramref name="test"/> by: the one the report writes, and without backticks; and for a row of
+    /// a test marked <c>@test(#cases(rows))</c>, its test's too, which runs every row.
+    /// </summary>
+    private static IEnumerable<string> NamesOf(ListedTest test)
+    {
+        yield return Shown(test);
+        yield return test.FullName;
+        if (FSharpOption<ListedRow>.get_IsSome(test.Row))
+        {
+            yield return TestListing.fullName(test.Module, test.Name);
+            yield return $"{test.Module}.{test.Name}";
+        }
+    }
+
+    /// <summary>
+    /// " (input = "42", expected = 42.0)", the values of a row of a test marked <c>@test(#cases(rows))</c>, after its
+    /// name; nothing after any other test's.
+    /// </summary>
+    private static string Values(ListedTest test) => FSharpOption<ListedRow>.get_IsSome(test.Row) ? $" {test.Row.Value.Values}" : "";
+
+    /// <summary>The environment variables a test marked <c>@test(#io)</c> sees: the shell's.</summary>
+    private static FSharpList<Tuple<string, string>> EnvironmentOf(Shell shell) =>
+        shell.Io is ProgramIo.Redirected redirected
+            ? redirected.variables
+            : ListModule.OfSeq(Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>().Select(entry => Tuple.Create((string)entry.Key, (string?)entry.Value ?? "")));
+
+    /// <summary>" (io)" after the name of a test marked <c>@test(#io)</c>, which ran with the console host's real
+    /// contexts; nothing after any other's.</summary>
+    private static string Io(ListedTest test) => test.Io ? " (io)" : "";
+
+    /// <summary>" (crashes)" after the name of a test marked <c>@test(#crashes)</c> that passed, by crashing as it
+    /// expected (#3078); nothing after any other's.</summary>
+    private static string Crashes(TestRun run) => run.Outcome.IsPassed && FSharpOption<Nanyx.Runtime.ExpectedCrash>.get_IsSome(run.Test.Crashes) ? " (crashes)" : "";
+
+    /// <summary>
+    /// Writes how <paramref name="run"/> ended to <paramref name="writer"/>: PASS and its name, or FAIL, its name and
+    /// where it is written, then why it failed, and what it printed, each <c>dbg</c> it reached among it, indented under
+    /// it. A passing test's output is dropped, but with <paramref name="showOutput"/> (#2103).
+    /// </summary>
+    private static void Report(TextWriter writer, TestRun run, bool showOutput)
+    {
+        if (run.Outcome.IsPassed)
+        {
+            writer.WriteLine($"PASS {Shown(run.Test)}{Values(run.Test)}{Io(run.Test)}{Crashes(run)}");
+            if (showOutput && run.Output.Length > 0)
+            {
+                writer.WriteLine("  Output:");
+                WriteIndented(writer, run.Output, "    ");
+            }
+
+            return;
+        }
+
+        writer.WriteLine($"FAIL {Shown(run.Test)}{Values(run.Test)}{Io(run.Test)}  {run.Test.File}:{run.Test.Line}:{run.Test.Column}");
+        var why = new StringWriter();
+        if (run.Outcome is TestOutcome.CrashedOtherwise expectedOther)
+        {
+            why.WriteLine($"It was expected to crash with a message that contains \"{expectedOther.expected}\", and crashed with another:");
+        }
+
+        why.Write(CrashPlace(run));
+        why.Write(run.Errors);
+        switch (run.Outcome)
+        {
+            case TestOutcome.TimedOut timedOut:
+                why.WriteLine($"It ran for longer than {timedOut.Item.TotalSeconds:0.###} seconds, and was stopped: give it longer with --timeout");
+                break;
+            case TestOutcome.Failed failed:
+                ReportRunError(failed.Item, why);
+                break;
+            case var outcome when outcome.IsDidNotCrash:
+                why.WriteLine("It finished, and was expected to crash");
+                break;
+            case TestOutcome.CrashedOtherwise otherwise:
+                ReportRunError(otherwise.error, why);
+                break;
+        }
+
+        WriteIndented(writer, why.ToString(), "  ");
+        if (run.Output.Length > 0)
+        {
+            writer.WriteLine("  Output:");
+            WriteIndented(writer, run.Output, "    ");
+        }
+    }
+
+    /// <summary>
+    /// Where the program's code that <paramref name="run"/> crashed in is, <c>src/geometry.nyx:14:5: </c>, to start what
+    /// it wrote with, as a crash's report gives it (#2950); nothing for a run that didn't crash with a place, or one whose
+    /// message starts with a place already, as an <c>assert</c>'s does, and a deferred error's, which names where the
+    /// error is, though its trap may be in code inlined where it was called.
+    /// </summary>
+    private static string CrashPlace(TestRun run)
+    {
+        var crashed = run.Outcome switch
+        {
+            TestOutcome.Failed { Item: RunError.Crashed crash } => crash,
+            TestOutcome.CrashedOtherwise { error: RunError.Crashed crash } => crash,
+            _ => null
+        };
+        if (crashed is { place: { } place } && FSharpOption<Tuple<string, int, int>>.get_IsSome(place) && !StartsWithPlace.IsMatch(run.Errors))
+        {
+            var (file, line, column) = place.Value;
+            return column > 0 ? $"{file}:{line}:{column}: " : $"{file}:{line}: ";
+        }
+
+        return "";
+    }
+
+    /// <summary>A message that starts with a place, <c>src/geometry.nyx:14:5: </c>.</summary>
+    private static readonly Regex StartsWithPlace = new(@"^[^\s:]*(:\d+){1,2}: ");
+
+    /// <summary>
+    /// What <c>nanyx run</c> does with the file <paramref name="path"/>, which has tests and no program: a test file of a
+    /// package, or a script with no statements and no <c>@entry</c>. It runs the tests, as <c>nanyx test</c> on the file
+    /// does, or refuses <paramref name="programOption"/>, an option given that only a program takes.
+    /// </summary>
+    internal static int RunTestsOf(Shell shell, string path, string? programOption, bool timings, bool filesInMemory)
+    {
+        if (programOption is not null)
+        {
+            var instead = programOption == "--debug" ? $": debug its tests with `nanyx test --debug {path}`" : "";
+            shell.Error.WriteLine($"error: {path} has no program, only tests, which `run` runs as `nanyx test` does: {programOption} is for a program{instead}.");
+            return UsageError;
+        }
+
+        return TestIn(shell, [path], timings: timings, filesInMemory: filesInMemory);
+    }
+
+    /// <summary>The first option given to <c>nanyx run</c> that only a program takes, as it is written, or null.</summary>
+    internal static string? ProgramOption(string[] programArguments, MemoryCheck memoryCheck, string? profile, string? dbgTo, bool showValues, DebugMode? debug, RecordMode? record, string? host, bool yieldAtEveryWait, bool inlineCalls, string[] allowedDirectories) =>
+        programArguments.Length > 0 ? "a program's argument"
+        : memoryCheck == MemoryCheck.Report ? "--memory"
+        : memoryCheck == MemoryCheck.Check ? "--check-memory"
+        : profile is not null ? "--profile"
+        : dbgTo is not null ? "--dbg-to"
+        : showValues ? "--show-values"
+        : debug is not null ? "--debug"
+        : record?.Replay is not null ? "--replay"
+        : record is not null ? "--record"
+        : host is not null ? "--host"
+        : yieldAtEveryWait ? "--yield-at-every-wait"
+        : !inlineCalls ? "--no-inline"
+        : allowedDirectories.Length > 0 ? "--allow-dir"
+        : null;
+
+    /// <summary>Whether the script compiled to <paramref name="result"/> has tests and no program to run.</summary>
+    internal static bool HasOnlyTests(CompileResult result) =>
+        result.Typed is { } typed && LiveMode.entryOf(typed.Value) is null && !typed.Value.Tests.IsEmpty;
+
+    /// <summary>
+    /// What <c>nanyx run</c> says of the script <paramref name="path"/>, compiled to <paramref name="result"/> without
+    /// errors, when it has neither a program nor tests; null when it has one of them. A script with a def <c>main</c>
+    /// is told to mark it <c>@entry</c> first.
+    /// </summary>
+    internal static string? NothingToRun(string path, CompileResult result)
+    {
+        if (result.Typed is not { } typed || HasErrors(result.Diagnostics) || LiveMode.entryOf(typed.Value) is not null || !typed.Value.Tests.IsEmpty)
+        {
+            return null;
+        }
+
+        var ways = typed.Value.Types.ContainsKey("main")
+            ? "mark its def main @entry, write statements at its top level, or mark a def @test"
+            : "mark a def @entry, write statements at its top level, or mark a def @test";
+        return $"{path} has nothing to run: {ways}";
+    }
+
+    /// <summary>Writes each line of <paramref name="text"/> to <paramref name="writer"/>, after <paramref name="indent"/>.</summary>
+    private static void WriteIndented(TextWriter writer, string text, string indent)
+    {
+        foreach (var line in text.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n'))
+        {
+            if (line.Length > 0)
+            {
+                writer.WriteLine(indent + line);
+            }
+        }
+    }
+}

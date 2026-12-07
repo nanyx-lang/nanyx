@@ -117,3 +117,76 @@ println(messages(outer))
 println(Html.toString(outer) == Html.toString(view))
 """
     Assert.Equal("[#todo(7, #add), #todo(7, #typed(milk))]\ntrue\n", output)
+
+[<Fact>]
+let ``Key.fromName reads the name the browser gives a key, and Html.map turns a key handler's message`` () =
+    let output =
+        printed
+            """import nanyx.html/key as (Key)
+
+println([" ", "Enter", "Escape", "Tab", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"] \map(Key.fromName))
+println(["q", "Q", "é", "🙂", "Shift", "F5", "PageDown", ""] \map(Key.fromName))
+
+def view: Html(#pressed(Key) | #released(Key)) = div([onKeyDown({ key -> #pressed(key) }), onKeyUp({ key -> #released(key) })], [])
+
+def outer: Html(#game(#pressed(Key) | #released(Key))) = Html.map(view, { msg -> #game(msg) })
+
+match outer
+  | #element(_, attributes, _) ->
+    for attributes | attribute ->
+      match attribute
+        | #onKeyDown(toMessage) -> println(toMessage(#arrowUp))
+        | #onKeyUp(toMessage) -> println(toMessage(#space))
+        | _ -> ()
+  | #text(_) -> ()
+
+println(Html.toString(outer))
+"""
+    Assert.Equal(
+        "[#space, #enter, #escape, #tab, #backspace, #delete, #arrowUp, #arrowDown, #arrowLeft, #arrowRight]\n"
+        + "[#character(q), #character(Q), #character(é), #character(🙂), #other(Shift), #other(F5), #other(PageDown), #other()]\n"
+        + "#game(#pressed(#arrowUp))\n#game(#released(#space))\n<div></div>\n",
+        output
+    )
+
+[<Fact>]
+let ``Html.toString writes a lazy part as its render makes it, and Html.map turns its messages, keeping its key`` () =
+    let output =
+        printed
+            """type Msg = #add
+
+def part: Html(Msg) = lazy(key = "walls-1", render = { ul([], [li([onClick(#add)], [text("wall")])]) })
+
+def outer: Html(#room(Msg)) = Html.map(part, { msg -> #room(msg) })
+
+println(Html.toString(div([], [part, text("!")])))
+
+match outer
+  | #lazy(key, render) ->
+    match render()
+      | #element(_, _, [#element(_, [#onClick(message)], _)]) -> println("{key} {message}")
+      | _ -> println("?")
+  | _ -> println("not lazy")
+"""
+    Assert.Equal("<div><ul><li>wall</li></ul>!</div>\nwalls-1 #room(#add)\n", output)
+
+[<Fact>]
+let ``Html.map turns the messages of pointer handlers, and Html.toString leaves them out`` () =
+    let output =
+        printed
+            """def pad: Html(#walk | #stop) = button([onPointerDown(#walk), onPointerUp(#stop)], [text("go")])
+
+def outer: Html(#pad(#walk | #stop)) = Html.map(pad, { msg -> #pad(msg) })
+
+match outer
+  | #element(_, attributes, _) ->
+    for attributes | attribute ->
+      match attribute
+        | #onPointerDown(message) -> println(message)
+        | #onPointerUp(message) -> println(message)
+        | _ -> ()
+  | _ -> ()
+
+println(Html.toString(outer))
+"""
+    Assert.Equal("#pad(#walk)\n#pad(#stop)\n<button>go</button>\n", output)

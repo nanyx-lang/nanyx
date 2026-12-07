@@ -112,28 +112,42 @@ let private checked = Collections.Concurrent.ConcurrentDictionary<struct (string
 /// How many manifests are kept in `checked` before it is emptied: an editor reads a manifest again each time it changes.
 let private kept = 256
 
-/// How many manifests `check` compiled, where `countingTypeChecks` asks for it.
-let private typeChecks = Threading.AsyncLocal<int ref option>()
+/// A cache of `check`'s own that `withOwnCache` gives the code it runs, in place of the process's `checked`.
+let private ownCache = Threading.AsyncLocal<Collections.Concurrent.ConcurrentDictionary<struct (string * string), Diagnostic list> option>()
 
-/// Runs `action`, giving what it gives and how many manifests it compiled to check them, on its own thread and those it
-/// starts: for the tests that check a manifest is compiled once.
-let countingTypeChecks (action: unit -> 'T) : 'T * int =
-    let count = ref 0
-    typeChecks.Value <- Some count
+/// Runs `action`, and what it starts, with a cache of checked manifests of its own, which no other code fills or empties:
+/// for a test that compiles twice and checks the second compile checks no manifest again, which other tests' manifests,
+/// filling the process's cache meanwhile, would otherwise empty (#3808).
+let withOwnCache (action: unit -> 'T) : 'T =
+    ownCache.Value <- Some(Collections.Concurrent.ConcurrentDictionary())
+    try
+        action ()
+    finally
+        ownCache.Value <- None
+
+/// The manifests `check` compiled, by path, where `typeCheckedIn` asks for them.
+let private typeChecks = Threading.AsyncLocal<Collections.Concurrent.ConcurrentQueue<string> option>()
+
+/// Runs `action`, giving what it gives and the paths of the manifests it compiled to check them, in the order it did, on
+/// its own thread and those it starts: for the tests that check a manifest is compiled once.
+let typeCheckedIn (action: unit -> 'T) : 'T * string list =
+    let paths = Collections.Concurrent.ConcurrentQueue<string>()
+    typeChecks.Value <- Some paths
     try
         let result = action ()
-        result, count.Value
+        result, List.ofSeq paths
     finally
         typeChecks.Value <- None
 
 /// The type errors of the manifest at `path`, whose text is `text` and which reads as `value`: each a diagnostic at
 /// where the manifest writes what it is about. None when it is a `Manifest` as `nanyx/manifest` declares it.
 let check (path: string) (text: string) (value: DataValue) : Diagnostic list =
-    match checked.TryGetValue(struct (path, text)) with
+    let cache = ownCache.Value |> Option.defaultValue checked
+    match cache.TryGetValue(struct (path, text)) with
     | true, errors -> errors
     | false, _ ->
-        typeChecks.Value |> Option.iter (fun count -> count.Value <- count.Value + 1)
+        typeChecks.Value |> Option.iter (fun paths -> paths.Enqueue path)
         let errors = typeCheck path text value
-        if checked.Count >= kept then checked.Clear()
-        checked[struct (path, text)] <- errors
+        if cache.Count >= kept then cache.Clear()
+        cache[struct (path, text)] <- errors
         errors

@@ -131,16 +131,16 @@ def main = {
     mut nextId = 1
 
     use TodoStore(
-      findAll = { todos \map.values \sortBy { todo -> todo.id } }
+      findAll = { todos \values \sortBy { .id } }
       find = { id -> todos(id) }
       insert = { todo ->
         def saved = todo with (id = nextId)
-        todos := todos \map.insert(saved.id, saved)
+        todos := todos \insert(saved.id, saved)
         nextId := nextId + 1
         #some(saved)
       }
       update = { todo ->
-        todos := todos \map.insert(todo.id, todo)
+        todos := todos \insert(todo.id, todo)
         #some(todo)
       }
       delete = { id ->

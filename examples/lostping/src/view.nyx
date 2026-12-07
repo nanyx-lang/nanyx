@@ -1,0 +1,165 @@
+--| How Lost Ping looks: the server room, drawn with elements that `lostping.css` styles, the
+  obstacles and the robot placed in it by `transform`, and the keys and taps that play it.
+module view
+
+import (
+  game
+  units
+)
+
+--| What the player and the clock do: jump, duck or stand up again, pause or go on, a tick of a run
+  of ticks, or a key the game doesn't use.
+export type Msg = #jump | #duck(bool) | #pause | #tick(int) | #ignored
+
+--| The message of a key pressed: space, the up arrow and W jump, the down arrow and S duck, and P
+  and Escape pause.
+export def pressed: Key -> Msg = { key ->
+  match key
+    | #space | #arrowUp | #character("w") | #character("W") -> #jump
+    | #arrowDown | #character("s") | #character("S") -> #duck(true)
+    | #character("p") | #character("P") | #escape -> #pause
+    | _ -> #ignored
+}
+
+--| The message of a key let go: letting go of a duck stands the robot up.
+export def released: Key -> Msg = { key ->
+  match key
+    | #arrowDown | #character("s") | #character("S") -> #duck(false)
+    | _ -> #ignored
+}
+
+--| A number as the score shows it, five digits wide.
+def digits: int -> string = { n ->
+  "{n:05}"
+}
+
+--| `d` as a CSS length, in whole pixels: `"12px"`. The one place a distance becomes text.
+def pixels: Distance -> string = { d ->
+  "{d:.0f px}"
+}
+
+--| The element of `obstacle`: a cable is a tangle of loops on the floor, and a packet a box with a
+  label, which drops in from the ceiling.
+def obstacleView: Obstacle -> Html(Msg) = { obstacle ->
+  match obstacle.kind
+    | #cable(width, height) ->
+      div(
+        [
+          key("o{obstacle.id}")
+          class("cable cable-{obstacle.id % 3}")
+          style("width", pixels(width))
+          style("height", pixels(height))
+          style("transform", "translateX({pixels(obstacle.x)})")
+        ]
+        [div([class("loop")], []), div([class("loop")], []), div([class("plug")], [])]
+      )
+    | #packet ->
+      def label =
+        match obstacle.id % 4
+          | 0 -> "SYN"
+          | 1 -> "ACK"
+          | 2 -> "404"
+          | _ -> "RST"
+
+      div(
+        [
+          key("o{obstacle.id}")
+          class("packet")
+          style("transform", "translate({pixels(obstacle.x)}, {pixels(-packetHeight(obstacle.x))})")
+        ]
+        [text(label)]
+      )
+}
+
+--| The robot, Ping, with its face showing how it is doing.
+def robotView: Game -> Html(Msg) = { game ->
+  def state =
+    match game.phase
+      | #over(_) -> " crashed"
+      | _ ->
+        if
+          | game.robot.y > 0px -> " airborne"
+          | game.robot.ducking -> " ducking"
+          | else -> ""
+
+  def running = if game.phase is #running then " running" else ""
+
+  div(
+    [class("robot{state}{running}"), style("transform", "translateY({pixels(-game.robot.y)})")]
+    [
+      div([class("antenna")], [])
+      div([class("head")], [div([class("eye")], []), div([class("eye")], [])])
+      div([class("chest")], [div([class("led")], [])])
+      div([class("wheel")], [])
+    ]
+  )
+}
+
+--| The words over the room: how to start, that the game is paused, or that it is over.
+def banner: Game -> list(Html(Msg)) = { game ->
+  match game.phase
+    | #ready ->
+      [
+        div(
+          [class("banner")]
+          [
+            h1([], [text("No connection")])
+            p([], [text("Ping went to look for it. Help it through the server room.")])
+            p([class("hint")], [text("Space, ↑ or tap to jump · ↓ to duck · P to pause")])
+          ]
+        )
+      ]
+    | #paused -> [
+      div([class("banner")], [h1([], [text("Paused")]), p([class("hint")], [text("P to go on")])])
+    ]
+    | #over(since) ->
+      def again = if since >= restartDelay then "Space or tap to try again" else " "
+
+      [
+        div(
+          [class("banner")]
+          [
+            h1([], [text("Connection lost")])
+            p([], [text("Ping got {Game.score(game)} hops further this time.")])
+            p([class("hint")], [text(again)])
+          ]
+        )
+      ]
+    | #running -> []
+}
+
+--| A tap on the room, which jumps. It is named at its type so that the room's handler gives a
+  `Msg`, not only `#jump`, which its children's handlers would not fit: written in place,
+  `onClick(#jump)` is checked as `#jump` alone (#3827).
+def tap: Msg = #jump
+
+--| The game, drawn: the scores, and the room, its racks scrolling slower than its ceiling and
+  floor, with the obstacles, the robot and any banner. Keys play it wherever the focus is, and a
+  tap on the room jumps.
+export def view: Game -> Html(Msg) = { game ->
+  def scroll = { rate -> style("background-position-x", pixels(-game.distance * rate)) }
+
+  div(
+    [class("lostping"), onKeyDown(pressed), onKeyUp(released)]
+    [
+      div(
+        [class("hud")]
+        [
+          span([class("title")], [text("LOST PING")])
+          span([class("scores")], [text("HI {digits(game.best)}  {digits(Game.score(game))}")])
+        ]
+      )
+      div(
+        [class("room"), onClick(tap)]
+        [
+          div([class("racks"), scroll(0.25)], [])
+          div([class("ceiling"), scroll(1.0)], [])
+          div([class("floor"), scroll(1.0)], [])
+          ...game.obstacles \map(obstacleView)
+          robotView(game)
+          ...banner(game)
+        ]
+      )
+    ]
+  )
+}

@@ -440,6 +440,18 @@ module DbgSyntax =
     /// it, which tells the runtime the function was entered before the body runs (see the backend's `ShownValues`).
     let entered = "__entered"
 
+/// What `nanyx test --coverage` puts at each place it records running (see the backend's `Coverage`): a call of this,
+/// which no code can write, whose first argument is the point's number, an integer literal. Alone it is a statement,
+/// `__covered(3)`; around an expression, `__covered(3, body)`, it is the expression, recorded as run first.
+module CoverageSyntax =
+    let covered = "__covered"
+
+    /// A point: its number, and the expression it is around, if any.
+    let (|Point|_|) (kind: ExpressionKind) =
+        match kind with
+        | FunctionCall(name, _, Kind (LiteralExpr (IntLit point)) :: rest) when name = covered && rest.Length <= 1 -> Some(int point, List.tryHead rest)
+        | _ -> None
+
 /// `assert(condition)`: built in, as `dbg` is, and called by that name where nothing else is named `assert`. Once the
 /// condition is typed, the compiler writes each call as a call to `rewritten`, which carries what its message needs:
 /// where it is and its source text, then, for each value the message shows, its label and the expression, which is the

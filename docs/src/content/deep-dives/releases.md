@@ -37,7 +37,8 @@ so an archive without its packages, or whose embedded Wasmtime library didn't su
 Merging a change to the compiler's `<Version>` on `main` is the release. The `Release` job, which runs only on `main`
 and after the tests, the browser test, the `Version` job and the publish jobs, tags the commit `compiler/<version>` and attaches the
 archives it has just built and tested to a GitHub release named `Compiler <version>`, with the browser build,
-`nanyx-browser.zip`, that the docs site's playground runs ([Playground](./playground#the-measurement)). When that tag
+`nanyx-browser.zip`, that the docs site's playground runs ([Playground](./playground#the-measurement)), and the demos
+it serves, `nanyx-demos.zip`. When that tag
 already exists, it does nothing, and releases are queued, not raced, so a second push of the same version sees the
 first one's tag. Nothing is rebuilt for a release.
 
@@ -74,8 +75,8 @@ The index registers each shipped package with this repository, and its sync read
 after its `compiler/` prefix, records each package's asset, its SHA-256 and its manifest's `nanyx`, and runs the same
 checks as on any release. So a release reaches the index within the hour, and needs no token for the index's
 repository. Each shipped manifest gives `repository = "nanyx-lang/nanyx"`, which the sync checks against the
-registration, and a `nanyx`: the compiler's major and minor version for a library, `0.73`, and the compiler's version
-only for a host or a host library, `=0.73.0`, since they use the compiler's internals. The resolver never chooses one
+registration, and a `nanyx`: the compiler's major and minor version for a library, `0.79`, and the compiler's version
+only for a host or a host library, `=0.79.0`, since they use the compiler's internals. The resolver never chooses one
 of those for another compiler.
 
 # Scoop

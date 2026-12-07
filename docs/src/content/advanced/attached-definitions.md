@@ -89,19 +89,19 @@ println([Point(x = 1, y = 2), Point(x = 3, y = 4)] \list.sum)
 
 # Attaching to a built-in type
 
-The name before the dot must be a type. A built-in type can be named by its alias as well as by its name (see [Built-in type names](../tour/types#built-in-type-names)), and the two mean the same type here too, so a definition attached to strings can be written and called with `string` or `String`:
+The name before the dot must be a type. A built-in type can be named by its alias as well as by its name (see [Built-in type names](../tour/types#built-in-type-names)), and the two mean the same type here too, so a definition attached to strings can be written and called with `string` or `Utf8String`:
 
 ```nanyx
 def string.shout = { (s: string) -> s ++ "!" }
 
 def a = string.shout("hi")
-def b = String.shout("hi")
+def b = Utf8String.shout("hi")
 def c = "hi" \shout
 ```
 
-`def String.shout` would be the same definition. The prelude writes its functions with the aliases: `int.fromString`, `list.map`, `map.at` and so on.
+`def Utf8String.shout` would be the same definition. The prelude writes its functions with the aliases: `int.fromString`, `list.map`, `map.at` and so on.
 
-`Int`, `Float` and `Bool` are not types: `Int.fromString` is the error `NYX0114`, with a fix that writes `int`.
+`Int`, `Float`, `Bool` and `String` are not types: `Int.fromString` is the error `NYX0114`, with a fix that writes `int`.
 
 A name that is not a type cannot have definitions attached to it: `def Option.map` is an error, since there is no type `Option`. A helper that works on any option-like union is an ordinary function, such as the prelude's `mapSome`.
 

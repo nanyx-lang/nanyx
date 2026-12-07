@@ -95,7 +95,10 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj -- stdlib-docs ../docs/src/content/stdlib
   ```
 
-  Explain a function in its doc comment, not in a page's prose.
+  Explain a function in its doc comment, not in a page's prose. Give an example as a block fenced ` ```nanyx test `,
+  whose `assert`s `nanyx test --stdlib ../stdlib` runs and CI checks, or ` ```nanyx fragment ` for one that can't run
+  alone; a plain ` ```nanyx ` block in a doc comment is warned about. An example that a library bug breaks is fenced
+  ` ```nanyx test skip=#<issue> ` until the issue is fixed, not marked to crash.
 - **Keep the prelude's contexts unambiguous.** An operator on a value of a type variable is read through the
   prelude's context with the fewest members that has the member it reads, so `+` is `Add`'s, though `Num` has
   one too ([Operators find their context](docs/src/content/advanced/contexts.md#operators-find-their-context)). Before you add a

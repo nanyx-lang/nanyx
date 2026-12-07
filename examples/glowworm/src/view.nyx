@@ -1,0 +1,142 @@
+--| How Glowworm looks: the cave, drawn with elements that `glowworm.css` styles, the worm's
+  segments and the firefly placed in it by `translate`, and the keys and buttons that play it.
+module view
+
+import game
+
+--| What the player and the clock do: turn the worm, start or go on, pause, a tick of a run of
+  ticks, or a key the game doesn't use.
+export type Msg = #steer(Direction) | #start | #pause | #tick(int) | #ignored
+
+--| The message of a key pressed: the arrows and W, A, S and D turn the worm, space and Enter start,
+  and P and Escape pause.
+export def pressed: Key -> Msg = { key ->
+  match key
+    | #arrowUp | #character("w") | #character("W") -> #steer(#up)
+    | #arrowDown | #character("s") | #character("S") -> #steer(#down)
+    | #arrowLeft | #character("a") | #character("A") -> #steer(#left)
+    | #arrowRight | #character("d") | #character("D") -> #steer(#right)
+    | #space | #enter -> #start
+    | #character("p") | #character("P") | #escape -> #pause
+    | _ -> #ignored
+}
+
+--| How many pixels wide a cell is drawn.
+def cellSize: int = 22
+
+--| A number as the score shows it, three digits wide.
+def digits: int -> string = { n ->
+  "{n:03}"
+}
+
+--| The `translate` that places an element at `cell`: the property, not a `transform`, so that the
+  stylesheet's `scale` of the tail shrinks it in its cell rather than scaling where it is.
+def at: Cell -> Attribute(Msg) = { cell ->
+  style("translate", "{cell.x * cellSize}px {cell.y * cellSize}px")
+}
+
+--| The name of `direction`, as the CSS classes have it.
+def named: Direction -> string = { direction ->
+  match direction
+    | #up -> "up"
+    | #down -> "down"
+    | #left -> "left"
+    | #right -> "right"
+}
+
+--| The worm's segments, its head first. Each is keyed by the crawl that made it, so that a crawl
+  adds an element for the new head and takes away the tail's, and the rest stay as they are.
+def wormView: Game -> Html(Msg) = { game ->
+  def state =
+    match game.phase
+      | #over -> " dead"
+      | #running -> " crawling"
+      | _ -> ""
+
+  def segment = { i, cell ->
+    if i == 0
+      then div(
+        [key("s{game.moves}"), class("segment head facing-{named(game.heading)}"), at(cell)]
+        [div([class("eye")], []), div([class("eye")], [])]
+      )
+      else div([key("s{game.moves - i}"), class("segment"), at(cell)], [])
+  }
+
+  div([class("worm{state}")], game.worm \mapIndexed(segment))
+}
+
+--| The words over the cave: how to start, that the game is paused, or that it is over.
+def banner: Game -> list(Html(Msg)) = { game ->
+  def shown = { title, lines ->
+    [
+      div(
+        [class("banner")]
+        [h1([], [text(title)]), ...lines \list.map { line -> p([], [text(line)]) }]
+      )
+    ]
+  }
+
+  match game.phase
+    | #ready -> shown(
+      "Glowworm"
+      [
+        "The fireflies are out. Eat them, and mind the walls and your own tail."
+        "Arrows or WASD to crawl · P to pause"
+      ]
+    )
+    | #paused -> shown("Paused", ["P or Space to go on"])
+    | #over -> shown(
+      "Lights out"
+      ["{game.score} fireflies this time.", "Space or tap to glow again"]
+    )
+    | #won -> shown(
+      "The cave is full"
+      ["Every cell glows. {game.score} fireflies.", "Space or tap to start again"]
+    )
+    | #running -> []
+}
+
+--| The messages of the cave and its buttons, named at their type so that each handler gives a
+  `Msg`, not only its own tag, which the root's handler would not fit: written in place,
+  `onClick(#start)` is checked as `#start` alone (#3827).
+def tap: Msg = #start
+def turnUp: Msg = #steer(#up)
+def turnDown: Msg = #steer(#down)
+def turnLeft: Msg = #steer(#left)
+def turnRight: Msg = #steer(#right)
+def pause: Msg = #pause
+
+--| A button of the pad, for phones.
+def padButton: string, string, Msg -> Html(Msg) = { name, label, msg ->
+  button([class("pad-{name}"), onClick(msg)], [text(label)])
+}
+
+--| The game, drawn: the scores; the cave, with the firefly, the worm and any banner; and a pad of
+  buttons for phones. Keys play it wherever the focus is, and a tap on the cave starts it.
+export def view: Game -> Html(Msg) = { game ->
+  def firefly = if game.phase is #ready then [] else [div([class("firefly"), at(game.firefly)], [])]
+
+  div(
+    [class("glowworm"), onKeyDown(pressed)]
+    [
+      div(
+        [class("hud")]
+        [
+          span([class("title")], [text("GLOWWORM")])
+          span([class("scores")], [text("HI {digits(game.best)}  {digits(game.score)}")])
+        ]
+      )
+      div([class("cave"), onClick(tap)], [...firefly, wormView(game), ...banner(game)])
+      div(
+        [class("pad")]
+        [
+          padButton("up", "▲", turnUp)
+          padButton("left", "◀", turnLeft)
+          padButton("pause", "❚❚", pause)
+          padButton("right", "▶", turnRight)
+          padButton("down", "▼", turnDown)
+        ]
+      )
+    ]
+  )
+}

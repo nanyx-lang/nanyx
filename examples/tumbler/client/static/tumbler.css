@@ -1,0 +1,577 @@
+/* Tumbler: a vault door at night, drawn with plain elements. Each pick is a row of letter dials in
+   the door's lock. A mark is a shape as well as a colour, so it reads without the colour: a set
+   letter has a filled pin under it, a loose one a ring, and a dead one a dash. */
+
+:root {
+  --night: #0b0f17;
+  --wall: #141b27;
+  --door: #2b3546;
+  --door-edge: #3d4a60;
+  --door-dark: #1c2431;
+  --rivet: #56647c;
+  --brass: #c59a52;
+  --brass-dark: #7d5f2c;
+  --dial: #e9e4d8;
+  --dial-ink: #1a1f29;
+  --set: #18a4b4;
+  --set-deep: #0e6f7b;
+  --loose: #b45bcf;
+  --loose-deep: #7a3591;
+  --dead: #1d2535;
+  --dead-ink: #6f7c93;
+  --alarm: #e0475b;
+  --text: #e8ecf3;
+  --muted: #93a0b6;
+  /* Small enough for the lock and the keyboard to fit a phone's screen together. */
+  --dial-size: min(58px, 15vw, 6.6svh);
+  --key-height: min(50px, 6.6svh);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: start center;
+  background:
+    radial-gradient(ellipse at 50% 0%, #1d2638 0%, transparent 60%),
+    repeating-linear-gradient(90deg, transparent 0 79px, rgba(255, 255, 255, 0.02) 79px 80px),
+    var(--night);
+  color: var(--text);
+  font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+
+.tumbler {
+  width: min(440px, 100vw);
+  padding: 16px 12px 24px;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.title {
+  text-align: center;
+}
+
+.title h1 {
+  margin: 0 0 12px;
+  font-family: "Rockwell", "Roboto Slab", Georgia, serif;
+  font-size: 30px;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+  color: var(--brass);
+  text-shadow: 0 1px 0 var(--brass-dark), 0 0 18px rgba(197, 154, 82, 0.25);
+}
+
+/* The vault: its brass plate, the door with its lock, the notice and the keyboard. */
+
+.plate {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0 6px 10px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #d4ad69, var(--brass) 55%, #a98140);
+  color: #2a1e0b;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+.door {
+  position: relative;
+  padding: 18px 16px;
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 12px 12px, var(--rivet) 3px, transparent 4px),
+    radial-gradient(circle at calc(100% - 12px) 12px, var(--rivet) 3px, transparent 4px),
+    radial-gradient(circle at 12px calc(100% - 12px), var(--rivet) 3px, transparent 4px),
+    radial-gradient(circle at calc(100% - 12px) calc(100% - 12px), var(--rivet) 3px, transparent 4px),
+    linear-gradient(160deg, var(--door-edge), var(--door) 40%, var(--door-dark));
+  box-shadow:
+    inset 0 0 0 3px var(--door-dark),
+    inset 0 0 0 5px var(--door-edge),
+    0 18px 40px rgba(0, 0, 0, 0.55);
+  transition: box-shadow 0.6s;
+}
+
+/* The lamp over the lock: dark while picking, the set colour once open, flashing red once jammed. */
+.door::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: #30394a;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.door.opened::before {
+  background: var(--set);
+  box-shadow: 0 0 12px var(--set);
+}
+
+.door.jammed::before {
+  background: var(--alarm);
+  animation: alarm 0.8s steps(2, jump-none) infinite;
+}
+
+.door.opened {
+  box-shadow:
+    inset 0 0 0 3px var(--door-dark),
+    inset 0 0 0 5px var(--set),
+    0 0 40px rgba(24, 164, 180, 0.35);
+}
+
+.lock {
+  display: grid;
+  gap: 8px;
+  justify-content: center;
+}
+
+/* The empty rows, one lazy part of the view, laid out as the lock's own rows. */
+.rows {
+  display: contents;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(5, var(--dial-size));
+  gap: 8px;
+}
+
+.row.typing.refused {
+  animation: shake 0.35s;
+}
+
+/* A pick out with the server: its dials pulse until the marks come back. */
+.row.typing.checking .dial.typed {
+  animation: checking 0.9s ease-in-out infinite alternate;
+}
+
+/* A dial: a cream drum in a brass rim, its letter in capitals, and its pin below. */
+.dial {
+  position: relative;
+  height: calc(var(--dial-size) * 1.04);
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #b9b3a6, var(--dial) 22%, var(--dial) 78%, #b9b3a6);
+  box-shadow: inset 0 0 0 3px var(--brass), inset 0 0 0 4px var(--brass-dark), 0 2px 3px rgba(0, 0, 0, 0.5);
+  color: var(--dial-ink);
+}
+
+.dial .letter {
+  font-family: "Rockwell", "Roboto Slab", Georgia, serif;
+  font-size: calc(var(--dial-size) * 0.46);
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+  margin-bottom: calc(var(--dial-size) * 0.2);
+}
+
+.dial.empty {
+  background: linear-gradient(180deg, #11161f, #1a212d 30%, #1a212d 70%, #11161f);
+  box-shadow: inset 0 0 0 2px #3a4559, inset 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+.dial.typed {
+  animation: click 0.12s;
+}
+
+.dial .pin {
+  position: absolute;
+  bottom: calc(var(--dial-size) * 0.1);
+  left: 50%;
+}
+
+/* Set: the dial turns the set colour, and a filled pin sits under the letter. */
+.dial.mark-set {
+  background: linear-gradient(180deg, var(--set-deep), var(--set) 25%, var(--set) 75%, var(--set-deep));
+  color: #fff;
+}
+
+.dial.mark-set .pin {
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+/* Loose: the loose colour, and a ring. */
+.dial.mark-loose {
+  background: linear-gradient(180deg, var(--loose-deep), var(--loose) 25%, var(--loose) 75%, var(--loose-deep));
+  color: #fff;
+}
+
+.dial.mark-loose .pin {
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2.5px solid #fff;
+}
+
+/* Dead: dark, and a dash. */
+.dial.mark-dead {
+  background: var(--dead);
+  box-shadow: inset 0 0 0 3px #2f3a50;
+  color: var(--dead-ink);
+}
+
+.dial.mark-dead .pin {
+  width: 14px;
+  height: 3px;
+  margin-left: -7px;
+  bottom: calc(var(--dial-size) * 0.1 + 4px);
+  border-radius: 2px;
+  background: var(--dead-ink);
+}
+
+/* A pick's dials turn over one after another as it is made. */
+.row.picked .dial {
+  animation: turn 0.45s both;
+}
+
+.row.picked .dial:nth-child(2) { animation-delay: 0.08s; }
+.row.picked .dial:nth-child(3) { animation-delay: 0.16s; }
+.row.picked .dial:nth-child(4) { animation-delay: 0.24s; }
+.row.picked .dial:nth-child(5) { animation-delay: 0.32s; }
+
+.notice {
+  min-height: 1.4em;
+  margin: 10px 0 6px;
+  text-align: center;
+  color: var(--alarm);
+  font-size: 14px;
+}
+
+.notice.checking {
+  color: var(--muted);
+}
+
+.retry {
+  margin-left: 4px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--brass);
+  color: #2a1e0b;
+  font: 700 13px/1 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+/* The keyboard: each key marked as the dials are, the pin above its letter. */
+.keyboard {
+  display: grid;
+  gap: 6px;
+}
+
+.keys {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+}
+
+.key {
+  position: relative;
+  flex: 0 1 36px;
+  min-width: 0;
+  height: var(--key-height);
+  padding: 8px 0 0;
+  border: 0;
+  border-radius: 6px;
+  background: #3a4558;
+  color: var(--text);
+  font: 600 15px/1 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 2px 0 #1e2533;
+}
+
+.key:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.key.wide {
+  flex-basis: 58px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.key::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 50%;
+}
+
+.key.mark-set {
+  background: var(--set);
+}
+
+.key.mark-set::after {
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.key.mark-loose {
+  background: var(--loose);
+}
+
+.key.mark-loose::after {
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  box-sizing: border-box;
+}
+
+.key.mark-dead {
+  background: var(--dead);
+  color: var(--dead-ink);
+  box-shadow: none;
+}
+
+.key.mark-dead::after {
+  width: 8px;
+  height: 2px;
+  margin-left: -4px;
+  top: 7px;
+  background: var(--dead-ink);
+}
+
+/* The lobby and the end of a vault. */
+
+.lobby,
+.end {
+  text-align: center;
+}
+
+.tagline {
+  margin: 4px 8px 18px;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.legend {
+  display: grid;
+  gap: 10px;
+  margin: 0 auto 22px;
+  width: fit-content;
+  text-align: left;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.legend-item .dial {
+  width: 44px;
+  height: 48px;
+  --dial-size: 44px;
+}
+
+.end {
+  margin-top: 4px;
+  padding: 14px 12px 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  animation: rise 0.4s 0.4s both;
+}
+
+.end h2 {
+  margin: 0 0 4px;
+  font-family: "Rockwell", "Roboto Slab", Georgia, serif;
+  font-size: 24px;
+}
+
+.end.opened h2 {
+  color: var(--set);
+}
+
+.end.jammed h2 {
+  color: var(--alarm);
+}
+
+.end p {
+  margin: 0 0 12px;
+}
+
+.choices {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 14px 0 8px;
+}
+
+.choice {
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #d4ad69, var(--brass) 55%, #a98140);
+  color: #2a1e0b;
+  font: 700 14px/1 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--brass-dark);
+}
+
+.choice:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--brass-dark);
+}
+
+.hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The record of the visit. */
+
+.stats {
+  margin: 10px auto 4px;
+  max-width: 320px;
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.figure {
+  display: grid;
+}
+
+.figure strong {
+  font-size: 22px;
+}
+
+.figure span {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.spread {
+  display: grid;
+  gap: 3px;
+}
+
+.bar {
+  display: grid;
+  grid-template-columns: 14px 1fr 24px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.bar .picks {
+  color: var(--muted);
+}
+
+.bar .fill {
+  height: 12px;
+  min-width: 2px;
+  border-radius: 3px;
+  background: var(--set);
+}
+
+.bar .count {
+  text-align: left;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-7px); }
+  40%, 80% { transform: translateX(7px); }
+}
+
+@keyframes click {
+  from { transform: scale(0.92); }
+  to { transform: scale(1); }
+}
+
+@keyframes turn {
+  0% { transform: rotateX(0); filter: brightness(1); }
+  50% { transform: rotateX(90deg); filter: brightness(0.6); }
+  100% { transform: rotateX(0); filter: brightness(1); }
+}
+
+@keyframes checking {
+  from { filter: brightness(1); }
+  to { filter: brightness(0.7); }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes alarm {
+  0% { background: var(--alarm); box-shadow: 0 0 12px var(--alarm); }
+  100% { background: #5a1f28; box-shadow: none; }
+}
+
+@media (max-height: 720px) {
+  .tumbler {
+    padding-top: 8px;
+  }
+
+  .title h1 {
+    margin-bottom: 6px;
+    font-size: 22px;
+  }
+
+  .plate {
+    margin-bottom: 6px;
+    padding: 4px 10px;
+  }
+
+  .door {
+    padding: 14px 12px;
+  }
+
+  .lock,
+  .row {
+    gap: 6px;
+  }
+
+  .notice {
+    margin: 6px 0 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row.picked .dial,
+  .row.typing.refused,
+  .row.typing.checking .dial.typed,
+  .dial.typed,
+  .end,
+  .door.jammed::before {
+    animation: none;
+  }
+}

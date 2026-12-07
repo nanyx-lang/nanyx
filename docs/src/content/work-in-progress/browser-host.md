@@ -11,12 +11,32 @@ web worker with the package's `static/` files beside it, titled and styled as th
 `nanyx run` serves the page and reloads it after a change, or restyles it after a change to a stylesheet, and
 `nanyx new --host nanyx.browser.host` starts
 one. How to use it is in [The browser host](../advanced/hosts#the-browser-host), and how it works in
-[Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section. Its first real app is the docs site's
-[Nim demo](/demos/nim) ([Demos](../deep-dives/demos)). This page keeps what it still lacks.
+[Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section. This page keeps what it still lacks.
 
 # Plan
 
-1. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
+1. **Nim**, [`examples/nim.page`](https://github.com/nanyx-lang/nanyx/tree/main/examples/nim.page), the [Nim demo](./nim-demo)'s
+   page: each player's strategy, Perfect, Random, Cheating or Human, is a context the game is played in, a human's
+   click among them, and a computer player moves after a pause, `later({ sleep(700ms); #computerMoves(round, moves) })`.
+   It is built, and served at `/demos/nim` from the first release that has it ([Demos](../deep-dives/demos)).
+2. **Lost Ping**, [`examples/lostping`](https://github.com/nanyx-lang/nanyx/tree/main/examples/lostping), the second
+   demo: an endless runner, the robot Ping jumping cables and ducking packets in a server room, played with keys or a
+   tap, on a tick each frame that `later` sends, with the tests of its rules in `nanyx test`. It is built, and the docs
+   site serves it at `/demos/lost-ping` from the first release that has it, which [Demos](/demos) then lists.
+3. **Stowage**, [`examples/stowage`](https://github.com/nanyx-lang/nanyx/tree/main/examples/stowage), the third demo:
+   a falling-crate puzzle, loads of crates lowered into a ship's hold and each full row shipped out, played with keys
+   or pads on a phone. Its loop ticks only when the load is due to fall,
+   `later({ sleep(Game.untilFall(game)); #tick(run) })`, so the page draws a view only for a fall or a key. It is built,
+   and `/demos/stowage` serves it from the first release that has it.
+4. **Glowworm**, [`examples/glowworm`](https://github.com/nanyx-lang/nanyx/tree/main/examples/glowworm), the fourth: a
+   worm crawling a grid in a cave, eating fireflies, steered with keys or a pad of buttons, on a tick only when it is
+   next due to crawl. It is built, and served at `/demos/glowworm` from the first release that has it.
+5. **Overdue**, [`examples/overdue`](https://github.com/nanyx-lang/nanyx/tree/main/examples/overdue), the fifth: a
+   first-person walk through a library at closing time, drawn in 3D with CSS transforms, finding stray books before the
+   doors lock. Its shelves, its books and its pad are lazy parts of the view, so a frame writes only the camera, the
+   clock and the lights, about 500 bytes, and on a phone its pad is held with `onPointerDown` and `onPointerUp`. It is
+   built, and served at `/demos/overdue` from the first release that has it.
+6. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
 Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s, and going back through an app's
@@ -28,16 +48,44 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   from: it needs a first message, which the host doesn't give. An `init` that may be a function under `Later`, or a
   message the host gives `update` before the first event, would do. The Nim demo starts with a human to move first for
   this reason: with a computer player first, nothing would start their move.
+- **Storage that outlives the page.** The host keeps nothing between visits: a game's record, such as the games played
+  and the streak of [Tumbler](https://github.com/nanyx-lang/nanyx/tree/main/examples/tumbler)'s client, lasts only as
+  long as the page. The host could provide [`KeyValue`](../stdlib/keyvalue), as the HTTP host does under `nanyx run`,
+  kept in the page's `localStorage`: the worker can't reach `localStorage` itself, so the runner would answer its
+  calls, as it does `fetch`'s, and a test gives it `keyvalue.inMemory`
+  ([#3861](https://github.com/nanyx-lang/nanyx/issues/3861)).
 - **What a request can carry.** A response's body is read as text, and its headers are those `fetch` lets a page see,
   which a server of another origin limits with CORS. A body that isn't text needs `nanyx.http` to have one.
 - **`Log`.** The plan had the host provide a `Log` that writes to the browser's console, but the standard library has
   no `Log` context yet. Until it has one, `dbg` is the way to the console.
-- **More events.** Only clicks and input have handlers. Others, such as a form's submit (which wants its default
-  prevented), a key press with its key, and focus, need `nanyx.html` attributes and the runner to listen for them; an
-  event whose data isn't text needs more than `eventTextLength` and `takeEventText` to pass it.
-- **Drawing large views.** Each view is written whole as JSON and patched whole into the page. A binary encoding, or a
-  diff the host works out itself and sends as patches, can come once it is measured to matter. An input's text over
-  64 KiB is cut short.
+- **More events.** Clicks, pointers pressed and let go, input and keys have handlers. Others, such as a form's submit
+  (which wants its default prevented) and focus, need `nanyx.html` attributes and the runner to listen for them; an
+  event whose data isn't text needs more than `eventTextLength` and `takeEventText` to pass it. A key handler is
+  given the key alone: the modifiers held with it (Shift is in the character), and whether it repeats, aren't passed
+  yet. Which keys keep their default is the page's rule, by the key and the focus, since the handler runs too late to
+  say; an app that wants a key's default kept, or prevented, has no say yet.
+- **A pointer that moves.** `onPointerDown` and `onPointerUp` say a pointer was pressed and let go, not where it is: a
+  first-person game's mouse-look wants the pointer locked to the page (`requestPointerLock`) and each move's
+  `movementX` and `movementY` given to `update`, and a drag wants each move's position. Both need an event that carries
+  numbers, which the host passes as text today, and a way to ask for the lock, which only a click may do.
+- **A tick each frame.** A game's tick is `later({ sleep(16ms); #tick })`, which isn't the page's animation frame.
+  Measured with Lost Ping in headless Chromium, about 1.2 KB of view a frame, the ticks of a deployed page come 16.6 ms
+  apart at the median and 20 ms at the 99th percentile, and in development, where the timeline keeps each step, 29 ms
+  at the 99th; the page patches a view in 0.1 ms. So a game moves by the time since its last tick, read from `ticks()`,
+  not by the tick. A game whose world moves in steps needn't tick each frame: Stowage sleeps until its load's next fall,
+  so it draws a view for each key and each fall, about eight a second played by a bot pressing seven keys a second and
+  little more than one a second left alone, of about 4 KB each, patched in 0.4 ms on average. Glowworm, which sleeps
+  until its worm is next due to crawl, 70ms to 150ms, crawls within 1 ms of when it is due nine times in ten,
+  deployed, and 13 ms late at the 99th percentile, which the next crawl makes up. A tick on
+  `requestAnimationFrame` from the host would line its frames up with the screen's, if that's ever seen to judder.
+- **A page that's hidden.** The worker's timers aren't the page's, so a game keeps ticking in a tab that's hidden. A
+  `visibilitychange` message, as a key's, would let it pause itself.
+- **Drawing large views.** A part marked `lazy` is drawn again only when its key changes ([Large
+  views](../advanced/hosts#large-views)); the rest of a view is written whole as JSON and patched whole into the page.
+  Later steps: `lazyOn(value, render)`, which compares a value with `Eq` rather than a key the app writes, once a value's
+  type can be hidden in the view ([Existential types](./existential-types)) or the host can compare values by their type
+  descriptions; and a diff the host works out itself and sends as patches, or a binary encoding, once they are measured to
+  matter. An input's text over 64 KiB is cut short.
 - **A page that isn't cross-origin isolated.** Without `SharedArrayBuffer` the worker can't block, and the page says so
   in place of the app. WebAssembly's JavaScript Promise Integration would let the host's wait suspend the module
   instead, on the page itself with no worker, where a browser supports it.

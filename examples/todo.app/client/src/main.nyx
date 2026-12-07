@@ -21,7 +21,7 @@ type Msg =
 def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
   match msg
     | #load ->
-      later({ answered(http.get("/api/todos"), type list(Todo), { todos -> #loaded(todos) }) })
+      later { answered(http.get("/api/todos"), type list(Todo)) { todos -> #loaded(todos) } }
       model
     | #loaded(todos) -> model with (todos = todos, problem = #none)
     | #typed(draft) -> model with (draft = draft)
@@ -30,19 +30,16 @@ def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
       match todos.titled(model.draft)
         | #some(title) ->
           def body = NewTodo(title = title) \json.encode \orCrash("a new todo is written as JSON")
-          later({ answered(http.post("/api/todos", body), type Todo, { todo -> #added(todo) }) })
+          later { answered(http.post("/api/todos", body), type Todo) { todo -> #added(todo) } }
           model with (draft = "")
         | #invalid(why) -> model with (problem = #some(why))
     | #added(todo) -> model with (todos = model.todos ++ [todo], problem = #none)
     | #finish(id) ->
-      later(
-        { answered(
-            http.post("/api/todos/{id}/done", "")
-            type Todo
-            { done -> #loaded(model.todos \list.map { t -> if t.id == id then done else t }) }
-          )
+      later {
+        answered(http.post("/api/todos/{id}/done", ""), type Todo) { done ->
+          #loaded(model.todos \list.map { t -> if t.id == id then done else t })
         }
-      )
+      }
 
       model
     | #failed(why) -> model with (problem = #some(why))
@@ -74,7 +71,7 @@ def view: Model -> Html(Msg) = { model ->
       button([onClick(#load)], [text("Show the todos")])
       ul([], model.todos \list.map(item))
       input(
-        [value(model.draft), placeholder("Something to do"), onInput({ draft -> #typed(draft) })]
+        [value(model.draft), placeholder("Something to do"), onInput { draft -> #typed(draft) }]
       )
       button([onClick(#add)], [text("Add")])
       ...if model.problem is #some(why) then [div([], [text(why)])] else []

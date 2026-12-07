@@ -74,10 +74,10 @@ def gameTree: int -> GameTree = { n ->
 }
 
 def showIndented: GameTree, int -> string = {
-  | #winner(p), _ -> p \show ++ " wins"
+  | #winner(p), _ -> "{p \show} wins"
   | #take(p, moves), indent ->
     def lines = moves \map { sticks, subtree ->
-      "\n" ++ string.repeat(" ", indent) ++ "{sticks} -> " ++ showIndented(subtree, indent + 2)
+      "\n{" " \repeat(indent)}{sticks} -> {showIndented(subtree, indent + 2)}"
     }
 
     p \show ++ lines \string.join("")
@@ -140,7 +140,7 @@ def exampleChoose = { [true, false] \map(exampleRound) } -- [#cheated(#bob), #wo
 
 -- Bob's choices, one per round: he flips a coin for each
 def bobsChoices: [Random] int -> list(bool) = { rounds ->
-  list.init(rounds, { _ -> random.coinToss() })
+  list.init(rounds) { _ -> random.coinToss() }
 }
 
 -- Scoreboard --------------------------------------------------------------

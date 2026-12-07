@@ -249,10 +249,14 @@ let private command (arguments: string list) : Shell -> int =
             | "--replay" :: file :: rest -> file, rest
             | _ -> null, rest
         let live, rest = takeFlag "--live" rest
+        let step, rest =
+            match rest with
+            | "--step" :: file :: rest -> file, rest
+            | _ -> null, rest
         let recordMode = if isNull record && isNull replay && not live then null else RecordMode(record, replay, live)
         let _, _, timings, host, path = options (null, false, false, null, []) rest
         fun shell ->
-            CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode, noTraces)
+            CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode, noTraces, step)
     | "build" :: rest ->
         let noInline, rest = takeFlag "--no-inline" rest
         let wat, rest = takeFlag "--wat" rest
@@ -286,9 +290,12 @@ let private command (arguments: string list) : Shell -> int =
         let filesInMemory, rest = takeFlag "--files-in-memory" rest
         let showOutput, rest = takeFlag "--show-output" rest
         let noTraces, rest = takeFlag "--no-traces" rest
+        let coverage, rest = takeFlag "--coverage" rest
+        let stdlib, rest = takeFlag "--stdlib" rest
+        let impacted, rest = takeFlag "--impacted" rest
         let _, release, timings, _, path = options (null, false, false, null, []) rest
         fun shell ->
-            CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput, noTraces)
+            CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput, noTraces, coverage = coverage, stdlib = stdlib, impacted = impacted)
     | "pull" :: path -> fun shell -> CliCommands.PullIn(shell, Array.ofList path)
     | "traces" :: rest ->
         // `--format <format>` and `--dbg-to <file>`, wherever they are, as the command line's parser takes them.
@@ -404,6 +411,10 @@ let nanyxWatching (stop: Threading.CancellationToken) (directory: string) (argum
         File.Delete inputFile
 
 /// `nanyxInUntil`, with the environment variables `variables`.
+/// `nanyxIn` until `stop` is cancelled, which stops what the command is doing, as a watch stops a run when a file changes.
+let nanyxInStopping (stop: Threading.CancellationToken) (directory: string) (arguments: string list) : RunOutcome =
+    inProcessWith (Some(testStore ())) None stop directory "" [] (command arguments)
+
 let nanyxInUntilWith (stop: Threading.CancellationToken) (directory: string) (variables: (string * string) list) (arguments: string list) : RunOutcome =
     inProcessWith None None stop directory "" variables (command arguments)
 
@@ -509,9 +520,18 @@ let connectToDebugger (program: ChildProcess) (portFile: string) (seconds: float
             Threading.Thread.Sleep 50
         if not (File.Exists portFile) then
             failwith $"The debugger wrote no port to {portFile} in {seconds} seconds"
-        match Int32.TryParse(File.ReadAllText portFile) with
+        // The file is moved into place whole, but may be held a moment longer just after, as a virus scanner on Windows
+        // holds a file it has just seen be made (#3727): it is read again until it can be.
+        let rec written () =
+            try
+                File.ReadAllText portFile
+            with :? IOException when DateTime.UtcNow < deadline ->
+                Threading.Thread.Sleep 50
+                written ()
+        let text = written ()
+        match Int32.TryParse text with
         | true, port -> new Net.Sockets.TcpClient("127.0.0.1", port)
-        | false, _ -> failwith $"The debugger wrote no port, but: {File.ReadAllText portFile}"
+        | false, _ -> failwith $"The debugger wrote no port, but: {text}"
     with _ ->
         program.Dispose()
         reraise ()
@@ -628,6 +648,9 @@ let private docExampleKind (page: string) (line: int) (info: string) =
     | [ "nanyx"; "fragment" ] -> Fragment
     | [ "nanyx"; "unformatted" ] -> Unformatted
     | [ "nanyx"; tag ] when tag.StartsWith "skip=#" -> Skip(int (tag.Substring "skip=#".Length))
+    // A test block in a doc comment, which a page shows inside a doc comment fenced with four backticks: the doc comment
+    // is the example, and the block is part of it.
+    | "nanyx" :: test :: _ when test = "test" || test.StartsWith "test(" -> Fragment
     | _ -> failwith $"{page}:{line}: a docs example's fence is ```nanyx, ```nanyx fragment, ```nanyx skip=#<issue> or ```nanyx unformatted, not ```{info}"
 
 /// The ```nanyx blocks of the page at `path`, by the line of their opening fence.

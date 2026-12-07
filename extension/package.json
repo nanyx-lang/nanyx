@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.72",
+  "version": "0.9.86",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -126,9 +126,36 @@
           "id": "nanyx.traces",
           "name": "Traces"
         }
+      ],
+      "debug": [
+        {
+          "type": "webview",
+          "id": "nanyx.timeline",
+          "name": "Timeline"
+        },
+        {
+          "id": "nanyx.timelineModel",
+          "name": "Timeline model"
+        }
       ]
     },
     "commands": [
+      {
+        "command": "nanyx.timeline.debugUpdate",
+        "title": "Nanyx: Debug this update"
+      },
+      {
+        "command": "nanyx.timeline.setAddress",
+        "title": "Nanyx: Set the address of the Timeline's app"
+      },
+      {
+        "command": "nanyx.timeline.replayFromStart",
+        "title": "Nanyx: Replay from start"
+      },
+      {
+        "command": "nanyx.timeline.save",
+        "title": "Nanyx: Save the app's timeline"
+      },
       {
         "command": "nanyx.startLiveMode",
         "title": "Nanyx: Start live mode",
@@ -137,6 +164,26 @@
       {
         "command": "nanyx.stopLiveMode",
         "title": "Nanyx: Stop live mode",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "nanyx.startLiveRun",
+        "title": "Nanyx: Start live run",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveRun",
+        "title": "Nanyx: Stop live run",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "nanyx.startLiveTests",
+        "title": "Nanyx: Start live tests",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveTests",
+        "title": "Nanyx: Stop live tests",
         "icon": "$(debug-stop)"
       },
       {
@@ -220,6 +267,10 @@
         "command": "nanyx.traces.refresh",
         "title": "Nanyx: Refresh traces",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "nanyx.toggleCoverage",
+        "title": "Nanyx: Show or hide test coverage"
       }
     ],
     "keybindings": [
@@ -292,13 +343,23 @@
           "group": "inline"
         },
         {
-          "command": "nanyx.startLiveMode",
-          "when": "view == nanyx.live && viewItem == liveOff",
+          "command": "nanyx.startLiveRun",
+          "when": "view == nanyx.live && viewItem == liveRunOff",
           "group": "inline"
         },
         {
-          "command": "nanyx.stopLiveMode",
-          "when": "view == nanyx.live && viewItem == liveOn",
+          "command": "nanyx.startLiveTests",
+          "when": "view == nanyx.live && viewItem == liveTestsOff",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.stopLiveRun",
+          "when": "view == nanyx.live && viewItem == liveRunOn",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.stopLiveTests",
+          "when": "view == nanyx.live && viewItem == liveTestsOn",
           "group": "inline"
         },
         {
@@ -467,6 +528,16 @@
           ],
           "default": "dbg",
           "markdownDescription": "What a live run shows in the editor. **Live mode** in the Nanyx sidebar and **Nanyx: Toggle showing every value** switch it."
+        },
+        "nanyx.timeline.address": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The address `nanyx run` serves the browser app at whose timeline the **Timeline** view shows, as `http://localhost:3000/`. Empty, it is the address live mode's task serves the app at, or else the browser host's, `http://localhost:3000/`. **Nanyx: Set the address of the Timeline's app** sets it."
+        },
+        "nanyx.testing.coverage": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Record which lines each test runs (`nanyx test --coverage`) when tests run from the Testing view or in live mode, and mark each line beside it: green when only passing tests ran it, red when a failing test ran it, grey when no test ran it, and a cross where a test failed. Live mode then re-runs, on each save, the tests of the whole script or package that the change reaches (`nanyx test --impacted`); off, it re-runs the saved file's own tests. **Run with Coverage** records it whatever this says. Needs compiler 0.79.0 or later."
         }
       }
     },
@@ -499,6 +570,36 @@
           "light": "editorInlayHint.background",
           "highContrast": "editorInlayHint.background",
           "highContrastLight": "editorInlayHint.background"
+        }
+      },
+      {
+        "id": "nanyx.coveragePassed",
+        "description": "The mark in the overview ruler of a line only passing tests ran.",
+        "defaults": {
+          "dark": "#3FB950",
+          "light": "#1A7F37",
+          "highContrast": "#3FB950",
+          "highContrastLight": "#1A7F37"
+        }
+      },
+      {
+        "id": "nanyx.coverageFailed",
+        "description": "The mark in the overview ruler of a line a failing test ran, and of a line a test failed at.",
+        "defaults": {
+          "dark": "#F85149",
+          "light": "#CF222E",
+          "highContrast": "#F85149",
+          "highContrastLight": "#CF222E"
+        }
+      },
+      {
+        "id": "nanyx.coverageNotRun",
+        "description": "The mark in the overview ruler of a line that can run and that no test ran.",
+        "defaults": {
+          "dark": "#8B949E80",
+          "light": "#6E778180",
+          "highContrast": "#8B949E80",
+          "highContrastLight": "#6E778180"
         }
       }
     ],
@@ -577,6 +678,10 @@
               "replay": {
                 "type": "string",
                 "description": "Replay the recording in this file, made by nanyx run --record of the same program: the session reads what the recorded run read, and can step backwards."
+              },
+              "step": {
+                "type": "string",
+                "description": "Debug the recorded step of a browser app's timeline in this file, which the Timeline view's Debug this update writes: its update runs once, on the model before the step and its message, and the session can step backwards."
               },
               "console": {
                 "type": "string",

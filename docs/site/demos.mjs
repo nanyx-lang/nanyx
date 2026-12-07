@@ -1,111 +1,132 @@
-// The demos, programs for the browser host that the site serves under `/demos` (`src/pages/demos/`): each is a
-// package under `docs/demos/`, which the build builds with the compiler release the playground runs
-// (`playgroundRelease`), as Vercel, which builds the site, has no .NET SDK to build the compiler. It fetches that
-// release's command-line `nanyx` for the platform it builds on, keeps it in `node_modules/.cache` from one build to
-// the next, runs `nanyx build` in each demo's directory, and copies what that writes, the module, the runner's
-// scripts and the package's static files, into `public/demos/<name>/`. The site's page for a demo starts the
-// runner's `nanyx-page.js` from there, cross-origin isolated (`vercel.json`). To build them for `npm run dev`:
+// The demos, browser apps from the repository's `examples` directory that the site serves under `/demos`, each a page of
+// its own, cross-origin isolated (`vercel.json`) since the browser host's worker waits with `Atomics.wait`. Vercel, which
+// builds the site, has no .NET SDK, so the Compiler workflow builds them, with the compiler it has just tested, into a
+// compiler release's `nanyx-demos.zip` asset, a directory for each demo, named as `demos` names it, holding what
+// `nanyx build` wrote. The site's build unpacks the asset of the release the playground runs (`playgroundRelease`) into
+// `public/demos`, so a demo runs on the same release as the playground; a release without the asset, or without a demo
+// in it, has none, and `/demos` lists only the demos there are. To unpack them for `npm run dev`:
 //
 //   node site/demos.mjs
 //
-// To build them with a compiler you built yourself, set `NANYX_CLI` to its `nanyx` executable.
+// To try demos you built yourself, set `NANYX_DEMOS_ZIP` to the path of a zip laid out as the asset is. The Compiler
+// workflow asks which packages to build with `node site/demos.mjs list`, which prints each demo's name and package.
 
-import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, normalize, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { gunzipSync } from "node:zlib";
-import { playgroundRelease, unzip } from "./playground-compiler.mjs";
-
-const docs = dirname(dirname(fileURLToPath(import.meta.url)));
-const demos = join(docs, "demos");
-const served = join(docs, "public", "demos");
-const cache = join(docs, "node_modules", ".cache", "nanyx-cli");
-
-/** The release asset of the command-line compiler for the platform this runs on, and the name of its executable. */
-function platformAsset(release) {
-  const arch = { x64: "x64", arm64: "arm64" }[process.arch];
-  const os = { linux: "linux", darwin: "osx", win32: "win" }[process.platform];
-  if (!arch || !os || (os === "win" && arch !== "x64"))
-    throw new Error(`no release of the compiler runs on ${process.platform} ${process.arch}`);
-  return os === "win"
-    ? { name: `nanyx-${release}-win-x64.zip`, executable: "nanyx.exe" }
-    : { name: `nanyx-${release}-${os}-${arch}.tar.gz`, executable: "nanyx" };
-}
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { assetUrl, playgroundRelease, unzip, writeFiles } from "./playground-compiler.mjs";
+import { repository } from "./repository.mjs";
 
 /**
- * The files in `tar`, an uncompressed tar archive's bytes, as `[path, bytes, mode]`. Only what `tar` writes for a
- * directory of plain files is read: regular files and directories, with GNU long names and ustar prefixes.
- *
- * @param {Buffer} tar
- * @returns {[string, Buffer, number][]}
+ * The demos: each one's name, the last part of its URL, `/demos/<name>`; its package, from the repository's root; its
+ * title; and what it shows, for the list on `/demos`.
  */
-export function untar(tar) {
-  /** @type {[string, Buffer, number][]} */
-  const files = [];
-  let offset = 0;
-  let longName = null;
-  const field = (start, length) => tar.toString("utf8", offset + start, offset + start + length).replace(/\0.*$/s, "");
-  while (offset + 512 <= tar.length && tar[offset] !== 0) {
-    const size = parseInt(field(124, 12).trim() || "0", 8);
-    const type = String.fromCharCode(tar[offset + 156] || 48);
-    const prefix = field(345, 155);
-    const name = longName ?? (prefix ? `${prefix}/${field(0, 100)}` : field(0, 100));
-    const data = tar.subarray(offset + 512, offset + 512 + size);
-    longName = null;
-    if (type === "L") longName = data.toString("utf8").replace(/\0.*$/s, "");
-    else if (type === "0" || type === "\0") files.push([name.replace(/^\.\//, ""), Buffer.from(data), parseInt(field(100, 8).trim() || "644", 8)]);
-    offset += 512 + Math.ceil(size / 512) * 512;
+export const demos = [
+  {
+    name: "nim",
+    package: "examples/nim.page",
+    title: "Nim",
+    description:
+      "Two players take 1, 2 or 3 sticks from a heap, and whoever takes the last one wins. Each player is a strategy, " +
+      "Perfect, Random, Cheating or you, and a strategy is a context the game is played in. Check moves catches a cheat.",
+  },
+  {
+    name: "lost-ping",
+    package: "examples/lostping",
+    title: "Lost Ping",
+    description:
+      "An endless runner: the robot Ping has lost the connection and runs through a server room to find it, jumping " +
+      "tangled cables and ducking dropped packets. Keys, or a tap, play it.",
+  },
+  {
+    name: "stowage",
+    package: "examples/stowage",
+    title: "Stowage",
+    description:
+      "A falling-crate puzzle: the crane lowers loads of crates into a ship's hold, and every row they fill is " +
+      "shipped out. Slide, turn and drop them with the keys, or the pads on a phone.",
+  },
+  {
+    name: "glowworm",
+    package: "examples/glowworm",
+    title: "Glowworm",
+    description:
+      "A worm crawls through a dark cave eating fireflies, a segment longer and a little faster for each one, until it " +
+      "runs into the wall or its own tail. The arrows or WASD steer it, and on a phone, a pad of buttons.",
+  },
+  {
+    name: "overdue",
+    package: "examples/overdue",
+    title: "Overdue",
+    description:
+      "A walk through a library at closing time, drawn in 3D with CSS: find the eight stray books and bring them back " +
+      "to the returns desk before the doors lock. WASD and the arrows walk and turn, and on a phone, a pad to hold.",
+  },
+];
+
+/** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */
+const target = join(repository, "docs", "public", "demos");
+const marker = join(target, "release.json");
+
+/** The asset a release carries its demos in. */
+const asset = "nanyx-demos.zip";
+
+/**
+ * `files`, a demos zip's, with each demo's page given a `<base>` of its own directory: a demo's page is served at
+ * `/demos/<name>`, with no slash after it, where the scripts beside it, which it names relative to itself, would be
+ * looked for in `/demos`.
+ *
+ * @param {[string, Buffer][]} files
+ * @returns {[string, Buffer][]}
+ */
+export function based(files) {
+  return files.map(([path, bytes]) => {
+    const [name, file] = path.split("/");
+    if (file !== "index.html" || path !== `${name}/${file}`) return [path, bytes];
+    const page = bytes.toString("utf8");
+    if (!page.includes("<head>")) throw new Error(`${path} has no <head> to give a <base>`);
+    return [path, Buffer.from(page.replace("<head>", `<head>\n    <base href="/demos/${name}/">`), "utf8")];
+  });
+}
+
+/** The demos whose files the build unpacked, in the order `demos` gives them, for `/demos` to list. */
+export function unpackedDemos() {
+  return demos.filter((demo) => existsSync(join(target, demo.name, "program.json")));
+}
+
+/** Unpacks the demos of the release the playground runs, or of `NANYX_DEMOS_ZIP`, into `public/demos`. */
+export async function unpackDemos() {
+  const local = process.env.NANYX_DEMOS_ZIP;
+  if (local) {
+    writeFiles(target, based(unzip(readFileSync(local))));
+    writeFileSync(marker, JSON.stringify({ release: null, from: local }) + "\n");
+    console.log(`The demos are ${local}: ${unpackedDemos().map((demo) => demo.name).join(", ") || "none"}.`);
+    return;
   }
-  return files;
-}
-
-/** Writes `files` under `target`, refusing a path that would land outside it. */
-function writeFiles(target, files) {
-  rmSync(target, { recursive: true, force: true });
-  for (const [name, bytes, mode] of files) {
-    const path = normalize(join(target, name));
-    if (!path.startsWith(target + sep)) throw new Error(`the archive's file ${name} is outside the directory it unpacks to`);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, bytes);
-    if (mode !== undefined) chmodSync(path, mode);
-  }
-}
-
-/** The `nanyx` executable of the release the playground runs, fetched and unpacked unless it already is. */
-async function releasedCompiler(release) {
-  const asset = platformAsset(release);
-  const target = join(cache, release);
-  const executable = join(target, asset.executable);
-  if (existsSync(executable)) return executable;
-  const url = `https://github.com/nanyx-lang/nanyx/releases/download/compiler%2F${release}/${asset.name}`;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  writeFiles(target, asset.name.endsWith(".zip") ? unzip(bytes) : untar(gunzipSync(bytes)));
-  console.log(`The demos' compiler is release ${release}, from ${url}.`);
-  return executable;
-}
-
-/** Builds each demo under `docs/demos/` and puts what it serves in `public/demos/<name>/`. */
-export async function buildDemos() {
-  const compiler =
-    process.env.NANYX_CLI || (playgroundRelease === null ? null : await releasedCompiler(playgroundRelease));
-  rmSync(served, { recursive: true, force: true });
-  if (compiler === null) {
+  if (playgroundRelease === null) {
+    rmSync(target, { recursive: true, force: true });
     console.log("No compiler release is named for the playground (site/playground-compiler.mjs), so there are no demos.");
     return;
   }
-  for (const name of readdirSync(demos)) {
-    const directory = join(demos, name);
-    if (!readdirSync(directory).some((file) => file.endsWith(".nyxp"))) continue;
-    execFileSync(compiler, ["build"], { cwd: directory, stdio: "inherit" });
-    const out = join(directory, "out");
-    const program = JSON.parse(readFileSync(join(out, "program.json"), "utf8"));
-    // The site's page for the demo stands in for the runner's own `index.html`.
-    cpSync(out, join(served, name), { recursive: true, filter: (path) => path !== join(out, "index.html") });
-    console.log(`Built the demo ${name}, ${program.module}, into public/demos/${name}.`);
+  if (existsSync(marker) && JSON.parse(readFileSync(marker, "utf8")).release === playgroundRelease) {
+    console.log(`The demos are release ${playgroundRelease}'s, already unpacked.`);
+    return;
   }
+  const url = assetUrl(playgroundRelease, asset);
+  const response = await fetch(url);
+  // A release made before the demos were built has no such asset: the site then has no demos.
+  if (response.status === 404) {
+    rmSync(target, { recursive: true, force: true });
+    console.log(`Release ${playgroundRelease} has no ${asset}, so there are no demos.`);
+    return;
+  }
+  if (!response.ok) throw new Error(`${url}: ${response.status} ${response.statusText}`);
+  writeFiles(target, based(unzip(Buffer.from(await response.arrayBuffer()))));
+  writeFileSync(marker, JSON.stringify({ release: playgroundRelease }) + "\n");
+  console.log(`The demos are release ${playgroundRelease}'s, from ${url}: ${unpackedDemos().map((demo) => demo.name).join(", ") || "none"}.`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await buildDemos();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  if (process.argv[2] === "list") for (const demo of demos) console.log(`${demo.name} ${demo.package}`);
+  else await unpackDemos();
+}

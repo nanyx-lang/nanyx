@@ -1,0 +1,49 @@
+---
+// The demos: the browser apps the build unpacked from the release the playground runs (`site/demos.mjs`), each a link
+// to its own page, `/demos/<name>`, which loads afresh, not through the client router, so that it is cross-origin
+// isolated. A demo the release didn't build isn't listed.
+import Base from "@/layouts/Base.astro";
+import Header from "@/components/Header.astro";
+import { unpackedDemos } from "../../../site/demos.mjs";
+
+const repository = "https://github.com/nanyx-lang/nanyx/tree/main/";
+const shown = unpackedDemos();
+---
+
+<Base title="Demos · Nanyx" description="Apps written in Nanyx, running in the browser.">
+  <Header sidebar={false} />
+  <main class="mx-auto max-w-3xl px-6 py-12">
+    <h1 class="mb-4 text-4xl font-bold">Demos</h1>
+    <p class="mb-8 text-muted-foreground">
+      Apps written in Nanyx that run in your browser, each on the{" "}
+      <a class="text-primary underline" href="/docs/advanced/hosts#the-browser-host">browser host</a>, with its source in
+      the repository.
+    </p>
+    {
+      shown.length === 0 ? (
+        <p class="text-muted-foreground">There are no demos in this build of the site yet.</p>
+      ) : (
+        <ul class="space-y-6">
+          {shown.map((demo) => (
+            <li>
+              <h2 class="text-2xl font-semibold">
+                <a class="text-primary underline" href={`/demos/${demo.name}`} data-astro-reload>
+                  {demo.title}
+                </a>
+              </h2>
+              <p class="mt-1">{demo.description}</p>
+              <p class="mt-1 text-sm text-muted-foreground">
+                Source: <a class="underline" href={repository + demo.package}>{demo.package}</a>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+    <p class="mt-10 text-sm text-muted-foreground">
+      Some examples need a server, which this site can't run. One is{" "}
+      <a class="underline" href={repository + "examples/tumbler"}>Tumbler</a>, a word-guessing game whose server keeps the
+      words, so its page never has them: run <code>nanyx run --watch</code> in its directory to play it.
+    </p>
+  </main>
+</Base>

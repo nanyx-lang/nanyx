@@ -119,6 +119,40 @@ let ``A change to a source file builds the program again, for the page to reload
     Assert.Contains("The build failed, so the page keeps the last one.", outcome.StandardError)
     Assert.Equal(0, outcome.ExitCode)
 
+/// The shape hashes the module `nanyx run` serves holds, the model's and the message's, as its custom section
+/// `nanyx.shapes` holds them: 16 hexadecimal digits each, one to a line.
+let private shapes (client: HttpClient) =
+    let wasm = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+    let name = Text.Encoding.UTF8.GetBytes "nanyx.shapes"
+    let at = wasm |> Array.windowed name.Length |> Array.findIndex ((=) name)
+    Text.Encoding.UTF8.GetString(wasm, at + name.Length, 33).Split('\n') |> List.ofArray
+
+[<Fact>]
+let ``nanyx run builds for development, with the shape hashes of the model and the message, and hears the page's replays and reloads`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writeApp directory.Path port counter
+    let main = Path.Combine(directory.Path, "src", "main.nyx")
+    let outcome =
+        serving directory.Path port (fun client ->
+            let first = shapes client
+            Assert.All(first, fun hash -> Assert.Matches("^[0-9a-f]{16}$", hash))
+            // A case added to the message changes its hash, and not the model's.
+            File.WriteAllText(main, counter.Replace("type Msg = #increment | #decrement", "type Msg = #increment | #decrement | #reset").Replace("    | #decrement -> count - 1", "    | #decrement -> count - 1\n    | #reset -> 0"))
+            waitForBuild client "2"
+            let second = shapes client
+            Assert.Equal(first.[0], second.[0])
+            Assert.NotEqual<string>(first.[1], second.[1])
+            // Asked to replay from the start, it counts the replay, and it prints what the page's reload did.
+            let post (path: string) (body: string) = client.PostAsync(path, new StringContent(body)).GetAwaiter().GetResult().Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            Assert.Equal("0", (get client SiteServer.replayPath).Content.ReadAsStringAsync().GetAwaiter().GetResult())
+            Assert.Equal("1", post SiteServer.replayPath "")
+            Assert.Equal("1", (get client SiteServer.replayPath).Content.ReadAsStringAsync().GetAwaiter().GetResult())
+            post SiteServer.reloadedPath "Kept the model" |> ignore)
+    Assert.Contains("Replaying from the start: the page reloads.", outcome.StandardError)
+    Assert.Contains("[reload] Kept the model", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)
+
 [<Fact>]
 let ``A change to a static file is copied beside the page with no build: a stylesheet restyles it, and another file reloads it (#3775)`` () =
     use directory = new TempDirectory()
@@ -204,3 +238,56 @@ let ``nanyx new --host nanyx.browser.host makes a counter that nanyx run serves`
             Assert.Equal($"""{{"module":"acme.counter.wasm","settings":{{"port":{port},"title":"","stylesheets":[]}}}}""", (get client "/program.json").Content.ReadAsStringAsync().GetAwaiter().GetResult().Trim())
             Assert.Equal(HttpStatusCode.OK, (get client "/acme.counter.wasm").StatusCode))
     Assert.Equal(0, outcome.ExitCode)
+
+/// A saved timeline of a counter, saved by a build whose types have the shape hashes `shapes`, of two increments.
+let private timelineFile (shapes: string list) =
+    let hashes = shapes |> List.map (fun hash -> $"\"{hash}\"") |> String.concat ", "
+    $$"""{ "format": "nanyx-timeline", "version": 1, "shapes": [{{hashes}}], "saved": "(dropped=false,messages=[(message=#value(#increment),raw=\"[]\"),(message=#value(#increment),raw=\"[]\")])" }"""
+
+[<Fact>]
+let ``nanyx run --replay opens a saved timeline that fits the build, which the page asks for`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writeApp directory.Path port counter
+    // The shapes of the app's types, as a development build writes them.
+    let mutable built = []
+    serving directory.Path port (fun client -> built <- shapes client) |> ignore
+    // Nothing is opened without --replay.
+    serving directory.Path port (fun client -> Assert.Equal("", (get client SiteServer.openedPath).Content.ReadAsStringAsync().GetAwaiter().GetResult())) |> ignore
+    let file = timelineFile built
+    File.WriteAllText(Path.Combine(directory.Path, "counter.nyxtimeline"), file)
+    let outcome =
+        servingWith [] [ "--replay"; "counter.nyxtimeline" ] directory.Path port (fun client ->
+            let opened = get client SiteServer.openedPath
+            Assert.StartsWith("application/json", header opened "Content-Type")
+            Assert.Equal(file, opened.Content.ReadAsStringAsync().GetAwaiter().GetResult()))
+    Assert.Contains("open it to see the timeline, paused at its last step", outcome.StandardError)
+    Assert.Equal(0, outcome.ExitCode)
+
+[<Fact>]
+let ``A timeline another build's types saved is refused, and opened with --live`` () =
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writeApp directory.Path port counter
+    let file = timelineFile [ "0000000000000000"; "0000000000000000" ]
+    File.WriteAllText(Path.Combine(directory.Path, "other.nyxtimeline"), file)
+    let refused = nanyxIn directory.Path [ "run"; "--replay"; "other.nyxtimeline" ]
+    Assert.Equal(1, refused.ExitCode)
+    Assert.Contains("error NYX0320: Recording of another program", refused.StandardError)
+    Assert.Contains("give --live to read them as this build's types are", refused.StandardError)
+    let live =
+        servingWith [] [ "--replay"; "other.nyxtimeline"; "--live" ] directory.Path port (fun client ->
+            Assert.Equal(file, (get client SiteServer.openedPath).Content.ReadAsStringAsync().GetAwaiter().GetResult()))
+    Assert.Equal(0, live.ExitCode)
+
+[<Fact>]
+let ``A file that isn't a saved timeline, or isn't there, isn't opened`` () =
+    use directory = new TempDirectory()
+    writeApp directory.Path (freePort ()) counter
+    File.WriteAllText(Path.Combine(directory.Path, "notes.txt"), "not a timeline")
+    let notOne = nanyxIn directory.Path [ "run"; "--replay"; "notes.txt" ]
+    Assert.Equal(1, notOne.ExitCode)
+    Assert.Contains("error NYX0322: Unreadable recording", notOne.StandardError)
+    Assert.Contains("notes.txt can't be opened: it isn't a saved timeline of a browser app", notOne.StandardError)
+    let missing = nanyxIn directory.Path [ "run"; "--replay"; "missing.nyxtimeline" ]
+    Assert.Contains("there is no timeline at missing.nyxtimeline", missing.StandardError)

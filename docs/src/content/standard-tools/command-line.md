@@ -8,7 +8,7 @@ order: 0
 and is the language server for editors. `nanyx --help` lists its commands, and `nanyx <command> --help` describes one.
 
 ```text
-nanyx run [--check-memory | --memory | --profile <file> | --debug [--dap-port <port> [--dap-port-file <file>]] | --record <file> | --replay <file> [--live]] [--timings] [--host <host>] [--dbg-to <file> [--show-values]] [--files-in-memory] [--watch [--no-replay]] [<file.nyx | package>] [--] [<arguments>]
+nanyx run [--check-memory | --memory | --profile <file> | --debug [--dap-port <port> [--dap-port-file <file>]] [--step <file>] | --record <file> | --replay <file> [--live]] [--timings] [--host <host>] [--dbg-to <file> [--show-values]] [--files-in-memory] [--watch [--no-replay]] [<file.nyx | package>] [--] [<arguments>]
 nanyx check [--timings] [--host <host>] [<file.nyx | package>]
 nanyx build [--out <path>] [--release] [--core] [--wat] [--locked] [--timings] [--host <host>] [<package>]
 nanyx wasm <file.nyx> [--out <path>] [--release] [--wat]
@@ -36,6 +36,14 @@ nanyx --version
 A _package_ here is a package's directory or its `.nyxp` manifest. Where a command takes one and you give none, it
 uses the package the current directory is in: the manifest in that directory or the nearest directory above it. A
 path that ends in `.nyx` is a script, run or checked on its own (see [Files and projects](../getting-started/files-and-projects)).
+
+A [project](../tour/packages#projects)'s directory, one with a `.nyxproj` and no `.nyxp`, or its `.nyxproj` file, can
+be given in place of a package. `nanyx check`, `nanyx build`, `nanyx test` and `nanyx pull` then work on each of its
+packages in turn, each after those of them it depends on, and end by saying how many they did or which failed; an
+option for one package's output, `nanyx build --out` or `--host`, or `nanyx test --format json`, `--list`, `--debug`,
+`--dbg-to` or `--replay`, is refused there. `nanyx test --coverage` and `--impacted` work on each package, each keeping
+its own coverage, so `--impacted` runs the tests a change reaches in each. `nanyx run` runs the package the project's
+`run` names, and says so when it names none.
 
 # Running and checking code
 
@@ -112,8 +120,9 @@ change how `nanyx` runs a program, such as `--debug`, `--check-memory` or `--rec
 | `--debug` | Runs the program under the [debugger](./debugger): built with debug probes, it speaks the Debug Adapter Protocol on standard input and output, for an editor such as VS Code, which stops it at breakpoints, steps it and shows its stack and variables. What the program writes goes to the editor, and its input is empty. It can't be given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`, and it can be given with `--record` or `--replay` ([A recorded run](./debugger#a-recorded-run)). A program that is served is served under the debugger, each request a thread, answered one at a time ([A served program](./debugger#a-served-program)). |
 | `--dap-port <port>` | With `--debug`, speaks the protocol on that port of 127.0.0.1 instead of standard input and output, for one editor to connect to, and gives the program this process's standard streams, so that run in a terminal, it reads and writes there (see [In a terminal](./debugger#in-a-terminal)). 0 has the system choose the port, which is written to standard error. A port out of range, or the flag without `--debug`, is an error. |
 | `--dap-port-file <file>` | With `--dap-port`, writes the port the debugger listens on to `<file>` too, whole, for the editor that started it, or, if the debugger doesn't start, as when the program doesn't build, `error: ` and the first error, for the editor to show. |
+| `--step <file>` | With `--debug`, for a browser app's package, debugs one step of its timeline, in `<file>`, which the editor's Timeline view writes, rather than serving the app: its `update` runs once, on the model before the step and its message, with its effects answered from what the step recorded, and the session can step backwards in it ([A browser app's update](./debugger#a-browser-apps-update)). Without `--debug`, or for a script or a program that doesn't run in a page, it is an error. |
 | `--record <file>` | Records the run to `<file>`: everything the program reads from outside, its arguments, environment variables, files, the time, random numbers and HTTP responses, so that `--replay` runs it again exactly ([Recording and replay](./recording)). The recording holds everything read, in full, which the command says when it starts. With `--debug`, the debugger records the run it debugs ([A recorded run](./debugger#a-recorded-run)). It can't be given with `--profile`, `--check-memory`, `--memory` or `--dbg-to`, nor for a program that is served. |
-| `--replay <file>` | Runs the program again from the recording in `<file>`, made by `--record` of the same program on this compiler: each read is answered from it, whatever the files, the environment and the clock hold now, and the program stops where it asks for something the recording doesn't hold. It writes what the recorded run wrote to standard output and standard error, and nothing else reaches outside. With `--debug`, the debugger runs the replay, as often as you like. The same flags can't be given with it as with `--record`. |
+| `--replay <file>` | Runs the program again from the recording in `<file>`, made by `--record` of the same program on this compiler: each read is answered from it, whatever the files, the environment and the clock hold now, and the program stops where it asks for something the recording doesn't hold. It writes what the recorded run wrote to standard output and standard error, and nothing else reaches outside. With `--debug`, the debugger runs the replay, as often as you like. The same flags can't be given with it as with `--record`. For a browser app, `<file>` is a timeline saved from its page, which the page opens, replaying its messages and pausing at the last step ([Saving a timeline](../advanced/hosts#saving-a-timeline)). |
 | `--live` | With `--replay`, goes on live where the program asks for something the recording doesn't hold, or the recording ends, rather than stopping: from that call on, each read is made for real, with the state the replay reached, and where it went live is written to standard error, with the program's stack there. The program may have changed since the recording was made ([Going on live](./recording#going-on-live)). Without `--replay`, or with `--debug`, it is an error. |
 | `--no-traces` | For a served program, keeps no trace of its requests (see below). |
 | `--show-values` | With `--dbg-to`, writes to its file each value the program's own code binds or gives too, a line whose `kind` is `value`: each `def` that isn't a function, at the `def`, or at the value of one at the top level; each statement whose value isn't `()`, a block's last among them and a script's top-level ones; and the body of a lambda that isn't a block. A value of a type `dbg` couldn't write is written by its type, `<value of MArray(int)>`, and a sequence always is, `<sequence of int>`, so that writing it never runs it. Only the code of the script, or of the package's own files, is shown, not the library's. Before the program runs, it writes a line whose `kind` is `function` for each function of those files, a top-level def's, a local one's or a lambda, with where it starts and ends, `line`, `column`, `endLine` and `endColumn`, from 1, the end just after its last character, and the `name` of the def it is the value of, if it is one; as the program runs, a line whose `kind` is `entered`, with no `value`, the first time it enters each, where it starts. So a tool knows which functions ran, though one that ran may have shown no value. It is how the editor's [live mode](./vs-code-extension#live-mode) shows every value, and fades what didn't run, and without `--dbg-to` it is an error. |
@@ -217,7 +226,8 @@ the compiler. The released `nanyx` doesn't have it.
 ## `nanyx test`
 
 `nanyx test` runs the tests of a package, the defs marked [`@test`](../tour/attributes#test) beside its code and in the
-files its manifest's [`tests`](../tour/packages#test-files) selects, or of a script, whose top-level statements it
+files its manifest's [`tests`](../tour/packages#test-files) selects, and the
+[tests in its doc comments](../tour/attributes#tests-in-doc-comments), or of a script, whose top-level statements it
 doesn't run. Given one file of a package, a source file or a test file, one the manifest's `tests` selects, it runs
 that file's tests, and only its, in its package's test build. It builds them once, under the test host, and runs each test in a fresh instance of the build, so a test
 that crashes fails alone, and reports each as it ends:
@@ -284,6 +294,8 @@ project's files as they were.
 | `--test <name>` | Runs only the test of that full name, exactly, as the report writes it or without its backticks. Several names go one on each line, a form mainly for tools such as an editor: in a shell, ``--test $'geometry.adds\nshapes.squares'``. A name that names no test is an error, which exits with 2. |
 | `--module <name>` | Runs only the tests of that module. A module with no tests is an error, which exits with 2. |
 | `--no-traces` | Keeps no trace of the tests' runs. |
+| `--coverage` | Records which places of the project's own files each test runs: its statements, the arms of its matches, the branches of its ifs and the bodies of its functions ([Coverage](#coverage)). Not with `--debug`. |
+| `--impacted` | Runs only the tests a change since their last run reaches, as the project's `.nanyx/coverage` keeps it: those that ran a function whose definition changed, those that ran in a file where something else changed, and any new test ([Coverage](#coverage)). It records coverage, as `--coverage` does. With `--watch`, each run is told from the last. |
 | `--show-output` | Shows what each test printed, each `dbg` it reached among it, under its line, a passing test's too. Without it, only a failing test's is shown. |
 | `--files-in-memory` | Runs each `@test(#io)` test with its files in memory, over the real ones, as [`nanyx run --files-in-memory`](#nanyx-run) runs a program: it reads the real files, and nothing it writes, appends, makes or deletes reaches the disk. Its `Console` and `Env` are still the real ones. The tests are built from the test host's root for this, `test.host.memory`, and a test build without the flag is built as before. The editor's live mode runs tests so. |
 | `--list` | Lists the tests that would run, each with where it is written, and runs none. A row of a test marked `#cases` is listed with its values. |
@@ -291,11 +303,46 @@ project's files as they were.
 | `--timeout <seconds>` | How long a test may run before it is stopped, and fails: 10 seconds by default. |
 | `--watch` | Runs the tests, and again each time a source file or manifest changes, as [`nanyx run --watch`](#nanyx-run) runs a program: in the same process until Ctrl+C, each run marked off on standard error, a run still going stopped first. It can be given with `--format json` and `--files-in-memory`, but not with `--debug` or `--list`. |
 | `--release` | Refuses any error, and compiles the tests as a release build does. |
+| `--stdlib [<checkout>]` | Runs the standard library's tests, the examples in its doc comments fenced ```` ```nanyx test ```` ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)), rather than a package's. They are the compiler's own, named by their files in the library, as `nanyx/list.nyx`. Given a checkout of the library's source, `stdlib` in the repository, the examples are read from its files, and a failure is shown there; the code they call is the compiler's either way, so an edited example runs without a rebuild, and an edited function doesn't. It keeps no traces. |
 | `--timings` | As for `run`. |
 | `--format <text \| json>` | How to write the report: `text`, for a person, the default, or `json`, for a tool such as an editor ([JSON](#json)). |
 | `--debug` | Runs the tests under the [debugger](./debugger), as `nanyx run --debug` runs a program: built with debug probes, each test in an instance of its own, stopped at breakpoints in the tests and in the code they call. It speaks the Debug Adapter Protocol on standard input and output, and writes the report to standard error. No test is stopped for running long, and none is traced. |
 | `--dap-port <port>` | With `--debug`, speaks the protocol on this port of 127.0.0.1 instead, 0 for one the system chooses, and writes the report to standard output, as the editor's Testing view runs it. |
 | `--dap-port-file <file>` | With `--dap-port`, writes the port to this file too, or, if the tests don't build, `error: ` and the first error. |
+
+### Coverage
+
+With `--coverage`, the report ends with how many of the project's coverage points the tests ran between them, in all
+and in each file:
+
+```text
+22 passed
+
+Coverage: 98% of 277 points run
+  src/game.nyx     98% (221/224)
+  src/pieces.nyx   98% (52/53)
+```
+
+A point is a place a test may run: a statement, an arm of a `match`, a branch of an `if`, or a function's body. A
+function nothing calls has points too, which no test runs. The JSON report gives each test's points, for an editor to
+mark each line by the tests that ran it ([JSON](#json)).
+
+A run with `--coverage` keeps what each test ran in the project's `.nanyx/coverage`, beside its traces, unless the `CI`
+environment variable is `true`. The coverage it reports counts every test's last run, the ones that didn't run again
+among them, moved with their code. `--impacted` runs only the tests a change since their last run reaches:
+
+```text
+Running 1 test in stowage, and not 21 other tests, which no change reaches
+
+PASS pieces.`seven loads are four crates, the corner three`
+
+1 passed
+```
+
+A change reaches a test that ran a function whose definition changed. A change to anything else in a file, such as a
+type, an instance, a top-level value or an import, reaches every test that ran in that file. A change to the manifest,
+the lockfile, a dependency or the compiler reaches every test, and a new test always runs. How the points are
+recorded, kept and carried, and what they cost, is in [Test coverage](../deep-dives/test-coverage).
 
 ### JSON
 
@@ -305,7 +352,8 @@ With `--format json`, `nanyx test` writes one JSON object on each line of standa
   `info` or `hint`), `headline`, `message`, and, when it has a place, its `file`, from the package's root, `line` and
   `column`, each from 1; and `deferred`, whether the tests run in spite of it.
 - **`start`**: the package's or script's `name`, how many `tests` run, the `seed`, and how many `deferredErrors` there
-  are.
+  are. With `--impacted`, the full names of the tests a change reaches, which run (`impacted`), and how many don't
+  (`notImpacted`).
 - **`test`**, for each test as it ends: its full `name`, as the text report shows it, its `module` and own name
   (`test`), the `file`, `line` and `column` it is written at, whether it is `io`, the crash it expects (`crashes`:
   `null`, `{}` for `@test(#crashes)`, or `{"text": ...}`), for a row of a test marked `@test(#cases(rows))` its
@@ -317,6 +365,16 @@ With `--format json`, `nanyx test` writes one JSON object on each line of standa
   `column`, its `stack`, innermost first, each frame's `function` with its `file` and `line`, and, for a failed
   `assert(a == b)`, what was `expected`, `b`, and what came back, its `actual` `a`, each as `dbg` prints it, for an
   editor to show as a diff.
+- With `--coverage`, a **`points`** object after `start`: each file with coverage points (`files`), each with its `file`,
+  named as a test's is, and its `points` in the order they are written, each `[line, column, endLine, endColumn]`,
+  from 1, the end just after its last character. Each `test` then has `covered`, each file whose points it ran, with
+  their numbers in that file's list, `{"src/game.nyx": [0, 1, 4]}`; and a test that failed has `failedAt`, the `file`,
+  `line` and `column` where it failed: where it crashed, when that is in the project's files, or else the innermost
+  frame of its stack there, or else, as for a test that ran out of time, the last point it ran.
+- With `--coverage`, a **`coverage`** object before `summary`: each test the project keeps coverage of (`tests`), the
+  ones that didn't run among them, with its full `name`, its `outcome` (`passed` or `failed`), the points it ran
+  (`covered`, as a `test` object gives them) and, for one that failed, `failedAt` with its `message`, as its last run
+  left them, moved with their code. A point whose function has changed since is left out.
 - **`summary`**, last: whether the tests were `built`, how many `passed` and `failed`, and the `seed`. A build that
   fails writes its diagnostics and a summary with `built` false, and a package with no tests a summary alone.
 
@@ -455,7 +513,7 @@ See [Formatter](./formatter) for the style, the settings and what happens to a f
 `nanyx new acme.demo` makes a package in a new directory, named for the last part of the package's name, `demo`,
 unless you give another: `nanyx new acme.demo tools/demo`. The directory must be new or empty. The package has a
 manifest, `acme.demo.nyxp`, with the official linter on and the console host, neither naming a version, so each is the copy whichever compiler builds it ships, the
-compiler's minor version as the oldest the package builds with, `nanyx = "0.73"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
+compiler's minor version as the oldest the package builds with, `nanyx = "0.79"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
 
 `--host` names another host the compiler ships to make the package on. `nanyx new my_server --host nanyx.http.host`
 makes a web server: its manifest names the [HTTP host](../walkthroughs/http-server), serving on port 3000,

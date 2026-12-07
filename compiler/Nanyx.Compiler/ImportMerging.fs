@@ -77,7 +77,7 @@ module internal ImportMerging =
                 match host.Prelude |> Option.bind (fun prelude -> modules.Modules |> Map.tryFind prelude) with
                 | Some (file :: _) ->
                     preludeSources.GetOrAdd(file, fun file ->
-                        match parseModuleFile file (File.ReadAllText file) with
+                        match parseModuleFile file (SharedFiles.readText file) with
                         | Result.Ok items ->
                             ModuleLinking.reExportsOf items
                             |> List.choose (fun item ->
@@ -108,28 +108,69 @@ module internal ImportMerging =
             |> List.ofSeq
         own @ carried |> List.distinct
 
-    /// Merges the import `item` of `imported` into `merged`, and gives back the import's symbol, if it has one. A
-    /// made-up import has none; what it brings in is used through `through`, if given, as a re-export's names are
-    /// used through the import of the module that re-exports them. `preludeKey` is the prelude's `originKey`.
-    let private mergeImport (preludeKey: string) (importedOrigin: ModuleOrigin) (item: ImportItem) (through: SymbolId option) (imported: CheckedModule) (merged: MergedImports) : MergedImports * SymbolId option =
-        let state = merged.State
-        let importedKey = originKey importedOrigin
+    /// What an import of a module brings in that doesn't depend on what the importer has merged before it: worked out
+    /// once for each checked module and each way of importing it (see `contributionOf`), and merged into each importer
+    /// as it is (see `mergeImport`).
+    type private ImportContribution =
+        { ExportedValues: Set<string>
+          /// The exported values the import brings in, as it selects them.
+          SelectedValues: Set<string>
+          /// The exported types and contexts the import brings in, as it selects them.
+          SelectedTypes: Set<string>
+          ExportedTypeDefs: Map<string, TypeDefInfo>
+          Exports: Map<string, Symbol>
+          ExportedSymbols: Map<SymbolId, Symbol>
+          ExportedTypeSymbols: Map<SymbolId, Symbol>
+          /// The values the import brings into the importer's scope: each by the name it is imported as, with its symbol
+          /// and its type quantified (see `ModuleLinking.quantifyImported`).
+          Declared: (string * SymbolId option * TypeScheme) list
+          /// The names of the values it brings in, as imported, which take the place of those brought in before.
+          Replaced: Set<string>
+          ContextRequirements: (string * TypeExpr list) list
+          ContextSignatures: (string * TypeExpr) list
+          Units: (string * UnitInfo) list
+          /// The names of the contexts the imported definitions require.
+          RequiredContextNames: string list
+          /// The names of the contexts it brings in that its host provides, as imported.
+          HostContexts: string list
+          /// The block names it brings in (see `InferState.ImportedBlockNames`): those of the module's blocks, and each
+          /// value it brings in unqualified by the name its definition is inlined under, which is added only where no
+          /// name of it is there already.
+          BlockNames: (string * (SymbolId * string)) list
+          UnqualifiedBlockNames: (string * (SymbolId * string)) list
+          KeepsDimension: Set<SymbolId>
+          CheckedRests: (SymbolId * Map<Identifier, int list>) list
+          ParameterDefaults: (SymbolId * NamedDefaults) list
+          ParameterTypes: (SymbolId * SourceSpan option list) list
+          InlinedItems: TopLevelItem list
+          InlinedValueNames: Set<string>
+          InlinedTypes: Map<string, Ty>
+          InlinedInstances: Map<NodeId, ContextInstance option list>
+          ImportedContextTypes: Map<SymbolId, Ty * Ty list>
+          AmbientMembers: Set<string> -> AmbientMember list
+          ComponentExports: ComponentExport list
+          Tests: Test list
+          HoldsMeasured: bool
+          WrittenNames: Map<string, string> }
+
+    /// What an import is told apart by for `contributionOf`: whether its definitions are inlined qualified, what it
+    /// imports, under which alias, the names it selects, and whether the importer's host provides its contexts.
+    type private ContributionKey = bool * ImportSource * string option * string list option * bool
+
+    /// The contributions worked out so far, for each checked module and each way of importing it.
+    let private contributions =
+        System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<ContributionKey, ImportContribution>>()
+
+    /// What the import `item` of `imported` brings in, worked out from the module alone (see `ImportContribution`).
+    /// `qualifies` says whether its definitions are inlined under qualified names, and `providesContexts` whether the
+    /// importer's host provides the contexts it declares.
+    let private contributionOf (qualifies: bool) (providesContexts: bool) (item: ImportItem) (imported: CheckedModule) : ImportContribution =
         let qualifier = ModuleLinking.importQualifier item
-        // An import's definitions are inlined under qualified names, so that none takes the place of the importer's, of
-        // the library's or of another module's of its name (#2995, #3221), but the standard library's, which every module
-        // shares under one name. That is safe only because the standard library selects nothing but types from its
-        // imports (`import nanyx/async as (Async)`), so no program's def can take the place of one of its functions. If
-        // it ever selects a function by name, that import has to be qualified like the rest.
-        let qualifies =
-            match importedOrigin with
-            | StandardLibraryModule _ -> false
-            | SourceFile _
-            | InMemory -> true
         // The members of each context a host provides, `Console`, are brought in as the module's
         // exports would be, each a name of its own, so that the context is an ambient one (see `InferModule`): code at a
         // script's top level, or in a def that infers the context, calls `readLine()`. The host supplies the instance.
         let hostMembers =
-            if merged.ProvidesContexts importedOrigin then
+            if providesContexts then
                 imported.Typed.TypeDefs
                 |> Map.filter (fun name info -> info.IsContext && info.Parameters.IsEmpty && (ModuleLinking.exportedTypeNames imported.Own).Contains name)
                 |> Map.toSeq
@@ -150,11 +191,161 @@ module internal ImportMerging =
         // An import that selects such a context selects its members too.
         let contextOfMember = hostMembers |> List.map (fun (context, (name, _, _)) -> name, context) |> Map.ofList
         let hostMembers = hostMembers |> List.map snd
-        let exportedValues = ModuleLinking.exportedValues imported |> Set.union (hostMembers |> List.map (fun (name, _, _) -> name) |> Set.ofList)
+        let exportedValues = hostMembers |> List.fold (fun acc (name, _, _) -> acc |> Set.add name) (ModuleLinking.exportedValues imported)
         // An import brings in every export, or only those it selects.
         let selected = item.Selection |> Option.map (ModuleLinking.selectedExports imported)
         let isSelected (name: string) =
             selected |> Option.forall (fun selected -> selected.Contains name || contextOfMember |> Map.tryFind name |> Option.exists selected.Contains)
+        let exportedTypes = ModuleLinking.exportedTypes imported
+        let exportedValueTypes =
+            hostMembers
+            |> List.fold (fun acc (name, ty, _) -> acc |> Map.add name ty) (ModuleLinking.withBlockReExports imported (ModuleLinking.ownTypes imported) |> Map.filter (fun name _ -> exportedValues.Contains name))
+        let renames = ModuleLinking.inlinedNames qualifies item imported
+        let own = imported.Own |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+        // A default of a type's field is given by a private function of the type's module, which the importer calls by
+        // the name the function is inlined under (see `FieldDefaults`).
+        let exportedTypeDefs =
+            ModuleLinking.withBlockReExports imported imported.Typed.TypeDefs
+            |> Map.filter (fun name _ -> exportedTypes.Contains name)
+            |> Map.map (fun _ info ->
+                if info.FieldDefaults.IsEmpty then info
+                else { info with FieldDefaults = info.FieldDefaults |> Map.map (fun _ defName -> if own.Contains defName then renames defName else defName) })
+        let exports = hostMembers |> List.fold (fun acc (name, _, symbol) -> acc |> Map.add name symbol) (ModuleLinking.withBlockReExports imported imported.Exports)
+        // The exported definitions, declared in the imported module's file.
+        let exportedSymbols =
+            exports |> Map.fold (fun acc name symbol -> if exportedValues.Contains name then acc |> Map.add symbol.Id symbol else acc) Map.empty
+        // The exported types and their contexts' members, and the exported units, declared in the imported module's file
+        // too.
+        let exportedTypeSymbols =
+            let add acc id =
+                match imported.Typed.Symbols |> Map.tryFind id with
+                | Some symbol -> acc |> Map.add symbol.Id symbol
+                | None -> acc
+            let ofUnits =
+                ModuleLinking.exportedUnits imported
+                |> Map.fold (fun acc name info -> if isSelected name then info.Symbol |> Option.fold add acc else acc) Map.empty
+            exportedTypeDefs
+            |> Map.fold (fun acc _ info -> info.Members |> Map.fold (fun acc _ id -> add acc id) (info.Symbol |> Option.fold add acc)) ofUnits
+        let selectedValueTypes = exportedValueTypes |> Map.filter (fun name _ -> isSelected name)
+        let declared =
+            selectedValueTypes
+            |> Map.toList
+            |> List.map (fun (name, ty) -> ModuleLinking.importedName qualifier name, exports |> Map.tryFind name |> Option.map _.Id, ModuleLinking.quantifyImported ty)
+        let selectedBy (byName: Map<string, 'a>) =
+            ModuleLinking.withBlockReExports imported byName
+            |> Map.toList
+            |> List.choose (fun (name, found) -> if isSelected name then Some (ModuleLinking.importedName qualifier name, found) else None)
+        let rec contextNames (ctx: TypeExpr) =
+            match ctx.Kind with
+            | TypeContext contexts -> contexts |> List.collect contextNames
+            | TypeName name
+            | TypeApply(name, _) -> [ name ]
+            | _ -> []
+        let selectedValues = exportedValues |> Set.filter isSelected
+        let inlinedItems = ModuleLinking.inlinedItemsForImport qualifies item imported
+        let tests = ModuleLinking.testsForImport qualifies item imported
+        { ExportedValues = exportedValues
+          SelectedValues = selectedValues
+          SelectedTypes = exportedTypeDefs |> Map.fold (fun acc name _ -> if isSelected name then acc |> Set.add name else acc) Set.empty
+          ExportedTypeDefs = exportedTypeDefs
+          Exports = exports
+          ExportedSymbols = exportedSymbols
+          ExportedTypeSymbols = exportedTypeSymbols
+          Declared = declared
+          Replaced = selectedValueTypes |> Map.fold (fun acc name _ -> acc |> Set.add (ModuleLinking.importedName qualifier name)) Set.empty
+          ContextRequirements = selectedBy imported.ContextRequirements
+          ContextSignatures = selectedBy imported.ContextSignatures
+          Units =
+            ModuleLinking.exportedUnits imported
+            |> Map.toList
+            // A module re-exports no unit it imports.
+            |> List.choose (fun (name, info) -> if isSelected name then Some (name, { info with IsExport = false }) else None)
+          RequiredContextNames = imported.ContextRequirements |> Map.values |> Seq.collect (List.collect contextNames) |> Seq.distinct |> List.ofSeq
+          HostContexts =
+            if providesContexts then
+                exportedTypeDefs |> Map.toList |> List.choose (fun (name, info) -> if info.IsContext && isSelected name then Some (ModuleLinking.importedName qualifier name) else None)
+            else []
+          BlockNames =
+            imported.BlockReExports
+            |> List.filter (fun (name, _) -> isSelected name)
+            |> List.choose (fun (name, target) ->
+                let written = ModuleLinking.importedName qualifier name
+                match imported.Exports |> Map.tryFind target, imported.Typed.TypeDefs |> Map.tryFind target |> Option.bind _.Symbol with
+                | Some symbol, _ -> Some (written, (symbol.Id, renames target))
+                // A type is inlined under its own name.
+                | None, Some symbol -> Some (written, (symbol, target))
+                | None, None -> None)
+          // A name an import brings in unqualified is written as the name its definition is inlined under, which is
+          // qualified, but for the standard library's.
+          UnqualifiedBlockNames =
+            if qualifies && qualifier.IsNone then
+                selectedValues
+                |> Set.toList
+                |> List.choose (fun name ->
+                    match exports |> Map.tryFind name with
+                    | Some symbol ->
+                        let inlined = renames name
+                        if inlined = name then None else Some (name, (symbol.Id, inlined))
+                    | None -> None)
+            else []
+          KeepsDimension = imported.KeepsDimension |> Set.filter exportedSymbols.ContainsKey
+          CheckedRests = imported.CheckedRests |> Map.toList |> List.filter (fun (symbol, _) -> exportedSymbols.ContainsKey symbol)
+          // A direct call of an imported function fills in its parameters' defaults, each given by a private function of
+          // its module, called by the name it is inlined under (see `FieldDefaults`).
+          ParameterDefaults =
+            imported.ParameterDefaults
+            |> Map.toList
+            |> List.filter (fun (symbol, _) -> exportedSymbols.ContainsKey symbol || exportedTypeSymbols.ContainsKey symbol)
+            |> List.map (fun (symbol, defaults) ->
+                symbol, { defaults with Defaults = defaults.Defaults |> Map.map (fun _ defName -> if own.Contains defName then renames defName else defName) })
+          ParameterTypes = imported.ParameterTypes |> Map.toList |> List.filter (fun (symbol, _) -> exportedSymbols.ContainsKey symbol)
+          InlinedItems = inlinedItems
+          InlinedValueNames = inlinedItems |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+          InlinedTypes = ModuleLinking.inlinedTypesForImport qualifies item imported
+          InlinedInstances = ModuleLinking.inlinedInstancesForImport qualifies item imported
+          ImportedContextTypes = RequiredContexts.ofImport imported.Subst imported.Typed.ContextTypes imported.RawSymbolTypes exportedSymbols.Keys
+          AmbientMembers = ModuleLinking.ambientMembersForImport qualifies item imported
+          ComponentExports = ModuleLinking.componentExportsForImport qualifies item imported
+          Tests = tests
+          HoldsMeasured = not tests.IsEmpty && MeasuredText.holdMeasured imported.Subst imported.RawExprTypes.Values
+          WrittenNames = ModuleLinking.writtenNamesForImport qualifies item imported }
+
+    /// `contributionOf` the import `item` of `imported`, worked out once for the module and the way it is imported, and
+    /// reused by every importer after: the checked library's modules, and any other a warm process keeps checked, are
+    /// imported the same way on each compile.
+    let private contributionFor (qualifies: bool) (providesContexts: bool) (item: ImportItem) (imported: CheckedModule) : ImportContribution =
+        let key: ContributionKey = qualifies, item.Source, item.Alias, item.Selection |> Option.map (List.map fst), providesContexts
+        contributions
+            .GetValue(imported, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<ContributionKey, ImportContribution>())
+            .GetOrAdd(key, fun _ -> contributionOf qualifies providesContexts item imported)
+
+    /// `map` with each of `pairs` added, a later one taking the place of an earlier.
+    let private addAll (pairs: ('k * 'v) list) (map: Map<'k, 'v>) =
+        pairs |> List.fold (fun acc (key, value) -> acc |> Map.add key value) map
+
+    /// `into` with each entry of `from` added, taking the place of one of its key.
+    let private addEntries (from: Map<'k, 'v>) (into: Map<'k, 'v>) =
+        from |> Map.fold (fun acc key value -> acc |> Map.add key value) into
+
+    /// Merges the import `item` of `imported` into `merged`, and gives back the import's symbol, if it has one. A
+    /// made-up import has none; what it brings in is used through `through`, if given, as a re-export's names are
+    /// used through the import of the module that re-exports them. `preludeKey` is the prelude's `originKey`.
+    let private mergeImport (preludeKey: string) (importedOrigin: ModuleOrigin) (item: ImportItem) (through: SymbolId option) (imported: CheckedModule) (merged: MergedImports) : MergedImports * SymbolId option =
+        let state = merged.State
+        let importedKey = originKey importedOrigin
+        let qualifier = ModuleLinking.importQualifier item
+        // An import's definitions are inlined under qualified names, so that none takes the place of the importer's, of
+        // the library's or of another module's of its name (#2995, #3221), but the standard library's, which every module
+        // shares under one name. That is safe only because the standard library selects nothing but types from its
+        // imports (`import nanyx/async as (Async)`), so no program's def can take the place of one of its functions. If
+        // it ever selects a function by name, that import has to be qualified like the rest.
+        let qualifies =
+            match importedOrigin with
+            | StandardLibraryModule _ -> false
+            | SourceFile _
+            | InMemory -> true
+        let providesContexts = merged.ProvidesContexts importedOrigin
+        let contribution = contributionFor qualifies providesContexts item imported
         let unqualifiedSources =
             if qualifier.IsNone && importedKey <> preludeKey then
                 let moduleName =
@@ -162,55 +353,26 @@ module internal ImportMerging =
                     | Some name, _ -> name
                     | None, ModuleImport name -> name
                     | None, PathImport path -> path
-                exportedValues
-                |> Set.filter isSelected
+                contribution.SelectedValues
                 |> Set.fold (fun acc name ->
                     let sources = acc |> Map.tryFind name |> Option.defaultValue []
                     if sources |> List.exists (fun (key, _) -> key = importedKey) then acc
                     else acc |> Map.add name (sources @ [ importedKey, moduleName ])) merged.UnqualifiedSources
             else
                 merged.UnqualifiedSources
-        let exportedTypes = ModuleLinking.exportedTypes imported
-        let exportedValueTypes =
-            hostMembers
-            |> List.fold (fun acc (name, ty, _) -> acc |> Map.add name ty) (ModuleLinking.withBlockReExports imported (ModuleLinking.ownTypes imported) |> Map.filter (fun name _ -> exportedValues.Contains name))
-        // A default of a type's field is given by a private function of the type's module, which the importer calls by
-        // the name the function is inlined under (see `FieldDefaults`).
-        let exportedTypeDefs =
-            let inlinedName = ModuleLinking.inlinedNames qualifies item imported
-            let own = imported.Own |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
-            ModuleLinking.withBlockReExports imported imported.Typed.TypeDefs
-            |> Map.filter (fun name _ -> exportedTypes.Contains name)
-            |> Map.map (fun _ info ->
-                if info.FieldDefaults.IsEmpty then info
-                else { info with FieldDefaults = info.FieldDefaults |> Map.map (fun _ defName -> if own.Contains defName then inlinedName defName else defName) })
-        let exports = hostMembers |> List.fold (fun acc (name, _, symbol) -> acc |> Map.add name symbol) (ModuleLinking.withBlockReExports imported imported.Exports)
-        // The exported definitions, declared in the imported module's file.
-        let exportedSymbols =
-            exports
-            |> Map.filter (fun name _ -> exportedValues.Contains name)
-            |> Map.values
-            |> Seq.map (fun symbol -> symbol.Id, symbol)
-            |> Map.ofSeq
-        // The exported types and their contexts' members, and the exported units, declared in the imported module's file
-        // too.
-        let exportedTypeSymbols =
-            exportedTypeDefs
-            |> Map.values
-            |> Seq.collect (fun info -> Option.toList info.Symbol @ (info.Members |> Map.values |> List.ofSeq))
-            |> Seq.append (ModuleLinking.exportedUnits imported |> Map.filter (fun name _ -> isSelected name) |> Map.values |> Seq.choose _.Symbol)
-            |> Seq.choose (fun id -> imported.Typed.Symbols |> Map.tryFind id)
-            |> Seq.map (fun symbol -> symbol.Id, symbol)
-            |> Map.ofSeq
-        let env = ModuleLinking.extendEnvWithImport merged.Env qualifier (exportedValueTypes |> Map.filter (fun name _ -> isSelected name)) (exports |> Map.map (fun _ symbol -> symbol.Id))
+        let exportedTypeDefs = contribution.ExportedTypeDefs
+        let exportedSymbols = contribution.ExportedSymbols
+        let exportedTypeSymbols = contribution.ExportedTypeSymbols
+        let isSelectedType name = contribution.SelectedTypes.Contains name
+        let env = contribution.Declared |> List.fold (fun acc (name, symbol, scheme) -> acc |> TypeEnv.declare name symbol scheme) merged.Env
         // The import is a symbol of its own, unless the compiler made it up (for `@entry`).
         let importedThroughSymbol (importId: SymbolId) =
-            Seq.append exportedSymbols exportedTypeSymbols
-            |> Seq.fold (fun acc (KeyValue(id, _)) ->
-                acc |> Map.add id ((acc |> Map.tryFind id |> Option.defaultValue []) @ [ importId ])) state.ImportedThrough
-        let importSymbols, importedThrough, importedFiles, state =
+            let addThrough acc id = acc |> Map.add id ((acc |> Map.tryFind id |> Option.defaultValue []) @ [ importId ])
+            let through = exportedSymbols |> Map.fold (fun acc id _ -> addThrough acc id) state.ImportedThrough
+            exportedTypeSymbols |> Map.fold (fun acc id _ -> addThrough acc id) through
+        let importSymbol, importedThrough, importedFiles, state =
             if SourceSpan.isNone item.Span then
-                Map.empty, (through |> Option.map importedThroughSymbol |> Option.defaultValue state.ImportedThrough), merged.ImportedFiles, state
+                None, (through |> Option.map importedThroughSymbol |> Option.defaultValue state.ImportedThrough), merged.ImportedFiles, state
             else
                 let name =
                     match item.Alias, item.Source with
@@ -223,11 +385,12 @@ module internal ImportMerging =
                 let state =
                     if item.Alias.IsSome then { state with Scopes = state.Scopes |> Map.add import.Id (Scope.wholeModule item.Span.File) }
                     else state
-                Map.ofList [ import.Id, import ], importedThroughSymbol import.Id, importedFiles, state
+                Some import, importedThroughSymbol import.Id, importedFiles, state
         // A type an explicit import exports replaces the prelude's type of the same name, and the host's prelude's
         // (#3290), unless it is that type, as `nanyx/clock`'s `Clock` is the prelude's.
         let preludeTypeNames =
-            if importedKey = preludeKey then Set.union merged.PreludeTypeNames (Set.ofSeq exportedTypeDefs.Keys) else merged.PreludeTypeNames
+            if importedKey = preludeKey then exportedTypeDefs |> Map.fold (fun acc name _ -> acc |> Set.add name) merged.PreludeTypeNames
+            else merged.PreludeTypeNames
         let replacesPrelude name (existing: TypeDefInfo) =
             preludeTypeNames.Contains name
             && exportedTypeDefs |> Map.tryFind name |> Option.exists (fun info -> info.Home <> existing.Home)
@@ -245,43 +408,31 @@ module internal ImportMerging =
             | Some qualifier ->
                 let qualified =
                     exportedTypeDefs
-                    |> Map.filter (fun name _ -> isSelected name)
-                    |> Map.fold (fun acc name info -> acc |> Map.add $"{qualifier}.{name}" info) typeDefs
-                let hidden = exportedTypeDefs.Keys |> Seq.filter (fun name -> not (typeDefs.ContainsKey name)) |> Set.ofSeq
-                qualified, Set.union state.HiddenTypeNames hidden
+                    |> Map.fold (fun acc name info -> if isSelectedType name then acc |> Map.add $"{qualifier}.{name}" info else acc) typeDefs
+                let hidden = exportedTypeDefs |> Map.fold (fun acc name _ -> if typeDefs.ContainsKey name then acc else acc |> Set.add name) state.HiddenTypeNames
+                qualified, hidden
             | None ->
-                let visible, unselected = exportedTypeDefs |> Map.partition (fun name _ -> isSelected name)
-                let hidden = unselected.Keys |> Seq.filter (fun name -> not (typeDefs.ContainsKey name)) |> Set.ofSeq
-                typeDefs |> Map.filter (fun name _ -> not (state.HiddenTypeNames.Contains name && visible.ContainsKey name)),
-                Set.union (state.HiddenTypeNames - Set.ofSeq visible.Keys) hidden
+                let hidden =
+                    exportedTypeDefs
+                    |> Map.fold (fun acc name _ ->
+                        if isSelectedType name then acc |> Set.remove name
+                        elif typeDefs.ContainsKey name then acc
+                        else acc |> Set.add name) state.HiddenTypeNames
+                typeDefs |> Map.filter (fun name _ -> not (state.HiddenTypeNames.Contains name && isSelectedType name)), hidden
         // A function that requires a context requires it wherever it is called, under the name it is imported as. A
         // value the import brings in replaces one of its name brought in before, the prelude's as the module's imports
         // replace it, and so do the contexts it requires, or that it requires none (#3173).
-        let replaced =
-            exportedValueTypes.Keys |> Seq.filter isSelected |> Seq.map (ModuleLinking.importedName qualifier) |> Set.ofSeq
         let contextRequirements =
-            ModuleLinking.withBlockReExports imported imported.ContextRequirements
-            |> Map.filter (fun name _ -> isSelected name)
-            |> Map.fold
-                (fun acc name contexts -> acc |> Map.add (ModuleLinking.importedName qualifier name) contexts)
-                (state.ContextRequirements |> Map.filter (fun name _ -> not (replaced.Contains name)))
+            state.ContextRequirements |> Map.filter (fun name _ -> not (contribution.Replaced.Contains name)) |> addAll contribution.ContextRequirements
         let contextSignatures =
-            ModuleLinking.withBlockReExports imported imported.ContextSignatures
-            |> Map.filter (fun name _ -> isSelected name)
-            |> Map.fold
-                (fun acc name signature -> acc |> Map.add (ModuleLinking.importedName qualifier name) signature)
-                (state.ContextSignatures |> Map.filter (fun name _ -> not (replaced.Contains name)))
+            state.ContextSignatures |> Map.filter (fun name _ -> not (contribution.Replaced.Contains name)) |> addAll contribution.ContextSignatures
         let typeDefs = ModuleLinking.mergeTypeDefs typeDefs exportedTypeDefs
-        let inlinedName = ModuleLinking.inlinedNames qualifies item imported
         // A unit is written unqualified, as in `500ms`, under an alias too: an import brings in the units its module
         // exports, or those it selects. Two units of one name are ambiguous where the name is written (see `Units`), but
         // for the prelude's, which another import's replaces.
         let units, ambiguousUnits =
-            ModuleLinking.exportedUnits imported
-            |> Map.filter (fun name _ -> isSelected name)
-            // A module re-exports no unit it imports.
-            |> Map.map (fun _ info -> { info with IsExport = false })
-            |> Map.fold (fun (units, ambiguous) name info ->
+            contribution.Units
+            |> List.fold (fun (units, ambiguous) (name, info) ->
                 match units |> Map.tryFind name with
                 // An import's unit replaces the prelude's of its name, as an import's value does.
                 | Some existing when existing <> info && existing.Home <> StandardLibraryModule StandardLibrary.preludeModuleName ->
@@ -296,19 +447,9 @@ module internal ImportMerging =
         // to a function that requires it is an error (see `InferState.UnprovidedContexts`). `HostRuntime`, which only a
         // host may require, has an error of its own (see `Hosts`).
         let carried, carriedParameterised, unprovided =
-            let rec contextNames (ctx: TypeExpr) =
-                match ctx.Kind with
-                | TypeContext contexts -> contexts |> List.collect contextNames
-                | TypeName name
-                | TypeApply(name, _) -> [ name ]
-                | _ -> []
             let unnamed =
-                imported.ContextRequirements
-                |> Map.values
-                |> Seq.collect (List.collect contextNames)
-                |> Seq.distinct
-                |> Seq.filter (fun name -> not (typeDefs.ContainsKey name) && not (state.ContextDefs.ContainsKey name))
-                |> List.ofSeq
+                contribution.RequiredContextNames
+                |> List.filter (fun name -> not (typeDefs.ContainsKey name) && not (state.ContextDefs.ContainsKey name))
             let carried = unnamed |> List.choose (fun name -> imported.AmbientContexts |> Map.tryFind name |> Option.map (fun info -> name, info))
             let carriedParameterised =
                 unnamed
@@ -332,84 +473,45 @@ module internal ImportMerging =
                 HiddenTypeNames = carried @ carriedParameterised |> List.fold (fun acc (name, _) -> acc |> Set.add name) hiddenTypeNames
                 CarriedAmbientContexts = carried |> List.fold (fun acc (name, _) -> acc |> Set.add name) state.CarriedAmbientContexts
                 UnprovidedContexts = unprovided |> List.fold (fun acc (name, hostImport) -> acc |> Map.add name hostImport) state.UnprovidedContexts
-                HostContexts =
-                    if merged.ProvidesContexts importedOrigin then
-                        exportedTypeDefs
-                        |> Map.filter (fun name info -> info.IsContext && isSelected name)
-                        |> Map.keys
-                        |> Seq.fold (fun acc name -> acc |> Set.add (ModuleLinking.importedName qualifier name)) state.HostContexts
-                    else state.HostContexts
-                Symbols = Seq.fold (fun acc (KeyValue(id, symbol)) -> acc |> Map.add id symbol) state.Symbols (Seq.concat [ exportedSymbols; exportedTypeSymbols; importSymbols ])
+                HostContexts = contribution.HostContexts |> List.fold (fun acc name -> acc |> Set.add name) state.HostContexts
+                Symbols =
+                    state.Symbols
+                    |> addEntries exportedSymbols
+                    |> addEntries exportedTypeSymbols
+                    |> fun symbols -> importSymbol |> Option.fold (fun acc import -> acc |> Map.add import.Id import) symbols
                 ImportedThrough = importedThrough
                 // The prelude's contexts are the ones operators are read through (see `OperatorContexts`),
                 // but for one whose name an import after it gives to a type of its own.
                 PreludeContexts =
                     if importedKey = preludeKey then
-                        exportedTypeDefs |> Map.filter (fun _ info -> info.IsContext) |> Map.keys |> Set.ofSeq
-                    elif qualifier.IsNone then state.PreludeContexts - (exportedTypeDefs.Keys |> Seq.filter isSelected |> Set.ofSeq)
+                        exportedTypeDefs |> Map.fold (fun acc name info -> if info.IsContext then acc |> Set.add name else acc) Set.empty
+                    elif qualifier.IsNone then state.PreludeContexts - contribution.SelectedTypes
                     else state.PreludeContexts
                 // Where each definition is imported, since a `module name =` block's imports are its own.
                 ImportSites =
-                    Seq.append exportedSymbols exportedTypeSymbols
-                    |> Seq.fold (fun acc (KeyValue(id, _)) ->
-                        acc |> Map.add id (item.Span :: (acc |> Map.tryFind id |> Option.defaultValue []))) state.ImportSites
+                    let addSite acc id = acc |> Map.add id (item.Span :: (acc |> Map.tryFind id |> Option.defaultValue []))
+                    let sites = exportedSymbols |> Map.fold (fun acc id _ -> addSite acc id) state.ImportSites
+                    exportedTypeSymbols |> Map.fold (fun acc id _ -> addSite acc id) sites
                 ContextRequirements = contextRequirements
                 ContextSignatures = contextSignatures
                 Units = units
                 AmbiguousUnits = ambiguousUnits
                 ImportedBlockNames =
-                    imported.BlockReExports
-                    |> List.filter (fun (name, _) -> isSelected name)
-                    |> List.fold (fun acc (name, target) ->
-                        let written = ModuleLinking.importedName qualifier name
-                        match imported.Exports |> Map.tryFind target, imported.Typed.TypeDefs |> Map.tryFind target |> Option.bind _.Symbol with
-                        | Some symbol, _ -> acc |> Map.add written (symbol.Id, inlinedName target)
-                        // A type is inlined under its own name.
-                        | None, Some symbol -> acc |> Map.add written (symbol, target)
-                        | None, None -> acc) state.ImportedBlockNames
-                    // A name an import brings in unqualified is written as the name its definition is inlined under,
-                    // which is qualified, but for the standard library's.
-                    |> fun names ->
-                        if qualifies && qualifier.IsNone then
-                            exportedValues
-                            |> Set.filter isSelected
-                            |> Set.fold (fun acc name ->
-                                match exports |> Map.tryFind name with
-                                | Some symbol when not (acc.ContainsKey name) ->
-                                    let inlined = inlinedName name
-                                    if inlined = name then acc else acc |> Map.add name (symbol.Id, inlined)
-                                | _ -> acc) names
-                        else
-                            names
+                    let names = state.ImportedBlockNames |> addAll contribution.BlockNames
+                    contribution.UnqualifiedBlockNames |> List.fold (fun acc (name, found) -> if acc.ContainsKey name then acc else acc |> Map.add name found) names
                 // A call to an imported conversion marked `@keepsDimension` keeps a measured value's dimension.
-                KeepsDimension = imported.KeepsDimension |> Set.filter exportedSymbols.ContainsKey |> Set.union state.KeepsDimension
+                KeepsDimension = Set.union contribution.KeepsDimension state.KeepsDimension
                 // A call to an imported function checks what it compares the rests of its unions with as a
                 // call to one of the module's own does.
-                CheckedRests =
-                    imported.CheckedRests
-                    |> Map.filter (fun symbol _ -> exportedSymbols.ContainsKey symbol)
-                    |> Map.fold (fun acc symbol checkedRests -> acc |> Map.add symbol checkedRests) state.CheckedRests
-                // A direct call of an imported function fills in its parameters' defaults, each given by a private
-                // function of its module, called by the name it is inlined under (see `FieldDefaults`).
-                ParameterDefaults =
-                    let own = imported.Own |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
-                    imported.ParameterDefaults
-                    |> Map.filter (fun symbol _ -> exportedSymbols.ContainsKey symbol || exportedTypeSymbols.ContainsKey symbol)
-                    |> Map.fold (fun acc symbol defaults ->
-                        let renamed = defaults.Defaults |> Map.map (fun _ defName -> if own.Contains defName then inlinedName defName else defName)
-                        acc |> Map.add symbol { defaults with Defaults = renamed }) state.ParameterDefaults
+                CheckedRests = state.CheckedRests |> addAll contribution.CheckedRests
+                ParameterDefaults = state.ParameterDefaults |> addAll contribution.ParameterDefaults
                 // A call to an imported function points back at the types it writes for its parameters, in its file.
-                ParameterTypes =
-                    imported.ParameterTypes
-                    |> Map.filter (fun symbol _ -> exportedSymbols.ContainsKey symbol)
-                    |> Map.fold (fun acc symbol written -> acc |> Map.add symbol written) state.ParameterTypes }
-        let inlinedItems = ModuleLinking.inlinedItemsForImport qualifies item imported
+                ParameterTypes = state.ParameterTypes |> addAll contribution.ParameterTypes }
+        let inlinedItems = contribution.InlinedItems
         { merged with
             Env = env
             State = state
-            HoldsMeasured =
-                merged.HoldsMeasured
-                || (not (ModuleLinking.testsForImport qualifies item imported).IsEmpty && MeasuredText.holdMeasured imported.Subst imported.RawExprTypes.Values)
+            HoldsMeasured = merged.HoldsMeasured || contribution.HoldsMeasured
             Inlined = if importedKey = preludeKey then merged.Inlined else merged.Inlined @ inlinedItems
             // The prelude's definitions are those of its own import, which every module has first: a public module that
             // re-exports some of the prelude's, as `nanyx/collections` does `list`, merges it again, selected, and that
@@ -419,29 +521,27 @@ module internal ImportMerging =
             InlinedTypes =
                 if importedKey = preludeKey then merged.InlinedTypes
                 else
-                    let inlinedNames = inlinedItems |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
-                    ModuleLinking.inlinedTypesForImport qualifies item imported
-                    |> Map.filter (fun name _ -> inlinedNames.Contains name || not (merged.PreludeInlinedTypes.ContainsKey name))
-                    |> Map.fold (fun acc name ty -> if acc |> Map.containsKey name then acc else acc |> Map.add name ty) merged.InlinedTypes
+                    contribution.InlinedTypes
+                    |> Map.fold (fun acc name ty ->
+                        if (contribution.InlinedValueNames.Contains name || not (merged.PreludeInlinedTypes.ContainsKey name)) && not (acc |> Map.containsKey name) then
+                            acc |> Map.add name ty
+                        else acc) merged.InlinedTypes
             PreludeInlinedTypes =
-                if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then ModuleLinking.inlinedTypesForImport qualifies item imported
+                if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then contribution.InlinedTypes
                 else merged.PreludeInlinedTypes
-            InlinedInstances = ModuleLinking.inlinedInstancesForImport qualifies item imported |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances
-            InlinedUseContexts = imported.Typed.UseContexts |> Map.fold (fun acc id context -> acc |> Map.add id context) merged.InlinedUseContexts
-            InlinedAssociatedArguments = imported.Typed.AssociatedArguments |> Map.fold (fun acc id named -> acc |> Map.add id named) merged.InlinedAssociatedArguments
-            ImportedContextTypes =
-                RequiredContexts.ofImport imported.Subst imported.Typed.ContextTypes imported.RawSymbolTypes exportedSymbols.Keys
-                |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.ImportedContextTypes
-            ContextHomes = exportedSymbols.Keys |> Seq.fold (fun acc id -> acc |> Map.add id imported.Typed.TypeDefs) merged.ContextHomes
-            CarriedAmbientMembers =
-                merged.CarriedAmbientMembers @ ModuleLinking.ambientMembersForImport qualifies item imported (carried |> List.map fst |> Set.ofList)
-            ComponentExports = merged.ComponentExports @ ModuleLinking.componentExportsForImport qualifies item imported
-            Tests = merged.Tests @ ModuleLinking.testsForImport qualifies item imported
-            WrittenNames = ModuleLinking.writtenNamesForImport qualifies item imported |> Map.fold (fun acc name written -> acc |> Map.add name written) merged.WrittenNames
+            InlinedInstances = merged.InlinedInstances |> addEntries contribution.InlinedInstances
+            InlinedUseContexts = merged.InlinedUseContexts |> addEntries imported.Typed.UseContexts
+            InlinedAssociatedArguments = merged.InlinedAssociatedArguments |> addEntries imported.Typed.AssociatedArguments
+            ImportedContextTypes = merged.ImportedContextTypes |> addEntries contribution.ImportedContextTypes
+            ContextHomes = exportedSymbols |> Map.fold (fun acc id _ -> acc |> Map.add id imported.Typed.TypeDefs) merged.ContextHomes
+            CarriedAmbientMembers = merged.CarriedAmbientMembers @ contribution.AmbientMembers (carried |> List.map fst |> Set.ofList)
+            ComponentExports = merged.ComponentExports @ contribution.ComponentExports
+            Tests = merged.Tests @ contribution.Tests
+            WrittenNames = merged.WrittenNames |> addEntries contribution.WrittenNames
             UnqualifiedSources = unqualifiedSources
             ImportedFiles = importedFiles
             Merged = merged.Merged.Add importedKey },
-        importSymbols |> Map.keys |> Seq.tryHead
+        importSymbol |> Option.map _.Id
 
     /// Merges the import `item`, then what `imported` re-exports, as made-up imports of the modules it re-exports
     /// from, under the same alias and limited to what `item` selects. Each is used through the import `item` is,

@@ -69,10 +69,19 @@ A test beside its code is private to its module, so no other module can name it.
 ```nanyx fragment
 export def __tests = { index ->
   if index < 1
-    then (if index == 0 then `adds points`() else ())
-    else if index == 1 then `scales points`() else ()
+    then (if index == 0 then
+      `adds points`()
+      ()
+    else ())
+    else if index == 1 then
+      `scales points`()
+      ()
+    else ()
 }
 ```
+
+Each test is called as a statement, followed by `()`, so a test that gives back a value is one error, its own `NYX0310`,
+not a mismatch between the dispatcher's branches as well.
 
 Each `if` halves the tests, so the body is only as deep as the logarithm of their number: lowering and emitting walk it
 one level at a time, and a module of 1,000 tests, as an `if` inside the one before for each, overflowed the stack
@@ -202,6 +211,68 @@ name, so that each row keeps as many as any test.
 each test at its index: its module, its name, and its file, line and column, each from 1, the file named as a crash's
 place names it, its flags, and for a row of a test marked `#cases` (flag 8), its number and values. The runtime reads it
 with `TestTable.read`, to choose tests by name and to say where each is.
+
+# Tests in doc comments
+
+A code block fenced ```` ```nanyx test ```` in a doc comment is a test of the package's test build
+([Tests in doc comments](../tour/attributes#tests-in-doc-comments)). `Package.testBuild` gives each source file whose doc
+comments have one a module of its own, after the package's other files (`Package.withDocTests`), which `DocTests.ofSource`
+makes up from the blocks:
+
+```nanyx fragment
+module geometry.__docs
+import geometry
+import geometry as geometry
+
+@test
+def __doc0 = {
+  assert(double(21) == 42)
+}
+```
+
+It is an ordinary module of the package, so the rest of a test build treats it as it treats a test file: its tests get
+a `testDispatcher`, and the root imports it, after the package's files. It imports the documented module as a user does,
+so a block sees only what that exports, and the imports at the top of a block are its. `@test`'s argument is what follows
+`test` on the fence, and a block marked `skip=#<issue>` is left out. The defs are named `__doc0`, `__doc1` and so on
+(`DocTestSyntax`), which no source can write. A block that gives back a value, as `add(2, 3) == 5` does, is `NYX0310`
+at its fence, with a message of its own that says to check the value with `assert` and names no def (`TestChecks`). A module split across files has a made-up module for each of its files
+with doc tests, `geometry.__docs`, `geometry.__docs2` and so on (`DocTests.moduleNameOf`).
+
+The made-up module has no file. Its path is the documented file's with `#docs` after it, and its text is held in
+`SharedFiles`' generated files, which `SharedFiles.readText` reads, and `PackageModules` reads its declaration from, as
+from any file. It is compiled from its own text, with spans into that text, since passes such as `Asserts` and `DbgSites`
+take an expression's text from the source by its span. Where a place leaves the compiler, it is mapped back to the doc
+comment by `DocTests.originalSpan`, from where each made-up line comes from: a line of a block is copied whole, so a
+place on it is the same place in the comment, and a line the module adds stands for the block's opening fence. The places
+mapped are a diagnostic's (`Package.testBuild` and `testResult`, which keep only a doc test's errors, not a linter's or the
+warnings about its imports), a crash's and an `assert`'s (`Place.ofSpan`, `PackageModules.placeOf`) and a `dbg`'s
+(`CoreIrLowerDbg.site`). `DocTests.shown` gives a test its name, its module and the documented name, as
+`` geometry.double.`example 1` ``, and its place, the fence, for the root's `Tests` and `TestListing`; the runner names
+a doc test's own frame in a stack as the test.
+
+A script has no package, and nothing imports it, so its examples see all its definitions, as its other tests do.
+`Script.testBuild` compiles it with them, from the text `DocTests.ofScript` makes: the script's lines as they are, then
+its blocks as tests of its own, after it, at a path beside it with `#docs` after its name, `adder#docs.nyx`, which the
+root imports by its path. A path import finds a generated file as it finds one on disk (`FileImports.resolvePath`), and
+the root may import a script by its path though it declares a module (`Library`'s check of a test root's imports), so a
+script that declares one runs its tests too. Its lines keep their places, so mapping them back is the identity, and its
+tests are shown under the module it declares or its file's name, `` adder.add.`example 1` ``. The editor lists a script
+with doc tests from that build (`TestListing.ofScriptBuild`), and any other script from its compile.
+
+The standard library has no manifest, and its modules are the compiler's, so `nanyx test --stdlib` runs its doc tests in
+a package made for them (`StandardLibraryTests.package`): a test package whose manifest alone is written, in a directory
+of the system's temporary one for the compiler's version, and whose sources are the modules made up from each of the
+library's files. The prelude's import nothing, and their tests are shown by what they document alone,
+`` list.sum.`example 1` ``; any other module's import the public module a program imports it through
+(`StandardLibrary.publicModuleOf`). Given a checkout of the library's source, the examples are read from it, and it is
+the package's root, so a place is named `nanyx/list.nyx` either way. `StandardLibraryDocTests.fs` runs them, and each
+shipped package's, in CI.
+
+Every example in a doc comment is a test or a fragment. `DocTests.unmarkedFences` finds a block fenced ```` ```nanyx ````
+alone, which `nanyx stdlib-docs` warns about in the library and the shipped packages (`StandardLibraryDocs.unmarkedExamples`),
+and a test keeps them free of; the official linter's `unmarkedDocExamples` reports one in any module. The docs site labels
+each block fenced ```` ```nanyx test ```` as checked, or not run until its issue is fixed when it is marked `skip=#<issue>`
+(`site/tested-examples.mjs`), on a standard-library page's reference as anywhere else.
 
 # The runner
 

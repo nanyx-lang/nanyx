@@ -65,7 +65,7 @@ module Compiler =
         /// The modules an import brought in with it that have not been needed yet: those read from the checked library are
         /// read only when something needs them (see `CheckedLibrary`).
         let pending = System.Collections.Generic.Dictionary<string, Lazy<Result<CheckedModule, CompilationPhase * Diagnostic list>>>()
-        new(package, edited, listener) = CheckedModules(package, edited, listener, File.ReadAllText)
+        new(package, edited, listener) = CheckedModules(package, edited, listener, SharedFiles.readText)
         new(package) = CheckedModules(package, None, CompileListener.none)
         member _.Package = package
 
@@ -743,7 +743,7 @@ module Compiler =
                         state.References
                         state.Symbols
                         desugared
-                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans inferErrors) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans (Hosts.withoutUnsettledTyped mismatchErrors inferErrors)) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
                 let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn |> FieldDefaults.withFillFixes (normalizeSource source) state.MissingFields
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError
@@ -1041,9 +1041,12 @@ module Compiler =
                 | None, Ok importPath ->
                     match checkImport (SourceFile importPath) (fun () -> checkedModules.ReadFile importPath) with
                     | Ok (_, imported) as checkedImport ->
-                        // A test build's root imports a script to run its tests, whose statements a test build leaves out.
+                        // A test build's root imports a script to run its tests, whose statements a test build leaves out,
+                        // by its path, though it declares a module: a script has no package to find it by its name.
                         let isTestRoot = checkedModules.Package |> Option.bind _.TestRoot |> Option.exists (PackageModules.samePath fullPath)
-                        match FileImports.importedFile item imported.Name imported.Syntax |> List.filter (fun diag -> not (isTestRoot && diag.Code = DiagnosticCodes.EntrypointImported.Code)) with
+                        let allowedInRoot (diag: Diagnostic) =
+                            diag.Code = DiagnosticCodes.EntrypointImported.Code || diag.Code = DiagnosticCodes.NamedModuleImportedByPath.Code
+                        match FileImports.importedFile item imported.Name imported.Syntax |> List.filter (fun diag -> not (isTestRoot && allowedInRoot diag)) with
                         | [] -> checkedImport
                         | diags -> Error diags
                     | failed -> failed
@@ -1157,7 +1160,7 @@ module Compiler =
     /// be written (see `CheckedPackages.write`). The modules of other packages its modules import are read from their
     /// own checked files, written first if need be, so that this one can name them.
     and private writeCheckedPackage (listener: CompileListener) (owner: PackageModules) (file: string) : CheckedPackage option =
-        let own = CheckedModules(Some owner, None, listener, File.ReadAllText, Writing = Some file)
+        let own = CheckedModules(Some owner, None, listener, SharedFiles.readText, Writing = Some file)
         let first = CheckedPackages.startIds ()
         let checkedFiles =
             [ for path in owner.Modules |> Map.values |> Seq.choose List.tryHead |> Seq.distinct ->
@@ -1228,9 +1231,12 @@ module Compiler =
     /// The module of `source`, the text of the file at `origin` of the package `checkedModules` compiles, checked as a
     /// program's own is (see `typecheckModule`), for a build of each of the package's files (see `compileAll`). It is
     /// kept as an import's check is (see `checkedSourceFiles`), so that a later file that imports it, however deep, does
-    /// not check it again (#3326). The package's modules `checkedModules` has already are offered to the check, so that
-    /// it doesn't check them again either: each one it needs adds the files its own check read, as `checkedSourceFiles`
-    /// keeps them. One whose reads aren't known, because it has errors, say, keeps this module from being kept.
+    /// not check it again (#3326). The modules of source files `checkedModules` has already, the package's and those of
+    /// the packages it depends on, are offered to the check, so that it doesn't check them again either: each one it needs
+    /// adds the files its own check read, as `checkedSourceFiles` keeps them. One whose reads aren't known, because it
+    /// has errors, or because another compilation has since kept its own check of it, keeps this module from being kept.
+    /// A dependency's module is offered too, not left to `checkedSourceFiles`, which keeps one check of each file for the
+    /// whole process: a build of another package meanwhile would leave this build two checks of it (#3834).
     and internal typecheckPackageFile (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
         let read = ResizeArray<string * string>([ key, source ])
@@ -1243,9 +1249,10 @@ module Compiler =
         let offered =
             match checkedModules.Package with
             | None -> []
-            | Some package ->
+            | Some _ ->
                 [ for KeyValue(offeredKey, result) in Seq.toList checkedModules do
-                      if PackageModules.contains package offeredKey then
+                      // A standard-library module is the one check the process keeps of it (`checkedStandardLibrary`).
+                      if not (offeredKey.StartsWith(StandardLibrary.importPrefix, System.StringComparison.Ordinal)) then
                           let offer =
                               lazy
                                   (match checkedSourceFiles.TryGetValue offeredKey, result with
@@ -1305,7 +1312,7 @@ module Compiler =
                 let declarations =
                     [ for file in shippedPackages |> List.collect _.Files |> List.distinct do
                           match PackageModules.declaration file with
-                          | Some declares -> { CheckedShippedFile.Path = file; Text = File.ReadAllText file; Declares = declares }
+                          | Some declares -> { CheckedShippedFile.Path = file; Text = SharedFiles.readText file; Declares = declares }
                           | None -> () ]
                 CheckedLibrary.write
                     path
@@ -1460,7 +1467,7 @@ module Compiler =
 
     /// `compileFromReporting`, telling nobody, with the files it imports read from disk.
     let compileFrom (options: LinterOptions) (origin: ModuleOrigin) (source: string) : CompileResult =
-        compileFromReporting CompileListener.none File.ReadAllText options origin source
+        compileFromReporting CompileListener.none SharedFiles.readText options origin source
 
     /// The compile of the standard-library module `moduleName` as an import of it checks it (see `typecheckImport`):
     /// from the checked library when its source is the same, else as this process checked it, once. So the tools that
@@ -1469,7 +1476,7 @@ module Compiler =
     let compileStandardLibraryModuleReporting (listener: CompileListener) (moduleName: string) : CompileResult =
         let origin = StandardLibraryModule moduleName
         let source = (StandardLibrary.tryLoadSource moduleName).Value
-        let checkedModules = CheckedModules(None, None, listener, File.ReadAllText)
+        let checkedModules = CheckedModules(None, None, listener, SharedFiles.readText)
         Nanyx.LargeStack.run (fun () ->
             compileChecked checkedModules Linters.none origin source (typecheckImport checkedModules origin (fun () -> source) Set.empty))
 
@@ -1481,7 +1488,7 @@ module Compiler =
 
     /// `compileSourceInReporting`, telling nobody, with the package's files read from disk.
     let compileSourceIn (package: PackageModules) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
-        compileSourceInReporting CompileListener.none File.ReadAllText package options filePath source
+        compileSourceInReporting CompileListener.none SharedFiles.readText package options filePath source
 
     /// `compileFile` with the linters and severities `options` gives.
     let compileFileWith (options: LinterOptions) (filePath: string) : CompileResult =
@@ -1496,7 +1503,7 @@ module Compiler =
               Lowered = Map.empty
               DocComments = lazy DocComments.none }
         else
-            compileFrom options (SourceFile (Path.GetFullPath filePath)) (File.ReadAllText filePath)
+            compileFrom options (SourceFile (Path.GetFullPath filePath)) (SharedFiles.readText filePath)
 
     /// Compiles the file at `filePath` up to the typed module, resolving its imports (standard-library modules
     /// from the embedded library, everything else relative to the file). It runs no linters: `compileFileWith` runs those it is given.
@@ -1532,7 +1539,7 @@ module Compiler =
 
     /// `compileWith`, with each module's check reported to `listener`.
     let compileReporting (listener: CompileListener) (options: LinterOptions) (source: string) : CompileResult =
-        compileFromReporting listener File.ReadAllText options InMemory source
+        compileFromReporting listener SharedFiles.readText options InMemory source
 
     /// `compile` with the linters and severities `options` gives.
     let compileWith (options: LinterOptions) (source: string) : CompileResult =

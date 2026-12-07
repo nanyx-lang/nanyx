@@ -21,6 +21,24 @@
   `update` also `Async`, [`Http`], whose requests the page sends with `fetch`, and [`Later`]. It
   provides no `Console`, `Env` or `FileSystem`, so a program that needs one is an error naming
   this host. Its imports are its own, from `nanyx:browser`, and the runner implements them.
+
+  In development, served by `nanyx run`, it keeps a timeline of the app: each message it gives
+  `update`, what `update`'s effects were answered with, and the model after it, up to
+  [`timelineLimit`] steps, the first model kept. The page asks it for a step's message, model and
+  view, and to pause the app, show a step, and resume from where it was or from a step (see
+  [`Command`]). A deployed page keeps none of it.
+
+  When `nanyx run` builds the app again, the page reloads, and the app keeps its model: the old
+  instance writes the model and the timeline's messages through their types' descriptions (see
+  [`browser.carry`]), and the new one reads the model back as its own type, by the rules there. A
+  model that can't be read is replaced by replaying the messages from `init`, each `update`'s
+  effects answered as they were when it was logged, going on live from the first call the
+  recording doesn't have; messages that can't be read start the app from `init`. Asked to replay
+  from the start, it replays even a model that reads. What each reload did is told to `nanyx run`.
+
+  The timeline is saved to a file as its messages, written so, without the model (see `#timeline`),
+  and `nanyx run --replay <file>` opens it: the messages are replayed from `init` as a reload
+  replays them, and the app pauses at its last step.
 export module browser.host
 
 import (
@@ -29,8 +47,11 @@ import (
   nanyx/host as (cancelled, waitOnHost)
   nanyx/host
   nanyx/random as (Random)
+  browser.carry as (Mismatch, Written)
+  browser.carry as carry
   nanyx.html/attribute as (Attribute)
   nanyx.html/html as (Html)
+  nanyx.html/key as (Key)
   nanyx.http/client as (Http, HttpError)
   nanyx.http/request as (Request)
   nanyx.http/response as (Response)
@@ -64,6 +85,9 @@ def fetchForget: [HostRuntime] I32 -> ()
 @extern("nanyx:browser", "fetchReceive")
 def fetchReceive: [HostRuntime] I32 -> ()
 
+@extern("nanyx:browser", "eventScope")
+def pageEventScope: [HostRuntime] () -> I32
+
 @extern("nanyx:browser", "eventTextLength")
 def pageEventTextLength: [HostRuntime] () -> I32
 
@@ -75,6 +99,57 @@ def randomBits: [HostRuntime] () -> I64
 
 @extern("nanyx:browser", "now")
 def pageNow: [HostRuntime] () -> I64
+
+@extern("nanyx:browser", "development")
+def pageDevelopment: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "nextCommand")
+def pageNextCommand: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "commandStep")
+def pageCommandStep: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "answerCommand")
+def pageAnswerCommand: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "note")
+def pageNote: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "paused")
+def pagePaused: [HostRuntime] I32 -> ()
+
+@extern("nanyx:browser", "answersBegin")
+def pageAnswersBegin: [HostRuntime] () -> ()
+
+@extern("nanyx:browser", "answered")
+def pageAnswered: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "answersEnd")
+def pageAnswersEnd: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "takeKept")
+def pageTakeKept: [HostRuntime] I32 -> ()
+
+@extern("nanyx:browser", "rawAnswers")
+def pageRawAnswers: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "carried")
+def pageCarried: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "replayBegin")
+def pageReplayBegin: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "replayEnd")
+def pageReplayEnd: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "replaying")
+def pageReplaying: [HostRuntime] () -> I32
+
+@extern("nanyx:browser", "reloaded")
+def pageReloaded: [HostRuntime] I32, I32 -> ()
+
+@extern("nanyx:browser", "clockTicks")
+def pageClockTicks: [HostRuntime] () -> I64
 
 @extern("nanyx:browser", "ticks")
 def pageTicks: [HostRuntime] () -> I64
@@ -163,8 +238,15 @@ def sleepUntil: [Async, HostRuntime] int -> () = { deadline ->
 }
 
 --| A handler of a view, in the order the view wrote them: one that gives its message when clicked,
-  or one that makes its message from an input's text.
-type Handler(a) = #click(a) | #input(string -> a)
+  or when a pointer is pressed or lets go; one that makes its message from an input's text; or one
+  that makes its message from a key pressed or let go.
+type Handler(a) =
+  | #click(a)
+  | #pointerDown(a)
+  | #pointerUp(a)
+  | #input(string -> a)
+  | #keyDown(Key -> a)
+  | #keyUp(Key -> a)
 
 --| `text` as a JSON string. Only `\` and `"` are escaped here: the runner escapes the control
   characters before it reads the view.
@@ -188,22 +270,12 @@ def emitArray: [Emit(string)] list(b), (b -> string) -> () = { items, write ->
 def handlerOf: Attribute(a) -> #some(Handler(a)) | #skip = { attribute ->
   match attribute
     | #onClick(message) -> #some(#click(message))
+    | #onPointerDown(message) -> #some(#pointerDown(message))
+    | #onPointerUp(message) -> #some(#pointerUp(message))
     | #onInput(toMessage) -> #some(#input(toMessage))
+    | #onKeyDown(toMessage) -> #some(#keyDown(toMessage))
+    | #onKeyUp(toMessage) -> #some(#keyUp(toMessage))
     | _ -> #skip
-}
-
---| The handlers of `html`, in the order a view writes them, after `found`, the latest first.
-def handlersOf: Html(a), list(Handler(a)) -> list(Handler(a)) = { html, found ->
-  match html
-    | #text(_) -> found
-    | #element(_, attributes, children) ->
-      def withOwn = list.fold(
-        attributes \filterMap(handlerOf)
-        found
-        { handlers, handler -> [handler, ...handlers] }
-      )
-
-      list.fold(children, withOwn, { handlers, child -> handlersOf(child, handlers) })
 }
 
 --| The CSS declaration of `attribute`, if it is a style.
@@ -240,15 +312,70 @@ def keyOf: list(Attribute(a)) -> string = { attributes ->
   )
 }
 
---| Emits `html` as JSON, for the runner to draw, numbering its handlers from `next`, and gives the
-  number after its last. A text node is a string, and an element an array of its tag, its
+--| A lazy part the page has drawn (see `nanyx.html/html`'s `lazy`): its scope, the number of the
+  part its handlers are numbered within, which the page gives with an event of one of them; its
+  handlers, in the order the part writes them; the keys of the lazy parts inside it; and, in
+  development, the part as it was drawn in full, which a check of its key compares it with.
+type Drawn(a) = (scope: int, handlers: list(Handler(a)), nested: list(string), full: string)
+
+--| The lazy parts the page has drawn, by key, from the last view it was given, and the scope the
+  next new part gets; and, in development, the number of views drawn, every thirtieth of which
+  checks the parts it doesn't draw again, and the keys found stale, which are said once.
+type Lazies(a) = (drawn: map(string, Drawn(a)), nextScope: int, frame: int, stale: list(string))
+
+--| No lazy part drawn yet: the scope outside every lazy part is 0, and the first part's is 1.
+def noLazies: () -> Lazies(a) = { _ ->
+  Lazies(drawn = map.empty, nextScope = 1, frame = 0, stale = [])
+}
+
+--| Drawing a view, part way: the handlers of the scope being drawn so far, the latest first, with
+  their count; the lazy parts of the last view, which a part of the same key isn't drawn again
+  for, and those of this one so far; the scope the next new part gets; the keys found stale so
+  far; whether this view checks the parts it doesn't draw again; whether a lazy part is drawn in
+  full, in place, as a stand-alone view is; and whether the app is in development.
+type Drawing(a) = (
+  handlers: list(Handler(a))
+  count: int
+  previous: map(string, Drawn(a))
+  drawn: map(string, Drawn(a))
+  nextScope: int
+  stale: list(string)
+  checking: bool
+  flat: bool
+  development: bool
+)
+
+--| The handler events of `attributes`, as JSON pairs of event and number, numbered from `count`.
+def eventsOf: list(Attribute(a)), int -> list(string) = { attributes, count ->
+  def numbered = list.fold(
+    attributes
+    (count, [])
+    { (next, written), attribute ->
+      match attribute
+        | #onClick(_) -> (next + 1, ["[\"click\",{next}]", ...written])
+        | #onPointerDown(_) -> (next + 1, ["[\"pointerdown\",{next}]", ...written])
+        | #onPointerUp(_) -> (next + 1, ["[\"pointerup\",{next}]", ...written])
+        | #onInput(_) -> (next + 1, ["[\"input\",{next}]", ...written])
+        | #onKeyDown(_) -> (next + 1, ["[\"keydown\",{next}]", ...written])
+        | #onKeyUp(_) -> (next + 1, ["[\"keyup\",{next}]", ...written])
+        | _ -> (next, written)
+    }
+  )
+
+  list.reverse(numbered.1)
+}
+
+--| Emits `html` as JSON, for the runner to draw, numbering its handlers on from `drawing`'s, and
+  gives the drawing after it. A text node is a string, and an element an array of its tag, its
   properties as pairs, its flags that are there, its styles as one declaration list, its key or
-  `null`, its handlers as pairs of event and number, and its children.
-def emitHtml: [Emit(string)] Html(a), int -> int = { html, next ->
+  `null`, its handlers as pairs of event and number, and its children. A lazy part is
+  `["lazy",key,scope,part]`, its handlers numbered from 0 within its scope, or `["same",key]` when
+  the last view drew a part of its key, which isn't drawn again (see `emitLazy`).
+def emitHtml: [Emit(string), HostRuntime] Html(a), Drawing(a) -> Drawing(a) = { html, drawing ->
   match html
     | #text(content) ->
       emit(jsonString(content))
-      next
+      drawing
     | #element(tag, attributes, children) ->
       emit("[{jsonString(tag)},")
       emitArray(attributes \filterMap(propertyOf), { pair -> pair })
@@ -261,41 +388,168 @@ def emitHtml: [Emit(string)] Html(a), int -> int = { html, next ->
         )},"
       )
 
-      def events = list.fold(
-        attributes
-        (next, [])
-        { (count, written), attribute ->
-          match attribute
-            | #onClick(_) -> (count + 1, ["[\"click\",{count}]", ...written])
-            | #onInput(_) -> (count + 1, ["[\"input\",{count}]", ...written])
-            | _ -> (count, written)
+      emitArray(eventsOf(attributes, drawing.count), { event -> event })
+      emit(",[")
+
+      def withOwn = list.fold(
+        attributes \filterMap(handlerOf)
+        drawing
+        { sofar, handler -> sofar with (
+            handlers = [handler, ...sofar.handlers]
+            count = sofar.count + 1
+          )
         }
       )
 
-      emitArray(list.reverse(events.1), { event -> event })
-      emit(",[")
-
       def after = list.fold(
         children
-        (events.0, true)
-        { (number, first), child ->
+        (withOwn, true)
+        { (sofar, first), child ->
           if not first then emit(",")
-          (emitHtml(child, number), false)
+          (emitHtml(child, sofar), false)
         }
       )
 
       emit("]]")
       after.0
+    | #lazy(key, render) -> emitLazy(key, render, drawing)
 }
 
---| Gives the page `view`, to draw.
-def render: [HostRuntime] Html(a) -> () = { view ->
-  def text = string.build({ ignore(emitHtml(view, 0)) })
-  pageRender(addressOf(text), byteLength(text))
-  keepAlive(text)
+--| `drawn` with the part of `key` the last view drew, `previous`'s, and the parts inside it, kept.
+def keptDrawn
+  : string, Drawn(a), map(string, Drawn(a)), map(string, Drawn(a)) -> map(string, Drawn(a))
+  = { key, part, previous, drawn ->
+    list.fold(
+      part.nested
+      map.insert(drawn, key, part)
+      { sofar, inner ->
+        match map.get(previous, inner)
+          | #some(innerPart) -> keptDrawn(inner, innerPart, previous, sofar)
+          | #notFound -> sofar
+      }
+    )
+  }
+
+--| `html` as the page draws it with nothing kept, every lazy part in it drawn in full and in place:
+  what a lazy part of an unchanged key is checked against, and a view given on its own.
+def fullText: [HostRuntime] Html(a) -> string = { html ->
+  def flat = Drawing(
+    handlers = []
+    count = 0
+    previous = map.empty
+    drawn = map.empty
+    nextScope = 0
+    stale = []
+    checking = false
+    flat = true
+    development = false
+  )
+
+  string.build({ ignore(emitHtml(html, flat)) })
 }
 
---| The text of the event the page last gave, as an input's value.
+--| Emits the lazy part `render` makes, whose key is `key`. A part of a key the last view drew is
+  `["same",key]`, and isn't drawn: in development, a view that checks compares it with what
+  `render` makes now, and says on the page's console, once for each key, when it differs. A part
+  of a new key is drawn, `["lazy",key,scope,part]`, with a scope of its own and its handlers
+  numbered within it. A key already drawn in this view, and every part of a view drawn in full,
+  is drawn in place, as any part of the view.
+def emitLazy
+  : [Emit(string), HostRuntime] string, (() -> Html(a)), Drawing(a) -> Drawing(a)
+  = { key, render, drawing ->
+    def inPlace = drawing.flat or map.get(drawing.drawn, key) is #some(_)
+
+    if inPlace then
+      if not drawing.flat then
+        notePage(
+          "Two lazy parts of this view have the key \"{key}\": the second is drawn in full each time"
+        )
+
+      emitHtml(render(), drawing)
+    else
+      match map.get(drawing.previous, key)
+        | #some(part) ->
+          def stale =
+            drawing.checking and not list.contains(drawing.stale, key) and fullText(
+              render()
+            ) != part.full
+
+          if stale then
+            notePage(
+              "The lazy part \"{key}\" would be drawn differently now: its key leaves out something its render reads"
+            )
+
+          emit("[\"same\",{jsonString(key)}]")
+
+          drawing with (
+            drawn = keptDrawn(key, part, drawing.previous, drawing.drawn)
+            stale = if stale then [key, ...drawing.stale] else drawing.stale
+          )
+        | #notFound ->
+          def scope = drawing.nextScope
+          emit("[\"lazy\",{jsonString(key)},{scope},")
+
+          def inner = emitHtml(
+            render()
+            drawing with (handlers = [], count = 0, nextScope = scope + 1)
+          )
+
+          emit("]")
+
+          def nested = map.keys(inner.drawn) \filter(
+            { inside -> map.get(drawing.drawn, inside) is #notFound }
+          )
+
+          def part = Drawn(
+            scope = scope
+            handlers = list.reverse(inner.handlers)
+            nested = nested
+            full = if drawing.development then fullText(render()) else ""
+          )
+
+          inner with (
+            handlers = drawing.handlers
+            count = drawing.count
+            drawn = map.insert(inner.drawn, key, part)
+          )
+  }
+
+--| Gives the page `view`, to draw, with the lazy parts `lazies` says it has, and gives the view's
+  handlers outside every lazy part, in order, with the lazy parts the page has now.
+def render
+  : [HostRuntime] Html(a), Lazies(a), bool -> (list(Handler(a)), Lazies(a))
+  = { view, lazies, development ->
+    def start = Drawing(
+      handlers = []
+      count = 0
+      previous = lazies.drawn
+      drawn = map.empty
+      nextScope = lazies.nextScope
+      stale = lazies.stale
+      checking = development and lazies.frame % 30 == 29
+      flat = false
+      development = development
+    )
+
+    memory {
+      mut drawn = start
+      def text = string.build({ drawn := emitHtml(view, start) })
+      pageRender(addressOf(text), byteLength(text))
+      keepAlive(text)
+
+      (
+        list.reverse(drawn.handlers)
+        Lazies(
+          drawn = drawn.drawn
+          nextScope = drawn.nextScope
+          frame = lazies.frame + 1
+          stale = drawn.stale
+        )
+      )
+    }
+  }
+
+--| The text of the event the page last gave: an input's value, or the name the browser gives a key.
 def eventText: [HostRuntime] () -> string = { _ ->
   def length = pageEventTextLength()
   def buffer = allocate(length + 1)
@@ -305,61 +559,652 @@ def eventText: [HostRuntime] () -> string = { _ ->
   text
 }
 
---| The next message for `update`: a task's that `later` started, if one is done, or the message of
-  the handler the page says fired, of `handlers`, the view's, in order, or `#stale` for a number
-  the view has no handler for. Until there is one, it waits on the page while the tasks run.
-def nextMessage
-  : [Async, HostRuntime, Finished(a)] list(Handler(a)) -> #some(a) | #stale
-  = { handlers ->
-    match finishedMessage()
-      | #some(message) -> #some(message)
-      | #none ->
-        def number = pageNextEvent()
+--| How many steps the timeline keeps: past it, the oldest after the first is dropped.
+export def timelineLimit: int = 1000
 
-        if number < 0 then
-          waitOnHost(pageWait, -1)
-          nextMessage(handlers)
-        else
-          match list.at(handlers, I32.toInt(number))
-            | #some(#click(message)) -> #some(message)
-            | #some(#input(toMessage)) -> #some(toMessage(eventText()))
-            | _ -> #stale
+--| A step of the timeline: the message `update` was given, none for the first, which is `init` or the
+  model a reload carried, what its effects were answered with, a line for each, as `dbg` writes them,
+  the same as the worker keeps them to answer a replay with (see `replayed`), and the model it gave.
+type Step(m, a) = (message: #some(a) | #none, answers: string, raw: string, model: m)
+
+--| What the page asks of the timeline, by its number: how many steps there are (`#count`, 1); a
+  step's message (2), what its effects were answered with (3), its model (4), each as `dbg` writes
+  it, and its model's view (5), as the page draws it; to pause the app (6), to pause it showing a
+  step (7), and to resume it from where it was (8) or from a step, dropping the steps after it (9);
+  before the page reloads, the model and the messages to carry to the next build (10, see
+  `saved`); the timeline to save to a file, its messages without the model (12, see
+  `timelineSaved`); and a step to debug, its model before and its message (11, see `carried`).
+type Command =
+  | #count
+  | #message(int)
+  | #answers(int)
+  | #model(int)
+  | #view(int)
+  | #pause
+  | #show(int)
+  | #resume
+  | #resumeFrom(int)
+  | #save
+  | #carry(int)
+  | #timeline
+
+--| The command the page's number `code` and step `step` say, if they say one.
+def commandOf: int, int -> #some(Command) | #unknown = { code, step ->
+  match code
+    | 1 -> #some(#count)
+    | 2 -> #some(#message(step))
+    | 3 -> #some(#answers(step))
+    | 4 -> #some(#model(step))
+    | 5 -> #some(#view(step))
+    | 6 -> #some(#pause)
+    | 7 -> #some(#show(step))
+    | 8 -> #some(#resume)
+    | 9 -> #some(#resumeFrom(step))
+    | 10 -> #some(#save)
+    | 11 -> #some(#carry(step))
+    | 12 -> #some(#timeline)
+    | _ -> #unknown
+}
+
+--| The app as the loop has it: its model, its timeline, newest step first, with how many steps it has and
+  how many it has dropped, whether it is paused, and the step shown while it is, if one is. A model a
+  reload carried keeps the messages that made it, as the last build wrote them, in `history`, to be
+  carried again before the timeline's.
+type Session(m, a) = (
+  model: m
+  steps: list(Step(m, a))
+  count: int
+  dropped: int
+  paused: bool
+  shown: #some(int) | #none
+  history: list(Written)
+)
+
+--| What the loop does next: give `update` a message, answer a command, or draw the view again for an
+  event that came from a view since drawn over.
+type Input(a) = #message(a) | #command(Command) | #stale
+
+--| Gives the page `text`, the answer to its last command.
+def answerPage: [HostRuntime] string -> () = { text ->
+  pageAnswerCommand(addressOf(text), byteLength(text))
+  keepAlive(text)
+}
+
+--| Tells the page `text`, which it writes to its console.
+def notePage: [HostRuntime] string -> () = { text ->
+  pageNote(addressOf(text), byteLength(text))
+  keepAlive(text)
+}
+
+--| The handlers of the scope `scope`: `outside`, those of the view outside every lazy part, for
+  0, and else those of the lazy part of `drawn` that has it, or none.
+def handlersIn
+  : int, list(Handler(a)), map(string, Drawn(a)) -> list(Handler(a))
+  = { scope, outside, drawn ->
+    if scope == 0 then outside else
+      match map.find(drawn, { _, part -> part.scope == scope })
+        | #some(_, part) -> part.handlers
+        | #notFound -> []
   }
 
---| Draws `model` with `view`, waits for a handler of it to fire or a task `later` started to be done,
-  and goes round again with what `update` gives for its message.
+--| The next thing for the loop: a command the page gives, in development; else, unless the app is
+  paused, a task's message that `later` started, if one is done, or the message of the handler the
+  page says fired, by its scope and its number within it, of `handlers`, the view's outside every
+  lazy part, in order, or of the lazy part of `drawn` that has the scope; or `#stale` for a handler
+  the view has no longer. Until there is one, it waits on the page while the tasks run. A task done
+  while the app is paused is held until it resumes.
+def nextInput
+  : [Async, HostRuntime, Finished(a)]
+    bool, bool, list(Handler(a)), map(string, Drawn(a)) -> Input(a)
+  = { development, paused, handlers, drawn ->
+    def code = if development then I32.toInt(pageNextCommand()) else -1
+
+    if code >= 0 then
+      match commandOf(code, I32.toInt(pageCommandStep()))
+        | #some(command) -> #command(command)
+        | #unknown ->
+          answerPage("There is no command {code}")
+          nextInput(development, paused, handlers, drawn)
+    else if paused then
+      waitOnHost(pageWait, -1)
+      nextInput(development, paused, handlers, drawn)
+    else
+      match finishedMessage()
+        | #some(message) -> #message(message)
+        | #none ->
+          def number = pageNextEvent()
+
+          if number < 0 then
+            waitOnHost(pageWait, -1)
+            nextInput(development, paused, handlers, drawn)
+          else
+            def inScope = handlersIn(I32.toInt(pageEventScope()), handlers, drawn)
+
+            match list.at(inScope, I32.toInt(number))
+              | #some(#click(message)) -> #message(message)
+              | #some(#pointerDown(message)) -> #message(message)
+              | #some(#pointerUp(message)) -> #message(message)
+              | #some(#input(toMessage)) -> #message(toMessage(eventText()))
+              | #some(#keyDown(toMessage)) -> #message(toMessage(Key.fromName(eventText())))
+              | #some(#keyUp(toMessage)) -> #message(toMessage(Key.fromName(eventText())))
+              | _ -> #stale
+  }
+
+--| The step numbered `number` of `session`, from 0, the first, if the timeline has it.
+def stepAt: Session(m, a), int -> #some(Step(m, a)) | #noStep = { session, number ->
+  if number < 0 or number >= session.count then #noStep else
+    match list.at(session.steps, session.count - 1 - number)
+      | #some(step) -> #some(step)
+      | #notFound -> #noStep
+}
+
+--| `session` with `step` added at its end: past [`timelineLimit`], the oldest after the first is
+  dropped, which the page is told the first time.
+def recorded: [HostRuntime] Session(m, a), Step(m, a) -> Session(m, a) = { session, step ->
+  if session.count < timelineLimit then
+    session with (model = step.model, steps = [step, ...session.steps], count = session.count + 1)
+  else
+    if session.dropped == 0 then
+      notePage(
+        "The timeline keeps {timelineLimit} steps: the oldest after the first are dropped from here on"
+      )
+
+    def kept = list.take(session.steps, session.count - 2) ++
+      list.skip(session.steps, session.count - 1)
+
+    session with (model = step.model, steps = [step, ...kept], dropped = session.dropped + 1)
+}
+
+--| `view` of `model` as the page draws it, on its own: every lazy part drawn in full.
+def viewText
+  : [Clock, HostRuntime, Random] ([Clock, Random] m -> Html(a)), m -> string
+  = { view, model ->
+    fullText(view(model))
+  }
+
+--| The types of an app's model and its messages, which a reload writes and reads them by.
+type Types(m, a) = (models: Type(m), messages: Type(a))
+
+--| The type of `value`, as the prelude's `Typed` gives it.
+def typeOfValue: [Typed(v)] v -> Type(v) = { _ -> typeOf }
+
+--| The type `takes` takes, as the prelude's `Typed` gives it: the messages of an app, from a
+  function that gives its `update` one.
+def typeTaken: [Typed(v), c] ([c] v -> ()) -> Type(v) = { _ -> typeOf }
+
+--| `value` of `t` written for the next build, `#value(…)`, or `#unwritable(…)` with why it can't be.
+def carriedValue: a, Type(a), string -> string = { value, t, fallback ->
+  match carry.write(value, t, carry.nameOf(t, fallback))
+    | #some(text) -> "#value({text})"
+    | #mismatch(why) ->
+      match carry.write(why, type Mismatch, "")
+        | #some(text) -> "#unwritable({text})"
+        | #mismatch(_) -> "#unwritable"
+}
+
+--| What the page keeps for the next build when it reloads: the model, whether the timeline dropped
+  messages, and each message since `init` with what its effects were answered with, the history a
+  carried model came with first. It is one value, as [`browser.carry`] writes them:
+  `(model=#value(…),dropped=false,messages=[(message=#value(…),raw="…"),…])`.
+def saved: Session(m, a), Types(m, a) -> string = { session, types ->
+  "(model={carriedValue(session.model, types.models, "model")},dropped={session.dropped > 0},messages=[{messagesWritten(
+    session
+    types
+  )}])"
+}
+
+--| What a saved timeline holds: whether the timeline dropped messages, and each message since `init`
+  with what its effects were answered with, as `saved` writes them, but not the model, which opening
+  the file makes again by replaying the messages from `init` (see `restored`'s `#opened`):
+  `(dropped=false,messages=[(message=#value(…),raw="…"),…])`.
+def timelineSaved: Session(m, a), Types(m, a) -> string = { session, types ->
+  "(dropped={session.dropped > 0},messages=[{messagesWritten(session, types)}])"
+}
+
+--| Each message of `session` since `init`, the history a carried model came with first, with what
+  its effects were answered with, written as `saved` writes them and joined by commas.
+def messagesWritten: Session(m, a), Types(m, a) -> string = { session, types ->
+  def stepped = list.reverse(session.steps) \filterMap { step ->
+    match step.message
+      | #some(message) ->
+        #some(
+          "(message={carriedValue(message, types.messages, "message")},raw={carry.show(
+            #text(step.raw)
+          )})"
+        )
+      | #none -> #skip
+  }
+
+  string.join(list.map(session.history, carry.show) ++ stepped, ",")
+}
+
+--| Step `number` of `session` as the debugger is given it to run its `update` again (`nanyx run
+  --debug --step`): the model of the step before and the step's message, each as [`browser.carry`]
+  writes them, and what its effects were answered with, as the worker keeps them for a replay:
+  `(model=#value(…),message=#value(…),raw="…")`; or why it can't be, for the first step, `init`'s,
+  which has no message, or a step the timeline doesn't have.
+def carried: Session(m, a), Types(m, a), int -> string = { session, types, number ->
+  match (stepAt(session, number - 1), stepAt(session, number))
+    | (#some(before), #some(step)) ->
+      match step.message
+        | #some(message) ->
+          "(model={carriedValue(before.model, types.models, "model")},message={carriedValue(
+            message
+            types.messages
+            "message"
+          )},raw={carry.show(#text(step.raw))})"
+        | #none -> "Step {number} is the first, which no update made"
+    | _ ->
+      if number == 0 then "Step 0 is the first, which no update made" else
+        "There is no step {number}: the timeline has {session.count}"
+}
+
+--| Answers `command` of the page from `session`, whose views `view` draws and whose model and
+  messages are of `types`, and gives the session it leaves.
+def commanded
+  : [HostRuntime, Clock, Random]
+    Session(m, a), ([Clock, Random] m -> Html(a)), Types(m, a), Command -> Session(m, a)
+  = { session, view, types, command ->
+    def asked = { number, answer ->
+      match stepAt(session, number)
+        | #some(step) -> answerPage(answer(step))
+        | #noStep -> answerPage("There is no step {number}: the timeline has {session.count}")
+    }
+
+    match command
+      | #count ->
+        answerPage("{session.count}")
+        session
+      | #message(number) ->
+        asked(
+          number
+          { step ->
+            match step.message
+              | #some(message) -> shown(message)
+              | #none -> ""
+          }
+        )
+
+        session
+      | #answers(number) ->
+        asked(number, { step -> step.answers })
+        session
+      | #model(number) ->
+        asked(number, { step -> shown(step.model) })
+        session
+      | #view(number) ->
+        asked(number, { step -> viewText(view, step.model) })
+        session
+      | #pause ->
+        pagePaused(1)
+        answerPage("paused")
+        session with (paused = true, shown = #none)
+      | #show(number) ->
+        match stepAt(session, number)
+          | #some(_) ->
+            pagePaused(1)
+            answerPage("showing {number}")
+            session with (paused = true, shown = #some(number))
+          | #noStep ->
+            answerPage("There is no step {number}: the timeline has {session.count}")
+            session
+      | #resume ->
+        pagePaused(0)
+        answerPage("resumed")
+        session with (paused = false, shown = #none)
+      | #resumeFrom(number) ->
+        match stepAt(session, number)
+          | #some(step) ->
+            pagePaused(0)
+            answerPage("resumed from {number}")
+
+            session with (
+              model = step.model
+              steps = list.skip(session.steps, session.count - 1 - number)
+              count = number + 1
+              paused = false
+              shown = #none
+            )
+          | #noStep ->
+            answerPage("There is no step {number}: the timeline has {session.count}")
+            session
+      | #save ->
+        answerPage(saved(session, types))
+        session
+      | #carry(number) ->
+        answerPage(carried(session, types, number))
+        session
+      | #timeline ->
+        answerPage(timelineSaved(session, types))
+        session
+  }
+
+--| Tells the page what one of the host's effects answered with, as `dbg` writes it, which it keeps
+  while `update` runs in development (see `answersOf`).
+def tellAnswer: [HostRuntime] string -> () = { text ->
+  pageAnswered(addressOf(text), byteLength(text))
+  keepAlive(text)
+}
+
+--| The text the worker kept last, `length` bytes long.
+def keptText: [HostRuntime] I32 -> string = { length ->
+  def buffer = allocate(length + 1)
+  pageTakeKept(buffer)
+  def text = stringAt(buffer, length)
+  free(buffer)
+  text
+}
+
+--| What the host's effects answered with while `update` ran, a line for each, which the page kept
+  since `pageAnswersBegin`.
+def answersOf: [HostRuntime] () -> string = { _ ->
+  keptText(pageAnswersEnd())
+}
+
+--| The step of the timeline `update` makes of `message` and `model`, with what its effects were
+  answered with, as `dbg` writes them and as the worker keeps them for a replay.
+def stepOf
+  : [Async, HostRuntime, Clock, Http, Random, Later(a)]
+    ([Async, Clock, Http, Random, Later(a)] m, a -> m), m, a -> Step(m, a)
+  = { update, model, message ->
+    pageAnswersBegin()
+    def next = update(model, message)
+    def answers = answersOf()
+    def raw = keptText(pageRawAnswers())
+    Step(message = #some(message), answers = answers, raw = raw, model = next)
+  }
+
+--| What a replay reached: the session, how many messages it gave `update`, and where the new code
+  made a call the recording doesn't have, from which it went on live, if it did.
+type Replay(m, a) = (session: Session(m, a), given: int, live: #some(string) | #none)
+
+--| `session` given `messages` in turn, each with what its effects were answered with when it was
+  logged, which the worker answers them with again; up to the first whose `update` makes a call
+  the recording doesn't have, which goes on live, and after which no more are given.
+def replayed
+  : [Async, HostRuntime, Clock, Http, Random, Later(a)]
+    Session(m, a),
+    ([Async, Clock, Http, Random, Later(a)] m, a -> m),
+    list((a, string))
+    -> Replay(m, a)
+  = { session, update, messages ->
+    list.fold(
+      messages
+      Replay(session = session, given = 0, live = #none)
+      { reached, (message, raw) ->
+        match reached.live
+          | #some(_) -> reached
+          | #none ->
+            pageReplayBegin(addressOf(raw), byteLength(raw))
+            keepAlive(raw)
+            def step = stepOf(update, reached.session.model, message)
+            def divergence = keptText(pageReplayEnd())
+
+            Replay(
+              session = recorded(reached.session, step)
+              given = reached.given + 1
+              live = if divergence == "" then #none else #some(divergence)
+            )
+      }
+    )
+  }
+
+--| Why a value couldn't be written, as `written` holds it: its path, and why.
+def whyOf: Written -> string = { written ->
+  match carry.read(type Mismatch, written, "")
+    | #some(why) -> "{why.path} {why.reason}"
+    | #mismatch(_) -> "it couldn't be written"
+}
+
+--| The messages `entries` hold, each read as a message of `messages`, with what its effects were
+  answered with, numbered from `number`; or why the first that can't be read can't.
+def messagesRead
+  : list(Written), Type(a), int -> #some(list((a, string))) | #unreadable(string)
+  = { entries, messages, number ->
+    match entries
+      | [] -> #some([])
+      | [entry, ...rest] ->
+        def raw =
+          match carry.fieldOf(entry, "raw")
+            | #some(#text(text)) -> text
+            | _ -> "[]"
+
+        def name = carry.nameOf(messages, "message")
+
+        match carry.fieldOf(entry, "message")
+          | #some(#tag("value", written)) ->
+            match carry.read(messages, written, name)
+              | #some(message) ->
+                match messagesRead(rest, messages, number + 1)
+                  | #some(others) -> #some([(message, raw), ...others])
+                  | failure -> failure
+              | #mismatch(why) ->
+                #unreadable("message {number} no longer reads as {name}: {why.path} {why.reason}")
+          | #some(#tag("unwritable", written)) ->
+            #unreadable("message {number} couldn't be carried, as {whyOf(written)}")
+          | _ -> #unreadable("message {number} wasn't written")
+  }
+
+--| Where a reload leaves the app, from `carried`, what the page kept of the last build (see
+  `saved`) and how it compares, `(mode=#same,saved=…)`: the session to go on with, from `fresh`,
+  which starts from `init`, and what the reload did, as the editor shows it. With the model's type
+  unchanged (`#same`) or changed (`#changed`), the model is read as the new type, and kept if it
+  reads; else the messages are replayed from `init`, as they are when the page asks for that
+  (`#replay`), or opens a saved timeline (`#opened`, see `timelineSaved`); and where they can't be
+  read, the app starts from `init`.
+def restored
+  : [Async, HostRuntime, Clock, Http, Random, Later(a)]
+    Written,
+    Session(m, a),
+    ([Async, Clock, Http, Random, Later(a)] m, a -> m),
+    Types(m, a)
+    -> (Session(m, a), string)
+  = { carried, fresh, update, types ->
+    def saved =
+      match carry.fieldOf(carried, "saved")
+        | #some(written) -> written
+        | #notFound -> #fields([])
+
+    def entries =
+      match carry.fieldOf(saved, "messages")
+        | #some(#items(items)) -> items
+        | _ -> []
+
+    def count = list.length(entries)
+
+    def replay = { said ->
+      match carry.fieldOf(saved, "dropped")
+        | #some(#atom("true")) ->
+          (fresh, "Restarted from init: the timeline had dropped messages past its limit")
+        | _ ->
+          match messagesRead(entries, types.messages, 1)
+            | #unreadable(why) -> (fresh, "Restarted from init: {why}")
+            | #some(messages) ->
+              match replayed(fresh, update, messages)
+                | (session = session, given = given, live = #some(where)) ->
+                  (session, "Replayed {given} of {count} messages: {where}, live from there")
+                | (session = session, given = _, live = #none) -> (session, said)
+    }
+
+    def kept = { model, said ->
+      def first = Step(message = #none, answers = "", raw = "[]", model = model)
+      (fresh with (model = model, steps = [first], history = entries), said)
+    }
+
+    def mode = carry.fieldOf(carried, "mode")
+
+    match mode
+      | #some(#tag("replay", _)) -> replay("Replayed {count} messages from the start")
+      | #some(#tag("opened", _)) -> replay("Opened the timeline: replayed its {count} messages")
+      | _ ->
+        match carry.fieldOf(saved, "model")
+          | #some(#tag("value", written)) ->
+            match carry.read(types.models, written, carry.nameOf(types.models, "model"))
+              | #some(model) ->
+                match mode
+                  | #some(#tag("same", _)) -> kept(model, "Kept the model")
+                  | _ -> kept(model, "Kept the model, read as its changed type")
+              | #mismatch(why) ->
+                replay(
+                  "The model changed at {why.path}, which {why.reason}: replayed {count} messages"
+                )
+          | #some(#tag("unwritable", written)) ->
+            replay("The model can't be carried, as {whyOf(written)}: replayed {count} messages")
+          | _ -> (fresh, "Restarted from init: the last build wrote no model")
+  }
+
+--| Runs `update` once on the step `carried` holds, as the debugger asks it to, `(mode=#debug,step=…)`
+  (see `carried`): the model before the step and its message, read as `types` says, with its effects
+  answered from what the step recorded, in order, which the runtime stops the program at the first
+  call it doesn't have of. What can't be read is told the page, and no update runs.
+def debugged
+  : [Async, HostRuntime, Clock, Http, Random, Later(a)]
+    Written, ([Async, Clock, Http, Random, Later(a)] m, a -> m), Types(m, a) -> ()
+  = { carried, update, types ->
+    def step =
+      match carry.fieldOf(carried, "step")
+        | #some(written) -> written
+        | #notFound -> #fields([])
+
+    def raw =
+      match carry.fieldOf(step, "raw")
+        | #some(#text(text)) -> text
+        | _ -> "[]"
+
+    def modelName = carry.nameOf(types.models, "model")
+    def messageName = carry.nameOf(types.messages, "message")
+
+    def model =
+      match carry.fieldOf(step, "model")
+        | #some(#tag("value", written)) ->
+          match carry.read(types.models, written, modelName)
+            | #some(value) -> #some(value)
+            | #mismatch(why) -> #unreadable(
+              "The model no longer reads as {modelName}: {why.path} {why.reason}"
+            )
+        | #some(#tag("unwritable", written)) -> #unreadable(
+          "The model couldn't be carried, as {whyOf(written)}"
+        )
+        | _ -> #unreadable("The step has no model")
+
+    def message =
+      match carry.fieldOf(step, "message")
+        | #some(#tag("value", written)) ->
+          match carry.read(types.messages, written, messageName)
+            | #some(value) -> #some(value)
+            | #mismatch(why) -> #unreadable(
+              "The message no longer reads as {messageName}: {why.path} {why.reason}"
+            )
+        | #some(#tag("unwritable", written)) -> #unreadable(
+          "The message couldn't be carried, as {whyOf(written)}"
+        )
+        | _ -> #unreadable("The step has no message")
+
+    match (model, message)
+      | (#some(before), #some(given)) ->
+        pageReplayBegin(addressOf(raw), byteLength(raw))
+        keepAlive(raw)
+        ignore(update(before, given))
+        ignore(keptText(pageReplayEnd()))
+      | (#unreadable(why), _) -> notePage(why)
+      | (_, #unreadable(why)) -> notePage(why)
+  }
+
+--| What the page kept of the last build, when it reloaded for this one, if it kept anything.
+def carriedState: [HostRuntime] () -> #some(Written) | #none = { _ ->
+  def length = pageCarried()
+
+  if length < 0 then #none else
+    match carry.parse(keptText(length))
+      | #some(carried) -> #some(carried)
+      | #malformed -> #none
+}
+
+--| Tells the page what a reload did, `text`, which it tells `nanyx run`.
+def reportReload: [HostRuntime] string -> () = { text ->
+  pageReloaded(addressOf(text), byteLength(text))
+  keepAlive(text)
+}
+
+--| Draws the model with `view`, or the step shown while the app is paused, waits for a handler of it
+  to fire, a task `later` started to be done or, in `development`, a command of the page's, and goes
+  round again: with what `update` gives for a message, kept in the timeline in development, or with
+  what a command leaves. The lazy parts of a view, `lazies`, are those the page drew last (see
+  `render`). A reload writes the model and the messages by `types`.
 def loop
   : [Async, HostRuntime, Clock, Http, Random, Later(a), Finished(a)]
-    m, ([Async, Clock, Http, Random, Later(a)] m, a -> m), ([Clock, Random] m -> Html(a)) -> ()
-  = { model, update, view ->
-    def drawn = view(model)
-    render(drawn)
-    def handlers = list.reverse(handlersOf(drawn, []))
+    Session(m, a),
+    Lazies(a),
+    ([Async, Clock, Http, Random, Later(a)] m, a -> m),
+    ([Clock, Random] m -> Html(a)),
+    Types(m, a),
+    bool
+    -> ()
+  = { session, lazies, update, view, types, development ->
+    def drawing =
+      match session.shown
+        | #some(number) ->
+          match stepAt(session, number)
+            | #some(step) -> step.model
+            | #noStep -> session.model
+        | #none -> session.model
 
-    match nextMessage(handlers)
-      | #some(message) -> loop(update(model, message), update, view)
-      | #stale -> loop(model, update, view)
+    match render(view(drawing), lazies, development)
+      | (handlers, drawn) ->
+        match nextInput(development, session.paused, handlers, drawn.drawn)
+          | #message(message) ->
+            def next =
+              if development
+                then recorded(session, stepOf(update, session.model, message))
+                else session with (model = update(session.model, message))
+
+            loop(next, drawn, update, view, types, development)
+          | #command(command) ->
+            loop(commanded(session, view, types, command), drawn, update, view, types, development)
+          | #stale -> loop(session, drawn, update, view, types, development)
   }
 
 --| Runs `app`, the program's entry point: its `init`, the model it starts with, its `update`, and
   its `view`, in a `Random` that draws from the browser's `crypto.getRandomValues`, a `Clock` that
   reads the browser's time and sleeps on its timers, and an `Http` that sends requests with the
-  page's `fetch`. `update` may start a task with [`later`], whose message comes back to it. It
-  never returns: the page stops the program when it is closed.
+  page's `fetch`, each telling the page what it answered with. `update` may start a task with
+  [`later`], whose message comes back to it. In development it keeps the app's timeline, and a
+  reload carries the model or replays the messages (see the module's comment). It never returns:
+  the page stops the program when it is closed.
 export def run
-  : [HostRuntime, Async]
+  : [HostRuntime, Async, Typed(m), Typed(a)]
     (init: m, update: [Async, Clock, Http, Random, Later(a)] (m, a) -> m, view: [Clock, Random] m -> Html(a))
     -> ()
   = { app ->
-    use Random(bits = { _ -> randomBits() })
+    use Random(
+      bits = { _ ->
+        def bits = randomBits()
+        tellAnswer("Random.bits() = {bits}")
+        bits
+      }
+    )
 
     use Clock(
-      now = { _ -> Instant.epoch \plus(pageNow() * 1ms) }
-      ticks = { _ -> pageTicks() * 1ms }
+      now = { _ ->
+        def now = Instant.epoch \plus(pageNow() * 1ms)
+        tellAnswer("Clock.now() = {shown(now)}")
+        now
+      }
+      ticks = { _ ->
+        def ticks = pageClockTicks() * 1ms
+        tellAnswer("Clock.ticks() = {shown(ticks)}")
+        ticks
+      }
       sleep = { time -> sleepUntil(pageTicks() + wholeMilliseconds(time)) }
     )
 
-    use Http(sendRequest = { request -> sendThroughPage(request) })
+    use Http(
+      sendRequest = { request ->
+        def response = sendThroughPage(request)
+        tellAnswer("Http {request.method} {request.url} = {shown(response)}")
+        response
+      }
+    )
 
     memory {
       -- The tasks `later` started that haven't given their message yet, each with its number, and
@@ -367,20 +1212,22 @@ export def run
       mut pending = []
       mut started = 0
 
+      -- A replay starts no task: the messages the tasks gave are in the timeline, replayed in turn.
       use Later(
         startLater = { work ->
-          def number = started
-          started := started + 1
+          if pageReplaying() == I32.fromInt(0) then
+            def number = started
+            started := started + 1
 
-          def task = Async.start(
-            {
-              def message = work()
-              pageTaskFinished(I32.fromInt(number))
-              message
-            }
-          )
+            def task = Async.start(
+              {
+                def message = work()
+                pageTaskFinished(I32.fromInt(number))
+                message
+              }
+            )
 
-          pending := [(number, task), ...pending]
+            pending := [(number, task), ...pending]
         }
       )
 
@@ -396,6 +1243,45 @@ export def run
         }
       )
 
-      loop(app.init, app.update, app.view)
+      def development = pageDevelopment() != I32.fromInt(0)
+
+      def types = Types(
+        models = typeOfValue(app.init)
+        messages = typeTaken({ message -> ignore(app.update(app.init, message)) })
+      )
+
+      def fresh = Session(
+        model = app.init
+        steps = [Step(message = #none, answers = "", raw = "[]", model = app.init)]
+        count = 1
+        dropped = 0
+        paused = false
+        shown = #none
+        history = []
+      )
+
+      def carriedNow = if development then carriedState() else #none
+
+      -- The debugger runs one step's update (`nanyx run --debug --step`), and a reload goes on from
+      -- what it carried. A saved timeline that is opened is paused at its last step, for its steps to
+      -- be looked at.
+      match carriedNow
+        | #some(carried) ->
+          match carry.fieldOf(carried, "mode")
+            | #some(#tag("debug", _)) -> debugged(carried, app.update, types)
+            | mode ->
+              match restored(carried, fresh, app.update, types)
+                | (reached, said) ->
+                  reportReload(said)
+
+                  def session =
+                    match mode
+                      | #some(#tag("opened", _)) ->
+                        pagePaused(1)
+                        reached with (paused = true)
+                      | _ -> reached
+
+                  loop(session, noLazies(), app.update, app.view, types, development)
+        | #none -> loop(fresh, noLazies(), app.update, app.view, types, development)
     }
   }
