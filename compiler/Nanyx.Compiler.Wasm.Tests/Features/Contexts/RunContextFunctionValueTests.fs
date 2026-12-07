@@ -290,3 +290,20 @@ let ``Run - a function named as a value at the type the def writes (#2017)`` () 
 println("{u.x}")
 """
     runSource (normalized source) |> assertRan "2\n"
+
+// A function named as a value at a structure of the variables the signature around it writes has the instance derived
+// from the instances of those variables it is given, as a call there has (#3614).
+[<Fact>]
+let ``Run - a function named as a value at a structure of the signature's variables has the derived instance`` () =
+    let source = """def hashOf: [Hash(a)] a -> int = { x -> hash(x) }
+
+def hashAll: [Hash(k), Hash(v)] list((k, v)) -> int = { entries -> __listHashBy(0, entries, hashOf) }
+
+def shown: [ToString(a)] a -> string = { x -> "<{x}>" }
+
+def showAll: [ToString(k), ToString(v)] list((k, v)) -> list(string) = { entries -> entries \list.map(shown) }
+
+println(hashAll([(1, "a"), (2, "b")]) != 0)
+println(showAll([(1, "a"), (2, "b")]))
+"""
+    runSource (normalized source) |> assertRan "true\n[<(1, a)>, <(2, b)>]\n"
