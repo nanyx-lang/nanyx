@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
 import * as path from "path";
-import { CoverageModel, innermostPoints, PointRange } from "../testCoverage";
+import { CoverageModel, innermostPoints, PointRange, shiftedLine, shiftedMarks } from "../testCoverage";
 import { PointsEvent, TestRunEvent } from "../tests";
 
 const root = path.resolve("/work/app");
@@ -145,4 +145,43 @@ test("a run's carried coverage puts back what tests that didn't run again ran, w
   assert.equal(marks.lines.get(6), "failed");
   assert.deepEqual(marks.failures, [{ test: "shapes.negative", line: 6, character: 11, message: "it failed" }]);
   assert.deepEqual(model.testsRunning(file).sort(), ["id:shapes.negative", "id:shapes.none"]);
+});
+
+test("an edit moves the lines below it by the lines it adds and takes away, and drops the lines it replaces", () => {
+  // Two lines typed at the end of line 3.
+  const typed = [{ startLine: 3, endLine: 3, text: "\nmore\nmore" }];
+  assert.equal(shiftedLine(2, typed), 2);
+  assert.equal(shiftedLine(3, typed), 3);
+  assert.equal(shiftedLine(4, typed), 6);
+  // Lines 5 to 7 replaced by one: 5 stays, 6 and 7 are gone, and 8 is now 6.
+  const replaced = [{ startLine: 5, endLine: 7, text: "x" }];
+  assert.equal(shiftedLine(5, replaced), 5);
+  assert.equal(shiftedLine(6, replaced), undefined);
+  assert.equal(shiftedLine(7, replaced), undefined);
+  assert.equal(shiftedLine(8, replaced), 6);
+  // Several changes at once, each where the text was before the edit.
+  assert.equal(shiftedLine(10, [...typed, ...replaced]), 10);
+});
+
+test("an edit's stale marks are the marks drawn before it, each on its line as it moved", () => {
+  const marks = {
+    lines: new Map([
+      [1, "passed" as const],
+      [4, "failed" as const],
+      [6, "notRun" as const]
+    ]),
+    failures: [{ test: "shapes.negative", line: 4, character: 2, message: "it failed" }]
+  };
+  const moved = shiftedMarks(marks, [{ startLine: 2, endLine: 2, text: "\n" }]);
+  assert.deepEqual([...moved.lines], [
+    [1, "passed"],
+    [5, "failed"],
+    [7, "notRun"]
+  ]);
+  assert.deepEqual(moved.failures, [{ test: "shapes.negative", line: 5, character: 2, message: "it failed" }]);
+  // Lines 3 to 5 deleted into line 3: line 4's mark goes with them, and line 6 is now 4.
+  assert.deepEqual([...shiftedMarks(marks, [{ startLine: 3, endLine: 5, text: "" }]).lines], [
+    [1, "passed"],
+    [4, "notRun"]
+  ]);
 });
