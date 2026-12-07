@@ -498,6 +498,8 @@ and private toIrTypeExpanding (layouts: ContextLayouts) (expanding: Set<string>)
     | FunctionContexts.CellType(held, _) -> CoreIrRegions.boxType (toIrType held)
     // A `box`, which the standard library's `MRef` is (see `Boxes`), is on its region's list (see `CoreIrRegions`).
     | Boxes.BoxType held -> CoreIrRegions.boxType (toIrType held)
+    // A lazy value's cell (see `LazyCells`) is a record of one field, written in place, on no region.
+    | LazyCells.LazyCellType held -> IrRecord [ CoreIrRegions.boxValueField, toIrType held ]
     | TyTag _
     | TyUnion _ as tags ->
         let rec members ty =

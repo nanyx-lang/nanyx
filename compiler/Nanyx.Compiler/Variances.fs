@@ -31,7 +31,7 @@ module Variances =
 
     /// The built-in types that hold their argument to change it, or that stand for it, and so are read at one argument
     /// only.
-    let private invariantBuiltIns = set [ MutableArrays.typeName; Boxes.typeName; TypeValues.typeName ]
+    let private invariantBuiltIns = set [ MutableArrays.typeName; Boxes.typeName; LazyCells.typeName; TypeValues.typeName ]
 
     /// Each place in `ty`, in a place of variance `at`, that `parameterOf` says is a parameter, with the parameter's
     /// position and the place's variance. A nominal type's arguments are read by its parameters' variances, which

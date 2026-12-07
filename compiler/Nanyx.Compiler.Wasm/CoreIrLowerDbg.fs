@@ -410,5 +410,10 @@ let printerFunction (tools: PrinterTools) (callee: string -> Ty -> string) (name
                 let printer = callee tools.DimensionPrinters.[id] (TyFunc(ty, TyPrimitive "string", []))
                 takenFromBudget (Expr.make (Call(printer, [ AVar value ])) IrString)
             | TyMeasure(dimension, storage) -> takenFromBudget (measured dimension storage (AVar value))
+            // A lazy value's cell is written as what it holds, unread or read, without reading it: `dbg` of a `Lazy`
+            // is `Lazy(#pending(<function>))` or `Lazy(#ready(3))`.
+            | LazyCells.LazyCellType heldTy ->
+                let held = local "__dbg_held" (tools.ToIrType heldTy)
+                Expr.letIn held (Expr.make (Field(AVar value, 0)) held.Type) (show heldTy (AVar held) (fun part -> text [ part ]))
             | other -> cannot $"`dbg` of a value of type '{Unifier.typeText Map.empty other}'"
         make [ value ] (unlessSpent (Expr.make (Atom(AString "…")) IrString) body)
