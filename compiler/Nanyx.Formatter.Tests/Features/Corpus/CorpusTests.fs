@@ -82,7 +82,7 @@ let ``Formatted code parses to the same tree`` () =
 [<Fact>]
 let ``Formatting keeps every comment, in order`` () =
     everyPiece (fun piece ->
-        let commentsOf = FormatCommand.commentsOf
+        let commentsOf = FormatCommand.commentsOf Formatter.Options.defaults
         match piece.Again with
         | Result.Ok again when commentsOf again <> commentsOf piece.Tree ->
             Some $"comments changed from %A{commentsOf piece.Tree} to %A{commentsOf again}\n---\n{piece.Formatted}"
