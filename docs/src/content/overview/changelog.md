@@ -12,8 +12,8 @@ release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/re
 
 *7 December 2026*
 
-The string type is called `Utf8String`, which says how it stores text, and the editor writes names that need backticks
-with them.
+Lazy values arrive in the prelude, the string type is called `Utf8String`, which says how it stores text, and the editor
+writes names that need backticks with them.
 
 **Language**
 
@@ -21,6 +21,12 @@ with them.
   **This breaks code** that writes `String`: like `Int` and `Bool`, it is now the error
   [`NYX0114`](../standard-tools/errors#nyx0114-not-a-built-in-type), with a fix that writes `string`
   ([Attached definitions](../advanced/attached-definitions)).
+
+**Standard library**
+
+- `Lazy(a)` is a pure value worked out the first time it is read, and kept: `lazy { e }` makes one, `Lazy.value(x)`
+  reads it and `Lazy.ready(v)` wraps a value already worked out. It needs no context
+  ([prelude: lazy values](../stdlib/prelude-lazy)).
 
 **Fixes**
 
