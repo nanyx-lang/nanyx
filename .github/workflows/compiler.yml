@@ -15,6 +15,10 @@ on:
       - "docs/src/pages/playground.astro"
       - "docs/src/lib/playground/**"
       - "docs/site/playground-*.mjs"
+      # And it draws the docs' diagrams with the Mermaid the site pins.
+      - "docs/site/diagrams*.mjs"
+      - "docs/src/lib/diagrams.ts"
+      - "docs/package-lock.json"
       - ".github/workflows/compiler.yml"
   # Pull requests run nothing: the tests take too long. Run them on your branch before you merge, locally or with
   # `gh workflow run Compiler --ref <branch>`.
@@ -238,8 +242,9 @@ jobs:
   # The playground host's runner, in headless Chromium: the compiler built for the browser compiles programs under the
   # playground host, and the runner runs them in a web worker (see compiler/Nanyx.Browser/playground-test.mjs). Then
   # the docs site, built with that compiler and the demos, and its playground page and demos
-  # (docs/site/playground-test.mjs). The builds it tested are the release's nanyx-browser.zip, which the docs site's
-  # playground runs (docs/site/playground-compiler.mjs), and nanyx-demos.zip, the demos it serves (docs/site/demos.mjs).
+  # (docs/site/playground-test.mjs), and the docs' diagrams (docs/site/diagrams-test.mjs). The builds it tested are the
+  # release's nanyx-browser.zip, which the docs site's playground runs (docs/site/playground-compiler.mjs), and
+  # nanyx-demos.zip, the demos it serves (docs/site/demos.mjs).
   browser-test:
     name: Browser test
     runs-on: ubuntu-latest
@@ -316,6 +321,11 @@ jobs:
           npm install --no-save playwright@1.49.1
           npm run build
           node site/playground-test.mjs
+
+      # Every diagram on the docs' pages, drawn by the Mermaid the site loads (docs/site/diagrams-test.mjs).
+      - name: Test the docs' diagrams
+        working-directory: docs
+        run: node site/diagrams-test.mjs
 
       - uses: actions/upload-artifact@v4
         with:

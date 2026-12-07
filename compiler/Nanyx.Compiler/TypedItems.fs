@@ -83,15 +83,17 @@ module internal TypedItems =
         let lower (expr: Expression) =
             let deferred, placed = defer expr
             // An expression an error made a trap stays one, though inference read it as another, as it does a unit
-            // literal (#2966). A module without errors is given back as it is, with none.
-            let readAs =
-                if readAs.IsEmpty || LanguagePrimitives.PhysicalEquality deferred expr then readAs
+            // literal (#2966), or found the definition a pipe calls, as a pipe that passes a named argument by position
+            // has (#3915). A module without errors is given back as it is, with none.
+            let readAs, pipeTargets =
+                if LanguagePrimitives.PhysicalEquality deferred expr then readAs, pipeTargets
                 else
                     let trapped =
                         SyntaxTree.expressionsWithin deferred
                         |> List.choose (fun within -> match within.Kind with CrashSyntax.Call _ -> Some within.Id | _ -> None)
                         |> Set.ofList
-                    readAs |> Map.filter (fun node _ -> not (trapped.Contains node))
+                    let untrapped (rewrites: Map<NodeId, 'T>) = rewrites |> Map.filter (fun node _ -> not (trapped.Contains node))
+                    untrapped readAs, untrapped pipeTargets
             deferred |> FieldDefaults.writeFilled optionalArguments filledDefaults filledArguments |> retargetPipes pipeTargets |> callOperators operatorCalls operatorInstances |> writeAsRead readAs |> callBuiltInProperties properties |> inlineWorkflowBlocks workflowBlocks, placed
         let lowered =
             items
