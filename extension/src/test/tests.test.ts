@@ -12,6 +12,7 @@ import {
   hasEntry,
   isListed,
   isRow,
+  isUnder,
   mapLimited,
   ownerOf,
   LineSplitter,
@@ -336,4 +337,16 @@ test("a test a language server lists with a null row and values is an ordinary t
   assert.equal(resultOf(event).message, "boom");
   const row = testOf(listed("geometry.`doubles each` [2]", "geometry", "doubles each", 9, { row: 2, values: "(input = 2)" }));
   assert.equal(isRow(row), true);
+});
+
+test("a continuous run includes a test by the IDs of what it asked for, among the items as they are listed now", () => {
+  const root = { id: "/work/app", parent: undefined };
+  const geometry = { id: "/work/app|module|geometry", parent: root };
+  const adds = { id: "/work/app|test|geometry.adds", parent: geometry };
+  const row = { id: "/work/app|test|geometry.scales [1]", parent: { id: "/work/app|test|geometry.scales", parent: geometry } };
+  assert.equal(isUnder(adds, new Set([root.id])), true);
+  assert.equal(isUnder(row, new Set([geometry.id])), true);
+  assert.equal(isUnder(adds, new Set([adds.id])), true);
+  assert.equal(isUnder(adds, new Set(["/work/app|module|shapes"])), false);
+  assert.equal(isUnder(undefined, new Set([root.id])), false);
 });

@@ -633,7 +633,7 @@ or doesn't start the continuous run within a few seconds, live tests start all t
 results show in the view either way.
 
 A continuous run on less than the package, such as one test or one module, reports only the tests it was turned on
-for. The task still runs every test the change reaches, so the coverage marks of the others are kept up to date, but
+for, those under it as the view lists them when the run starts, a test added since included. The task still runs every test the change reaches, so the coverage marks of the others are kept up to date, but
 their results in the view stay as they were. The Run profile and **Run with Coverage** can each run continuously;
 Debug can't. With `nanyx.testing.coverage` off, or a compiler older than 0.79.0, which can't tell what a change
 reaches, each save runs every test of the script or package.
