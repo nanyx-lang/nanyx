@@ -1368,17 +1368,27 @@ def count: int = "three"  -- error NYX0201: 'string' vs 'int'
 To fix it, change the value, or the annotation, so that the two types agree. Where the types come from far apart, an
 annotation on a definition in between shows which of them is wrong.
 
-Where the two types differ inside a record, a tuple, a tag's payload or a function, the message says where, from the
-outside in: "in field 'origin'", "in the input of field 'step'", "in field 'y' of the payload of '#ok'". Two records
-that don't have the same fields are named by the type they were written as, where they were, and the message lists the
-fields each has no place for, with their types, and the fields both have whose types differ. A long list stops after
-four, with how many more there are.
+A record literal checked against a record type whose fields' types are known checks each field's value where it is
+written, so each field that is wrong is reported at its value, with its own message, however many there are. Where the
+two types differ inside a value that isn't written out there, a record, a tuple, a tag's payload or a function, the
+message says where, from the outside in: "in field 'origin'", "in the input of field 'step'", "in field 'y' of the
+payload of '#ok'". Two records that don't have the same fields are named by the type they were written as, where they
+were, and the message lists the fields each has no place for, with their types, and the fields both have whose types
+differ. A long list stops after four, with how many more there are.
 
 ```nanyx
 type Point = (x: int, y: int)
 type Shape = (origin: Point, name: string)
 
-def shape: Shape = (origin = (x = 1), name = "s")  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
+def shape: Shape = (origin = (x = 1), name = "s")  -- error NYX0201: '(x: int)' has no 'y: int'
+```
+
+```nanyx
+type Point = (x: int, y: int)
+type Shape = (origin: Point, name: string)
+
+def drawn = (origin = (x = 1), name = "s")
+def shape: Shape = drawn  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
 ```
 
 Two fields of one record value can make a type variable two different types. The message then names both fields and

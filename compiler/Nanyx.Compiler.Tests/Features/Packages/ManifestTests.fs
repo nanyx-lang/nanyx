@@ -357,18 +357,18 @@ let ``A host and a linter are found by a path or a version, not on GitHub`` () =
     Assert.Equal(Some(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath "demo.nyxp"), "../lint"))), (Assert.Single manifest.LinterPackages).Path)
     Assert.Equal(Some "1.0.0", manifest.Host |> Option.bind _.Version |> Option.map string)
     let error = errorOf """(package = (name = "demo", version = "0.1.0"), linters = [(package = "acme.lint", from = #github(repo = "acme/lint", commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"))])"""
-    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in the payload of '#some' of field 'from': '#github' is not one of the union's tags: '#path' or '#version'"), (error.Code, error.Message))
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'#github' is not one of the union's tags: '#path' or '#version'"), (error.Code, error.Message))
 
 [<Fact>]
 let ``A from that is not one of its tags is a type error`` () =
     let error = errorOf """(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "acme.core", from = "../core")])"""
-    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in the payload of '#some' of field 'from': 'string' vs 'Source'"), (error.Code, error.Message))
+    Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "'string' vs 'Source'"), (error.Code, error.Message))
 
 [<Fact>]
 let ``A value of the wrong type is a type error`` () =
     Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "[]"), placedErrorOf "(package = [])")
     Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "[]"), placedErrorOf "[]")
-    Assert.Equal("in field 'package.version': 'int' vs 'string'", (errorOf """(package = (name = "demo", version = 1))""").Message)
+    Assert.Equal("'int' vs 'string'", (errorOf """(package = (name = "demo", version = 1))""").Message)
 
 [<Fact>]
 let ``A value of the right type that can't be used is an error saying what it must be`` () =
