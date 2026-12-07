@@ -983,10 +983,14 @@ let runCheckedHost (arguments: string list) (wat: string) : Result<string * int,
     finally
         File.Delete input
 
-/// The ports `freePort` gives: below the system's dynamic range (49152 to 65535 on Windows), from which it gives the
-/// local ports of outgoing connections and a listener on port 0, so that nothing but another test can take one between
-/// `freePort` and the server's bind (#3819, #3820). Each process starts at a place of its own in the range.
-let private firstPort, portCount = 20000, 28000
+/// The ports `freePort` gives: below the system's dynamic range, from which it gives the local ports of outgoing
+/// connections and a listener on port 0, so that nothing but another test can take one between `freePort` and the
+/// server's bind (#3819, #3820). That range starts at 32768 on Linux and 49152 on Windows and macOS, so these end below
+/// the lower (#3985). Each process starts at a place of its own in the range.
+let private firstPort, portCount = 20000, 12768
+
+/// The first and last port `freePort` gives.
+let freePortRange = firstPort, firstPort + portCount - 1
 let private portsGiven = ref (Random.Shared.Next portCount)
 
 /// A port nothing is listening on, which this process hasn't given before: a test's server binds it after, and

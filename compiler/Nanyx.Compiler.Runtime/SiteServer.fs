@@ -256,6 +256,28 @@ module SiteServer =
         else
             false
 
+    /// Stops `listener` and lets go of it. On Linux, disposing of a listener finds its port's endpoint again, and where
+    /// stopping let go of it, binds the port anew to do so, which fails if something has taken the port since, as an
+    /// outgoing connection given it may have: what is left to let go of is let go of anyway (#3985).
+    let close (listener: HttpListener) =
+        try
+            if listener.IsListening then listener.Stop()
+            (listener :> IDisposable).Dispose()
+        with :? HttpListenerException -> ()
+
+    /// A listener started at `http://localhost:{port}/`, with that address, or why it couldn't start. One that couldn't
+    /// is let go of here (see `close`). One that did is `close`d by the caller once it has served.
+    let listen (port: int) : Result<HttpListener * string, string> =
+        let listener = new HttpListener()
+        let address = $"http://localhost:{port}/"
+        listener.Prefixes.Add address
+        try
+            listener.Start()
+            Ok(listener, address)
+        with :? HttpListenerException as ex ->
+            close listener
+            Error ex.Message
+
     /// The answer to `context`: what `tryAnswerDevelopment` or `tryAnswer` gives, or a 404.
     let private answer (directory: string) (development: Development) (context: HttpListenerContext) =
         if not (tryAnswerDevelopment development context || tryAnswer directory development.Build context) then
@@ -266,12 +288,9 @@ module SiteServer =
     /// reloads. Each request is answered on a thread of the pool, so a page's requests are answered at the same time. Or
     /// why it can't listen.
     let serve (directory: string) (port: int) (development: Development) (stop: CancellationToken) (listening: string -> unit) : Result<unit, RunError> =
-        use listener = new HttpListener()
-        let address = $"http://localhost:{port}/"
-        listener.Prefixes.Add address
-        match (try listener.Start(); None with :? HttpListenerException as ex -> Some ex.Message) with
-        | Some reason -> Error(CannotServe(port, reason))
-        | None ->
+        match listen port with
+        | Error reason -> Error(CannotServe(port, reason))
+        | Ok(listener, address) ->
             listening address
             try
                 try
@@ -287,5 +306,5 @@ module SiteServer =
                         |> ignore
                 with :? OperationCanceledException -> ()
             finally
-                listener.Stop()
+                close listener
             Ok()
