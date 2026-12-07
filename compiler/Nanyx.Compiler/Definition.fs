@@ -49,8 +49,8 @@ let internal symbolAndNameAt (file: string) (result: CompileResult) (offset: int
             |> List.tryPick (fun expr -> referencedAt expr.Id (nameSpan expr))
             |> Option.orElseWith (fun () ->
                 Hover.typeExprsAt offset syntax |> List.tryPick (fun typeExpr -> referencedAt typeExpr.Id (typeNameSpan typeExpr)))
-        match referenced with
-        | Some _ -> referenced
+        match referenced |> Option.orElseWith (fun () -> Hover.importedNameAt file syntax typed offset) with
+        | Some _ as found -> found
         | None ->
             typed.Symbols
             |> Map.values

@@ -116,10 +116,17 @@ let private subjectAt (scope: Scope) (file: string) (source: string) (result: Co
             else Ok (ModuleBlock(block, file), block.NameSpan))
     let memberNamed () =
         FieldSites.members result |> List.tryFind (fun site -> touches offset site.Span) |> Option.map (fun site -> Ok (Named site.Member, site.Span))
+    // A name an import lists is what it names (see `Hover.importedNameAt`), but rename doesn't write the lists of names
+    // imports bring in, so it would leave this one naming nothing.
+    let listedByImport (span: SourceSpan) =
+        match result.Syntax, result.Typed with
+        | Some syntax, Some typed -> Hover.importedNameAt file syntax typed span.Start |> Option.exists (snd >> (=) span)
+        | _ -> false
     let symbolNamed () =
         Definition.symbolAndNameNear file result offset
         |> Option.map (fun (symbol, span) ->
             match refusal scope file source symbol, ownPart source symbol.Name span with
+            | _ when listedByImport span -> Error "It is a name an import lists, which rename can't change yet: rename it where it is declared"
             | Some reason, _ -> Error reason
             | None, Some own -> Ok (Named symbol, own)
             | None, None -> Error "It isn't written by its name here")
