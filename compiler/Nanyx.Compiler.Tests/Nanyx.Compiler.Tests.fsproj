@@ -352,6 +352,7 @@
     <Compile Include="Features\Types\UnknownTypeNameTests.fs" />
     <Compile Include="Features\Types\UnionsTests.fs" />
     <Compile Include="Features\Types\ExpectedTagPayloadTests.fs" />
+    <Compile Include="Features\Types\ExpectedListItemTests.fs" />
     <Compile Include="Features\Types\ExpectedBranchTests.fs" />
     <Compile Include="Features\Types\UnionAliasNamesTests.fs" />
     <Compile Include="Features\Types\FieldDefaultTests.fs" />
