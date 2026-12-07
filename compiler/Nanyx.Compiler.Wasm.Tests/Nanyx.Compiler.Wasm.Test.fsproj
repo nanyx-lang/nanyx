@@ -45,6 +45,7 @@
     <Compile Include="Features\Commands\ExitCodeTests.fs" />
     <Compile Include="Features\Commands\RunBoxTests.fs" />
     <Compile Include="Features\Commands\VersionCommandTests.fs" />
+    <Compile Include="Features\Commands\HelpCommandTests.fs" />
     <Compile Include="Features\Commands\MigrateCommandTests.fs" />
     <Compile Include="Features\Commands\PublishCommandTests.fs" />
     <Compile Include="Features\Commands\PullCommandTests.fs" />

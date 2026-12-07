@@ -44,6 +44,22 @@
     <PackageReference Include="Consolo" Version="0.36.0" />
   </ItemGroup>
 
+  <!--
+    The files that declare commands, in the order nanyx lists them in its help. Consolo lists commands in the order the
+    compiler reads their methods, which follows the order of the files, so these are taken out of the default glob and
+    put back after every other file, in this order. A file that declares a command goes in this list, where its commands
+    belong in the help; Features/Commands/HelpCommandTests.fs checks the order.
+  -->
+  <ItemGroup>
+    <Compile Remove="Commands/CompileTimesCommand.cs;Commands/PackageCommands.cs;Program.cs;Commands/PublishCommands.cs;Commands/TestCommand.cs;Commands/TracesCommand.cs" />
+    <Compile Include="Commands/CompileTimesCommand.cs" />
+    <Compile Include="Commands/PackageCommands.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="Commands/PublishCommands.cs" />
+    <Compile Include="Commands/TestCommand.cs" />
+    <Compile Include="Commands/TracesCommand.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- The Wasm tests run programs and commands in their own process through what the CLI calls (CliCommands). -->
     <InternalsVisibleTo Include="Nanyx.Compiler.Wasm.Test" />
