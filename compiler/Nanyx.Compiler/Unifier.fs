@@ -19,7 +19,8 @@ type MismatchKind =
     | NominalShape of NominalId * isPrivate: bool * shape: Ty * given: Ty * path: MismatchStep list
     /// A value of no nominal type given for the nominal type, private when `isPrivate`, whose shape it doesn't have
     /// either: outside the type's home module, the error says where values of it come from (see `ProtectedShapes`).
-    | NominalExpected of NominalId * isPrivate: bool
+    /// Then the value's type, as the alias it was written as if it was one.
+    | NominalExpected of NominalId * isPrivate: bool * given: Ty
     /// Two records that differ in one field each, whose names are close, so one is likely the other misspelled: the
     /// field only the first has and the second record's type, then the field only the second has and the first's.
     /// Each type is named as its alias if it was written as one: `P`.
@@ -850,10 +851,17 @@ module Unifier =
         // The name of the alias each type compared was written as, by the type it stands for: `P` for a record of `P`'s
         // fields, so a misspelled field can say which record it is not a field of.
         let aliasNames = Dictionary<Ty, string>(HashIdentity.Structural)
+        // The alias each type compared was written as, by the type it stands for, for a mismatch to write it as it is
+        // written: `'Interval(int)' vs 'seq(int)'`, not the record an interval is (#3736).
+        let aliases = Dictionary<Ty, Ty>(HashIdentity.Structural)
         let unfoldAlias (ty: Ty) =
             let underlying = RecursiveAliases.underlying ty
             aliasNames[underlying] <- tyToString ty
+            if not (aliases.ContainsKey underlying) then aliases[underlying] <- ty
             underlying
+        // The mismatch of `left` and `right`, each written as the alias it was written as, if it was one.
+        let writtenAs ty = match aliases.TryGetValue ty with | true, alias -> alias | _ -> ty
+        let mismatchMessage left right = mismatchMessage (writtenAs left) (writtenAs right)
         // Where a chain of variables each solved to the next ends, in `start`, by the first variable of the chain: a
         // variable that is not solved there to another. Each constraint of an else-if joins a branch to the next, so
         // the solve its constraints were given to makes each branch's variable stand for the one before it, and
@@ -1476,14 +1484,14 @@ module Unifier =
                             && fitsWithoutEffect (fun () -> loop subst [ (other, underlying, Assignable, origin) ]) ->
                             fail (mismatchMessage l r) origin (NominalShape(nominal, isPrivate, underlying, l, current.Path))
                         | other, TyNominal(nominal, _, _, { IsPrivate = true }) when not (match other with TyNominal _ -> true | _ -> false) ->
-                            fail (mismatchMessage l r) origin (NominalExpected(nominal, true))
+                            fail (mismatchMessage l r) origin (NominalExpected(nominal, true, writtenAs l))
                         | TyNominal(_, _, _, { IsPrivate = true }), _
                         | _, TyNominal(_, _, _, { IsPrivate = true }) ->
                             fail (mismatchMessage l r) origin TypesDiffer
                         | RecursiveNominals.Nominal(_, _, underlying, false), other when not (match other with TyNominal _ -> true | _ -> false) ->
                             loop subst (alike (underlying, other, Equal, origin) :: rest)
                         | other, TyNominal(nominal, _, _, { IsPrivate = false }) when not (match other with TyNominal _ -> true | _ -> false) ->
-                            fail (mismatchMessage l r) origin (NominalExpected(nominal, false))
+                            fail (mismatchMessage l r) origin (NominalExpected(nominal, false, writtenAs l))
                         | TyNominal _, TyNominal _ ->
                             fail (mismatchMessage l r) origin TypesDiffer
                         | _ ->

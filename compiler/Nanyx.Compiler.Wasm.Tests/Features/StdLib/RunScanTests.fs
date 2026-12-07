@@ -96,3 +96,29 @@ println(bool.tryScan("yes", ""))
 #some(true)
 #badScan((at = 0, expected = a value of `bool` written by ``, text = yes))
 """
+
+[<Fact>]
+let ``Run - an integer past its type's range is a bad scan, in any base, and int's minimum reads`` () =
+    // Each crashed with an integer overflow, or a float out of `int`'s range (#3508).
+    runSource
+        """println(int.tryScan("99999999999999999999", "d"))
+println(int.tryScan("9223372036854775807", "d"))
+println(int.tryScan("-9223372036854775808", "d"))
+println(int.tryScan("-9223372036854775809", "d"))
+println(int.tryScan("ffffffffffffffff", "x"))
+println(int.tryScan("-8000000000000000", "x"))
+println(I8.tryScan("99999999999999999999", "d"))
+println(U64.tryScan("99999999999999999999", "d"))
+println(int.tryScan("1e300", "e"))
+"""
+    |> assertRan
+        """#badScan((at = 0, expected = a value of `int` written by `d`, text = 99999999999999999999))
+#some(9223372036854775807)
+#some(-9223372036854775808)
+#badScan((at = 0, expected = a value of `int` written by `d`, text = -9223372036854775809))
+#badScan((at = 0, expected = a value of `int` written by `x`, text = ffffffffffffffff))
+#some(-9223372036854775808)
+#badScan((at = 0, expected = a value of `I8` written by `d`, text = 99999999999999999999))
+#badScan((at = 0, expected = a value of `U64` written by `d`, text = 99999999999999999999))
+#badScan((at = 0, expected = a value of `int` written by `e`, text = 1e300))
+"""

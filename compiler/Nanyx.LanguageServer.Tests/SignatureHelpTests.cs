@@ -86,4 +86,57 @@ public sealed class SignatureHelpTests : LanguageServerTestBase
         var uri = await OpenWith("signature-none.nyx", "def a = 1 + ");
         Assert.Null(await SignatureHelpAt(uri, 2, 12));
     }
+
+    [Fact]
+    public async Task A_call_through_an_imports_alias_and_a_call_of_a_context_member_show_their_signatures()
+    {
+        // Neither is a name in scope written as it is: one is qualified by an import's alias, and the other is a member
+        // of a context the def's signature requires (#3623).
+        var directory = Directory.CreateTempSubdirectory("nanyx-signature-help-");
+        try
+        {
+            File.WriteAllText(Path.Combine(directory.FullName, "shapes.nyx"), """
+                module shapes
+
+                export type Shape =
+                  | #circle(float)
+                  | #square(float)
+
+                export context Logger = (log: string -> ())
+
+                export def area: Shape -> float = { s ->
+                  match s
+                    | #circle(radius) -> 3.14 * radius * radius
+                    | #square(side) -> side * side
+                }
+
+                """.ReplaceLineEndings("\n"));
+            var uri = DocumentUri.FromFileSystemPath(Path.Combine(directory.FullName, "main.nyx"));
+            Open(uri, """
+                module main
+
+                import shapes as shapes & (Shape, Logger)
+
+                def shout: [Logger] int -> () = { n -> log("n is {n}") }
+
+                def n = shapes.area(#circle(2.0))
+
+                """.ReplaceLineEndings("\n"));
+            Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+            var area = await SignatureHelpAt(uri, 6, 20);
+            var signature = Assert.Single(area!.Signatures);
+            Assert.Equal("shapes.area: Shape -> float", signature.Label);
+            Assert.Equal(0, area.ActiveParameter);
+
+            var log = await SignatureHelpAt(uri, 4, 43);
+            signature = Assert.Single(log!.Signatures);
+            Assert.Equal("log: string -> ()", signature.Label);
+            Assert.Equal(0, log.ActiveParameter);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 }

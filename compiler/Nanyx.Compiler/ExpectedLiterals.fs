@@ -72,9 +72,22 @@ let expectsChars (state: InferState) (expr: Expression) : bool =
         | _ -> false
     | None -> false
 
-/// The type the items of the list literal `expr` are checked against: the element type of the list expected of it.
+/// The list expected of `expr`, if one is: as it is written where it is written a list, not as far as `state` has
+/// settled it, so that a variable in it that an argument before has bound to that argument's own tags, as `[#start]` binds
+/// `a` in `node([#start], [child])` for a `list(a), list(Node(a)) -> Node(a)`, still takes the type of an item given for
+/// it, `Node(Msg)` (#3827); else as far as `state` has settled it.
+let private expectedList (state: InferState) (expr: Expression) : Ty option =
+    match expectedOrBlockResultOf state expr |> Option.map Unifier.unalias with
+    | Some (Lists.ListType _ as written) -> Some written
+    | _ ->
+        match expectedOf state expr with
+        | Some (Lists.ListType _ as settled) -> Some settled
+        | _ -> None
+
+/// The type the items of the list literal `expr` are checked against: the element type of the list expected of it (see
+/// `expectedList`).
 let elementOf (state: InferState) (expr: Expression) : Ty option =
-    match expectedOf state expr with
+    match expectedList state expr with
     | Some (Lists.ListType element) -> Some element
     | _ -> None
 
@@ -86,8 +99,8 @@ let payloadOf (state: InferState) (expr: Expression) (name: string) : Ty option 
 /// `CollectionSyntax.segments`) checked against the list expected of it, if one is: so that a run of items before a
 /// spread, `[#d(n), ...hs]`, is a list of the union expected, not of its own tags (#3692).
 let intoSpreadRuns (state: InferState) (expr: Expression) : InferState =
-    match expr.Kind, expectedOf state expr with
-    | BinaryOp(_, None, left, right), Some (Lists.ListType _ as expected) when (CollectionSyntax.segments expr).IsSome ->
+    match expr.Kind, expectedList state expr with
+    | BinaryOp(_, None, left, right), Some expected when (CollectionSyntax.segments expr).IsSome ->
         expect expected (expect expected state left) right
     | _ -> state
 

@@ -202,3 +202,14 @@ let ``Allocator - grows the memory when the heap runs out`` () =
     Assert.Equal(100000, allocator.BlockSize p)
     allocator.Free p
     Assert.Equal(p, allocator.Alloc 70000)
+
+[<Fact>]
+let ``Allocator - a block bumped from the last word below 4 GB traps rather than wrapping to address 0 (#3734)`` () =
+    use allocator = instantiate ()
+    // The heap ends 4 bytes past the small block, so this block takes it to the last word below 4 GB.
+    let small = allocator.Alloc 4
+    let large = allocator.Alloc(int (UInt32.MaxValue - 11u - uint32 small))
+    Assert.Equal(int (UInt32.MaxValue - 3u), large + allocator.BlockSize large)
+    // The next block's pointer, past the word before it, is 0, and its end small, which once passed for room.
+    let trap = Assert.Throws<TrapException>(fun () -> allocator.Alloc 4 |> ignore)
+    Assert.Equal(TrapCode.Unreachable, trap.Type)

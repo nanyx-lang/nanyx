@@ -164,6 +164,19 @@ let ``A local whose name needs backticks is defined by the call in them`` () =
     Assert.True(after.Contains "  `twice the width`\n", after)
 
 [<Fact>]
+let ``Locals whose names need backticks are defined by a tuple def, and a backticked local used is a parameter`` () =
+    let after =
+        rewritten
+            """def area = { (`the side`: int) ->
+  [[def `the width` = `the side` * 2
+  def `the height` = `the side` * 3]]
+  `the width` + `the height`
+}
+"""
+    Assert.True(after.Contains "def (`the width`, `the height`) = extracted(`the side`)", after)
+    Assert.True(after.Contains "{ `the side` ->", after)
+
+[<Fact>]
 let ``The type written requires the contexts the selection does`` () =
     let after =
         rewritten

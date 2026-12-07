@@ -459,14 +459,21 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             let positionalExprs, namedExprs = List.splitAt positional.Length typedFields
             let positionalFieldsMap = positionalExprs |> List.mapi (fun index typedExpr -> tupleFieldName index, typedExpr.Type)
             let namedFieldsMap = List.zip (List.map fst named) (namedExprs |> List.map _.Type)
-            let recordTy = TyRecord(Map.ofList (positionalFieldsMap @ namedFieldsMap), FieldOrder.ofList named)
+            // Each field's value is checked at the field where the record expected says its type (see `RecordFieldChecks`).
+            let fieldsMap, checkedAlone, current =
+                let names = (positionalFieldsMap @ namedFieldsMap) |> List.map fst
+                RecordFieldChecks.check current expr (List.zip names (positionalExprs @ namedExprs))
+            let recordTy = TyRecord(Map.ofList fieldsMap, FieldOrder.ofList named)
             // A mismatch of the record with the one expected of it is reported at the first field value that doesn't
-            // fit, as a call's arguments are (see `ArgumentSpans`).
+            // fit, as a call's arguments are (see `ArgumentSpans`), of those not checked at their field already.
             let current =
                 match ExpectedLiterals.expectedRecord state expr with
                 | Some (expectedTy, expectedFields) ->
                     let names = (positionalExprs |> List.mapi (fun index _ -> tupleFieldName index)) @ List.map fst named
-                    let items = List.zip names typedFields |> List.choose (fun (name, typed) -> expectedFields |> Map.tryFind name |> Option.map (fun ty -> typed, ty))
+                    let items =
+                        List.zip names typedFields
+                        |> List.filter (fun (name, _) -> not (checkedAlone.Contains name))
+                        |> List.choose (fun (name, typed) -> expectedFields |> Map.tryFind name |> Option.map (fun ty -> typed, ty))
                     let reported = lazy (LambdaArguments.reportedSpan current expr.Span (List.map fst items) (List.map snd items) recordTy expectedTy)
                     { current with ArgumentSpans = current.ArgumentSpans |> Map.add expr.Span reported }
                 | None -> current

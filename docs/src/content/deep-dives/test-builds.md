@@ -9,6 +9,20 @@ package's sources and its test files to a core module whose entry point, under t
 test at the index the host gives it. What is still open about tests is on
 [Testing](../work-in-progress/testing).
 
+`nanyx test` makes a package's test build and runs it in these steps (`CliCommands.TestIn`), each described below:
+
+```mermaid
+flowchart TD
+  hosts["Add the test files and the test host<br/>(Package.withTests)"] --> docs["Add a module for each file's doc tests<br/>(Package.withDocTests)"]
+  docs --> check["Check every module, giving each with tests a __tests<br/>(Package.build)"]
+  check --> root["Write and check the root, __tests.nyx<br/>(Package.testResult)"]
+  root --> wasm["Compile it, listing the tests in nanyx.tests<br/>(TestBuild.assemble)"]
+  wasm --> list["Read the list and choose the tests<br/>(TestTable.read)"]
+  list --> run["Run each in an instance of its own<br/>(WasmTester.run)"]
+```
+
+`nanyx test --list` stops once it has chosen them, and lists them.
+
 # Finding the tests
 
 `Attributes.applyAttributes` records each def marked `@test` in `ComponentDefs.Tests`, with its span, and keeps the
@@ -118,7 +132,21 @@ with the runtime's seed, and the host's own `Async`:
 - `write(text: i32, length: i32)` and `writeError(text: i32, length: i32)`, what the test prints.
 
 The program runs in the module's start function, so each test runs in an instance of its own, and a test that crashes
-ends only that instance.
+ends only that instance. One test's run goes down through the build:
+
+```mermaid
+flowchart TD
+  instance["A new store and instance<br/>(WasmTester.runOne)"] --> start["Its start function calls the host's run<br/>(test.host.run)"]
+  start --> ask["Ask the runtime which test, and its seed<br/>(test.runs.seededTest)"]
+  ask --> entry["The root's @entry picks the module<br/>(Package.testRootSource)"]
+  entry --> dispatch["The module's __tests picks the test<br/>(Attributes.testDispatcher)"]
+  dispatch --> test["The test runs"]
+  test --> report["Report it, and keep its trace<br/>(CliCommands.TestIn)"]
+```
+
+A build that keeps traces or coverage exports its start function, and the runner calls it once the instance is made
+(`WasmOptions.ExportStart`). Each test's trace is kept in the project's `.nanyx/traces` unless `--no-traces` is given, or
+the run is CI's or the standard library's (see [Recording](./recording)).
 
 A test build is a debug build, as `nanyx run`'s is, so a type or name error in any module, the root's imports
 included, is deferred (see [Deferred errors](./compilation#deferred-errors)): `nanyx test` reports each once, says
@@ -188,7 +216,10 @@ def __cases0 = { index ->
 ```
 
 The test is called once, with the row the index picks, so a row the test can't take is one type error, reported at
-`#cases`, where the helper is written; so is every node of it. It is declared where the attribute's argument starts,
+`#cases`, where the helper is written; so is every node of it but its lambda and its `match`, which are written where
+the attribute's argument starts. A deferred error replaces the outermost expression written at its span, so in a debug
+build it is the rows or the call that stop the row's run, and the helper stays a function
+([#3733](https://github.com/nanyx-lang/nanyx/issues/3733)). It is declared where the attribute's argument starts,
 with nothing written there (`Attributes.withDispatcherDeclared`), and the editor's type hints leave it out. A
 `testDispatcher` calls it once for each row. `TestChecks` checks the test's contexts as the helper requires them: the
 test is inferred before its rows, so it may require a context of a type they give it, as `Eq` of a field compared with

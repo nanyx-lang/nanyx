@@ -31,7 +31,9 @@ let tripleQuoted (indentSize: int) (source: string) (start: int) (finish: int) (
         let lines =
             texts
             |> List.mapi (fun index (text: string) ->
-                let lines = text.Split '\n' |> List.ofArray |> List.map Doc.text
+                // A line that ends in spaces is written verbatim, so the line break after it keeps them (#3735).
+                let line (written: string) = if written.EndsWith ' ' then Doc.Verbatim written else Doc.text written
+                let lines = text.Split '\n' |> List.ofArray |> List.map line
                 Doc.concat [ Doc.join Doc.hardLine lines; holeAfter index ])
         let content = if texts = [ "" ] then [] else [ Doc.hardLine; Doc.concat lines ]
         let rest = Doc.concat (content @ [ Doc.hardLine; delimiter ])

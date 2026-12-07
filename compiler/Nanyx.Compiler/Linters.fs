@@ -161,4 +161,13 @@ module Linters =
     /// The diagnostics of every linter `options` names over `model`, at their configured severities, in the order
     /// the linters are given and then the order each reported them, without those an `@allow` suppresses.
     let run (options: LinterOptions) (model: SemanticModel) : Diagnostic list =
+        // A linter checks the code as it is written, not the defs a test build adds to run its tests (#3555).
+        let written (item: TopLevelItem) =
+            match item.Kind with
+            | Def (ValueDef(_, name, _, _)) -> not (Attributes.isAddedForTests name)
+            | _ -> true
+        let model =
+            { model with
+                Syntax = model.Syntax |> List.filter written
+                Symbols = model.Symbols |> Map.filter (fun _ symbol -> not (Attributes.isAddedForTests symbol.Name)) }
         options.Linters |> List.collect (runOne options model) |> applyAllows options model

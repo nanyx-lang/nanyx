@@ -252,3 +252,25 @@ let ``A use's member that needs a context nothing in its memory block loads is r
     let code, text = singleError (source.ReplaceLineEndings "\n")
     Assert.Equal(DiagnosticCodes.UndeclaredContext.Code, code)
     Assert.Equal("work", text)
+/// A context whose member does not wait, and a def that gives it a lambda that does.
+let private store = """context Store = (remove: int -> ())
+
+def rest: [Async] int -> () = { ms -> () }
+
+def withStore: [Async, c] ([c, Store] () -> a) -> a = { block ->
+  use Store(remove = { n -> rest(n) })
+  block()
+}
+"""
+
+[<Fact>]
+let ``A use's member that does not require Async given a lambda that waits is reported at the lambda`` () =
+    let source = store.ReplaceLineEndings "\n"
+    let diagnostic = diagnosticOf source
+    Assert.Equal(DiagnosticCodes.ContextsNotAllowed.Code, diagnostic.Code)
+    Assert.Equal("{ n -> rest(n) }", textAt source diagnostic.Span.Value)
+    Assert.Contains("write `[Async]` on the member's type", diagnostic.Message)
+
+[<Fact>]
+let ``A use's member that requires Async may be given a lambda that waits`` () =
+    compileClean ((store.Replace("remove: int -> ()", "remove: [Async] int -> ()")).ReplaceLineEndings "\n") |> ignore

@@ -614,10 +614,13 @@ module Compiler =
                                 let names = (Map.toList env.Names) @ (types |> Map.toList |> List.map (fun (name, ty) -> name, TypeEnv.mono (Unifier.apply subst ty)))
                                 ProtectedShapes.shapeError state names (normalizeSource source) desugared nominal isPrivate shape span
                             // So does a value of another type, which no value written here could be, in a second line.
-                            | NominalExpected(nominal, isPrivate) when not (Visibility.inNominalHome state nominal span) ->
+                            | NominalExpected(nominal, isPrivate, given) when not (Visibility.inNominalHome state nominal span) ->
                                 let names = (Map.toList env.Names) @ (types |> Map.toList |> List.map (fun (name, ty) -> name, TypeEnv.mono (Unifier.apply subst ty)))
-                                { Diagnostics.at (MemoryCells.mismatchCode state span) span message with
-                                    Suggestions = [ ProtectedShapes.homeNote state names nominal isPrivate ] }
+                                let note =
+                                    match given with
+                                    | Seqs.IntervalType when nominal = Seqs.nominal -> Seqs.intervalForSequence
+                                    | _ -> ProtectedShapes.homeNote state names nominal isPrivate
+                                { Diagnostics.at (MemoryCells.mismatchCode state span) span message with Suggestions = [ note ] }
                             | ContextsNotAllowed -> Diagnostics.at DiagnosticCodes.ContextsNotAllowed span message
                             | MisspelledField(onlyLeft, rightRecord, onlyRight, leftRecord) -> MisspelledFields.diagnose state desugared span (onlyLeft, rightRecord, onlyRight, leftRecord) |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
                             | FieldsDiffer(onlyLeft, onlyRight) -> Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message

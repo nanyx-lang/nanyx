@@ -595,6 +595,12 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
     ///
     /// Any other type too long for the line goes on the next one, indented.
     and typeBody (modifiers: Doc list) (body: TypeExpr) : Doc =
+        // Whether what starts at `start` starts its line, and the line before it has a comment.
+        let commentOnLineBefore (start: int) =
+            let line = sourceText.LineOf start
+            line > 0
+            && source.Substring(sourceText.LineStart start, start - sourceText.LineStart start).Trim() = ""
+            && hasCommentsIn (sourceText.LineStart(sourceText.LineStart start - 1)) (sourceText.LineStart start)
         let hasAttribute fields = fields |> List.exists (function TypeFieldAttribute _ -> true | _ -> false)
         let afterEquals = cat [ for m in modifiers -> cat [ text " "; m ] ]
         match body.Kind with
@@ -604,8 +610,13 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
             ->
             cat [ afterEquals; text " "; recordPerLine body fields ]
         // Laying the record out one field per line places the comments up to the end of its line, so it is only offered
-        // where the line has none.
-        | TypeRecord fields when sourceText.Valid body.Span && not (hasCommentsIn body.Span.Start (sourceText.LineEnd(max body.Span.Start (body.Span.End - 1)) + 1)) ->
+        // where the line has none, nor the line before it where the record starts a line: a comment at the end of the
+        // head's line, `type Pixel = -- why`, stays there with the record on the next line, as the first formatting of
+        // `type Pixel = (...) -- why` put it (#3797).
+        | TypeRecord fields when
+            sourceText.Valid body.Span
+            && not (hasCommentsIn body.Span.Start (sourceText.LineEnd(max body.Span.Start (body.Span.End - 1)) + 1))
+            && not (commentOnLineBefore body.Span.Start) ->
             cat [ afterEquals; text " "; Doc.group (Doc.IfBreak(recordPerLine body fields, typeExpr body)) ]
         | TypeUnion cases ->
             let writtenOnLines = sourceText.Valid body.Span && sourceText.LineOf body.Span.Start <> sourceText.LineOf(max body.Span.Start (body.Span.End - 1))

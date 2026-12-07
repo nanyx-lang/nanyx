@@ -199,6 +199,8 @@ def main = {
 
 A function given by its name works the same way, when an instance of each context it needs besides is in scope at the `use`: with `def shout: [Console] string -> ()`, `use Log(log = shout)` runs `shout` with the `Console` there. When one is not, it is an error (`NYX0227`), as it would be anywhere else a function that needs a context is given where one that doesn't is expected.
 
+`Async` is never taken from the `use`: a member whose type doesn't require it can't be given a function that waits, as `use Store(remove = { id -> redis.del(id) })` would for `remove: int -> ()`, since whatever calls `remove` would not wait for it. It is an error (`NYX0227`) at the function: write `[Async]` on the member's type, `remove: [Async] int -> ()`.
+
 An instance is always written at its `use`, so that is where what its members need is required. A handler function, as in `withConsoleLog` above, requires it in turn.
 
 You can also load a context for a single expression with `use ... in`. The context is loaded for that expression only, which can start on the next line:

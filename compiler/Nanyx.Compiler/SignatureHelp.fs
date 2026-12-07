@@ -122,21 +122,34 @@ let private ofConstructor (names: TypeNotation) (typed: TypedModule) (callee: st
     | _ -> None
 
 /// What `callee`, a name written at `offset` in the compiled root module before a call's arguments, calls: a name in scope
-/// there, a def attached to a type by its whole name, or a type, whose constructor takes its fields. `None` when it names
-/// nothing that takes arguments.
+/// there, a member of a context given there (`log` in a def whose signature requires `Logger`), which hides any but a
+/// local of its name, as `Completion.typedNamesInScope` says, a name an import's alias qualifies (`shapes.area`) or a def
+/// attached to a type, by its whole name, or a type, whose constructor takes its fields. `None` when it names nothing
+/// that takes arguments.
 let internal calleeAt (names: TypeNotation) (result: CompileResult) (offset: int) (callee: string) : Callee option =
     match result.Typed with
     | None -> None
     | Some typed ->
-        let symbol =
-            Completion.namesInScope result offset
-            |> List.tryFind (fun symbol -> symbol.Name = callee)
+        let isFunction (ty: Ty) = match Unifier.unalias ty with TyFunc _ -> true | _ -> false
+        let inScope = Completion.namesInScope result offset |> List.tryFind (fun symbol -> symbol.Name = callee)
+        let ofSymbol (symbol: Symbol) =
+            match Hover.declaredType typed symbol with
+            | Some (ty, contexts) when isFunction ty -> Some (ofFunction names typed callee ty contexts (typed.ParameterDefaults |> Map.tryFind symbol.Id))
+            | _ -> None
+        let local () = inScope |> Option.filter Completion.isLocal |> Option.bind ofSymbol
+        let contextMember () =
+            Completion.memberInScope result offset callee
+            |> Option.filter (snd >> isFunction)
+            |> Option.map (fun (_, ty) -> ofFunction names typed callee ty [] None)
+        let named () =
+            inScope
+            |> Option.orElseWith (fun () -> typed.ModuleNames |> Map.tryFind callee |> Option.bind typed.Symbols.TryFind)
             |> Option.orElseWith (fun () ->
                 typed.Symbols.Values |> Seq.tryFind (fun symbol -> symbol.Name = callee && symbol.Kind = TopLevelValue))
-        match symbol |> Option.bind (fun symbol -> Hover.declaredType typed symbol |> Option.map (fun declared -> symbol, declared)) with
-        | Some (symbol, (ty, contexts)) when (match Unifier.unalias ty with TyFunc _ -> true | _ -> false) ->
-            Some (ofFunction names typed callee ty contexts (typed.ParameterDefaults |> Map.tryFind symbol.Id))
-        | _ -> typed.TypeDefs |> Map.tryFind callee |> Option.filter (fun info -> not info.IsContext) |> Option.bind (ofConstructor names typed callee)
+            |> Option.bind ofSymbol
+        let constructor () =
+            typed.TypeDefs |> Map.tryFind callee |> Option.filter (fun info -> not info.IsContext) |> Option.bind (ofConstructor names typed callee)
+        local () |> Option.orElseWith contextMember |> Option.orElseWith named |> Option.orElseWith constructor
 
 /// The named type a record literal whose `(` is at `offset` in the compiled root module is expected to be, as its
 /// constructor (see `ofConstructor`), if what it is written in says.

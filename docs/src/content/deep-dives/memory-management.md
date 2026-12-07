@@ -135,6 +135,19 @@ allocator's size word). The drop function for the object's type knows the rest, 
 information is needed. `__nanyx_new_object` and `__nanyx_new_cell` allocate an object of each kind with a count of
 one, and `__nanyx_release` gives up a reference, telling the caller whether it was the last.
 
+A string, a record or a closure, made by `__nanyx_new_object`, takes a block laid out from its start as below. A list
+cell or a tag's cell, made by `__nanyx_new_cell`, has no info word, so its count is at `p - 4` and its size word at
+`p - 8`.
+
+```mermaid
+block-beta
+  columns 1
+  size["Size word, at p - 12<br/>(__nanyx_alloc)"]
+  count["Count, at p - 8<br/>(__nanyx_new_object)"]
+  info["Info word, at p - 4:<br/>length, layout or drop"]
+  fields["The fields, from p"]
+```
+
 Static data (string literals, and closures that capture nothing) gets a header too, with a count of 0, which marks it
 as immortal: `release` leaves it alone, so it is never freed. A literal in the data segment is laid out as a string
 on the heap is (the count, the length, the bytes and a 0 byte), padded to 4 bytes so that the next one is aligned.
@@ -184,6 +197,23 @@ and, when it was the last, drops the fields that are on the heap and frees the o
 bumping `$heap_ptr` (and growing memory) when a class's list has nothing to give. Most objects are a handful of
 words, so a few small classes cover them; larger objects (long strings, wide records) take a general free list.
 
+Memory is laid out from address 0 up as below (`CodeGen.fs`). The host's block, the powers of five, the coverage
+block and the float scratch are there only in a module that uses them.
+
+```mermaid
+block-beta
+  columns 1
+  scratch["0: scratch words<br/>(fd_write's iovec, dbg's newline)"]
+  literals["256: string literals<br/>(CodeGen.buildStringLiteralMap)"]
+  closures["Static closures<br/>(CodeGen.staticClosureOffsets)"]
+  host["The host's block<br/>(WasmRuntime.hostStateSize)"]
+  powers["Powers of five<br/>(PowersOfFive.bytes)"]
+  coverage["The coverage block<br/>(CoverageMarks)"]
+  floatText["Scratch for writing a float<br/>(FloatText.scratchBytes)"]
+  heads["Free-list heads, at 4096 or past<br/>(WasmAllocator.heapBaseAfter)"]
+  heap["The heap, up to $heap_ptr<br/>(WasmAllocator.heapStartOffset)"]
+```
+
 - **Sizes.** `alloc(n)` rounds `n` up to a multiple of 4 (and at least 4), so blocks stay 4-byte aligned and
   pointers stay even.
 - **8-byte aligned blocks.** A component's `cabi_realloc` must hand out blocks 8-byte aligned when the host asks it to
@@ -204,8 +234,8 @@ words, so a few small classes cover them; larger objects (long strings, wide rec
 - **Lists.** The heads are a table of 65 words at the start of the heap, and `$heap_ptr` starts after it. The
   string literals and static closures run from address 256, followed in a module that needs them by its host's block,
   the table of powers of five that reading a float uses (see
-  [Standard library implementation](./standard-library-implementation#adding-to-it)) and the scratch block that writing
-  one uses. The table of heads goes at 4096 or, when those end past that, after them,
+  [Standard library implementation](./standard-library-implementation#adding-to-it)), the coverage block of a test
+  build that records [coverage](./test-coverage) and the scratch block that writing a float uses. The table of heads goes at 4096 or, when those end past that, after them,
   8-byte aligned (`heapBaseAfter`); the module starts with enough pages of memory to hold them. A free block keeps the next block of its list in its first word. On a small size's list, `free` pushes onto the
   front and `alloc` takes from the front, so the most recently freed block is reused first.
 - **Large blocks.** `free` joins a large block with the free large blocks just before and after it, and a block that
@@ -221,8 +251,10 @@ words, so a few small classes cover them; larger objects (long strings, wide rec
   when the rest would be a large block too; otherwise the block keeps its own size. This is what a string grown
   by `++` needs: each copy is freed after the next is made, the copies before it join into a block the one after
   fits in, so the heap holds about two copies of the string, not every copy there was.
-- **Out of memory.** Past 4 GB, the end of a new block wraps around; `alloc` checks for that, and for `memory.grow`
-  failing, and traps with `unreachable`. It writes no message itself, so a module that never prints imports nothing
+- **Out of memory.** Past 4 GB, the end of a new block wraps around; `alloc` checks for that, comparing the end with
+  `$heap_ptr` rather than with the block's pointer, which wraps to 0 itself when `$heap_ptr` is the last word below
+  4 GB ([#3734](https://github.com/nanyx-lang/nanyx/issues/3734)), and for `memory.grow` failing, and traps with
+  `unreachable`. It writes no message itself, so a module that never prints imports nothing
   for it; `nanyx run` reports an `unreachable` in `__nanyx_alloc` as `Runtime error: out of memory`. A host other
   than the CLI does the same in its own runtime.
 - **Sizes that do not fit.** A size has to fit in 32 bits before `alloc` sees it, or a wrapped size gives a block
