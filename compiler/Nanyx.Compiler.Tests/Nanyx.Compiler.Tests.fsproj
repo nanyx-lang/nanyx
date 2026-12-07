@@ -244,7 +244,9 @@
     <Compile Include="Features\Matches\NestedCatchAllTests.fs" />
     <Compile Include="Features\Matches\UnitPatternTests.fs" />
     <Compile Include="Features\Matches\PatternErrorTests.fs" />
+    <Compile Include="Features\Matches\RepeatedBinderTests.fs" />
     <Compile Include="Features\Matches\PositionalPayloadPatternTests.fs" />
+    <Compile Include="Features\Matches\PayloadCountPatternTests.fs" />
     <Compile Include="Features\Matches\UnknownTagArmTests.fs" />
     <Compile Include="Features\Matches\IsExpressionTests.fs" />
     <Compile Include="Features\Matches\StringPatternTests.fs" />
@@ -353,6 +355,7 @@
     <Compile Include="Features\Types\UnknownTypeNameTests.fs" />
     <Compile Include="Features\Types\UnionsTests.fs" />
     <Compile Include="Features\Types\ExpectedTagPayloadTests.fs" />
+    <Compile Include="Features\Types\ExpectedListItemTests.fs" />
     <Compile Include="Features\Types\ExpectedBranchTests.fs" />
     <Compile Include="Features\Types\UnionAliasNamesTests.fs" />
     <Compile Include="Features\Types\FieldDefaultTests.fs" />

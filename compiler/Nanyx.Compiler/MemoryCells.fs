@@ -107,12 +107,15 @@ let typeMut (expr: Expression) (cellTy: Ty) (state: InferState) =
     { state with ExprTypes = state.ExprTypes |> Map.add expr.Id cellTy }
 
 /// The value of a cell's declaration, `mut x = value`, at `expr`: a cell holding `value`, of its type. It needs `Memory`.
+/// Outside a `memory` block it fails, but the cell is still of its value's type, so that the code that uses it, a lambda
+/// that captures it included, is checked and compiled as usual, and stops where the cell is made (#3915).
 let inferMut (infer: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>) (env: TypeEnv) (state: InferState) (expr: Expression) (value: Expression) =
-    if env.BlockScope.IsSome then
-        infer env state value |> Result.map (fun (typedValue, next) -> mkTypedExpr expr typedValue.Type None None None, next)
+    let typed = infer env state value |> Result.map (fun (typedValue, next) -> mkTypedExpr expr typedValue.Type None None None, next)
+    if env.BlockScope.IsSome then typed
     else
         let message = $"`mut` needs the context '{context}', which only a `memory {{ ... }}` block provides: make the cell inside one"
-        Error [ Diagnostics.at DiagnosticCodes.MutOutsideMemory expr.Span message ]
+        let error = Diagnostics.at DiagnosticCodes.MutOutsideMemory expr.Span message
+        typed |> Result.map (fun (typedMut, next) -> typedMut, FailedCalls.failed expr [ error ] next)
 
 /// `target := value`, at `expr`: `value` replaces what the cell `target` holds, and must have its type. It is unit.
 let inferAssign (infer: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>) (env: TypeEnv) (state: InferState) (expr: Expression) (target: Expression) (value: Expression) =
