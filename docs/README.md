@@ -29,6 +29,9 @@ npm run check    # type-check .astro and .ts files
   code blocks and from `src/content/stdlib/nominal-types.json`, which
   `nanyx stdlib-docs` writes; once the playground's browser compiler is
   released, the build could ask it instead, which would be exact.
+- `site/diagrams.mjs` — a block fenced ` ```mermaid ` is a diagram, which
+  `src/lib/diagrams.ts` draws in the browser and `site/diagrams-test.mjs`
+  checks (see the Compilation deep dive's Diagrams section).
 - `src/pages/docs/[...slug].astro` — the doc page template.
 - `src/components/` — layout pieces. `SearchDialog.tsx` is the only React
   island; everything else is static HTML with small inline scripts.
