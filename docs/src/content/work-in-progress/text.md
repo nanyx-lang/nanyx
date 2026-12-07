@@ -6,8 +6,9 @@ order: 42
 
 > **Status: spike.** Nothing here is in the standard library. A prototype of `Text` and its grapheme segmenter is the
 > example package [examples/text.spike](https://github.com/nanyx-lang/nanyx/tree/main/examples/text.spike): `nanyx run`
-> there prints the sizes below, and `nanyx test` runs its tests. `TextSpikeWork.fs`, in the Wasm tests, counts the
-> work. This page says what is decided, how the prototype stores text, what it measured, and what is still open.
+> there prints the sizes of its chunks, and `nanyx test` runs its tests. `TextSpikeWork.fs`, in the Wasm tests, measures
+> it against other layouts. This page says what is decided, how the prototype stores text, what it measured, and what is
+> still open.
 
 # Why a second type
 
@@ -81,39 +82,94 @@ Each sample is repeated eight times, and the index is what a real implementation
 The chunked index is 4% of the text's bytes for Chinese, 13% for English, and 30% to 55% for the rest. Width runs win
 only where the whole text is one run, and there both are small.
 
-## What it costs
+# How it compares with other layouts
 
-The other way to find a grapheme by number is to keep far less: the byte at which every 64th grapheme starts, 4 bytes
-for each, and walk from the one before it, segmenting as it goes (`CheckpointText`, in the spike). Its index is under 2%
-of the text, but each lookup segments 32 graphemes on average. `TextSpikeWork.fs` counts the work of each, as Wasm fuel,
-about one for each instruction run. Each figure is per grapheme but for the lookups, which are per lookup of a grapheme
-at a scattered index, and both lookups include making the grapheme's string.
+The spike builds four other layouts beside the chunked one, and works out the size of two more:
 
-| Sample | Segment | Build, chunked | Build, checkpoints | Lookup, chunked | Lookup, checkpoints | Walk, chunked |
-|---|---|---|---|---|---|---|
-| English | 891 | 1,859 | 1,136 | 1,252 | 20,819 | 1,484 |
-| French | 913 | 3,514 | 1,167 | 2,117 | 21,304 | 2,320 |
-| Russian | 2,389 | 5,122 | 2,708 | 2,760 | 111,767 | 2,946 |
-| Chinese | 3,042 | 4,011 | 3,478 | 1,254 | 147,661 | 1,442 |
-| Hindi | 3,591 | 6,818 | 4,104 | 1,728 | 138,216 | 1,920 |
-| Chat with emoji | 1,316 | 3,970 | 1,615 | 2,216 | 39,493 | 2,402 |
+- **A view over a `string`** keeps nothing, and finds grapheme *i* by segmenting the *i* before it (`views.graphemeAt`).
+  It is what a `graphemes` function on `string` would be.
+- **Checkpoints** keep the byte at which every 64th grapheme starts, 4 bytes each, and walk from the one before
+  (`CheckpointText`): 32 graphemes on average.
+- **An array of strings** holds each grapheme as a string of its own (`GraphemeArray`).
+- **Fixed width** is Python's layout applied to graphemes (`FixedText`). Python keeps a string's code points at one
+  width, 1, 2 or 4 bytes, whichever its largest needs, so finding one by number is a multiplication. A grapheme has no
+  largest size, so every slot is as wide as the text's widest grapheme, padded, with each one's length beside it.
+- **Python by code point**, only measured: what Python itself holds, which finds a code point by number, not a grapheme.
+- **Raku's Normal Form Grapheme**, only measured: 4 bytes for each grapheme, and a table entry for each different one of
+  more than one code point. Raku normalises text to NFC first, so it does not keep the bytes it was given.
 
-What it shows:
+## The work
 
-- **Segmenting is the cost of everything.** A lookup from a checkpoint is 32 graphemes' segmenting, so it takes 15 to
-  120 times the work of a chunked one, which multiplies and reads one offset whatever the text. That is the case for a
-  chunked index.
-- **The index pays for itself after a few lookups.** Building the chunks costs one and a half to four times what
-  segmenting does.
-  On the Russian sample, 568 graphemes, that is 1.4 million more fuel than finding the checkpoints, which 13 lookups
-  win back. On the English one, about 23 do.
-- **A walk gains nothing from the index.** Giving each grapheme in turn from the chunks takes about the work of
-  segmenting them again. Code that only walks a text, as drawing a label does, needs no index at all.
+`TextSpikeWork.fs` compiles the spike as one program and counts the work of each layout as Wasm fuel, about one for each
+instruction run. Building and walking are per grapheme. A lookup is the work of finding one grapheme at a scattered
+index and making its string.
 
-So a `Text` would do best to segment once when it is made, to count its graphemes, and build its chunks the first time
-something looks one up by number. Its segmenter's speed matters more than its layout: the spike's reads each byte through
-`array.at` and looks up each code point's property in a table, where a real one would take ASCII, most of what most text
-is, by a fast path.
+| Sample | Segment | Build: chunked | checkpoints | array | fixed | Lookup: view | chunked | checkpoints | array | fixed |
+|---|---|---|---|---|---|---|---|---|---|---|
+| English | 369 | 1,337 | 614 | 1,778 | 3,346 | 39,962 | 1,253 | 4,549 | 238 | 546 |
+| French | 422 | 3,024 | 676 | 1,832 | 3,671 | 86,243 | 2,117 | 8,665 | 238 | 547 |
+| Russian | 2,126 | 4,859 | 2,444 | 3,536 | 5,198 | 992,347 | 2,760 | 111,664 | 238 | 547 |
+| Chinese | 2,749 | 3,717 | 3,185 | 4,164 | 5,778 | 584,515 | 1,255 | 147,986 | 238 | 548 |
+| Hindi | 3,091 | 6,316 | 3,601 | 4,513 | 6,434 | 668,119 | 1,727 | 138,933 | 238 | 556 |
+| Chat with emoji | 789 | 3,433 | 1,087 | 2,203 | 4,140 | 173,253 | 2,216 | 27,310 | 238 | 549 |
+
+A view needs no building, and walking a text through a view is the segmenting in the first column.
+
+## The memory
+
+The bytes each layout holds a text in. Those that keep the string count its bytes and their index; the others count what
+they hold in its place.
+
+| Sample | Graphemes | String | Chunked | Checkpoints | Array | Fixed | Fixed's width | Python, by code point | Raku |
+|---|---|---|---|---|---|---|---|---|---|
+| English | 632 | 632 | 712 | 672 | 12,652 | 1,264 | 1 | 632 | 2,528 |
+| French | 672 | 736 | 1,016 | 780 | 13,452 | 2,016 | 2 | 672 | 2,688 |
+| Russian | 568 | 1,008 | 1,464 | 1,044 | 11,372 | 1,704 | 2 | 1,136 | 2,272 |
+| Chinese | 256 | 768 | 800 | 784 | 5,132 | 1,024 | 3 | 512 | 1,024 |
+| Hindi | 304 | 1,152 | 1,789 | 1,172 | 6,668 | 3,040 | 9 | 896 | 1,548 |
+| Chat with emoji | 408 | 632 | 832 | 660 | 8,428 | 3,672 | 8 | 1,728 | 1,704 |
+
+## What they show
+
+- **A view is no way to index.** A lookup costs 40,000 to a million fuel on these texts of a few hundred graphemes, and
+  grows with the text. It is fine for walking, and for nothing else.
+- **Checkpoints lose to chunks wherever the text is not ASCII.** A lookup from a checkpoint segments 32 graphemes, so it
+  is 3.6 times a chunked one's work on English, which the fast path through ASCII segments cheaply, and 4 to 120 times
+  on the rest. The chunks cost more to build, and win it back after one lookup on Chinese, 6 on Hindi, 13 on Russian,
+  38 on the chat, about 140 on English and 240 on French.
+- **The array of strings has the cheapest lookup and the worst memory.** A lookup hands back a string that already
+  exists, 238 fuel, but each grapheme is a string of its own, with a size word, a count and a length: 6 to 20 times the
+  bytes of the text.
+- **Fixed width is cheap to look up but its memory depends on the widest grapheme.** One emoji with a skin tone makes
+  every slot 8 bytes, so the chat sample takes nearly six times its string, and a single family emoji, 18 bytes, in a
+  page of ASCII would take 19 times. That is the trouble with Python's layout for graphemes: a code point is at most 4
+  bytes, but a grapheme has no limit.
+- **Python by code point is compact but answers another question.** It is smaller than UTF-8 for CJK and Devanagari,
+  but it finds code points, so `"👍🏽"` is still two of them.
+- **Raku's layout is 4 bytes a grapheme** whatever the script, so 4 times the bytes of English, and it does not give
+  back the bytes it was given.
+- **The chunked layout is the balance.** It holds a text in 1.04 to 1.55 times its string's bytes, and looks one up in
+  1,250 to 2,800 fuel whatever the script: five times fixed width's lookup and twelve times the array's, at a fraction
+  of their memory. It is the layout to take forward.
+- **The segmenter is still the cost.** The fast path through ASCII took English from 891 fuel a grapheme to 369, but
+  every other script pays 2,000 to 3,000, mostly in the spike's reading each byte through `array.at` and looking up each
+  code point in a table searched by halves. A real `Text` would read the string's bytes directly and look up a property
+  in a two-level table, a few instructions each.
+
+## Building the index lazily
+
+Walking a text gains nothing from its index, and a text that is only drawn never looks a grapheme up by number, so a
+`Text` would do best to build its chunks on the first lookup. But a `Text` is immutable, and the language has no way for
+a library type to cache something inside a value: an `MRef` belongs to the `memory` block that made it and can't leave it
+(`NYX0233`). The ways open are:
+
+- **Build the index when the text is made**, as the spike does: 1.4 to 7 times the work of segmenting alone, which is
+  needed anyway to count the graphemes. Most of the extra is the spike's building of each chunk through lists.
+- **Let the caller ask for it**, with a `Text` that holds no index and a `t \indexed` that gives a text with one, so
+  that code that looks graphemes up says so.
+- **A lazy value in the runtime**, such as a `Lazy(a)` whose first read works it out and keeps it. A program can't see
+  the difference, since the value is the same however often it is read, but the runtime writes into an object that
+  other references share, which the reference counting has to allow for.
 
 # Graphemes are not array elements
 
@@ -136,7 +192,8 @@ Two things about graphemes shape any `Text`, whatever its layout:
   chunks they cover and segment only the seam.
 - **Its offsets are `int`s**, and it finds an exception by walking `positions` from the start, where a real one would
   hold 16-bit offsets and search by halves.
-- **It has no fast path for ASCII**, where every byte but a CR before an LF is a grapheme of its own.
+- **It reads bytes from an array.** It copies a string's bytes into an `Array(U8)` to read them, where a real `Text`
+  would read the string's own.
 
 # Open questions
 
@@ -149,9 +206,8 @@ Two things about graphemes shape any `Text`, whatever its layout:
   ([#3893](https://github.com/nanyx-lang/nanyx/issues/3893)).
 - **`TextBuilder`'s layout.** Inserting in the middle of a large text wants a rope: a balanced tree of chunks like
   these, each node holding the grapheme and byte counts below it, so that an edit or a lookup takes O(log n).
-- **Building the index lazily.** A `Text` is immutable, so building its chunks on the first lookup means caching them
-  inside a value that does not change, as Swift's strings cache their breadcrumbs. Can a library type do that, or does it
-  need the runtime's help?
+- **Building the index lazily.** Eagerly, on request, or through a lazy value in the runtime
+  ([above](#building-the-index-lazily))?
 - **The Unicode version.** Should a `Text` record the version it was segmented with, so that one made by another
   compiler can be found and segmented again?
 - **The name of the module.** The standard library's `nanyx/text` holds the functions on strings today.

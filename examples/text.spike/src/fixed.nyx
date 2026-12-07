@@ -1,0 +1,65 @@
+--| `FixedText`, Python's layout for strings applied to graphemes: every grapheme in a slot of one
+  width, the widest grapheme's, so grapheme `i` is at `i` times the width. Python stores code points
+  this way, 1, 2 or 4 bytes each, whichever the largest needs; a grapheme has no largest size, so
+  its slots are as wide as the text's widest, and each slot's length is kept beside it.
+module fixed
+
+import views as views
+
+--| Text in slots of `width` bytes, padded with 0 bytes, with the length of the grapheme in each.
+export type FixedText = private (slots: string, width: int, lengths: array(int))
+
+--| The graphemes of `s`, each in a slot as wide as the widest of them.
+export def FixedText.fromString: string -> FixedText = { s ->
+  def graphemes = views.graphemesOf(s)
+
+  def width = list.fold(
+    graphemes
+    1
+    { widest, g -> if string.length(g) > widest then string.length(g) else widest }
+  )
+
+  def padding = string.repeat("\u{0}", width)
+
+  FixedText(
+    slots = string.concat(
+      list.map(graphemes, { g -> g ++ string.take(padding, width - string.length(g)) })
+    )
+    width = width
+    lengths = array.fromList(list.map(graphemes, string.length))
+  )
+}
+
+--| Grapheme `i` of `t`, counting from 0.
+export def FixedText.at: FixedText, int -> #some(string) | #notFound = { t, i ->
+  match array.at(t.lengths, i)
+    | #some(length) -> #some(string.substring(t.slots, start = i * t.width, length = length))
+    | #notFound -> #notFound
+}
+
+--| How many graphemes `t` has.
+export def FixedText.length: FixedText -> int = { t ->
+  array.length(t.lengths)
+}
+
+--| How wide `t`'s slots are.
+export def FixedText.width: FixedText -> int = { t ->
+  t.width
+}
+
+--| How many bytes `t` takes in a real implementation: its slots, and a byte for each slot's length.
+export def FixedText.bytes: FixedText -> int = { t ->
+  string.length(t.slots) + array.length(t.lengths)
+}
+
+-- Tests -----------------------------------------------------------------------------------------
+
+@test
+def `each grapheme is in a slot as wide as the widest` = {
+  def t = FixedText.fromString("a👍🏽é")
+
+  assert(FixedText.width(t) == 8)
+  assert(FixedText.at(t, 1) == #some("👍🏽"))
+  assert(FixedText.at(t, 2) == #some("é"))
+  assert(FixedText.at(t, 3) == #notFound)
+}

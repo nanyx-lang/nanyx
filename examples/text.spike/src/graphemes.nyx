@@ -210,26 +210,45 @@ def startsFrom
   : Array(U8), int, Property, int, bool, list(int) -> list(int)
   = { bytes, at, before, regionalIndicators, inEmoji, starts ->
     if at >= array.length(bytes) then starts else
-      def length = sequenceLength(byteAt(bytes, at))
-      def after = propertyOf(codePointAt(bytes, at, length))
+      def lead = byteAt(bytes, at)
 
-      def found = if breaksBetween(before, after, regionalIndicators, inEmoji)
-        then [at, ...starts]
-        else starts
+      -- An ASCII character other than CR and LF always starts a grapheme: no rule joins one to what is
+      -- before it. So it needs no decoding, no property and no rules.
+      if lead < 0x80 and lead != 0x0D and lead != 0x0A then
+        startsFrom(
+          bytes
+          at + 1
+          (if lead < 0x20 or lead == 0x7F then #control else #other)
+          0
+          false
+          [at, ...starts]
+        )
+      else
+        def length = sequenceLength(lead)
+        def after = propertyOf(codePointAt(bytes, at, length))
 
-      def nextIndicators = if after == #regionalIndicator then regionalIndicators + 1 else 0
+        def found = if breaksBetween(before, after, regionalIndicators, inEmoji)
+          then [at, ...starts]
+          else starts
 
-      def nextEmoji = if after == #pictographic
-        then true
-        else if after == #extend or after == #zwj then inEmoji else false
+        def nextIndicators = if after == #regionalIndicator then regionalIndicators + 1 else 0
 
-      startsFrom(bytes, at + length, after, nextIndicators, nextEmoji, found)
+        def nextEmoji = if after == #pictographic
+          then true
+          else if after == #extend or after == #zwj then inEmoji else false
+
+        startsFrom(bytes, at + length, after, nextIndicators, nextEmoji, found)
   }
 
---| The byte offset at which each grapheme of `s` starts, in order. Stack-safe: it calls itself only
-  in tail position.
+--| The byte offset at which each grapheme of `bytes`, UTF-8, starts, in order, found by applying the
+  rules between every two code points in one pass. Stack-safe: it calls itself only in tail position.
+export def startsIn: Array(U8) -> list(int) = { bytes ->
+  list.reverse(startsFrom(bytes, 0, #control, 0, false, []))
+}
+
+--| The byte offset at which each grapheme of `s` starts, in order.
 export def starts: string -> list(int) = { s ->
-  list.reverse(startsFrom(s \toUtf8, 0, #control, 0, false, []))
+  startsIn(s \toUtf8)
 }
 
 --| The byte at which the grapheme after the one that starts at byte `at` of `bytes` starts, or the
@@ -259,7 +278,18 @@ def endFrom
   length of `bytes`. `at` must start a grapheme: no rule looks further back than the grapheme it is
   in, so the walk needs nothing from before it.
 export def nextStart: Array(U8), int -> int = { bytes, at ->
-  def length = sequenceLength(byteAt(bytes, at))
+  def lead = byteAt(bytes, at)
+
+  -- An ASCII character other than CR, with ASCII after it, is a grapheme of its own: no rule joins
+  -- two ASCII characters but CR and LF, and only a code point past ASCII can extend one.
+  if lead < 0x80 and lead != 0x0D and byteAt(bytes, at + 1) < 0x80 then at + 1 else
+    nextStartByRules(bytes, at, lead)
+}
+
+--| The byte at which the grapheme after the one that starts at byte `at` of `bytes`, whose first
+  byte is `lead`, starts, found by the rules.
+def nextStartByRules: Array(U8), int, int -> int = { bytes, at, lead ->
+  def length = sequenceLength(lead)
   def first = propertyOf(codePointAt(bytes, at, length))
 
   endFrom(
@@ -290,6 +320,26 @@ def `the next grapheme starts where the segmenter says it does` = {
     list.map(starts(s), { at -> nextStart(bytes, at) }) ==
       list.skip(starts(s), 1) ++ [string.length(s)]
   )
+}
+
+--| The byte offsets at which the graphemes of `bytes` from `at` on start, found one at a time by
+  [`nextStart`], last first, in front of `found`.
+def startsAfter: Array(U8), int, list(int) -> list(int) = { bytes, at, found ->
+  if at >= array.length(bytes)
+    then found
+    else startsAfter(bytes, nextStart(bytes, at), [at, ...found])
+}
+
+@test
+def `walking one grapheme at a time, through ASCII's fast path, finds the graphemes one pass does` = {
+  for [
+    "plain text, then CRLF\r\nand more"
+    "e\u{301} a\u{301}b c\u{308}\u{301}"
+    "x👍🏽y🇬🇧z👨‍👩‍👧!"
+    "मैं काँच खा"
+    "\r\r\n\n"
+    "a\u{200D}b"
+  ] | s -> assert(list.reverse(startsAfter(s \toUtf8, 0, [])) == starts(s))
 }
 
 @test

@@ -1,0 +1,30 @@
+--| `GraphemeArray`, each grapheme a string of its own in an array: the simplest layout whose lookup
+  takes the same time anywhere, at the cost of an object for every grapheme.
+module arrays
+
+import views as views
+
+--| Each grapheme of a text, a string of its own.
+export type GraphemeArray = private (graphemes: array(string))
+
+--| The graphemes of `s`, each copied into a string of its own.
+export def GraphemeArray.fromString: string -> GraphemeArray = { s ->
+  GraphemeArray(graphemes = array.fromList(views.graphemesOf(s)))
+}
+
+--| Grapheme `i` of `t`, counting from 0.
+export def GraphemeArray.at: GraphemeArray, int -> #some(string) | #notFound = { t, i ->
+  array.at(t.graphemes, i)
+}
+
+--| How many graphemes `t` has.
+export def GraphemeArray.length: GraphemeArray -> int = { t ->
+  array.length(t.graphemes)
+}
+
+--| How many bytes `t` takes: 4 for each grapheme's place in the array, and each grapheme's string,
+  with the allocator's size word, its reference count, its length, its bytes and a 0 after them,
+  rounded up to 4 (see the Deep dives page "Memory management").
+export def GraphemeArray.bytes: GraphemeArray -> int = { t ->
+  array.fold(t.graphemes, 12, { total, g -> total + 4 + 12 + (string.length(g) + 1 + 3) // 4 * 4 })
+}

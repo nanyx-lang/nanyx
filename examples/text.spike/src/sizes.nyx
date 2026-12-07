@@ -1,0 +1,29 @@
+--| What two layouts the spike does not build would take to hold a text: Python's, by code point, and
+  Raku's, by grapheme.
+module sizes
+
+import views as views
+
+--| How many bytes Python would hold the code points of `s` in: 1 for each when every one is below 256,
+  2 when every one is below 65,536, and 4 otherwise. It finds a code point, not a grapheme, by number.
+export def python: string -> int = { s ->
+  def points = s \codePoints
+  def largest = list.fold(points, 0, { most, cp -> if cp > most then cp else most })
+  def width = if largest < 256 then 1 else if largest < 65536 then 2 else 4
+  width * list.length(points)
+}
+
+--| How many bytes Raku's Normal Form Grapheme would hold `s` in: 4 for each grapheme, and, for each
+  different grapheme of more than one code point, an entry in a table of synthetic graphemes, taken
+  as 16 bytes and its code points. It normalises the text to NFC first, which the spike leaves out,
+  so it does not give back the bytes it was given.
+export def raku: string -> int = { s ->
+  def graphemes = views.graphemesOf(s)
+  def synthetic = list.distinct(list.filter(graphemes, { g -> list.length(g \codePoints) > 1 }))
+
+  4 * list.length(graphemes) + list.fold(
+    synthetic
+    0
+    { total, g -> total + 16 + 4 * list.length(g \codePoints) }
+  )
+}

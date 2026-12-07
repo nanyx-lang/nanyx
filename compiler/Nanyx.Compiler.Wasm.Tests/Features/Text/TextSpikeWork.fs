@@ -1,7 +1,8 @@
-/// The work of the two layouts of the Text spike, examples/text.spike: building a text, looking up a grapheme, and
-/// walking all of them, counted as fuel (see `WasmProgram.Work`). The spike's modules are compiled as one program, with
-/// functions that build a text of each sample and look up 1,000 of its graphemes in turn. The docs' Work in progress
-/// page "Text" shows the table this test prints when it fails.
+/// The work and memory of the layouts of the Text spike, examples/text.spike: building a text, looking up a grapheme,
+/// walking all of them, and the bytes each layout holds a text in. Work is counted as fuel (see `WasmProgram.Work`). The
+/// spike's modules are compiled as one program, with functions that build a text of each sample in each layout and
+/// look up 1,000 of its graphemes in turn. The docs' Work in progress page "Text" shows the tables this test prints when
+/// it fails.
 module TranspilerWasmTests.Features.Text.TextSpikeWork
 
 open System.IO
@@ -11,13 +12,17 @@ open TranspilerWasmTestHelpers
 
 let private spike = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "..", "examples", "text.spike", "src"))
 
-/// A spike module's definitions, without its header, its imports or its tests.
-let private body (file: string) =
-    let text = File.ReadAllText(Path.Combine(spike, file)).ReplaceLineEndings "\n"
-    let text = text.Substring(0, text.IndexOf "-- Tests ---")
+/// The spike's modules, in an order in which each comes after those it imports.
+let private modules = [ "graphemes"; "views"; "texts"; "checkpoints"; "arrays"; "fixed"; "sizes" ]
+
+/// A spike module's definitions, without its header, its imports or its tests, and with the names it reads from the
+/// others unqualified, since they are all compiled as one module.
+let private body (name: string) =
+    let text = File.ReadAllText(Path.Combine(spike, $"{name}.nyx")).ReplaceLineEndings "\n"
+    let text = match text.IndexOf "-- Tests ---" with -1 -> text | at -> text.Substring(0, at)
     let text = Regex.Replace(text, @"^module \w+\n", "", RegexOptions.Multiline)
     let text = Regex.Replace(text, @"^import \((.|\n)*?\n\)\n|^import [^\n]*\n", "", RegexOptions.Multiline)
-    text.Replace("graphemes.", "")
+    Regex.Replace(text, @"\b(graphemes|views|sizes)\.(?=[a-z])", "")
 
 let private samples =
     [ "English", "The quick brown fox jumps over the lazy dog, then naps for an hour in the sun. "
@@ -27,8 +32,40 @@ let private samples =
       "Hindi", "मैं काँच खा सकता हूँ और मुझे उससे कोई चोट नहीं पहुँचती। "
       "Chat", "lol 😂😂 see you at 5 👍🏽 bring 🍕 and the 🇬🇧 flag ❤️ ok? " ]
 
+/// The layouts, each with how it is built from `s` and how grapheme `i` of the built text `t` is looked up.
+let private layouts =
+    [ "View", "s \\toUtf8", "graphemeAt(s, t, i)"
+      "Chunked", "Text.fromString(s)", "Text.at(t, i)"
+      "Checkpoints", "CheckpointText.fromString(s)", "CheckpointText.at(t, i)"
+      "Array", "GraphemeArray.fromString(s)", "GraphemeArray.at(t, i)"
+      "Fixed", "FixedText.fromString(s)", "FixedText.at(t, i)" ]
+
+/// The functions that build a text of sample `n` in the layout `name`, `built<name>`, and that build one and look up
+/// 1,000 of its graphemes, `looked<name>`.
+let private layoutSource (name: string, build: string, lookup: string) =
+    $"""
+def built{name}: int -> int = {{ n ->
+  def s = long(n)
+  def t = {build}
+  if count(n) > 0 then 1 else 0
+}}
+
+def looked{name}: int -> int = {{ n ->
+  def s = long(n)
+  def t = {build}
+  def length = count(n)
+  seq[0..lookups - 1] \seq.fold(0, {{ total, k ->
+    def i = (k * 7919) %% length
+    match {lookup}
+      | #some(g) -> total + string.length(g)
+      | #notFound -> total
+  }})
+}}
+"""
+
 let private bench =
     let cases = samples |> List.mapi (fun i (_, s) -> $"    | {i} -> \"{s}\"") |> String.concat "\n"
+    let perLayout = layouts |> List.map layoutSource |> String.concat "\n"
     $"""
 def sample: int -> string = {{ n ->
   match n
@@ -38,74 +75,99 @@ def sample: int -> string = {{ n ->
 
 def long: int -> string = {{ n -> string.repeat(sample(n), 8) }}
 
+def counts: array(int) = array.fromList(list.map(list.init(6, {{ n -> n }}), {{ n -> list.length(starts(long(n))) }}))
+
+def count: int -> int = {{ n -> array.at(counts, n) \someOr(0) }}
+
 def lookups: int = 1000
 
-def chunkedBuilt: int -> int = {{ n -> Text.length(Text.fromString(long(n))) }}
-
-def chunkedLooked: int -> int = {{ n ->
-  def t = Text.fromString(long(n))
-  def length = Text.length(t)
-  seq[0..lookups - 1] \seq.fold(0, {{ total, k ->
-    match Text.at(t, (k * 7919) %% length)
-      | #some(g) -> total + string.length(g)
-      | #notFound -> total
-  }})
-}}
-
-def chunkedLooped: int -> int = {{ n ->
-  def t = Text.fromString(long(n))
-  def length = Text.length(t)
+def looped: int -> int = {{ n ->
+  def length = count(n)
   seq[0..lookups - 1] \seq.fold(0, {{ total, k -> total + (k * 7919) %% length }})
-}}
-
-def chunkedWalked: int -> int = {{ n -> list.length(Text.graphemes(Text.fromString(long(n)))) }}
-
-def checkpointBuilt: int -> int = {{ n -> CheckpointText.length(CheckpointText.fromString(long(n))) }}
-
-def checkpointLooked: int -> int = {{ n ->
-  def t = CheckpointText.fromString(long(n))
-  def length = CheckpointText.length(t)
-  seq[0..lookups - 1] \seq.fold(0, {{ total, k ->
-    match CheckpointText.at(t, (k * 7919) %% length)
-      | #some(g) -> total + string.length(g)
-      | #notFound -> total
-  }})
 }}
 
 def segmented: int -> int = {{ n -> list.length(starts(long(n))) }}
 
 def copied: int -> int = {{ n -> array.length(long(n) \toUtf8) }}
-"""
 
-/// Each sample's name, and the work per grapheme of segmenting it, building each layout, looking one up in each, and
-/// walking them in the chunked layout.
-type private Row =
-    { Name: string; Graphemes: int; Segment: uint64; BuildChunked: uint64; BuildCheckpoints: uint64
-      LookupChunked: uint64; LookupCheckpoints: uint64; Walk: uint64 }
+def walkedChunked: int -> int = {{ n -> list.length(Text.graphemes(Text.fromString(long(n)))) }}
+
+def builtChunkedOnly: int -> int = {{ n -> Text.length(Text.fromString(long(n))) }}
+
+def stringBytes: int -> int = {{ n -> string.length(long(n)) }}
+
+def chunkedIndex: int -> int = {{ n -> Text.indexBytes(Text.fromString(long(n))) }}
+
+def checkpointIndex: int -> int = {{ n -> CheckpointText.indexBytes(CheckpointText.fromString(long(n))) }}
+
+def arrayBytes: int -> int = {{ n -> GraphemeArray.bytes(GraphemeArray.fromString(long(n))) }}
+
+def fixedBytes: int -> int = {{ n -> FixedText.bytes(FixedText.fromString(long(n))) }}
+
+def fixedWidth: int -> int = {{ n -> FixedText.width(FixedText.fromString(long(n))) }}
+
+def pythonBytes: int -> int = {{ n -> python(long(n)) }}
+
+def rakuBytes: int -> int = {{ n -> raku(long(n)) }}
+{perLayout}"""
+
+/// The source the test compiles: the spike's modules and the functions that measure them.
+let private source = normalized ((modules |> List.map body |> String.concat "\n") + bench)
 
 [<Fact>]
-let ``Spike - a chunked text finds a grapheme with a tenth of the work one with checkpoints does`` () =
-    let source = normalized (body "graphemes.nyx" + "\n" + body "texts.nyx" + "\n" + body "checkpoints.nyx" + "\n" + bench)
+let ``Spike - a chunked text finds a grapheme with far less work than a view or checkpoints do`` () =
     use program = instantiateWasm source []
-    let rows =
+    // Each function is called once first, so that no measurement pays for the top-level values the first call reads.
+    for n in 0 .. samples.Length - 1 do
+        for f in [ "looped"; "copied"; "segmented"; "walkedChunked"; "builtChunkedOnly" ] @ (layouts |> List.collect (fun (l, _, _) -> [ $"built{l}"; $"looked{l}" ])) do
+            program.Call(f, n) |> ignore
+    let measured =
         samples
-        |> List.mapi (fun i (name, _) ->
-            let work f = program.Work(f, i)
-            let graphemes = program.Call("chunkedBuilt", i)
-            let segment = work "segmented"
-            let chunkedBuild = work "chunkedBuilt"
-            let checkpointBuild = work "checkpointBuilt"
-            let loop = work "chunkedLooped" - chunkedBuild
-            let chunkedLookup = (work "chunkedLooked" - chunkedBuild - loop) / 1000UL
-            let checkpointLookup = (work "checkpointLooked" - checkpointBuild - loop) / 1000UL
-            let walk = (work "chunkedWalked" - chunkedBuild) / uint64 graphemes
-            { Name = name; Graphemes = graphemes; Segment = segment / uint64 graphemes
-              BuildChunked = chunkedBuild / uint64 graphemes; BuildCheckpoints = checkpointBuild / uint64 graphemes
-              LookupChunked = chunkedLookup; LookupCheckpoints = checkpointLookup; Walk = walk })
-    let table =
-        rows
-        |> List.map (fun r ->
-            $"| {r.Name} | {r.Graphemes} | {r.Segment:N0} | {r.BuildChunked:N0} | {r.BuildCheckpoints:N0} | {r.LookupChunked:N0} | {r.LookupCheckpoints:N0} | {r.Walk:N0} |")
-        |> String.concat "\n"
-    for r in rows do
-        Assert.True(r.LookupChunked * 10UL < r.LookupCheckpoints, $"{r.Name}: a chunked lookup took {r.LookupChunked} fuel, one from a checkpoint {r.LookupCheckpoints}\n{table}")
+        |> List.mapi (fun n (name, _) ->
+            let work f = program.Work(f, n)
+            let graphemes = uint64 (program.Call("segmented", n))
+            let loop = work "looped"
+            let copy = work "copied"
+            let build layout = work $"built{layout}" - copy
+            let lookup layout = (work $"looked{layout}" - work $"built{layout}" - loop) / 1000UL
+            let builds = layouts |> List.map (fun (layout, _, _) -> layout, build layout / graphemes)
+            let lookups = layouts |> List.map (fun (layout, _, _) -> layout, lookup layout)
+            let walk = (work "walkedChunked" - work "builtChunkedOnly") / graphemes
+            let call f = program.Call(f, n)
+            let bytes = call "stringBytes"
+            let memory =
+                [ "String", bytes
+                  "Chunked", bytes + call "chunkedIndex"
+                  "Checkpoints", bytes + call "checkpointIndex"
+                  "Array", call "arrayBytes"
+                  "Fixed", call "fixedBytes"
+                  "Fixed's width", call "fixedWidth"
+                  "Python, by code point", call "pythonBytes"
+                  "Raku", call "rakuBytes" ]
+            name, graphemes, (work "segmented" - copy) / graphemes, builds, lookups, walk, memory)
+    let row (cells: string list) = "| " + String.concat " | " cells + " |"
+    let header (cells: string list) = row cells + "\n" + row (cells |> List.map (fun _ -> "---"))
+    let number (n: uint64) = $"{n:N0}"
+    let work =
+        header ([ "Sample"; "Segment" ] @ (layouts |> List.map (fun (l, _, _) -> $"Build, {l}")) @ (layouts |> List.map (fun (l, _, _) -> $"Lookup, {l}")) @ [ "Walk" ])
+        + "\n"
+        + (measured
+           |> List.map (fun (name, _, segment, builds, lookups, walk, _) ->
+               row ([ name; number segment ] @ (builds |> List.map (snd >> number)) @ (lookups |> List.map (snd >> number)) @ [ number walk ]))
+           |> String.concat "\n")
+    let memory =
+        let (_, _, _, _, _, _, first) = List.head measured
+        header ([ "Sample"; "Graphemes" ] @ List.map fst first)
+        + "\n"
+        + (measured
+           |> List.map (fun (name, graphemes, _, _, _, _, m) -> row ([ name; number graphemes ] @ (m |> List.map (fun (_, b) -> $"{b:N0}"))))
+           |> String.concat "\n")
+    let tables = work + "\n\n" + memory
+    match System.Environment.GetEnvironmentVariable "NANYX_TEXT_SPIKE_TABLES" with
+    | null -> ()
+    | path -> File.WriteAllText(path, tables)
+    for (name, _, _, _, lookups, _, _) in measured do
+        let of' layout = lookups |> List.find (fst >> (=) layout) |> snd
+        let chunked, checkpoints, view = of' "Chunked", of' "Checkpoints", of' "View"
+        Assert.True(chunked * 2UL < checkpoints, $"{name}: a chunked lookup took {chunked} fuel, a lookup from a checkpoint {checkpoints}\n{tables}")
+        Assert.True(chunked * 10UL < view, $"{name}: a chunked lookup took {chunked} fuel, one through a view {view}\n{tables}")

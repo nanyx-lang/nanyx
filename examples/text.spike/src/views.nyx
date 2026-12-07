@@ -1,0 +1,47 @@
+--| Graphemes as a view over a `string`, with no index: what a `graphemes` function on `string`
+  would be. Finding grapheme `i` walks the `i` graphemes before it, segmenting each.
+module views
+
+import graphemes as graphemes
+
+--| The byte at which the grapheme `steps` after the one that starts at byte `at` of `bytes` starts,
+  or past the end.
+def walkedFrom: Array(U8), int, int -> int = { bytes, at, steps ->
+  if steps <= 0 or at >= array.length(bytes)
+    then at
+    else walkedFrom(bytes, graphemes.nextStart(bytes, at), steps - 1)
+}
+
+--| Grapheme `i` of `s`, whose UTF-8 bytes are `bytes`, counting from 0. A view over a string would
+  read the string's own bytes; the spike reads them from an array, as its other layouts do.
+export def graphemeAt: string, Array(U8), int -> #some(string) | #notFound = { s, bytes, i ->
+  def start = walkedFrom(bytes, 0, i)
+
+  if i < 0 or start >= array.length(bytes) then #notFound else
+    def stop = graphemes.nextStart(bytes, start)
+    #some(string.substring(s, start = start, length = stop - start))
+}
+
+--| Each grapheme of `s`, in order.
+export def graphemesOf: string -> list(string) = { s ->
+  def starts = graphemes.starts(s)
+  def stops = list.skip(starts, 1) ++ [string.length(s)]
+
+  list.map(
+    list.zip(starts, stops)
+    { (start, stop) -> string.substring(s, start = start, length = stop - start) }
+  )
+}
+
+-- Tests -----------------------------------------------------------------------------------------
+
+@test
+def `a view finds each grapheme by walking to it` = {
+  def s = "a👍🏽é\r\nb"
+  def bytes = s \toUtf8
+
+  assert(graphemeAt(s, bytes, 1) == #some("👍🏽"))
+  assert(graphemeAt(s, bytes, 3) == #some("\r\n"))
+  assert(graphemeAt(s, bytes, 5) == #notFound)
+  assert(graphemesOf(s) == ["a", "👍🏽", "é", "\r\n", "b"])
+}
