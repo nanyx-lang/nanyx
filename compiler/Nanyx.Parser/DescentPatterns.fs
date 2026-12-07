@@ -9,7 +9,7 @@ open Parser.Program.DescentLiterals
 
 /// A name a pattern binds, noted as declared by the construct being read (see `Cursor.NoteName`).
 let private boundName (c: Cursor) : Identifier * SourceSpan =
-    let name, span = identifierWithSpan c
+    let name, span = name c
     // A qualified name, `m.x`, isn't a pattern.
     if c.Adjacent && (c.Is Dot || c.Is DotDot || c.Is Ellipsis) then c.GiveUp "a pattern's name with a `.` straight after it"
     c.NoteName name span
@@ -37,6 +37,9 @@ let private isGuardOperator (text: string) = List.contains text [ ">="; "<="; "=
 
 /// Whether a name is at the cursor, as `identifierWithSpan` reads one: a name or a keyword.
 let private nameNext (c: Cursor) = c.Is Name || c.Is Keyword
+
+/// Whether a name a pattern can bind is at the cursor, as `name` reads one: an identifier or a name in backticks.
+let private boundNameNext (c: Cursor) = nameNext c || c.Is BacktickedName
 
 /// Whether `recordPatternByPosition` can read past the type's name at the cursor: a name with `(` straight after it.
 /// Where there is a name without one, it would fail having taken the name, and this notes what it would have noted (see
@@ -82,7 +85,7 @@ let private templateBinder (c: Cursor) : Pattern * TypeExpr option =
         c.Expect RightParen |> ignore
         Pattern.at span (IdentifierPattern name), Some typeExpr
     elif c.Is(Name, "_") then wildcardPattern c, None
-    elif nameNext c then identifierPattern c, None
+    elif boundNameNext c then identifierPattern c, None
     else c.GiveUp "a hole in a string pattern that isn't a name, `_` or `(name: type)`"
 
 /// `"{name}: {age:d}"`, a string with holes in a pattern (see `StringTemplatePattern`): its text decoded, and what each
@@ -343,7 +346,7 @@ and loneNameAt (c: Cursor) (offset: int) (commaJoins: bool) (after: string list)
     while (match c.At across with Newline _ | Indent _ -> true | _ -> false) do
         across <- across + 1
     let lone =
-        (c.IsAt(offset, Name) || c.IsAt(offset, Keyword))
+        (c.IsAt(offset, Name) || c.IsAt(offset, Keyword) || c.IsAt(offset, BacktickedName))
         && not (List.contains text [ "true"; "false"; "_" ] || text.StartsWith "else")
         && not (c.AdjacentAt next && (c.IsAt(next, LeftParen) || c.IsAt(next, Dot) || c.IsAt(next, DotDot) || c.IsAt(next, Ellipsis)))
         && not (c.IsAt(across, Ampersand))
@@ -374,8 +377,8 @@ and singlePattern (c: Cursor) : Pattern =
           (fun () -> c.StartsWith LeftParen), (fun () -> unitPattern c)
           (fun () -> c.StartsWith LeftParen), (fun () -> tuplePattern c)
           (fun () -> c.Expects(Name, "_")), (fun () -> wildcardPattern c)
-          // A name is read as `identifierWithSpan` reads one, which fails noting nothing where there is none.
-          (fun () -> nameNext c), (fun () -> identifierPattern c)
+          // A name is read as `name` reads one, which fails noting nothing where there is none.
+          (fun () -> boundNameNext c), (fun () -> identifierPattern c)
           // Nothing else is a pattern: what `Fail` notes, without the exception (#3329).
           (fun () -> c.Expecting "a pattern"; false), (fun () -> c.Fail "a pattern") ]
 

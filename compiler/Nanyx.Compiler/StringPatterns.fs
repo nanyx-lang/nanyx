@@ -207,6 +207,9 @@ module internal StringPatterns =
                 match kind with
                 | ScanSyntax.Call(subject, _, parts) ->
                     errors.AddRange(errorsIn parts)
+                    // A `scan` gives a record of its holes by name, so a hole that names one already named is an error.
+                    let repeated, parts = RepeatedBinders.ofScan parts
+                    errors.AddRange repeated
                     scanOf current.Span subject parts
                 | Match(scrutinees, arms) -> Match(scrutinees, inArms arms)
                 | Except(value, arms) -> Except(value, inArms arms)
