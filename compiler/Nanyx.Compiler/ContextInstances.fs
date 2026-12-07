@@ -240,15 +240,23 @@ let private contextArgTysAtCall (state: InferState) (shared: Map<TypeVarKey, TyV
     argTys |> List.map (resolveSoFar current), argTys, read, current
 
 /// `env` with the instance a `use` of the value of type `valueTy` loads in scope, when it is one of a parameterised
-/// context: a value whose type is the context applied to types, as `use Sum(int)(...)` makes (recorded by the node of
-/// `value`, see `TypedModule.UseContexts`). A `use` loads only a context's constructor (see `UseDischarge.notLoadable`),
+/// context: a value whose type is the context applied to types, as `use Sum(int)(...)` makes, or, for a protected or
+/// private context, the nominal type of its instances (recorded by the node of `value`, see `TypedModule.UseContexts`). A `use` loads only a context's constructor (see `UseDischarge.notLoadable`),
 /// so no other value's type is read for the contexts it fits. A number literal in it that nothing has settled is of its
 /// default type (see `NumericLiterals`).
 let internal useInstance (env: TypeEnv) (state: InferState) (value: Expression) (valueTy: Ty) : TypeEnv * InferState =
     let state = NumericLiterals.settleWithin [ valueTy ] state
-    match resolveSoFar state valueTy with
-    | TyAlias(ctxName, (_ :: _ as argTys), _)
-    | TyApply(ctxName, (_ :: _ as argTys)) when isContextName state ctxName ->
+    // A protected or private context's constructor makes a nominal value: its instance is of the context by the name
+    // `state` knows it by.
+    let instanceOf (ty: Ty) =
+        match ty with
+        | TyNominal(nominal, (_ :: _ as argTys), _, _) ->
+            state.TypeDefs |> Map.tryPick (fun name info -> if info.IsContext && TypeDefInfo.nominalId info = nominal then Some (name, argTys) else None)
+        | TyAlias(ctxName, (_ :: _ as argTys), _)
+        | TyApply(ctxName, (_ :: _ as argTys)) when isContextName state ctxName -> Some (ctxName, argTys)
+        | _ -> None
+    match instanceOf (resolveSoFar state valueTy) with
+    | Some (ctxName, argTys) ->
         let context = TyApply(ctxName, argTys)
         match ContextInference.typeExprOf (ContextInference.varNames context) context with
         | Some written ->
