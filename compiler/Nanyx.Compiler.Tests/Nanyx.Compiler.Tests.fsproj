@@ -165,6 +165,7 @@
     <Compile Include="Features\Imports\PackageReadWhileSavedTests.fs" />
     <Compile Include="Features\Imports\PartialModuleTests.fs" />
     <Compile Include="Features\Imports\ImportedTypeTests.fs" />
+    <Compile Include="Features\Imports\ReachedTypeTests.fs" />
     <Compile Include="Features\Imports\ImportedGenericTypeTests.fs" />
     <Compile Include="Features\Imports\SelectiveImportTests.fs" />
     <Compile Include="Features\Imports\ReExportTests.fs" />

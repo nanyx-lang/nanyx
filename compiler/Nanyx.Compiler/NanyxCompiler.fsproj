@@ -197,6 +197,7 @@
     <Compile Include="ModuleLinking.fs" />
     <Compile Include="OwnedDefinitions.fs" />
     <Compile Include="ModuleOrigins.fs" />
+    <Compile Include="ReachedTypes.fs" />
     <Compile Include="ImportMerging.fs" />
     <Compile Include="TestChecks.fs" />
     <Compile Include="TypedItems.fs" />
