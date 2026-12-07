@@ -236,6 +236,7 @@ export const examplePackages = [
   { directory: "racers", title: "Racers", description: "A package whose race cancels the loser's sleep as soon as the winner wakes." },
   { directory: "todo.api", title: "Todo API", description: "A todo API under the HTTP host, with its routes matched on the path's parts, and its todos behind a context its tests keep in memory." },
   { directory: "counter", title: "Counter", description: "A browser app under the browser host: a count, and buttons that add one to it and take one away." },
+  { directory: "nim.page", title: "Nim (page)", description: "A game under the browser host: Nim, each player a strategy that is a context the game is played in, a human's clicks among them, with a switch that checks the moves, its rules tested with @test." },
   { directory: "lostping", title: "Lost Ping", description: "A game under the browser host: an endless runner, the robot Ping jumping cables and ducking packets, played with keys or a tap, its rules tested with @test." },
   { directory: "stowage", title: "Stowage", description: "A game under the browser host: a falling-crate puzzle, loads of crates lowered into a ship's hold, each full row shipped, played with keys or pads, its rules tested with @test." },
   { directory: "glowworm", title: "Glowworm", description: "A game under the browser host: a worm in a cave eating fireflies, a grid it crawls a cell at a time, steered with keys or buttons, its rules tested with @test." },

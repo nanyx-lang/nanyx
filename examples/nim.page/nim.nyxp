@@ -1,0 +1,10 @@
+--| Nim, two players taking sticks from a heap, each played by a strategy that is a context: `nanyx run`
+  in this directory serves it at http://localhost:3000/. Its console version is examples/Nim.nyx.
+package = (name = "nim", version = "0.1.0", sources = ["src/**/*.nyx"])
+
+host = (
+  package = "nanyx.browser.host"
+  settings = (port = 3000, title = "Nim", stylesheets = ["nim.css"])
+)
+
+linters = [(package = "nanyx.lint")]
