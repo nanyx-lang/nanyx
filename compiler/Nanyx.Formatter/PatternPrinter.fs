@@ -32,7 +32,7 @@ type PatternPrinter(source: string, sourceText: SourceText, literal: SourceSpan 
             match each with
             | TemplateText s -> sourceText.WrittenStringText start s, None
             | TemplateHole(binder, written, spec) ->
-                let bound = match binder.Kind with IdentifierPattern n -> text n | _ -> text "_"
+                let bound = match binder.Kind with IdentifierPattern n -> text (Names.written n) | _ -> text "_"
                 let hole, last, closers =
                     match written with
                     | Some t -> cat [ text "("; bound; text ": "; typeExpr t; text ")" ], t.Span, [ ')'; '}' ]
@@ -61,7 +61,7 @@ type PatternPrinter(source: string, sourceText: SourceText, literal: SourceSpan 
     and pattern (p: Pattern) : Doc =
         match p.Kind with
         | LiteralPattern l -> literal p.Span l
-        | IdentifierPattern n -> text n
+        | IdentifierPattern n -> text (Names.written n)
         | WildcardPattern -> text "_"
         | UnitPattern -> text "()"
         | ElsePattern -> text "else"
@@ -72,7 +72,7 @@ type PatternPrinter(source: string, sourceText: SourceText, literal: SourceSpan 
         | RecordPattern(n, ps) -> cat [ text n; text "("; commaJoin (List.map pattern ps); text ")" ]
         | RecordMemberPattern(fields, hasRest) ->
             let restDoc = if hasRest then [ text "..." ] else []
-            let field (n, p: Pattern) = if punned n p then text n else cat [ text n; text " = "; pattern p ]
+            let field (n, p: Pattern) = if punned n p then text (Names.written n) else cat [ text (Names.written n); text " = "; pattern p ]
             cat [ text "("; commaJoin ((fields |> List.map field) @ restDoc); text ")" ]
         | ListPattern(ps, rest) ->
             let restDoc =

@@ -59,8 +59,12 @@ let lowerMatch (tools: MatchTools) (scope: Scope) (expr: Expression) (values: Ex
                 PBind var
             | LiteralPattern(IntLit value) -> PInt(intBits value)
             // `| 1..9 ->`, or `| 0..<10 ->`, whose end is left out: the parser takes only integer literals for its ends.
+            // An empty one, such as `| 3..<3 ->` or `| 0..<0 ->` on a `U8`, never matches: its last value, worked out
+            // here, could wrap round to the type's last value in the bits it is held in.
             | RangePattern(Kind (LiteralExpr(IntLit low)), Kind (LiteralExpr(IntLit high)), includesEnd) ->
-                PIntRange(intBits low, intBits (if includesEnd then high else high - 1I))
+                let last = if includesEnd then high else high - 1I
+                if last < low then raise NeverMatches
+                PIntRange(intBits low, intBits last)
             | LiteralPattern(StringLit value) when valueTy = IrSized SizedInteger.U32 ->
                 match Chars.scalarOf value with
                 | Some scalar -> PInt(int64 scalar)

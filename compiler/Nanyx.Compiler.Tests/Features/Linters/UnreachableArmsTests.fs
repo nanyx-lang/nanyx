@@ -60,6 +60,9 @@ let ``An arm that an earlier one matches everything of is unreachable, at any po
     // `..<` leaves its end out: `0..<5` leaves 5 to the arm after it, and with `5..<10` it covers `0..9`.
     let before = "def f: int -> int = { n ->\n  match n\n    | 0..<5 -> 1\n    | 5 -> 2\n    | 5..<10 -> 3\n    | 0..9 -> 4\n    | _ -> 0\n}"
     Assert.Equal<(string * string list) list>([ "0..9 -> 4", [ "0..<5"; "5..<10" ] ], unreachableIn before)
+    // `..<` leaving out `int.minValue` is empty, and covers nothing after it.
+    let emptyAtMin = "def f: int -> int = { n ->\n  match n\n    | -9223372036854775808..<-9223372036854775808 -> 1\n    | 0 -> 2\n    | _ -> 0\n}"
+    Assert.Empty(unreachableIn emptyAtMin)
 
 [<Fact>]
 let ``An arm is not unreachable after guards, partial patterns or other values`` () =
