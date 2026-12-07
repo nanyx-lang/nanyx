@@ -140,3 +140,15 @@ def main = {
 }
 """
     runSource source |> assertRan "0,9,10,99,100,-1,-10,1234567890\nmin -9223372036854775808 max 9223372036854775807!\ntag #count(-305) and #count(0)\n"
+
+[<Fact>]
+let ``Run - an unannotated function interpolates a field of its record at each record type it is called with`` () =
+    let source =
+        normalized """def show = { v -> "{v.name}" }
+def age = { v -> "{v.age}" }
+
+println(show((name = "a", age = 3)))
+println(show((name = 3, x = true)))
+println(age((name = "a", age = 3)))
+"""
+    runSource source |> assertRan "a\n3\n3\n"
