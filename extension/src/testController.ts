@@ -20,6 +20,7 @@ import {
   failureShownAs,
   hasEntry,
   isListed,
+  isRow,
   LineSplitter,
   ListedTest,
   Listing,
@@ -370,7 +371,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
           created.tags = [...(test.io ? [this.ioTag] : []), ...(test.crashes ? [this.crashesTag] : [])];
           return created;
         };
-        if (test.row === undefined) {
+        if (!isRow(test)) {
           moduleItem.children.add(testItem(testId(root.target, test.name), test.test));
           continue;
         }
@@ -378,7 +379,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
         const caseItem = moduleItem.children.get(ofCase) ?? testItem(ofCase, test.test);
         moduleItem.children.add(caseItem);
         const rowItem = testItem(testId(root.target, test.name), rowLabel(test.row));
-        rowItem.description = test.values;
+        rowItem.description = test.values ?? undefined;
         caseItem.children.add(rowItem);
       }
       item.children.add(moduleItem);

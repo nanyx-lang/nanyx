@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.FSharp.Core;
+using Newtonsoft.Json;
 using NyxCompiler;
 using OmniSharp.Extensions.JsonRpc;
 using OmniSharp.Extensions.LanguageServer.Protocol;
@@ -37,7 +38,10 @@ public sealed record ListedTestResult
     public required int Column { get; init; }
     public required bool Io { get; init; }
     public ExpectedCrashResult? Crashes { get; init; }
+    /// <summary>Left out for a test that isn't a row, rather than written <c>null</c>, which an extension before 0.9.80 read as a row.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public int? Row { get; init; }
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public string? Values { get; init; }
 }
 

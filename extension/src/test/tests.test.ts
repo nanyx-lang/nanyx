@@ -11,6 +11,7 @@ import {
   failureShownAs,
   hasEntry,
   isListed,
+  isRow,
   mapLimited,
   ownerOf,
   LineSplitter,
@@ -323,4 +324,16 @@ test("a whole package's run reports the tests a change reaches, all of them from
 test("VS Code's own ID of a test item is the controller's and the item's path, each after a NUL", () => {
   assert.equal(vscodeTestId("nanyx", ["/work/app"]), "nanyx\0/work/app");
   assert.equal(vscodeTestId("nanyx", ["/work/app", "/work/app|module|geometry"]), "nanyx\0/work/app\0/work/app|module|geometry");
+});
+
+test("a test a language server lists with a null row and values is an ordinary test, not a row", () => {
+  // As `nanyx/tests` wrote an ordinary test before 0.80.0: `"row": null`, which made a `[null]` child under it.
+  const ordinary = JSON.parse('{"name":"game.`moves`","module":"game","test":"moves","file":"/p/src/game.nyx","line":3,"column":1,"io":false,"crashes":null,"row":null,"values":null}') as ListedTest;
+  assert.equal(isRow(ordinary), false);
+  assert.equal(caseTestOf(ordinary), "game.`moves`");
+  assert.deepEqual(chosenNames([ordinary], (name) => name === "game.`moves`"), ["game.`moves`"]);
+  const event = { ...ordinary, type: "test" as const, outcome: "failed" as const, failure: { kind: "crashed", message: "boom" } };
+  assert.equal(resultOf(event).message, "boom");
+  const row = testOf(listed("geometry.`doubles each` [2]", "geometry", "doubles each", 9, { row: 2, values: "(input = 2)" }));
+  assert.equal(isRow(row), true);
 });
