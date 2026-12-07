@@ -171,6 +171,11 @@ module internal NumericLiterals =
                 | ty, Some (op, node) when isKnownNonNumber ty ->
                     let error = Diagnostics.at DiagnosticCodes.TypeMismatch literal.At (notANumber op ty)
                     { current with FailedExprs = (node, [ error ]) :: current.FailedExprs }
+                // A literal the code around it made a type that is no number, `mut n = 0` and then `n := "x"`, is of its
+                // default type, as `check` makes it once the module is checked, so that the def is generalised blaming
+                // what the module's solve blames, the code around it, and not the literal (#3915).
+                | TyMeasure _, None -> current
+                | ty, None when isKnownNonNumber ty -> addConstraintAt literal.At literal.Type (defaultOf literal) current
                 | _ -> current) { state with UnsettledLiterals = unsettled }
         // Under constraints that fail, a later solution need not agree with an earlier one, so each literal is looked at.
         match (if failures.IsEmpty then settlesNone operands isFor openVar state.Constraints state.UnsettledLiterals else None) with
@@ -182,7 +187,8 @@ module internal NumericLiterals =
     /// `state` with each literal not yet settled whose type is still a variable of its own, and one `isOwn` says the
     /// def being generalised has, made its default type. So is one of a variable a type annotation names, which a
     /// literal cannot be of, since it is not of every type: the def's annotation is then more general than its value.
-    /// A literal of any other type is settled as it is.
+    /// One the code around it made a type known not to be a number is made its default type too, at the literal, so that
+    /// the conflict is the code around it's, as `check` finds it. A literal of any other type is settled as it is.
     ///
     /// The operands of an operator left for the code around them to settle (see `awaitOperand`) are settled the same
     /// way, once the literals are, so that `1.5` in the def makes them `float` rather than both defaulting. Those settled
