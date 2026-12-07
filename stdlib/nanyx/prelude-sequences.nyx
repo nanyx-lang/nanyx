@@ -131,7 +131,17 @@ export def seq.from: [Enumerable(a)] a -> seq(a) = { first ->
 
 --| [`seq.range`] of `int`s, which counts: what `seq[1..10]` calls.
 export def __intRange: int, int -> seq(int) = { first, last ->
-  Sequence(next = { if first > last then #done else #next(first, __intRange(first + 1, last)) })
+  -- It stops at `last` before counting past it, which could be `int.maxValue`: what follows `last` is
+  -- `__intUntil`'s empty sequence, which costs what one more step would.
+  Sequence(
+    next = {
+      if first > last
+        then #done
+        else if first == last
+          then #next(first, __intUntil(first, first))
+          else #next(first, __intRange(first + 1, last))
+    }
+  )
 }
 
 --| [`seq.until`] of `int`s, which counts: what `seq[0..<10]` calls.
@@ -139,9 +149,15 @@ export def __intUntil: int, int -> seq(int) = { first, last ->
   Sequence(next = { if first >= last then #done else #next(first, __intUntil(first + 1, last)) })
 }
 
---| [`seq.from`] of an `int`, which counts: what `seq[0..]` calls.
+--| [`seq.from`] of an `int`, which counts: what `seq[0..]` calls. It ends at `int.maxValue`.
 export def __intFrom: int -> seq(int) = { first ->
-  Sequence(next = { #next(first, __intFrom(first + 1)) })
+  Sequence(
+    next = {
+      if first == int.maxValue
+        then #next(first, __intUntil(first, first))
+        else #next(first, __intFrom(first + 1))
+    }
+  )
 }
 
 --| The elements `step` gives, starting from `state`: `#some(x, next)` gives `x` and carries on from

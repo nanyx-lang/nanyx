@@ -164,7 +164,8 @@ A range is an [interval](../stdlib/prelude-intervals): `a..b` is read as the pre
 `Interval.between(a, b)` and `a..` as `Interval.from(a)` (`InferCalls.inferRange`, `Seqs`). One written as a `for`'s
 input, or alone in `seq[...]`, is read as a sequence instead (`InferState.RangesAsSequences`): `seq.range(a, b)`,
 `seq.until(a, b)` or `seq.from(a)`, of any type with an `Enumerable` (its `next`) and an `Ord`, and for `int`s the
-prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed no instances. `seq[a..b]` is read as
+prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed no instances. Each stops at its last value,
+`int.maxValue` at most, before counting past it, as a `for` loop over a range of `int`s does ([#3732](https://github.com/nanyx-lang/nanyx/issues/3732)). `seq[a..b]` is read as
 `__seqItself` of the range, so `seq[0..]` is pulled only as far as it is. The bounds are inferred once, before either call, which is checked with each bound by a name of its own
 (`RangeSyntax.bound`), so a range in a range's bound is not inferred again for each call
 ([#2307](https://github.com/nanyx-lang/nanyx/issues/2307)).
