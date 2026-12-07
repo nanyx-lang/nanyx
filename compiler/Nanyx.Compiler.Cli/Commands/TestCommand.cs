@@ -411,12 +411,14 @@ internal static partial class CliCommands
                     Report(shell.Out, run, showOutput || (replaying is not null && channel is null));
                 }
             }));
+        // What the tests that ended ran is kept, a run stopped part way among them, as a watch stops one when a file
+        // changes: those tests' results are shown, so the next run tells what reaches them from what they ran then.
+        session?.Save(tests);
         if (runs.IsError)
         {
             return ReportRunError(runs.ErrorValue, shell.Error);
         }
 
-        session?.Save(tests);
         var failedCount = selected.Count - passed;
         if (json)
         {
