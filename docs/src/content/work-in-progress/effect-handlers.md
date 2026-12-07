@@ -55,9 +55,9 @@ builders that take a function requiring it and run it under a handler that appen
 [Lazy sequences](../deep-dives/lazy-sequences#pushing-with-emit). What is left:
 
 - **No keyword yet.** `emit! x` would need a keyword kind for a plain call, which is undecided.
-- **The builders still write their instance's type,** `use Emit(a)(emit = ...)`. Since
-  [#2550](https://github.com/nanyx-lang/nanyx/issues/2550) a `use` finds its members once its type is settled, so the
-  `(a)` can go.
+- **One builder still writes its instance's type,** `text.nyx`'s `use Emit(string)(emit = ...)`. Since
+  [#2550](https://github.com/nanyx-lang/nanyx/issues/2550) a `use` finds its members once its type is settled, and the
+  list, array and mutable list builders write `use Emit(emit = ...)`, so its `(string)` can go too.
 - **`seq { }` stays lazy,** and its block keeps the type `[c] () -> [d] seq(a)` the `#yield` rewrite gives it. It
   becomes `[Yield(a)] () -> ()` when `seq` is a capturing handler of `Yield`
   ([#2426](https://github.com/nanyx-lang/nanyx/issues/2426)).

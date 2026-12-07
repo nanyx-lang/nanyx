@@ -5,7 +5,7 @@ order: 2
 ---
 
 > **Status: proposal.** Nothing here is built. It extends [Units and dimensions](./units-and-dimensions), whose first
-> step is being built, and leans on its [Step 2](./units-and-dimensions#step-2-derived-dimensions) for how a ratio
+> step and derived dimensions are built, and leans on its [Step 2](./units-and-dimensions#step-2-derived-dimensions) for how a ratio
 > multiplies another dimension.
 
 A percentage passed around a program as a plain number is ambiguous. `0.1` might be ten percent written as a fraction,

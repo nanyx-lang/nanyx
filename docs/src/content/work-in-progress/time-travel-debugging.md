@@ -1,5 +1,5 @@
 ---
-title: "Proposal: Time-travel debugging"
+title: "Time-travel debugging"
 description: "A timeline of a browser app's messages and models, which the editor scrubs backwards and forwards"
 order: 9
 ---
