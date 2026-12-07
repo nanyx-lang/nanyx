@@ -24,7 +24,7 @@ def passes = 6
 
 def myTag: Option(string) = #some("data")
 
-def s: String = ""
+def s: Utf8String = ""
 def getName: Person -> string = { .name }
 
 def x = (a = "a", b = "b", c = "c")

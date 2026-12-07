@@ -3,18 +3,18 @@ namespace NyxCompiler
 open Parser.Program
 open NyxCompiler.ExpressionRewrites
 
-/// The names of the built-in types. `String`, `List`, `Map`, `Set`, `Array`, `I64`, `F64` and `Boolean` are the
+/// The names of the built-in types. `Utf8String`, `List`, `Map`, `Set`, `Array`, `I64`, `F64` and `Boolean` are the
 /// types, and `string`, `list` and the rest (`int`, `float` and `bool` for the last three) are keyword aliases that
-/// mean exactly them, before the dot of an attached definition (`def String.trim` is `def string.trim`) as in a type
-/// (`List(I64)` is `list(int)`). The compiler works with the alias, so it prints `list(string)`: this pass writes each
-/// type's name as its alias before inference (#692). `Int`, `Float` and `Bool` are not types, and are an error with a
-/// fix that writes `int`, `float` and `bool`. The type of `()` is written `()`: `unit` and `Unit` in a type are an
+/// mean exactly them, before the dot of an attached definition (`def Utf8String.trim` is `def string.trim`) as in a
+/// type (`List(I64)` is `list(int)`). The compiler works with the alias, so it prints `list(string)`: this pass writes
+/// each type's name as its alias before inference (#692). `Int`, `Float`, `Bool` and `String` are not types, and are an
+/// error with a fix that writes `int`, `float`, `bool` and `string`. The type of `()` is written `()`: `unit` and `Unit` in a type are an
 /// error with a fix that writes it (#2630).
 module internal BuiltinTypeNames =
     /// Each built-in type's name and the alias the compiler works with.
     let private aliases =
         Map.ofList
-            [ "String", "string"
+            [ "Utf8String", "string"
               "List", Lists.typeName
               "Map", Maps.typeName
               "Set", Sets.typeName
@@ -32,7 +32,7 @@ module internal BuiltinTypeNames =
     let private libraryAliases = Map.ofList [ Seqs.alias, Seqs.typeName ]
 
     /// Each spelling that is not a type and the alias to write instead.
-    let private notTypes = Map.ofList [ "Int", "int"; "Float", "float"; "Bool", "bool"; "Char", Chars.name ]
+    let private notTypes = Map.ofList [ "Int", "int"; "Float", "float"; "Bool", "bool"; "Char", Chars.name; "String", "string" ]
 
     /// The error for `written`, which is not a type, at `span`, with the fix that writes `alias`.
     let private error (span: SourceSpan) (written: string) (alias: string) : Diagnostic =
@@ -52,10 +52,10 @@ module internal BuiltinTypeNames =
         if SourceSpan.isNone span then span
         else { span with Start = span.Start + offset; End = span.Start + offset + length; StartColumn = span.StartColumn + offset }
 
-    /// `module'` with each built-in type's name written as its alias, and an error for each `Int`, `Float` and `Bool`,
+    /// `module'` with each built-in type's name written as its alias, and an error for each `Int`, `Float`, `Bool` and `String`,
     /// which is written as its alias too, so that it is reported once: the type a definition is attached to or a
-    /// qualified name reaches through (`String.trim`, `t.List.map`), a type written in an annotation (`List(int)`),
-    /// and `Int`, `Float` or `Bool` named on its own as a value. A name the module defines as a type of its own, as
+    /// qualified name reaches through (`Utf8String.trim`, `t.List.map`), a type written in an annotation (`List(int)`),
+    /// and `Int`, `Float`, `Bool` or `String` named on its own as a value. A name the module defines as a type of its own, as
     /// `type Set(a) = ...`, is that type and is left as it is. `declared` gives where each definition's name is written.
     let replace (declared: DeclaredNames) (module': Module) : Module * Diagnostic list =
         let errors = ResizeArray<Diagnostic>()
@@ -92,7 +92,7 @@ module internal BuiltinTypeNames =
                     parts.[typeIndex] <- alias
                     String.concat "." parts
 
-        // `name`, undotted, reported if it is `Int`, `Float` or `Bool`; it is left as written, since no value has the alias's name.
+        // `name`, undotted, reported if it is `Int`, `Float`, `Bool` or `String`; it is left as written, since no value has the alias's name.
         let unqualified (span: SourceSpan) (name: Identifier) =
             if not (name.Contains '.') && not (own.Contains name) then
                 notTypes |> Map.tryFind name |> Option.iter (fun alias -> errors.Add(error (partOf span 0 name.Length) name alias))

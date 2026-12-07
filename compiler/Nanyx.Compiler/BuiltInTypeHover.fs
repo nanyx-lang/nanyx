@@ -19,7 +19,7 @@ let private descriptions : Map<string, string * string> =
       "float", "type float = F64", $"`float` is another name for `F64`, a 64-bit floating-point number: a `float` is an `F64`. See {sizedNumbers}."
       F32.name, $"type {F32.name}", $"A 32-bit floating-point number. See {sizedNumbers}."
       "bool", "type bool", $"`true` or `false`, also written `Boolean`. See {types}."
-      "string", "type string", $"Text, as UTF-8, also written `String`. See {types}."
+      "string", "type string", $"Text, as UTF-8, also written `Utf8String`. See {types}."
       Chars.name, $"type {Chars.name}", $"One Unicode scalar value, written `'a'`. See {types}."
       "unit", "type ()", $"The type of `()`, the value that says nothing. See {types}."
       Lists.typeName, $"type {Lists.typeName}(a)", $"The built-in list type, also written `List`: `List(int)` is `list(int)`, the same type. See {types}."
