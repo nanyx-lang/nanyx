@@ -109,9 +109,7 @@ def remove: [Async, TodoStore] int -> Answer = { id ->
 
 --| The todo numbered `id`, or a 404 if no todo has it.
 def todoAt: [Async, TodoStore] int -> #some(Todo) | #problem(int, string) = { id ->
-  match findTodo(id)
-    | #some(t) -> #some(t)
-    | #notFound -> #problem(404, "There is no todo {id}")
+  findTodo(id) \orElseSome { #problem(404, "There is no todo {id}") }
 }
 
 --| `body` read as JSON of type `t`, or a 400 saying why it isn't one.

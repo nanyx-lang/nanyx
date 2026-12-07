@@ -161,6 +161,16 @@ passes the instance the type checker found for it there, as a call to a top-leve
   variable at a tuple, so `ret((x, y))` passes the tuple whole and `ret(x, y)` passes one made of its arguments, where
   a function whose input is a tuple takes the tuple's elements (`CoreIrLowerArguments.takesOneValue`,
   [#2413](https://github.com/nanyx-lang/nanyx/issues/2413)).
+- A member of a context without parameters that is generic in a context variable of its own, as `Proc`'s `try` is in
+  `[c] ((#some(a) | r), ([c] a -> #some(b) | r)) -> #some(b) | r`, is laid out twice: once with the variable holding no
+  context, and once, its version that waits (`WaitingMember`, `try_waits`), with it holding `Async`
+  (`CoreIrLowerTypes.waitingMemberType`). A continuation that waits can't be held as one that doesn't, since whatever
+  calls it would not wait for it. So a function that requires the context takes both versions, and a call of the member
+  calls the version that waits where the type it is called at waits where the other doesn't
+  (`CoreIrLowerTypes.waitsWhereNot`), as `try` does in a `proc` whose rest calls a function that waits. A `use` binds
+  both: lambda lifting evaluates the binding into a second local marked `__waiting` (`ClosureSyntax.waitingOf`), which
+  lowers the lambda again with its own context variables holding `Async`, a specialisation of its own
+  ([#3506](https://github.com/nanyx-lang/nanyx/issues/3506)).
 
 So a lambda that uses a context may leave the scope that supplies it, and a function may be named as a value where
 its contexts aren't available. A lambda that leaves still requires the context where it is called, as its type says.

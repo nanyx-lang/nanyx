@@ -24,173 +24,26 @@ let layoutOf (typeLayouts: Map<string, string list>) (name: string) : string lis
     | None when name.Contains '.' -> typeLayouts |> Map.tryFind (name.Substring(name.LastIndexOf '.' + 1))
     | None -> None
 
-/// The keys of the members of the contexts each definition in `defs` requires, by the definition's name, from the
-/// members of each context in `typeLayouts`. For a parameterised context the key is the instance's member (`toString`
-/// of `ToString(a)`), and for a plain one it is the member's name (`println`).
-let contextMemberKeys (defs: (string * TypeExpr option * Expression) list) (typeLayouts: Map<string, string list>) : Map<string, ContextMemberKey list> =
-    defs
-    |> List.choose (fun (name, typeOpt, value) ->
-        let keys =
-            extractContextTypes typeOpt value
-            |> List.collect (fun ctxType ->
-                let baseName =
-                    match ctxType.Kind with
-                    | TypeName n
-                    | TypeApply(n, _) -> n
-                    | _ -> "unknown"
-                layoutOf typeLayouts baseName |> Option.defaultValue [] |> List.map (contextMemberKey (Some ctxType)))
-        if keys.IsEmpty then None else Some (name, keys))
-    |> Map.ofList
-
-/// Where a call finds the member `memberName` of a parameterised context that the type checker found as `instance`
-/// (see `TypedModule.ContextInstances`), given the keys of the members in scope there (`scopeKeys`), and the key of the
-/// member in scope it is, if it is one: none for an instance found any other way.
-let foundMember
-    (functionWrappers: Map<string, string>)
-    (scopeKeys: Set<ContextMemberKey>)
-    (memberName: string)
-    (instance: ContextInstance)
-    : (Choice<ContextMemberKey, CoreIrLowerInput.ContextArgument>) option =
-    match instance with
-    // An instance in scope, as written where it is: the members of a `use` or of the context a function's type
-    // declares. A `use` of a record value, which the type checker found to be the instance by its shape, binds its
-    // members by their names alone.
-    | InstanceInScope(written, _) ->
-        let writtenKey = contextMemberKey (Some written) memberName
-        Some (Choice1Of2 (if not (scopeKeys.Contains writtenKey) && scopeKeys.Contains (NamedMember memberName) then NamedMember memberName else writtenKey))
-    // An instance built from the attached definitions: each member is one of them, a function passed as a closure over
-    // its wrapper, or a value passed as it is.
-    | InstanceSynthesized members ->
-        let definition = members |> List.find (fun (n, _) -> n = memberName) |> snd
-        match functionWrappers |> Map.tryFind definition with
-        | Some wrapper -> Some (Choice2Of2 (CoreIrLowerInput.ClosureOverWrapper wrapper))
-        | None -> Some (Choice2Of2 (CoreIrLowerInput.DefinitionValue definition))
-    // An instance derived from the parts of a type with variables in it: a closure over its definition and the
-    // instances the definition requires.
-    | InstanceDerived(_, definition, at) ->
-        match functionWrappers |> Map.tryFind definition with
-        | Some wrapper -> Some (Choice2Of2 (CoreIrLowerInput.DerivedClosure(wrapper, at)))
-        | None -> CoreIr.internalError $"the derived definition '{definition}' has no wrapper"
-    | InstanceBuiltIn -> None
-
-/// Where a call to `name`, the call at node `callId`, finds each member of the contexts the callee requires, in the
-/// order it requires them, given the keys of the members in scope there (`scopeKeys`). Each is found where the type
-/// checker found its context: an instance in scope (a `use`, or a context the caller's type declares), or one built
-/// from attached definitions. One the type checker left to be found by name is the member of that key in scope, or a
-/// compatible one (the same context and member, at other type arguments), or else the ambient instance's member, or else
-/// none (`Unfound`). One of the keys in `passed` is not found: the callers of the function's value pass it.
-let contextArguments
-    (requirements: Map<string, ContextMemberKey list>)
-    (contextTypes: Map<string, TypeExpr list>)
-    (typeLayouts: Map<string, string list>)
-    (contextInstances: Map<NodeId, ContextInstance option list>)
-    (functionWrappers: Map<string, string>)
-    (ambientMembers: Map<ContextMemberKey, string>)
-    (scopeKeys: Set<ContextMemberKey>)
-    (passed: Set<ContextMemberKey>)
-    (name: string)
-    (callId: NodeId)
-    : CoreIrLowerInput.ContextArgument list =
-    let required = requirements |> Map.tryFind name |> Option.defaultValue []
-
-    // A member of the same context at other type arguments, not already passed: a required `toString` of
-    // `ToString(a)` can be an available one of `ToString(int)`. The first by its key's text is taken.
-    let findCompatible (used: Set<ContextMemberKey>) (requiredKey: ContextMemberKey) : ContextMemberKey option =
-        scopeKeys
-        |> Seq.sortBy ContextMemberKey.text
-        |> Seq.tryFind (fun availableKey -> not (used.Contains availableKey) && ContextMemberKey.sameMember requiredKey availableKey)
-
-    // The member in scope, else the ambient instance's, else none (see `ContextArgument.Unfound`).
-    let memberFor (requiredKey: ContextMemberKey) (resolvedKey: ContextMemberKey) =
-        if scopeKeys.Contains resolvedKey then CoreIrLowerInput.MemberInScope resolvedKey
-        else
-            match ambientMembers |> Map.tryFind resolvedKey with
-            | Some wrapper -> CoreIrLowerInput.ClosureOverWrapper wrapper
-            | None -> CoreIrLowerInput.Unfound requiredKey
-
-    // Where the type checker found each context the callee requires, as each required member's instance, in the order
-    // of `required`: none for a call it found nothing for. A function that does not write its type may also require
-    // ambient contexts, after the parameterised ones its type is given (see `ContextInference`): the call has found no
-    // instance of those, which are found by their members' names.
-    let instances =
-        match contextInstances |> Map.tryFind callId, contextTypes |> Map.tryFind name with
-        | Some found, Some types ->
-            let found = if found.Length >= types.Length then List.truncate types.Length found else found @ List.replicate (types.Length - found.Length) None
-            List.zip types found
-            |> List.collect (fun (contextType, instance) ->
-                let baseName = match contextType.Kind with TypeName n | TypeApply(n, _) -> n | _ -> "unknown"
-                layoutOf typeLayouts baseName |> Option.defaultValue [] |> List.map (fun memberName -> memberName, instance))
-            |> fun (perMember: (string * ContextInstance option) list) -> if perMember.Length = required.Length then Some perMember else None
-        | _ -> None
-
-    required
-    |> List.mapi (fun index requiredKey -> requiredKey, instances |> Option.map (fun perMember -> perMember.[index]))
-    |> List.fold (fun (acc: CoreIrLowerInput.ContextArgument list, used: Set<ContextMemberKey>) (requiredKey, instance) ->
-        // A member its value's callers pass.
-        if passed.Contains requiredKey then acc @ [ CoreIrLowerInput.PassedByCaller ], used
-        else
-        match instance |> Option.bind (fun (memberName, found) -> found |> Option.bind (foundMember functionWrappers scopeKeys memberName)) with
-        | Some (Choice1Of2 key) -> acc @ [ memberFor requiredKey key ], used.Add key
-        | Some (Choice2Of2 argument) -> acc @ [ argument ], used
-        | None ->
-            let resolvedKey =
-                if scopeKeys.Contains requiredKey then requiredKey
-                else findCompatible used requiredKey |> Option.defaultValue requiredKey
-            acc @ [ memberFor requiredKey resolvedKey ], used.Add resolvedKey) ([], Set.empty)
-    |> fst
-
-let extractTypeLayouts (module': Module) : Map<string, string list> * Map<string, Map<string, string>> =
-    let rec typeExprToTypeString (t: TypeExpr) : string =
-        match t.Kind with
-        | TypeName name -> name
-        | TypeFunc(param, ret) -> $"({typeExprToTypeString param}) -> ({typeExprToTypeString ret})"
-        | TypeUnit -> "()"
-        | TypeTuple items -> items |> List.map typeExprToTypeString |> String.concat ", " |> sprintf "(%s)"
+/// The keys of the members of the context `ctxType` names, in the order `layouts` stores them: of a context without
+/// parameters, each member's version that waits after it, where it has one (see `WaitingMember`).
+let layoutKeys (layouts: ContextLayouts) (typeLayouts: Map<string, string list>) (ctxType: TypeExpr) : ContextMemberKey list =
+    let baseName =
+        match ctxType.Kind with
+        | TypeName n
+        | TypeApply(n, _) -> n
         | _ -> "unknown"
-    let results =
-        SyntaxTree.typeDefinitions module'
-        |> List.choose (function
-            | TypeDef(name, _, _, Kind (TypeRecord fields)) ->
-                let fieldInfo =
-                    fields
-                    |> List.choose (function
-                        | TypeField(fieldName, _, typeOpt, _) ->
-                            let typeName =
-                                match typeOpt with
-                                | Some t -> typeExprToTypeString t
-                                | _ -> "unknown"
-                            Some (fieldName, typeName)
-                        | TypeFieldAttribute _ -> None)
-                let sortedFieldNames = fieldInfo |> List.map fst |> List.sort
-                let fieldTypeMap = fieldInfo |> Map.ofList
-                Some (name, sortedFieldNames, fieldTypeMap)
-            | _ -> None)
-    let layouts = results |> List.map (fun (n, fields, _) -> (n, fields)) |> Map.ofList
-    let fieldTypes = results |> List.map (fun (n, _, types) -> (n, types)) |> Map.ofList
-    layouts, fieldTypes
-
-/// The members of each context in `typeDefs`, each with its declared type, in the order `typeLayouts` stores them (see
-/// `ContextLayouts`): of one without parameters by key, its own type variables boxed
-/// (`CoreIrLowerTypes.boxOwnVariables`), and of a parameterised one by name, in its parameters.
-let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<string, string list>) : ContextLayouts =
-    let declared (parameterised: bool) =
-        typeDefs
-        |> Map.filter (fun _ info -> info.IsContext && info.Parameters.IsEmpty <> parameterised)
-        |> Map.toList
-        |> List.choose (fun (name, info) ->
-            match Unifier.unalias info.Underlying, layoutOf typeLayouts name with
-            | TyRecord(members, _), Some layout -> Some (name, info, layout |> List.choose (fun memberName -> members |> Map.tryFind memberName |> Option.map (fun ty -> memberName, ty)))
-            | _ -> None)
-    { Plain =
-        declared false
-        |> List.map (fun (name, _, members) -> name, members |> List.map (fun (memberName, ty) -> contextMemberKey None memberName, CoreIrLowerTypes.boxOwnVariables ty))
-        |> Map.ofList
-      Parameterised = declared true |> List.map (fun (name, info, members) -> name, (info.Parameters, members)) |> Map.ofList
-      Waiting =
-        typeDefs
-        |> Map.filter (fun _ info -> info.IsContext && info.Name = "Async" && info.Home = StandardLibraryModule ModuleOrigin.asyncName)
-        |> Map.keys
-        |> Set.ofSeq }
+    let plain =
+        layouts.Plain
+        |> Map.tryFind baseName
+        |> Option.orElse (if baseName.Contains '.' then layouts.Plain |> Map.tryFind (baseName.Substring(baseName.LastIndexOf '.' + 1)) else None)
+        |> Option.defaultValue []
+        |> List.map fst
+    layoutOf typeLayouts baseName
+    |> Option.defaultValue []
+    |> List.collect (fun memberName ->
+        match contextMemberKey (Some ctxType) memberName with
+        | NamedMember _ as key when List.contains (WaitingMember memberName) plain -> [ key; WaitingMember memberName ]
+        | key -> [ key ])
 
 /// `exprTypes` with the type of each function `module'` names as a value (a closure over its wrapper: `wrapped` gives
 /// the function each wrapper calls) requiring the contexts without parameters that the function requires
@@ -294,3 +147,173 @@ let isInstance (context: Ty) =
     match context with
     | TyApply(_, _ :: _) -> true
     | _ -> false
+
+
+/// The keys of the members of the contexts each definition in `defs` requires, by the definition's name, from the
+/// members of each context in `typeLayouts`. For a parameterised context the key is the instance's member (`toString`
+/// of `ToString(a)`), and for a plain one it is the member's name (`println`), with its version that waits after it
+/// where it has one (see `layoutKeys`).
+let contextMemberKeys (defs: (string * TypeExpr option * Expression) list) (layouts: ContextLayouts) (typeLayouts: Map<string, string list>) : Map<string, ContextMemberKey list> =
+    defs
+    |> List.choose (fun (name, typeOpt, value) ->
+        let keys = extractContextTypes typeOpt value |> List.collect (layoutKeys layouts typeLayouts)
+        if keys.IsEmpty then None else Some (name, keys))
+    |> Map.ofList
+
+/// Where a call finds the member `memberName` of a parameterised context that the type checker found as `instance`
+/// (see `TypedModule.ContextInstances`), given the keys of the members in scope there (`scopeKeys`), and the key of the
+/// member in scope it is, if it is one: none for an instance found any other way.
+let foundMember
+    (functionWrappers: Map<string, string>)
+    (scopeKeys: Set<ContextMemberKey>)
+    (memberName: string)
+    (instance: ContextInstance)
+    : (Choice<ContextMemberKey, CoreIrLowerInput.ContextArgument>) option =
+    match instance with
+    // An instance in scope, as written where it is: the members of a `use` or of the context a function's type
+    // declares. A `use` of a record value, which the type checker found to be the instance by its shape, binds its
+    // members by their names alone.
+    | InstanceInScope(written, _) ->
+        let writtenKey = contextMemberKey (Some written) memberName
+        Some (Choice1Of2 (if not (scopeKeys.Contains writtenKey) && scopeKeys.Contains (NamedMember memberName) then NamedMember memberName else writtenKey))
+    // An instance built from the attached definitions: each member is one of them, a function passed as a closure over
+    // its wrapper, or a value passed as it is.
+    | InstanceSynthesized members ->
+        let definition = members |> List.find (fun (n, _) -> n = memberName) |> snd
+        match functionWrappers |> Map.tryFind definition with
+        | Some wrapper -> Some (Choice2Of2 (CoreIrLowerInput.ClosureOverWrapper wrapper))
+        | None -> Some (Choice2Of2 (CoreIrLowerInput.DefinitionValue definition))
+    // An instance derived from the parts of a type with variables in it: a closure over its definition and the
+    // instances the definition requires.
+    | InstanceDerived(_, definition, at) ->
+        match functionWrappers |> Map.tryFind definition with
+        | Some wrapper -> Some (Choice2Of2 (CoreIrLowerInput.DerivedClosure(wrapper, at)))
+        | None -> CoreIr.internalError $"the derived definition '{definition}' has no wrapper"
+    | InstanceBuiltIn -> None
+
+/// Where a call to `name`, the call at node `callId`, finds each member of the contexts the callee requires, in the
+/// order it requires them, given the keys of the members in scope there (`scopeKeys`). Each is found where the type
+/// checker found its context: an instance in scope (a `use`, or a context the caller's type declares), or one built
+/// from attached definitions. One the type checker left to be found by name is the member of that key in scope, or a
+/// compatible one (the same context and member, at other type arguments), or else the ambient instance's member, or else
+/// none (`Unfound`). One of the keys in `passed` is not found: the callers of the function's value pass it.
+let contextArguments
+    (requirements: Map<string, ContextMemberKey list>)
+    (contextTypes: Map<string, TypeExpr list>)
+    (layouts: ContextLayouts)
+    (typeLayouts: Map<string, string list>)
+    (contextInstances: Map<NodeId, ContextInstance option list>)
+    (functionWrappers: Map<string, string>)
+    (ambientMembers: Map<ContextMemberKey, string>)
+    (scopeKeys: Set<ContextMemberKey>)
+    (passed: Set<ContextMemberKey>)
+    (name: string)
+    (callId: NodeId)
+    : CoreIrLowerInput.ContextArgument list =
+    let required = requirements |> Map.tryFind name |> Option.defaultValue []
+
+    // A member of the same context at other type arguments, not already passed: a required `toString` of
+    // `ToString(a)` can be an available one of `ToString(int)`. The first by its key's text is taken.
+    let findCompatible (used: Set<ContextMemberKey>) (requiredKey: ContextMemberKey) : ContextMemberKey option =
+        scopeKeys
+        |> Seq.sortBy ContextMemberKey.text
+        |> Seq.tryFind (fun availableKey -> not (used.Contains availableKey) && ContextMemberKey.sameMember requiredKey availableKey)
+
+    // The member in scope, else the ambient instance's, else none (see `ContextArgument.Unfound`).
+    let memberFor (requiredKey: ContextMemberKey) (resolvedKey: ContextMemberKey) =
+        if scopeKeys.Contains resolvedKey then CoreIrLowerInput.MemberInScope resolvedKey
+        else
+            match ambientMembers |> Map.tryFind resolvedKey with
+            | Some wrapper -> CoreIrLowerInput.ClosureOverWrapper wrapper
+            | None -> CoreIrLowerInput.Unfound requiredKey
+
+    // Where the type checker found each context the callee requires, as each required member's instance, in the order
+    // of `required`: none for a call it found nothing for. A function that does not write its type may also require
+    // ambient contexts, after the parameterised ones its type is given (see `ContextInference`): the call has found no
+    // instance of those, which are found by their members' names. A member's version that waits is found by its key.
+    let instances =
+        match contextInstances |> Map.tryFind callId, contextTypes |> Map.tryFind name with
+        | Some found, Some types ->
+            let found = if found.Length >= types.Length then List.truncate types.Length found else found @ List.replicate (types.Length - found.Length) None
+            List.zip types found
+            |> List.collect (fun (contextType, instance) ->
+                layoutKeys layouts typeLayouts contextType
+                |> List.map (function
+                    | NamedMember memberName
+                    | InstanceMember(_, memberName) -> memberName, instance
+                    | WaitingMember memberName -> memberName, None))
+            |> fun (perMember: (string * ContextInstance option) list) -> if perMember.Length = required.Length then Some perMember else None
+        | _ -> None
+
+    required
+    |> List.mapi (fun index requiredKey -> requiredKey, instances |> Option.map (fun perMember -> perMember.[index]))
+    |> List.fold (fun (acc: CoreIrLowerInput.ContextArgument list, used: Set<ContextMemberKey>) (requiredKey, instance) ->
+        // A member its value's callers pass.
+        if passed.Contains requiredKey then acc @ [ CoreIrLowerInput.PassedByCaller ], used
+        else
+        match instance |> Option.bind (fun (memberName, found) -> found |> Option.bind (foundMember functionWrappers scopeKeys memberName)) with
+        | Some (Choice1Of2 key) -> acc @ [ memberFor requiredKey key ], used.Add key
+        | Some (Choice2Of2 argument) -> acc @ [ argument ], used
+        | None ->
+            let resolvedKey =
+                if scopeKeys.Contains requiredKey then requiredKey
+                else findCompatible used requiredKey |> Option.defaultValue requiredKey
+            acc @ [ memberFor requiredKey resolvedKey ], used.Add resolvedKey) ([], Set.empty)
+    |> fst
+
+let extractTypeLayouts (module': Module) : Map<string, string list> * Map<string, Map<string, string>> =
+    let rec typeExprToTypeString (t: TypeExpr) : string =
+        match t.Kind with
+        | TypeName name -> name
+        | TypeFunc(param, ret) -> $"({typeExprToTypeString param}) -> ({typeExprToTypeString ret})"
+        | TypeUnit -> "()"
+        | TypeTuple items -> items |> List.map typeExprToTypeString |> String.concat ", " |> sprintf "(%s)"
+        | _ -> "unknown"
+    let results =
+        SyntaxTree.typeDefinitions module'
+        |> List.choose (function
+            | TypeDef(name, _, _, Kind (TypeRecord fields)) ->
+                let fieldInfo =
+                    fields
+                    |> List.choose (function
+                        | TypeField(fieldName, _, typeOpt, _) ->
+                            let typeName =
+                                match typeOpt with
+                                | Some t -> typeExprToTypeString t
+                                | _ -> "unknown"
+                            Some (fieldName, typeName)
+                        | TypeFieldAttribute _ -> None)
+                let sortedFieldNames = fieldInfo |> List.map fst |> List.sort
+                let fieldTypeMap = fieldInfo |> Map.ofList
+                Some (name, sortedFieldNames, fieldTypeMap)
+            | _ -> None)
+    let layouts = results |> List.map (fun (n, fields, _) -> (n, fields)) |> Map.ofList
+    let fieldTypes = results |> List.map (fun (n, _, types) -> (n, types)) |> Map.ofList
+    layouts, fieldTypes
+
+/// The members of each context in `typeDefs`, each with its declared type, in the order `typeLayouts` stores them (see
+/// `ContextLayouts`): of one without parameters by key, its own type variables boxed
+/// (`CoreIrLowerTypes.boxOwnVariables`), and of a parameterised one by name, in its parameters.
+let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<string, string list>) : ContextLayouts =
+    let declared (parameterised: bool) =
+        typeDefs
+        |> Map.filter (fun _ info -> info.IsContext && info.Parameters.IsEmpty <> parameterised)
+        |> Map.toList
+        |> List.choose (fun (name, info) ->
+            match Unifier.unalias info.Underlying, layoutOf typeLayouts name with
+            | TyRecord(members, _), Some layout -> Some (name, info, layout |> List.choose (fun memberName -> members |> Map.tryFind memberName |> Option.map (fun ty -> memberName, ty)))
+            | _ -> None)
+    let waiting =
+        typeDefs
+        |> Map.filter (fun _ info -> info.IsContext && info.Name = "Async" && info.Home = StandardLibraryModule ModuleOrigin.asyncName)
+        |> Map.keys
+        |> Set.ofSeq
+    // A member generic in a context variable of its own is followed by its version that waits (see `WaitingMember`).
+    let withWaiting (memberName: string, ty: Ty) =
+        let laidOut = CoreIrLowerTypes.boxOwnVariables ty
+        (contextMemberKey None memberName, laidOut)
+        :: (CoreIrLowerTypes.waitingMemberType waiting laidOut |> Option.map (fun waits -> WaitingMember memberName, waits) |> Option.toList)
+    { Plain = declared false |> List.map (fun (name, _, members) -> name, members |> List.collect withWaiting) |> Map.ofList
+      Parameterised = declared true |> List.map (fun (name, info, members) -> name, (info.Parameters, members)) |> Map.ofList
+      Waiting = waiting }
+
