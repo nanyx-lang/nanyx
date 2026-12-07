@@ -30,7 +30,7 @@ export def released: Key -> Msg = { key ->
 
 --| A number as the score shows it, five digits wide.
 def digits: int -> string = { n ->
-  string.padStart("{n}", width = 5, fill = "0")
+  "{n:05}"
 }
 
 --| `d` as a CSS length, in whole pixels: `"12px"`. The one place a distance becomes text.
@@ -76,9 +76,11 @@ def robotView: Game -> Html(Msg) = { game ->
   def state =
     match game.phase
       | #over(_) -> " crashed"
-      | _ -> if game.robot.y > 0px
-        then " airborne"
-        else if game.robot.ducking then " ducking" else ""
+      | _ ->
+        if
+          | game.robot.y > 0px -> " airborne"
+          | game.robot.ducking -> " ducking"
+          | else -> ""
 
   def running = if game.phase is #running then " running" else ""
 

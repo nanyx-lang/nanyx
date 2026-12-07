@@ -136,3 +136,51 @@ let ``nanyx test --coverage counts what a doc test runs in its module, and lists
     Assert.Equal(0, exitCode)
     Assert.Contains("  src/covered.nyx  100% (1/1)", output)
     Assert.DoesNotContain("#docs", output)
+
+/// What `nanyx test`, with `options`, did for the script `name` whose text is `source`, alone in a directory: its exit
+/// code, standard output and standard error.
+let private testingScript (name: string) (source: string) (options: string list) =
+    use directory = new TempDirectory()
+    directory.Write name source
+    let outcome = nanyxIn directory.Path ([ "test" ] @ options @ [ name ])
+    outcome.ExitCode, outcome.StandardOutput.ReplaceLineEndings "\n", outcome.StandardError.ReplaceLineEndings "\n"
+
+let private adder =
+    "--| This adds two numbers.\n\n  ```nanyx test\n  assert(add(2, 3) == 5)\n  ```\ndef add = { x, y -> x + y }\n\n@test\ndef `adds` = {\n  assert(add(1, 1) == 2)\n}\n"
+
+[<Fact>]
+let ``A script's doc tests run with its other tests, and see its definitions it doesn't export`` () =
+    let exitCode, output, _ = testingScript "adder.nyx" adder []
+    Assert.Equal(0, exitCode)
+    Assert.Equal("Running 2 tests in adder.nyx\n\nPASS adder.adds\nPASS adder.add.`example 1`\n\n2 passed\n", output)
+
+[<Fact>]
+let ``A script that declares a module runs its tests and its doc tests, shown by its module`` () =
+    let exitCode, output, errors = testingScript "sums.nyx" ("module adder\n\n" + adder) []
+    Assert.Equal(0, exitCode)
+    Assert.Equal("Running 2 tests in sums.nyx\n\nPASS adder.adds\nPASS adder.add.`example 1`\n\n2 passed\n", output)
+    Assert.DoesNotContain("NYX0015", errors)
+
+[<Fact>]
+let ``A script's failing doc test is reported, and listed, at its line in the script`` () =
+    let failing = adder.Replace("assert(add(2, 3) == 5)", "assert(add(2, 3) == 6)")
+    let exitCode, output, _ = testingScript "adder.nyx" failing []
+    Assert.Equal(1, exitCode)
+    Assert.Contains("FAIL adder.add.`example 1`  adder.nyx:3:3\n  adder.nyx:4:3: assert(add(2, 3) == 6)\n", output)
+    Assert.DoesNotContain("#docs", output)
+    let _, listed, _ = testingScript "adder.nyx" failing [ "--list" ]
+    Assert.Equal("adder.adds  adder.nyx:9:1\nadder.add.`example 1`  adder.nyx:3:3\n", listed)
+
+[<Fact>]
+let ``A doc test whose block gives back a value is NYX0310 at its fence, saying to assert it, and nothing else`` () =
+    let valued = "export module valued\n\n--| Adds.\n\n  ```nanyx test\n  add(2, 3) == 5\n  ```\nexport def add: int, int -> int = { x, y -> x + y }\n"
+    let exitCode, _, errors = testing [] [ "src/valued.nyx", valued ]
+    Assert.Equal(1, exitCode)
+    assertDiagnostic
+        "NYX0310"
+        "Test that isn't a test's type"
+        "valued.nyx:5:3"
+        "An example fenced ```nanyx test is a test, which gives back `()`, but this one gives back 'bool': check what it gives with `assert(...)`, as `assert(add(2, 3) == 5)`, or fence it ```nanyx fragment"
+        errors
+    Assert.DoesNotContain("NYX0201", errors)
+    Assert.DoesNotContain("__doc", errors)

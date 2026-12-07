@@ -248,6 +248,10 @@ top of the block imports another module for it. `@test`'s arguments follow `test
 ```` ```nanyx test(#crashes("no")) ````, and ```` ```nanyx test skip=#123 ```` is a test that doesn't run until issue
 #123 is fixed and the skip removed. A block fenced ```` ```nanyx fragment ```` is an example that isn't run.
 
+In a script, which nothing imports, an example sees all the script's definitions, as its other tests do. The block is a
+test's, so it gives back nothing: one that ends in a value, as `add(2, 3) == 5` does, is an error (`NYX0310`) until the
+value is checked, `assert(add(2, 3) == 5)`.
+
 Each is named by what its comment documents and its number there, from 1, and reported at its line in the comment:
 
 ```

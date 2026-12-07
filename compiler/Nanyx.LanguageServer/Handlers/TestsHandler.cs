@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.FSharp.Core;
 using NyxCompiler;
 using OmniSharp.Extensions.JsonRpc;
 using OmniSharp.Extensions.LanguageServer.Protocol;
@@ -100,9 +101,14 @@ public sealed class TestsHandler : IJsonRpcRequestHandler<TestsParams, TestsResu
             return listed.IsError ? Failed(full, listed.ErrorValue) : Of(listed.ResultValue);
         }
 
-        var compiled = _documents.TryGet(DocumentUri.File(full))?.LastGood?.Compiled
-            ?? Script.compileFileIn(_settings.PackageStore(), full);
-        return Of(TestListing.ofScript(full, compiled));
+        // A script with tests in its doc comments is listed from its test build, which has them (see TestListing).
+        var lastGood = _documents.TryGet(DocumentUri.File(full))?.LastGood;
+        var text = lastGood?.Text ?? (File.Exists(full) ? SharedFiles.readText(full) : string.Empty);
+        return Of(TestListing.ofScriptBuild(
+            _settings.PackageStore(),
+            full,
+            text,
+            FuncConvert.FromFunc(() => lastGood?.Compiled ?? Script.compileFileIn(_settings.PackageStore(), full))));
     }
 
     /// <summary>

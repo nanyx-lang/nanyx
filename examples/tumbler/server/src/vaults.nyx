@@ -23,9 +23,10 @@ export type Game = (answer: int, picks: list(string))
 export def Game.phase: Game -> Phase = { game ->
   def word = answers.answer(game.answer)
 
-  if list.contains(game.picks, word)
-    then #opened
-    else if list.length(game.picks) >= pickLimit then #jammed else #picking
+  if
+    | game.picks \contains(word) -> #opened
+    | game.picks.length >= pickLimit -> #jammed
+    | else -> #picking
 }
 
 --| What a pick of a word does to a game: it is scored, giving the game after it and the answer to
@@ -36,7 +37,7 @@ export type Outcome = #scored(Game, Scored) | #wrongLength | #notAWord | #over
 --| `word` picked in `game`. The answer tells the word only when the pick jams the lock.
 export def Game.pick: Game, string -> Outcome = { game, word ->
   if Game.phase(game) != #picking then #over else
-    if string.length(word) != wordLength then #wrongLength else
+    if word.length != wordLength then #wrongLength else
       if not isWord(word) then #notAWord else
         def next = game with (picks = [...game.picks, word])
         def phase = Game.phase(next)
@@ -45,7 +46,7 @@ export def Game.pick: Game, string -> Outcome = { game, word ->
         def scored = Scored(
           marks = score(answer, word)
           phase = phase
-          left = pickLimit - list.length(next.picks)
+          left = pickLimit - next.picks.length
           answer = if phase is #jammed then #some(answer) else #none
         )
 
@@ -65,8 +66,8 @@ export def opened: [Clock, Random] VaultKind -> (Game, string) = { kind ->
 
 --| A new vault's id: 64 random bits, as 16 hexadecimal digits.
 export def newId: [Random] () -> string = { _ ->
-  def half = { _ -> string.padStart("{random.below(4_294_967_296):x}", width = 8, fill = "0") }
-  half() ++ half()
+  def half = { _ -> random.below(4_294_967_296) }
+  "{half():08x}{half():08x}"
 }
 
 --| The key the game of the vault `id` is kept under.

@@ -11,7 +11,8 @@ test ran it. The line a test failed at shows an X with the failure.
 Built so far: [`nanyx test --coverage`](../standard-tools/command-line#coverage), which records which places of the
 project's code each test runs and where a failing test failed ([Test coverage](../deep-dives/test-coverage)); and the
 extension's [coverage marks](../standard-tools/vs-code-extension#coverage) and **Run with Coverage**, from any run of
-the Testing view or live mode.
+the Testing view or live mode; and `nanyx test --impacted`, which runs only the tests a change reaches, from the
+coverage the project keeps ([The store](../deep-dives/test-coverage#the-store)). Live mode doesn't use it yet.
 
 # Decided
 
@@ -41,7 +42,8 @@ the Testing view or live mode.
 2. Measure what coverage costs: done (see [Speed](#speed)).
 3. The extension's Coverage profile, its marks, the cross at the failing line, and `nanyx.testing.coverage`: built
    ([Coverage](../standard-tools/vs-code-extension#coverage)).
-4. The store, `nanyx test --impacted`, and coverage carried across builds.
+4. The store, `nanyx test --impacted`, and coverage carried across builds: built
+   ([The store](../deep-dives/test-coverage#the-store)).
 5. Live mode per package, with `--impacted`.
 6. Coverage of traces, and impacted replays (see below). An issue is filed for it once step 4 settles the store's
    format.

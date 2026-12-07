@@ -35,7 +35,7 @@ export def Stats.after: Stats, Board, Board -> Stats = { stats, before, after ->
           opened = stats.opened + 1
           streak = streak
           best = (if streak > stats.best then streak else stats.best)
-          spread = list.mapIndexed(stats.spread, { i, n -> if i == used - 1 then n + 1 else n })
+          spread = stats.spread \mapIndexed { i, n -> if i == used - 1 then n + 1 else n }
         )
       | _ -> stats with (played = stats.played + 1, streak = 0)
 }
@@ -52,9 +52,15 @@ def none: Stats = Stats(played = 0, opened = 0, streak = 0, best = 0, spread = [
 
 --| A board of a vault locked with ABBEY after `word` is picked, answered as the server would.
 def picked: Board, string -> Board = { board, word ->
-  def typed = string.chars(word) \fold(board, { b, c -> Board.type(b, c) })
+  def typed = word \chars \fold(board) { b, c -> Board.type(b, c) }
   def n = Board.used(board) + 1
-  def phase = if word == "abbey" then #opened else if n >= pickLimit then #jammed else #picking
+
+  def phase =
+    if
+      | word == "abbey" -> #opened
+      | n >= pickLimit -> #jammed
+      | else -> #picking
+
   def answer = if phase is #jammed then #some("abbey") else #none
 
   match Board.submit(typed)

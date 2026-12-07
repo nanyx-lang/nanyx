@@ -27,6 +27,7 @@
     <Compile Include="SiteServer.fs" />
     <Compile Include="Serving.fs" />
     <Compile Include="Testing.fs" />
+    <Compile Include="CoverageStore.fs" />
     <Compile Include="Linting.fs" />
     <Compile Include="Debugging/ValueTree.fs" />
     <Compile Include="Debugging/DebugSession.fs" />

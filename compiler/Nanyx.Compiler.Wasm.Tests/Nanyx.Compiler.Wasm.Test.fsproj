@@ -276,6 +276,7 @@
     <Compile Include="Features\Packages\ManifestCommandTests.fs" />
     <Compile Include="Features\Packages\PackageCommandTests.fs" />
     <Compile Include="Features\Packages\PathDependencyRunTests.fs" />
+    <Compile Include="Features\Packages\ProjectCommandTests.fs" />
     <Compile Include="Features\Packages\ScriptIndexDependencyTests.fs" />
     <Compile Include="Features\Packages\UnlistedVersionTests.fs" />
     <Compile Include="Features\Packages\OfflineShippedPackageTests.fs" />
@@ -414,6 +415,7 @@
     <Compile Include="Features\Tests\TestPackageTests.fs" />
     <Compile Include="Features\Tests\TestUseInstanceTests.fs" />
     <Compile Include="Features\Tests\CoverageTests.fs" />
+    <Compile Include="Features\Tests\ImpactedTests.fs" />
     <Compile Include="Features\Tests\DocTestTests.fs" />
     <Compile Include="E2E\E2ETests.fs" />
   </ItemGroup>
