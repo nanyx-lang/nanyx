@@ -139,6 +139,24 @@ let ``A change to the client builds it again while the server serves, for the pa
             Assert.Equal(HttpStatusCode.OK, (fst (get client "/")).StatusCode))
     Assert.Contains("Built the client again: the page reloads.", outcome.StandardError)
 [<Fact>]
+let ``A served client's build number counts only its own builds, not another client's in the process`` () =
+    // It counted every client built in the process, so another test's `nanyx build` of a server with a client told this
+    // page to reload, and the test above took it for the rebuild it waits for (#3578).
+    use directory = new TempDirectory()
+    use other = new TempDirectory()
+    let port = freePort ()
+    writeWorkspace directory.Path port "../client"
+    writeWorkspace other.Path (freePort ()) "../client"
+    let mutable builds = []
+    serving (Path.Combine(directory.Path, "server")) port (fun client ->
+        let build () = snd (get client SiteServer.reloadPath)
+        let first = build ()
+        Assert.Equal(0, (nanyxIn (Path.Combine(other.Path, "server")) [ "build" ]).ExitCode)
+        builds <- [ first; build () ])
+    |> ignore
+    Assert.Equal<string list>([ "1"; "1" ], builds)
+
+[<Fact>]
 let ``A client that isn't a browser app is an error that says so`` () =
     use directory = new TempDirectory()
     writeWorkspace directory.Path (freePort ()) "../shared"
