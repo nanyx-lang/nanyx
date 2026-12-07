@@ -21,6 +21,7 @@ import {
   hasEntry,
   isListed,
   isRow,
+  isUnder,
   LineSplitter,
   ListedTest,
   Listing,
@@ -151,7 +152,7 @@ interface RunState {
   covered: Set<string>;
   /** Whether its tests are those its `start` says a change reaches (`--impacted`), not those it was asked to run. */
   impactedOnly?: boolean;
-  /** For a continuous run on some tests, the IDs of those it reports. */
+  /** For a continuous run on some tests, the IDs of the items its request includes, whose tests it reports. */
   included?: Set<string>;
 }
 
@@ -512,17 +513,6 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     }
   }
 
-  /** The IDs of `items` and of every item under them. */
-  private idsWithin(items: readonly vscode.TestItem[]): Set<string> {
-    const ids = new Set<string>();
-    const visit = (item: vscode.TestItem) => {
-      ids.add(item.id);
-      item.children.forEach(visit);
-    };
-    items.forEach(visit);
-    return ids;
-  }
-
   /**
    * Whether a run with the compiler `executable` records coverage: when the user wants it (`nanyx.testing.coverage`)
    * or asked for it (`requested`, the Coverage profile), and the compiler can, as its `nanyx test --help` says, asked
@@ -754,7 +744,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
           items.clear();
           const all = root.modules.flatMap((module) => module.tests).map((test) => test.name);
           const included = state.included;
-          for (const name of reportedTests(event.impacted, all, included && ((name) => included.has(testId(root.target, name))))) {
+          for (const name of reportedTests(event.impacted, all, included && ((name) => isUnder(this.itemOf(root, name), included)))) {
             const item = this.itemOf(root, name);
             items.set(name, item);
             item && run.enqueued(item);
@@ -833,7 +823,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
           ended: new Set(),
           covered: new Set(),
           impactedOnly: wholeRoot,
-          included: serving?.request.include && this.idsWithin(serving.request.include)
+          included: serving?.request.include && new Set(serving.request.include.map((item) => item.id))
         };
       },
       line: (line) => current && this.take(current, line),
