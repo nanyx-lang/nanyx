@@ -137,6 +137,23 @@ export interface StartEvent {
   /** As written: a seed is a 64-bit number, more than a JavaScript number holds exactly. */
   seed: string;
   deferredErrors: number;
+  /** With `--impacted`, the full names of the tests a change reaches, which run, and how many it doesn't reach. */
+  impacted?: string[];
+  notImpacted?: number;
+}
+
+/**
+ * With `--coverage`, after the tests: each test the project keeps coverage of, those that didn't run among them, as its
+ * last run left it, carried onto the code as it is now (see `testCoverage.ts`).
+ */
+export interface CoverageEvent {
+  type: "coverage";
+  tests: {
+    name: string;
+    outcome: "passed" | "failed";
+    covered: Record<string, number[]>;
+    failedAt?: Place & { message: string };
+  }[];
 }
 
 export interface SummaryEvent {
@@ -147,7 +164,7 @@ export interface SummaryEvent {
   seed?: string;
 }
 
-export type TestEvent = DiagnosticEvent | StartEvent | FunctionsEvent | PointsEvent | TestRunEvent | SummaryEvent;
+export type TestEvent = DiagnosticEvent | StartEvent | FunctionsEvent | PointsEvent | CoverageEvent | TestRunEvent | SummaryEvent;
 
 /** One line of `nanyx test --format json` as an event; none for a line that isn't one, such as a blank one. */
 export function parseLine(line: string): TestEvent | undefined {
@@ -170,6 +187,8 @@ export function parseLine(line: string): TestEvent | undefined {
         return Array.isArray(parsed.functions) ? (parsed as TestEvent) : undefined;
       case "points":
         return Array.isArray(parsed.files) ? (parsed as TestEvent) : undefined;
+      case "coverage":
+        return Array.isArray(parsed.tests) ? (parsed as TestEvent) : undefined;
       default:
         return undefined;
     }

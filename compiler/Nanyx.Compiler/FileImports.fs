@@ -50,7 +50,8 @@ module FileImports =
             match item.Source with
             | ModuleImport name -> RenamedPackages.inImport name
             | PathImport _ -> None
-        if File.Exists fullPath then
+        // A file a build made up, as a script with its doc tests (see `SharedFiles.generate`), is there too.
+        if File.Exists fullPath || (SharedFiles.tryGenerated (Path.GetFullPath fullPath)).IsSome then
             Ok (Path.GetFullPath fullPath)
         else
             match renamed, item.Source with

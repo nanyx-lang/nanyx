@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.77",
+  "version": "0.9.78",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -507,7 +507,7 @@
         "nanyx.testing.coverage": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Record which lines each test runs (`nanyx test --coverage`) when tests run from the Testing view or in live mode, and mark each line beside it: green when only passing tests ran it, red when a failing test ran it, grey when no test ran it, and a cross where a test failed. **Run with Coverage** records it whatever this says, and fills VS Code's own coverage view too. Needs compiler 0.79.0 or later."
+          "markdownDescription": "Record which lines each test runs (`nanyx test --coverage`) when tests run from the Testing view or in live mode, and mark each line beside it: green when only passing tests ran it, red when a failing test ran it, grey when no test ran it, and a cross where a test failed. Live mode then re-runs, on each save, the tests of the whole script or package that the change reaches (`nanyx test --impacted`); off, it re-runs the saved file's own tests. **Run with Coverage** records it whatever this says. Needs compiler 0.79.0 or later."
         }
       }
     },

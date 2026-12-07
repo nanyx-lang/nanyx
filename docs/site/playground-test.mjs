@@ -123,6 +123,12 @@ watch(page);
 /** The editor's code, from its lines (`innerText` doubles an empty line). */
 const linesOf = (target) => target.locator(".cm-line").allTextContents().then((lines) => lines.join("\n").replace(/\u00a0/g, " ").trimEnd());
 const editorText = () => linesOf(page);
+/** `text` with `from` replaced by `to`, failing if `text` has no `from`, as when an example it edits is rewritten. */
+const edited = (text, from, to) => {
+  const result = text.replace(from, to);
+  assert.notEqual(result, text, `the text has no ${from} for the test to edit`);
+  return result;
+};
 const outputText = () => page.locator("[data-log]").innerText();
 const readyOn = (target) => target.waitForSelector("html[data-playground=ready]", { timeout: 180_000 });
 const ready = () => readyOn(page);
@@ -375,7 +381,7 @@ const tests = [
     assert.match(await page.locator(".pg-run").last().innerText(), /Hello, Ada![\s\S]*Goodbye, everyone\./);
     await openFile(page, "src/greetings.nyx");
     const greetings = exampleFiles("example-greeter").find((file) => file.path === "src/greetings.nyx").text;
-    await setEditor(greetings.replace('"Hello, "', '"Hi, "'));
+    await setEditor(edited(greetings, '"Hello, {p.name}!"', '"Hi, {p.name}!"'));
     await runToTheEnd();
     assert.match(await page.locator(".pg-run").last().innerText(), /Hi, Ada![\s\S]*Goodbye, everyone\./);
     // The other files are as they were.
@@ -393,7 +399,7 @@ const tests = [
     await opened.waitForFunction(() => document.querySelector("[data-log]")?.textContent?.includes("Opened the code from a link"));
     assert.deepEqual((await treeOf(opened)).files, ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"]);
     await openFile(opened, "src/greetings.nyx");
-    assert.match(await linesOf(opened), /"Hi, "/);
+    assert.match(await linesOf(opened), /"Hi, \{p\.name\}!"/);
     await readyOn(opened);
     await runToTheEndOn(opened);
     assert.match(await opened.locator(".pg-run").last().innerText(), /Hi, Ada!/);
@@ -402,7 +408,7 @@ const tests = [
   ["a package's diagnostic names its file, which a click opens, and the tree marks it", async () => {
     await openFile(page, "src/greetings.nyx");
     const greetings = exampleFiles("example-greeter").find((file) => file.path === "src/greetings.nyx").text;
-    await setEditor(greetings.replace('"Hello, " ++ p.name', '"Hello, " ++ 1'));
+    await setEditor(edited(greetings, '"Hello, {p.name}!"', '"Hello, " ++ 1'));
     await openFile(page, "src/main.nyx");
     await run();
     const link = page.locator(".pg-run").last().locator(".pg-file-link").first();

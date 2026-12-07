@@ -1041,9 +1041,12 @@ module Compiler =
                 | None, Ok importPath ->
                     match checkImport (SourceFile importPath) (fun () -> checkedModules.ReadFile importPath) with
                     | Ok (_, imported) as checkedImport ->
-                        // A test build's root imports a script to run its tests, whose statements a test build leaves out.
+                        // A test build's root imports a script to run its tests, whose statements a test build leaves out,
+                        // by its path, though it declares a module: a script has no package to find it by its name.
                         let isTestRoot = checkedModules.Package |> Option.bind _.TestRoot |> Option.exists (PackageModules.samePath fullPath)
-                        match FileImports.importedFile item imported.Name imported.Syntax |> List.filter (fun diag -> not (isTestRoot && diag.Code = DiagnosticCodes.EntrypointImported.Code)) with
+                        let allowedInRoot (diag: Diagnostic) =
+                            diag.Code = DiagnosticCodes.EntrypointImported.Code || diag.Code = DiagnosticCodes.NamedModuleImportedByPath.Code
+                        match FileImports.importedFile item imported.Name imported.Syntax |> List.filter (fun diag -> not (isTestRoot && allowedInRoot diag)) with
                         | [] -> checkedImport
                         | diags -> Error diags
                     | failed -> failed

@@ -47,7 +47,7 @@ export def answerCount: int = 787
 --| The word at `index` of `strings`, packed as above, or no letters past the end.
 def unpacked: Array(string), int -> string = { strings, index ->
   match strings(index // perString)
-    | #some(packed) -> string.substring(packed, start = index % perString * 5, length = 5)
+    | #some(packed) -> packed \substring(start = index % perString * 5, length = 5)
     | #notFound -> ""
 }
 
@@ -76,7 +76,7 @@ export def dailyIndex: int -> int = { day ->
 @test
 def `the answers are sorted, and each is a word a pick may be` = {
   assert(sorted(answer, answerCount))
-  assert([0..<answerCount] \all({ i -> isWord(answer(i)) }))
+  assert([0..<answerCount] \all { i -> isWord(answer(i)) })
   assert(answer(answerCount) == "")
 }
 
@@ -93,8 +93,8 @@ def `the vault of the day is chosen from the date, and every answer comes once b
       assert(dayOf(next) == firstDay + 1)
     | _ -> assert(false)
 
-  def cycle = list.init(answerCount, { i -> dailyIndex(firstDay + i) })
-  assert(list.length(list.distinct(cycle)) == answerCount)
+  def cycle = list.init(answerCount) { i -> dailyIndex(firstDay + i) }
+  assert(cycle \distinct \length == answerCount)
   assert(dailyIndex(firstDay) != dailyIndex(firstDay + 1))
   assert(dailyIndex(firstDay) == dailyIndex(firstDay + answerCount))
 }

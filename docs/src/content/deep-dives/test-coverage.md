@@ -82,6 +82,57 @@ A failing test's `failedAt` is where it failed:
    the test called;
 3. otherwise, the last point it ran, as for a test that ran out of time.
 
+# The store
+
+A run with `--coverage` keeps what each test ran in the project's `.nanyx/coverage/coverage.json`, beside its traces,
+with a `.gitignore` that keeps it out of git (`CoverageStore` in the runtime). A run in CI, where the `CI` environment
+variable is `true`, keeps none, nor does a run of the standard library's tests or a replay. Each entry is keyed by
+what ran, its kind and its name, `test` and a test's full name, so that a trace's replay can be kept beside the tests
+later.
+
+A point is kept by the top-level item it is in, not by its line, so that it is found again however the code around
+the item moves (`CoverageStore.fileOf`):
+
+- **The item's key**, from its kind and name and how many of that kind and name came before it in the file:
+  `def add#0`, `type Shape#0`, `import#1`. A module block's items are the file's own.
+- **The hash of its text**, with the attribute lines before it, since an attribute applies to the item after it:
+  `@test(#io)` is part of its test's def.
+- **Where the point starts and ends in the item's text.**
+
+Each entry also keeps:
+
+- whether the test passed;
+- where it failed, kept as a point is, with what it said;
+- the shape of each file it ran in, the hash of the file's items that aren't functions' definitions;
+- the hash of what the project is built with besides its own files: the compiler's version, the manifest and the
+  lockfile, and every file of a dependency's code (`DependenciesOf`).
+
+A package's store keeps only the tests the package has, so a test renamed or deleted is dropped. Scripts beside each
+other share a store, so a script's keeps every test.
+
+## What a change reaches
+
+`nanyx test --impacted` runs the tests a change since their last run reaches (`CoverageStore.impacted`):
+
+1. a test that ran a function whose definition's text has changed, or that is gone;
+2. a test that ran in a file whose shape has changed: a type, a context, an instance, a top-level value, an import or
+   the module's header changed, or one was added or removed. Such a change can change what runs with no call
+   changing, as an instance changes which code a call reaches, so every test that ran in the file runs;
+3. every test, when what the project is built with besides its own files has changed;
+4. a test the store has nothing of, as a new one.
+
+A function's definition added to a file reaches nothing, since nothing calls it until a function that does changes.
+Lines added between items reach nothing either, since no item's text changes. A comment inside a function is part of
+its text, so it reaches the tests that ran the function. `--impacted` records coverage, as `--coverage` does, so each
+test that runs is kept again, and with `--watch` each run is told from the last.
+
+## Coverage carried
+
+Once a run ends, the JSON report's `coverage` object gives every test the store has, the ones that didn't run among
+them. Each point is placed where its item is now, so the lines of a test that didn't run again move with its code
+(`CoverageStore.carried`). A point in an item whose text has changed is left out: the test that ran it was reached by
+the change, and ran again. The text report's coverage counts every test's last run in the same way.
+
 # What it costs
 
 A point that runs is five instructions, with no branch and no call, and a point that doesn't run costs nothing. In a

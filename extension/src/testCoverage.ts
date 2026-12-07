@@ -1,4 +1,4 @@
-import { PointsEvent, positionOf, TestRunEvent } from "./tests";
+import { CoverageEvent, PointsEvent, positionOf, TestRunEvent } from "./tests";
 
 /**
  * Test coverage, apart from VS Code: what `nanyx test --coverage --format json` says each test ran, kept across runs,
@@ -158,6 +158,35 @@ export class CoverageModel {
       covered,
       failedAt: at && { file: at.path, line: at.line, character: at.character, message }
     });
+  }
+
+  /**
+   * Takes what each test of `event` last ran, of the package or script in `directory`, carried onto the code as it is
+   * now (`nanyx test --coverage`'s `coverage` object), in place of what the model had of it: so the lines of a test that
+   * didn't run again move with their code, rather than being dropped when the file's points change. Each test is
+   * named by its ID, `idOf` its full name. Gives the files whose marks it changed.
+   */
+  setCarried(directory: string, event: CoverageEvent, idOf: (name: string) => string): string[] {
+    const files = new Set<string>();
+    for (const test of event.tests) {
+      const covered = new Map<string, Set<number>>();
+      for (const [file, numbers] of Object.entries(test.covered)) {
+        const full = positionOf(directory, file, 1).path;
+        covered.set(full, new Set(numbers));
+        files.add(full);
+      }
+      const at = test.failedAt && positionOf(directory, test.failedAt.file, test.failedAt.line, test.failedAt.column);
+      if (at) {
+        files.add(at.path);
+      }
+      this.tests.set(idOf(test.name), {
+        label: test.name,
+        passed: test.outcome === "passed",
+        covered,
+        failedAt: at && test.failedAt && { file: at.path, line: at.line, character: at.character, message: test.failedAt.message }
+      });
+    }
+    return [...files];
   }
 
   /** Forgets every test's coverage and every file's points. */

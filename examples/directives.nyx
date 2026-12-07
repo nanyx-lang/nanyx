@@ -5,6 +5,6 @@
 ::lint unusedBindings #error
 ::format lineWidth 80
 
-def greet = { name -> println("Hello, " ++ name ++ "!") }
+def greet = { name -> println("Hello, {name}!") }
 
-list.fold(["Ada", "Grace", "Barbara"], (), { _, name -> greet(name) })
+for ["Ada", "Grace", "Barbara"] | name -> greet(name)

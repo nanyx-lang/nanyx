@@ -98,6 +98,14 @@ test("a run's coverage points are an event, and a test's coverage and where it f
   assert.deepEqual(failed.failedAt, { file: "src/geometry.nyx", line: 7, column: 3 });
 });
 
+test("a run's carried coverage is an event, and a start says which tests a change reaches", () => {
+  const coverage = parseLine('{"type":"coverage","tests":[{"name":"geometry.adds","outcome":"passed","covered":{"src/geometry.nyx":[0]}}]}');
+  assert.equal(coverage?.type, "coverage");
+  assert.equal(parseLine('{"type":"coverage"}'), undefined);
+  const start = parseLine('{"type":"start","name":"p","tests":1,"seed":7,"deferredErrors":0,"impacted":["geometry.adds"],"notImpacted":3}');
+  assert.deepEqual(start, { type: "start", name: "p", tests: 1, seed: "7", deferredErrors: 0, impacted: ["geometry.adds"], notImpacted: 3 });
+});
+
 test("what is chosen becomes a run of all tests, one module's, or tests by name", () => {
   const modules = modulesOf([listed("geometry.adds", "geometry", "adds", 6), listed("shapes.squares", "shapes", "squares", 4)].map(testOf));
   assert.deepEqual(selectionOf(true, modules, [], []), { kind: "all" });

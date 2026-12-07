@@ -23,7 +23,7 @@ def stocks: list(Stock) =
   ]
 
 def quote: string -> string = { s ->
-  "\"" ++ s ++ "\""
+  "\"{s}\""
 }
 
 def unquote: string -> string = { s ->

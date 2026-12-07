@@ -7,9 +7,9 @@ export def Person.new: string -> Person = { name ->
 }
 
 export def greet: Person -> string = { p ->
-  "Hello, " ++ p.name ++ "!"
+  "Hello, {p.name}!"
 }
 
 export def farewell: Person -> string = { p ->
-  "Goodbye, " ++ p.name ++ "."
+  "Goodbye, {p.name}."
 }
