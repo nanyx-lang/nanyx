@@ -330,7 +330,7 @@ public sealed class HoverTests : LanguageServerTestBase
 
         // The `+` of the `Add(a)` the function requires.
         var hover = await HoverAt(uri, 0, 43);
-        Assert.Equal("```nanyx\n+: a, a -> a\n```", hover?.Contents.MarkupContent?.Value);
+        Assert.Equal("```nanyx\n`+`: a, a -> a\n```", hover?.Contents.MarkupContent?.Value);
         Assert.Equal(new Range(0, 43, 0, 44), hover?.Range);
         // Where the context is inferred, there is no member to show, and the operator shows its type.
         var inferred = await HoverAt(uri, 1, 27);
