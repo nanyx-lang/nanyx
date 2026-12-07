@@ -10,6 +10,24 @@ import * as path from "path";
  * run in a task of their own, `nanyx test --watch`.
  */
 
+/**
+ * The two switches of live mode for a script or package, each started, stopped and remembered on its own: its live
+ * run, `nanyx run --watch` of its entry point, and its live tests, `nanyx test --watch` of its tests.
+ */
+export type LiveSwitch = "run" | "tests";
+
+/**
+ * The switches the workspace remembers as on, by script or package: `run` and `tests` as they are kept, with what an
+ * older extension kept, one switch for both, `old`, turned into both.
+ */
+export function migratedSettings(
+  old: Record<string, boolean> | undefined,
+  run: Record<string, boolean>,
+  tests: Record<string, boolean>
+): Record<LiveSwitch, Record<string, boolean>> {
+  return { run: { ...old, ...run }, tests: { ...old, ...tests } };
+}
+
 /** What a live run shows in the editor (`nanyx.live.show`): its `dbg`s' values, or every value its code binds or gives. */
 export type LiveShow = "dbg" | "every";
 
@@ -166,17 +184,15 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
       }
     ];
   }
-  const live = on || testsAreOn;
-  const rows: Row[] = [
-    {
-      label: live ? "Live mode is on" : "Live mode is off",
-      description: target.name,
-      tooltip: live
-        ? `Its task, ${taskName(target)}, re-runs it on every save. Stop it with Nanyx: Stop live mode, or stop the task.`
-        : "Start it with Nanyx: Start live mode to re-run on every save, in a task of its own."
-    }
-  ];
+  const rows: Row[] = [];
   if (hasEntry) {
+    rows.push({
+      label: on ? "Live run is on" : "Live run is off",
+      description: target.name,
+      tooltip: on
+        ? `Its task, ${taskName(target)}, re-runs the program on every save. Stop it with Nanyx: Stop live run, or stop the task.`
+        : "Start it with Nanyx: Start live run to re-run the program on every save, in a task of its own."
+    });
     rows.push(
       showRow(show),
       {
@@ -209,6 +225,13 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
   if (hasTests) {
     const last = tests.last ? `, last run: ${tests.last.passed} passed, ${tests.last.failed} failed` : "";
     const reaches = "a save re-runs those its change reaches (nanyx test --impacted)";
+    rows.push({
+      label: testsAreOn ? "Live tests are on" : "Live tests are off",
+      description: target.name,
+      tooltip: testsAreOn
+        ? "Their task re-runs them on every save, in the Testing view. Stop it with Nanyx: Stop live tests, the Testing view's continuous run, or by stopping the task."
+        : "Start them with Nanyx: Start live tests, or the Testing view's continuous run, to re-run them on every save."
+    });
     rows.push({
       label: "Tests",
       description: `${tests.count} in this ${tests.wholeTarget ? target.kind : "file"}${last}`,

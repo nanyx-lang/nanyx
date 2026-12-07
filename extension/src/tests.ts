@@ -30,10 +30,18 @@ export interface ListedTest {
   column: number;
   io: boolean;
   crashes: ExpectedCrash | null;
-  /** For a row of a test marked `@test(#cases(rows))`, which runs as a test of its own: its number, from 1. */
-  row?: number;
-  /** For a row, its values as they are written: `(input = 1, expected = 2)`. */
-  values?: string;
+  /**
+   * For a row of a test marked `@test(#cases(rows))`, which runs as a test of its own: its number, from 1. Any other
+   * test has none, which a language server before 0.80.0 writes as `null` (`nanyx/tests`), so `null` is none too.
+   */
+  row?: number | null;
+  /** For a row, its values as they are written: `(input = 1, expected = 2)`; none, or `null`, for any other test. */
+  values?: string | null;
+}
+
+/** Whether `test` is a row of a test marked `@test(#cases(rows))`: whether it has a number, not none or `null`. */
+export function isRow(test: ListedTest): test is ListedTest & { row: number } {
+  return test.row != null;
 }
 
 /**
@@ -42,7 +50,7 @@ export interface ListedTest {
  */
 export function caseTestOf(test: ListedTest): string {
   const suffix = ` [${test.row}]`;
-  return test.row !== undefined && test.name.endsWith(suffix) ? test.name.slice(0, -suffix.length) : test.name;
+  return isRow(test) && test.name.endsWith(suffix) ? test.name.slice(0, -suffix.length) : test.name;
 }
 
 /** How the Testing view labels a row of a test marked `#cases`, under its test: its number, `[2]`. */
@@ -55,7 +63,7 @@ export function rowLabel(row: number): string {
  * `#cases` whose own name or whose test's is chosen.
  */
 export function chosenNames(tests: ListedTest[], isChosen: (name: string) => boolean): string[] {
-  return tests.filter((test) => isChosen(test.name) || (test.row !== undefined && isChosen(caseTestOf(test)))).map((test) => test.name);
+  return tests.filter((test) => isChosen(test.name) || (isRow(test) && isChosen(caseTestOf(test)))).map((test) => test.name);
 }
 
 /** A frame of a failed test's stack, innermost first. */
@@ -308,6 +316,24 @@ export function testId(root: string, name: string): string {
   return `${root}|test|${name}`;
 }
 
+/**
+ * The tests a run of a whole script's or package's watch reports, by full name: those its `start` says a change reaches,
+ * `impacted`, or, from a compiler without `--impacted`, all of them, `all`; and of those, with `included`, as a
+ * continuous run on a test or a file asks, only the ones it includes.
+ */
+export function reportedTests(impacted: string[] | undefined, all: string[], included?: (name: string) => boolean): string[] {
+  return (impacted ?? all).filter((name) => included === undefined || included(name));
+}
+
+/**
+ * The ID VS Code itself gives a test item, which its own commands name items by: the controller's ID, then the IDs of
+ * the item's parents and its own, `path`, from the top, each after a NUL. It isn't part of VS Code's API, so a command
+ * that takes it may not find the item in a later version, and is used where that only means falling back.
+ */
+export function vscodeTestId(controllerId: string, path: string[]): string {
+  return [controllerId, ...path].join("\0");
+}
+
 /** What a run runs of a package: all its tests, a module's, or the tests named. */
 export type Selection = { kind: "all" } | { kind: "module"; module: string } | { kind: "tests"; names: string[] };
 
@@ -416,7 +442,7 @@ function failureText(failure: Failure | undefined, errors: string | undefined): 
 /** The result of the test `event` (see `Result`): a row's failure starts with the row's values. */
 export function resultOf(event: TestRunEvent): Result {
   const result = outcomeOf(event);
-  return event.values !== undefined && result.message !== undefined ? { ...result, message: `${event.values}\n${result.message}` } : result;
+  return event.values != null && result.message !== undefined ? { ...result, message: `${event.values}\n${result.message}` } : result;
 }
 
 /** The result of the test `event`, whichever test it is. */

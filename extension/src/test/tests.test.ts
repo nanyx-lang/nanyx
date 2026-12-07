@@ -11,6 +11,7 @@ import {
   failureShownAs,
   hasEntry,
   isListed,
+  isRow,
   mapLimited,
   ownerOf,
   LineSplitter,
@@ -19,6 +20,7 @@ import {
   modulesOf,
   parseLine,
   positionOf,
+  reportedTests,
   resultOf,
   rootId,
   rowLabel,
@@ -26,7 +28,8 @@ import {
   selectionOf,
   testId,
   TestRunEvent,
-  liveTestLine
+  liveTestLine,
+  vscodeTestId
 } from "../tests";
 
 // Lines as `nanyx test --format json` writes them.
@@ -306,4 +309,31 @@ test("a failed assert(a == b) shows what was expected and what came back as a di
 test("a failure without expected and actual, as from compiler 0.72.0 or another comparison, has no diff", () => {
   const result = resultOf(ran({ outcome: "failed", failure: { kind: "crashed", message: "src/a.nyx:2:1: assert(n < 2)\n  n = 3\n" } }));
   assert.equal(result.diff, undefined);
+});
+
+test("a whole package's run reports the tests a change reaches, all of them from an older compiler, and of those a continuous run's", () => {
+  const all = ["geometry.adds", "geometry.scales", "shapes.squares"];
+  assert.deepEqual(reportedTests(["geometry.scales", "shapes.squares"], all), ["geometry.scales", "shapes.squares"]);
+  assert.deepEqual(reportedTests(undefined, all), all);
+  // A continuous run on the geometry module reports what the change reaches of it, and not shapes', though that runs.
+  const geometry = (name: string) => name.startsWith("geometry.");
+  assert.deepEqual(reportedTests(["geometry.scales", "shapes.squares"], all, geometry), ["geometry.scales"]);
+  assert.deepEqual(reportedTests([], all, geometry), []);
+});
+
+test("VS Code's own ID of a test item is the controller's and the item's path, each after a NUL", () => {
+  assert.equal(vscodeTestId("nanyx", ["/work/app"]), "nanyx\0/work/app");
+  assert.equal(vscodeTestId("nanyx", ["/work/app", "/work/app|module|geometry"]), "nanyx\0/work/app\0/work/app|module|geometry");
+});
+
+test("a test a language server lists with a null row and values is an ordinary test, not a row", () => {
+  // As `nanyx/tests` wrote an ordinary test before 0.80.0: `"row": null`, which made a `[null]` child under it.
+  const ordinary = JSON.parse('{"name":"game.`moves`","module":"game","test":"moves","file":"/p/src/game.nyx","line":3,"column":1,"io":false,"crashes":null,"row":null,"values":null}') as ListedTest;
+  assert.equal(isRow(ordinary), false);
+  assert.equal(caseTestOf(ordinary), "game.`moves`");
+  assert.deepEqual(chosenNames([ordinary], (name) => name === "game.`moves`"), ["game.`moves`"]);
+  const event = { ...ordinary, type: "test" as const, outcome: "failed" as const, failure: { kind: "crashed", message: "boom" } };
+  assert.equal(resultOf(event).message, "boom");
+  const row = testOf(listed("geometry.`doubles each` [2]", "geometry", "doubles each", 9, { row: 2, values: "(input = 2)" }));
+  assert.equal(isRow(row), true);
 });

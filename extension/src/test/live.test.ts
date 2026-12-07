@@ -1,7 +1,21 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
 import * as path from "path";
-import { heldBackBy, isOn, liveArguments, liveTestArguments, packageDirectoryOf, rowsOf, showRow, targetOf, taskName, testsOn, testsSubjectOf, watchMark } from "../live";
+import {
+  heldBackBy,
+  isOn,
+  liveArguments,
+  liveTestArguments,
+  migratedSettings,
+  packageDirectoryOf,
+  rowsOf,
+  showRow,
+  targetOf,
+  taskName,
+  testsOn,
+  testsSubjectOf,
+  watchMark
+} from "../live";
 
 const printing = { entry: "statements" as const, contexts: ["Console"] };
 const fetching = { entry: "statements" as const, contexts: ["Console", "Http", "Env"] };
@@ -110,9 +124,9 @@ test("the contexts beyond Console, Async and FileSystem are those a live run use
 test("the sidebar says whether it is on, what the entry point needs, that files are in memory and input empty, and what runs for real", () => {
   const target = targetOf("/work/tool.nyx", undefined);
   const printingRows = rowsOf(target, printing, true).map((row) => row.label);
-  assert.deepEqual(printingRows, ["Live mode is on", "Shows dbg values", "Needs", "Files are in memory", "Input is empty"]);
+  assert.deepEqual(printingRows, ["Live run is on", "Shows dbg values", "Needs", "Files are in memory", "Input is empty"]);
   const off = rowsOf(target, fetching, false);
-  assert.equal(off[0].label, "Live mode is off");
+  assert.equal(off[0].label, "Live run is off");
   assert.deepEqual(off[off.length - 1], {
     label: "Runs for real",
     description: "Http, Env",
@@ -137,12 +151,12 @@ test("the sidebar says how many tests the file has, how their last run went, and
   assert.deepEqual(
     rows.map((row) => [row.label, row.description]),
     [
-      ["Live mode is on", "app"],
+      ["Live tests are on", "app"],
       ["Tests", "3 in this file, last run: 2 passed, 1 failed"],
       ["Files are in memory", "for 1 #io test too"]
     ]
   );
-  assert.equal(rowsOf(target, { entry: null, contexts: [] }, false, { count: 3, io: 0 }, false)[0].label, "Live mode is off");
+  assert.equal(rowsOf(target, { entry: null, contexts: [] }, false, { count: 3, io: 0 }, false)[0].label, "Live tests are off");
 });
 
 test("the sidebar says the tests are the package's when a save re-runs those its change reaches", () => {
@@ -168,4 +182,22 @@ test("the task of a package's tests runs the whole package's, the tests a change
     "/work/app"
   ]);
   assert.equal(taskName(target, "/work/app"), "Nanyx live tests: app");
+});
+
+test("a file with an entry point and tests has a row for each switch, each on or off by itself", () => {
+  const target = targetOf("/work/app/src/main.nyx", "/work/app");
+  const tests = { count: 2, io: 0, wholeTarget: true };
+  const labels = (runOn: boolean, testsAreOn: boolean) =>
+    rowsOf(target, printing, runOn, tests, testsAreOn).map((row) => row.label).filter((label) => label.startsWith("Live "));
+  assert.deepEqual(labels(true, false), ["Live run is on", "Live tests are off"]);
+  assert.deepEqual(labels(false, true), ["Live run is off", "Live tests are on"]);
+});
+
+test("an older extension's one switch for both becomes both switches, and what is kept of each stays", () => {
+  assert.deepEqual(migratedSettings({ "/work/app": true }, {}, {}), { run: { "/work/app": true }, tests: { "/work/app": true } });
+  assert.deepEqual(migratedSettings({ "/work/app": true }, { "/work/tool.nyx": true }, {}), {
+    run: { "/work/app": true, "/work/tool.nyx": true },
+    tests: { "/work/app": true }
+  });
+  assert.deepEqual(migratedSettings(undefined, { "/work/tool.nyx": true }, {}), { run: { "/work/tool.nyx": true }, tests: {} });
 });
