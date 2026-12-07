@@ -651,8 +651,10 @@ A run of tests from the Testing view, or from live mode, records which lines eac
 
 A line with nothing to run, such as a comment or a type, has no mark. A line is marked by the innermost places on it a
 test may run: the arm of a `match` on it, not the `match` around it. The marks show what each test's latest run that
-recorded coverage ran, so after a run of one test, the other tests' marks stay as they were. While you edit a file, its marks stay where they are, moving with the text, and are drawn afresh when the next run
-reports the file, as live tests' does on save; an editor you open on a file edited since has none until then. A run gives every test's last coverage, as the project keeps it, moved with its code, so a test that
+recorded coverage ran, so after a run of one test, the other tests' marks stay as they were. While you edit a file, its marks are stale: they show what the tests ran before the edit, so they're drawn
+hatched, striped across, and move with the text, a line you replace losing its mark. Hovering a line with a hatched
+mark says so. They're drawn afresh when the next run reports the file, as live tests' run does on save. VS Code shows
+a mark's hover over the line's text, not over the gutter. A run gives every test's last coverage, as the project keeps it, moved with its code, so a test that
 didn't run again keeps its marks where its code is now (needs compiler 0.79.0 or later; with an older one, only the
 tests that ran since a file's code changed mark it). **Nanyx: Show or hide test coverage** shows or hides the marks.
 

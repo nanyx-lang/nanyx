@@ -65,6 +65,51 @@ export interface FileMarks {
   failures: Failure[];
 }
 
+/** An edit of a file, as VS Code gives it: the lines, from 0, of the text it replaced, and the text it put there. */
+export interface LineChange {
+  startLine: number;
+  endLine: number;
+  text: string;
+}
+
+/**
+ * Where line `line`, from 0, is once `changes`, an edit's changes, each given where the text was before the edit, are
+ * made: moved by the lines added and taken away above it, and none for a line the edit replaced, but for the line it
+ * starts on, which is still there.
+ */
+export function shiftedLine(line: number, changes: readonly LineChange[]): number | undefined {
+  let moved: number | undefined = line;
+  // From the last change to the first, so that each change is where it was when the ones above it are made.
+  for (const change of [...changes].sort((a, b) => b.startLine - a.startLine)) {
+    if (moved === undefined || moved < change.startLine) {
+      continue;
+    }
+    const added = change.text.split("\n").length - 1;
+    if (moved > change.endLine) {
+      moved += added - (change.endLine - change.startLine);
+    } else if (moved > change.startLine) {
+      moved = undefined;
+    }
+  }
+  return moved;
+}
+
+/** `marks` once `changes`, an edit's, are made: each mark on its line as it moves, and those on lines replaced gone. */
+export function shiftedMarks(marks: FileMarks, changes: readonly LineChange[]): FileMarks {
+  const lines = new Map<number, LineState>();
+  for (const [line, state] of marks.lines) {
+    const moved = shiftedLine(line, changes);
+    if (moved !== undefined) {
+      lines.set(moved, state);
+    }
+  }
+  const failures = marks.failures.flatMap((failure) => {
+    const moved = shiftedLine(failure.line, changes);
+    return moved === undefined ? [] : [{ ...failure, line: moved }];
+  });
+  return { lines, failures };
+}
+
 /** The last line, from 0, that `point` holds: one that ends at the start of a line doesn't hold that line. */
 function lastLineOf(point: PointRange): number {
   return point.endCharacter === 0 && point.endLine > point.startLine ? point.endLine - 1 : point.endLine;
