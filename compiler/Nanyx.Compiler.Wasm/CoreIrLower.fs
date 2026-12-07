@@ -372,7 +372,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | FunctionCall(name, _, args) when scope.Members.ContainsKey (NamedMember name) && not (namesOwnDefinition input expr) ->
             // A context member in scope: a function value like any other.
             let ty = tyOf expr
-            this.CallValue scope expr.Id scope.Members.[NamedMember name] args ty k
+            this.CallValue scope expr.Id scope.Members.[CoreIrLowerMembers.memberKeyAt scope name (input.CalleeTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> toIrType))] args ty k
         | FunctionCall(name, _, [ value ]) when Intrinsics.reinterpretations.Contains name && not (scope.Vars.ContainsKey name) ->
             // A map and the list of its entries are held the same way: the value is its argument.
             this.Complex scope value k
@@ -446,6 +446,11 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             | Some (LiftedLambda _) -> this.Closure scope expr target captured Map.empty [] k
             | Some (FunctionWrapper wrapped) -> this.WrapperClosure scope expr target wrapped k
             | None -> cannot $"a closure over '{target}', which lambda lifting did not make"
+        // The version of a `use` binding's value that waits (see `CoreIrLowerLifted.waitingLambda`).
+        | ClosureSyntax.Waiting value ->
+            match CoreIrLowerLifted.waitingLambda input (substitute subst) value with
+            | Some (target, captured, bindings, typeArgument) -> this.Closure scope value target captured bindings [ toIrType typeArgument ] k
+            | None -> this.Complex scope value k
         | FunctionCall(name, _, args) when scope.Vars.ContainsKey name ->
             // A call through a function value in a parameter or local.
             let ty = tyOf expr
@@ -559,7 +564,8 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             | _ -> k (Expr.make (Atom(AVar var)) var.Type)
         // A context member in scope, named as a value (`` `0` ``, or a function member passed on).
         | None when scope.Members.ContainsKey (NamedMember name) && not (namesOwnDefinition input expr) ->
-            this.MemberValue expr (NamedMember name) scope.Members.[NamedMember name] k
+            let key = CoreIrLowerMembers.memberKeyAt scope name (input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> toIrType))
+            this.MemberValue expr key scope.Members.[key] k
         | None when definitions.ContainsKey name && not (isFunction name) ->
             // A top-level value is compiled to a function of no parameters: evaluate it. One of a type generic in
             // contexts named where one that carries more is expected is made at its own type, and adapted (see

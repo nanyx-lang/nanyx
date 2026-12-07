@@ -13,6 +13,10 @@ type ContextMemberKey =
     | NamedMember of string
     /// The member of an instance of a parameterised context (`toString` of `ToString(int)`).
     | InstanceMember of instance: TypeKey * memberName: string
+    /// The version of a context's member generic in a context variable of its own (`try` of `Proc`, `[c] ... ([c] a ->
+    /// ...) -> ...`) where that variable holds `Async`: one that can wait, for a call whose functions do. A context
+    /// without parameters lays out both (see `CoreIrLowerTypes.waitingMemberType`), and each call picks one (#3506).
+    | WaitingMember of memberName: string
 
 /// The members of each context, by the context's name, in the order the context's layout stores them: what a function
 /// value that requires the context takes (see `CoreIrLowerTypes.toIrTypeIn`).
@@ -38,6 +42,7 @@ module ContextMemberKey =
         match key with
         | NamedMember name -> part name
         | InstanceMember(instance, memberName) -> $"{typeText instance}_{part memberName}"
+        | WaitingMember name -> $"{part name}_waits"
 
     /// Whether `available` is the member `required` is, at other type arguments maybe: the same member of the same
     /// context (a required `toString` of `ToString(a)` and an available one of `ToString(int)`).
