@@ -55,3 +55,30 @@ println(describe(#none, 0))
 """
     runSource (source.ReplaceLineEndings "\n")
     |> assertRan "both small\nsome\nnone\n"
+
+[<Fact>]
+let ``Run - an empty range pattern matches nothing, at the first value of its type too`` () =
+    // `..<` leaving out `int.minValue`, or `0` on an unsigned type, holds no value: its last value isn't one less.
+    let source = """
+def f: int -> string = { n ->
+  match n
+    | -9223372036854775808..<-9223372036854775808 -> "empty"
+    | 3..<3 -> "empty"
+    | _ -> "other"
+}
+
+def g: U8 -> string = { n ->
+  match n
+    | 0..<0 -> "empty"
+    | _ -> "other"
+}
+
+def three: U8 = 3
+
+println(f(0))
+println(f(-9223372036854775808))
+println(f(9223372036854775807))
+println(g(three))
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRan "other\nother\nother\nother\n"
