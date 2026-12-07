@@ -21,6 +21,7 @@
     <Compile Include="Features\Arithmetic\DivisionTests.fs" />
     <Compile Include="Features\Arithmetic\DifferenceTests.fs" />
     <Compile Include="Features\Intervals\IntervalTests.fs" />
+    <Compile Include="Features\Intervals\IntervalMismatchTests.fs" />
     <Compile Include="Features\Operators\OperatorTests.fs" />
     <Compile Include="Features\Operators\CoalesceTests.fs" />
     <Compile Include="Features\Arithmetic\ComparisonLiteralTests.fs" />
