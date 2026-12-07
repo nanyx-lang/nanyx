@@ -10,7 +10,7 @@ import { EnteredReport, parseChannelLine } from "./entered";
 import { EnteredView } from "./enteredView";
 import { isOn, LiveInfo, liveArguments, LiveShow, LiveTarget, liveTestArguments, LiveTests, packageDirectoryOf, Row, rowsOf, targetOf, taskName, testsOn, testsSubjectOf } from "./live";
 import { watchTask } from "./liveTask";
-import { TestExplorer } from "./testController";
+import { ContinuousRun, TestExplorer } from "./testController";
 import { liveTestLine } from "./tests";
 import { servedAddress } from "./timelineClient";
 
@@ -73,6 +73,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
   /** The live tasks, by their target's key for a run's, and by `testsKey` for a file's tests'. */
   private readonly tasks = new Map<string, LiveTask>();
   private readonly lastTests = new Map<string, { passed: number; failed: number }>();
+  /** The continuous runs of the Testing view that live mode's tasks serve, by what each task runs (see `runContinuously`). */
+  private readonly continuous = new Map<string, ContinuousRun>();
   /** Whether the tests' task ran what a change reaches, as last asked (see `runsImpacted`), for the view to say. */
   private impactedKnown = false;
   private readonly disposables: vscode.Disposable[] = [];
@@ -89,6 +91,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     private readonly servedAt: (address: string, directory: string) => void
   ) {
     this.view = vscode.window.createTreeView("nanyx.live", { treeDataProvider: this });
+    this.tests.serveContinuousRuns((root, continuous, token) => this.runContinuously(root, continuous, token));
     this.disposables.push(
       this.changed,
       this.view,
@@ -268,13 +271,15 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     }
   }
 
-  /** Stops live mode for every script and package it is on for, and every live task. */
+  /** Stops live mode for every script and package it is on for, and every live task but those continuous runs use. */
   private async stop(): Promise<void> {
     const settings = this.state.get<Record<string, boolean>>(settingsKey, {});
     const wasOn = Object.values(settings).filter((on) => on).length;
-    const running = this.tasks.size;
+    // A tests task a continuous run of the Testing view is using goes on: the run's eye button stops it.
+    const stopping = [...this.tasks].filter(([key]) => ![...this.continuous.keys()].some((subject) => key === testsKey(subject))).map(([, task]) => task);
+    const running = stopping.length;
     await this.state.update(settingsKey, {});
-    await Promise.all([...this.tasks.values()].map((task) => this.stopTask(task)));
+    await Promise.all(stopping.map((task) => this.stopTask(task)));
     this.entered.clear("live");
     this.changed.fire();
     const stopped = running > 0 ? `, and ${running} task${running === 1 ? "" : "s"} stopped` : "";
@@ -442,11 +447,20 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
    * Testing view, and its coverage in the editor when it records it, its terminal brought to the front if `reveal`.
    */
   private async startTests(target: LiveTarget, file: string, reveal: boolean): Promise<void> {
-    const executable = this.compiler();
     // Asked first, so that nothing waits between seeing no task running and starting one. A compiler that records
     // coverage runs what a change reaches, of the whole script or package.
     const impacted = await this.runsImpacted();
-    const subject = testsSubjectOf(target, file, impacted);
+    await this.startTestsTask(target, testsSubjectOf(target, file, impacted), impacted, impacted, reveal);
+  }
+
+  /**
+   * Starts live mode's task for the tests of `subject`, of `target`: the whole script or package when `wholeTarget`, or
+   * else a file, running what a change reaches when `impacted`. A task running already for them is kept, brought to the
+   * front if `reveal`. Each run is a run of the Testing view: of the continuous run on, if there is one, or else live
+   * mode's own.
+   */
+  private async startTestsTask(target: LiveTarget, subject: string, wholeTarget: boolean, impacted: boolean, reveal: boolean): Promise<void> {
+    const executable = this.compiler();
     const running = this.tasks.get(testsKey(subject));
     if (running) {
       if (reveal) {
@@ -458,9 +472,9 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       return;
     }
     const limit = vscode.workspace.getConfiguration("nanyx").get<number>("live.timeLimit", 10);
-    const watch = this.tests.liveWatch(subject, impacted);
+    const watch = this.tests.liveWatch(subject, wholeTarget, () => this.continuous.get(subject));
     const name = taskName(target, subject);
-    const directory = impacted ? target.directory : path.dirname(file);
+    const directory = wholeTarget ? target.directory : path.dirname(subject);
     const task = watchTask(name, testsKey(subject), executable, liveTestArguments(subject, limit, impacted, impacted), directory, {
       started: () => watch.started(),
       ended: () => {
@@ -476,6 +490,36 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       }
     });
     await this.execute(testsKey(subject), { name, target, stopping: false, ended: () => void watch.ended() }, task, reveal);
+  }
+
+  /**
+   * Serves a continuous run of the Testing view, `continuous`, of the tests of `root`, a script or a package's
+   * directory, until `token` is cancelled: with live mode's task for its tests, which runs once and then on each save,
+   * started if none is running. It runs what a change reaches, or, with a compiler that can't tell, every test. Once the
+   * continuous run ends, the task is stopped unless live mode is on for the script or package.
+   */
+  async runContinuously(root: string, continuous: ContinuousRun, token: vscode.CancellationToken): Promise<void> {
+    const target = targetOf(root, fs.existsSync(root) && fs.statSync(root).isDirectory() ? root : undefined);
+    const subject = target.target;
+    this.continuous.set(subject, continuous);
+    this.changed.fire();
+    await this.startTestsTask(target, subject, true, await this.runsImpacted(), false);
+    if (!token.isCancellationRequested) {
+      await new Promise<void>((resolve) => {
+        const cancelled = token.onCancellationRequested(() => {
+          cancelled.dispose();
+          resolve();
+        });
+      });
+    }
+    if (this.continuous.get(subject) === continuous) {
+      this.continuous.delete(subject);
+    }
+    const task = this.tasks.get(testsKey(subject));
+    if (task && this.setting(target) !== true) {
+      await this.stopTask(task);
+    }
+    this.changed.fire();
   }
 
   /** Runs `task`, live mode's `live`, kept by `key`, its terminal brought to the front if `reveal`. */
@@ -524,7 +568,10 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     const [key, task] = found;
     this.tasks.delete(key);
     task.ended();
-    if (!task.stopping) {
+    if (!task.stopping && this.setting(task.target) !== true) {
+      // A task a continuous run started, which live mode isn't on for, ended by itself.
+      void vscode.window.showInformationMessage(`Nanyx: ${task.name} stopped, and with it the continuous run of its tests.`);
+    } else if (!task.stopping) {
       void this.setSetting(task.target, false);
       for (const other of [...this.tasks.values()].filter((other) => other.target.key === task.target.key)) {
         void this.stopTask(other);

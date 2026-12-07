@@ -19,6 +19,7 @@ import {
   modulesOf,
   parseLine,
   positionOf,
+  reportedTests,
   resultOf,
   rootId,
   rowLabel,
@@ -306,4 +307,14 @@ test("a failed assert(a == b) shows what was expected and what came back as a di
 test("a failure without expected and actual, as from compiler 0.72.0 or another comparison, has no diff", () => {
   const result = resultOf(ran({ outcome: "failed", failure: { kind: "crashed", message: "src/a.nyx:2:1: assert(n < 2)\n  n = 3\n" } }));
   assert.equal(result.diff, undefined);
+});
+
+test("a whole package's run reports the tests a change reaches, all of them from an older compiler, and of those a continuous run's", () => {
+  const all = ["geometry.adds", "geometry.scales", "shapes.squares"];
+  assert.deepEqual(reportedTests(["geometry.scales", "shapes.squares"], all), ["geometry.scales", "shapes.squares"]);
+  assert.deepEqual(reportedTests(undefined, all), all);
+  // A continuous run on the geometry module reports what the change reaches of it, and not shapes', though that runs.
+  const geometry = (name: string) => name.startsWith("geometry.");
+  assert.deepEqual(reportedTests(["geometry.scales", "shapes.squares"], all, geometry), ["geometry.scales"]);
+  assert.deepEqual(reportedTests([], all, geometry), []);
 });

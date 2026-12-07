@@ -427,7 +427,10 @@ what the last run read, the clock and HTTP responses among it, as `nanyx run --w
 changed code reads something else, and the terminal says what that replay cost.
 
 Live mode never starts by itself. **Nanyx: Start live mode** starts it for the active file's script or package, and
-the file's tests, each in its task, which runs them once and then on every save; on a script or package whose task is
+its tests, each in its task, which runs them once and then on every save. On a file with tests and no entry point,
+such as a library's module or a package's test file, it starts the tests' task alone and brings its terminal to the
+front. The Testing view's continuous run starts the same tests' task without live mode
+([Running continuously](#running-continuously)); on a script or package whose task is
 running already, it brings that task's terminal to the front instead of starting another. Live mode's tasks are in
 VS Code's own list of running tasks, so **Tasks: Terminate Task**, or the trash button of a task's terminal, stops one,
 which turns live mode off for its script or package, its other task too, and the Live mode view says so.
@@ -602,6 +605,24 @@ or later; with an older one, the message alone). One that ran too long, finished
 it was meant to crash, or crashed with another message says that. What a test printed is in the **Test Results**
 panel, under the test, and the run's seed is at the top, for `nanyx test --seed`. When the tests can't be built, every
 test the run would have run is marked errored, with the build's errors. Stopping the run stops `nanyx test`.
+
+## Running continuously
+
+The view's **Turn on continuous run** button, the eye beside the play button, on the whole view, a package, a module,
+a file's test or a single test, keeps the tests running: once at the start, and then on every save of a file of
+their script or package. It uses the same task live mode runs for the tests, **Nanyx live tests: <name>**, which
+runs [`nanyx test --watch --impacted`](./command-line#coverage) on the whole script or package, so each save runs the
+tests the change reaches ([Live mode](#live-mode)). If live mode's task is running already, the continuous run uses it
+rather than starting a second one. Each save's results show in the view, and [coverage](#coverage) marks in the
+editor, as for any run.
+
+A continuous run on less than the package, such as one test or one module, reports only the tests it was turned on
+for. The task still runs every test the change reaches, so the coverage marks of the others are kept up to date, but
+their results in the view stay as they were. Turning the button off stops the task, unless live mode is on for the
+script or package, which keeps it running. **Nanyx: Stop live mode** leaves a task that a continuous run uses running.
+The Run profile and **Run with Coverage** can each run continuously; Debug can't. With `nanyx.testing.coverage` off,
+or a compiler older than 0.79.0, which can't tell what a change reaches, each save runs every test of the script or
+package.
 
 A test, a module or a package is debugged from the view's **Debug** button, and a test from the **Debug test** link
 above it. **Nanyx: Debug the current file** on a file with tests and no `@entry`, such as a package's test file, debugs its

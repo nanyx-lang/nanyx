@@ -32,6 +32,7 @@ import {
   ownerOf,
   parseLine,
   positionOf,
+  reportedTests,
   resultOf,
   rootId,
   rowLabel,
@@ -103,6 +104,20 @@ class NanyxFileCoverage extends vscode.FileCoverage {
   }
 }
 
+/**
+ * A continuous run the Testing view asked for (its eye button): each run of the watch that serves it is a run of its
+ * request, reporting only the tests it includes.
+ */
+export interface ContinuousRun {
+  request: vscode.TestRunRequest;
+}
+
+/**
+ * What serves a continuous run of the tests of `target`, a script or a package's directory, until `token` is
+ * cancelled: live mode's task for them (see `LiveMode.runContinuously`).
+ */
+export type ContinuousRunner = (target: string, continuous: ContinuousRun, token: vscode.CancellationToken) => Promise<void>;
+
 /** A run of `nanyx test --format json` that the explorer shows, as its lines arrive. */
 interface RunState {
   run: vscode.TestRun;
@@ -119,6 +134,8 @@ interface RunState {
   covered: Set<string>;
   /** Whether its tests are those its `start` says a change reaches (`--impacted`), not those it was asked to run. */
   impactedOnly?: boolean;
+  /** For a continuous run on some tests, the IDs of those it reports. */
+  included?: Set<string>;
 }
 
 /** What the explorer knows of a package, or a script: where `nanyx test` runs it, and its modules' tests. */
@@ -153,6 +170,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   /** The refresh running last, and what cancels its listings, which a newer one does. */
   private generation = 0;
   private listingsCancelled: vscode.CancellationTokenSource | undefined;
+  /** What serves a continuous run, once live mode has said (see `serveContinuousRuns`). */
+  private continuousRunner: ContinuousRunner | undefined;
   /** What `nanyx test --help` says, by each compiler's executable, which tells the options it has (see `testHas`). */
   private readonly testHelp = new Map<string, Promise<string>>();
 
@@ -169,16 +188,20 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       }
     };
     this.controller.refreshHandler = () => this.refresh();
-    this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
-      await this.run(request, token);
+    // Run and Run with Coverage can run continuously, re-running on each save what the change reaches (see
+    // `runContinuously`); Debug can't.
+    const runProfile = this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
+      await (request.continuous ? this.runContinuously(request, token) : this.run(request, token));
     }, true);
+    runProfile.supportsContinuousRun = true;
     this.controller.createRunProfile("Debug", vscode.TestRunProfileKind.Debug, async (request, token) => {
       await this.run(request, token, false, true);
     }, true);
     // VS Code's coverage view of a run, beside the marks every run that records coverage draws (see `CoverageView`).
     const coverageProfile = this.controller.createRunProfile("Run with Coverage", vscode.TestRunProfileKind.Coverage, async (request, token) => {
-      await this.run(request, token, false, false, true);
+      await (request.continuous ? this.runContinuously(request, token) : this.run(request, token, false, false, true));
     }, true);
+    coverageProfile.supportsContinuousRun = true;
     const statements = (file: string, id?: string) =>
       this.coverage.model.statementsOf(file, id).map((statement) => new vscode.StatementCoverage(statement.executed, rangeOf(statement.range)));
     coverageProfile.loadDetailedCoverage = async (_run, fileCoverage) =>
@@ -413,6 +436,36 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     return true;
   }
 
+  /** Has `runner` serve continuous runs: live mode, which keeps a task for each script's or package's tests. */
+  serveContinuousRuns(runner: ContinuousRunner): void {
+    this.continuousRunner = runner;
+  }
+
+  /**
+   * Runs what `request` chooses continuously, until `token` is cancelled, as the Testing view's eye button asks: for each
+   * script or package it chooses from, live mode's task for its tests runs once and then on each save, running what the
+   * change reaches, and reports, as runs of `request`, only the tests it includes.
+   */
+  private async runContinuously(request: vscode.TestRunRequest, token: vscode.CancellationToken): Promise<void> {
+    const runner = this.continuousRunner;
+    const targets = [...this.chosenByRoot(request).keys()].map((id) => this.roots.get(id)?.target).filter((target): target is string => target !== undefined);
+    if (!runner || targets.length === 0) {
+      return;
+    }
+    await Promise.all(targets.map((target) => runner(target, { request }, token)));
+  }
+
+  /** The IDs of `items` and of every item under them. */
+  private idsWithin(items: readonly vscode.TestItem[]): Set<string> {
+    const ids = new Set<string>();
+    const visit = (item: vscode.TestItem) => {
+      ids.add(item.id);
+      item.children.forEach(visit);
+    };
+    items.forEach(visit);
+    return ids;
+  }
+
   /**
    * Whether a run with the compiler `executable` records coverage: when the user wants it (`nanyx.testing.coverage`)
    * or asked for it (`requested`, the Coverage profile), and the compiler can, as its `nanyx test --help` says, asked
@@ -638,10 +691,13 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
         break;
       case "start":
         run.appendOutput(`Running ${event.tests} tests in ${event.name}${event.deferredErrors > 0 ? ` with ${event.deferredErrors} deferred errors` : ""}, with seed ${event.seed}\r\n`);
-        // A run of what a change reaches says which tests it runs: they are the run's, whatever it was asked to run.
-        if (event.impacted && state.impactedOnly) {
+        // A run of a whole script's or package's tests says which a change reaches: they are the run's, of those a
+        // continuous run on some tests includes. A compiler without `--impacted` runs them all.
+        if (state.impactedOnly) {
           items.clear();
-          for (const name of event.impacted) {
+          const all = root.modules.flatMap((module) => module.tests).map((test) => test.name);
+          const included = state.included;
+          for (const name of reportedTests(event.impacted, all, included && ((name) => included.has(testId(root.target, name))))) {
             const item = this.itemOf(root, name);
             items.set(name, item);
             item && run.enqueued(item);
@@ -684,7 +740,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
    * `wholeRoot`, `file` is a script or a package's directory, whose watch runs what a change reaches
    * (`nanyx test --watch --impacted`), and each run's tests are those its `start` names.
    */
-  liveWatch(file: string, wholeRoot = false): LiveTestWatch {
+  liveWatch(file: string, wholeRoot = false, continuous: () => ContinuousRun | undefined = () => undefined): LiveTestWatch {
     let current: RunState | undefined;
     const finish = (): TestCounts | undefined => {
       if (!current) {
@@ -705,7 +761,9 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
           return;
         }
         const items = new Map(found.names.map((name) => [name, this.itemOf(found.root, name)] as const));
-        const request = new vscode.TestRunRequest([...items.values()].filter((item): item is vscode.TestItem => item !== undefined));
+        // A continuous run's request, if one is on, which its runs belong to, or else one of live mode's own.
+        const serving = continuous();
+        const request = serving?.request ?? new vscode.TestRunRequest([...items.values()].filter((item): item is vscode.TestItem => item !== undefined));
         const run = this.controller.createTestRun(request, `Live: ${path.basename(file)}`, false);
         items.forEach((item) => item && run.enqueued(item));
         current = {
@@ -717,7 +775,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
           diagnostics: [],
           ended: new Set(),
           covered: new Set(),
-          impactedOnly: wholeRoot
+          impactedOnly: wholeRoot,
+          included: serving?.request.include && this.idsWithin(serving.request.include)
         };
       },
       line: (line) => current && this.take(current, line),
