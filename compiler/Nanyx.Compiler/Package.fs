@@ -987,10 +987,23 @@ module Package =
             let packageModules = { packageModules with Files = packageModules.Files @ [ path ] }
             let result = Compiler.compileSourceIn packageModules Linters.none path (testRootSource counted)
             let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
+            // A test's output writes a measured value in the units its module sees, its own and those it imports, and the
+            // root, which imports only the modules with tests, sees none of the package's (#3840): it has theirs too.
+            let tested = counted |> List.map fst |> Set.ofList
+            let testedUnits =
+                build.Results
+                |> List.choose (fun (_, compiled) ->
+                    match compiled.ModuleName, compiled.Typed with
+                    | Some name, Some typed when tested.Contains name -> Some typed.Units
+                    | _ -> None)
+            let withTestedUnits (units: Map<string, UnitInfo>) =
+                (units, testedUnits) ||> List.fold (Map.fold (fun seen name info -> if seen.ContainsKey name then seen else seen.Add(name, info)))
             // A doc test is shown by what it documents, at its block (see `DocTests.shown`).
             Some
                 { result with
-                    Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = inOrder typed.Tests |> List.map DocTests.shown })
+                    Typed =
+                        result.Typed
+                        |> Option.map (fun typed -> { typed with Tests = inOrder typed.Tests |> List.map DocTests.shown; Units = withTestedUnits typed.Units })
                     Diagnostics = placed result.Diagnostics }
 
     /// `package` as `nanyx run --files-in-memory` builds it, if its host has a root for that: with that root's `run` in

@@ -14,6 +14,18 @@ let private testing (options: string list) (files: (string * string) list) =
     nanyxIn directory.Path ([ "test" ] @ options)
 
 [<Fact>]
+let ``A failing test writes a measured value of a dimension the package declares in the units its module sees (#3840)`` () =
+    let units =
+        "export module units\n\nexport dimension Distance(float)\n\n@baseUnit export unit px: Distance\n\nexport dimension Speed = Distance / Time\n"
+    let game =
+        "module game\n\nimport units as (px)\n\n@test\ndef `reaches the top` = {\n  def y = 90.5px\n  def speed = 320px / 1s\n  assert(y <= 90px and speed == 0px / 1s)\n}\n"
+    let outcome = testing [ "--seed"; "7" ] [ "src/units.nyx", units; "src/game.nyx", game ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains("y = 90.5px", outcome.StandardOutput)
+    Assert.Contains("speed = 320.0px/s", outcome.StandardOutput)
+    Assert.DoesNotContain("Distance(", outcome.StandardOutput)
+
+[<Fact>]
 let ``nanyx test reports each test, with why one failed and what it printed, and ends with 1`` () =
     let outcome = testing [ "--seed"; "7" ] [ "src/geometry.nyx", geometry ]
     Assert.Equal(1, outcome.ExitCode)
