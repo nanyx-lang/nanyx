@@ -77,3 +77,29 @@ def useIt: int -> int = { n ->
 println("{useIt(3)}")
 """
     runSource source |> assertRan "9\n"
+
+// A type only the context's argument writes, which no parameter or result of the function says the type of, is the one
+// the type checker found the context the function declares at (#3756).
+[<Theory>]
+[<InlineData("#item(int)")>]
+[<InlineData("#item(int) | #items(list(Item))")>]
+let ``Run - a function that requires a context applied to a type only its contexts write`` (item: string) =
+    let source =
+        $$"""
+type Item = {{item}}
+
+context Pushed(a) = (push: a -> ())
+
+def note: [Pushed(Item)] int -> () = { n -> push(#item(n)) }
+
+def collect: ([Pushed(Item)] () -> ()) -> list(Item) = { block ->
+  memory {
+    mut found = []
+    use Pushed(Item)(push = { x -> found := [x, ...found] }) in block()
+    list.reverse(found)
+  }
+}
+
+println(collect { note(1); note(2) })
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "[#item(1), #item(2)]\n"
