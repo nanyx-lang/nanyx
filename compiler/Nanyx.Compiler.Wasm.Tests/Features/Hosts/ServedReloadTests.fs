@@ -40,8 +40,10 @@ let private watching (directory: string) (port: int) (test: HttpClient -> (int -
             TaskCreationOptions.LongRunning)
     use client = new HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 60.0)
     try
-        waitUntil "the server to answer" (fun () -> watch.IsCompleted || (text client "/").IsSome)
-        Assert.False(watch.IsCompleted, $"The watch stopped:\n{(if watch.IsCompleted then watch.Result.StandardError else String.Empty)}")
+        // As `serving` waits for its server: the first build is the watch's first run, so it may take a while on a busy
+        // machine, and a server that doesn't answer says what the watch wrote.
+        waitForServer port (TimeSpan.FromMinutes 2.0) watch stop
+        Assert.False(watch.IsCompleted, $"The watch stopped, and another server answered on its port:\n{(if watch.IsCompleted then watch.Result.StandardError else String.Empty)}")
         test client (fun number -> waitUntil $"run {number} to end" (fun () -> ended.ContainsKey number))
     finally
         stop.Cancel()
