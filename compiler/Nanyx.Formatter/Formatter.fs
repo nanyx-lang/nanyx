@@ -34,7 +34,9 @@ module Options =
 /// they were, or, where the layout has no line for them, on a line of their own before the line they were in. With
 /// `unbracketed`, a file that is one record with named fields, as a manifest is, is printed without the record's
 /// brackets, its fields one to a line.
-let private render (unbracketed: bool) (options: Options) (parsed: SourceModule) : string =
+let rec private render (unbracketed: bool) (options: Options) (parsed: SourceModule) : string =
+    // The examples in doc comments are formatted as files are (see `DocExamples`).
+    let parsed = withExamplesFormatted options parsed
     let source = parsed.Source
     let text = Doc.text
     let cat = Doc.concat
@@ -768,6 +770,25 @@ let private render (unbracketed: bool) (options: Options) (parsed: SourceModule)
         let blankLineAfter = blankRuns |> List.exists (fun span -> span.Start = headerEnd + 1)
         let separator = if code.Trim() = "" then "" elif blankLineAfter then "\n\n" else "\n"
         source.Substring(0, headerEnd) + separator + code.TrimStart('\n') + (if code.Trim() = "" then "\n" else "")
+
+/// `code`, an example in a doc comment, formatted as a file is, if it parses and the formatted code says the same.
+and formatExample (options: Options) (code: string) : string option =
+    match parseModuleWithTrivia "" code with
+    | Result.Ok parsed ->
+        let formatted = render false options parsed
+        match parseModuleWithTrivia "" formatted with
+        | Result.Ok again when Syntax.same parsed.Items again.Items -> Some formatted
+        | _ -> None
+    | Result.Error _ -> None
+
+/// `parsed` with the examples in its doc comments formatted (see `formatExample`).
+and private withExamplesFormatted (options: Options) (parsed: SourceModule) : SourceModule =
+    { parsed with
+        Trivia =
+            parsed.Trivia
+            |> List.map (function
+                | DocLineComment(written, span) -> DocLineComment(DocExamples.formatted (formatExample options) written, span)
+                | other -> other) }
 
 /// Prints a module as Nanyx source (see `render`).
 let format (options: Options) (parsed: SourceModule) : string = render false options parsed

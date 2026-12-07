@@ -58,7 +58,8 @@ Settled with the maintainer on 6 December 2026, for tests in doc comments:
      built ([`unmarkedDocExamples`](../standard-tools/official-linter#example-in-a-doc-comment-neither-a-test-nor-a-fragment)).
   2. `nanyx test --stdlib`, which runs the standard library's doc tests, and a test that runs them and the shipped
      packages' in CI: built ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
-  3. The formatter formatting the code in doc comments' blocks.
+  3. The formatter formatting the code in doc comments' blocks: built
+     ([Examples in doc comments](../standard-tools/formatter#examples-in-doc-comments)).
   4. The standard library's and the shipped packages' examples written as test blocks, module by module.
   5. A skipped block listed as skipped, with its issue, rather than left out.
   6. A script's doc tests, and an editor showing a doc test's errors in the doc comment as it shows a test's.
