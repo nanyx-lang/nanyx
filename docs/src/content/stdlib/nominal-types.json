@@ -21,6 +21,7 @@
   "private": [
     "Decoder",
     "Instant",
+    "Lazy",
     "MArray",
     "MList",
     "MRef",

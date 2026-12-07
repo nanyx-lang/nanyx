@@ -11,7 +11,7 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
 - [prelude](./prelude) — what every module sees, written across files by topic:
   [contexts](./prelude-contexts), [numbers](./prelude-numbers), [sized numbers](./prelude-sized-numbers),
   [chars](./prelude-chars), [format](./prelude-format), [conversions](./prelude-conversions), [arrays](./prelude-arrays),
-  [intervals](./prelude-intervals) and [results and options](./prelude-results), with the collections and time below
+  [intervals](./prelude-intervals), [lazy values](./prelude-lazy) and [results and options](./prelude-results), with the collections and time below
 - [collections](./collections) — the immutable collections (`nanyx/collections`):
   - [lists](./prelude-lists), [sequences](./prelude-sequences) and [maps and sets](./prelude-maps), which the prelude
     puts in scope everywhere

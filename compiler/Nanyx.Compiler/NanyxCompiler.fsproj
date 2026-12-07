@@ -37,6 +37,7 @@
     <Compile Include="Arrays.fs" />
     <Compile Include="Maps.fs" />
     <Compile Include="Sets.fs" />
+    <Compile Include="LazyCells.fs" />
     <Compile Include="Boxes.fs" />
     <Compile Include="TypeValues.fs" />
     <Compile Include="Variances.fs" />

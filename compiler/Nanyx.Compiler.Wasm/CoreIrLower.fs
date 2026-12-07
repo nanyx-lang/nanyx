@@ -396,6 +396,9 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                         | [ AVar box; value ] -> k (Expr.make (SetField(box, CoreIrRegions.boxValueSlot, value)) IrUnit)
                         | _ -> internalError "a box set with something other than a box and a value")
                 | _ -> internalError "a box set with something other than a box and a value")
+        // A lazy value's cell, a record on no region (see `CoreIrLowerLazy`).
+        | FunctionCall(name, _, args) when CoreIrLowerLazy.isIntrinsic name && not (scope.Vars.ContainsKey name) ->
+            this.Atoms scope (SyntaxTree.flattenCallArgs args) (fun atoms -> CoreIrLowerLazy.intrinsic newLocal name atoms (tyOf expr) k)
         // The array of a collection literal's items, built in one block (see `CoreIrLowerArrayLiterals`).
         | FunctionCall(name, _, [ items ]) when name = CollectionSyntax.arrayOf && not (scope.Vars.ContainsKey name) ->
             let isList (e: Expression) = match tyOf e with IrList _ -> true | _ -> false

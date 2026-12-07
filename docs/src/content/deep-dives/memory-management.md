@@ -381,6 +381,16 @@ dropping each value that was built and marking it unbuilt, so a program run with
 script's values that need a context are not top-level values by then: they are local defs of its entry point
 ([Hosts](./hosts)).
 
+**Lazy values.** A [`Lazy(a)`](../stdlib/prelude-lazy) is that, as a value. The prelude declares it over a built-in
+`lazycell(#pending(() -> a) | #ready(a))` (`LazyCells`), which three intrinsics make, read and write, none requiring a
+context, and `Lazy.value` writes `#ready(v)` over `#pending(f)` the first time it reads one. The backend holds the
+cell as a record of one field that `SetField` writes in place (`CoreIrLowerLazy`), with the value held at the type of
+the whole union first, since the write drops what it replaces as the type of what it writes. Unlike a box, the cell is
+on no region ([Regions](#regions)), so a lazy value made inside a `memory` block can be given back from it: its
+function is pure, so it holds no mutable object, and it can capture only values made before the cell, so counting frees
+it. `dbg` writes the cell as it stands, `Lazy(#pending(<function () -> int>))` or `Lazy(#ready(3))`, without reading it.
+What is still to come, a layout of one block among other things, is on [Lazy values](../work-in-progress/lazy-values).
+
 **Generating code.** `CoreIrEmit.fs` writes WebAssembly text from the IR, with each value in the WebAssembly type of
 its type (see Value representation above). A temporary is not stored: it is used exactly once, by the next instruction that needs
 it, so its value is computed where it is used. An operand that stores to a local on its way to its value (a `match`

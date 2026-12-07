@@ -48,6 +48,7 @@
     <Compile Include="CoreIrLowerCallee.fs" />
     <Compile Include="CoreIrLowerInstances.fs" />
     <Compile Include="CoreIrLowerBoxes.fs" />
+    <Compile Include="CoreIrLowerLazy.fs" />
     <Compile Include="CoreIrLowerMembers.fs" />
     <Compile Include="CoreIrLowerInterpolation.fs" />
     <Compile Include="CoreIrLowerMatch.fs" />
