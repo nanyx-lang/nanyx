@@ -254,12 +254,12 @@ export const exampleWorkspaces = [
     directory: "todo.app",
     title: "Todo app",
     description:
-      "A server under the HTTP host and a browser client, sharing a library of their types: `nanyx run --watch` in its `server` serves the API and the client's page from one origin, and builds again as either changes.",
+      "A server under the HTTP host and a browser client, sharing a library of their types: `nanyx run --watch` in its directory, a project's, serves the API and the client's page from one origin, and builds again as either changes.",
   },
   {
     directory: "tumbler",
     title: "Tumbler",
     description:
-      "A word-guessing game as a server and a browser client: the server keeps the words and scores each pick, so the page never has them, and the two share the scoring and the API's types. `nanyx run --watch` in its `server` serves both.",
+      "A word-guessing game as a server and a browser client: the server keeps the words and scores each pick, so the page never has them, and the two share the scoring and the API's types. `nanyx run --watch` in its directory, a project's, serves both.",
   },
 ];

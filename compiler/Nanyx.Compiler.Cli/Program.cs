@@ -6,83 +6,6 @@ using NyxCompiler;
 using System.Reflection;
 using Transpiler.Wasm;
 
-/// <summary>The form <c>nanyx build</c> and <c>nanyx wasm</c> write a program in.</summary>
-enum ProgramFormat
-{
-    /// <summary>The binary format, <c>.wasm</c>, which browsers and other embedders load.</summary>
-    Binary,
-
-    /// <summary>WebAssembly text, <c>.wat</c>, for reading.</summary>
-    Text,
-
-    /// <summary>
-    /// The compiler's core IR, <c>.ir</c>, as it is just before it is emitted: for working on the compiler, from
-    /// <c>nanyx wasm --ir</c> in a debug build.
-    /// </summary>
-    CoreIr
-}
-
-enum Target
-{
-    Parse,
-    Check,
-    Wasm,
-    Run
-}
-
-/// <summary>
-/// Where a command runs: the directory it reads relative paths from and shows paths relative to, the writers it reports
-/// to, the standard streams of a program it runs, and the package cache and index it finds packages in. The CLI's is the
-/// process's own (see <see cref="Process"/>); the Wasm tests give their own, to run commands in their process.
-/// </summary>
-internal sealed record Shell(string Directory, TextWriter Out, TextWriter Error, ProgramIo Io)
-{
-    /// <summary>The package cache, the index and GitHub, as a build reads them, with the packages the compiler ships
-    /// seeded: the user's (see <c>SeededPackages.user</c>).</summary>
-    public PackageStore Packages { get; init; } = SeededPackages.user();
-
-    /// <summary>What <c>nanyx publish</c> and <c>nanyx unlist</c> send requests to GitHub with: none for GitHub itself,
-    /// signed in with <c>GITHUB_TOKEN</c> or the GitHub CLI's login (see <c>GitHubApi.token</c>); the Wasm tests give a
-    /// fake one.</summary>
-    public FSharpFunc<GitHubRequest, FSharpResult<GitHubResponse, string>>? GitHub { get; init; }
-
-    /// <summary>What stops a program the command serves, as `nanyx run` serves one whose host answers HTTP requests, or
-    /// runs, as `nanyx run --watch` stops a run when a file changes: none for the process's own, which Ctrl+C stops.</summary>
-    public CancellationToken Stop { get; init; } = CancellationToken.None;
-
-    /// <summary>Under `nanyx run --watch`, the build a served program serves, which a later run's build is swapped in for
-    /// in place of a restart (see <see cref="ServedReloads"/>): none otherwise.</summary>
-    public ServedReloads? Reloads { get; init; }
-
-    /// <summary>Under `nanyx run --watch`, the recording of the last run of a program that runs once, which the next
-    /// run is answered from (see <see cref="WatchedReplays"/>): none otherwise, or with `--no-replay`.</summary>
-    public WatchedReplays? Replays { get; init; }
-
-    /// <summary>The process's current directory and its standard streams.</summary>
-    public static Shell Process => new(System.IO.Directory.GetCurrentDirectory(), Console.Out, Console.Error, ProgramIo.Inherited);
-
-    /// <summary>A path the user gave, made full from <see cref="Directory"/>.</summary>
-    public string FullPath(string path) => Path.GetFullPath(path, Directory);
-
-    /// <summary>A diagnostic's file, relative to <see cref="Directory"/> when it is under it, and after its package's name
-    /// when it is in a package the compiler ships.</summary>
-    public string DisplayPath(string file)
-    {
-        if (string.IsNullOrEmpty(file) || !Path.IsPathRooted(file))
-        {
-            return file;
-        }
-
-        if (ShippedPackages.tryDisplay(file) is { } shipped)
-        {
-            return shipped.Value;
-        }
-
-        var relative = Path.GetRelativePath(Directory, file);
-        return relative.StartsWith("..", StringComparison.Ordinal) ? file : relative;
-    }
-}
-
 internal static partial class CliCommands
 {
     /// <summary>
@@ -115,6 +38,11 @@ internal static partial class CliCommands
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;
+        }
+
+        if (ForEachMember(shell, single, "Checked", member => CheckIn(shell, [member], timings), host is null ? null : "--host") is { } project)
+        {
+            return project;
         }
 
         if (single is not null && !IsPackagePath(shell, single))
@@ -310,6 +238,11 @@ internal static partial class CliCommands
         params string[] path)
     {
         var memoryCheck = memory ? MemoryCheck.Report : checkMemory ? MemoryCheck.Check : MemoryCheck.Off;
+        if (RunTarget(Shell.Process, ref path) is { } noTarget)
+        {
+            return noTarget;
+        }
+
         if (noReplay && !watch)
         {
             Shell.Process.Error.WriteLine("error: --no-replay says how --watch starts a run again: give it with --watch.");
@@ -337,6 +270,10 @@ internal static partial class CliCommands
     /// </summary>
     internal static int RunIn(Shell shell, MemoryCheck memoryCheck, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, string[]? allowedDirectories = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, bool filesInMemory = false, bool showValues = false, DebugMode? debug = null, RecordMode? record = null, bool noTraces = false, string? step = null)
     {
+        if (RunTarget(shell, ref path) is { } noTarget)
+        {
+            return noTarget;
+        }
         if (RunModesRefused(shell, debug, ref record, profile is not null || memoryCheck != MemoryCheck.Off || dbgTo is not null) is { } refused)
         {
             return refused;
@@ -488,6 +425,12 @@ internal static partial class CliCommands
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;
+        }
+
+        var refused = outputPath is not null ? "--out" : host is not null ? "--host" : null;
+        if (ForEachMember(shell, single, "Built", member => BuildIn(shell, null, release, [member], timings, null, inlineCalls, format, locked, core, development), refused) is { } project)
+        {
+            return project;
         }
 
         if (!TryUpdateLockfile(shell, single, locked, out var failed) || !TryFindPackage(shell, single, host, out var package, out failed))
@@ -1122,6 +1065,12 @@ internal static partial class CliCommands
         {
             Console.Error.WriteLine($"'{directory}' is not a directory");
             return UsageError;
+        }
+
+        // An example in a doc comment is a test or a fragment, so that it is either checked or plainly not (see DocTests).
+        foreach (var fence in StandardLibraryDocs.unmarkedExamples())
+        {
+            Console.Error.WriteLine($"warning: {shell.DisplayPath(fence.File)}:{fence.StartLine + 1}:{fence.StartColumn + 1}: an example in a doc comment fenced ```nanyx is neither a test nor a fragment: fence it ```nanyx test, which nanyx test runs, or ```nanyx fragment");
         }
 
         var failed = false;

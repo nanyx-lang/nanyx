@@ -12,53 +12,6 @@ using NyxCompiler;
 /// <c>nanyx run --debug</c>: the program, built with debug probes, run under a Debug Adapter Protocol server on the
 /// shell's stdin and stdout (see <c>DebugServer</c>).
 /// </summary>
-/// <summary>
-/// How <c>nanyx run --debug</c> is reached: on stdin and stdout, with no <paramref name="Port"/>, or on that port of
-/// 127.0.0.1, 0 for one the system chooses, written to <paramref name="PortFile"/> if it is given, the program then having
-/// this process's standard streams.
-/// </summary>
-internal sealed record DebugMode(int? Port, string? PortFile)
-{
-    /// <summary>Whether the debugger has started listening, having written its port to <see cref="PortFile"/>.</summary>
-    public bool Listening { get; set; }
-}
-
-/// <summary>
-/// Standard error, as a command writes it, kept as well, so that the first error it wrote can be told to an editor that
-/// waits for a debugger that never started (see <c>CliCommands.TellingWhyNot</c>).
-/// </summary>
-internal sealed class KeptErrors(TextWriter inner) : TextWriter
-{
-    private readonly System.Text.StringBuilder _kept = new();
-
-    public override System.Text.Encoding Encoding => inner.Encoding;
-
-    public override void Write(char value)
-    {
-        inner.Write(value);
-        _kept.Append(value);
-    }
-
-    public override void Write(string? value)
-    {
-        inner.Write(value);
-        _kept.Append(value);
-    }
-
-    public override void Flush() => inner.Flush();
-
-    /// <summary>
-    /// What the first line written that says it is an error says, after <c>error</c>, as a diagnostic's headline does,
-    /// <c>NYX0045: ...</c>, without its place.
-    /// </summary>
-    public string? FirstError =>
-        _kept.ToString().ReplaceLineEndings("\n").Split('\n')
-            .Select(line => FirstErrorPattern.Match(line))
-            .FirstOrDefault(match => match.Success)?.Groups["error"].Value;
-
-    private static readonly System.Text.RegularExpressions.Regex FirstErrorPattern = new(@"(^|: )error:? (?<error>.+)$");
-}
-
 internal static partial class CliCommands
 {
     /// <summary>

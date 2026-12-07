@@ -22,8 +22,18 @@ tracked under the [`packaging`](https://github.com/nanyx-lang/nanyx/labels/packa
 4. **A service behind the index.** When pull requests become the bottleneck, a small service can take over
    registration and syncing behind an upload API with tokens, and keep writing the same static index. The client, the
    lockfile and every existing package are unaffected.
-5. **Projects** (`.nyxproj`, project references) when a workspace of several packages needs them
-   ([#1386](https://github.com/nanyx-lang/nanyx/issues/1386)).
+5. **The rest of projects.** A [project](../tour/packages#projects) groups packages, and `nanyx check`, `build`,
+   `test`, `pull` and `run` work on them in its directory ([#1386](https://github.com/nanyx-lang/nanyx/issues/1386)).
+   Still to come:
+   - **One lockfile.** The project's packages are resolved together, to one version of each dependency, in a
+     `nanyx.lock` beside the `.nyxproj`, and a command in a package's directory finds it by walking up, as Cargo's
+     workspaces do. Today each package of a project keeps its own lockfile, so two can lock different versions.
+   - **Editors.** The language server reads the project, to know its packages before a file of each is opened.
+   - **Lists built from it.** The docs site lists the examples that are projects by their `.nyxproj`, not by hand
+     (`exampleWorkspaces` in `docs/site/examples.mjs`).
+   - **`nanyx new`** makes a project, and adds a package to one.
+   - **Publishing.** `nanyx publish` in a project's directory publishes its packages that changed, a dependency
+     first.
 6. **Editor support** ([#866](https://github.com/nanyx-lang/nanyx/issues/866)). The language server resolves imports
    exactly as the CLI does, from the manifest, lockfile and cache. When the manifest changes, the extension offers to
    run `nanyx pull`. Go-to-definition into a dependency opens the cached source read-only.

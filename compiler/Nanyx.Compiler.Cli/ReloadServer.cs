@@ -5,20 +5,6 @@ using NyxCompiler;
 using Transpiler.Wasm;
 
 /// <summary>
-/// What <c>nanyx run --watch</c> shares with the runs it makes of a served program (see <see cref="CliCommands.RunWatching"/>):
-/// the build the server is serving, while it serves, which a later run's build is swapped in for in place of a restart,
-/// and what to do once one has been (build the server's client again).
-/// </summary>
-internal sealed class ServedReloads
-{
-    /// <summary>The build the server serves, while it serves (see <c>WasmServer.serve</c>).</summary>
-    public ServedProgram? Serving { get; set; }
-
-    /// <summary>What to do once a build has been swapped in: build the server's client again, if it has one.</summary>
-    public Action? Reloaded { get; set; }
-}
-
-/// <summary>
 /// Hot reloading a served program (#3783): under <c>nanyx run --watch</c>, a change builds the program again and swaps the
 /// new build in under the listener, which never stops (see <c>ServedProgram.Swap</c>), and the project's pinned traces are
 /// replayed through it, each that now diverges said.

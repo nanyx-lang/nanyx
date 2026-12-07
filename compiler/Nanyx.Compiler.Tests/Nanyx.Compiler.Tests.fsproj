@@ -203,6 +203,7 @@
     <Compile Include="Features\Linters\UnreachableCodeTests.fs" />
     <Compile Include="Features\Linters\UseInBracesTests.fs" />
     <Compile Include="Features\Linters\StrayDocCommentsTests.fs" />
+    <Compile Include="Features\Linters\UnmarkedDocExamplesTests.fs" />
     <Compile Include="Features\Linters\UnannotatedExportsTests.fs" />
     <Compile Include="Features\Linters\ResultOnlyTypeVariableTests.fs" />
     <Compile Include="Features\Linters\UnusedResultsTests.fs" />

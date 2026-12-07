@@ -124,3 +124,27 @@ let ``A run in CI keeps nothing, and runs every test`` () =
     Assert.Equal(0, outcome.ExitCode)
     Assert.False(Directory.Exists(Path.Combine(directory.Path, ".nanyx", "coverage")))
     Assert.Contains("Running 3 tests in tested\n", outcome.StandardOutput.ReplaceLineEndings("\n"))
+
+[<Fact>]
+let ``Across a project each package runs the tests a change reaches, and a change to a dependency reaches its dependents`` () =
+    use directory = new TempDirectory()
+    directory.Write "util/util.nyxp" "(package = (name = \"acme.util\", version = \"0.1.0\"))\n"
+    directory.Write "util/strings.nyx" "export module strings\n\nexport def shout = { s: string -> s ++ \"!\" }\n\n@test\ndef `shouts` = {\n  assert(shout(\"a\") == \"a!\")\n}\n"
+    directory.Write "app/app.nyxp" "(\n  package = (name = \"app\", version = \"0.1.0\")\n  dependencies = [(package = \"acme.util\", from = #path(\"../util\"))]\n)\n"
+    directory.Write "app/main.nyx" "export module main\n\nimport acme.util/strings\n\ndef greet = { name: string -> shout(\"hi {name}\") }\n\n@test\ndef `greets` = {\n  assert(greet(\"ada\") == \"hi ada!\")\n}\n"
+    directory.Write "acme.nyxproj" "project = (name = \"acme\")\npackages = [\"app\", \"util\"]\n"
+    let tested () = (nanyxIn directory.Path [ "test"; "--impacted" ]).StandardOutput.ReplaceLineEndings "\n"
+    let first = tested ()
+    Assert.Contains("Running 1 test in acme.util\n", first)
+    Assert.Contains("Running 1 test in app\n", first)
+    let again = tested ()
+    Assert.Contains("Running 0 tests in acme.util, and not 1 other test, which no change reaches\n", again)
+    Assert.Contains("Running 0 tests in app, and not 1 other test, which no change reaches\n", again)
+    change directory "app/main.nyx" (fun text -> text.Replace("shout(\"hi {name}\")", "shout(\"hi \" ++ name)"))
+    let afterApp = tested ()
+    Assert.Contains("Running 0 tests in acme.util,", afterApp)
+    Assert.Contains("Running 1 test in app\n", afterApp)
+    change directory "util/strings.nyx" (fun text -> text.Replace("s ++ \"!\"", "\"{s}!\""))
+    let afterUtil = tested ()
+    Assert.Contains("Running 1 test in acme.util\n", afterUtil)
+    Assert.Contains("Running 1 test in app\n", afterUtil)

@@ -187,3 +187,17 @@ package's file), and a compilation uses the file only when those modules are her
 package that depends on another in the cache is checked against the other's checked file, written first if need be.
 Using `nanyx.json` from the cache, `nanyx check` of the JSON walkthrough's first example takes about 0.9 s against 1.3 s
 (Release): the package's module is read in about 30 ms rather than checked in 0.86 s.
+
+## Projects
+
+A project's `.nyxproj` is read by `Project.read` (`Project.fs`), as a manifest is: `DataValue.read` gives its record,
+and each field is checked where it is written. The packages it lists are read with `Manifest.read`, and `Project.ordered`
+puts each after the packages of the project it depends on by path, keeping the listed order otherwise, or gives the
+packages of a cycle (`NYX0027`). `Project.tryAt` decides whether a path names a project: a `.nyxproj` file, or a
+directory that has one and no `.nyxp`, so a package's directory stays the package's.
+
+The commands meet a project in `ProjectCommands.cs`. `nanyx check`, `build`, `test` and `pull` each start with
+`ForEachMember`, which, for a project, calls the command itself on each package's directory in turn, with the same
+options, and returns the first failure's exit code once every package has had its turn; a package's own directory names
+no project, so the command goes on as before. `nanyx run` and `nanyx run --watch` start with `RunTarget`, which puts the
+directory of the package the project's `run` names in place of the project's, before anything watches it.
