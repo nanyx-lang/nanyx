@@ -55,34 +55,58 @@ module internal UseDischarge =
             | _ -> false
         | _ -> false
 
+    /// Whether `ctx` is the standard library's `Async`, which a function requires to wait.
+    let private isAsync (state: InferState) (ctx: Ty) : bool =
+        match ctx with
+        | FunctionContexts.PlainContext name ->
+            state.TypeDefs
+            |> Map.tryFind name
+            |> Option.exists (fun info -> info.IsContext && info.Name = "Async" && info.Home = StandardLibraryModule ModuleOrigin.asyncName)
+        | _ -> false
+
+    /// The error for `value`, a function of the type `given` that waits, given in a `use` for the member `name`, whose
+    /// type `memberTy` does not require `Async`.
+    let private waitsWhereMemberDoesNot (name: Identifier) (value: Expression) (given: Ty) (memberTy: Ty) =
+        let shown = Unifier.tyToDisplayString Ascii
+        Diagnostics.at DiagnosticCodes.ContextsNotAllowed value.Span
+            $"'{name}' is given '{shown given}', which waits, but its type '{shown memberTy}' does not require 'Async', so what calls it would not wait for it: write `[Async]` on the member's type, as in `{name}: [Async] ...`"
+
     /// The input of `call`, which makes a context whose members are `underlying` from `args`, as one that fits it:
     /// `inputTy`, the type of the arguments, with each member that a `use` gives a lambda, or a function by its name,
     /// taking the contexts the member's type declares. And `state` with the contexts those functions need besides used
     /// where the `use` is written, as a call there would use them. A lambda is checked against the contexts in `env`
     /// where it is made; a function named needs an instance of each in scope there, or it keeps its type. A member whose
     /// type has a context variable keeps the function's type, which binds the variable. Any other call keeps `inputTy`,
-    /// so a function that needs more is NYX0227 there.
+    /// so a function that needs more is NYX0227 there. So is a function that waits, given for a member whose type does
+    /// not require `Async`: whoever calls the member through the instance would not wait for it (#3491).
     let fit (env: TypeEnv) (state: InferState) (call: Expression) (underlying: Ty) (args: Expression list) (inputTy: Ty) : Ty * InferState =
         match args, recordFieldsOf (resolveSoFar state inputTy), recordFieldsOf underlying with
         | [ Kind (RecordExpr fields) ], Some given, Some members when state.UseInstances.Contains call.Id ->
             let functions =
                 fields
                 |> List.choose (function
-                    | NamedField(name, Kind (Lambda _)) -> Some (name, true)
-                    | NamedField(name, Kind (IdentifierExpr _)) -> Some (name, false)
+                    | NamedField(name, (Kind (Lambda _) as value)) -> Some (name, value, true)
+                    | NamedField(name, (Kind (IdentifierExpr _) as value)) -> Some (name, value, false)
                     | _ -> None)
-            let fitted, extras =
+            let fitted, extras, state =
                 functions
-                |> List.fold (fun (fitted: Map<string, Ty>, extras) (name, isLambda) ->
+                |> List.fold (fun (fitted: Map<string, Ty>, extras, state) (name, value, isLambda) ->
                     match fitted |> Map.tryFind name |> Option.map Unifier.unalias, members |> Map.tryFind name |> Option.map Unifier.unalias with
-                    | Some (TyFunc(input, output, needs)), Some (TyFunc(_, _, declared)) when declared |> List.forall (function TyVar _ -> false | _ -> true) ->
+                    | Some (TyFunc(input, output, needs) as given), Some (TyFunc(_, _, declared) as memberTy) when declared |> List.forall (function TyVar _ -> false | _ -> true) ->
                         let declared = declared |> List.map (resolveSoFar state)
                         let more = needs |> List.map (resolveSoFar state) |> List.filter (fun ctx -> not (List.contains ctx declared))
-                        if isLambda || more |> List.forall (inScope env state) then
-                            fitted |> Map.add name (TyFunc(input, output, declared)), extras @ more
+                        if more |> List.exists (isAsync state) then
+                            // It fails where it is given, and the trap in its place, like the instance, is of the
+                            // member's type, so the backend has no function that waits to hold as one that doesn't.
+                            let error = waitsWhereMemberDoesNot name value (resolveSoFar state given) (resolveSoFar state memberTy)
+                            let fittedTy = TyFunc(input, output, declared)
+                            let failed = FailedCalls.failed value [ error ] { state with ExprTypes = state.ExprTypes |> Map.add value.Id fittedTy }
+                            fitted |> Map.add name fittedTy, extras, failed
+                        elif isLambda || more |> List.forall (inScope env state) then
+                            fitted |> Map.add name (TyFunc(input, output, declared)), extras @ more, state
                         else
-                            fitted, extras
-                    | _ -> fitted, extras) (given, [])
+                            fitted, extras, state
+                    | _ -> fitted, extras, state) (given, [], state)
             TyRecord(fitted, FieldOrder(fields |> List.choose (function NamedField(name, _) -> Some name | PositionalField _ -> None))),
             LambdaContexts.recordUnsupplied env (List.distinct extras) state
         | _ -> inputTy, state

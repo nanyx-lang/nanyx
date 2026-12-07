@@ -1886,6 +1886,10 @@ def pass: ([Console] int -> int) -> int = { f -> runPure(f) }  -- error NYX0227:
 To fix it, write the contexts the function may require on the type expected, as in `([Console] int -> int)`, or a
 context variable for any, as in `[c] (int -> int)`.
 
+A `use` may give a member a function that needs more contexts than the member's type writes, but not one that waits:
+a function that requires `Async`, given for a member whose type doesn't, is this error at the function, since what
+calls the member would not wait for it. Write `[Async]` on the member's type.
+
 The same goes for a value of a type generic in contexts (see
 [Types generic in contexts](../advanced/contexts#types-generic-in-contexts)): a `[Console] Thunk(int)` given where a
 `Thunk(int)` is expected is an error, as its functions require `Console`. So are two such values that must be the
