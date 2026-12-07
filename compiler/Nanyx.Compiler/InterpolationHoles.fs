@@ -127,9 +127,33 @@ module InterpolationHoles =
     /// What to do about the missing `ToString` of `part`, a type variable of the function `defName` (if it is in one):
     /// add it to the function's type, or, where the type writes only contexts and has `ToString` of a variable written
     /// the same already, write the parameters' types, which that variable is not.
+    /// The one type the type of the def `name`, as it writes it, names that has a storage it doesn't write (see
+    /// `TypeDefInfo.WrittenParameters`), with the arguments it writes, where `part`, the type `ToString` is needed of, is a
+    /// variable the def doesn't name, as such a storage is (#3984). None for any other.
+    let private withHiddenStorage (state: InferState) (name: Identifier) (part: Ty) : (string * int) option =
+        let hasHidden (typeName: string) (written: int) =
+            TypeResolution.tryFindTypeDef typeName state
+            |> Option.exists (fun info -> info.WrittenParameters = written && info.Parameters.Length > written)
+        let rec occurrences (t: TypeExpr) : (string * int) list =
+            match t.Kind with
+            | TypeName typeName when hasHidden typeName 0 -> [ typeName, 0 ]
+            | TypeApply(typeName, args) when hasHidden typeName args.Length -> (typeName, args.Length) :: (args |> List.collect occurrences)
+            | _ -> TypeExpr.children t |> List.collect occurrences
+        match part, state.WrittenTypes |> Map.tryFind name with
+        | TyVar { Name = None }, Some written ->
+            match occurrences written |> List.distinct with
+            | [ only ] -> Some only
+            | _ -> None
+        | _ -> None
+
     let private toStringAdvice (state: InferState) (part: Ty) (defName: Identifier option) =
         let partText = display part
         match defName with
+        | Some name when (withHiddenStorage state name part).IsSome ->
+            let typeName, written = (withHiddenStorage state name part).Value
+            let shown = if written = 0 then typeName else typeName + "(...)"
+            let arguments = if written = 0 then partText else "..., " + partText
+            $": '{partText}' is the storage of a field of '{typeName}' declared at a dimension alone, which '{shown}' doesn't write: write it in the type of '{name}', as `{typeName}({arguments})`, and add [ToString({partText})] to that type"
         | Some name when ContextFixes.writesOnContextsAlone state name context partText ->
             $": the '{partText}' in 'ToString({partText})' in the type of '{name}' is not the type of this value, because that type writes no parameters: write the type of the parameter, as in '[ToString({partText})] {partText} -> ...'"
         | Some name -> $": add [ToString({partText})] to the type of '{name}'"
@@ -163,7 +187,7 @@ module InterpolationHoles =
     /// not have it written already (see `toStringAdvice`).
     let addToStringFix (state: InferState) (part: Ty) (defName: Identifier option) (diagnostic: Diagnostic) =
         match defName with
-        | Some name when not (ContextFixes.writesOnContextsAlone state name context (display part)) ->
+        | Some name when not (ContextFixes.writesOnContextsAlone state name context (display part)) && (withHiddenStorage state name part).IsNone ->
             ContextFixes.withAddToType state name $"ToString({display part})" diagnostic
         | _ -> diagnostic
 

@@ -58,6 +58,7 @@
     <Compile Include="Features\Units\UnitDeclarationTests.fs" />
     <Compile Include="Features\Units\StorageAndDisplayUnitTests.fs" />
     <Compile Include="Features\Units\DimensionTypeTests.fs" />
+    <Compile Include="Features\Units\DimensionFieldTests.fs" />
     <Compile Include="Features\Units\MeasuredArithmeticTests.fs" />
     <Compile Include="Features\Units\MeasuredConversionTests.fs" />
     <Compile Include="Features\Units\MeasuredDisplayTests.fs" />

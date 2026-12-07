@@ -625,12 +625,10 @@ module Unifier =
                 | TyVar v -> TyVar { v with Name = None }
                 | other -> other)
 
-    /// `ty` as `tyToString` writes it, with a spread written in `notation`, the associated types of the contexts of
-    /// `typeDefs` written by name, and a union that holds all the tags of a union alias of `typeDefs` written with its
-    /// name (see `TypePrinting.printTy`).
-    let private printIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (ty: Ty) : string =
-        let spread = match notation with Unicode -> "…" | Ascii | Source -> "..."
-        printTy (printingFor spread (associatedIn typeDefs) (unionAliasesIn typeDefs) ty) true ty
+    /// `ty` as `tyToString` writes it, with a spread written in `notation`, and the names of `typeDefs`, with a type's
+    /// argument it doesn't write written where `contextVars` name it (see `TypePrinting.printWithTypeDefs`).
+    let private printIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (contextVars: Set<string>) (ty: Ty) : string =
+        printWithTypeDefs typeDefs (match notation with Unicode -> "…" | Ascii | Source -> "...") contextVars ty
 
     /// `ty` for a reader, in `notation`, with the variables the compiler made up named as `displayRenaming`
     /// describes, a rest that appears nowhere else written as a bare spread: `(name: α, …)`, `#some(α) | …`, and the
@@ -640,7 +638,7 @@ module Unifier =
     let tyToDisplayStringIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (ty: Ty) : string =
         let ty = apply (associatedRenamingIn typeDefs notation ty) ty
         let ty = apply (associatedNaming typeDefs ty) ty
-        printIn typeDefs notation (apply (displayRenaming notation (loneRests notation ty) ty) ty)
+        printIn typeDefs notation Set.empty (apply (displayRenaming notation (loneRests notation ty) ty) ty)
 
     /// `ty` for a reader, as `tyToDisplayStringIn` writes it, where no context has associated types and no union has an
     /// alias.
@@ -664,7 +662,8 @@ module Unifier =
         let named = associatedNaming typeDefs (TyApply("", tys))
         let tys = tys |> List.map (apply named)
         let renamed = displayRenaming notation (loneAcross notation tys) (TyApply("", tys))
-        tys |> List.map (apply renamed >> printIn typeDefs notation)
+        let tys = tys |> List.map (apply renamed)
+        tys |> List.map (printIn typeDefs notation (namedByContextsIn typeDefs tys))
 
     /// The text of a message `text` writes, given how to write each type it names: as hover writes them, in `Unicode`,
     /// with the types named together (see `tysToDisplayStringsIn`), so that a variable the compiler made up is `α` in
@@ -694,7 +693,7 @@ module Unifier =
         let renamed = displayRenaming notation lone (TyApply("", tys))
         varsInPrintOrder (TyApply("", tys))
         |> List.filter (fun v -> not (lone.Contains v.Id))
-        |> List.map (fun v -> v, printIn Map.empty notation (apply renamed (TyVar v)))
+        |> List.map (fun v -> v, printIn Map.empty notation Set.empty (apply renamed (TyVar v)))
 
     /// The rest variables of `ty` that only stand for tags it gives out: ones that appear in no function's input.
     /// Nothing can add a tag to such a union, so it has no more tags than those written: its rest is empty. In
