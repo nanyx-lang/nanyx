@@ -471,7 +471,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   /**
    * Runs what `request` chooses continuously, until `token` is cancelled, as the Testing view's eye button asks: for each
    * script or package it chooses from, live mode's task for its tests runs once and then on each save, running what the
-   * change reaches, and reports, as runs of `request`, only the tests it includes.
+   * change reaches, and reports, each run a run of its own, only the tests it includes.
    */
   private async runContinuously(request: vscode.TestRunRequest, token: vscode.CancellationToken): Promise<void> {
     const runner = this.continuousRunner;
@@ -824,9 +824,14 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
           return;
         }
         const items = new Map(found.names.map((name) => [name, this.itemOf(found.root, name)] as const));
-        // A continuous run's request, if one is on, which its runs belong to, or else one of live mode's own.
+        // A request of its own for each run, of what the continuous run on includes, if one is on, or else of the tests.
+        // Not the continuous run's own request: VS Code keeps one result for a request until its run handler returns,
+        // which a continuous run's doesn't while the eye is on, and each run made with it is a task of that result, whose
+        // state for a test is the worst any task gave it, so that a test failed once would stay failed.
         const serving = continuous();
-        const request = serving?.request ?? new vscode.TestRunRequest([...items.values()].filter((item): item is vscode.TestItem => item !== undefined));
+        const request = serving
+          ? new vscode.TestRunRequest(serving.request.include, serving.request.exclude, serving.request.profile)
+          : new vscode.TestRunRequest([...items.values()].filter((item): item is vscode.TestItem => item !== undefined));
         const run = this.controller.createTestRun(request, `Live: ${path.basename(file)}`, false);
         items.forEach((item) => item && run.enqueued(item));
         current = {

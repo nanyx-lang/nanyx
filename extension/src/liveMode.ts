@@ -623,8 +623,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
   /**
    * Starts live mode's task for the tests of `subject`, of `target`: the whole script or package when `wholeTarget`, or
    * else a file, running what a change reaches when `impacted`. A task running already for them is kept, brought to the
-   * front if `reveal`. Each run is a run of the Testing view: of the continuous run on, if there is one, or else live
-   * mode's own.
+   * front if `reveal`. Each run is a run of the Testing view of its own: of what the continuous run on includes, if
+   * there is one, or else of the tests.
    */
   private async startTestsTask(target: LiveTarget, subject: string, wholeTarget: boolean, impacted: boolean, reveal: boolean): Promise<void> {
     const executable = this.compiler();
