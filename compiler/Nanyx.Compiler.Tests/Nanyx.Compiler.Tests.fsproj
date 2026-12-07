@@ -244,6 +244,7 @@
     <Compile Include="Features\Matches\UnitPatternTests.fs" />
     <Compile Include="Features\Matches\PatternErrorTests.fs" />
     <Compile Include="Features\Matches\PositionalPayloadPatternTests.fs" />
+    <Compile Include="Features\Matches\PayloadCountPatternTests.fs" />
     <Compile Include="Features\Matches\UnknownTagArmTests.fs" />
     <Compile Include="Features\Matches\IsExpressionTests.fs" />
     <Compile Include="Features\Matches\StringPatternTests.fs" />
