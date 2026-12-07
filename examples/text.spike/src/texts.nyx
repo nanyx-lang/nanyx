@@ -45,15 +45,22 @@ def widthsOf: list(int) -> list(int) = { bounds ->
     | _ -> []
 }
 
---| The width in `widths` that most of them have.
+--| `counts`, each a width and how many graphemes have it, with one more of `width`.
+def countedWith: list((int, int)), int -> list((int, int)) = { counts, width ->
+  match counts
+    | [] -> [(width, 1)]
+    | [(w, n), ...rest] -> if w == width
+      then [(w, n + 1), ...rest]
+      else [(w, n), ...countedWith(rest, width)]
+}
+
+--| The width in `widths` that most of them have. A chunk has few different widths, so counting
+  each into a short list takes time in proportion to its length.
 def commonest: list(int) -> int = { widths ->
   list.fold(
-    widths
+    list.fold(widths, [], countedWith)
     (width = 0, count = 0)
-    { best, width ->
-      def count = list.length(list.filter(widths, { w -> w == width }))
-      if count > best.count then (width = width, count = count) else best
-    }
+    { best, (width, count) -> if count > best.count then (width = width, count = count) else best }
   ).width
 }
 

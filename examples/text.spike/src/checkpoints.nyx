@@ -1,0 +1,85 @@
+--| `CheckpointText`, the layout the spike compares `Text` with: it keeps only the byte at which every
+  [`every`]th grapheme starts, so its index is 4 bytes for each of them, and finds a grapheme by
+  walking from the checkpoint before it, segmenting as it goes, past fewer than [`every`] graphemes.
+module checkpoints
+
+import (
+  graphemes as graphemes
+  texts as texts & (Text)
+)
+
+--| How many graphemes apart the checkpoints are.
+export def every: int = 64
+
+--| Text as a string, its bytes to segment, the byte at which every [`every`]th grapheme starts, and
+  how many graphemes it has.
+export type CheckpointText = private (
+  text: string
+  bytes: Array(U8)
+  checkpoints: array(int)
+  length: int
+)
+
+--| Every [`every`]th of `starts`, from the `k`th on, in front of `kept`, last first.
+def everyFrom: list(int), int, list(int) -> list(int) = { starts, k, kept ->
+  match starts
+    | [] -> kept
+    | [start, ...rest] -> everyFrom(rest, k + 1, if k % every == 0 then [start, ...kept] else kept)
+}
+
+--| The text of `s`, segmented once, now, to find its checkpoints.
+export def CheckpointText.fromString: string -> CheckpointText = { s ->
+  def starts = graphemes.starts(s)
+
+  CheckpointText(
+    text = s
+    bytes = s \toUtf8
+    checkpoints = array.fromList(list.reverse(everyFrom(starts, 0, [])))
+    length = list.length(starts)
+  )
+}
+
+--| How many graphemes `t` has.
+export def CheckpointText.length: CheckpointText -> int = { t ->
+  t.length
+}
+
+--| The byte at which the grapheme `steps` after the one that starts at byte `at` of `bytes` starts.
+def walked: Array(U8), int, int -> int = { bytes, at, steps ->
+  if steps <= 0 then at else walked(bytes, graphemes.nextStart(bytes, at), steps - 1)
+}
+
+--| Grapheme `i` of `t`, counting from 0, as a string.
+export def CheckpointText.at: CheckpointText, int -> #some(string) | #notFound = { t, i ->
+  if i < 0 or i >= t.length then #notFound else
+    match array.at(t.checkpoints, i // every)
+      | #notFound -> #notFound
+      | #some(checkpoint) ->
+        def start = walked(t.bytes, checkpoint, i % every)
+        def stop = graphemes.nextStart(t.bytes, start)
+        #some(string.substring(t.text, start = start, length = stop - start))
+}
+
+--| How many bytes `t`'s index would take in a real implementation: 4 for each checkpoint.
+export def CheckpointText.indexBytes: CheckpointText -> int = { t ->
+  4 * array.length(t.checkpoints)
+}
+
+-- Tests -----------------------------------------------------------------------------------------
+
+@test
+def `a checkpoint text finds the same graphemes as a chunked one` = {
+  for [
+    "Le café crème à Noël, "
+    "मैं काँच खा सकता हूँ। "
+    "lol 😂 see 👍🏽 and 🇬🇧 then 👨‍👩‍👧, "
+  ] | sample ->
+    def s = string.repeat(sample, 12)
+    def t = CheckpointText.fromString(s)
+    def expected = Text.graphemes(Text.fromString(s))
+
+    assert(CheckpointText.length(t) == list.length(expected))
+
+    for list.zip(list.init(list.length(expected), { i -> i }), expected) | (i, grapheme) ->
+      assert(CheckpointText.at(t, i) == #some(grapheme))
+}

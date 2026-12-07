@@ -423,6 +423,7 @@
     <Compile Include="Features\Tests\CoverageTests.fs" />
     <Compile Include="Features\Tests\ImpactedTests.fs" />
     <Compile Include="Features\Tests\DocTestTests.fs" />
+    <Compile Include="Features\Text\TextSpikeWork.fs" />
     <Compile Include="E2E\E2ETests.fs" />
   </ItemGroup>
 

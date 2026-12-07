@@ -35,7 +35,7 @@ let ``examples/text.spike, the spike of Text, passes its tests`` () =
     copyExample "text.spike" directory.Path
     let outcome = nanyxIn directory.Path [ "test" ]
     Assert.True((outcome.ExitCode = 0), $"nanyx test failed:\n{outcome.StandardOutput}\n{outcome.StandardError}")
-    Assert.Contains("10 passed", outcome.StandardOutput)
+    Assert.Contains("12 passed", outcome.StandardOutput)
 
 [<Fact>]
 let ``examples/counter, a browser app, builds to a module with the page that runs it beside it`` () =

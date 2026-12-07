@@ -1,5 +1,6 @@
 --| Grapheme segmentation, a simplified form of the extended grapheme cluster rules of Unicode's
-  UAX #29. Each code point gets a grapheme break property from a small table of ranges, which covers
+  UAX #29. Each code point gets a grapheme break property from a small sorted table of ranges, searched
+  by halves, which covers
   Latin, Greek, Cyrillic, Hebrew, Arabic and Devanagari combining marks, Hangul, regional indicators,
   emoji and their modifiers, but not all of Unicode. The rules are GB3 to GB13, but for GB9b
   (`Prepend`) and GB9c (Indic conjuncts), so a Devanagari conjunct such as "क्ष" is two graphemes
@@ -22,13 +23,6 @@ export type Property =
   | #lvt
   | #pictographic
   | #other
-
---| Whether `cp` is in one of `ranges`, each the first and last code point of a range.
-def inRanges: int, list((int, int)) -> bool = { cp, ranges ->
-  match ranges
-    | [] -> false
-    | [(first, last), ...rest] -> cp >= first and cp <= last or inRanges(cp, rest)
-}
 
 --| The code points whose property is `Extend`, as ranges.
 def extendRanges: list((int, int)) = [
@@ -55,11 +49,6 @@ def extendRanges: list((int, int)) = [
   (0xE0100, 0xE01EF)
 ]
 
---| Whether `cp` is in one of the ranges of combining marks that extend the grapheme before them.
-def isExtend: int -> bool = { cp ->
-  inRanges(cp, extendRanges)
-}
-
 --| The code points whose property is `SpacingMark`, as ranges.
 def spacingMarkRanges: list((int, int)) = [
   (0x0903, 0x0903)
@@ -69,12 +58,8 @@ def spacingMarkRanges: list((int, int)) = [
   (0x094E, 0x094F)
 ]
 
---| Whether `cp` is a Devanagari vowel sign or mark that is written beside the letter before it.
-def isSpacingMark: int -> bool = { cp ->
-  inRanges(cp, spacingMarkRanges)
-}
-
---| The code points that are `Extended_Pictographic`, as ranges.
+--| The code points that are `Extended_Pictographic`, as ranges, but for the regional indicators and
+  emoji modifiers among them, which have properties of their own.
 def pictographicRanges: list((int, int)) = [
   (0x00A9, 0x00A9)
   (0x00AE, 0x00AE)
@@ -92,13 +77,57 @@ def pictographicRanges: list((int, int)) = [
   (0x303D, 0x303D)
   (0x3297, 0x3297)
   (0x3299, 0x3299)
-  (0x1F000, 0x1FAFF)
+  (0x1F000, 0x1F1E5)
+  (0x1F200, 0x1F3FA)
+  (0x1F400, 0x1FAFF)
   (0x1FC00, 0x1FFFD)
 ]
 
---| Whether `cp` is an emoji or a symbol that can start an emoji sequence (`Extended_Pictographic`).
-def isPictographic: int -> bool = { cp ->
-  inRanges(cp, pictographicRanges)
+--| A range of code points and their property.
+type Range = (first: int, last: int, property: Property)
+
+--| Each of `ranges` as a [`Range`] of `property`.
+def rangesOf: list((int, int)), Property -> list(Range) = { ranges, property ->
+  list.map(ranges, { (first, last) -> Range(first = first, last = last, property = property) })
+}
+
+--| Every range of code points whose property is not `Other`, from `U+0300` on, sorted by their first
+  code point. They do not overlap, so the last range that starts at or before a code point is the
+  only one it can be in.
+def table: array(Range) =
+  array.fromList(
+    list.sortBy(
+      list.flatten(
+        [
+          rangesOf(extendRanges, #extend)
+          rangesOf(spacingMarkRanges, #spacingMark)
+          rangesOf(pictographicRanges, #pictographic)
+          rangesOf([(0x200D, 0x200D)], #zwj)
+          rangesOf([(0x1F1E6, 0x1F1FF)], #regionalIndicator)
+          rangesOf([(0x1100, 0x115F)], #l)
+          rangesOf([(0x1160, 0x11A7)], #v)
+          rangesOf([(0x11A8, 0x11FF)], #t)
+        ]
+      )
+      { range -> range.first }
+    )
+  )
+
+--| The property of `cp`, from the ranges of [`table`] from `low` up to, not including, `high`, the
+  last of which to start at or before `cp` is the one it can be in.
+def search: int, int, int -> Property = { cp, low, high ->
+  if high - low <= 1 then
+    match array.at(table, low)
+      | #some(range) -> (if cp >= range.first and cp <= range.last then range.property else #other)
+      | #notFound -> #other
+  else
+    def middle = (low + high) // 2
+
+    match array.at(table, middle)
+      | #some(range) -> (if range.first <= cp
+        then search(cp, middle, high)
+        else search(cp, low, middle))
+      | #notFound -> #other
 }
 
 --| The grapheme break property of the code point `cp`.
@@ -111,23 +140,9 @@ export def propertyOf: int -> Property = { cp ->
         then #control
         else if cp < 0x0300
           then (if cp == 0x00A9 or cp == 0x00AE then #pictographic else #other)
-          else if cp == 0x200D
-            then #zwj
-            else if cp >= 0x1F1E6 and cp <= 0x1F1FF
-              then #regionalIndicator
-              else if isExtend(cp)
-                then #extend
-                else if isSpacingMark(cp)
-                  then #spacingMark
-                  else if cp >= 0x1100 and cp <= 0x115F
-                    then #l
-                    else if cp >= 0x1160 and cp <= 0x11A7
-                      then #v
-                      else if cp >= 0x11A8 and cp <= 0x11FF
-                        then #t
-                        else if cp >= 0xAC00 and cp <= 0xD7A3
-                          then (if (cp - 0xAC00) % 28 == 0 then #lv else #lvt)
-                          else if isPictographic(cp) then #pictographic else #other
+          else if cp >= 0xAC00 and cp <= 0xD7A3
+            then (if (cp - 0xAC00) % 28 == 0 then #lv else #lvt)
+            else search(cp, 0, array.length(table))
 }
 
 --| Whether `p` breaks a grapheme on both sides of it (GB4 and GB5).
@@ -217,6 +232,45 @@ export def starts: string -> list(int) = { s ->
   list.reverse(startsFrom(s \toUtf8, 0, #control, 0, false, []))
 }
 
+--| The byte at which the grapheme after the one that starts at byte `at` of `bytes` starts, or the
+  length of `bytes`, walking from `at` while the code points before it, of property `before`, do
+  not break. `regionalIndicators` and `inEmoji` are as [`breaksBetween`] takes them.
+def endFrom
+  : Array(U8), int, Property, int, bool -> int
+  = { bytes, at, before, regionalIndicators, inEmoji ->
+    if at >= array.length(bytes) then at else
+      def length = sequenceLength(byteAt(bytes, at))
+      def after = propertyOf(codePointAt(bytes, at, length))
+
+      if breaksBetween(before, after, regionalIndicators, inEmoji)
+        then at
+        else endFrom(
+          bytes
+          at + length
+          after
+          (if after == #regionalIndicator then regionalIndicators + 1 else 0)
+          if after == #pictographic
+            then true
+            else if after == #extend or after == #zwj then inEmoji else false
+        )
+  }
+
+--| The byte at which the grapheme after the one that starts at byte `at` of `bytes` starts, or the
+  length of `bytes`. `at` must start a grapheme: no rule looks further back than the grapheme it is
+  in, so the walk needs nothing from before it.
+export def nextStart: Array(U8), int -> int = { bytes, at ->
+  def length = sequenceLength(byteAt(bytes, at))
+  def first = propertyOf(codePointAt(bytes, at, length))
+
+  endFrom(
+    bytes
+    at + length
+    first
+    (if first == #regionalIndicator then 1 else 0)
+    first == #pictographic
+  )
+}
+
 -- Tests -----------------------------------------------------------------------------------------
 
 @test
@@ -225,6 +279,17 @@ def `combining marks, emoji sequences, flags and CRLF are each one grapheme` = {
   assert(starts("👍🏽!") == [0, 8])
   assert(starts("👨‍👩‍👧!") == [0, 18])
   assert(starts("\r\nx") == [0, 2])
+}
+
+@test
+def `the next grapheme starts where the segmenter says it does` = {
+  def s = "e\u{301}🇬🇧🇫🇷👨‍👩‍👧x\r\n"
+  def bytes = s \toUtf8
+
+  assert(
+    list.map(starts(s), { at -> nextStart(bytes, at) }) ==
+      list.skip(starts(s), 1) ++ [string.length(s)]
+  )
 }
 
 @test
