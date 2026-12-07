@@ -8,6 +8,7 @@ open Xunit
 open Parser.Program
 open Nanyx.Formatter
 open Nanyx.Parser
+open Nanyx.Formatter.Tests.TestHelpers
 
 let private repositoryRoot = Corpus.repositoryRoot
 
@@ -97,21 +98,30 @@ let private docsPrograms =
         |> List.filter (fun piece -> piece.Origin = Corpus.DocBlock "" && not (piece.Source.Contains "-- error"))
         |> List.map (fun piece -> piece.Name, piece.Source)
 
-[<Fact>]
-/// The examples, the docs site's home page's examples (docs/src/home) and the docs' code blocks.
-let ``The examples and the docs' code blocks are formatted`` () =
-    let examples =
-        [ "examples"; Path.Combine("docs", "src", "home") ]
-        |> List.collect (fun directory ->
-            Directory.EnumerateFiles(Path.Combine(repositoryRoot, directory), "*.nyx", SearchOption.AllDirectories) |> List.ofSeq)
-    let unformattedExamples =
-        FormatCommand.run Settings.forFile FormatCommand.Check examples
+/// What `nanyx format --check` finds wrong with the files under `directories` of `root`, each `.nyx` file and `.nyxp`
+/// manifest, by its path from `root`.
+let private unformattedUnder (root: string) (directories: string list) =
+    match FormatCommand.findFiles root directories with
+    | Result.Error message -> [ message ]
+    | Result.Ok files ->
+        FormatCommand.run Settings.forFile FormatCommand.Check files
         |> List.choose (fun (file, result) ->
             match result with
-            | FormatCommand.Changed -> Some $"{Path.GetRelativePath(repositoryRoot, file)}: not formatted; run nanyx format on it"
+            | FormatCommand.Changed -> Some $"{Path.GetRelativePath(root, file)}: not formatted; run nanyx format on it"
             | FormatCommand.Failed (FormatCommand.NotParsed _)
             | FormatCommand.Unchanged -> None
-            | FormatCommand.Failed failure -> Some $"{Path.GetRelativePath(repositoryRoot, file)}: %A{failure}")
+            | FormatCommand.Failed failure -> Some $"{Path.GetRelativePath(root, file)}: %A{failure}")
+
+[<Fact>]
+let ``An unformatted manifest among the examples is reported by its name`` () =
+    let manifest = "package = (name = \"demo\", version = \"0.1.0\",   sources = [\"src/**/*.nyx\"])\n"
+    let root = directoryWith [ Path.Combine("examples", "demo", "demo.nyxp"), manifest ]
+    Assert.Equal<string list>([ $"""{Path.Combine("examples", "demo", "demo.nyxp")}: not formatted; run nanyx format on it""" ], unformattedUnder root [ "examples" ])
+
+[<Fact>]
+/// The examples, with their manifests, the docs site's home page's examples (docs/src/home) and the docs' code blocks.
+let ``The examples and the docs' code blocks are formatted`` () =
+    let unformattedExamples = unformattedUnder repositoryRoot [ "examples"; Path.Combine("docs", "src", "home") ]
     let unformattedBlocks =
         docsPrograms.Value
         |> List.choose (fun (name, source) ->
