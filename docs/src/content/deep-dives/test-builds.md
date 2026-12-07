@@ -249,6 +249,12 @@ library's files. The prelude's import nothing, and their tests are shown by what
 the package's root, so a place is named `nanyx/list.nyx` either way. `StandardLibraryDocTests.fs` runs them, and each
 shipped package's, in CI.
 
+Every example in a doc comment is a test or a fragment. `DocTests.unmarkedFences` finds a block fenced ```` ```nanyx ````
+alone, which `nanyx stdlib-docs` warns about in the library and the shipped packages (`StandardLibraryDocs.unmarkedExamples`),
+and a test keeps them free of; the official linter's `unmarkedDocExamples` reports one in any module. The docs site labels
+each block fenced ```` ```nanyx test ```` as checked, or not run until its issue is fixed when it is marked `skip=#<issue>`
+(`site/tested-examples.mjs`), on a standard-library page's reference as anywhere else.
+
 # The runner
 
 `WasmTester.run`, in the runtime, runs the tests of a test build. It compiles the module once, with Wasmtime's epoch

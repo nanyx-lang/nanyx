@@ -148,6 +148,12 @@ package = (
         severity = #error
         description = "A set literal with two equal items, such as `[#read, #read]` where a `set` is expected, or a map literal with two equal keys, such as `[\"a\" => 1, \"a\" => 2]`, where the later entry replaces the earlier. Only constants are compared: literals, and tags whose payloads are constants."
       )
+      (
+        id = "unmarkedDocExamples"
+        title = "Example in a doc comment neither a test nor a fragment"
+        severity = #warning
+        description = "A code block in a doc comment fenced ```nanyx with nothing after it. Fence an example ```nanyx test, and `nanyx test` runs it, so it stays true, or ```nanyx fragment, for one that isn't run."
+      )
     ]
   )
 )

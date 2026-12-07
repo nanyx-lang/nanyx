@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.76",
+  "version": "0.9.77",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -247,6 +247,10 @@
         "command": "nanyx.traces.refresh",
         "title": "Nanyx: Refresh traces",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "nanyx.toggleCoverage",
+        "title": "Nanyx: Show or hide test coverage"
       }
     ],
     "keybindings": [
@@ -499,6 +503,11 @@
           "type": "string",
           "default": "",
           "markdownDescription": "The address `nanyx run` serves the browser app at whose timeline the **Timeline** view shows, as `http://localhost:3000/`. Empty, it is the address live mode's task serves the app at, or else the browser host's, `http://localhost:3000/`. **Nanyx: Set the address of the Timeline's app** sets it."
+        },
+        "nanyx.testing.coverage": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Record which lines each test runs (`nanyx test --coverage`) when tests run from the Testing view or in live mode, and mark each line beside it: green when only passing tests ran it, red when a failing test ran it, grey when no test ran it, and a cross where a test failed. **Run with Coverage** records it whatever this says, and fills VS Code's own coverage view too. Needs compiler 0.79.0 or later."
         }
       }
     },
@@ -531,6 +540,36 @@
           "light": "editorInlayHint.background",
           "highContrast": "editorInlayHint.background",
           "highContrastLight": "editorInlayHint.background"
+        }
+      },
+      {
+        "id": "nanyx.coveragePassed",
+        "description": "The mark in the overview ruler of a line only passing tests ran.",
+        "defaults": {
+          "dark": "#3FB950",
+          "light": "#1A7F37",
+          "highContrast": "#3FB950",
+          "highContrastLight": "#1A7F37"
+        }
+      },
+      {
+        "id": "nanyx.coverageFailed",
+        "description": "The mark in the overview ruler of a line a failing test ran, and of a line a test failed at.",
+        "defaults": {
+          "dark": "#F85149",
+          "light": "#CF222E",
+          "highContrast": "#F85149",
+          "highContrastLight": "#CF222E"
+        }
+      },
+      {
+        "id": "nanyx.coverageNotRun",
+        "description": "The mark in the overview ruler of a line that can run and that no test ran.",
+        "defaults": {
+          "dark": "#8B949E80",
+          "light": "#6E778180",
+          "highContrast": "#8B949E80",
+          "highContrastLight": "#6E778180"
         }
       }
     ],

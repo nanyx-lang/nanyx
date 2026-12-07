@@ -15,6 +15,7 @@ import { sectionRedirects } from "./site/sections.mjs";
 import { unpackPlaygroundCompiler } from "./site/playground-compiler.mjs";
 import { unpackDemos } from "./site/demos.mjs";
 import { rehypePlaygroundReload, remarkPlaygroundLinks } from "./site/playground-examples.mjs";
+import { remarkTestedExamples } from "./site/tested-examples.mjs";
 
 export default defineConfig({
   site: "https://nanyx.dev",
@@ -57,7 +58,7 @@ export default defineConfig({
   ],
   markdown: {
     processor: unified({
-      remarkPlugins: [remarkPlaygroundLinks],
+      remarkPlugins: [remarkPlaygroundLinks, remarkTestedExamples],
       rehypePlugins: [
         rehypeShiftHeadings,
         rehypeDiagnosticCodeIds,

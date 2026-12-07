@@ -8,13 +8,6 @@ using NyxCompiler;
 using Transpiler.Wasm;
 
 /// <summary>
-/// How <c>nanyx run</c> records its run, to the file <paramref name="Record"/>, or replays the recording
-/// <paramref name="Replay"/> (see <c>RecordedImports</c>), going on live where the program diverges from it when
-/// <paramref name="Live"/> is set.
-/// </summary>
-internal sealed record RecordMode(string? Record, string? Replay, bool Live = false);
-
-/// <summary>
 /// <c>nanyx run --record</c> and <c>--replay</c>: the run's calls of WASI written to a file as it runs, and a run
 /// answered from such a file instead, which reads what the recorded run read, whatever is there now.
 /// </summary>

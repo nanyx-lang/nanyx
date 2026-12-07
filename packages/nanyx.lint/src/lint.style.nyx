@@ -1,5 +1,5 @@
---| The rules about how code is written: `semicolons`, `strayDocComments`, `useInBraces` and
-  `shadowedPreludeNames`.
+--| The rules about how code is written: `semicolons`, `strayDocComments`, `unmarkedDocExamples`,
+  `useInBraces` and `shadowedPreludeNames`.
 module lint.style
 
 import (
@@ -218,6 +218,57 @@ export def shadowedPreludeNames: [Analysis] Module -> list(Report) = { _ ->
           else
             #skip
         | #none -> #skip
+    }
+  )
+}
+
+--| Whether `line`, a line of a doc comment, is the opening fence of an example that is neither a
+  test nor a fragment: ```` ```nanyx ```` with nothing after it.
+def isUnmarkedFence: string -> bool = { line ->
+  string.trim(line) == "```nanyx"
+}
+
+--| `written`, a doc comment as written, with each opening fence of an example that is neither a
+  test nor a fragment given `kind` after `nanyx`.
+def withFences: string, string -> string = { written, kind ->
+  def mark = { line -> if isUnmarkedFence(line) then line ++ " " ++ kind else line }
+  string.join(list.map(string.split(written, on = "\n"), mark), "\n")
+}
+
+--| `unmarkedDocExamples`: an example in a doc comment fenced ```` ```nanyx ```` with nothing after
+  it, which is neither a test, ```` ```nanyx test ````, which `nanyx test` runs, nor a fragment,
+  ```` ```nanyx fragment ````, which it doesn't. Its fixes make each such example in the comment
+  one or the other.
+export def unmarkedDocExamples: [Analysis] Module -> list(Report) = { _ ->
+  def text = source()
+
+  list.filterMap(
+    docComments()
+    { comment ->
+      if not list.any(string.split(comment.text, on = "\n"), isUnmarkedFence) then #skip else
+        def written = string.substring(
+          text
+          start = comment.span.start
+          length = comment.span.end - comment.span.start
+        )
+
+        #some(
+          report(
+            "unmarkedDocExamples"
+            comment.span
+            "An example in this doc comment is fenced ```nanyx, which makes it neither a test nor a fragment: fence it ```nanyx test, which nanyx test runs, or ```nanyx fragment"
+            [
+              (
+                title = "Make it a test"
+                edits = [(span = comment.span, newText = withFences(written, "test"))]
+              )
+              (
+                title = "Make it a fragment"
+                edits = [(span = comment.span, newText = withFences(written, "fragment"))]
+              )
+            ]
+          )
+        )
     }
   )
 }

@@ -95,10 +95,11 @@ export function liveArguments(target: string, dbgTo: string, show: LiveShow = "d
 
 /**
  * The arguments of `nanyx test --watch` for live mode's task for the tests of `file`, each stopped after
- * `timeoutSeconds` (`nanyx.live.timeLimit`).
+ * `timeoutSeconds` (`nanyx.live.timeLimit`), recording which places each test runs when `coverage`
+ * (`nanyx.testing.coverage`).
  */
-export function liveTestArguments(file: string, timeoutSeconds: number): string[] {
-  return ["test", "--watch", "--format", "json", "--files-in-memory", "--timeout", String(timeoutSeconds), file];
+export function liveTestArguments(file: string, timeoutSeconds: number, coverage = false): string[] {
+  return ["test", "--watch", "--format", "json", "--files-in-memory", ...(coverage ? ["--coverage"] : []), "--timeout", String(timeoutSeconds), file];
 }
 
 /** What a task of live mode is called, in VS Code's list of running tasks: its run's, or `file`'s tests'. */
