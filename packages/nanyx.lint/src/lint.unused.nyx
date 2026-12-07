@@ -188,6 +188,13 @@ def definitionsOf: list(TopLevelItem) -> list(TopLevelItem) = { items ->
   )
 }
 
+--| Whether `item` declares a context: a type definition marked `context`.
+def declaresContext: TopLevelItem -> bool = { item ->
+  match item.kind
+    | #typeDef(t) -> list.any(t.modifiers, { modifier -> modifier is #context })
+    | _ -> false
+}
+
 --| The name of the def `second` is, when `first` marks it `@test` or `@entry`.
 def markedRun: TopLevelItem, TopLevelItem -> #some(string) | #skip = { first, second ->
   match (first.kind, second.kind)
@@ -246,11 +253,17 @@ export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
     )
   }
 
-  def messageFor = {
-    | #typeDefinition -> "The type is never used"
-    | #contextMember -> "The context's member is never used"
-    | #unitOfMeasure -> "The unit is never used"
-    | _ -> "It is never used"
+  -- A context's symbol is a type definition's, as a type's is: the item that declares it tells
+  -- them apart.
+  def messageFor: Symbol, TopLevelItem -> string = { symbol, definition ->
+    match symbol.kind
+      | #typeDefinition ->
+        if declaresContext(definition)
+          then "The context is never used"
+          else "The type is never used"
+      | #contextMember -> "The context's member is never used"
+      | #unitOfMeasure -> "The unit is never used"
+      | _ -> "It is never used"
   }
 
   def isCandidate = {
@@ -308,7 +321,9 @@ export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
                   ]
                 )
 
-          #some(report("unusedPrivateDefinitions", symbol, at, messageFor(symbol.kind), fixes))
+          #some(
+            report("unusedPrivateDefinitions", symbol, at, messageFor(symbol, definition), fixes)
+          )
       | #notFound -> #skip
   }
 
