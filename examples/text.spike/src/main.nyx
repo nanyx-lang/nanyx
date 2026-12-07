@@ -1,0 +1,33 @@
+--| Prints how a few sample texts are stored: their bytes and graphemes, how many of their chunks
+  are of each kind, and the bytes of index each takes, beside what an index of width runs
+  would take.
+module main
+
+import texts as texts & (Text)
+
+--| Each sample's name and text, which is long enough to fill a few chunks.
+def samples: list((string, string)) = [
+  ("English", "The quick brown fox jumps over the lazy dog, then naps for an hour in the sun. ")
+  ("French", "Le café crème est très bon à Noël, n'est-ce pas ? Où est l'hôtel, s'il vous plaît ? ")
+  ("Russian", "Съешь же ещё этих мягких французских булок, да выпей чаю, а потом ещё. ")
+  ("Chinese", "我能吞下玻璃而不伤身体。今天天气很好，我们去公园散步吧。明天见。")
+  ("Hindi", "मैं काँच खा सकता हूँ और मुझे उससे कोई चोट नहीं पहुँचती। ")
+  ("Chat", "lol 😂😂 see you at 5 👍🏽 bring 🍕 and the 🇬🇧 flag ❤️ ok? ")
+]
+
+@entry
+def main = {
+  println("sample      bytes  graphemes  uniform  exceptions  mixed  index  runs  runs index")
+
+  for samples | (name, sample) ->
+    def t = Text.fromString(string.repeat(sample, 8))
+    def kinds = t \Text.chunkKinds
+    def runs = t \Text.widthRuns
+
+    println(
+      "{name:<10} {string.length(
+        t \Text.toString
+      ):>6} {t \Text.length:>10} {kinds.uniform:>8} {kinds.exceptions:>11} {kinds.mixed:>6} {t \Text.indexBytes:>6} {runs:>5} {runs *
+        12:>11}"
+    )
+}

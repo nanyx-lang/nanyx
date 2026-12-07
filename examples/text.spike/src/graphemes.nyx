@@ -1,0 +1,244 @@
+--| Grapheme segmentation, a simplified form of the extended grapheme cluster rules of Unicode's
+  UAX #29. Each code point gets a grapheme break property from a small table of ranges, which covers
+  Latin, Greek, Cyrillic, Hebrew, Arabic and Devanagari combining marks, Hangul, regional indicators,
+  emoji and their modifiers, but not all of Unicode. The rules are GB3 to GB13, but for GB9b
+  (`Prepend`) and GB9c (Indic conjuncts), so a Devanagari conjunct such as "क्ष" is two graphemes
+  here, as it was before Unicode 15.1.
+module graphemes
+
+--| The grapheme break property of a code point, as UAX #29 names it.
+export type Property =
+  | #cr
+  | #lf
+  | #control
+  | #extend
+  | #zwj
+  | #regionalIndicator
+  | #spacingMark
+  | #l
+  | #v
+  | #t
+  | #lv
+  | #lvt
+  | #pictographic
+  | #other
+
+--| Whether `cp` is in one of `ranges`, each the first and last code point of a range.
+def inRanges: int, list((int, int)) -> bool = { cp, ranges ->
+  match ranges
+    | [] -> false
+    | [(first, last), ...rest] -> cp >= first and cp <= last or inRanges(cp, rest)
+}
+
+--| The code points whose property is `Extend`, as ranges.
+def extendRanges: list((int, int)) = [
+  (0x0300, 0x036F)
+  (0x0483, 0x0489)
+  (0x0591, 0x05BD)
+  (0x0610, 0x061A)
+  (0x064B, 0x065F)
+  (0x0900, 0x0902)
+  (0x093A, 0x093A)
+  (0x093C, 0x093C)
+  (0x0941, 0x0948)
+  (0x094D, 0x094D)
+  (0x0951, 0x0957)
+  (0x0962, 0x0963)
+  (0x1AB0, 0x1AFF)
+  (0x1DC0, 0x1DFF)
+  (0x200C, 0x200C)
+  (0x20D0, 0x20FF)
+  (0xFE00, 0xFE0F)
+  (0xFE20, 0xFE2F)
+  (0x1F3FB, 0x1F3FF)
+  (0xE0020, 0xE007F)
+  (0xE0100, 0xE01EF)
+]
+
+--| Whether `cp` is in one of the ranges of combining marks that extend the grapheme before them.
+def isExtend: int -> bool = { cp ->
+  inRanges(cp, extendRanges)
+}
+
+--| The code points whose property is `SpacingMark`, as ranges.
+def spacingMarkRanges: list((int, int)) = [
+  (0x0903, 0x0903)
+  (0x093B, 0x093B)
+  (0x093E, 0x0940)
+  (0x0949, 0x094C)
+  (0x094E, 0x094F)
+]
+
+--| Whether `cp` is a Devanagari vowel sign or mark that is written beside the letter before it.
+def isSpacingMark: int -> bool = { cp ->
+  inRanges(cp, spacingMarkRanges)
+}
+
+--| The code points that are `Extended_Pictographic`, as ranges.
+def pictographicRanges: list((int, int)) = [
+  (0x00A9, 0x00A9)
+  (0x00AE, 0x00AE)
+  (0x203C, 0x203C)
+  (0x2049, 0x2049)
+  (0x2122, 0x2122)
+  (0x2139, 0x2139)
+  (0x2194, 0x21AA)
+  (0x231A, 0x23FF)
+  (0x25AA, 0x25FE)
+  (0x2600, 0x27BF)
+  (0x2934, 0x2935)
+  (0x2B05, 0x2B55)
+  (0x3030, 0x3030)
+  (0x303D, 0x303D)
+  (0x3297, 0x3297)
+  (0x3299, 0x3299)
+  (0x1F000, 0x1FAFF)
+  (0x1FC00, 0x1FFFD)
+]
+
+--| Whether `cp` is an emoji or a symbol that can start an emoji sequence (`Extended_Pictographic`).
+def isPictographic: int -> bool = { cp ->
+  inRanges(cp, pictographicRanges)
+}
+
+--| The grapheme break property of the code point `cp`.
+export def propertyOf: int -> Property = { cp ->
+  if cp == 0x0D
+    then #cr
+    else if cp == 0x0A
+      then #lf
+      else if cp < 0x20 or cp >= 0x7F and cp <= 0x9F or cp == 0x200B
+        then #control
+        else if cp < 0x0300
+          then (if cp == 0x00A9 or cp == 0x00AE then #pictographic else #other)
+          else if cp == 0x200D
+            then #zwj
+            else if cp >= 0x1F1E6 and cp <= 0x1F1FF
+              then #regionalIndicator
+              else if isExtend(cp)
+                then #extend
+                else if isSpacingMark(cp)
+                  then #spacingMark
+                  else if cp >= 0x1100 and cp <= 0x115F
+                    then #l
+                    else if cp >= 0x1160 and cp <= 0x11A7
+                      then #v
+                      else if cp >= 0x11A8 and cp <= 0x11FF
+                        then #t
+                        else if cp >= 0xAC00 and cp <= 0xD7A3
+                          then (if (cp - 0xAC00) % 28 == 0 then #lv else #lvt)
+                          else if isPictographic(cp) then #pictographic else #other
+}
+
+--| Whether `p` breaks a grapheme on both sides of it (GB4 and GB5).
+def isControl: Property -> bool = { p ->
+  p == #control or p == #cr or p == #lf
+}
+
+--| Whether there is a grapheme break between a code point of property `before` and one of property
+  `after`. `regionalIndicators` is how many regional indicators in a row end at `before`, and
+  `inEmoji` whether `before` ends an emoji followed only by `Extend`s and a `ZWJ`.
+export def breaksBetween
+  : Property, Property, int, bool -> bool
+  = { before, after, regionalIndicators, inEmoji ->
+    if before == #cr and after == #lf
+      then false
+      else if isControl(before) or isControl(after)
+        then true
+        else if before == #l and (after == #l or after == #v or after == #lv or after == #lvt)
+          then false
+          else if (before == #lv or before == #v) and (after == #v or after == #t)
+            then false
+            else if (before == #lvt or before == #t) and after == #t
+              then false
+              else if after == #extend or after == #zwj or after == #spacingMark
+                then false
+                else if before == #zwj and inEmoji and after == #pictographic
+                  then false
+                  else if before == #regionalIndicator and after == #regionalIndicator
+                    then regionalIndicators % 2 == 0
+                    else true
+  }
+
+--| Byte `i` of `bytes`, as an int, or 0 past the end.
+def byteAt: Array(U8), int -> int = { bytes, i ->
+  match array.at(bytes, i)
+    | #some(b) -> U8.toInt(b)
+    | #notFound -> 0
+}
+
+--| How many bytes the UTF-8 sequence that starts with the byte `lead` has.
+def sequenceLength: int -> int = { lead ->
+  if lead < 0x80 then 1 else if lead < 0xE0 then 2 else if lead < 0xF0 then 3 else 4
+}
+
+--| `value` with the six bits of each continuation byte of `bytes` from `i` up to `stop` added to it.
+def continued: Array(U8), int, int, int -> int = { bytes, i, stop, value ->
+  if i >= stop then value else continued(bytes, i + 1, stop, value * 64 + byteAt(bytes, i) % 64)
+}
+
+--| The code point whose UTF-8 sequence starts at byte `at` of `bytes` and is `length` bytes long.
+def codePointAt: Array(U8), int, int -> int = { bytes, at, length ->
+  def lead = byteAt(bytes, at)
+
+  def bits = if length == 1
+    then lead
+    else if length == 2 then lead % 32 else if length == 3 then lead % 16 else lead % 8
+
+  continued(bytes, at + 1, at + length, bits)
+}
+
+--| The byte offsets at which the graphemes of `bytes` from `at` on start, last first, in front of
+  `starts`. `before` is the property of the code point before `at`, and `regionalIndicators` and
+  `inEmoji` are as [`breaksBetween`] takes them.
+def startsFrom
+  : Array(U8), int, Property, int, bool, list(int) -> list(int)
+  = { bytes, at, before, regionalIndicators, inEmoji, starts ->
+    if at >= array.length(bytes) then starts else
+      def length = sequenceLength(byteAt(bytes, at))
+      def after = propertyOf(codePointAt(bytes, at, length))
+
+      def found = if breaksBetween(before, after, regionalIndicators, inEmoji)
+        then [at, ...starts]
+        else starts
+
+      def nextIndicators = if after == #regionalIndicator then regionalIndicators + 1 else 0
+
+      def nextEmoji = if after == #pictographic
+        then true
+        else if after == #extend or after == #zwj then inEmoji else false
+
+      startsFrom(bytes, at + length, after, nextIndicators, nextEmoji, found)
+  }
+
+--| The byte offset at which each grapheme of `s` starts, in order. Stack-safe: it calls itself only
+  in tail position.
+export def starts: string -> list(int) = { s ->
+  list.reverse(startsFrom(s \toUtf8, 0, #control, 0, false, []))
+}
+
+-- Tests -----------------------------------------------------------------------------------------
+
+@test
+def `combining marks, emoji sequences, flags and CRLF are each one grapheme` = {
+  assert(starts("e\u{301}x") == [0, 3])
+  assert(starts("👍🏽!") == [0, 8])
+  assert(starts("👨‍👩‍👧!") == [0, 18])
+  assert(starts("\r\nx") == [0, 2])
+}
+
+@test
+def `regional indicators pair up into flags` = {
+  assert(starts("🇬🇧🇫🇷") == [0, 8])
+  assert(starts("🇬🇧🇫") == [0, 8])
+}
+
+@test
+def `Hangul jamo join into a syllable` = {
+  assert(starts("\u{1100}\u{1161}\u{11A8}한") == [0, 9])
+}
+
+@test
+def `a Devanagari conjunct is two graphemes, as before Unicode 15, since GB9c is left out` = {
+  assert(list.length(starts("नमस्ते")) == 4)
+}

@@ -30,6 +30,14 @@ let ``examples/todo.api, which depends on nanyx.json and nanyx.redis from the in
     Assert.Contains("11 passed", outcome.StandardOutput)
 
 [<Fact>]
+let ``examples/text.spike, the spike of Text, passes its tests`` () =
+    use directory = new TempDirectory()
+    copyExample "text.spike" directory.Path
+    let outcome = nanyxIn directory.Path [ "test" ]
+    Assert.True((outcome.ExitCode = 0), $"nanyx test failed:\n{outcome.StandardOutput}\n{outcome.StandardError}")
+    Assert.Contains("10 passed", outcome.StandardOutput)
+
+[<Fact>]
 let ``examples/counter, a browser app, builds to a module with the page that runs it beside it`` () =
     use directory = new TempDirectory()
     copyExample "counter" directory.Path

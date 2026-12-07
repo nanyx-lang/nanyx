@@ -1,0 +1,328 @@
+--| `Text`, an immutable sequence of graphemes, the characters a reader sees. It keeps the UTF-8
+  bytes of a `string` as they are, and an index of where each grapheme starts, in chunks of
+  [`chunkSize`] graphemes. A chunk whose graphemes are all one width in bytes stores only that width,
+  so a grapheme is found in it by multiplying. One whose graphemes are mostly one width stores that
+  width and the graphemes that differ from it, as accented letters do in French. Any other stores the
+  offset of each grapheme. So `length`, `at` and the bounds of a slice take about the same time
+  wherever they are, and text that is all ASCII, or all CJK, needs only a few bytes of index per
+  chunk.
+module texts
+
+import graphemes as graphemes
+
+--| How many graphemes a chunk holds.
+export def chunkSize: int = 64
+
+--| A chunk's index. `#uniform(start, width)` when each of its graphemes is `width` bytes, the first
+  starting at byte `start`. `#exceptions(start, width, positions, extra)` when most of them are
+  `width` bytes: `positions` are those that are not, in order, and `extra[e]` is how many bytes
+  longer than `width` the graphemes up to and including `positions[e]` are in all. `#mixed(offsets)`
+  otherwise: the byte at which each grapheme starts, then the byte after its last. A chunk is stored
+  as whichever of these takes fewest bytes (see [`Text.indexBytes`]).
+export type Chunk =
+  | #uniform(int, int)
+  | #exceptions(int, int, array(int), array(int))
+  | #mixed(array(int))
+
+--| Text: the UTF-8 bytes of a string, its chunks, and how many graphemes it has.
+export type Text = private (bytes: string, chunks: array(Chunk), length: int)
+
+--| Where a grapheme starts and the byte after it ends.
+type Bounds = (start: int, stop: int)
+
+--| Whether the graphemes that start at each of `bounds` but the last, each ending where the next
+  starts, are all `width` bytes.
+def allWidth: list(int), int -> bool = { bounds, width ->
+  match bounds
+    | [first, second, ...rest] -> second - first == width and allWidth([second, ...rest], width)
+    | _ -> true
+}
+
+--| The width of each grapheme that starts at each of `bounds` but the last, ending where the next starts.
+def widthsOf: list(int) -> list(int) = { bounds ->
+  match bounds
+    | [first, second, ...rest] -> [second - first, ...widthsOf([second, ...rest])]
+    | _ -> []
+}
+
+--| The width in `widths` that most of them have.
+def commonest: list(int) -> int = { widths ->
+  list.fold(
+    widths
+    (width = 0, count = 0)
+    { best, width ->
+      def count = list.length(list.filter(widths, { w -> w == width }))
+      if count > best.count then (width = width, count = count) else best
+    }
+  ).width
+}
+
+--| The `#exceptions` chunk of graphemes of `widths`, the first starting at byte `start`, most of
+  which are `width` bytes.
+def exceptionsOf: int, list(int), int -> Chunk = { start, widths, width ->
+  def differing = list.filter(
+    list.zip(list.init(list.length(widths), { k -> k }), widths)
+    { (_, w) -> w != width }
+  )
+
+  def positions = list.map(differing, { (k, _) -> k })
+  def extra = list.skip(list.scan(differing, 0, { total, (_, w) -> total + w - width }), 1)
+  #exceptions(start, width, array.fromList(positions), array.fromList(extra))
+}
+
+--| The chunk of the graphemes that start at each of `bounds` but the last.
+def chunkOf: list(int) -> Chunk = { bounds ->
+  match bounds
+    | [first, second, ..._] ->
+      if allWidth(bounds, second - first) then #uniform(first, second - first) else
+        def widths = widthsOf(bounds)
+        def exceptions = exceptionsOf(first, widths, commonest(widths))
+        def mixed = #mixed(array.fromList(bounds))
+        if chunkBytes(exceptions) < chunkBytes(mixed) then exceptions else mixed
+    | _ -> #mixed(array.fromList(bounds))
+}
+
+--| The chunks of the graphemes that start at each of `starts`, the last ending at byte `end`, in
+  front of `chunks`, last first.
+def chunksFrom: list(int), int, list(Chunk) -> list(Chunk) = { starts, end, chunks ->
+  if list.isEmpty(starts) then chunks else
+    def rest = list.skip(starts, chunkSize)
+
+    def stop =
+      match rest
+        | [next, ..._] -> next
+        | [] -> end
+
+    chunksFrom(rest, end, [chunkOf(list.take(starts, chunkSize) ++ [stop]), ...chunks])
+}
+
+--| The text of `s`, segmented into graphemes once, now.
+export def Text.fromString: string -> Text = { s ->
+  def starts = graphemes.starts(s)
+
+  Text(
+    bytes = s
+    chunks = array.fromList(list.reverse(chunksFrom(starts, string.length(s), [])))
+    length = list.length(starts)
+  )
+}
+
+--| The string `t` holds, with the same bytes it was made from.
+export def Text.toString: Text -> string = { t ->
+  t.bytes
+}
+
+--| How many graphemes `t` has.
+export def Text.length: Text -> int = { t ->
+  t.length
+}
+
+--| How many bytes longer than the common width the graphemes of an `#exceptions` chunk before
+  grapheme `k` are in all, from exception `e` on, given `sum` for those before it. A real
+  implementation would search `positions` by halves.
+def extraBefore: array(int), array(int), int, int, int -> int = { positions, extra, k, e, sum ->
+  if e < array.length(positions) and offsetIn(positions, e) < k
+    then extraBefore(positions, extra, k, e + 1, offsetIn(extra, e))
+    else sum
+}
+
+--| The byte at which grapheme `k` of `chunk` starts; `k` may be one past its last.
+def startIn: Chunk, int -> int = { chunk, k ->
+  match chunk
+    | #uniform(start, width) -> start + k * width
+    | #exceptions(start, width, positions, extra) -> start + k * width + extraBefore(
+      positions
+      extra
+      k
+      0
+      0
+    )
+    | #mixed(offsets) -> offsetIn(offsets, k)
+}
+
+--| Where grapheme `k` of `chunk` starts and ends.
+def boundsIn: Chunk, int -> Bounds = { chunk, k ->
+  (start = startIn(chunk, k), stop = startIn(chunk, k + 1))
+}
+
+--| Element `k` of `offsets`, which has it.
+def offsetIn: array(int), int -> int = { offsets, k ->
+  match array.at(offsets, k)
+    | #some(offset) -> offset
+    | #notFound -> 0
+}
+
+--| Where grapheme `i` of `t`, which has it, starts and ends.
+def boundsOf: Text, int -> Bounds = { t, i ->
+  match array.at(t.chunks, i // chunkSize)
+    | #some(chunk) -> boundsIn(chunk, i % chunkSize)
+    | #notFound -> (start = 0, stop = 0)
+}
+
+--| The byte at which grapheme `i` of `t` starts, or the length of its bytes when `i` is its length.
+def byteOf: Text, int -> int = { t, i ->
+  if i >= t.length then string.length(t.bytes) else boundsOf(t, i).start
+}
+
+--| Grapheme `i` of `t`, counting from 0, as a string: `Text.fromString("a👍🏽b") \at(1)` is
+  `#some("👍🏽")`.
+export def Text.at: Text, int -> #some(string) | #notFound = { t, i ->
+  if i < 0 or i >= t.length then #notFound else
+    def bounds = boundsOf(t, i)
+    #some(string.substring(t.bytes, start = bounds.start, length = bounds.stop - bounds.start))
+}
+
+--| The graphemes of `t` from `from` up to, not including, `until`, each clamped to `t`'s length.
+  This spike segments the slice again; a real one would share the chunks it covers.
+export def Text.slice: Text, int, int -> Text = { t, from, until ->
+  def first = if from < 0 then 0 else if from > t.length then t.length else from
+  def last = if until < first then first else if until > t.length then t.length else until
+  def start = byteOf(t, first)
+  Text.fromString(string.substring(t.bytes, start = start, length = byteOf(t, last) - start))
+}
+
+--| `a` then `b`. A grapheme can join across the seam, as "e" then a combining accent is "é", so
+  the result can be shorter than the two. This spike segments the whole result again; a real one
+  would segment only the last chunk of `a` and the first of `b`.
+export def Text.append: Text, Text -> Text = { a, b ->
+  Text.fromString(a.bytes ++ b.bytes)
+}
+
+--| Graphemes `i` and after of `t`, in order, in front of `acc`, built from the last.
+def graphemesBefore: Text, int, list(string) -> list(string) = { t, i, acc ->
+  if i <= 0 then acc else
+    def bounds = boundsOf(t, i - 1)
+
+    graphemesBefore(
+      t
+      i - 1
+      [string.substring(t.bytes, start = bounds.start, length = bounds.stop - bounds.start), ...acc]
+    )
+}
+
+--| Each grapheme of `t`, in order.
+export def Text.graphemes: Text -> list(string) = { t ->
+  graphemesBefore(t, t.length, [])
+}
+
+-- Measurements, for the spike -------------------------------------------------------------------
+
+--| How many of `t`'s chunks are of each kind.
+export def Text.chunkKinds: Text -> (uniform: int, exceptions: int, mixed: int) = { t ->
+  array.fold(
+    t.chunks
+    (uniform = 0, exceptions = 0, mixed = 0)
+    { counts, chunk ->
+      match chunk
+        | #uniform(_, _) -> counts with (uniform = counts.uniform + 1)
+        | #exceptions(_, _, _, _) -> counts with (exceptions = counts.exceptions + 1)
+        | #mixed(_) -> counts with (mixed = counts.mixed + 1)
+    }
+  )
+}
+
+--| How many bytes `chunk` would take in a real implementation: 8 for a uniform one (its start and
+  width), 8 and 3 for each exception (its position and its sum of extra bytes) for an `#exceptions`
+  one, and for a mixed one 4 for its start and 2 for each offset from it.
+def chunkBytes: Chunk -> int = { chunk ->
+  match chunk
+    | #uniform(_, _) -> 8
+    | #exceptions(_, _, positions, _) -> 8 + 3 * array.length(positions)
+    | #mixed(offsets) -> 4 + 2 * array.length(offsets)
+}
+
+--| How many bytes `t`'s index would take in a real implementation (see [`chunkBytes`]).
+export def Text.indexBytes: Text -> int = { t ->
+  array.fold(t.chunks, 0, { total, chunk -> total + chunkBytes(chunk) })
+}
+
+--| How many runs of graphemes of one width in bytes `t` has: what an index of width runs, the other
+  layout the spike compares, would hold one entry of 12 bytes for.
+export def Text.widthRuns: Text -> int = { t ->
+  def widths = list.map(Text.graphemes(t), string.length)
+
+  list.fold(
+    widths
+    (runs = 0, last = 0)
+    { state, width -> if width == state.last then state else (runs = state.runs + 1, last = width) }
+  ).runs
+}
+
+-- Tests -----------------------------------------------------------------------------------------
+
+--| The graphemes of `s` as the segmenter finds them, each as a string.
+def segmented: string -> list(string) = { s ->
+  def starts = graphemes.starts(s)
+  def stops = list.skip(starts, 1) ++ [string.length(s)]
+
+  list.map(
+    list.zip(starts, stops)
+    { (start, stop) -> string.substring(s, start = start, length = stop - start) }
+  )
+}
+
+--| `s` with enough of it repeated to fill several chunks, of every kind.
+def long: string -> string = { s ->
+  string.repeat(s, 200 // list.length(graphemes.starts(s)) + 1)
+}
+
+--| Samples of each kind of chunk: all one width, mostly one width, and widths all over.
+def samples: list(string) = [
+  "plain ASCII text, "
+  "我能吞下玻璃而不伤身体。"
+  "Le café crème à Noël, "
+  "Съешь же ещё этих булок, "
+  "मैं काँच खा सकता हूँ। "
+  "lol 😂 see 👍🏽 and 🇬🇧 then 👨‍👩‍👧, "
+]
+
+@test
+def `each grapheme of a text is the one the segmenter finds, at every index` = {
+  for samples | sample ->
+    def s = long(sample)
+    def t = Text.fromString(s)
+    def expected = segmented(s)
+
+    assert(Text.length(t) == list.length(expected))
+    assert(Text.graphemes(t) == expected)
+
+    for list.zip(list.init(list.length(expected), { i -> i }), expected) | (i, grapheme) ->
+      assert(Text.at(t, i) == #some(grapheme))
+}
+
+@test
+def `a text gives back the bytes it was made from` = {
+  for samples | sample -> assert(Text.toString(Text.fromString(long(sample))) == long(sample))
+}
+
+@test
+def `ASCII and CJK are stored as uniform chunks, accented Latin as exceptions` = {
+  assert(Text.chunkKinds(Text.fromString(long("plain ASCII text, "))).exceptions == 0)
+  assert(Text.chunkKinds(Text.fromString(long("我能吞下玻璃而不伤身体。"))).mixed == 0)
+  def french = Text.chunkKinds(Text.fromString(long("Le café crème à Noël, ")))
+  assert(french.exceptions > 0 and french.mixed == 0)
+}
+
+@test
+def `an emoji with a skin tone is one grapheme` = {
+  def t = Text.fromString("Did you send a👍🏽?")
+  assert(Text.length(t) == 16)
+  assert(Text.at(t, 14) == #some("👍🏽"))
+  assert(Text.at(t, 16) == #notFound)
+}
+
+@test
+def `a slice is counted in graphemes and keeps them whole` = {
+  def t = Text.fromString(long("a👍🏽é"))
+  def s = Text.slice(t, 1, 5)
+  assert(Text.toString(s) == "👍🏽éa👍🏽")
+  assert(Text.length(s) == 4)
+  assert(Text.length(Text.slice(t, -3, 2)) == 2)
+}
+
+@test
+def `appending can join two graphemes into one at the seam` = {
+  def joined = Text.append(Text.fromString("cafe"), Text.fromString("\u{301}!"))
+  assert(Text.length(joined) == 5)
+  assert(Text.at(joined, 3) == #some("e\u{301}"))
+}

@@ -1,0 +1,5 @@
+--| A spike of `Text`, text as a sequence of graphemes, stored in chunks: `nanyx run` in this directory
+  prints how a few sample texts are stored, and `nanyx test` runs the tests. The design and what is
+  still open are on the docs site's Work in progress page, "Text".
+package = (name = "text.spike", version = "0.1.0", sources = ["src/**/*.nyx"])
+host = (package = "nanyx.cli.host")
