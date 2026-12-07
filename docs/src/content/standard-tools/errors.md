@@ -1728,7 +1728,15 @@ for each of its items.
 
 # NYX0215: Name bound twice in a pattern
 
-Two parts of an and-pattern (`p & q`) bind the same name.
+A pattern binds the same name twice: two items of a tuple, a list or a tag's payload, two holes of a string pattern, or
+two parts of an and-pattern (`p & q`). A name matches any value, so `(a, a)` doesn't match a pair of equal values: the
+error is at the second binding, and points at the first. A `scan` whose template names a hole twice is the same error,
+as the record it gives has a field for each hole by its name.
+
+```nanyx
+match ("x", "y")
+  | (a, a) -> println(a)  -- error NYX0215: This pattern binds 'a' already, and a name binds one value: give this one another name, and compare the two in the arm if they must be equal
+```
 
 ```nanyx
 def pick: (int, int) -> int = { p ->
@@ -1737,7 +1745,8 @@ def pick: (int, int) -> int = { p ->
 }
 ```
 
-To fix it, give each part its own names.
+To fix it, give each binding its own name, and compare them in the arm if they must be equal. Each arm of a match
+binds its own names, so two arms may bind the same one.
 
 # NYX0216: Misplaced type hole
 

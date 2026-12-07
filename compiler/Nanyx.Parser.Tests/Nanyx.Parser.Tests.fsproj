@@ -29,6 +29,7 @@
     <Compile Include="Features\Directives\DirectiveTests.fs" />
     <Compile Include="Features\Errors\BracketErrorTests.fs" />
     <Compile Include="Features\Errors\FoundTokenTests.fs" />
+    <Compile Include="Features\Errors\ExpectedTokenTests.fs" />
     <Compile Include="Features\Errors\ReassignmentTests.fs" />
     <Compile Include="Features\Errors\RecoveryTests.fs" />
     <Compile Include="Features\Except\ExceptTests.fs" />

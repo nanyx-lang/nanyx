@@ -502,7 +502,7 @@ and private lambdaBody (c: Cursor) : Expression =
 /// A lambda parameter: a name and its type if written, `x` or `x: int`, noted as declared by
 /// the lambda, with a default, `x = 3`, or `?`, `x?`, if it has one (see `LambdaDefaultSyntax`).
 and private parameter (c: Cursor) (annotation: Cursor -> TypeExpr) : Identifier * TypeExpr option =
-    let name, span = identifierWithSpan c
+    let name, span = name c
     c.NoteName name span
     let isOptional = c.Adjacent && c.Is(Operator, "?")
     if isOptional then c.Take() |> ignore
