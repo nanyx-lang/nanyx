@@ -211,6 +211,39 @@ let fieldAt (result: CompileResult) (offset: int) : (Identifier * Ty option) opt
         read () |> Option.orElseWith declared
     | _ -> None
 
+/// The name an import lists at `offset`, `Shape` in `import shapes as shapes & (Shape, Logger)`, with its span.
+let private selectedNameAt (syntax: Module) (offset: int) : (Identifier * SourceSpan) option =
+    let rec items (module': Module) =
+        module'
+        |> List.collect (fun item ->
+            match item.Kind with
+            | ModuleBlock(_, inner) -> items inner
+            | Import imports -> imports
+            | ReExport import -> [ import ]
+            | _ -> [])
+    items syntax
+    |> List.tryPick (fun import -> import.Selection |> Option.defaultValue [] |> List.tryFind (fun (_, span) -> contains offset span))
+
+/// The name at `offset` that an import of the module compiled as `file` lists to bring in unqualified, `Shape` in
+/// `import shapes as shapes & (Shape, Logger)`, with what it names in the imported module, a type, a context or a def,
+/// and the span of the name (#3624). `None` anywhere else, and for a name that names nothing the import brings in.
+let internal importedNameAt (file: string) (syntax: Module) (typed: TypedModule) (offset: int) : (Symbol * SourceSpan) option =
+    selectedNameAt syntax offset
+    |> Option.bind (fun (name, span) ->
+        // The import's own symbol, by the span of the import, is named as its names are qualified (`shapes.Shape`).
+        let qualified =
+            typed.ImportedFiles
+            |> Map.tryPick (fun id _ ->
+                let symbol = typed.Symbols.[id]
+                if symbol.Declaration.File = file && contains span.Start symbol.Declaration then
+                    typed.ModuleNames |> Map.tryFind $"{symbol.Name}.{name}"
+                else None)
+        let typeNamed () = typed.TypeDefs |> Map.tryFind name |> Option.bind _.Symbol
+        qualified
+        |> Option.orElseWith typeNamed
+        |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id)
+        |> Option.map (fun symbol -> symbol, span))
+
 /// What hover describes at `offset` in the compiled root module, as `typeAt` finds it: its type there, the symbol of
 /// the name it is, if it is one, and its span.
 let internal hoveredAt (syntax: Module) (typed: TypedModule) (offset: int) : (Ty * Symbol option * SourceSpan) option =
@@ -313,6 +346,19 @@ let typeAt (names: TypeNotation) (result: CompileResult) (offset: int) : HoverIn
             hoverOf names typed asValue hovered)
     | _ -> None
 
+/// The hover on a def an import lists at `offset`, `area` in `import shapes as (area)`, as on a use of it: its
+/// declaration (see `importedNameAt`). A type or a context it lists is hovered as its definition (see
+/// `Definition.typeDefinitionAt`). `None` anywhere else.
+let importedValueAt (names: TypeNotation) (file: string) (result: CompileResult) (offset: int) : HoverInfo option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        importedNameAt file syntax typed offset
+        |> Option.filter (fun (symbol, _) -> symbol.Kind <> TypeDefinition)
+        |> Option.bind (fun (symbol, span) ->
+            declaredType typed symbol
+            |> Option.map (fun (ty, _) -> { Type = writtenAt names typed (Some symbol) false ty; Span = span; Note = None }))
+    | _ -> None
+
 /// The hover on a unit or a dimension at `offset` in the compiled root module (see `DimensionHover`): the unit of a number
 /// with a unit, `ms` in `500ms`, a dimension's name in a type, `Time` in `Time(int)`, a `unit` declaration, or a
 /// `dimension` declaration. `None` when none is there.
@@ -411,7 +457,7 @@ let private writtenNames (syntax: Module) (offset: int) : (NodeId * Identifier *
     (expressionsAt offset syntax |> List.choose ofExpr) @ (typeExprsAt offset syntax |> List.choose ofTypeExpr)
 
 /// The module named at `offset` in the compiled root module, compiled as `file` (empty for source compiled directly):
-/// by the file's own `module` line, by an import (its path or its alias), or by the alias that qualifies a name an
+/// by the file's own `module` line, by an import (its path or its alias, not a name it lists), or by the alias that qualifies a name an
 /// import brought in (`m` in `m.foo`). An import is shown by the name its module declares. `None` anywhere else, and
 /// when the module did not type-check.
 let moduleAt (file: string) (result: CompileResult) (offset: int) : ModuleHover option =
@@ -427,7 +473,10 @@ let moduleAt (file: string) (result: CompileResult) (offset: int) : ModuleHover 
                 match item.Kind with
                 | ModuleDecl(_, name) when contains offset item.Span -> Some { File = file; Name = name; Span = item.Span }
                 | _ -> None)
+        // A name the import lists is what it names, not the module (see `importedNameAt`).
         let import () =
+            if (selectedNameAt syntax offset).IsSome then None
+            else
             typed.ImportedFiles
             |> Map.tryPick (fun import _ ->
                 let declaration = typed.Symbols[import].Declaration
