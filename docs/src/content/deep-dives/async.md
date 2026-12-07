@@ -51,6 +51,20 @@ such as WebAssembly's stack switching once it is widely supported
 ([#2164](https://github.com/nanyx-lang/nanyx/issues/2164)). A function that can wait stops only where something it waits
 for hasn't finished: a task, a scope's tasks, or the host (below); a call that could stop and doesn't costs a check.
 
+How a wait stops its task, and how the task carries on, which the points below say in full:
+
+```mermaid
+flowchart TD
+  wait(["A wait that can't finish yet<br/>(WasmScheduler.waits)"]) --> flag["Sets __nanyx_suspending,<br/>its frame in __nanyx_suspended"]
+  flag --> check["Each caller sees the flag after its split point<br/>(TaskLowering.stopAfter)"]
+  check --> keep["Keeps what it reads later in a frame, and returns"]
+  keep --> queue["The task keeps the outermost frame, and is queued<br/>(__nanyx_task_step, TaskLowering.blockOn)"]
+  queue --> others["The other tasks run<br/>(__nanyx_task_run_others)"]
+  others --> resume["Its turn: the frame's resume entry<br/>(f__resume)"]
+  resume --> restore["Restores the variables, goes to the split point<br/>(TaskLowering.prologue)"]
+  restore --> callee(["Resumes the callee's frame, down to the wait,<br/>which looks again (TaskLowering.resumable)"])
+```
+
 - **Split points.** A function is a state machine when it can stop: when it calls a function value whose type waits,
   waits for a task or for a scope's tasks (below), or calls a function that is a state machine itself (`CoreIrSplitPoints.stateMachines`, over the module once it is counted).
   Each such call is a split point, numbered from 1 in the order the code is written, so the states inside any
@@ -255,6 +269,19 @@ Nothing starts it: like `Console`, the host provides it.
   finished, with a frame of their own whose resume entry looks again. Each task has a scope for the tasks it starts
   directly, and finishes once they have. The main task, the program's own code, is made when something first needs
   it, and freed once it holds no scope.
+
+A task's life, from `taskStart` until its block is freed, with the state its block keeps (`WasmScheduler`):
+
+```mermaid
+flowchart TD
+  start(["Made and queued<br/>(taskStart, state made)"]) --> run["Its turn: step calls its function<br/>(state started)"]
+  run --> stop["It stops: its frame kept, queued again"]
+  stop --> resumed["Its turn: step resumes its frame"]
+  resumed --> ret["Its function returns<br/>(state finishing)"]
+  ret --> wait["Queued again while its own scope has tasks"]
+  wait --> retire(["Finished: its block freed, its cell kept<br/>(__nanyx_task_retire)"])
+```
+
 - **Waits on the host.** A host's code that waits starts what it waits for and polls it, calling `waitOnHost` between
   polls ([Hosts](../advanced/hosts#waiting-on-the-host)). Its intrinsic, `hostWait`, is a split point that keeps the
   host's wait it is given, a function value of a timeout, and the shortest timeout given, and stops until the

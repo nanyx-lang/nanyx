@@ -5,7 +5,7 @@ open System.Collections.Generic
 open Parser.Program
 
 /// The items with what formatting may change taken out: each destructuring temporary, whose name says where its def is written, is renamed by the order it first
-/// appears in, imports, a field's attributes and a type's modifiers lose their spans (the only spans syntax equality looks at), imports in a row become one and are
+/// appears in, imports, a field's attributes, a type's modifiers and a string pattern's specs lose their spans (the only spans syntax equality looks at), imports in a row become one and are
 /// sorted (see `ImportOrder`), and a
 /// lambda whose body is a block of one expression has that expression as its body, as does the match that takes a
 /// lambda's pattern parameters apart.
@@ -102,7 +102,8 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
                 parts
                 |> List.map (function
                     | TemplateText s -> TemplateText s
-                    | TemplateHole(binder, written, spec) -> TemplateHole(pattern binder, Option.map typeExpr written, spec))
+                    | TemplateHole(binder, written, spec) ->
+                        TemplateHole(pattern binder, Option.map typeExpr written, spec |> Option.map (fun (spec, _) -> spec, SourceSpan.none)))
                 |> StringTemplatePattern
         { p with Kind = kind }
 

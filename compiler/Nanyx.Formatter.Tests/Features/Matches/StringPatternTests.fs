@@ -20,3 +20,31 @@ let ``A string pattern is kept as it is written`` () =
 [<Fact>]
 let ``The type a hole reads is written with one space after its colon`` () =
     formatsTo """def ok = s is "#{(id: TodoId)}" """ """def ok = s is "#{(id:TodoId)}" """
+
+[<Fact>]
+let ``A string pattern with a hole is kept when its def's layout breaks and moves it to a new indent`` () =
+    formatsTo
+        """def pathToTheTodoNumberOrZero
+  : string, string, string, string, string, string, string -> int
+  = { a, b, c, d, e, f, g ->
+    match a
+      | "{id:d}" -> id
+      | _ -> 0
+  }"""
+        """def pathToTheTodoNumberOrZero: string, string, string, string, string, string, string -> int = { a, b, c, d, e, f, g ->
+  match a
+    | "{id:d}" -> id
+    | _ -> 0
+}"""
+
+[<Fact>]
+let ``A string pattern with a hole in a list pattern is kept at a narrow width`` () =
+    let source =
+        normalized
+            """def route = { path: list(string) -> match path
+  | ["todos", "{id:d}"] -> id
+  | _ -> 0
+}"""
+    let formatted = formatCheckedWith 20 source
+    Assert.Contains("""["todos", "{id:d}"]""", formatted)
+    Assert.Equal(formatted, formatCheckedWith 20 formatted)
