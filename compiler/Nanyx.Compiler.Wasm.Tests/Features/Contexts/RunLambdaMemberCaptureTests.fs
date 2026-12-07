@@ -48,7 +48,7 @@ def main = {
   for shout(["a", "b"]) | s -> println(s)
 }
 """
-    Assert.Contains("__ctx_greet", lambdaText (transpileWat source))
+    Assert.Contains("__ctx_Greet_greet", lambdaText (transpileWat source))
     runSource source |> assertRan "hi a!\nhi b!\n"
 
 [<Fact>]

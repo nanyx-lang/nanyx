@@ -27,11 +27,13 @@ let rec private typeKeyOf (t: TypeExpr) =
     | TypeFunc(input, output) -> TypeKey("->", [ typeKeyOf input; typeKeyOf output ])
     | _ -> TypeKey("unknown", [])
 
-/// The key a context member is known by in the backend: the member's name for a plain context, and the instance's
-/// member for an instance of a parameterised one (`toString` of `ToString(int)`).
+/// The key a context member is known by in the backend: the context's and the member's names for a plain context
+/// (`write` of `Console`), the instance's member for an instance of a parameterised one (`toString` of
+/// `ToString(int)`), and the member's name alone for a member of no context named, as a `use` of a record binds.
 let contextMemberKey (contextType: TypeExpr option) (memberName: string) =
     match contextType with
     | Some ({ TypeExpr.Kind = TypeApply _ } as applied) -> InstanceMember(typeKeyOf applied, memberName)
+    | Some { TypeExpr.Kind = TypeName context } -> ContextMemberKey.plain context memberName
     | _ -> NamedMember memberName
 
 /// `ty` as a type key, as `typeKeyOf` keys the type an annotation would write for it (`Show(Point)`), each type variable

@@ -101,12 +101,15 @@ type LowerInput =
       /// The wrapper of the ambient instance's member of each key (the runtime's `Console`), which stands in for it where
       /// nothing in scope supplies it.
       AmbientMembers: Map<ContextMemberKey, string>
-      /// The key of each name a `use` lambda lifting left behind binds a member of a parameterised context by (see
-      /// `LambdaLifting.lift`). Any other name a `use` binds is a named member's.
+      /// The key of each name a `use` lambda lifting left behind binds a member of a context by (see
+      /// `LambdaLifting.lift`). Any other name a `use` binds is a named member's, as a `use` of a record binds it.
       UseKeys: Map<string, ContextMemberKey>
       /// The plain context each local a `use` binding is evaluated into binds a member of, where the `use` names it
       /// (`use Proc(...)`), by the local's name (see `LambdaLifting.lift`).
       UseBindingContexts: Map<string, string>
+      /// The context without parameters whose member each name the type checker found to be one names, by the name's
+      /// node: `Sock` for `write` in `write(1, "x")` where `Sock`'s `write` is in scope, though `Console`'s is too (#3480).
+      MemberContexts: Map<NodeId, string>
       /// The calls of interpolation holes that use the compiler's own `ToString` (see `InterpolationHoles`), by node: the
       /// value is written into the string as it is.
       BuiltInHoles: Set<NodeId>

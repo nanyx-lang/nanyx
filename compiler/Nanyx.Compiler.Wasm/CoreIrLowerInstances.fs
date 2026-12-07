@@ -127,10 +127,10 @@ let aliases (keys: ContextMemberKey list) (written: (ContextMemberKey * 'a) list
     written
     |> List.choose (function
         | InstanceMember(_, memberName), value -> Some (memberName, value)
-        | NamedMember _, _ -> None)
+        | (NamedMember _ | PlainMember _), _ -> None)
     |> List.groupBy fst
     |> List.choose (function
-        | memberName, [ (_, value) ] when not (List.contains (NamedMember memberName) keys) -> Some (NamedMember memberName, value)
+        | memberName, [ (_, value) ] when not (ContextMemberKey.hasPlainNamed memberName keys) -> Some (NamedMember memberName, value)
         | _ -> None)
 
 /// Whether a function of the type `fnTy` (`subst` applied) is never called: a parameter of it is of a type variable

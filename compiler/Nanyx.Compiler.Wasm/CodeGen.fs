@@ -413,7 +413,7 @@ let private contextMemberAliases
     |> List.groupBy fst
     |> List.choose (fun (memberName, aliased) ->
         match aliased with
-        | [ (_, key) ] when List.contains key keys && not (List.contains (NamedMember memberName) keys) -> Some (memberName, key)
+        | [ (_, key) ] when List.contains key keys && not (ContextMemberKey.hasPlainNamed memberName keys) -> Some (memberName, key)
         | _ -> None)
 
 /// The members of the contexts `name` requires, as the core IR takes them: each with its type, from the context's
@@ -706,9 +706,10 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     // Lambda lifting made those wrappers only where something may need them.
     let ambientContextMembers =
         typed.AmbientMembers
-        |> List.distinctBy _.Member
+        |> List.distinctBy (fun ambient -> ContextMemberKey.plain ambient.Context ambient.Member)
         |> List.filter (fun ambient -> not (functionContextRequirements.ContainsKey ambient.Definition))
-        |> List.choose (fun ambient -> functionWrappers |> Map.tryFind ambient.Definition |> Option.map (fun wrapper -> NamedMember ambient.Member, wrapper))
+        |> List.choose (fun ambient ->
+            functionWrappers |> Map.tryFind ambient.Definition |> Option.map (fun wrapper -> ContextMemberKey.plain ambient.Context ambient.Member, wrapper))
         |> Map.ofList
 
     // Every definition that is not generic, the start function, and the specialisations and lifted functions they
@@ -780,6 +781,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
               AmbientMembers = ambientContextMembers
               UseKeys = useKeys
               UseBindingContexts = useBindingContexts
+              MemberContexts = memberContextsOf typeDefs typed.References
               BuiltInHoles =
                 contextInstances |> Map.filter (fun _ found -> found = [ Some InstanceBuiltIn ]) |> Map.keys |> Set.ofSeq
               TopLevelReferences =

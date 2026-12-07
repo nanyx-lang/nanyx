@@ -242,11 +242,20 @@ and memberAtoms (tools: MemberTools) (scope: Scope) (node: NodeId option) (membe
                 match scope.Members |> Map.toList |> List.filter (fst >> ContextMemberKey.sameMember key) with
                 | [ _, var ] -> Some var
                 | _ -> None
-            match foundAtCall, scope.Members |> Map.tryFind key |> Option.orElseWith compatible, tools.Input.AmbientMembers |> Map.tryFind key with
+            // A context without parameters' member is found as a call finds it (see `CodeGenContexts.contextArguments`):
+            // by the name a `use` of a record binds it by, before the ambient instance's, and as another such context's
+            // of its name after it.
+            let byKey (found: ContextMemberKey option) = found |> Option.map (fun key -> scope.Members.[key])
+            let inScope =
+                scope.Members |> Map.tryFind key |> Option.orElseWith compatible |> Option.orElseWith (fun () -> byKey (ContextMemberKey.recordNamed scope.Members.Keys key))
+            match foundAtCall, inScope, tools.Input.AmbientMembers |> Map.tryFind key with
             | Some (argument, memberTy), _, _ -> argumentAtom tools scope argument memberTy found
             | None, Some var, _ -> found (AVar var)
             | None, None, Some wrapper -> found (wrapperClosure tools wrapper None)
-            | None, None, None -> cannot $"the context member '{ContextMemberKey.text key}', which is not in scope"
+            | None, None, None ->
+                match byKey (ContextMemberKey.otherPlain scope.Members.Keys key) with
+                | Some var -> found (AVar var)
+                | None -> cannot $"the context member '{ContextMemberKey.text key}', which is not in scope"
     go members []
 
 /// The member a call finds where `argument` says (see `ContextArgument`), as the callee takes it at `memberTy` where

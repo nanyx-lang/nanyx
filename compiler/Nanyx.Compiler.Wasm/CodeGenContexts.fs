@@ -100,13 +100,17 @@ let contextArguments
         |> Seq.sortBy ContextMemberKey.text
         |> Seq.tryFind (fun availableKey -> not (used.Contains availableKey) && ContextMemberKey.sameMember requiredKey availableKey)
 
-    // The member in scope, else the ambient instance's, else none (see `ContextArgument.Unfound`).
+    // The member in scope, else, for a context without parameters, the one a `use` of a record binds by its name, else
+    // the ambient instance's, else another such context's of its name (see `ContextMemberKey.otherPlain`), else none
+    // (see `ContextArgument.Unfound`).
     let memberFor (requiredKey: ContextMemberKey) (resolvedKey: ContextMemberKey) =
         if scopeKeys.Contains resolvedKey then CoreIrLowerInput.MemberInScope resolvedKey
         else
-            match ambientMembers |> Map.tryFind resolvedKey with
-            | Some wrapper -> CoreIrLowerInput.ClosureOverWrapper wrapper
-            | None -> CoreIrLowerInput.Unfound requiredKey
+            match ContextMemberKey.recordNamed scopeKeys resolvedKey, ambientMembers |> Map.tryFind resolvedKey, ContextMemberKey.otherPlain scopeKeys resolvedKey with
+            | Some named, _, _ -> CoreIrLowerInput.MemberInScope named
+            | None, Some wrapper, _ -> CoreIrLowerInput.ClosureOverWrapper wrapper
+            | None, None, Some other -> CoreIrLowerInput.MemberInScope other
+            | None, None, None -> CoreIrLowerInput.Unfound requiredKey
 
     // Where the type checker found each context the callee requires, as each required member's instance, in the order
     // of `required`: none for a call it found nothing for. A function that does not write its type may also require
@@ -183,7 +187,7 @@ let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<stri
             | _ -> None)
     { Plain =
         declared false
-        |> List.map (fun (name, _, members) -> name, members |> List.map (fun (memberName, ty) -> contextMemberKey None memberName, CoreIrLowerTypes.boxOwnVariables ty))
+        |> List.map (fun (name, _, members) -> name, members |> List.map (fun (memberName, ty) -> ContextMemberKey.plain name memberName, CoreIrLowerTypes.boxOwnVariables ty))
         |> Map.ofList
       Parameterised = declared true |> List.map (fun (name, info, members) -> name, (info.Parameters, members)) |> Map.ofList
       Waiting =
@@ -320,3 +324,14 @@ let declaredContextArgument (declared: Ty list option) (count: int) (contextInde
         | TyApply(_, args) -> List.tryItem argumentIndex args
         | _ -> None)
     |> Option.filter (TypeEnv.freeTyVars >> Set.isEmpty)
+
+/// The context without parameters among `typeDefs` whose member each name the type checker resolved to one names, by
+/// the name's node (see `LowerInput.MemberContexts`), by the name it declares itself under.
+let memberContextsOf (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeId, SymbolId>) : Map<NodeId, string> =
+    let contextOf =
+        typeDefs
+        |> Map.values
+        |> Seq.filter (fun info -> info.IsContext && info.Parameters.IsEmpty)
+        |> Seq.collect (fun info -> info.Members.Values |> Seq.map (fun symbol -> symbol, info.Name))
+        |> Map.ofSeq
+    references |> Map.toSeq |> Seq.choose (fun (node, symbol) -> contextOf |> Map.tryFind symbol |> Option.map (fun context -> node, context)) |> Map.ofSeq

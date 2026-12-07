@@ -11,14 +11,16 @@ let ``A key's text is the context, its type arguments and the member, joined by 
     let key = InstanceMember(TypeKey("ToString", [ TypeKey("list", [ TypeKey("int", []) ]) ]), "toString")
     Assert.Equal("ToString_list_int_toString", ContextMemberKey.text key)
     Assert.Equal("println", ContextMemberKey.text (NamedMember "println"))
+    Assert.Equal("Console_write", ContextMemberKey.text (PlainMember("Console", "write")))
 
 [<Fact>]
 let ``Keys whose names differ only in where a _ falls have different text`` () =
     let contextWithUnderscore = InstanceMember(TypeKey("A_b", [ TypeKey("a", []) ]), "c")
     let memberWithUnderscore = InstanceMember(TypeKey("A", [ TypeKey("b", []) ]), "a_c")
     let named = NamedMember "A_b_a_c"
-    let texts = [ contextWithUnderscore; memberWithUnderscore; named ] |> List.map ContextMemberKey.text
-    Assert.Equal<string list>([ "A-5F-b_a_c"; "A_b_a-5F-c"; "A-5F-b-5F-a-5F-c" ], texts)
+    let plain = PlainMember("A_b", "a_c")
+    let texts = [ contextWithUnderscore; memberWithUnderscore; named; plain ] |> List.map ContextMemberKey.text
+    Assert.Equal<string list>([ "A-5F-b_a_c"; "A_b_a-5F-c"; "A-5F-b-5F-a-5F-c"; "A-5F-b_a-5F-c" ], texts)
 
 [<Fact>]
 let ``Run - a parameterised context whose name and members have _ in them`` () =
@@ -99,3 +101,52 @@ def main = {
 println(main())
 """
     runSource (parameterised.ReplaceLineEndings "\n") |> assertRan "point 3\n"
+
+// A context without parameters' members are keyed by the context too, so two such contexts with a member of the same
+// name are each passed their own: `println`, written on `Console`'s `write`, calls `Console`'s, though `Sock`'s is in
+// scope by the name (#3480).
+let private sock = """context Sock = (
+  write: (int, string) -> ()
+  close: int -> ()
+)
+"""
+
+[<Fact>]
+let ``Run - two contexts without parameters with a member of the same name are each passed their own`` () =
+    let source =
+        sock
+        + """
+def go: [Console, Sock] () -> () = { _ ->
+  write(1, "x")
+  close(1)
+  println("done")
+}
+
+def run: [Console] () -> () = {
+  use Sock(write = { n, s -> println("sock {n} {s}") }, close = { _ -> () })
+  go()
+  println("after")
+}
+
+run()
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "sock 1 x\ndone\nafter\n"
+
+[<Fact>]
+let ``Run - a context's members serve for another context with members of the same names`` () =
+    let source =
+        """context Say = (say: string -> ())
+context Speak = (say: string -> ())
+
+def needSay: [Say] () -> () = { say("x") }
+
+def viaSpeak: [Speak] () -> () = { needSay() }
+
+def run: [Console] () -> () = {
+  use Speak(say = { s -> println("spoke {s}") })
+  viaSpeak()
+}
+
+run()
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "spoke x\n"
