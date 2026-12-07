@@ -9,8 +9,19 @@ open Parser.Program
 open Transpiler.Wasm.CodeGen
 open Xunit
 
-/// The tests run with a package cache of their own (see `TestPackageCache`).
+/// Has the thread pool start a thread as soon as work waits for one, up to many more than it otherwise would, rather
+/// than one or two a second. The tests run in parallel, and many block a pool thread while they wait, so the pool runs
+/// short; `nanyx run` serves in the tests' process, and a server whose requests reach it through the pool, as an
+/// `HttpListener`'s do, then takes its first request a minute late (#3820, #2367).
+type ThreadPoolMinimum() =
+    do
+        let workers, completions = Threading.ThreadPool.GetMinThreads()
+        Threading.ThreadPool.SetMinThreads(max workers 512, max completions 512) |> ignore
+
+/// The tests run with a package cache of their own (see `TestPackageCache`), and a thread pool that doesn't run short
+/// (see `ThreadPoolMinimum`).
 [<assembly: AssemblyFixture(typeof<Nanyx.TestPackageCache.Cache>)>]
+[<assembly: AssemblyFixture(typeof<ThreadPoolMinimum>)>]
 do ()
 
 let private testRootDir = __SOURCE_DIRECTORY__
@@ -972,13 +983,25 @@ let runCheckedHost (arguments: string list) (wat: string) : Result<string * int,
     finally
         File.Delete input
 
-/// A port nothing is listening on, as the system gives it for a moment.
-let freePort () =
-    let listener = new Net.Sockets.TcpListener(Net.IPAddress.Loopback, 0)
-    listener.Start()
-    let port = (listener.LocalEndpoint :?> Net.IPEndPoint).Port
-    listener.Stop()
-    port
+/// The ports `freePort` gives: below the system's dynamic range (49152 to 65535 on Windows), from which it gives the
+/// local ports of outgoing connections and a listener on port 0, so that nothing but another test can take one between
+/// `freePort` and the server's bind (#3819, #3820). Each process starts at a place of its own in the range.
+let private firstPort, portCount = 20000, 28000
+let private portsGiven = ref (Random.Shared.Next portCount)
+
+/// A port nothing is listening on, which this process hasn't given before: a test's server binds it after, and
+/// `freePort` never gives it again, nor a port of the system's dynamic range, which any connection may take meanwhile.
+let rec freePort () =
+    let port = firstPort + Threading.Interlocked.Increment(&portsGiven.contents) % portCount
+    let free =
+        try
+            let listener = new Net.Sockets.TcpListener(Net.IPAddress.Loopback, port)
+            listener.Start()
+            listener.Stop()
+            true
+        // Taken, or reserved by the system.
+        with :? Net.Sockets.SocketException -> false
+    if free then port else freePort ()
 
 /// A server on a port of its own on this machine, for as long as it is held, that answers each request with what
 /// `answer` makes of its method, path, headers and body: a status, headers and a body. It answers each on a thread of
@@ -1091,13 +1114,25 @@ and servingWith (variables: (string * string) list) (options: string list) (dire
     // (#2367).
     let run = Threading.Tasks.Task.Factory.StartNew((fun () -> nanyxInUntilWith stop.Token directory variables ("run" :: options)), Threading.Tasks.TaskCreationOptions.LongRunning)
     use client = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 30.0)
-    let deadline = DateTime.UtcNow.AddSeconds 60.0
+    let started = DateTime.UtcNow
+    let deadline = started.AddSeconds 60.0
+    // The first request may wait for as long as the server has left to start, not the 30 seconds a later one may: a
+    // machine busy with other work can take a while to answer a new server's first (#3820).
+    use waiting = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = Threading.Timeout.InfiniteTimeSpan)
     let rec waitForServer () =
         let answered =
             try
-                client.GetAsync("/").GetAwaiter().GetResult() |> ignore
+                use left = new Threading.CancellationTokenSource(max TimeSpan.Zero (deadline - DateTime.UtcNow))
+                // Sent and read on this thread, which a pool short of threads can't hold up.
+                use request = new Net.Http.HttpRequestMessage(Net.Http.HttpMethod.Get, "/")
+                waiting.Send(request, left.Token).Dispose()
                 true
-            with :? Net.Http.HttpRequestException -> false
+            with
+            | :? Net.Http.HttpRequestException -> false
+            // A request the server took and didn't answer before the deadline: says what the server said meanwhile.
+            | :? OperationCanceledException ->
+                stop.Cancel()
+                failwith $"The server didn't answer its first request within {(DateTime.UtcNow - started).TotalSeconds:F1} s of being started, the thread pool at {Threading.ThreadPool.ThreadCount} threads with {Threading.ThreadPool.PendingWorkItemCount} work items waiting:\n{run.Result.StandardError}"
         if not answered then
             if run.IsCompleted || DateTime.UtcNow > deadline then
                 stop.Cancel()
@@ -1106,6 +1141,8 @@ and servingWith (variables: (string * string) list) (options: string list) (dire
             waitForServer ()
     try
         waitForServer ()
+        // An answer from a server that has stopped is another's on the same port: this one couldn't take it.
+        if run.IsCompleted then failwith $"The server stopped before it was asked anything, and another answered on its port:\n{run.Result.StandardError}"
         requests client
     finally
         stop.Cancel()
