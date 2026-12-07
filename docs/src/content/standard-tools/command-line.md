@@ -41,8 +41,9 @@ A [project](../tour/packages#projects)'s directory, one with a `.nyxproj` and no
 be given in place of a package. `nanyx check`, `nanyx build`, `nanyx test` and `nanyx pull` then work on each of its
 packages in turn, each after those of them it depends on, and end by saying how many they did or which failed; an
 option for one package's output, `nanyx build --out` or `--host`, or `nanyx test --format json`, `--list`, `--debug`,
-`--dbg-to` or `--replay`, is refused there. `nanyx run` runs the package the project's `run` names, and says so when
-it names none.
+`--dbg-to` or `--replay`, is refused there. `nanyx test --coverage` and `--impacted` work on each package, each keeping
+its own coverage, so `--impacted` runs the tests a change reaches in each. `nanyx run` runs the package the project's
+`run` names, and says so when it names none.
 
 # Running and checking code
 
@@ -294,6 +295,7 @@ project's files as they were.
 | `--module <name>` | Runs only the tests of that module. A module with no tests is an error, which exits with 2. |
 | `--no-traces` | Keeps no trace of the tests' runs. |
 | `--coverage` | Records which places of the project's own files each test runs: its statements, the arms of its matches, the branches of its ifs and the bodies of its functions ([Coverage](#coverage)). Not with `--debug`. |
+| `--impacted` | Runs only the tests a change since their last run reaches, as the project's `.nanyx/coverage` keeps it: those that ran a function whose definition changed, those that ran in a file where something else changed, and any new test ([Coverage](#coverage)). It records coverage, as `--coverage` does. With `--watch`, each run is told from the last. |
 | `--show-output` | Shows what each test printed, each `dbg` it reached among it, under its line, a passing test's too. Without it, only a failing test's is shown. |
 | `--files-in-memory` | Runs each `@test(#io)` test with its files in memory, over the real ones, as [`nanyx run --files-in-memory`](#nanyx-run) runs a program: it reads the real files, and nothing it writes, appends, makes or deletes reaches the disk. Its `Console` and `Env` are still the real ones. The tests are built from the test host's root for this, `test.host.memory`, and a test build without the flag is built as before. The editor's live mode runs tests so. |
 | `--list` | Lists the tests that would run, each with where it is written, and runs none. A row of a test marked `#cases` is listed with its values. |
@@ -323,8 +325,24 @@ Coverage: 98% of 277 points run
 
 A point is a place a test may run: a statement, an arm of a `match`, a branch of an `if`, or a function's body. A
 function nothing calls has points too, which no test runs. The JSON report gives each test's points, for an editor to
-mark each line by the tests that ran it ([JSON](#json)). How the points are recorded, and what they cost, is in
-[Test coverage](../deep-dives/test-coverage).
+mark each line by the tests that ran it ([JSON](#json)).
+
+A run with `--coverage` keeps what each test ran in the project's `.nanyx/coverage`, beside its traces, unless the `CI`
+environment variable is `true`. The coverage it reports counts every test's last run, the ones that didn't run again
+among them, moved with their code. `--impacted` runs only the tests a change since their last run reaches:
+
+```text
+Running 1 test in stowage, and not 21 other tests, which no change reaches
+
+PASS pieces.`seven loads are four crates, the corner three`
+
+1 passed
+```
+
+A change reaches a test that ran a function whose definition changed. A change to anything else in a file, such as a
+type, an instance, a top-level value or an import, reaches every test that ran in that file. A change to the manifest,
+the lockfile, a dependency or the compiler reaches every test, and a new test always runs. How the points are
+recorded, kept and carried, and what they cost, is in [Test coverage](../deep-dives/test-coverage).
 
 ### JSON
 
@@ -334,7 +352,8 @@ With `--format json`, `nanyx test` writes one JSON object on each line of standa
   `info` or `hint`), `headline`, `message`, and, when it has a place, its `file`, from the package's root, `line` and
   `column`, each from 1; and `deferred`, whether the tests run in spite of it.
 - **`start`**: the package's or script's `name`, how many `tests` run, the `seed`, and how many `deferredErrors` there
-  are.
+  are. With `--impacted`, the full names of the tests a change reaches, which run (`impacted`), and how many don't
+  (`notImpacted`).
 - **`test`**, for each test as it ends: its full `name`, as the text report shows it, its `module` and own name
   (`test`), the `file`, `line` and `column` it is written at, whether it is `io`, the crash it expects (`crashes`:
   `null`, `{}` for `@test(#crashes)`, or `{"text": ...}`), for a row of a test marked `@test(#cases(rows))` its
@@ -352,6 +371,10 @@ With `--format json`, `nanyx test` writes one JSON object on each line of standa
   their numbers in that file's list, `{"src/game.nyx": [0, 1, 4]}`; and a test that failed has `failedAt`, the `file`,
   `line` and `column` where it failed: where it crashed, when that is in the project's files, or else the innermost
   frame of its stack there, or else, as for a test that ran out of time, the last point it ran.
+- With `--coverage`, a **`coverage`** object before `summary`: each test the project keeps coverage of (`tests`), the
+  ones that didn't run among them, with its full `name`, its `outcome` (`passed` or `failed`), the points it ran
+  (`covered`, as a `test` object gives them) and, for one that failed, `failedAt` with its `message`, as its last run
+  left them, moved with their code. A point whose function has changed since is left out.
 - **`summary`**, last: whether the tests were `built`, how many `passed` and `failed`, and the `seed`. A build that
   fails writes its diagnostics and a summary with `built` false, and a package with no tests a summary alone.
 

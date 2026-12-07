@@ -86,7 +86,7 @@ let private pointAt (line: int) (column: int) (points: int list list) =
 let ``The points are listed after start, each where it is written, and each test gives those it ran`` () =
     let exitCode, objects = jsonOf [] [ "src/shapes.nyx", shapes ]
     Assert.Equal(0, exitCode)
-    Assert.Equal<string list>([ "start"; "points"; "test"; "test"; "test"; "summary" ], objects |> List.map (fun element -> text element "type"))
+    Assert.Equal<string list>([ "start"; "points"; "test"; "test"; "test"; "coverage"; "summary" ], objects |> List.map (fun element -> text element "type"))
     let points = pointsOf "src/shapes.nyx" objects
     // Each arm of the match, from its value to just after its end.
     Assert.Equal<int list>([ 5; 12; 5; 18 ], points.[pointAt 5 12 points])

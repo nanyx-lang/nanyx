@@ -80,10 +80,10 @@ def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
       match ask
         | #open(kind) ->
           def body = NewVault(kind = kind) \json.encode \orCrash("a new vault is written as JSON")
-          later({ openedBy(http.post("/api/vaults", body)) })
+          later { openedBy(http.post("/api/vaults", body)) }
         | #pick(id, word) ->
           def body = PickAsked(word = word) \json.encode \orCrash("a pick is written as JSON")
-          later({ scoredBy(id, http.post("/api/vaults/{id}/picks", body)) })
+          later { scoredBy(id, http.post("/api/vaults/{id}/picks", body)) }
         | #none -> ()
 
       next
@@ -152,12 +152,10 @@ def served: int, string -> #some(Response) | HttpError = { status, body ->
 
 --| The model after each of `msgs`, the asks along the way dropped.
 def stepped: Model, list(Msg) -> Model = { model, msgs ->
-  msgs \fold(
-    model
-    { m, msg -> match step(m, msg)
-        | (next, _) -> next
-    }
-  )
+  msgs \fold(model) { m, msg ->
+    def (next, _) = step(m, msg)
+    next
+  }
 }
 
 --| The ask of `msg` in `model`.

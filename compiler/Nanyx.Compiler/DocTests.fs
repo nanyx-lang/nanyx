@@ -2,6 +2,7 @@ namespace NyxCompiler
 
 open System
 open System.Collections.Concurrent
+open System.IO
 open System.Text.RegularExpressions
 open Parser.Program
 
@@ -171,18 +172,17 @@ module DocTests =
     /// made-up module's.
     let private isImport (text: string) = text.TrimStart().StartsWith "import "
 
-    /// The made-up module `madeUpModule` of the blocks `blocks` of the normalised text `source` of the module
-    /// `documented`: it imports the module as `documented` says, and makes each block that isn't skipped a test,
-    /// `definitionOf` its position among them. Each of its lines is given with where it comes from.
-    let private moduleOf (documented: Documented) (madeUpModule: string) (source: string) (blocks: Block list) : (string * LineOrigin) list =
+    /// The lines that make each block of `blocks` that isn't skipped a test, `definitionOf` its position among them, of
+    /// the normalised text `source`, each with where it comes from: with `lift`, the imports at the top of each block
+    /// come first, as the module's, and otherwise they stay in their blocks.
+    let private testLines (source: string) (blocks: Block list) (lift: bool) : (string * LineOrigin) list =
         let lines = LineTable source
         let lineText (line: int) = source.Substring(lines.Start line, lines.End line - lines.Start line)
         let run = blocks |> List.filter (fun block -> block.Skip.IsNone)
-        let first = run |> List.tryHead |> Option.map (fun block -> MadeUp(block.Opening, block.OpeningColumn)) |> Option.defaultValue (MadeUp(0, 0))
         // An example's imports are the lines at the top of its block that import, blank lines among them.
         let importsOf (block: Block) =
-            block.Code |> List.takeWhile (fun line -> String.IsNullOrWhiteSpace(lineText line) || isImport (lineText line))
-        let header = ($"module {madeUpModule}", first) :: (documented.Imports |> List.map (fun line -> line, first))
+            if not lift then []
+            else block.Code |> List.takeWhile (fun line -> String.IsNullOrWhiteSpace(lineText line) || isImport (lineText line))
         let imports =
             run
             |> List.collect importsOf
@@ -202,14 +202,33 @@ module DocTests =
                 @ (block.Code |> List.filter (fun line -> not (lifted.Contains line)) |> List.map (fun line -> lineText line, Copied(line, 0)))
                 @ [ "}", MadeUp(block.Closing, block.OpeningColumn) ])
             |> List.concat
-        header @ imports @ tests
+        imports @ tests
 
-    /// The made-up file, declaring the module `madeUpModule` (see `moduleNameOf`), of the doc tests in `source`, the
-    /// text of the file at `filePath`, of the module `documented`; none if its doc comments have no
-    /// ```` ```nanyx test ```` block, or it doesn't parse. The file is remembered, so that what it reports is mapped
-    /// back to `filePath` (see `originalSpan`), and its text is held in `SharedFiles`' generated files, so that a build
-    /// reads it as it reads any file.
-    let ofSource (filePath: string) (documented: Documented) (madeUpModule: string) (source: string) : File option =
+    /// The made-up module `madeUpModule` of the blocks `blocks` of the normalised text `source` of the module
+    /// `documented`: it imports the module as `documented` says, and makes each block that isn't skipped a test (see
+    /// `testLines`). Each of its lines is given with where it comes from.
+    let private moduleOf (documented: Documented) (madeUpModule: string) (source: string) (blocks: Block list) : (string * LineOrigin) list =
+        let first =
+            blocks
+            |> List.tryFind (fun block -> block.Skip.IsNone)
+            |> Option.map (fun block -> MadeUp(block.Opening, block.OpeningColumn))
+            |> Option.defaultValue (MadeUp(0, 0))
+        let header = ($"module {madeUpModule}", first) :: (documented.Imports |> List.map (fun line -> line, first))
+        header @ testLines source blocks true
+
+    /// The made-up file at `path` of the doc tests in `source`, the text of the file at `filePath`, of the module
+    /// `documented`, declaring `madeUpModule`, whose lines `linesOf` gives from the normalised text and its blocks; none if
+    /// its doc comments have no ```` ```nanyx test ```` block, or it doesn't parse. The file is remembered, so that what
+    /// it reports is mapped back to `filePath` (see `originalSpan`), and its text is held in `SharedFiles`' generated
+    /// files, so that a build reads it as it reads any file.
+    let private made
+        (filePath: string)
+        (path: string)
+        (documented: Documented)
+        (madeUpModule: string)
+        (source: string)
+        (linesOf: string -> Block list -> (string * LineOrigin) list)
+        : File option =
         let normalized = normalizeSource source
         // Most files have no doc tests: those are not parsed again.
         if not (normalized.Contains "```nanyx test") then None else
@@ -219,13 +238,13 @@ module DocTests =
             match blocksIn normalized docs.Value with
             | [] -> None
             | blocks ->
-                let lines = moduleOf documented madeUpModule normalized blocks
+                let lines = linesOf normalized blocks
                 let text = (lines |> List.map fst |> String.concat "\n") + "\n"
                 let file =
                     { Documented = filePath
                       DocumentedSource = normalized
                       DocumentedModule = documented
-                      Path = filePath + pathSuffix
+                      Path = path
                       ModuleName = madeUpModule
                       Source = text
                       Blocks = blocks
@@ -236,6 +255,28 @@ module DocTests =
                 SharedFiles.generate file.Path file.Source
                 Some file
 
+    /// The made-up file, declaring the module `madeUpModule` (see `moduleNameOf`), of the doc tests in `source`, the
+    /// text of the file at `filePath`, of the module `documented`; none if it has none (see `made`).
+    let ofSource (filePath: string) (documented: Documented) (madeUpModule: string) (source: string) : File option =
+        made filePath (filePath + pathSuffix) documented madeUpModule source (moduleOf documented madeUpModule)
+
+    /// Where the script at `filePath` is made up with its doc tests (see `ofScript`): beside it, so that what it imports
+    /// by path is found from the same directory, with `#docs` after its name, as `adder#docs.nyx`, which no file is.
+    let scriptPathOf (filePath: string) =
+        Path.Combine(Path.GetDirectoryName filePath, Path.GetFileNameWithoutExtension filePath + pathSuffix + Path.GetExtension filePath)
+
+    /// The script at `filePath`, whose text is `source`, made up with its doc tests after it, as tests of its own, at
+    /// `scriptPathOf`; none if its doc comments have no ```` ```nanyx test ```` block, or it doesn't parse. A script has
+    /// no other module to import it, so its examples see its private definitions, as its other tests do. Its tests are
+    /// shown in the group `shown`, the module the script declares or its file's name. Its lines are copied as they
+    /// are, so a place in them is the same place in the script.
+    let ofScript (filePath: string) (shown: string) (source: string) : File option =
+        let linesOf (normalized: string) (blocks: Block list) =
+            let lines = LineTable normalized
+            let script = [ for line in 0 .. lines.Count - 1 -> normalized.Substring(lines.Start line, lines.End line - lines.Start line), Copied(line, 0) ]
+            script @ testLines normalized blocks false
+        made filePath (scriptPathOf filePath) { Shown = shown; Imports = [] } "" source linesOf
+
     /// The made-up file of doc tests at `path`, if it is one.
     let tryFind (path: string) : File option =
         match files.TryGetValue path with
@@ -243,7 +284,7 @@ module DocTests =
         | _ -> None
 
     /// Whether `path` is a made-up file of doc tests.
-    let isDocTestFile (path: string) = path.EndsWith(pathSuffix, StringComparison.Ordinal)
+    let isDocTestFile (path: string) = files.ContainsKey path
 
     /// `span`, a place in a made-up file of doc tests, as the place in the documented file it comes from: on a line of
     /// an example, the same text there; on a line the made-up module adds, its block's opening fence. Any other span is
@@ -305,4 +346,6 @@ module DocTests =
                     | shown, None -> shown
                 Name = exampleName block.Number
                 Span = originalSpan test.Span }
+        // A script's own tests, made up with its doc tests (see `ofScript`), are in its group, at their places in it.
+        | Some file, None -> { test with Module = file.DocumentedModule.Shown; Span = originalSpan test.Span }
         | _ -> test

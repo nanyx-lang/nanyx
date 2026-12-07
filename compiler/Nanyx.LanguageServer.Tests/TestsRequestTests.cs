@@ -163,4 +163,32 @@ public sealed class TestsRequestTests : LanguageServerTestBase
         var test = Assert.Single(result.Tests);
         Assert.Equal(("one is one", 2, 1), (test.Test, test.Line, test.Column));
     }
+
+    [Fact]
+    public async Task A_scripts_doc_tests_are_listed_with_its_tests_at_their_fences()
+    {
+        var script = TempPath("adder.nyx");
+        var uri = DocumentUri.FromFileSystemPath(script);
+        Open(uri, """
+            --| Adds.
+
+              ```nanyx test
+              assert(add(1, 2) == 3)
+              ```
+            def add = { x, y -> x + y }
+
+            @test
+            def `adds` = {
+              assert(add(1, 1) == 2)
+            }
+            """.ReplaceLineEndings("\n"));
+        await NextPublished(uri);
+
+        var result = await Tests(script);
+
+        Assert.True(result.Built);
+        Assert.Equal(
+            new[] { ("adds", 9, 1), ("example 1", 3, 3) },
+            result.Tests.Select(test => (test.Test, test.Line, test.Column)).ToArray());
+    }
 }

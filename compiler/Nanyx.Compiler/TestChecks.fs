@@ -71,6 +71,15 @@ module TestChecks =
             tests
             |> List.choose (fun { Name = name; Span = span; Cases = cases } ->
                 match typeOf name, cases with
+                | Some ty, None when not (isTestType ty) && Parser.Program.DocTestSyntax.isDefinition name ->
+                    // An example in a doc comment, whose made-up name the user never wrote (see `DocTests`).
+                    let gives =
+                        match Unifier.unalias ty with
+                        | TyFunc(_, result, _) -> result
+                        | other -> other
+                    Some (
+                        Diagnostics.at DiagnosticCodes.NotATest span
+                            $"An example fenced ```nanyx test is a test, which gives back `()`, but this one gives back '{Unifier.tyToDisplayString Ascii gives}': check what it gives with `assert(...)`, as `assert(add(2, 3) == 5)`, or fence it ```nanyx fragment")
                 | Some ty, None when not (isTestType ty) ->
                     let rows =
                         match Unifier.unalias ty with
