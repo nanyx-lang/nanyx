@@ -85,6 +85,12 @@ internal static partial class CliCommands
         }
 
         var json = format == JsonFormat;
+        var refused = json ? "--format json" : debug is not null ? "--debug" : replaying is not null ? "--replay" : dbgTo is not null ? "--dbg-to" : list ? "--list" : null;
+        if (ForEachMember(shell, single, "Tested", member => TestIn(shell, [member], filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage), refused) is { } project)
+        {
+            return project;
+        }
+
         if (coverage && debug is not null)
         {
             shell.Error.WriteLine("error: --coverage records what a test runs in a build of its own, which can't be debugged: give --coverage or --debug");
