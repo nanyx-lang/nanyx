@@ -34,8 +34,9 @@ type FileResult =
 
 /// The comments of `parsed`: in order, except for those at the end of an import's line, which move with the import
 /// when the formatter sorts imports, and so are compared in sorted order. A doc comment is taken laid out as the
-/// formatter lays it out, since the formatter moves its continuation lines to their own indent.
-let commentsOf (parsed: SourceModule) =
+/// formatter lays it out, since the formatter moves its continuation lines to their own indent, and with its examples
+/// formatted as `options` formats them (see `Formatter.formatExample`).
+let commentsOf (options: Formatter.Options) (parsed: SourceModule) =
     let text = parsed.Source
     let rec importEnds (items: TopLevelItem list) =
         items
@@ -50,7 +51,8 @@ let commentsOf (parsed: SourceModule) =
     let moved, kept =
         parsed.Trivia
         |> List.choose (function
-            | DocLineComment(comment, span) -> Some(DocComments.relaidOut 0 comment, span)
+            | DocLineComment(comment, span) ->
+                Some(DocComments.relaidOut 0 (DocExamples.formatted (Formatter.formatExample options) comment), span)
             | LineComment(comment, _, span) -> Some(comment.TrimEnd(), span)
             | BlankLines _ -> None)
         |> List.partition (snd >> onImportLine)
@@ -75,7 +77,7 @@ let private formatTextOnThisThread (options: Formatter.Options) (path: string) (
         match parse formatted with
         | Result.Error error -> NotSafe $"the formatted code does not parse: {error.Message}"
         | Result.Ok again when not (Syntax.same parsed.Items again.Items) -> NotSafe "formatting would change what the code says"
-        | Result.Ok again when commentsOf again <> commentsOf parsed -> NotSafe "formatting would lose or reorder a comment"
+        | Result.Ok again when commentsOf options again <> commentsOf options parsed -> NotSafe "formatting would lose or reorder a comment"
         | Result.Ok _ ->
             let firstBreak = text.IndexOf '\n'
             if firstBreak > 0 && text[firstBreak - 1] = '\r' then Formatted(formatted.Replace("\n", "\r\n")) else Formatted formatted

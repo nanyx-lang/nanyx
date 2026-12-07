@@ -93,7 +93,7 @@ def faceView: Face -> Html(Msg) = { face ->
   ceiling, with the class `kind`.
 def plane: Level, string, Distance -> Html(Msg) = { level, kind, y ->
   def width = int.toFloat(Level.columns(level)) * cellSize
-  def depth = int.toFloat(list.length(level.rows)) * cellSize
+  def depth = int.toFloat(level.rows.length) * cellSize
 
   div(
     [
@@ -206,7 +206,7 @@ def books: int -> string = { count ->
   those in hand, or, once every one is found, take them to the desk. A book picked up isn't back
   till it reaches the desk, so it is never counted as returned before then.
 export def errand: Game -> string = { game ->
-  match list.length(game.books)
+  match game.books.length
     | 0 -> "Take {books(game.carried)} to the returns desk"
     | left -> if game.carried == 0
       then "{books(left)} to find"
@@ -216,7 +216,7 @@ export def errand: Game -> string = { game ->
 --| Why a game that was lost was: books still lying about, or every one found but not brought to
   the desk in time.
 export def lockedIn: Game -> string = { game ->
-  match list.length(game.books)
+  match game.books.length
     | 0 -> "You found every book, but didn't reach the returns desk in time. Try again tomorrow."
     | left -> "{books(left)} still lying about. Try again tomorrow."
 }
@@ -236,9 +236,7 @@ def banner: Game -> list(Html(Msg)) = { game ->
               []
               [
                 text(
-                  "The library is closing. Find the {list.length(
-                    game.books
-                  )} stray books and bring them back to the returns desk before the doors lock."
+                  "The library is closing. Find the {game.books.length} stray books and bring them back to the returns desk before the doors lock."
                 )
               ]
             )
@@ -320,7 +318,7 @@ def `the clock's line counts the books to find and those in hand, and sends the 
   assert(errand(start) == "3 books to find")
 
   assert(
-    errand(start with (books = list.skip(hall.books, 2), carried = 2)) ==
+    errand(start with (books = hall.books \list.skip(2), carried = 2)) ==
       "1 book to find · 2 in hand"
   )
 
@@ -336,7 +334,7 @@ def `a game lost with every book in hand says the desk wasn't reached, and one l
   assert(lockedIn(lost with (books = [], carried = 3)) == foundAll)
 
   assert(
-    lockedIn(lost with (books = list.skip(hall.books, 1), carried = 1)) ==
+    lockedIn(lost with (books = hall.books \list.skip(1), carried = 1)) ==
       "2 books still lying about. Try again tomorrow."
   )
 }

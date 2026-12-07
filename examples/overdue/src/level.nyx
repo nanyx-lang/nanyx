@@ -38,25 +38,19 @@ def cellOf: char -> Cell = { c ->
 
 --| The spots of `rows` whose cell is `wanted`, row by row.
 def spotsOf: list(list(Cell)), Cell -> list(Spot) = { rows, wanted ->
-  list.init(list.length(rows), { row -> row }) \flatMap(
-    { row ->
-      def cells = list.at(rows, row) \someOr([])
+  [0..<rows.length] \flatMap { row ->
+    def cells = rows \at(row) ?? []
 
-      list.init(list.length(cells), { column -> column }) \filterMap(
-        { column ->
-          if list.at(cells, column) == #some(wanted)
-            then #some(Spot(column = column, row = row))
-            else #skip
-        }
-      )
+    [0..<cells.length] \filterMap { column ->
+      if cells \at(column) == #some(wanted) then #some(Spot(column = column, row = row)) else #skip
     }
-  )
+  }
 }
 
 --| The plan `name` read from `text`, a row of cells to a line, or why it can't be: it needs one
   start and one desk.
 export def Level.read: string, list(string) -> #some(Level) | #invalid(string) = { name, text ->
-  def rows = text \map({ line -> string.chars(line) \map(cellOf) })
+  def rows = text \map { line -> line \chars \map(cellOf) }
 
   match (spotsOf(rows, #start), spotsOf(rows, #desk))
     | ([start], [desk]) ->
@@ -77,12 +71,8 @@ export def Level.of: string, list(string) -> Level = { name, text ->
 
 --| The cell of `level` at `spot`: a shelf outside the plan, so that its edge is a wall.
 export def Level.at: Level, Spot -> Cell = { level, spot ->
-  match list.at(level.rows, spot.row)
-    | #some(cells) ->
-      match list.at(cells, spot.column)
-        | #some(cell) -> cell
-        | #notFound -> #shelf
-    | #notFound -> #shelf
+  def cells = level.rows \at(spot.row) ?? []
+  cells \at(spot.column) ?? #shelf
 }
 
 --| Whether the cell of `level` at `spot` stops the player.
@@ -92,11 +82,7 @@ export def Level.blocks: Level, Spot -> bool = { level, spot ->
 
 --| How many columns and rows `level` has.
 export def Level.columns: Level -> int = { level ->
-  list.fold(
-    level.rows
-    0
-    { most, cells -> if list.length(cells) > most then list.length(cells) else most }
-  )
+  level.rows \map { .length } \max ?? 0
 }
 
 --| The spot of the cell a distance across and down the plan is in.
@@ -137,46 +123,42 @@ def facesOpen: Level, Spot, Facing -> bool = { level, spot, facing ->
 def facesAlong: Level, list(Spot), Facing -> list(Face) = { level, line, facing ->
   def start: list(Face), (#some(Face) | #none) = [], #none
 
-  def runs = list.fold(
-    line
-    start
-    { (done, current), spot ->
-      if facesOpen(level, spot, facing) then
-        match current
-          | #some(face) -> (done, #some(face with (length = face.length + 1)))
-          | #none -> (done, #some(Face(from = spot, length = 1, facing = facing)))
-      else
-        match current
-          | #some(face) -> ([face, ...done], #none)
-          | #none -> (done, #none)
-    }
-  )
+  def (done, current) = line \fold(start) { (done, current), spot ->
+    if facesOpen(level, spot, facing) then
+      match current
+        | #some(face) -> (done, #some(face with (length = face.length + 1)))
+        | #none -> (done, #some(Face(from = spot, length = 1, facing = facing)))
+    else
+      match current
+        | #some(face) -> ([face, ...done], #none)
+        | #none -> (done, #none)
+  }
 
   def finished =
-    match runs.1
-      | #some(face) -> [face, ...runs.0]
-      | #none -> runs.0
+    match current
+      | #some(face) -> [face, ...done]
+      | #none -> done
 
-  list.reverse(finished)
+  finished \reverse
 }
 
 --| The faces of `level`'s shelves that look onto open floor, which are all the player can see:
   those looking up or down joined along rows, and those looking left or right along columns, so a
   long shelf is one face. A plan of 16 by 16 has a few dozen.
 export def Level.faces: Level -> list(Face) = { level ->
-  def rowCount = list.length(level.rows)
+  def rowCount = level.rows.length
   def columnCount = Level.columns(level)
-  def rowLine = { row -> list.init(columnCount, { column -> Spot(column = column, row = row) }) }
-  def columnLine = { column -> list.init(rowCount, { row -> Spot(column = column, row = row) }) }
-  def rows = list.init(rowCount, { row -> row })
-  def columns = list.init(columnCount, { column -> column })
+  def rowLine = { row -> list.init(columnCount) { column -> Spot(column = column, row = row) } }
+  def columnLine = { column -> list.init(rowCount) { row -> Spot(column = column, row = row) } }
+  def rows = [0..<rowCount]
+  def columns = [0..<columnCount]
 
   def along = { line, first, second -> facesAlong(level, line, first) ++
       facesAlong(level, line, second)
   }
 
-  def acrossRows = rows \flatMap({ row -> along(rowLine(row), #up, #down) })
-  def downColumns = columns \flatMap({ column -> along(columnLine(column), #left, #right) })
+  def acrossRows = rows \flatMap { row -> along(rowLine(row), #up, #down) }
+  def downColumns = columns \flatMap { column -> along(columnLine(column), #left, #right) }
   acrossRows ++ downColumns
 }
 
@@ -188,8 +170,8 @@ export def Level.reachable: Level, Spot -> list(Spot) = { level, from ->
       | [spot, ...rest] ->
         def next =
           [#up, #down, #left, #right]
-            \map({ facing -> beside(spot, facing) })
-            \filter({ near -> not Level.blocks(level, near) and not list.contains(seen, near) })
+            \map { facing -> beside(spot, facing) }
+            \filter { near -> not Level.blocks(level, near) and not list.contains(seen, near) }
 
         step(seen ++ next, rest ++ next)
   }
@@ -222,20 +204,14 @@ def `only the faces of shelves onto open floor are drawn, a row of shelves as on
     | #some(hall) ->
       def faces = Level.faces(hall)
 
-      assert(
-        list.contains(faces, Face(from = Spot(column = 1, row = 0), length = 3, facing = #down))
-      )
+      assert(faces \contains(Face(from = Spot(column = 1, row = 0), length = 3, facing = #down)))
 
-      assert(list.contains(faces, Face(from = Spot(column = 1, row = 2), length = 3, facing = #up)))
+      assert(faces \contains(Face(from = Spot(column = 1, row = 2), length = 3, facing = #up)))
 
-      assert(
-        list.contains(faces, Face(from = Spot(column = 0, row = 1), length = 1, facing = #right))
-      )
+      assert(faces \contains(Face(from = Spot(column = 0, row = 1), length = 1, facing = #right)))
 
-      assert(
-        list.contains(faces, Face(from = Spot(column = 4, row = 1), length = 1, facing = #left))
-      )
+      assert(faces \contains(Face(from = Spot(column = 4, row = 1), length = 1, facing = #left)))
 
-      assert(list.length(faces) == 4)
+      assert(faces.length == 4)
     | #invalid(_) -> assert(false)
 }

@@ -148,7 +148,7 @@ export def overlapsShelf: Level, Distance, Distance -> bool = { level, x, z ->
     spotAt(x - radius, z + radius - low)
     spotAt(x + radius - low, z + radius - low)
   ]
-    \any({ spot -> Level.blocks(level, spot) })
+    \any { spot -> Level.blocks(level, spot) }
 }
 
 --| Where `at`, a place along one axis, stops when moving `by` along it would take a player `radius`
@@ -213,19 +213,21 @@ export def Game.step: Game, Time(int) -> Game = { game, elapsed ->
   if game.phase != #playing then game else
     def t = min(elapsed, longestStep)
     def player = Player.walked(game.player, game.level, game.held, int.toFloat(t))
-    def picked = game.books \filter({ spot -> withinReach(player, spot) })
-    def books = game.books \filter({ spot -> not withinReach(player, spot) })
+    def (picked, books) = game.books \partition { spot -> withinReach(player, spot) }
     def left = max(0ms, game.left - t)
-    def home = list.isEmpty(books) and spotAt(player.x, player.z) == game.level.desk
+    def home = books \isEmpty and spotAt(player.x, player.z) == game.level.desk
 
     def phase =
-      if home then #won else if left == 0ms then #lost else #playing
+      if
+        | home -> #won
+        | left == 0ms -> #lost
+        | else -> #playing
 
     game with (
       phase = phase
       player = player
       books = books
-      carried = game.carried + list.length(picked)
+      carried = game.carried + picked.length
       left = left
     )
 }
@@ -247,7 +249,7 @@ def playing: Held -> Game = { held ->
 
 --| `game` after `count` steps of `each`.
 def stepped: Game, Time(int), int -> Game = { game, each, count ->
-  list.fold(list.replicate(each, count = count), game, { g, t -> Game.step(g, t) })
+  list.replicate(each, count = count) \fold(game) { g, t -> Game.step(g, t) }
 }
 
 @test
