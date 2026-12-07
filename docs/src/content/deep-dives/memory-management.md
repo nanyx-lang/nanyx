@@ -251,8 +251,10 @@ block-beta
   when the rest would be a large block too; otherwise the block keeps its own size. This is what a string grown
   by `++` needs: each copy is freed after the next is made, the copies before it join into a block the one after
   fits in, so the heap holds about two copies of the string, not every copy there was.
-- **Out of memory.** Past 4 GB, the end of a new block wraps around; `alloc` checks for that, and for `memory.grow`
-  failing, and traps with `unreachable`. It writes no message itself, so a module that never prints imports nothing
+- **Out of memory.** Past 4 GB, the end of a new block wraps around; `alloc` checks for that, comparing the end with
+  `$heap_ptr` rather than with the block's pointer, which wraps to 0 itself when `$heap_ptr` is the last word below
+  4 GB ([#3734](https://github.com/nanyx-lang/nanyx/issues/3734)), and for `memory.grow` failing, and traps with
+  `unreachable`. It writes no message itself, so a module that never prints imports nothing
   for it; `nanyx run` reports an `unreachable` in `__nanyx_alloc` as `Runtime error: out of memory`. A host other
   than the CLI does the same in its own runtime.
 - **Sizes that do not fit.** A size has to fit in 32 bits before `alloc` sees it, or a wrapped size gives a block
