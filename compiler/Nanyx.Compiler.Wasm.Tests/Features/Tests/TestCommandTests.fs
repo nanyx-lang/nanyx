@@ -147,6 +147,19 @@ let ``nanyx run of a script with only defs, none of them main, says it has nothi
     Assert.Contains("maths.nyx has nothing to run: mark a def @entry, write statements at its top level, or mark a def @test", outcome.StandardError)
 
 [<Fact>]
+let ``nanyx run of a script whose statements wait runs them, and doesn't say it has nothing to run`` () =
+    // A top-level `concurrent` block is rewritten into one call, which the script's entry point once wasn't made of
+    // (#3737). The value that reads a line runs in the entry point too, before it.
+    use directory = new TempDirectory()
+    directory.Write
+        "waits.nyx"
+        "def f: [Async, Clock] int -> int = { n ->\n  sleep(1ms)\n  n\n}\ndef line = readLine()\nconcurrent {\n  def a = start { f(1) }\n  println(\"a={await(a)} {line}\")\n}\n"
+    let outcome = nanyxWithInput "hello\n" [ "run"; System.IO.Path.Combine(directory.Path, "waits.nyx") ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("a=1 #some(hello)\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.DoesNotContain("nothing to run", outcome.StandardError)
+
+[<Fact>]
 let ``nanyx run of a script with statements and tests runs the statements, not the tests`` () =
     use directory = new TempDirectory()
     directory.Write "maths.nyx" "println(\"the script runs\")\n\n@test\ndef `doubles` = {\n  assert(2 * 2 == 4)\n}\n"
