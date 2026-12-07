@@ -173,6 +173,7 @@
     <Compile Include="Features\Hosts\RunFileLinesTests.fs" />
     <Compile Include="Features\Hosts\RunMemoryFileSystemTests.fs" />
     <Compile Include="Features\Hosts\FreePortTests.fs" />
+    <Compile Include="Features\Hosts\PortTakenTests.fs" />
     <Compile Include="Features\Hosts\ServeWhilePoolBusyTests.fs" />
     <Compile Include="Features\Hosts\RunHttpClientTests.fs" />
     <Compile Include="Features\Hosts\RunHttpHostTests.fs" />

@@ -238,8 +238,10 @@ flowchart TD
   the console host's is, takes the request from the runtime, calls the handler, and gives the runtime the response; a
   request the runtime wrote wrongly is answered with a 400 without calling the handler. The host imports the
   runtime's own `nanyx:serve`, and `nanyx run` serves any program whose module imports it (`WasmServer.serves`),
-  whatever its host: it compiles the module once, listens on `http://localhost:<port>/` with .NET's `HttpListener`,
-  and answers each request in a store and an instance of its own, on a thread of its own. An instance that traps or
+  whatever its host: it compiles the module once, listens on `http://localhost:<port>/` with .NET's `HttpListener`
+  (`SiteServer.listen`), and answers each request in a store and an instance of its own, on a thread of its own. When it
+  stops it lets go of the listener with `SiteServer.close`, which doesn't fail where, on Linux, disposing of a stopped
+  listener binds its port again and finds it taken. An instance that traps or
   exits without responding is answered with a 500, the reason goes to standard error, and the server carries on.
   It also `use`s a `KeyValue`, declared in the standard library's `nanyx/keyvalue` and re-exported by its prelude, on
   the runtime's `nanyx:keyvalue` (`nanyx.wasi/keyvalue`): the one thing the requests' instances share, which
