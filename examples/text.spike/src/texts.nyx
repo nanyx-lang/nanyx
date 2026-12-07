@@ -3,12 +3,18 @@
   [`chunkSize`] graphemes. A chunk whose graphemes are all one width in bytes stores only that width,
   so a grapheme is found in it by multiplying. One whose graphemes are mostly one width stores that
   width and the graphemes that differ from it, as accented letters do in French. Any other stores the
-  offset of each grapheme. So `length`, `at` and the bounds of a slice take about the same time
-  wherever they are, and text that is all ASCII, or all CJK, needs only a few bytes of index per
-  chunk.
+  offset of each grapheme. So `at` and the bounds of a slice take about the same time wherever they
+  are, and text that is all ASCII, or all CJK, needs only a few bytes of index per chunk.
+
+  The index is a [`Lazy`] value, built the first time something asks for `length`, `at` or a slice,
+  so a text that is only walked, or only shown, never builds it. Walking one segments it as it goes:
+  an index makes that no cheaper.
 module texts
 
-import graphemes as graphemes
+import (
+  graphemes as graphemes
+  views as views
+)
 
 --| How many graphemes a chunk holds.
 export def chunkSize: int = 64
@@ -24,8 +30,11 @@ export type Chunk =
   | #exceptions(int, int, array(int), array(int))
   | #mixed(array(int))
 
---| Text: the UTF-8 bytes of a string, its chunks, and how many graphemes it has.
-export type Text = private (bytes: string, chunks: array(Chunk), length: int)
+--| A text's index: its chunks, and how many graphemes it has.
+type Index = (chunks: array(Chunk), length: int)
+
+--| Text: the UTF-8 bytes of a string, and its index, built when it is first needed.
+export type Text = private (bytes: string, index: Lazy(Index))
 
 --| Where a grapheme starts and the byte after it ends.
 type Bounds = (start: int, stop: int)
@@ -103,15 +112,30 @@ def chunksFrom: list(int), int, list(Chunk) -> list(Chunk) = { starts, end, chun
     chunksFrom(rest, end, [chunkOf(list.take(starts, chunkSize) ++ [stop]), ...chunks])
 }
 
---| The text of `s`, segmented into graphemes once, now.
-export def Text.fromString: string -> Text = { s ->
+--| The index of `s`: where each of its graphemes starts, in chunks, and how many there are.
+def indexFor: string -> Index = { s ->
   def starts = graphemes.starts(s)
 
-  Text(
-    bytes = s
+  Index(
     chunks = array.fromList(list.reverse(chunksFrom(starts, string.length(s), [])))
     length = list.length(starts)
   )
+}
+
+--| The text of `s`. Nothing is segmented until something needs the index.
+export def Text.fromString: string -> Text = { s ->
+  Text(bytes = s, index = lazy { indexFor(s) })
+}
+
+--| The text of `s`, with its index built now: for a text that will be looked up by number at once,
+  or many times, where the lazy value's function would be built only to be called straight away.
+export def Text.indexedNow: string -> Text = { s ->
+  Text(bytes = s, index = Lazy.ready(indexFor(s)))
+}
+
+--| `t`'s index, built now if it has not been.
+def indexOf: Text -> Index = { t ->
+  Lazy.value(t.index)
 }
 
 --| The string `t` holds, with the same bytes it was made from.
@@ -121,7 +145,7 @@ export def Text.toString: Text -> string = { t ->
 
 --| How many graphemes `t` has.
 export def Text.length: Text -> int = { t ->
-  t.length
+  indexOf(t).length
 }
 
 --| How many bytes longer than the common width the graphemes of an `#exceptions` chunk before
@@ -159,33 +183,37 @@ def offsetIn: array(int), int -> int = { offsets, k ->
     | #notFound -> 0
 }
 
---| Where grapheme `i` of `t`, which has it, starts and ends.
-def boundsOf: Text, int -> Bounds = { t, i ->
-  match array.at(t.chunks, i // chunkSize)
+--| Where grapheme `i` of the text whose index is `index`, which has it, starts and ends.
+def boundsOf: Index, int -> Bounds = { index, i ->
+  match array.at(index.chunks, i // chunkSize)
     | #some(chunk) -> boundsIn(chunk, i % chunkSize)
     | #notFound -> (start = 0, stop = 0)
 }
 
 --| The byte at which grapheme `i` of `t` starts, or the length of its bytes when `i` is its length.
-def byteOf: Text, int -> int = { t, i ->
-  if i >= t.length then string.length(t.bytes) else boundsOf(t, i).start
+def byteOf: Text, Index, int -> int = { t, index, i ->
+  if i >= index.length then string.length(t.bytes) else boundsOf(index, i).start
 }
 
 --| Grapheme `i` of `t`, counting from 0, as a string: `Text.fromString("a👍🏽b") \at(1)` is
   `#some("👍🏽")`.
 export def Text.at: Text, int -> #some(string) | #notFound = { t, i ->
-  if i < 0 or i >= t.length then #notFound else
-    def bounds = boundsOf(t, i)
+  def index = indexOf(t)
+
+  if i < 0 or i >= index.length then #notFound else
+    def bounds = boundsOf(index, i)
     #some(string.substring(t.bytes, start = bounds.start, length = bounds.stop - bounds.start))
 }
 
 --| The graphemes of `t` from `from` up to, not including, `until`, each clamped to `t`'s length.
   This spike segments the slice again; a real one would share the chunks it covers.
 export def Text.slice: Text, int, int -> Text = { t, from, until ->
-  def first = if from < 0 then 0 else if from > t.length then t.length else from
-  def last = if until < first then first else if until > t.length then t.length else until
-  def start = byteOf(t, first)
-  Text.fromString(string.substring(t.bytes, start = start, length = byteOf(t, last) - start))
+  def index = indexOf(t)
+  def length = index.length
+  def first = if from < 0 then 0 else if from > length then length else from
+  def last = if until < first then first else if until > length then length else until
+  def start = byteOf(t, index, first)
+  Text.fromString(string.substring(t.bytes, start = start, length = byteOf(t, index, last) - start))
 }
 
 --| `a` then `b`. A grapheme can join across the seam, as "e" then a combining accent is "é", so
@@ -195,21 +223,9 @@ export def Text.append: Text, Text -> Text = { a, b ->
   Text.fromString(a.bytes ++ b.bytes)
 }
 
---| Graphemes `i` and after of `t`, in order, in front of `acc`, built from the last.
-def graphemesBefore: Text, int, list(string) -> list(string) = { t, i, acc ->
-  if i <= 0 then acc else
-    def bounds = boundsOf(t, i - 1)
-
-    graphemesBefore(
-      t
-      i - 1
-      [string.substring(t.bytes, start = bounds.start, length = bounds.stop - bounds.start), ...acc]
-    )
-}
-
---| Each grapheme of `t`, in order.
+--| Each grapheme of `t`, in order, segmented as it goes, without building the index.
 export def Text.graphemes: Text -> list(string) = { t ->
-  graphemesBefore(t, t.length, [])
+  views.graphemesOf(t.bytes)
 }
 
 -- Measurements, for the spike -------------------------------------------------------------------
@@ -217,7 +233,7 @@ export def Text.graphemes: Text -> list(string) = { t ->
 --| How many of `t`'s chunks are of each kind.
 export def Text.chunkKinds: Text -> (uniform: int, exceptions: int, mixed: int) = { t ->
   array.fold(
-    t.chunks
+    indexOf(t).chunks
     (uniform = 0, exceptions = 0, mixed = 0)
     { counts, chunk ->
       match chunk
@@ -240,7 +256,7 @@ def chunkBytes: Chunk -> int = { chunk ->
 
 --| How many bytes `t`'s index would take in a real implementation (see [`chunkBytes`]).
 export def Text.indexBytes: Text -> int = { t ->
-  array.fold(t.chunks, 0, { total, chunk -> total + chunkBytes(chunk) })
+  array.fold(indexOf(t).chunks, 0, { total, chunk -> total + chunkBytes(chunk) })
 }
 
 --| How many runs of graphemes of one width in bytes `t` has: what an index of width runs, the other

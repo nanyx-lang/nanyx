@@ -36,12 +36,14 @@ let private samples =
 let private layouts =
     [ "View", "s \\toUtf8", "graphemeAt(s, t, i)"
       "Chunked", "Text.fromString(s)", "Text.at(t, i)"
+      "Eager", "Text.indexedNow(s)", "Text.at(t, i)"
       "Checkpoints", "CheckpointText.fromString(s)", "CheckpointText.at(t, i)"
       "Array", "GraphemeArray.fromString(s)", "GraphemeArray.at(t, i)"
       "Fixed", "FixedText.fromString(s)", "FixedText.at(t, i)" ]
 
-/// The functions that build a text of sample `n` in the layout `name`, `built<name>`, and that build one and look up
-/// 1,000 of its graphemes, `looked<name>`.
+/// The functions that build a text of sample `n` in the layout `name`, `built<name>`; that build one and look up its
+/// first grapheme, `primed<name>`, which builds a lazy index; and that do that and then look up 1,000 of its graphemes,
+/// `looked<name>`.
 let private layoutSource (name: string, build: string, lookup: string) =
     $"""
 def built{name}: int -> int = {{ n ->
@@ -50,11 +52,23 @@ def built{name}: int -> int = {{ n ->
   if count(n) > 0 then 1 else 0
 }}
 
+def primed{name}: int -> int = {{ n ->
+  def s = long(n)
+  def t = {build}
+  match {lookup.Replace(", i)", ", 0)")}
+    | #some(g) -> string.length(g)
+    | #notFound -> 0
+}}
+
 def looked{name}: int -> int = {{ n ->
   def s = long(n)
   def t = {build}
   def length = count(n)
-  seq[0..lookups - 1] \seq.fold(0, {{ total, k ->
+  def first =
+    match {lookup.Replace(", i)", ", 0)")}
+      | #some(g) -> string.length(g)
+      | #notFound -> 0
+  seq[0..lookups - 1] \seq.fold(first, {{ total, k ->
     def i = (k * 7919) %% length
     match {lookup}
       | #some(g) -> total + string.length(g)
@@ -88,11 +102,19 @@ def looped: int -> int = {{ n ->
 
 def segmented: int -> int = {{ n -> list.length(starts(long(n))) }}
 
-def copied: int -> int = {{ n -> array.length(long(n) \toUtf8) }}
+def made: int -> int = {{ n -> string.length(long(n)) }}
+
+def lazyRead: int -> int = {{ n ->
+  def ready = Lazy.ready(n)
+  seq[0..lookups - 1] \seq.fold(0, {{ total, k -> total + Lazy.value(ready) }})
+}}
+
+def plainRead: int -> int = {{ n ->
+  def plain = (value = n)
+  seq[0..lookups - 1] \seq.fold(0, {{ total, k -> total + plain.value }})
+}}
 
 def walkedChunked: int -> int = {{ n -> list.length(Text.graphemes(Text.fromString(long(n)))) }}
-
-def builtChunkedOnly: int -> int = {{ n -> Text.length(Text.fromString(long(n))) }}
 
 def stringBytes: int -> int = {{ n -> string.length(long(n)) }}
 
@@ -119,7 +141,7 @@ let ``Spike - a chunked text finds a grapheme with far less work than a view or 
     use program = instantiateWasm source []
     // Each function is called once first, so that no measurement pays for the top-level values the first call reads.
     for n in 0 .. samples.Length - 1 do
-        for f in [ "looped"; "copied"; "segmented"; "walkedChunked"; "builtChunkedOnly" ] @ (layouts |> List.collect (fun (l, _, _) -> [ $"built{l}"; $"looked{l}" ])) do
+        for f in [ "looped"; "made"; "segmented"; "walkedChunked"; "lazyRead"; "plainRead" ] @ (layouts |> List.collect (fun (l, _, _) -> [ $"built{l}"; $"primed{l}"; $"looked{l}" ])) do
             program.Call(f, n) |> ignore
     let measured =
         samples
@@ -127,12 +149,14 @@ let ``Spike - a chunked text finds a grapheme with far less work than a view or 
             let work f = program.Work(f, n)
             let graphemes = uint64 (program.Call("segmented", n))
             let loop = work "looped"
-            let copy = work "copied"
+            let copy = work "made"
             let build layout = work $"built{layout}" - copy
-            let lookup layout = (work $"looked{layout}" - work $"built{layout}" - loop) / 1000UL
+            let lookup layout = (work $"looked{layout}" - work $"primed{layout}" - loop) / 1000UL
             let builds = layouts |> List.map (fun (layout, _, _) -> layout, build layout / graphemes)
             let lookups = layouts |> List.map (fun (layout, _, _) -> layout, lookup layout)
-            let walk = (work "walkedChunked" - work "builtChunkedOnly") / graphemes
+            // The first lookup in a lazily indexed text builds its index, so it is given per grapheme.
+            let firstLookup = (work "primedChunked" - work "builtChunked") / graphemes
+            let walk = (work "walkedChunked" - work "builtChunked") / graphemes
             let call f = program.Call(f, n)
             let bytes = call "stringBytes"
             let memory =
@@ -144,12 +168,12 @@ let ``Spike - a chunked text finds a grapheme with far less work than a view or 
                   "Fixed's width", call "fixedWidth"
                   "Python, by code point", call "pythonBytes"
                   "Raku", call "rakuBytes" ]
-            name, graphemes, (work "segmented" - copy) / graphemes, builds, lookups, walk, memory)
+            name, graphemes, (work "segmented" - copy) / graphemes, builds @ [ "first lookup, Chunked", firstLookup ], lookups, walk, memory)
     let row (cells: string list) = "| " + String.concat " | " cells + " |"
     let header (cells: string list) = row cells + "\n" + row (cells |> List.map (fun _ -> "---"))
     let number (n: uint64) = $"{n:N0}"
     let work =
-        header ([ "Sample"; "Segment" ] @ (layouts |> List.map (fun (l, _, _) -> $"Build, {l}")) @ (layouts |> List.map (fun (l, _, _) -> $"Lookup, {l}")) @ [ "Walk" ])
+        header ([ "Sample"; "Segment" ] @ (layouts |> List.map (fun (l, _, _) -> $"Build, {l}")) @ [ "First lookup, Chunked" ] @ (layouts |> List.map (fun (l, _, _) -> $"Lookup, {l}")) @ [ "Walk" ])
         + "\n"
         + (measured
            |> List.map (fun (name, _, segment, builds, lookups, walk, _) ->
@@ -162,7 +186,8 @@ let ``Spike - a chunked text finds a grapheme with far less work than a view or 
         + (measured
            |> List.map (fun (name, graphemes, _, _, _, _, m) -> row ([ name; number graphemes ] @ (m |> List.map (fun (_, b) -> $"{b:N0}"))))
            |> String.concat "\n")
-    let tables = work + "\n\n" + memory
+    let lazyRead = (program.Work("lazyRead", 0) - program.Work("plainRead", 0)) / 1000UL
+    let tables = work + "\n\n" + memory + $"\n\nReading a lazy value already worked out, less reading a record's field: {lazyRead} fuel"
     match System.Environment.GetEnvironmentVariable "NANYX_TEXT_SPIKE_TABLES" with
     | null -> ()
     | path -> File.WriteAllText(path, tables)

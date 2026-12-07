@@ -42,8 +42,10 @@ change to them once and stay there.
 
 # How the prototype stores text
 
-`Text.fromString` segments the string once and records where each grapheme starts, in chunks of 64 graphemes. A chunk
-is stored as whichever of three kinds takes fewest bytes:
+A `Text` holds its string and an index of where each grapheme starts, in chunks of 64 graphemes. The index is a
+[`Lazy`](../stdlib/prelude-lazy) value: `Text.fromString` segments nothing, and the first `length`, `at` or slice builds
+it (see [Building the index lazily](#building-the-index-lazily)). A chunk is stored as whichever of three kinds takes
+fewest bytes:
 
 | Chunk | When | What it holds | Finding grapheme *k* |
 |---|---|---|---|
@@ -101,19 +103,23 @@ The spike builds four other layouts beside the chunked one, and works out the si
 ## The work
 
 `TextSpikeWork.fs` compiles the spike as one program and counts the work of each layout as Wasm fuel, about one for each
-instruction run. Building and walking are per grapheme. A lookup is the work of finding one grapheme at a scattered
-index and making its string.
+instruction run. Segmenting and building are per grapheme, and so is the first lookup in a lazily indexed text, which
+builds its index. A lookup is the work of finding one grapheme at a scattered index and making its string. Every layout
+but the view and the lazy text copies the string's bytes into an array to segment it, 95 to 360 fuel a grapheme of what
+is below, which a real `Text` would not.
 
-| Sample | Segment | Build: chunked | checkpoints | array | fixed | Lookup: view | chunked | checkpoints | array | fixed |
-|---|---|---|---|---|---|---|---|---|---|---|
-| English | 369 | 1,337 | 614 | 1,778 | 3,346 | 39,962 | 1,253 | 4,549 | 238 | 546 |
-| French | 422 | 3,024 | 676 | 1,832 | 3,671 | 86,243 | 2,117 | 8,665 | 238 | 547 |
-| Russian | 2,126 | 4,859 | 2,444 | 3,536 | 5,198 | 992,347 | 2,760 | 111,664 | 238 | 547 |
-| Chinese | 2,749 | 3,717 | 3,185 | 4,164 | 5,778 | 584,515 | 1,255 | 147,986 | 238 | 548 |
-| Hindi | 3,091 | 6,316 | 3,601 | 4,513 | 6,434 | 668,119 | 1,727 | 138,933 | 238 | 556 |
-| Chat with emoji | 789 | 3,433 | 1,087 | 2,203 | 4,140 | 173,253 | 2,216 | 27,310 | 238 | 549 |
+| Sample | Segment | Build: lazy | first lookup | checkpoints | array | fixed | Lookup: view | chunked | checkpoints | array | fixed |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| English | 464 | 0 | 1,436 | 709 | 1,873 | 3,441 | 39,962 | 1,422 | 4,566 | 239 | 547 |
+| French | 526 | 0 | 3,133 | 781 | 1,936 | 3,775 | 86,243 | 2,286 | 8,682 | 239 | 547 |
+| Russian | 2,294 | 0 | 5,033 | 2,613 | 3,705 | 5,367 | 992,347 | 2,929 | 111,681 | 239 | 547 |
+| Chinese | 3,034 | 0 | 4,013 | 3,469 | 4,449 | 6,063 | 584,515 | 1,424 | 148,003 | 239 | 549 |
+| Hindi | 3,451 | 0 | 6,686 | 3,961 | 4,872 | 6,795 | 668,119 | 1,897 | 138,950 | 239 | 556 |
+| Chat with emoji | 936 | 0 | 3,588 | 1,234 | 2,350 | 4,287 | 173,253 | 2,385 | 27,327 | 239 | 549 |
 
-A view needs no building, and walking a text through a view is the segmenting in the first column.
+A view needs no building. Making a lazily indexed text is a few allocations whatever its length, under one fuel a
+grapheme here. Building its index at once, with `Text.indexedNow`, costs what the first lookup does, and its lookups
+after cost the same as the lazy text's.
 
 ## The memory
 
@@ -134,11 +140,11 @@ they hold in its place.
 - **A view is no way to index.** A lookup costs 40,000 to a million fuel on these texts of a few hundred graphemes, and
   grows with the text. It is fine for walking, and for nothing else.
 - **Checkpoints lose to chunks wherever the text is not ASCII.** A lookup from a checkpoint segments 32 graphemes, so it
-  is 3.6 times a chunked one's work on English, which the fast path through ASCII segments cheaply, and 4 to 120 times
+  is 3.2 times a chunked one's work on English, which the fast path through ASCII segments cheaply, and 4 to 100 times
   on the rest. The chunks cost more to build, and win it back after one lookup on Chinese, 6 on Hindi, 13 on Russian,
-  38 on the chat, about 140 on English and 240 on French.
+  39 on the chat, about 150 on English and 250 on French.
 - **The array of strings has the cheapest lookup and the worst memory.** A lookup hands back a string that already
-  exists, 238 fuel, but each grapheme is a string of its own, with a size word, a count and a length: 6 to 20 times the
+  exists, 239 fuel, but each grapheme is a string of its own, with a size word, a count and a length: 6 to 20 times the
   bytes of the text.
 - **Fixed width is cheap to look up but its memory depends on the widest grapheme.** One emoji with a skin tone makes
   every slot 8 bytes, so the chat sample takes nearly six times its string, and a single family emoji, 18 bytes, in a
@@ -149,27 +155,44 @@ they hold in its place.
 - **Raku's layout is 4 bytes a grapheme** whatever the script, so 4 times the bytes of English, and it does not give
   back the bytes it was given.
 - **The chunked layout is the balance.** It holds a text in 1.04 to 1.55 times its string's bytes, and looks one up in
-  1,250 to 2,800 fuel whatever the script: five times fixed width's lookup and twelve times the array's, at a fraction
-  of their memory. It is the layout to take forward.
-- **The segmenter is still the cost.** The fast path through ASCII took English from 891 fuel a grapheme to 369, but
-  every other script pays 2,000 to 3,000, mostly in the spike's reading each byte through `array.at` and looking up each
-  code point in a table searched by halves. A real `Text` would read the string's bytes directly and look up a property
-  in a two-level table, a few instructions each.
+  1,420 to 2,930 fuel whatever the script: three to five times fixed width's lookup and six to twelve times the
+  array's, at a fraction of their memory. It is the layout to take forward.
+- **The segmenter is still the cost.** The fast path through ASCII took English from 891 fuel a grapheme to 369, before
+  the copy of its bytes, but every other script pays 2,000 to 3,000, mostly in the spike's reading each byte through
+  `array.at` and looking up each code point in a table searched by halves. A real `Text` would read the string's bytes
+  directly and look up a property in a two-level table, a few instructions each.
 
 ## Building the index lazily
 
-Walking a text gains nothing from its index, and a text that is only drawn never looks a grapheme up by number, so a
-`Text` would do best to build its chunks on the first lookup. But a `Text` is immutable, and the language has no way for
-a library type to cache something inside a value: an `MRef` belongs to the `memory` block that made it and can't leave it
-(`NYX0233`). The ways open are:
+Walking a text gains nothing from its index: `Text.graphemes` segments as it goes. A text that is only drawn never looks
+a grapheme up by number. So the spike's `Text` holds its index as a [`Lazy`](../stdlib/prelude-lazy) value, built by the
+first `length`, `at` or slice and kept:
 
-- **Build the index when the text is made**, as the spike does: 1.4 to 7 times the work of segmenting alone, which is
-  needed anyway to count the graphemes. Most of the extra is the spike's building of each chunk through lists.
-- **Let the caller ask for it**, with a `Text` that holds no index and a `t \indexed` that gives a text with one, so
-  that code that looks graphemes up says so.
-- **A lazy value in the runtime**, such as a `Lazy(a)` whose first read works it out and keeps it. A program can't see
-  the difference, since the value is the same however often it is read, but the runtime writes into an object that
-  other references share, which the reference counting has to allow for.
+```nanyx fragment
+export type Text = private (bytes: string, index: Lazy(Index))
+
+export def Text.fromString: string -> Text = { s ->
+  Text(bytes = s, index = lazy { indexFor(s) })
+}
+
+export def Text.indexedNow: string -> Text = { s ->
+  Text(bytes = s, index = Lazy.ready(indexFor(s)))
+}
+```
+
+`indexFor` is pure, so the index is a value like any other, and the lazy text answers every question exactly as one
+indexed at once would. What it changes is when the work is done:
+
+- **Making a text costs nothing that grows with it**: the lazy cell, and the closure that captures the string, about 50
+  bytes until the first lookup.
+- **The first lookup pays for the index**, 1,400 to 6,700 fuel a grapheme, what building it at once would have.
+- **Every lookup reads the lazy value**, which costs 97 fuel more than reading a record's field, even once it is worked
+  out. That is why the lookups above cost about 170 more than when the index was a field. Lookups that come in a run, as
+  a layout's do, would do better to read the index once and pass it on.
+- **`length` builds the index too**, since counting graphemes is segmenting. A text whose length is asked for but which
+  is never looked up pays for chunks it does not use; keeping the count apart, as a second lazy value, would let it
+  stop at the segmenting.
+- **`Text.indexedNow`** is for a text that will be looked up at once: it costs no closure.
 
 # Graphemes are not array elements
 
@@ -206,8 +229,9 @@ Two things about graphemes shape any `Text`, whatever its layout:
   ([#3893](https://github.com/nanyx-lang/nanyx/issues/3893)).
 - **`TextBuilder`'s layout.** Inserting in the middle of a large text wants a rope: a balanced tree of chunks like
   these, each node holding the grapheme and byte counts below it, so that an edit or a lookup takes O(log n).
-- **Building the index lazily.** Eagerly, on request, or through a lazy value in the runtime
-  ([above](#building-the-index-lazily))?
+- **The price of reading a lazy value.** A read of one already worked out costs 97 fuel more than reading a field.
+  [#3904](https://github.com/nanyx-lang/nanyx/issues/3904), one block per lazy value and thunks the compiler sees
+  through, may bring that down; until it does, `Text` should read its index once per operation.
 - **The Unicode version.** Should a `Text` record the version it was segmented with, so that one made by another
   compiler can be found and segmented again?
 - **The name of the module.** The standard library's `nanyx/text` holds the functions on strings today.
