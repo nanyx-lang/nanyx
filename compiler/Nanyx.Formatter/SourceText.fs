@@ -30,6 +30,9 @@ type SourceText(source: string) =
     /// The offset of the end of the line `offset` is on.
     member _.LineEnd offset = lines.End(lines.LineOf offset)
 
+    /// The offset of the start of the line `offset` is on.
+    member _.LineStart offset = lines.Start(lines.LineOf offset)
+
     /// Whether `span` is a span of the source.
     member _.Valid (span: SourceSpan) = valid span
 
