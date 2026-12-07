@@ -624,7 +624,9 @@ on turns live tests on, starting their task, **Nanyx live tests: <name>**, which
 [`nanyx test --watch --impacted`](./command-line#coverage) on the whole script or package, or using it if it is
 running already; and turning the eye off turns live tests off. Turning live tests off another way, with **Nanyx: Stop
 live tests**, **Nanyx: Stop live mode** or by stopping the task, ends the continuous run. Each save runs the tests the
-change reaches, its results show in the view, and [coverage](#coverage) marks in the editor, as for any run.
+change reaches, its results show in the view, and [coverage](#coverage) marks in the editor, as for any run. When a
+save leaves the tests unable to build, no change can be told, so every test the run reports is marked errored, with
+the build's errors.
 
 **Nanyx: Start live tests**, and **Nanyx: Start live mode** where there are tests, turn the eye on for the script's or
 package's tests, as clicking it does, through a command of VS Code's own that isn't part of its published API

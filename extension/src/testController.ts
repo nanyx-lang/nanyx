@@ -152,6 +152,8 @@ interface RunState {
   covered: Set<string>;
   /** Whether its tests are those its `start` says a change reaches (`--impacted`), not those it was asked to run. */
   impactedOnly?: boolean;
+  /** Whether its `start` has come. */
+  started?: boolean;
   /** For a continuous run on some tests, the IDs of the items its request includes, whose tests it reports. */
   included?: Set<string>;
 }
@@ -723,6 +725,21 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     return state.covered;
   }
 
+  /**
+   * Makes the tests the run `state`, of a whole script's or package's watch, reports those of `impacted`, as its `start`
+   * says, or all of them without it, each of them a continuous run includes, and enqueues them.
+   */
+  private reportTests(state: RunState, impacted: string[] | undefined): void {
+    const { run, root, items, included } = state;
+    items.clear();
+    const all = root.modules.flatMap((module) => module.tests).map((test) => test.name);
+    for (const name of reportedTests(impacted, all, included && ((name) => isUnder(this.itemOf(root, name), included)))) {
+      const item = this.itemOf(root, name);
+      items.set(name, item);
+      item && run.enqueued(item);
+    }
+  }
+
   /** Shows what the line `line` of `nanyx test --format json` says in the run `state`. */
   private take(state: RunState, line: string): void {
     const { run, root, items, counts } = state;
@@ -737,18 +754,12 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
         this.coverage.changed(state.covered);
         break;
       case "start":
+        state.started = true;
         run.appendOutput(`Running ${event.tests} tests in ${event.name}${event.deferredErrors > 0 ? ` with ${event.deferredErrors} deferred errors` : ""}, with seed ${event.seed}\r\n`);
         // A run of a whole script's or package's tests says which a change reaches: they are the run's, of those a
         // continuous run on some tests includes. A compiler without `--impacted` runs them all.
         if (state.impactedOnly) {
-          items.clear();
-          const all = root.modules.flatMap((module) => module.tests).map((test) => test.name);
-          const included = state.included;
-          for (const name of reportedTests(event.impacted, all, included && ((name) => isUnder(this.itemOf(root, name), included)))) {
-            const item = this.itemOf(root, name);
-            items.set(name, item);
-            item && run.enqueued(item);
-          }
+          this.reportTests(state, event.impacted);
         }
         items.forEach((item) => item && run.started(item));
         break;
@@ -773,6 +784,11 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
         break;
       case "summary":
         if (!event.built) {
+          // A whole script's or package's watch whose tests didn't build has no `start` to say which a change reaches,
+          // so each it would report is marked errored, as a run of them all is, and not left out.
+          if (state.impactedOnly && !state.started) {
+            this.reportTests(state, undefined);
+          }
           const message = new vscode.TestMessage(buildFailureMessage(state.diagnostics));
           items.forEach((item) => item && run.errored(item, message));
         }
