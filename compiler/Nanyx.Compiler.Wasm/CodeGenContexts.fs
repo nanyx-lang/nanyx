@@ -239,7 +239,8 @@ let rec matchAnnotation (annotation: TypeExpr) (ty: Ty) : (TypeExpr * Ty) list =
             items |> List.mapi (fun index item -> fields |> Map.tryFind (string index) |> Option.map (matchAnnotation item) |> Option.defaultValue []) |> List.concat
         | TypeApply(applied, items), TyApply(applied', items') when applied = applied' && items.Length = items'.Length ->
             List.map2 matchAnnotation items items' |> List.concat
-        | TypeRecord written, TyRecord(fields, _) ->
+        // A record's fields, whether either is open: an unannotated def that reads `v.name` is given `(name: a, ..)`.
+        | (TypeRecord written | TypeOpenRecord(written, _)), (TyRecord(fields, _) | TyOpenRecord(fields, _)) ->
             written
             |> List.collect (function
                 | TypeField(fieldName, _, Some fieldType, _) ->
