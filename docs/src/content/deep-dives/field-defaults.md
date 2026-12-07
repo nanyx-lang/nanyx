@@ -78,6 +78,12 @@ literal's fields, or the constructor call's, which become a record if they were 
 then compiles the call as it does any other, at the type recorded for it, so a generic type's default is compiled at
 the type the record is made at.
 
+A field declared at a dimension alone, `timeout: Time = 30s`, leaves its storage a variable, and the default's
+function, `() -> Time`, is generic in it, as the literal it gives is, so the call settles nothing. Where it fills in
+such a field, `FieldDefaults.storageAsWritten` takes the storage as the storage of the default's literal, read from
+its text, as if it were written there: an `int` for `30s`, a `float` for `0.5ns`, and an `int` for a default that is
+no literal.
+
 # Optional fields
 
 The parser reads `x?: T` as what it is shorthand for, `x: #some(T) | #none = #none`: the union and the default are made

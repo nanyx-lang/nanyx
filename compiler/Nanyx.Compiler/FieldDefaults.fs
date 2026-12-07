@@ -473,6 +473,29 @@ let private namedFieldsOf (recordTy: Ty) : string list =
 /// at their types in `declared`: the record type with them after the others, and `state` with a call of the function
 /// that gives each default noted for the backend at `node`, its types recorded as a call's are. As it is when it leaves
 /// none out.
+/// The number literal the default of `field` of the type `info` is written as, `30s` or `-2.5`, if it is one.
+let private literalDefault (info: TypeDefInfo) (field: Identifier) : Literal option =
+    match info.DefaultTexts |> Map.tryFind field |> Option.map (parseModuleWithTrivia "" >> Result.map _.Items) with
+    | Some (Ok [ { Kind = Expr value } ]) ->
+        match value.Kind with
+        | LiteralExpr (IntLit _ | FloatLit _ | UnitLit _ as literal) -> Some literal
+        | FunctionCall(negate, _, [ { Kind = LiteralExpr (IntLit _ | FloatLit _ | UnitLit _ as literal) } ]) when negate = NegateSyntax.builtIn -> Some literal
+        | _ -> None
+    | _ -> None
+
+/// `state` with the storage of `ty`, the type of `field` of the type `info` filled in by its default at `origin`, taken
+/// as a number literal's where the type declares the field at a dimension alone, `timeout: Time = 30s`, which leaves it
+/// a variable: the default, a function generic in the storage as the literal it gives is, settles nothing, so the
+/// storage is what that literal would be written there, `int` for `30s` (#3532). A default that is no literal is taken
+/// as an integer's.
+let private storageAsWritten (state: InferState) (origin: Expression) (info: TypeDefInfo) (field: Identifier) (ty: Ty) : InferState =
+    match Unifier.unalias (resolveSoFar state ty) with
+    | TyMeasure(_, (TyVar _ as storage)) ->
+        let value = literalDefault info field |> Option.defaultValue (IntLit 0I)
+        let recorded: NumericLiteral = { Type = storage; Value = value; At = origin.Span; Node = None; Operator = None; Requires = None }
+        { state with NumericLiterals = recorded :: state.NumericLiterals; UnsettledLiterals = recorded :: state.UnsettledLiterals }
+    | _ -> state
+
 let private fill (state: InferState) (origin: Expression) (node: NodeId) (info: TypeDefInfo) (declared: Map<string, Ty>) (fields: Map<string, Ty>) (order: FieldOrder) (recordTy: Ty) : Ty * InferState =
     let missing = info.FieldDefaults |> Map.filter (fun field _ -> not (fields.ContainsKey field))
     let misspelt = mostLikelyMeant (Map.keys missing) (fields.Keys |> Seq.filter (fun field -> not (declared.ContainsKey field)))
@@ -491,6 +514,7 @@ let private fill (state: InferState) (origin: Expression) (node: NodeId) (info: 
                 { state with
                     ExprTypes = state.ExprTypes |> Map.add call.Id ty
                     CalleeTypes = state.CalleeTypes |> Map.add call.Id (TyFunc(TypeResolution.inputTypeFromArgs [], ty, [])) }) state
+        let state = filled |> List.fold (fun state (field, _, ty) -> storageAsWritten state origin info field ty) state
         let fields = calls |> List.fold (fun acc (field, _, ty) -> acc |> Map.add field ty) fields
         TyRecord(fields, FieldOrder(order.Names @ (calls |> List.map (fun (field, _, _) -> field)))),
         { state with
