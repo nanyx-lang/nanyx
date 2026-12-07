@@ -8,6 +8,45 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.79.0
+
+*7 December 2026*
+
+Tests learn what they cover. `nanyx test` records which code each test runs, reruns only the tests an edit reaches, and
+runs the examples in doc comments as tests. And a project groups packages that are developed together.
+
+**Language**
+
+- A code block in a doc comment fenced ```` ```nanyx test ```` is a test: its `assert`s run whenever the tests do, in a
+  package or a single file, so an example in the documentation is checked. A block fenced ```` ```nanyx fragment ```` is
+  an example that isn't run ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)).
+- A test file, or a test package, sees only what a module exports. Tests beside their code suit scripts and small
+  programs; a library's belong in test files ([Test files](../tour/packages#test-files)).
+
+**Tools**
+
+- `nanyx test --coverage` records which places of the code each test runs, and whether a failing test ran them
+  ([Coverage](../standard-tools/command-line#coverage)).
+- `nanyx test --impacted` reruns only the tests a change reaches: those that ran a function you changed, or anything in a
+  file where something else changed, and new tests. With `--watch`, a save on Stowage's 22 tests reran 18 after an edit
+  to one function, and none with no edit ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
+- A `.nyxproj` groups packages developed together: in its directory, `nanyx check`, `build`, `test` and `pull` work on
+  each package in turn, and `nanyx run` runs the one the project names ([Projects](../tour/packages#projects)).
+- `nanyx test --stdlib` runs the standard library's doc tests ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
+- The official linter warns about an example in a doc comment that is neither a test nor a fragment
+  ([Example in a doc comment neither a test nor a fragment](../standard-tools/official-linter#example-in-a-doc-comment-neither-a-test-nor-a-fragment)).
+- The formatter formats the code of the examples in doc comments
+  ([Examples in doc comments](../standard-tools/formatter#examples-in-doc-comments)).
+- A new example, Tumbler: crack a vault's five-letter word in six picks, its marks shapes as well as colours. It's a
+  server and a browser client, so the answers never reach the page: `nanyx run --watch` in `examples/tumbler/server`.
+
+**Fixes**
+
+- A test that gives back a value, a doc test or a `@test`, is reported as one error that says to `assert` it, not with an
+  `if` that has no `else`.
+- A single file with a `module` line can run its tests.
+- Overdue no longer counts a book picked up as returned: a game lost with every book in hand says so.
+
 # 0.78.0
 
 *6 December 2026*
