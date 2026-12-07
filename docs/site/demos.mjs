@@ -23,6 +23,14 @@ import { repository } from "./repository.mjs";
  */
 export const demos = [
   {
+    name: "nim",
+    package: "examples/nim.page",
+    title: "Nim",
+    description:
+      "Two players take 1, 2 or 3 sticks from a heap, and whoever takes the last one wins. Each player is a strategy, " +
+      "Perfect, Random, Cheating or you, and a strategy is a context the game is played in. Check moves catches a cheat.",
+  },
+  {
     name: "lost-ping",
     package: "examples/lostping",
     title: "Lost Ping",

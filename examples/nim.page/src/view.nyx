@@ -1,0 +1,217 @@
+--| How the page draws the model: the two players and their strategies, the heap, what has happened,
+  the settings and the scoreboard.
+module view
+
+import (
+  game
+  model
+)
+
+--| The class of `player`'s side, which the stylesheet colours.
+def sideClass: Player -> string = {
+  | #alice -> "alice"
+  | #bob -> "bob"
+}
+
+--| `base`, and `extra` too when `on`.
+def classes: string, string, bool -> Attribute(Msg) = { base, extra, on ->
+  class(if on then "{base} {extra}" else base)
+}
+
+--| `player`'s side: their name, whose turn it is, and the menu of who plays it.
+def playerCard: Model, Player -> Html(Msg) = { model, player ->
+  def toMove = model.game.outcome is #playing and model.game.next == player
+  def chosen = strategyOf(model, player)
+
+  div(
+    [classes("player {sideClass(player)}", "to-move", toMove)]
+    [
+      h2([], [text(player \name)])
+      div(
+        [class("strategies")]
+        Strategy.all
+          \map { strategy ->
+            button(
+              [
+                classes("strategy", "chosen", strategy == chosen)
+                onClick(#choose(player, strategy))
+              ]
+              [text(strategy \name)]
+            )
+          }
+      )
+    ]
+  )
+}
+
+--| Who took each stick taken so far, in order. A move the checks caught took nothing.
+def takers: Game -> list(Player) = { game ->
+  def made = if game.outcome is #cheated(_)
+    then list.take(game.taken, list.length(game.taken) - 1)
+    else game.taken
+
+  made \flatMap { player, sticks -> list.init(sticks, { _ -> player }) }
+}
+
+--| The heap: the sticks still in it, then the sticks taken, in the colour of who took them.
+def heapView: Model -> Html(Msg) = { model ->
+  def standing = list.init(model.game.heap, { _ -> span([class("stick")], []) })
+
+  def taken = takers(model.game) \map { player -> span(
+      [class("stick taken {sideClass(player)}")]
+      []
+    )
+  }
+
+  div([class("heap")], [...standing, ...taken])
+}
+
+--| The buttons a human player moves with, which work only on their turn.
+def takeButtons: Model -> Html(Msg) = { model ->
+  def game = model.game
+  def humanToMove = game.outcome is #playing and strategyOf(model, game.next) == #human
+
+  div(
+    [class("take")]
+    [1, 2, 3]
+      \map { sticks ->
+        button(
+          [
+            class("take-button")
+            disabled(not humanToMove or sticks > game.heap)
+            onClick(#take(sticks))
+          ]
+          [text(if sticks == 1 then "Take 1 stick" else "Take {sticks} sticks")]
+        )
+      }
+  )
+}
+
+--| What has happened, or what happens next.
+def status: Model -> string = { model ->
+  def game = model.game
+
+  match game.outcome
+    | #playing ->
+      def name = game.next \name
+
+      if strategyOf(model, game.next) == #human
+        then "{name}, it's your move."
+        else "{name} is thinking…"
+    | #won(winner) ->
+      def #some(_, sticks) = list.last(game.taken) except #empty -> #some(winner, 0)
+
+      if sticks > 3 then
+        "{winner \name} took all {sticks} sticks at once and wins. Switch on Check moves to catch that."
+      else
+        "{winner \name} took the last stick and wins."
+    | #cheated(cheat) ->
+      def #some(_, sticks) = list.last(game.taken) except #empty -> #some(cheat, 0)
+
+      "{cheat \name} tried to take {sticks} sticks, which the rules don't allow, and is caught: {cheat
+        \other
+        \name} wins."
+}
+
+--| The moves so far, in order.
+def movesView: Model -> Html(Msg) = { model ->
+  ol(
+    [class("moves")]
+    model.game.taken
+      \map { player, sticks ->
+        li([class(sideClass(player))], [text("{player \name} took {sticks}")])
+      }
+  )
+}
+
+--| The size of the heap, the checks, and a new game.
+def settingsView: Model -> Html(Msg) = { model ->
+  div(
+    [class("settings")]
+    [
+      div(
+        [class("size")]
+        [
+          span([class("label")], [text("Heap")])
+          button(
+            [class("step"), disabled(model.size <= smallestHeap), onClick(#resize(model.size - 1))]
+            [text("−")]
+          )
+          span([class("count")], [text("{model.size}")])
+          button(
+            [class("step"), disabled(model.size >= largestHeap), onClick(#resize(model.size + 1))]
+            [text("+")]
+          )
+        ]
+      )
+      button(
+        [classes("switch", "on", model.checked), onClick(#checkToggled)]
+        [span([class("knob")], []), text("Check moves")]
+      )
+      button([class("primary"), onClick(#newGame)], [text("New game")])
+    ]
+  )
+}
+
+--| The games each side has won, and a button that plays many at once between two computer players.
+def scoreboard: Model -> Html(Msg) = { model ->
+  def scores = model.scores
+  def bothComputers = model.alice != #human and model.bob != #human
+
+  section(
+    [class("scoreboard")]
+    [
+      h2([], [text("Scoreboard")])
+      div(
+        [class("tallies")]
+        [
+          div([class("tally alice")], [strong([], [text("{scores.alice}")]), text("Alice")])
+          div([class("tally bob")], [strong([], [text("{scores.bob}")]), text("Bob")])
+          div(
+            [class("tally caught")]
+            [strong([], [text("{scores.caught}")]), text("cheats caught")]
+          )
+        ]
+      )
+      button(
+        [disabled(not bothComputers), onClick(#playRounds)]
+        [text("Play {roundsAtOnce} rounds")]
+      )
+      p(
+        [class("hint")]
+        [
+          text(
+            if bothComputers
+              then "As the players are set now, at once."
+              else "Between two computer players."
+          )
+        ]
+      )
+    ]
+  )
+}
+
+export def view: Model -> Html(Msg) = { model ->
+  section(
+    [class("nim")]
+    [
+      header(
+        []
+        [
+          h1([], [text("Nim")])
+          p(
+            [class("lede")]
+            [text("Take 1, 2 or 3 sticks in turn. Whoever takes the last stick wins.")]
+          )
+        ]
+      )
+      div([class("players")], [playerCard(model, #alice), playerCard(model, #bob)])
+      heapView(model)
+      takeButtons(model)
+      p([class("status")], [text(status(model))])
+      movesView(model)
+      settingsView(model)
+      scoreboard(model)
+    ]
+  )
+}

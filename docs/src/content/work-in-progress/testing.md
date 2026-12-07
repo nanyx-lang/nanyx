@@ -73,20 +73,11 @@ Settled with the maintainer on 6 December 2026, for tests in doc comments:
 
 # Tests from a table
 
-Built in [#3597](https://github.com/nanyx-lang/nanyx/issues/3597): see
-[Tests from a table](../tour/attributes#tests-from-a-table). Decided with the maintainer on 2 December 2026: the rows
-are a list of records, each row is a test of its own, named by its number with its values beside it, one report line
-per row, and no generated rows yet.
-
-What was open, and how the first version settles it:
-
-- **`#cases` with `#io` and `#crashes`.** They combine in one tuple, `@test(#io, #cases(rows))`, in any order, and
-  each row runs with the real contexts or expects the crash, as any test so marked does. A row is a test like any other.
-- **Rows the editor can list.** The rows must be written out, in the attribute or as the value of a def of the same
-  module, so that `nanyx test --list` and the editor know them from a check, without running anything. Rows a function
-  builds, and rows from another module, are `NYX0013` for now; allowing them would need the runner to ask the build
-  for its rows, and the editor to list them only after a run.
-- **Numbered from 1,** as a table's rows are counted, so `[2]` is the second row.
+Built in [#3597](https://github.com/nanyx-lang/nanyx/issues/3597), and described on
+[Tests from a table](../tour/attributes#tests-from-a-table). What is left: rows a function builds, and rows from another
+module, are `NYX0013`, because the rows must be known from a check so that `nanyx test --list` and the editor can list
+them without running anything. Allowing them would need the runner to ask the build for its rows, and the editor to
+list them only after a run.
 
 # Left for later
 

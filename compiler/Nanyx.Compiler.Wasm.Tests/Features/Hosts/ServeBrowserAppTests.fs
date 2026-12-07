@@ -122,10 +122,17 @@ let ``A change to a source file builds the program again, for the page to reload
 /// The shape hashes the module `nanyx run` serves holds, the model's and the message's, as its custom section
 /// `nanyx.shapes` holds them: 16 hexadecimal digits each, one to a line.
 let private shapes (client: HttpClient) =
-    let wasm = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+    let response = get client "/app.wasm"
+    let wasm = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
     let name = Text.Encoding.UTF8.GetBytes "nanyx.shapes"
-    let at = wasm |> Array.windowed name.Length |> Array.findIndex ((=) name)
-    Text.Encoding.UTF8.GetString(wasm, at + name.Length, 33).Split('\n') |> List.ofArray
+    let said () =
+        let start = Text.Encoding.UTF8.GetString(wasm, 0, min wasm.Length 200)
+        let kind = header response "Content-Type"
+        $"/app.wasm answered {int response.StatusCode} {kind}, {wasm.Length} bytes, starting: {start}"
+    Assert.True(response.StatusCode = HttpStatusCode.OK && (header response "Content-Type").StartsWith "application/wasm", said ())
+    match wasm |> Array.windowed name.Length |> Array.tryFindIndex ((=) name) with
+    | Some at -> Text.Encoding.UTF8.GetString(wasm, at + name.Length, 33).Split('\n') |> List.ofArray
+    | None -> failwith $"The module has no section nanyx.shapes: {said ()}"
 
 [<Fact>]
 let ``nanyx run builds for development, with the shape hashes of the model and the message, and hears the page's replays and reloads`` () =

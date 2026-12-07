@@ -8,7 +8,7 @@
 // page opens, runs under the playground host, and that the menu's others open read-only, saying why; and that a tour page loads the compiler only on an example's first Run, runs an example where it is,
 // edits and runs it again, and opens it in the playground as edited; and that an example that only declares things gets
 // only its playground link; and that `/demos` lists the demos the build unpacked, each of whose pages runs cross-origin
-// isolated, and Lost Ping's, Stowage's and Glowworm's start on a key. From `docs/`, with a compiler built for the browser, and the demos built
+// isolated, Nim's computer player answers a move, and Lost Ping's, Stowage's and Glowworm's start on a key. From `docs/`, with a compiler built for the browser, and the demos built
 // (`site/demos.mjs`) for them to be checked:
 //
 //   NANYX_BROWSER_ZIP=<nanyx-browser.zip> NANYX_DEMOS_ZIP=<nanyx-demos.zip> npm run build
@@ -617,6 +617,13 @@ const tests = [
       watch(demoPage);
       await demoPage.goto(`${origin}/demos/${demo.name}`);
       assert.equal(await demoPage.evaluate(() => globalThis.crossOriginIsolated), true);
+      if (demo.name === "nim") {
+        // Drawn, and a human's move answered by Bob, who plays perfectly, after a pause: from 9 sticks he takes 1.
+        await demoPage.waitForSelector(".heap", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Nim");
+        await demoPage.locator(".take-button", { hasText: "Take 3 sticks" }).click();
+        await demoPage.locator(".moves li", { hasText: "Bob took 1" }).waitFor({ timeout: 10_000 });
+      }
       if (demo.name === "lost-ping") {
         // Drawn, and started by a key pressed with nothing focused, as a game is played.
         await demoPage.waitForSelector(".room", { timeout: 60_000 });

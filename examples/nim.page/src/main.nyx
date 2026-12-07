@@ -1,0 +1,123 @@
+--| Nim in a page: the browser host runs `update` for each click, and for each computer move a
+  `later` started, which comes back as a message after a pause, so you can follow the game.
+module main
+
+import (
+  game
+  model
+  view
+)
+
+--| The game after a computer player whose strategy is `strategy` has moved: the strategy is the
+  `Move` the turn is played in.
+def computerTurn: [Random] Strategy, Game -> Game = { strategy, game ->
+  match strategy
+    | #perfect -> (use Move(move = perfect) in turn(game))
+    | #random -> (use Move(move = randomly) in turn(game))
+    | #cheating -> (use Move(move = cheating) in turn(game))
+    | #human -> game
+}
+
+--| A side's move in a game nobody clicks through, as `strategy` plays it.
+def strategyMove: [Random] Strategy, Player, int -> int = { strategy, player, n ->
+  match strategy
+    | #perfect -> perfect(player, n)
+    | #random -> randomly(player, n)
+    | #cheating -> cheating(player, n)
+    | #human -> perfect(player, n)
+}
+
+--| `model` with its game moved on to `next`, counted on the scoreboard if that ended it.
+def moved: Model, Game -> Model = { model, next ->
+  def scores = if next.outcome is #playing
+    then model.scores
+    else counted(model.scores, next.outcome)
+
+  model with (game = next, scores = scores)
+}
+
+--| The human whose turn it is takes `sticks`: the click is the `Move` the turn is played in.
+def humanTakes: Model, int -> Model = { model, sticks ->
+  def game = model.game
+
+  if game.outcome is #playing and strategyOf(model, game.next) == #human then
+    moved(model, use Move(move = { _, _ -> sticks }) in turn(game))
+  else
+    model
+}
+
+--| The computer move `later` started for the game `round` after `moves` moves, unless the game has
+  moved on since.
+def computerMoves: [Random] Model, int, int -> Model = { model, round, moves ->
+  if round != model.round then model else
+    def game = model.game
+    def ready = model with (waiting = false)
+
+    if moves == list.length(game.taken) and game.outcome is #playing then
+      moved(ready, computerTurn(strategyOf(model, game.next), game))
+    else
+      ready
+}
+
+--| A new game from a heap of the model's size, with the sides and the checks as they are.
+def newGame: Model -> Model = { model ->
+  model with (
+    game = Game.start(model.size, model.checked)
+    round = model.round + 1
+    waiting = false
+  )
+}
+
+--| Plays [`roundsAtOnce`] games between the two computer players at once, and counts them.
+def playRounds: [Random] Model -> Model = { model ->
+  if model.alice == #human or model.bob == #human then model else
+    use Move(move = { player, n -> strategyMove(strategyOf(model, player), player, n) })
+
+    def scores = list.fold(
+      list.init(roundsAtOnce, { _ -> () })
+      model.scores
+      { scores, _ -> counted(scores, playOut(Game.start(model.size, model.checked))) }
+    )
+
+    model with (scores = scores)
+}
+
+--| The game and the move a computer player is to make next, if it is a computer player's turn and
+  no move of theirs is on its way.
+def computerMoveDue: Model -> #some(int, int) | #none = { model ->
+  def game = model.game
+  def computerToMove = game.outcome is #playing and strategyOf(model, game.next) != #human
+  if model.waiting or not computerToMove then #none else #some(model.round, list.length(game.taken))
+}
+
+--| The next model, for `msg`. When it is a computer player's turn, a `later` gives their move after a
+  pause, as a message of its own.
+def update: [Async, Later(Msg), Random] Model, Msg -> Model = { model, msg ->
+  def next =
+    match msg
+      | #take(sticks) -> humanTakes(model, sticks)
+      | #computerMoves(round, moves) -> computerMoves(model, round, moves)
+      | #choose(#alice, strategy) -> model with (alice = strategy)
+      | #choose(#bob, strategy) -> model with (bob = strategy)
+      | #checkToggled ->
+        def checked = not model.checked
+        model with (checked = checked, game = model.game with (checked = checked))
+      | #newGame -> newGame(model)
+      | #resize(size) -> newGame(model with (size = size))
+      | #playRounds -> playRounds(model)
+
+  match computerMoveDue(next)
+    | #some(round, moves) ->
+      later(
+        {
+          sleep(700ms)
+          #computerMoves(round, moves)
+        }
+      )
+
+      next with (waiting = true)
+    | #none -> next
+}
+
+@entry
+def main = (init = Model.start, update = update, view = view)

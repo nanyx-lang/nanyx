@@ -15,8 +15,10 @@ one. How to use it is in [The browser host](../advanced/hosts#the-browser-host),
 
 # Plan
 
-1. **The [Nim demo](./nim-demo)**, the host's first real user ([#3685](https://github.com/nanyx-lang/nanyx/issues/3685)).
-   Its computer player is `later({ sleep(500ms); #computerMoves })`.
+1. **Nim**, [`examples/nim.page`](https://github.com/nanyx-lang/nanyx/tree/main/examples/nim.page), the [Nim demo](./nim-demo)'s
+   page: each player's strategy, Perfect, Random, Cheating or Human, is a context the game is played in, a human's
+   click among them, and a computer player moves after a pause, `later({ sleep(700ms); #computerMoves(round, moves) })`.
+   It is built, and served at `/demos/nim` from the first release that has it ([Demos](../deep-dives/demos)).
 2. **Lost Ping**, [`examples/lostping`](https://github.com/nanyx-lang/nanyx/tree/main/examples/lostping), the second
    demo: an endless runner, the robot Ping jumping cables and ducking packets in a server room, played with keys or a
    tap, on a tick each frame that `later` sends, with the tests of its rules in `nanyx test`. It is built, and the docs
@@ -44,7 +46,8 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
 
 - **Work at the start.** `init` is a value, so an app that loads something when it starts has nothing to call `later`
   from: it needs a first message, which the host doesn't give. An `init` that may be a function under `Later`, or a
-  message the host gives `update` before the first event, would do.
+  message the host gives `update` before the first event, would do. The Nim demo starts with a human to move first for
+  this reason: with a computer player first, nothing would start their move.
 - **Storage that outlives the page.** The host keeps nothing between visits: a game's record, such as the games played
   and the streak of [Tumbler](https://github.com/nanyx-lang/nanyx/tree/main/examples/tumbler)'s client, lasts only as
   long as the page. The host could provide [`KeyValue`](../stdlib/keyvalue), as the HTTP host does under `nanyx run`,
