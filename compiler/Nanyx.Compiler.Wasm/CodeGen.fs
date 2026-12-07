@@ -635,11 +635,13 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     // a local function those of the parameterised contexts it requires too, which its lambda's type leaves out (see
     // `localContextOf`). Those are keyed as the local writes them (`Eq_b_==`), as a lifted local has them in scope (see
     // `CoreIrLowerInstances.byWrittenKeys`), since a key needs the type variable's name: a lambda inside the local
-    // captures them from it by those keys (#2813).
+    // captures them from it by those keys (#2813). So is a lambda's of a context at a type variable of its owner's, by
+    // the name the owner's signature gives the variable (see `CoreIrLowerInstances.namedKeys`).
     let passedMembers (local: LambdaLifting.LocalDefinition option) (lambda: Expression) =
         let ofType =
             match checkedTypes |> Map.tryFind lambda.Id with
-            | Some (TyFunc(_, _, contexts)) -> CoreIrLowerTypes.contextMembersOf contextLayouts contexts |> List.map fst
+            | Some (TyFunc(_, _, contexts)) ->
+                (CoreIrLowerTypes.contextMembersOf contextLayouts contexts |> List.map fst) @ CoreIrLowerInstances.namedKeys contextLayouts contexts
             | _ -> []
         let ofLocal =
             local

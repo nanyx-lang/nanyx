@@ -121,7 +121,11 @@ passes the instance the type checker found for it there, as a call to a top-leve
   keys, as a lambda inside a lambda captures the members that one is passed, so that it can call a function that
   requires the context at the function's own variable, as `{ t -> eq(s, t) }` does in
   `def outer = { s -> { t -> eq(s, t) } }` (`passedMembers` in `CodeGen.fs`,
-  [#2813](https://github.com/nanyx-lang/nanyx/issues/2813)). So a lambda captures members from the innermost function
+  [#2813](https://github.com/nanyx-lang/nanyx/issues/2813)). A lambda whose type requires a context at a variable of the
+  function it is written in, as a `list.build` block's `[c, Emit(a)]` does in a function generic in `a`, has the members
+  each call passes it by the key of the context at that variable's name too (`Emit_a_emit`,
+  `CoreIrLowerInstances.namedKeys`), so that a lambda inside it captures them by that key
+  ([#3755](https://github.com/nanyx-lang/nanyx/issues/3755)). So a lambda captures members from the innermost function
   around it that has them: the top-level def, a lambda, or a local function. A local function inside another captures
   them from that one, which captured them from the function around it in turn. An inferred local function that calls a
   function that requires a well-known context, such as `Eq`, at a variable of its own requires the context too, as it
