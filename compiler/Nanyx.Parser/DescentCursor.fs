@@ -45,8 +45,15 @@ let private expectedAt (source: string) (span: SourceSpan) (token: Token) (expec
 let private describeKind (kind: TokenKind) =
     match kind with
     | Name -> "a name"
+    | Keyword -> "a keyword"
+    | BacktickedName -> "a name in backticks"
     | Number -> "a number"
-    | StringLiteral -> "a string"
+    | StringLiteral
+    | StringStart -> "a string"
+    | StringMiddle
+    | StringEnd -> "the rest of a string"
+    | FormatSpec -> "a format spec"
+    | Operator -> "an operator"
     | LeftParen -> "`(`"
     | RightParen -> "`)`"
     | LeftBracket -> "`[`"
@@ -54,13 +61,24 @@ let private describeKind (kind: TokenKind) =
     | LeftBrace -> "`{`"
     | RightBrace -> "`}`"
     | Comma -> "`,`"
+    | Semicolon -> "`;`"
     | Colon -> "`:`"
+    | DoubleColon -> "`::`"
+    | Dot -> "`.`"
+    | DotDot -> "`..`"
+    | Ellipsis -> "`...`"
+    | Bar -> "`|`"
+    | Ampersand -> "`&`"
+    | Backslash -> "`\\`"
+    | At -> "`@`"
+    | Hash -> "`#`"
+    | Dollar -> "`$`"
     | Equals -> "`=`"
     | Arrow -> "`->`"
-    | Bar -> "`|`"
-    | Dot -> "`.`"
-    | Hash -> "`#`"
-    | other -> $"{other}"
+    | FatArrow -> "`=>`"
+    | ColonEquals -> "`:=`"
+    | Unknown -> "a character"
+    | EndOfFile -> "the end of the file"
 
 /// What `Expect` notes it expected when the token at the cursor is not `kind` (with `text`).
 let private expectedToken (kind: TokenKind) (text: string option) =
