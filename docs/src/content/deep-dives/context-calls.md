@@ -143,7 +143,9 @@ passes the instance the type checker found for it there, as a call to a top-leve
   (`CoreIrLowerLocals.usesWithBindings`), however deep the local functions are nested. Inlining makes these members
   direct calls where they are known, as it does any closure's.
 - A top-level function named as a value is a closure over a wrapper that takes the members its value's type requires
-  and captures the others, found where it is named.
+  and captures the others, found where it is named. Named at a structure of the variables the signature around it
+  writes, as `hashOf` is at `(k, v)` in a `[Hash(k), Hash(v)]` def, it captures the instance derived from theirs, as a
+  call there does (`ContextInstances.resolveInstancesAt`, [#3614](https://github.com/nanyx-lang/nanyx/issues/3614)).
 - A def with context variables, such as `[c]` in `run: [c] ([c] () -> string) -> string`, is specialised on the
   members of the contexts they stand for at each call (`CoreIrLower.callee`), and takes those members after the ones
   it declares.
