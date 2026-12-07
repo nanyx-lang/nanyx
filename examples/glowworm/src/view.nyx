@@ -26,7 +26,7 @@ def cellSize: int = 22
 
 --| A number as the score shows it, three digits wide.
 def digits: int -> string = { n ->
-  string.padStart("{n}", width = 3, fill = "0")
+  "{n:03}"
 }
 
 --| The `translate` that places an element at `cell`: the property, not a `transform`, so that the
@@ -62,7 +62,7 @@ def wormView: Game -> Html(Msg) = { game ->
       else div([key("s{game.moves - i}"), class("segment"), at(cell)], [])
   }
 
-  div([class("worm{state}")], list.mapIndexed(game.worm, segment))
+  div([class("worm{state}")], game.worm \mapIndexed(segment))
 }
 
 --| The words over the cave: how to start, that the game is paused, or that it is over.
@@ -71,7 +71,7 @@ def banner: Game -> list(Html(Msg)) = { game ->
     [
       div(
         [class("banner")]
-        [h1([], [text(title)]), ...list.map(lines, { line -> p([], [text(line)]) })]
+        [h1([], [text(title)]), ...lines \list.map { line -> p([], [text(line)]) }]
       )
     ]
   }
