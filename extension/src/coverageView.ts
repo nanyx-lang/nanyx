@@ -27,8 +27,9 @@ function lineDecoration(svgColor: string, color: string): vscode.TextEditorDecor
  * The coverage marks (see `testCoverage.ts`): a green bar beside each line only passing tests ran, a red one beside each
  * line a failing test ran, a grey one beside each line that can run and no test ran, and a red cross where a test
  * failed, with the failure on hover. They are drawn from what the last runs that recorded coverage reported, from the
- * Testing view or live mode. A file's marks are taken down once it is edited, as its lines no longer hold, until a
- * run reports it again.
+ * Testing view or live mode. Once a file is edited, its marks stay as they are drawn, which VS Code moves with the
+ * text, until a run reports the file again and they are drawn afresh: drawn again from what the runs before said, they
+ * would be on the lines as they were. So an editor that opens on an edited file has none until then.
  */
 export class CoverageView implements vscode.Disposable {
   private readonly decorations: Record<LineState, vscode.TextEditorDecorationType> = {
@@ -40,11 +41,14 @@ export class CoverageView implements vscode.Disposable {
     gutterIconPath: icon("#F85149", true),
     gutterIconSize: "contain",
     overviewRulerColor: new vscode.ThemeColor("nanyx.coverageFailed"),
-    overviewRulerLane: vscode.OverviewRulerLane.Left
+    overviewRulerLane: vscode.OverviewRulerLane.Left,
+    rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
   });
   private readonly disposables: vscode.Disposable[] = [];
-  /** The files edited since a run last reported them, whose marks are down. */
+  /** The files edited since a run last reported them, whose marks stay as VS Code has moved them. */
   private readonly edited = new Set<string>();
+  /** The editors the marks are drawn in, which keep them, moved with the text, while their file is edited. */
+  private readonly drawn = new WeakSet<vscode.TextEditor>();
   private hidden = false;
   private renderTimer: NodeJS.Timeout | undefined;
 
@@ -54,9 +58,8 @@ export class CoverageView implements vscode.Disposable {
       this.failure,
       vscode.window.onDidChangeVisibleTextEditors(() => this.render()),
       vscode.workspace.onDidChangeTextDocument((event) => {
-        if (event.contentChanges.length > 0 && !this.edited.has(event.document.uri.fsPath)) {
+        if (event.contentChanges.length > 0) {
           this.edited.add(event.document.uri.fsPath);
-          this.render();
         }
       }),
       vscode.commands.registerCommand(COMMAND_TOGGLE_COVERAGE, () => {
@@ -89,7 +92,16 @@ export class CoverageView implements vscode.Disposable {
   private render(): void {
     for (const editor of vscode.window.visibleTextEditors) {
       const file = editor.document.uri.fsPath;
+      // An edited file's marks stay as they are, where VS Code has moved them, until a run reports it again.
+      if (!this.hidden && this.edited.has(file) && this.drawn.has(editor)) {
+        continue;
+      }
       const shown = !this.hidden && !this.edited.has(file);
+      if (shown) {
+        this.drawn.add(editor);
+      } else {
+        this.drawn.delete(editor);
+      }
       const marks = shown ? this.model.marksOf(file) : { lines: new Map<number, LineState>(), failures: [] };
       const failedLines = new Set(marks.failures.map((failure) => failure.line));
       const byState: Record<LineState, vscode.Range[]> = { passed: [], failed: [], notRun: [] };
