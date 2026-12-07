@@ -456,8 +456,9 @@ flowchart TD
   the app is built into the server's `out/client`, and `WasmServer.serve`, given it as a `ClientSite`, answers
   `SiteServer.reloadPath` and the timeline's relay without the program and, where the program answers a 404, the client's file with
   `SiteServer.tryAnswer`. A `SourceWatcher` on the client's directories that the server doesn't depend on builds it again
-  while the server serves; the build's number counts the client's builds in the process, so it goes on rising across
-  the restarts of `nanyx run --watch`, and a page reloads after one too.
+  while the server serves; the build's number counts that client's builds in the process, by where it is built, so it
+  goes on rising across the restarts of `nanyx run --watch`, and a page reloads after one too. A build is counted once
+  what it says is written, and another client's build, or `nanyx build`'s, is not counted.
   Under `nanyx run --watch`, a served program isn't restarted but reloaded (`ReloadServer.cs`). `WasmServer.serve` gives
   the watch, through the shell's `ServedReloads`, the `ServedProgram` it serves, and a later run builds the program as
   ever but, finding a server serving, swaps its build in with `ServedProgram.Swap`, which compiles it on the server's

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.FSharp.Core;
 using Nanyx.Runtime;
 using NyxCompiler;
@@ -11,10 +12,12 @@ using NyxCompiler;
 internal static partial class CliCommands
 {
     /// <summary>
-    /// How many times a client has been built in this process: the number its page asks for to know when to reload, which
-    /// goes on rising across the restarts of <c>nanyx run --watch</c>, so a page reloads after one too.
+    /// How many times each served client has been built in this process, by where it is built: the number its page asks
+    /// for to know when to reload, which goes on rising across the restarts of <c>nanyx run --watch</c>, so a page reloads
+    /// after one too. Each client counts its own builds, and only those it is served from, so that another build in the
+    /// process, of another client or by <c>nanyx build</c>, doesn't tell its page to reload (#3578).
     /// </summary>
-    private static int clientBuilds;
+    private static readonly ConcurrentDictionary<string, int> clientBuilds = new();
 
     /// <summary>Where the client of <paramref name="server"/> is built: its <c>out/client</c>.</summary>
     private static string ClientOutput(Package server) => Path.Combine(server.Manifest.Root, "out", "client");
@@ -42,13 +45,7 @@ internal static partial class CliCommands
             return 1;
         }
 
-        var built = BuildIn(shell, Path.Combine(ClientOutput(server), package.Manifest.Name + ".wasm"), false, [client], core: true);
-        if (built == 0)
-        {
-            Interlocked.Increment(ref clientBuilds);
-        }
-
-        return built;
+        return BuildIn(shell, Path.Combine(ClientOutput(server), package.Manifest.Name + ".wasm"), false, [client], core: true);
     }
 
     /// <summary>
@@ -85,11 +82,26 @@ internal static partial class CliCommands
             return built;
         }
 
+        // A build is counted once what it says is said: a page that sees the number rise, or a test, finds it written.
+        var output = ClientOutput(server);
+        void Counted() => clientBuilds.AddOrUpdate(output, 1, (_, builds) => builds + 1);
+        void Rebuild()
+        {
+            var built = Build() == 0;
+            report(built ? "Built the client again: the page reloads." : "The client's build failed, so the page keeps the last one.");
+            if (built)
+            {
+                Counted();
+            }
+        }
+
         if (Build() != 0)
         {
             failed = true;
             return null;
         }
+
+        Counted();
 
         IEnumerable<string> ClientRoots()
         {
@@ -99,7 +111,7 @@ internal static partial class CliCommands
                 : [client];
         }
 
-        rebuild = () => report(Build() == 0 ? "Built the client again: the page reloads." : "The client's build failed, so the page keeps the last one.");
+        rebuild = Rebuild;
         var watcher = new SourceWatcher(ClientRoots());
         watching = Task.Run(() =>
         {
@@ -107,11 +119,11 @@ internal static partial class CliCommands
             {
                 while (watcher.NextChange(stop) is not null)
                 {
-                    report(Build() == 0 ? "Built the client again: the page reloads." : "The client's build failed, so the page keeps the last one.");
+                    Rebuild();
                     watcher.Watch(ClientRoots());
                 }
             }
         });
-        return new ClientSite(ClientOutput(server), FuncConvert.FromFunc(() => Volatile.Read(ref clientBuilds)));
+        return new ClientSite(output, FuncConvert.FromFunc(() => clientBuilds.GetValueOrDefault(output)));
     }
 }
