@@ -39,7 +39,8 @@ import {
   runArguments,
   selectionOf,
   testId,
-  TestRunEvent
+  TestRunEvent,
+  vscodeTestId
 } from "./tests";
 
 /** How many packages the language server is asked to list at once: each is a check, so more would hold up its other answers. */
@@ -118,6 +119,13 @@ export interface ContinuousRun {
  */
 export type ContinuousRunner = (target: string, continuous: ContinuousRun, token: vscode.CancellationToken) => Promise<void>;
 
+/**
+ * VS Code's own commands that turn a continuous run on and off for test items, as the eye button does, which an
+ * extension can call though they aren't part of its API (see `TestExplorer.turnOnContinuousRun`).
+ */
+const startContinuousRun = "testing.startContinuousRunFromExtension";
+const stopContinuousRun = "testing.stopContinuousRunFromExtension";
+
 /** A run of `nanyx test --format json` that the explorer shows, as its lines arrive. */
 interface RunState {
   run: vscode.TestRun;
@@ -170,6 +178,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   /** The refresh running last, and what cancels its listings, which a newer one does. */
   private generation = 0;
   private listingsCancelled: vscode.CancellationTokenSource | undefined;
+  /** The Run profile, which a continuous run that live tests turn on runs with (see `turnOnContinuousRun`). */
+  private readonly runProfile: vscode.TestRunProfile;
   /** What serves a continuous run, once live mode has said (see `serveContinuousRuns`). */
   private continuousRunner: ContinuousRunner | undefined;
   /** What `nanyx test --help` says, by each compiler's executable, which tells the options it has (see `testHas`). */
@@ -190,10 +200,10 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     this.controller.refreshHandler = () => this.refresh();
     // Run and Run with Coverage can run continuously, re-running on each save what the change reaches (see
     // `runContinuously`); Debug can't.
-    const runProfile = this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
+    this.runProfile = this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
       await (request.continuous ? this.runContinuously(request, token) : this.run(request, token));
     }, true);
-    runProfile.supportsContinuousRun = true;
+    this.runProfile.supportsContinuousRun = true;
     this.controller.createRunProfile("Debug", vscode.TestRunProfileKind.Debug, async (request, token) => {
       await this.run(request, token, false, true);
     }, true);
@@ -453,6 +463,39 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
       return;
     }
     await Promise.all(targets.map((target) => runner(target, { request }, token)));
+  }
+
+  /**
+   * Turns the eye button on for the tests of `target`, a script or a package's directory, as clicking it does, through
+   * VS Code's own command, so that VS Code starts a continuous run of them, which live mode serves (see
+   * `LiveMode.runContinuously`). The command, the profile's number and VS Code's ID of the item aren't part of VS Code's
+   * API, so this gives whether it could make the call: not when the command isn't there, or the profile has no number,
+   * or the target isn't listed. Whether VS Code then started the run, the caller sees from the run starting.
+   */
+  async turnOnContinuousRun(target: string): Promise<boolean> {
+    const profileId = (this.runProfile as unknown as { profileId?: unknown }).profileId;
+    const item = this.controller.items.get(rootId(target));
+    if (typeof profileId !== "number" || !item || !(await vscode.commands.getCommands(true)).includes(startContinuousRun)) {
+      return false;
+    }
+    try {
+      await vscode.commands.executeCommand(startContinuousRun, { controllerId: this.controller.id, profileId }, [{ extId: vscodeTestId(this.controller.id, [item.id]) }]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Turns the eye button off for the tests of `target`, as `turnOnContinuousRun` turned it on, if VS Code has the command. */
+  async turnOffContinuousRun(target: string): Promise<void> {
+    if (!(await vscode.commands.getCommands(true)).includes(stopContinuousRun)) {
+      return;
+    }
+    try {
+      await vscode.commands.executeCommand(stopContinuousRun, [{ extId: vscodeTestId(this.controller.id, [rootId(target)]) }]);
+    } catch {
+      // The continuous run is ended from live mode's side all the same.
+    }
   }
 
   /** The IDs of `items` and of every item under them. */

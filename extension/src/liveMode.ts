@@ -185,7 +185,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
           if (which === "run") {
             void this.startRun(target, false);
           } else if (impacted) {
-            void this.startTestsTask(target, target.target, true, true, false);
+            void this.startLiveTests(target, target.target, false);
           }
         }
       }
@@ -326,16 +326,11 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     }
     if (hasEntry) {
       await this.setSetting(active.target, "run", true);
-    }
-    if (anyTests) {
-      await this.setSetting(active.target, "tests", true);
-    }
-    this.changed.fire();
-    if (hasEntry) {
+      this.changed.fire();
       await this.startRun(active.target, true);
     }
     if (anyTests) {
-      await this.startTests(active.target, active.document.fileName, !hasEntry);
+      await this.startLiveTests(active.target, active.document.fileName, !hasEntry);
     }
   }
 
@@ -367,13 +362,48 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       void vscode.window.showInformationMessage(`${active.target.name} has no ${which === "run" ? "entry point" : "tests"} to run.`);
       return;
     }
-    await this.setSetting(active.target, which, true);
-    this.changed.fire();
     if (which === "run") {
+      await this.setSetting(active.target, "run", true);
+      this.changed.fire();
       await this.startRun(active.target, true);
     } else {
-      await this.startTests(active.target, active.document.fileName, true);
+      await this.startLiveTests(active.target, active.document.fileName, true);
     }
+  }
+
+  /**
+   * Turns live tests on for `target`, from `file`, their task's terminal brought to the front if `reveal`. Where their
+   * task runs what a change reaches, it turns the Testing view's eye button on for them, through VS Code's own command,
+   * so that the eye shows that live tests are on: VS Code then starts a continuous run, which turns live tests on (see
+   * `runContinuously`). Where it can't, as when VS Code has no such command or doesn't start the run within a few
+   * seconds, or the task runs a file's tests alone, it turns live tests on itself, and the eye stays off.
+   */
+  private async startLiveTests(target: LiveTarget, file: string, reveal: boolean): Promise<void> {
+    const subject = target.target;
+    if ((await this.runsImpacted()) && !this.continuous.has(subject) && (await this.tests.turnOnContinuousRun(subject))) {
+      const task = await this.taskStarting(testsKey(subject), 5000);
+      if (task) {
+        if (reveal) {
+          this.reveal(task);
+        }
+        return;
+      }
+    }
+    await this.setSetting(target, "tests", true);
+    this.changed.fire();
+    await this.startTests(target, file, reveal);
+  }
+
+  /** The live task kept by `key`, once it is there, waiting up to `within` milliseconds for it: none if it isn't by then. */
+  private async taskStarting(key: string, within: number): Promise<LiveTask | undefined> {
+    for (let waited = 0; waited <= within; waited += 50) {
+      const task = this.tasks.get(key);
+      if (task) {
+        return task;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return undefined;
   }
 
   /** Stops one switch of live mode, `which`, for the active file's script or package: its live run, or its live tests. */
@@ -393,7 +423,12 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     const tasks = [...this.tasks.values()].filter((task) => task.target.key === target.key && task.which === which);
     await Promise.all(tasks.map((task) => this.stopTask(task)));
     if (which === "tests") {
-      this.continuous.get(target.target)?.end();
+      // The eye button goes off with them, through VS Code's own command where there is one, and the continuous run ends.
+      const continuous = this.continuous.get(target.target);
+      if (continuous) {
+        await this.tests.turnOffContinuousRun(target.target);
+        continuous.end();
+      }
     } else {
       this.entered.clear("live");
     }
@@ -407,6 +442,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     await this.state.update(settingsKeys.run, {});
     await this.state.update(settingsKeys.tests, {});
     await Promise.all([...this.tasks.values()].map((task) => this.stopTask(task)));
+    // Each eye button that is on goes off, and its continuous run ends.
+    await Promise.all([...this.continuous.keys()].map((subject) => this.tests.turnOffContinuousRun(subject)));
     [...this.continuous.values()].forEach((continuous) => continuous.end());
     this.entered.clear("live");
     this.changed.fire();

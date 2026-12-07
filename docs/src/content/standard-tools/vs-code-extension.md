@@ -626,8 +626,11 @@ running already; and turning the eye off turns live tests off. Turning live test
 live tests**, **Nanyx: Stop live mode** or by stopping the task, ends the continuous run. Each save runs the tests the
 change reaches, its results show in the view, and [coverage](#coverage) marks in the editor, as for any run.
 
-VS Code offers no way for an extension to turn the eye on itself, so starting live tests with a command runs them
-without the eye showing as on; the results show in the view all the same.
+**Nanyx: Start live tests**, and **Nanyx: Start live mode** where there are tests, turn the eye on for the script's or
+package's tests, as clicking it does, through a command of VS Code's own that isn't part of its published API
+(`testing.startContinuousRunFromExtension`); **Nanyx: Stop live tests** turns it off. Where VS Code has no such command,
+or doesn't start the continuous run within a few seconds, live tests start all the same, and the eye stays off; the
+results show in the view either way.
 
 A continuous run on less than the package, such as one test or one module, reports only the tests it was turned on
 for. The task still runs every test the change reaches, so the coverage marks of the others are kept up to date, but

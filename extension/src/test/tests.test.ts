@@ -27,7 +27,8 @@ import {
   selectionOf,
   testId,
   TestRunEvent,
-  liveTestLine
+  liveTestLine,
+  vscodeTestId
 } from "../tests";
 
 // Lines as `nanyx test --format json` writes them.
@@ -317,4 +318,9 @@ test("a whole package's run reports the tests a change reaches, all of them from
   const geometry = (name: string) => name.startsWith("geometry.");
   assert.deepEqual(reportedTests(["geometry.scales", "shapes.squares"], all, geometry), ["geometry.scales"]);
   assert.deepEqual(reportedTests([], all, geometry), []);
+});
+
+test("VS Code's own ID of a test item is the controller's and the item's path, each after a NUL", () => {
+  assert.equal(vscodeTestId("nanyx", ["/work/app"]), "nanyx\0/work/app");
+  assert.equal(vscodeTestId("nanyx", ["/work/app", "/work/app|module|geometry"]), "nanyx\0/work/app\0/work/app|module|geometry");
 });
