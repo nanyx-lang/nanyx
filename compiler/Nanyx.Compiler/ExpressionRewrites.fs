@@ -223,6 +223,9 @@ module internal ExpressionRewrites =
             | AssignSyntax.Call(Kind (FunctionCall(form, _, [ cell ])), value) when form = CellSyntax.unbox -> FunctionCall(CellSyntax.setBox, None, [ cell; value ])
             | AssignSyntax.Call(Kind (FunctionCall(form, _, [ cell ])), value) when form = CellSyntax.read -> FunctionCall(AssignSyntax.builtIn, None, [ cell; value ])
             | MutSyntax.Call value when boxedValues.Contains current.Id -> FunctionCall(CellSyntax.box, None, [ value ])
+            // A `mut` a deferred error made a trap, as one outside a `memory` block is, is still boxed, of the cell's type
+            // (the node's), so that a lambda that captures the cell is compiled as usual and stops where it is made (#3915).
+            | CrashSyntax.Call _ when boxedValues.Contains current.Id -> FunctionCall(CellSyntax.box, None, [ { current with Kind = kind } ])
             // Passing a cell passes its box.
             | CellPassingSyntax.Argument(Kind (FunctionCall(form, _, [ cell ]))) when form = CellSyntax.unbox -> cell.Kind
             | other -> other)
