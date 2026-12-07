@@ -29,4 +29,4 @@ println(slow.timeout)
 println(made.timeout)
 println(show(made))
 """
-    runFile (Path.Combine(directory.Path, "main.nyx")) |> assertRan "3s\n1500ms\n1s\na 1000000000ns\n"
+    runFile (Path.Combine(directory.Path, "main.nyx")) |> assertRan "3s\n1500ms\n1s\na 1s\n"

@@ -357,16 +357,38 @@ module internal StructuralInstances =
             | Some _, _ -> MeasuredText.StoredInt
             | _, Some _ -> MeasuredText.StoredFloat
             | None, None -> MeasuredText.StoredOther
-        match MeasuredText.plan dimension kind units with
-        | MeasuredText.IntUnits(names, scales, display, decimalNames, decimalScales, before, after) ->
-            call MeasuredText.intFunction [
-                asInt.Value; texts names; integers scales; text display; texts decimalNames; integers decimalScales; text before; text after ]
-        | MeasuredText.FloatUnits(names, scales, display, before, after) ->
-            call MeasuredText.floatFunction [ asFloat.Value; texts names; floats scales; text display; text before; text after ]
-        | MeasuredText.RatioUnits(name, numerator, denominator, before, after) ->
-            call MeasuredText.ratioFunction [ asInt.Value; text name; integer numerator; integer denominator; text before; text after ]
-        | MeasuredText.Framed(before, after) ->
-            expr (InterpolatedString [ StringText before; StringExpr (call InterpolationHoles.holeFunction [ stored ]); StringText after ])
+        // The text `plan` writes, with the value stored as `asInt` or `asFloat`, as the plan reads it.
+        let written (plan: MeasuredText.Plan) (asInt: Expression option) (asFloat: Expression option) (framed: Expression) =
+            match plan with
+            | MeasuredText.IntUnits(names, scales, display, decimalNames, decimalScales, before, after) ->
+                call MeasuredText.intFunction [
+                    asInt.Value; texts names; integers scales; text display; texts decimalNames; integers decimalScales; text before; text after ]
+            | MeasuredText.FloatUnits(names, scales, display, before, after) ->
+                call MeasuredText.floatFunction [ asFloat.Value; texts names; floats scales; text display; text before; text after ]
+            | MeasuredText.RatioUnits(name, numerator, denominator, before, after) ->
+                call MeasuredText.ratioFunction [ asInt.Value; text name; integer numerator; integer denominator; text before; text after ]
+            | MeasuredText.Framed(before, after) ->
+                expr (InterpolatedString [ StringText before; StringExpr framed; StringText after ])
+        match Unifier.unalias storage, MeasuredText.plan dimension kind units with
+        // Of a storage a function is generic in, all the derived text has is the storage's own text, `3000000000` of a
+        // `Time(int)`: read back as an `int`, or else a `float`, it is written as a value of that storage would be,
+        // `3s`, and as it is, with the storage unit after it, where it is neither (#3987).
+        | TyVar _, MeasuredText.Framed(before, after) ->
+            let name (identifier: Identifier) = expr (IdentifierExpr identifier)
+            let pattern = Pattern.at span
+            let stored = "__storedText"
+            let read = "__storedNumber"
+            let readAs (parse: Identifier) (onNumber: Expression) (otherwise: Expression) =
+                expr (Match([ call parse [ name stored ] ], [
+                    [ pattern (TagPattern("some", Some (pattern (IdentifierPattern read)))) ], onNumber
+                    [ pattern WildcardPattern ], otherwise ]))
+            let framed = written (MeasuredText.Framed(before, after)) None None (name stored)
+            let asFloatText = readAs "float.fromString" (written (MeasuredText.plan dimension MeasuredText.StoredFloat units) None (Some (name read)) (name stored)) framed
+            let asIntText = readAs "int.fromString" (written (MeasuredText.plan dimension MeasuredText.StoredInt units) (Some (name read)) None (name stored)) asFloatText
+            expr (Block [
+                Statement.at span (DefStatement(false, stored, None, call InterpolationHoles.holeFunction [ call Units.storageIntrinsic [ value ] ]))
+                Statement.at span (ExprStatement asIntText) ])
+        | _, plan -> written plan asInt asFloat (call InterpolationHoles.holeFunction [ stored ])
 
     /// What `__measuredTryFormat` and `__measuredTryScan` take of the base parts of `dimension`, for a spec's composite
     /// unit, `km/hr`, and a pace's, `/mi`: each unit of each part the module sees, of `units`, its name, its part's

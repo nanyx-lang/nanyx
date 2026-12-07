@@ -168,15 +168,21 @@ println(slow.timeout)
 The type is written without its storage, `Request`, wherever nothing names it. A function that needs a context of it,
 as one that prints the field does, writes it as the type's last argument, and requires the context there:
 
-```nanyx fragment
-def describe: [ToString(a)] Request(a) -> string = { r -> "{r.url} times out after {r.timeout}" }
+```nanyx
+type Request = (url: string, timeout: Time)
+
+def describe: [ToString(a)] Request(a) -> string = { r ->
+  "{r.url} times out after {r.timeout}"
+}
+
+println(describe(Request(url = "a", timeout = 3s)))
+-- a times out after 3s
 ```
 
-Hover and messages write the storage the same way, only where a context names it. A function that prints the field
-with its type left out is inferred to be one of these, but can't yet be compiled
-([#3986](https://github.com/nanyx-lang/nanyx/issues/3986)), and one written with the storage prints the field as a
-count of its storage unit, `3000000000ns`, rather than `3s`, until
-[#3987](https://github.com/nanyx-lang/nanyx/issues/3987).
+A measured value is written the same in such a function as at the storage it is given: `3s`, not a count of its
+storage unit. Hover and messages write the storage the same way, only where a context names it. A function that prints
+the field with its type left out is inferred to be one of these, but can't yet be compiled
+([#3986](https://github.com/nanyx-lang/nanyx/issues/3986)).
 
 # Arithmetic
 
@@ -373,9 +379,9 @@ println([1s, 2min, 3hr])
 -- [1s, 2min, 3hr]
 ```
 
-Only the units the printing module can write are tried: its own, and those it imports. A generic `Time(a)` is printed
-in the default storage unit, `1500000000ns`, and needs `ToString(a)`, as choosing a unit needs a comparison; a function
-that wants a unit chosen takes a `Time(int)` or a `Time(float)`. A value of a derived dimension is written in its
+Only the units the printing module can write are tried: its own, and those it imports. A generic `Time(a)` needs
+`ToString(a)`, and is printed as its storage's text read back as a number would be: as an `int`, `1500ms`, or else as a
+`float`. One whose storage's text is no number is printed in the default storage unit, `1500000000ns`. A value of a derived dimension is written in its
 parts' default display units (see [Units of a derived dimension](#units-of-a-derived-dimension)), and an `int` that is
 no whole number of them in their default storage units. A module that can't see a dimension's default storage unit
 prints its value as the dimension around its number of default storage units, `Time(1500000000)`.
