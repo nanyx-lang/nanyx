@@ -134,6 +134,11 @@ export context Analysis = (
   --| Whether the module can name a context by this name: one it declares or imports, not a
     type or a context variable.
   isContext: string -> bool
+  --| The one name of the context the module names by this name, the same whichever name it is
+    written by: for a context an import lists, `Logger` in `import logging as logging & (Logger)`,
+    its qualified name, `logging.Logger`, as `logging.Logger` gives too. None for a name that names
+    no context.
+  contextNamed: string -> #some(string) | #none
   --| The name of the context whose member a name, call or operator refers to, if it refers to a
     member of one the module can name, as `x + y` does to `Add`'s.
   contextOfMember: NodeId -> #some(string) | #none
