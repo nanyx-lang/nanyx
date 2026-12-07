@@ -538,11 +538,8 @@ let private coreIrContextParameters
                         | _ -> None
                     else None
                 | _ -> None
-            let waiting =
-                contextLayouts.Plain |> Map.tryFind baseName |> Option.defaultValue [] |> List.filter (function WaitingMember _, _ -> true | _ -> false)
             (layoutOf typeLayouts baseName |> Option.defaultValue [] |> List.map (fun memberName -> contextMemberKey (Some ctxType) memberName, memberTy memberName))
-            // A member's version that waits is of the type its layout gives (see `WaitingMember`).
-            @ (waiting |> List.map (fun (key, ty) -> key, Some ty)))
+            @ waitingVersionsOf contextLayouts baseName)
         |> Map.ofList
     let parameters =
         functionContextRequirements.[name]
@@ -615,7 +612,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     // inlined from one of them may require (see `TypedModule.InlinedTypeDefs`).
     let typeDefs = typed.InlinedTypeDefs |> Map.fold (fun acc name info -> acc |> Map.add name info) typed.TypeDefs
     // The members of each context, as a function value that requires the context takes them.
-    let contextLayouts = contextLayoutsOf typeDefs typeLayouts
+    let contextLayouts = contextLayoutsOf typeDefs typeLayouts (membersCalledWaiting typed module')
     // A lambda lifted out of a function that requires contexts captures the function's members it may call, by the names
     // of the parameters they come in, so that it can call them and pass them on.
     let memberCaptures =
@@ -649,12 +646,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
         ofType @ ofLocal |> Set.ofList
     // The lambdas of the context members nothing reads, before lifting takes them out of their `use`s.
     let unreadMembers = UnreadMembers.lambdas (contextLayouts.Plain.Keys |> Set.ofSeq) module'
-    // The members of each context without parameters that have a version that waits (see `WaitingMember`).
-    let waitingMembers =
-        contextLayouts.Plain
-        |> Map.map (fun _ members -> members |> List.choose (function WaitingMember memberName, _ -> Some memberName | _ -> None) |> Set.ofList)
-        |> Map.filter (fun _ names -> not names.IsEmpty)
-    let module', liftedOrigins, functionWrappers, useKeys, useBindingContexts = LambdaLifting.lift waitingMembers (externs |> Map.map (fun _ declared -> declared.Parameters.Length)) synthesizedMembers memberCaptures requiresContexts passedMembers typed.UseContexts (typed.AmbientMembers |> List.map _.Definition) module'
+    let module', liftedOrigins, functionWrappers, useKeys, useBindingContexts = LambdaLifting.lift (waitingMembersOf contextLayouts) (externs |> Map.map (fun _ declared -> declared.Parameters.Length)) synthesizedMembers memberCaptures requiresContexts passedMembers typed.UseContexts (typed.AmbientMembers |> List.map _.Definition) module'
     let localContexts = localContextsOf typed checkedTypes liftedOrigins
     let withLocalContexts (exprTypes: Map<NodeId, Ty>) =
         localContexts

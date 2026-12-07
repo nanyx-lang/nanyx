@@ -170,7 +170,9 @@ passes the instance the type checker found for it there, as a call to a top-leve
   (`CoreIrLowerTypes.waitsWhereNot`), as `try` does in a `proc` whose rest calls a function that waits. A `use` binds
   both: lambda lifting evaluates the binding into a second local marked `__waiting` (`ClosureSyntax.waitingOf`), which
   lowers the lambda again with its own context variables holding `Async`, a specialisation of its own
-  ([#3506](https://github.com/nanyx-lang/nanyx/issues/3506)).
+  ([#3506](https://github.com/nanyx-lang/nanyx/issues/3506)). Only a member the module calls with a function that can
+  wait, one that requires `Async` or a context variable of the def the call is in, has the version that waits
+  (`CodeGenContexts.membersCalledWaiting`), so a program whose workflows never wait makes no state machine for one.
 
 So a lambda that uses a context may leave the scope that supplies it, and a function may be named as a value where
 its contexts aren't available. A lambda that leaves still requires the context where it is called, as its type says.

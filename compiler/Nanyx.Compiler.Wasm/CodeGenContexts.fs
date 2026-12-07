@@ -293,8 +293,48 @@ let extractTypeLayouts (module': Module) : Map<string, string list> * Map<string
 
 /// The members of each context in `typeDefs`, each with its declared type, in the order `typeLayouts` stores them (see
 /// `ContextLayouts`): of one without parameters by key, its own type variables boxed
-/// (`CoreIrLowerTypes.boxOwnVariables`), and of a parameterised one by name, in its parameters.
-let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<string, string list>) : ContextLayouts =
+/// (`CoreIrLowerTypes.boxOwnVariables`), each followed by its version that waits where it has one, and of a
+/// parameterised one by name, in its parameters. `calledWaiting` gives, for the names `Async` is known by, the members
+/// that need a version that waits (see `membersCalledWaiting`).
+/// The names of the members `module'` calls with a function that can wait, as the type checker found each call's callee
+/// (`CalleeTypes` of `typed`): one whose type requires `Async`, by a name of it among `waiting`, or a context variable of
+/// the def the call is in, which may hold it where the def is used. Any other context variable, as a lambda's
+/// that nothing constrains, holds nothing. Only these need a version that waits (see `WaitingMember`), so a program
+/// whose workflows never wait has none, and no state machine for one.
+let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<string>) : Set<string> =
+    let calleeTypes = typed.InlinedCalleeTypes |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes
+    let rec mayWait (generic: Map<int, string option>) (ty: Ty) =
+        match ty with
+        | TyFunc(input, output, contexts) ->
+            FunctionContexts.flatten contexts
+            |> List.exists (function
+                | TyVar v -> generic.ContainsKey v.Id
+                | TyApply(name, []) -> waiting.Contains name
+                | _ -> false)
+            || mayWait generic input
+            || mayWait generic output
+        | _ -> Ty.exists (mayWait generic) ty
+    // Whether a function `callee` takes, or gives, can wait: the callee's own contexts are its caller's to wait for.
+    let passesWaiting (generic: Map<int, string option>) (callee: Ty) =
+        match Unifier.unalias callee with
+        | TyFunc(input, output, _) -> mayWait generic input || mayWait generic output
+        | _ -> false
+    if waiting.IsEmpty then Set.empty
+    else
+        module'
+        |> List.collect (function
+            | Kind (Def (ValueDef(_, name, _, value))) ->
+                let generic = typed.Types |> Map.tryFind name |> Option.map FunctionContexts.variablesIn |> Option.defaultValue Map.empty
+                SyntaxTree.expressionsWithin value |> List.map (fun expr -> generic, expr)
+            | Kind (Expr value) -> SyntaxTree.expressionsWithin value |> List.map (fun expr -> Map.empty, expr)
+            | _ -> [])
+        |> List.choose (fun (generic, expr) ->
+            match expr.Kind, calleeTypes |> Map.tryFind expr.Id with
+            | FunctionCall(name, _, _), Some callee when passesWaiting generic callee -> Some name
+            | _ -> None)
+        |> Set.ofList
+
+let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<string, string list>) (calledWaiting: Set<string> -> Set<string>) : ContextLayouts =
     let declared (parameterised: bool) =
         typeDefs
         |> Map.filter (fun _ info -> info.IsContext && info.Parameters.IsEmpty <> parameterised)
@@ -308,12 +348,27 @@ let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<stri
         |> Map.filter (fun _ info -> info.IsContext && info.Name = "Async" && info.Home = StandardLibraryModule ModuleOrigin.asyncName)
         |> Map.keys
         |> Set.ofSeq
-    // A member generic in a context variable of its own is followed by its version that waits (see `WaitingMember`).
+    // A member generic in a context variable of its own is followed by its version that waits (see `WaitingMember`),
+    // where something calls it with a function that can wait (`calledWaiting`, see `membersCalledWaiting`).
+    let calledWaiting = calledWaiting waiting
     let withWaiting (memberName: string, ty: Ty) =
         let laidOut = CoreIrLowerTypes.boxOwnVariables ty
+        let waitingVersion =
+            if calledWaiting.Contains memberName then CoreIrLowerTypes.waitingMemberType waiting laidOut else None
         (contextMemberKey None memberName, laidOut)
-        :: (CoreIrLowerTypes.waitingMemberType waiting laidOut |> Option.map (fun waits -> WaitingMember memberName, waits) |> Option.toList)
+        :: (waitingVersion |> Option.map (fun waits -> WaitingMember memberName, waits) |> Option.toList)
     { Plain = declared false |> List.map (fun (name, _, members) -> name, members |> List.collect withWaiting) |> Map.ofList
       Parameterised = declared true |> List.map (fun (name, info, members) -> name, (info.Parameters, members)) |> Map.ofList
       Waiting = waiting }
 
+
+/// The members of each context without parameters in `layouts` that have a version that waits (see `WaitingMember`),
+/// by the context's name.
+let waitingMembersOf (layouts: ContextLayouts) : Map<string, Set<string>> =
+    layouts.Plain
+    |> Map.map (fun _ members -> members |> List.choose (function WaitingMember memberName, _ -> Some memberName | _ -> None) |> Set.ofList)
+    |> Map.filter (fun _ names -> not names.IsEmpty)
+
+/// The version that waits of each member of the context `name` that has one, with its type, as `layouts` lays it out.
+let waitingVersionsOf (layouts: ContextLayouts) (name: string) : (ContextMemberKey * Ty option) list =
+    layouts.Plain |> Map.tryFind name |> Option.defaultValue [] |> List.choose (function WaitingMember _ as key, ty -> Some (key, Some ty) | _ -> None)
