@@ -19,6 +19,22 @@ println(seq[0..] \seq.take(3) \seq.toList)
     |> assertRan "1\n2\n3\n1. a\n2. b\n55\n[0, 1, 2]\n"
 
 [<Fact>]
+let ``Run - a range that reaches int.maxValue stops at it, in a for loop and as a sequence`` () =
+    // Each counts on from a value only once it knows the value isn't the last, which could be `int.maxValue` (#3732).
+    let source = """
+for 9223372036854775806..9223372036854775807 | n -> println(n)
+for 9223372036854775806..<9223372036854775807 | n -> println(n)
+for [1, 2, 3], 9223372036854775806.. | a, n -> println("{a} {n}")
+for seq[1..3], 9223372036854775806..9223372036854775807 | a, n -> println("{a} {n}")
+for seq[1..3], 9223372036854775806.. | a, n -> println("{a} {n}")
+println(seq[9223372036854775806..9223372036854775807] \seq.toList)
+println(seq[9223372036854775806..] \seq.toList)
+println("done")
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRan "9223372036854775806\n9223372036854775807\n9223372036854775806\n1 9223372036854775806\n2 9223372036854775807\n1 9223372036854775806\n2 9223372036854775807\n1 9223372036854775806\n2 9223372036854775807\n[9223372036854775806, 9223372036854775807]\n[9223372036854775806, 9223372036854775807]\ndone\n"
+
+[<Fact>]
 let ``Run - an empty range has no elements`` () =
     let source = """
 for 3..1 | i -> println(i)
