@@ -37,7 +37,7 @@ let ``A guard of as many parameters as a tuple has items tests the tuple`` () =
 
 def triple: (int, string, bool) -> int = { t ->
   match t
-    | { n, s, b -> b and n > String.length(s) } -> 1
+    | { n, s, b -> b and n > string.length(s) } -> 1
     | { all -> all == (0, "", false) } -> 2
     | _ -> 3
 }

@@ -88,11 +88,11 @@ function a `char` is a type mismatch. Write the parameter's type: `{ c: char -> 
 
 # Built-in type names
 
-Each built-in type has a capitalised name, which is the type, and a lowercase alias, a keyword that means exactly that type, as `string` means `String` in .NET:
+Each built-in type has a capitalised name, which is the type, and a lowercase alias, a keyword that means exactly that type, as `string` means `String` in .NET. The string type's name says how it stores text, as UTF-8:
 
 | Alias | Type |
 |---|---|
-| `string` | `String` |
+| `string` | `Utf8String` |
 | `list` | `List` |
 | `seq` | `Sequence` |
 | `map` | `Map` |
@@ -101,9 +101,9 @@ Each built-in type has a capitalised name, which is the type, and a lowercase al
 | `float` | `F64` |
 | `bool` | `Boolean` |
 
-The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def String.trim` and `def string.trim` (see [Attached definitions](../advanced/attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`.
+The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def Utf8String.trim` and `def string.trim` (see [Attached definitions](../advanced/attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`.
 
-`Int`, `Float`, `Bool` and `Char` are not types at all: writing one is the error `NYX0114`, with a fix that writes `int`, `float`, `bool` or `char`.
+`Int`, `Float`, `Bool`, `Char` and `String` are not types at all: writing one is the error `NYX0114`, with a fix that writes `int`, `float`, `bool`, `char` or `string`.
 
 The type of `()` is written `()`, as in `() -> int`, and has no other name: `unit` and `Unit` are `NYX0114` too, with a fix that writes `()`.
 

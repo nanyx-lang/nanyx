@@ -51,13 +51,14 @@ def size = map.length(empty)""")
 let ``A capitalised built-in type is the type its alias names`` () =
     let typed =
         compileClean
-            """def String.shout = { (s: string) -> s ++ "!" }
-def a = String.shout("hi")
+            """def Utf8String.shout = { (s: string) -> s ++ "!" }
+def a = Utf8String.shout("hi")
 def b = string.shout("hi")
 def c = "hi" \shout
 def List.second = { (xs: List(int)) -> xs }
 def d = list.second([1])
-def e = String.toString("ab")
+def e = Utf8String.toString("ab")
+def g: List(Utf8String) = ["x"]
 def f = List.map
 def m: Map(string, int) = ["a" => 1]
 def s: Set(int) = set.fromList([1])"""
@@ -65,6 +66,7 @@ def s: Set(int) = set.fromList([1])"""
     Assert.Equal(TyPrimitive "string", typed.Types.["c"])
     Assert.Equal(TyFunc(TyPrimitive "string", TyPrimitive "string", []), typed.Types.["string.shout"])
     Assert.Equal(TyApply("list", [ TyPrimitive "int" ]), typed.Types.["d"])
+    Assert.Equal(TyApply("list", [ TyPrimitive "string" ]), typed.Types.["g"])
 
 [<Fact>]
 let ``I64, F64 and Boolean are the types int, float and bool name`` () =
@@ -110,6 +112,18 @@ def b: Bool = true""".ReplaceLineEndings "\n"
 let ``Int, Float and Bool are errors in a type and named on their own`` () =
     let source = "def xs: List(Int) = [1]\ndef f = Float(1)\ndef g = Bool"
     Assert.Equal<string list>([ "Int"; "Float"; "Bool" ], notTypes source |> List.map fst)
+
+[<Fact>]
+let ``String is not a type, and the fix writes string`` () =
+    let source =
+        """def String.shout = { (s: string) -> s ++ "!" }
+def name: String = "x"
+def a = String.trim(" hi ")""".ReplaceLineEndings "\n"
+    Assert.Equal<(string * string) list>(
+        [ "String", source.Replace("def String.shout", "def string.shout")
+          "String", source.Replace(": String", ": string")
+          "String", source.Replace("String.trim", "string.trim") ],
+        notTypes source)
 
 [<Fact>]
 let ``An error for Int is the only one when the alias would check`` () =

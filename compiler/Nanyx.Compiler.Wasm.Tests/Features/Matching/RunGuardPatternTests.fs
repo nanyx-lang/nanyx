@@ -28,7 +28,7 @@ let ``Run - a guard of as many parameters as a tuple has items, and one of one p
     let source =
         normalized """def describe: (int, string, bool) -> string = { t ->
   match t
-    | { n, s, b -> b and n > String.length(s) } -> "longer: {t.1}"
+    | { n, s, b -> b and n > string.length(s) } -> "longer: {t.1}"
     | { whole -> whole == (0, "", false) } -> "empty"
     | (_, s, _) -> "other: {s}"
 }
