@@ -8,6 +8,29 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.80.0
+
+*7 December 2026*
+
+The string type is called `Utf8String`, which says how it stores text, and the editor writes names that need backticks
+with them.
+
+**Language**
+
+- The string type's capitalised name is `Utf8String`; `string` is still its alias, and is what the compiler prints.
+  **This breaks code** that writes `String`: like `Int` and `Bool`, it is now the error
+  [`NYX0114`](../standard-tools/errors#nyx0114-not-a-built-in-type), with a fix that writes `string`
+  ([Attached definitions](../advanced/attached-definitions)).
+
+**Fixes**
+
+- Hover, the Info view and refactorings write a name that needs backticks, such as a test named by a sentence, an
+  operator or a reserved word, with them, so what they show is Nanyx.
+- `nanyx test --watch --impacted` keeps the coverage of the tests that ended in a run a save stopped, so a test that went
+  red reruns once the bug is fixed ([Coverage](../standard-tools/command-line#coverage)).
+- The language server's test listing leaves out the row and values of an ordinary test rather than sending them as
+  null.
+
 # 0.79.0
 
 *7 December 2026*
