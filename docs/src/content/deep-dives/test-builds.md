@@ -69,10 +69,19 @@ A test beside its code is private to its module, so no other module can name it.
 ```nanyx fragment
 export def __tests = { index ->
   if index < 1
-    then (if index == 0 then `adds points`() else ())
-    else if index == 1 then `scales points`() else ()
+    then (if index == 0 then
+      `adds points`()
+      ()
+    else ())
+    else if index == 1 then
+      `scales points`()
+      ()
+    else ()
 }
 ```
+
+Each test is called as a statement, followed by `()`, so a test that gives back a value is one error, its own `NYX0310`,
+not a mismatch between the dispatcher's branches as well.
 
 Each `if` halves the tests, so the body is only as deep as the logarithm of their number: lowering and emitting walk it
 one level at a time, and a module of 1,000 tests, as an `if` inside the one before for each, overflowed the stack
@@ -225,7 +234,8 @@ It is an ordinary module of the package, so the rest of a test build treats it a
 a `testDispatcher`, and the root imports it, after the package's files. It imports the documented module as a user does,
 so a block sees only what that exports, and the imports at the top of a block are its. `@test`'s argument is what follows
 `test` on the fence, and a block marked `skip=#<issue>` is left out. The defs are named `__doc0`, `__doc1` and so on
-(`DocTestSyntax`), which no source can write. A module split across files has a made-up module for each of its files
+(`DocTestSyntax`), which no source can write. A block that gives back a value, as `add(2, 3) == 5` does, is `NYX0310`
+at its fence, with a message of its own that says to check the value with `assert` and names no def (`TestChecks`). A module split across files has a made-up module for each of its files
 with doc tests, `geometry.__docs`, `geometry.__docs2` and so on (`DocTests.moduleNameOf`).
 
 The made-up module has no file. Its path is the documented file's with `#docs` after it, and its text is held in
@@ -239,6 +249,15 @@ warnings about its imports), a crash's and an `assert`'s (`Place.ofSpan`, `Packa
 (`CoreIrLowerDbg.site`). `DocTests.shown` gives a test its name, its module and the documented name, as
 `` geometry.double.`example 1` ``, and its place, the fence, for the root's `Tests` and `TestListing`; the runner names
 a doc test's own frame in a stack as the test.
+
+A script has no package, and nothing imports it, so its examples see all its definitions, as its other tests do.
+`Script.testBuild` compiles it with them, from the text `DocTests.ofScript` makes: the script's lines as they are, then
+its blocks as tests of its own, after it, at a path beside it with `#docs` after its name, `adder#docs.nyx`, which the
+root imports by its path. A path import finds a generated file as it finds one on disk (`FileImports.resolvePath`), and
+the root may import a script by its path though it declares a module (`Library`'s check of a test root's imports), so a
+script that declares one runs its tests too. Its lines keep their places, so mapping them back is the identity, and its
+tests are shown under the module it declares or its file's name, `` adder.add.`example 1` ``. The editor lists a script
+with doc tests from that build (`TestListing.ofScriptBuild`), and any other script from its compile.
 
 The standard library has no manifest, and its modules are the compiler's, so `nanyx test --stdlib` runs its doc tests in
 a package made for them (`StandardLibraryTests.package`): a test package whose manifest alone is written, in a directory

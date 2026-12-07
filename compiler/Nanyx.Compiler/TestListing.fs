@@ -53,3 +53,18 @@ module TestListing =
             { Built = true
               Tests = typed.Tests |> List.filter (fun test -> PackageModules.samePath test.Span.File file) }
         | _ -> { Built = false; Tests = [] }
+
+    /// The tests of the script at `file`, whose text is `source`, as `nanyx test --list` lists them, with packages its
+    /// directives name found in `store`. One with tests in its doc comments is listed from its test build (see
+    /// `Script.testBuild`), which makes it up with them, in memory; any other as `ofScript` lists `compiled ()`, its
+    /// compile, since its test build reads it from disk, where an editor's buffer isn't yet.
+    let ofScriptBuild (store: PackageStore) (file: string) (source: string) (compiled: unit -> CompileResult) : Listing =
+        if not (source.Contains "```nanyx test") then ofScript file (compiled ())
+        else
+            match Script.testBuild store CompileListener.none false file source with
+            | Result.Ok (_, Some root) ->
+                match root.Typed with
+                | Some typed when root.TypeChecked || root.ErrorsDeferred -> { Built = true; Tests = typed.Tests }
+                | _ -> { Built = false; Tests = [] }
+            | Result.Ok (script, None) -> ofScript file script
+            | Result.Error _ -> { Built = false; Tests = [] }

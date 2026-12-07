@@ -104,7 +104,7 @@ module Attributes =
     /// (`Hosts.testContexts`), it runs the module's test at the index it is given, in the order they are written. No other build has it.
     let testDispatcher = "__tests"
 
-    /// `export def __tests = { index -> if index < 1 then (if index == 0 then t0() else ()) else ... }` for the tests
+    /// `export def __tests = { index -> if index < 1 then (if index == 0 then t0(); () else ()) else ... }` for the tests
     /// `tests`, each at the index of its first run, which is where its part of the def is (see `testDispatcher`): the
     /// tests halved at each `if` (see `TestCases.byIndex`). A test marked `@test(#cases(rows))` is run once for each row, at
     /// an index of its own, by its `TestCases.helper`: `__cases0(1)`. Its type, and the contexts it requires, which are
@@ -114,7 +114,12 @@ module Attributes =
         let runs =
             tests
             |> List.collect (fun test ->
-                let call name arguments = test.Span, Expression.at test.Span (FunctionCall(name, None, arguments))
+                // Each test is called as a statement, so that one that gives back a value is its own error (`NYX0310`),
+                // not a mismatch between the dispatcher's branches.
+                let call name arguments =
+                    let at = Expression.at test.Span
+                    let run = at (FunctionCall(name, None, arguments))
+                    test.Span, at (Block [ Statement.at test.Span (ExprStatement run); Statement.at test.Span (ExprStatement(at UnitExpr)) ])
                 match test.Cases with
                 | None -> [ call test.Name [] ]
                 | Some cases -> cases.Rows |> List.mapi (fun row _ -> call cases.Helper [ Expression.at test.Span (LiteralExpr(IntLit(bigint row))) ]))
