@@ -80,6 +80,11 @@ internal static partial class CliCommands
             return UsageError;
         }
 
+        if (ForEachMember(shell, single, "Pulled the dependencies of", member => PullIn(shell, [member])) is { } project)
+        {
+            return project;
+        }
+
         if (single is not null && single.EndsWith(".nyx", StringComparison.OrdinalIgnoreCase) && File.Exists(shell.FullPath(single)))
         {
             return TryPullScript(shell, single, listPulled: true) ? 0 : 1;
