@@ -88,7 +88,7 @@ let ``examples/overdue, a first-person game drawn with CSS 3D, builds, and the t
     Assert.Contains("18 passed", tested.StandardOutput)
 
 [<Fact>]
-let ``examples/todo.app, a server and its client sharing a library, builds both, and its library passes its tests`` () =
+let ``examples/todo.app, a server and its client sharing a library, builds both, and its project tests all three`` () =
     use directory = new TempDirectory()
     copyExample "todo.app" directory.Path
     // Its server keeps the todos in the host's `KeyValue`, which only `nanyx run`'s core module provides.
@@ -96,11 +96,13 @@ let ``examples/todo.app, a server and its client sharing a library, builds both,
     Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
     for file in [ "todo.client.wasm"; "index.html"; "program.json" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "server", "out", "client", file)), $"out/client/{file} wasn't written")
-    let tested = nanyxIn (Path.Combine(directory.Path, "shared")) [ "test" ]
+    // Its project tests the three packages, the library first.
+    let tested = nanyxIn directory.Path [ "test" ]
     Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
+    Assert.Contains("Tested the 3 packages of project todo.app.", tested.StandardOutput)
 
 [<Fact>]
-let ``examples/tumbler, a word game whose server keeps the words, builds both, its packages pass their tests, and the client has no answers`` () =
+let ``examples/tumbler, a word game whose server keeps the words, builds both, its project's tests pass, and the client has no answers`` () =
     use directory = new TempDirectory()
     copyExample "tumbler" directory.Path
     let server = Path.Combine(directory.Path, "server")
@@ -124,7 +126,11 @@ let ``examples/tumbler, a word game whose server keeps the words, builds both, i
         let written = File.ReadAllText(file, System.Text.Encoding.Latin1)
         for packed in answers do
             Assert.False(written.Contains packed, $"{Path.GetFileName file} has the answers {packed}")
-    for (package, count) in [ ("shared", 6); ("server", 7); ("client", 11) ] do
-        let tested = nanyxIn (Path.Combine(directory.Path, package)) [ "test" ]
-        Assert.True((tested.ExitCode = 0), $"nanyx test of {package} failed:\n{tested.StandardOutput}\n{tested.StandardError}")
-        Assert.Contains($"{count} passed", tested.StandardOutput)
+    // Its project tests the three packages, the library first.
+    let tested = nanyxIn directory.Path [ "test" ]
+    Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
+    let output = tested.StandardOutput.ReplaceLineEndings "\n"
+    for (package, count) in [ ("tumbler.shared", 6); ("tumbler.server", 7); ("tumbler.client", 11) ] do
+        Assert.Contains($"Running {count} tests in {package}", output)
+    Assert.True(output.IndexOf "tumbler.shared" < output.IndexOf "tumbler.server", output)
+    Assert.Contains("Tested the 3 packages of project tumbler.", output)

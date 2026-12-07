@@ -51,6 +51,10 @@ attaches each comment to a node:
   around it; the rest of its lines, the closing one included, are printed exactly as written.
 - A `--|` doc comment is a leading comment too. Its text and line breaks are kept, without rewrapping, and each
   of its continuation lines is set one indent step past its first line, keeping their indents relative to each other.
+  The code of each block fenced ```` ```nanyx ```` in it, a test, a fragment or a plain one, is formatted as a file is,
+  and indented as its fence is (`DocExamples.formatted`, given `Formatter.formatExample`, which `render` calls on itself
+  through `withExamplesFormatted`). A block whose code doesn't parse, or whose formatted code wouldn't say the same, is
+  left as it is.
 
 # Printing
 
@@ -130,7 +134,8 @@ sorted within one `import (...)`, but separate import statements in a row in a b
 
 The safety check sorts each side's imports before comparing the trees (`Syntax.normalize`), so a sort that dropped or
 duplicated an import is still caught. It compares the comments at the end of import lines as a sorted list, since they
-move with their imports, and every other comment in order (`FormatCommand.commentsOf`, which the corpus tests use too).
+move with their imports, and every other comment in order, a doc comment's examples formatted on both sides
+(`FormatCommand.commentsOf`, which the corpus tests use too).
 
 Reordering imports is safe because an import only brings names into scope, and a name exported by two imports is an
 error whatever their order (#155). If imports ever gain effects, this rule changes with them.

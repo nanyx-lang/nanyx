@@ -162,7 +162,7 @@ The package is imported as one on disk is, `import acme.web/http`, and the file 
 
 ## Packages developed together
 
-Packages that are developed together depend on each other by path, as above. Any package can name another in a directory beside it; no project is needed. The package is imported by its own name, `acme.shared/models`, so the code that uses it stays the same when the dependency later comes from a downloaded package instead. [Projects](#projects) are planned as a way to group such packages and build them together.
+Packages that are developed together depend on each other by path, as above. Any package can name another in a directory beside it; no project is needed. The package is imported by its own name, `acme.shared/models`, so the code that uses it stays the same when the dependency later comes from a downloaded package instead. A [project](#projects) groups such packages, so that one command builds or tests them all.
 
 # Public modules
 
@@ -248,7 +248,26 @@ The linters that check a package are the ones its manifest names; see [Linters](
 
 # Projects
 
-Projects are planned: a `.nyxproj` file that groups packages developed together, so they can be built, checked and run as one workspace. They aren't built yet, and their file's format isn't settled. Packages will never need to belong to one: a package on its own can already be built, and can depend on others by path.
+A project groups packages developed together, as a .NET solution groups projects: a `.nyxproj` file in a directory above them lists their directories. A server, its browser client and the library they share are one, `todo.app.nyxproj`:
+
+```text
+--| The todo app: a server, its browser client, and the library of types they share.
+project = (name = "todo.app")
+packages = ["shared", "server", "client"]
+run = "server"
+```
+
+Like a manifest, it is a Nanyx record written as data, its fields one to a line:
+
+- `project` gives the project's `name`, lower case with words separated by dots, as a package's is.
+- `packages` lists the directories of its packages, relative to the project's, each inside it. An entry with a `*` lists every directory it matches that holds a package, so `"packages/*"` lists each package under `packages`.
+- `run`, which may be left out, names the package `nanyx run` runs, by its directory. It must have a host.
+
+In the project's directory, `nanyx check`, `nanyx build`, `nanyx test` and `nanyx pull` work on each of its packages in turn, as they would in each package's own directory, and say at the end how many they did, or which failed. A package comes after the packages of the project it depends on, and otherwise in the order `packages` lists them, so a library is built and tested before what uses it. A package that fails doesn't stop the rest, and the command fails. `nanyx run` there runs the package `run` names, and `nanyx run --watch` watches it, as it does run in that package's directory. Each command also takes the project's file, `nanyx test todo.app.nyxproj`. In a package's own directory, a command works on that package alone, as it always does.
+
+The packages still depend on each other by path, so each of them builds on its own too: a project lists them, and needs nothing of them. A package can't belong to one by name only, and doesn't know it is in one. A directory that has a package's `.nyxp` is that package's, whatever else is in it.
+
+A project is checked before anything is done: a field it doesn't have, a directory that isn't a package's or is outside the project's, a package listed twice, two packages of one name, a `run` that isn't one of its packages or is a library, and packages that depend on each other in a cycle are each an error where they are written. What is still planned for projects, such as one lockfile for them all, is on [Packaging](../work-in-progress/packaging).
 
 # Script mode
 

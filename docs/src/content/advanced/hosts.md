@@ -220,6 +220,9 @@ keeps every game for good, where a real deployment would let old ones expire. It
 asks the server with `later` in `update`, and shows a pick as being checked until the answer comes back as a message.
 The requests the client makes are the server's requests, so `nanyx run` keeps a trace of each, with what the route
 read from the store, to show and replay in the editor as any request's.
+A `.nyxproj` beside the three packages makes such a workspace a [project](../tour/packages#projects), as both examples
+are, whose `run` names `server`: `nanyx run --watch` in its directory serves both, and `nanyx test` there tests the
+three.
 
 ## Reloading a server
 
