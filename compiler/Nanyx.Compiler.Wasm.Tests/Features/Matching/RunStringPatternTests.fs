@@ -157,3 +157,33 @@ match "\{a\}"
     |> printsAs """
 a
 """
+
+[<Fact>]
+let ``Run - an int hole doesn't match a number past int's range, and the next arm is taken`` () =
+    // It was read with an int that overflowed, which stopped the program (#3508).
+    """
+def read = { (s: string) ->
+  match s
+    | "{n:d}" -> "an int, {n}"
+    | _ -> "not an int"
+}
+
+def readFloat = { (s: string) ->
+  match s
+    | "{n:e}" -> "an int, {n}"
+    | _ -> "not an int"
+}
+
+println(read("99999999999999999999"))
+println(read("9223372036854775808"))
+println(read("-9223372036854775808"))
+println(read("-9223372036854775809"))
+println(readFloat("1e300"))
+"""
+    |> printsAs """
+not an int
+not an int
+an int, -9223372036854775808
+not an int
+not an int
+"""
