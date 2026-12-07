@@ -138,6 +138,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       vscode.commands.registerCommand(COMMAND_SHOW_OUTPUT, () => this.showTerminal()),
       vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("nanyx.live.show") && this.changed.fire()),
       vscode.window.onDidChangeActiveTextEditor(() => void this.refresh()),
+      // The Testing view lists a package's tests a moment after its file opens: what the view says of them follows.
+      this.tests.onDidList(() => this.changed.fire()),
       vscode.workspace.onDidSaveTextDocument((document) => void this.saved(document)),
       vscode.tasks.onDidEndTask((event) => this.taskEnded(event.execution))
     );

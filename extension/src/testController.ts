@@ -89,6 +89,14 @@ export interface LiveTestWatch {
   ended(): TestCounts | undefined;
 }
 
+/**
+ * Whether `a` and `b` are the same file's path, as VS Code reads paths: on Windows, a drive letter written in either
+ * case, as the compiler and the editor may write it, is the same drive.
+ */
+function samePath(a: string, b: string): boolean {
+  return vscode.Uri.file(a).fsPath === vscode.Uri.file(b).fsPath;
+}
+
 /** Whether the user wants test runs to record coverage (`nanyx.testing.coverage`). */
 function coverageWanted(): boolean {
   return vscode.workspace.getConfiguration("nanyx").get<boolean>("testing.coverage", true);
@@ -169,6 +177,9 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
   private readonly crashesTag = new vscode.TestTag("crashes");
   private readonly lensesChanged = new vscode.EventEmitter<void>();
   readonly onDidChangeCodeLenses = this.lensesChanged.event;
+  private readonly listed = new vscode.EventEmitter<void>();
+  /** Fires once the tests are listed again, for what shows how many there are, as the Live mode view does. */
+  readonly onDidList = this.listed.event;
   private readonly disposables: vscode.Disposable[] = [];
   private refreshTimer: NodeJS.Timeout | undefined;
   /** The files changed since the last listing, and whether everything is to be listed again. */
@@ -224,6 +235,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     this.disposables.push(
       this.controller,
       this.lensesChanged,
+      this.listed,
       watcher,
       watcher.onDidChange(later),
       watcher.onDidCreate(later),
@@ -329,6 +341,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     }
     this.controller.items.replace(items);
     this.lensesChanged.fire();
+    this.listed.fire();
   }
 
   /**
@@ -592,7 +605,7 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     for (const root of this.roots.values()) {
       const tests = root.modules
         .flatMap((module) => module.tests)
-        .filter((test) => positionOf(root.directory, test.file, test.line).path === file);
+        .filter((test) => samePath(positionOf(root.directory, test.file, test.line).path, file));
       if (tests.length > 0) {
         return { root, names: tests.map((test) => test.name), io: tests.filter((test) => test.io).length };
       }
