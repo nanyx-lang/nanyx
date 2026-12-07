@@ -7,6 +7,7 @@ import { getAllPages } from "@/lib/nav";
 import "@/styles/playground-shared.css";
 import "@/styles/tour-run.css";
 import "@/styles/tested-example.css";
+import "@/styles/diagram.css";
 
 interface Props {
   title: string;
@@ -38,6 +39,7 @@ const searchItems = (await getAllPages()).map(({ page, section }) => ({
 
 <script>
   import "@/lib/playground/tour";
+  import "@/lib/diagrams";
 </script>
 
 <script>

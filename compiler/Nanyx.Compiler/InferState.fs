@@ -361,7 +361,8 @@ type InferState =
             /// ambiguous; one to a definition of the module's own, or to a local, is not.
             AmbiguousImports: Map<string, SymbolId * string list>;
             /// The attached definition each pipe calls, by the pipe's node, where that is not the name written:
-            /// `x \trim` on a string calls `string.trim`.
+            /// `x \trim` on a string calls `string.trim`. So is the type each constructor call written through an
+            /// import's alias makes, by its own name: `q.Pt(x = 1)` makes a `Pt` (#3510).
             PipeTargets: Map<NodeId, Identifier>;
             /// The pipes whose target is written with the name of a type, `xs \list.map`, where the name without it
             /// calls the same definition, and no plain definition of that name is in scope to confuse a reader: what
