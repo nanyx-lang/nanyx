@@ -318,8 +318,8 @@ export function testId(root: string, name: string): string {
 
 /**
  * The tests a run of a whole script's or package's watch reports, by full name: those its `start` says a change reaches,
- * `impacted`, or, from a compiler without `--impacted`, all of them, `all`; and of those, with `included`, as a
- * continuous run on a test or a file asks, only the ones it includes.
+ * `impacted`, or, from a compiler without `--impacted` or when the tests didn't build, all of them, `all`; and of those,
+ * with `included`, as a continuous run on a test or a file asks, only the ones it includes.
  */
 export function reportedTests(impacted: string[] | undefined, all: string[], included?: (name: string) => boolean): string[] {
   return (impacted ?? all).filter((name) => included === undefined || included(name));
