@@ -308,6 +308,9 @@ module DiagnosticCodes =
     let DefaultInLambda = code 335 "Default in a lambda that isn't a def's" Severity.Error
     /// A range beside other items in a square-bracket literal, which is expanded only as the literal's one item.
     let RangeBesideItems = code 336 "Range beside other items in a literal" Severity.Error
+    /// A call that requires a context without parameters whose member is in scope by its name as another context's,
+    /// where both are available: the backend passes such a member by its name alone, so it can't pass both (#3480).
+    let ContextsShareMember = code 337 "Contexts with a member of the same name" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -348,7 +351,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; ContextsShareMember
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as
