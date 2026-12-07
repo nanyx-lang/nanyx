@@ -181,6 +181,17 @@ let private membersOf (typed: TypedModule) (ownFile: string option) (context: Ty
         | _ -> []
     | _ -> []
 
+/// The member named `name` of a context whose members code at `offset` in the compiled root module can call by name (see
+/// `contextsAt`), nearest first, with its type at the context's arguments: `log` in a def whose signature requires
+/// `Logger`. `None` when no context in scope has one.
+let internal memberInScope (result: CompileResult) (offset: int) (name: string) : (Symbol * Ty) option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let ownFile = syntax |> List.tryHead |> Option.map _.Span.File
+        contextsAt typed syntax offset
+        |> List.tryPick (fun context -> membersOf typed ownFile context |> List.tryFind (fun (symbol, _) -> symbol.Name = name))
+    | _ -> None
+
 /// The names of `namesInScope` that code can write, and the members of the contexts in scope (see `contextsAt`), with
 /// their types, ordered by name: a custom pattern's def is used by its tags, not its name (see `PatternSyntax`), and is
 /// left out. A member is called by its name where its context is given, so it hides a top-level def or an import of
