@@ -23,7 +23,8 @@ type Doc =
     | Group of Doc
     | Concat of Doc list
     /// Text written exactly as it is, line breaks included, with no indent added after them: a string literal that
-    /// spans lines. A group containing line breaks this way cannot be flat.
+    /// spans lines. A group containing line breaks this way cannot be flat. The spaces it ends in are kept at the end of
+    /// a line, as part of a string's text.
     | Verbatim of string
     /// Text written at the end of the current line, just before its line break: a trailing comment. Whatever follows
     /// it on the same line is written before it, so it never comments out code. It takes no width.
@@ -267,8 +268,11 @@ module Doc =
                             | StackBlank :: more -> fits remaining [] (Print(indent, mode, Stack(false, more)) :: rest)
                             | [] -> fits remaining [] rest
 
+        // What is written verbatim, up to here, is kept as it is: a line break after it trims none of its spaces.
+        let mutable kept = 0
+
         let trimLine () =
-            while out.Length > 0 && out[out.Length - 1] = ' ' do
+            while out.Length > kept && out[out.Length - 1] = ' ' do
                 out.Length <- out.Length - 1
 
         let write (s: string) =
@@ -285,6 +289,7 @@ module Doc =
                 out.Append(' ', pendingIndent).Append(s) |> ignore
                 pendingIndent <- 0
                 column <- s.Length - last - 1
+            kept <- out.Length
 
         // The first suffix goes at the end of the line; any more (two lines joined into one) each get a line of their
         // own, at the indent of the line that follows.
