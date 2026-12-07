@@ -188,7 +188,10 @@ def __cases0 = { index ->
 ```
 
 The test is called once, with the row the index picks, so a row the test can't take is one type error, reported at
-`#cases`, where the helper is written; so is every node of it. It is declared where the attribute's argument starts,
+`#cases`, where the helper is written; so is every node of it but its lambda and its `match`, which are written where
+the attribute's argument starts. A deferred error replaces the outermost expression written at its span, so in a debug
+build it is the rows or the call that stop the row's run, and the helper stays a function
+([#3733](https://github.com/nanyx-lang/nanyx/issues/3733)). It is declared where the attribute's argument starts,
 with nothing written there (`Attributes.withDispatcherDeclared`), and the editor's type hints leave it out. A
 `testDispatcher` calls it once for each row. `TestChecks` checks the test's contexts as the helper requires them: the
 test is inferred before its rows, so it may require a context of a type they give it, as `Eq` of a field compared with

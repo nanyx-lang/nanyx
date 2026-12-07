@@ -115,3 +115,16 @@ let ``A test that compares a row's fields runs with the types its rows give them
     let output = outcome.StandardOutput.ReplaceLineEndings "\n"
     Assert.Contains("PASS checks.differ [1] (a = \"x\", b = \"y\")\nFAIL checks.differ [2] (a = \"z\", b = \"z\")", output)
     Assert.Contains("1 passed, 1 failed\n", output)
+[<Fact>]
+let ``A row that requires a context the test doesn't allow fails at its deferred error`` () =
+    // The error was deferred over the whole def that runs the rows, which then took the context's members, and its
+    // callers passed none: the WebAssembly was invalid (#3733).
+    use directory = new TempDirectory()
+    directory.Write "checks.nyx" "@test(#cases([{ -> println(\"row\") }]))\ndef runsRow: (() -> ()) -> () = { f -> f() }\n"
+    let outcome = nanyxIn directory.Path [ "test"; "checks.nyx"; "--no-traces" ]
+    let output = outcome.StandardOutput.ReplaceLineEndings "\n"
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.DoesNotContain("Internal error", output + outcome.StandardError)
+    Assert.Contains(
+        "FAIL checks.runsRow [1] { -> println(\"row\") }  checks.nyx:2:1\n  checks.nyx:1:7: error NYX0201: Type mismatch: in argument 1 of 'list': Context mismatch: '[Console] () -> ()' vs '() -> ()', where only the first requires 'Console' (deferred from compile time)\n",
+        output)
