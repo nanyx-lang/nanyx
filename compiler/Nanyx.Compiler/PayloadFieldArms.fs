@@ -2,10 +2,12 @@ namespace NyxCompiler
 
 open Parser.Program
 
-/// The error for a tag pattern that reads a payload with named fields by position, `#node(l, v)` for a
-/// `#node(left: int, value: int)`. A name the payload has no field of is read by position, and the payload has no
-/// positional fields, so the arm can't match. It is reported at the pattern, from the scrutinee's type as it is before
-/// the arms add their constraints, rather than wherever the mismatch the arms make would come out (#3360).
+/// The errors for a tag pattern whose payload pattern can't match the payload its tag carries: one that reads a payload
+/// with named fields by position, `#node(l, v)` for a `#node(left: int, value: int)`, where a name the payload has no
+/// field of is read by position, and the payload has no positional fields (#3360); and one that binds another number of
+/// values than the payload carries, `#pt(x, y, z)` for a `#pt(int, int)` (#3562). Each is reported at the pattern, from
+/// the scrutinee's type as it is before the arms add their constraints, rather than wherever the mismatch the arms make
+/// would come out.
 module internal PayloadFieldArms =
     /// The names of the fields of `fields`, in the order the record writes them.
     let private fieldNames (fields: Map<string, Ty>) (FieldOrder order) =
@@ -32,8 +34,25 @@ module internal PayloadFieldArms =
             $"""The payload of #{tagName} has named fields, {listed}, and no fields by position, so its pattern names them: write `#{tagName}({String.concat ", " names})`{renamed}"""
         Diagnostics.at DiagnosticCodes.TypeMismatch span message
 
+    /// The number of values a payload of type `payloadTy` carries, when the pattern of its tag can be told to bind
+    /// another number of them: a tuple's items, or one value for a payload that is no record. None for a record with
+    /// named fields, which `readByPosition` is about, and for a type not known yet.
+    let private valueCount (payloadTy: Ty) : int option =
+        match UnknownTagArms.unwrap payloadTy with
+        | TyRecord(fields, _) when not fields.IsEmpty && fields.Keys |> Seq.forall isPositional -> Some fields.Count
+        | TyRecord _
+        | TyVar _ -> None
+        | _ -> Some 1
+
+    /// The error at `span` for the pattern of `#tagName` that binds `bound` values of a payload that carries `carried`.
+    let private wrongCount (span: SourceSpan) (tagName: string) (carried: int) (bound: int) : Diagnostic =
+        let values count = if count = 1 then "1 value" else $"{count} values"
+        Diagnostics.at DiagnosticCodes.TypeMismatch span $"#{tagName} carries {values carried}, but this pattern binds {bound}: give it a pattern for each value"
+
     /// The errors for tag patterns in `pattern`, matched against a value of type `ty`, whose payload pattern reads a
-    /// field the payload doesn't have by position, looking into the payloads of the tags it names.
+    /// field the payload doesn't have by position, or binds another number of values than the payload carries (#3562),
+    /// looking into the payloads of the tags it names. One pattern for a payload of several values binds them all, as a
+    /// tuple, and is no error.
     let rec private check (ty: Ty) (pattern: Pattern) : Diagnostic list =
         match pattern.Kind with
         | TagPattern(tagName, Some payload) ->
@@ -52,6 +71,8 @@ module internal PayloadFieldArms =
                 read |> List.collect (fun (name, element) -> check fields.[name] element)
             else
                 [ readByPosition span tagName (fieldNames fields order) elements ]
+        | TuplePattern(elements, false), _ when (valueCount payloadTy |> Option.exists (fun carried -> carried <> elements.Length)) ->
+            [ wrongCount span tagName (valueCount payloadTy).Value elements.Length ]
         | _ -> check payloadTy payload
 
     /// The errors for the tag patterns of `arms` that read a named payload by position, where the scrutinee at their
