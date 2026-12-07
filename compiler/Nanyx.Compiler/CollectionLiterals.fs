@@ -97,6 +97,25 @@ let private builds (literal: Expression) (ty: Ty) =
     | _, (TyNominal _ | Maps.MapType _ | Sets.SetType _ | Arrays.ArrayType _) -> true
     | _ -> false
 
+/// `state` with `items`, the list of a literal's items that `fromArray` builds a `ty` from, checked against the list of
+/// the elements a `ty` is built from: so that its runs of items, and the spreads between them, are lists of the element
+/// type expected, `[#read, ...more, #read]` for a `set(#read | #write)` lists of `#read | #write`, not of its own tags
+/// (#3551). Unchanged when `fromArray`'s type doesn't say.
+let private expectItems (env: TypeEnv) (state: InferState) (fromArray: Identifier) (ty: Ty) (items: Expression) : InferState =
+    match TypeEnv.tryFind fromArray env with
+    | Some scheme ->
+        let funcTy, instantiated = instantiate state scheme
+        match Unifier.unalias funcTy with
+        | TyFunc(input, output, _) ->
+            match Solving.unify [ output, ty, Equal, items.Span ] with
+            | Ok subst ->
+                match Unifier.unalias (Unifier.applySolved subst input) with
+                | Arrays.ArrayType element -> { instantiated with ExpectedTypes = instantiated.ExpectedTypes |> Map.add items.Id (Lists.ofType element) }
+                | _ -> state
+            | Error _ -> state
+        | _ -> state
+    | None -> state
+
 /// `literal`, a square-bracket literal written where a value of `expected` is, inferred as the call of the type's
 /// `fromArray` that builds it, which is recorded in `ReadAs` to be written as it. None when the literal stays a list
 /// or a map (see `builds`).
@@ -110,8 +129,9 @@ let targeted (infer: Infer) (env: TypeEnv) (state: InferState) (literal: Express
         else
             match tryResolveAttachedFunction env ty CollectionSyntax.fromArray with
             | Some fromArray ->
-                let array = Expression.from literal (FunctionCall(CollectionSyntax.arrayOf, None, [ CollectionSyntax.listOf literal.Span segments ]))
-                Some (inferAsCall (infer env) state literal fromArray [ array ])
+                let items = CollectionSyntax.listOf literal.Span segments
+                let array = Expression.from literal (FunctionCall(CollectionSyntax.arrayOf, None, [ items ]))
+                Some (inferAsCall (infer env) (expectItems env state fromArray ty items) literal fromArray [ array ])
             | None ->
                 let typeName = attachedTypeNames ty |> List.tryHead |> Option.defaultValue (Unifier.typeText state.TypeDefs ty)
                 Some (Error [ noFromArray literal.Span typeName ])
