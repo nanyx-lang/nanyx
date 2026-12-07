@@ -31,6 +31,10 @@ boundaries are not built yet; they are on
   type requires (`CoreIrLowerTypes.toIrTypeIn`). A function generic in contexts is specialised on what its context
   variables stand for, so it is compiled apart for a function that can wait and for one that can't: `list.map` over
   `http.get` and `list.map` over a pure lambda are two functions, and only the first is a state machine (below).
+  A local function generic in a context variable of its own, `def through: [c] int, ([c] int -> int) -> int`, is
+  compiled apart too, at the variable holding `Async` where a use gives it a function that waits and at it holding
+  nothing otherwise; what else that function needs is captured where it is given, as an adapter does
+  (`CoreIrLowerLocals.isGeneric`, [#3966](https://github.com/nanyx-lang/nanyx/issues/3966)).
   A lambda's type requires what the functions it calls require, a function that writes no type included
   (`Contexts.contextsRequiredByCall`), so `{ x -> waitThen(x) }` waits whether or not `waitThen` writes `[Async]`. A
   def in a cycle with the one the lambda is in isn't inferred yet there: the lambda requires a context variable for it,
