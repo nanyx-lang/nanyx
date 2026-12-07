@@ -112,3 +112,12 @@ export type Outer = (inner: Inner, d: list(Inner) = [])
 """
     let result = compileImporting moduleSource "import \"./mod\" as m\n\ndef o: m.Outer = (inner = (a = 1), d = [(a = 3, c = \"x\")])\n"
     Assert.Empty(result.Diagnostics)
+
+[<Fact>]
+let ``A default of a field typed with a dimension alone settles its storage where it is filled in`` () =
+    // The storage is what the default's literal would be written there, so printing the field needs `ToString(Time(int))`,
+    // not one of a storage nothing settles (#3532).
+    let source = "type W = (url: string, timeout: Time = 30s)\n\ndef o = W(url = \"x\")\nprintln(o.timeout)\n"
+    let result = Compiler.compile source
+    Assert.Empty(result.Diagnostics)
+    Assert.Equal("Time(int)", Unifier.tyToString (result.Typed.Value.Types.["o"] |> fun ty -> match Unifier.unalias ty with TyRecord(fields, _) -> fields.["timeout"] | other -> other))
