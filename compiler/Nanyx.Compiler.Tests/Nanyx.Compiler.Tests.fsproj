@@ -76,6 +76,7 @@
     <Compile Include="Features\Contexts\IterableTests.fs" />
     <Compile Include="Features\Contexts\AddContextFixTests.fs" />
     <Compile Include="Features\Contexts\ContextTests.fs" />
+    <Compile Include="Features\Contexts\PureArgumentTests.fs" />
     <Compile Include="Features\Contexts\ContextEscapeTests.fs" />
     <Compile Include="Features\Contexts\ScopedContextTests.fs" />
     <Compile Include="Features\Contexts\KeywordOrderTests.fs" />
