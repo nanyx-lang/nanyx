@@ -28,18 +28,49 @@ type LocalTools =
       /// Lowers a block, its value passed on.
       LowerBlock: Scope -> StatementKind list -> (Expr -> Expr) -> Expr }
 
+/// Whether `contexts`, what a context variable holds, can wait: it holds `Async`.
+let private waitsIn (layouts: ContextLayouts) (contexts: Ty) =
+    FunctionContexts.flatten [ contexts ] |> List.exists (function TyApply(name, []) -> layouts.Waiting.Contains name | _ -> false)
+
+/// Whether a local function of type `localTy` is generic in variables of its own: type variables, or context variables,
+/// which it is lowered apart for where they hold a context that can wait, as a top-level def is (#3966).
+let isGeneric (localTy: Ty) =
+    not (freeVars localTy).IsEmpty || not (FunctionContexts.variablesIn localTy).IsEmpty
+
 /// The type arguments the local function of type `localTy`, generic in variables of its own, is used at where the
-/// use has the type `instanceTy`, and what they bind; none where that is not known.
+/// use has the type `instanceTy`, and what they bind; none where that is not known. A context variable of its own is
+/// bound only to whether it can wait: to `Async` where it holds it, and to nothing otherwise, so that the function is
+/// lowered apart for a function it is given that waits, and adapts any other context such a function needs where it is
+/// given, as it does for a function that waits too (see `waitingBindings`, #3966). That is a type argument of its own
+/// too, as the function type that requires it, as a top-level def's is (see `CoreIrLowerCallee`).
 let private localTypeArguments (tools: LocalTools) (localTy: Ty) (instanceTy: Ty option) : (IrType list * Map<int, Ty>) option =
     instanceTy
     |> Option.bind (fun instanceTy ->
         try
-            let bindings = bindScheme Map.empty localTy (tools.Substitute instanceTy)
+            let contextVariables = FunctionContexts.variablesIn localTy |> Map.keys |> Set.ofSeq
+            // A use's type leaves out the context variables the function itself requires, which the type checker keeps
+            // beside its type (see `CodeGen.localContextOf`): what they hold is read from the functions it takes.
+            let scheme =
+                match localTy with
+                | TyFunc(input, output, contexts) -> TyFunc(input, output, contexts |> List.filter (function TyVar _ -> false | _ -> true))
+                | other -> other
+            let bindings =
+                bindScheme Map.empty scheme (tools.Substitute instanceTy)
+                |> Map.filter (fun id ty -> not (contextVariables.Contains id) || waitsIn tools.Input.ContextLayouts ty)
+                |> Map.map (fun id ty -> if contextVariables.Contains id then TyUnion [ TyApply(Seq.head tools.Input.ContextLayouts.Waiting, []) ] else ty)
             let typeArguments =
                 freeVars localTy
                 |> List.distinct
                 |> List.sort
                 |> List.map (fun id -> bindings |> Map.tryFind id |> Option.map tools.ToIrType |> Option.defaultValue IrUnit)
+            let contextArguments =
+                contextVariables
+                |> Seq.sort
+                |> Seq.map (fun id -> tools.ToIrType (TyFunc(TyPrimitive "unit", TyPrimitive "unit", bindings |> Map.tryFind id |> Option.toList)))
+                |> List.ofSeq
+            let typeArguments =
+                if contextArguments |> List.forall ((=) (IrFunction(IrUnit, IrUnit, [], false))) then typeArguments
+                else typeArguments @ contextArguments
             Some (typeArguments, bindings)
         with CannotLower _ -> None)
 
@@ -57,7 +88,7 @@ let private genericLocalsIn (tools: LocalTools) (bindings: Map<int, Ty>) (expr: 
                     tools.Input.ExprTypes
                     |> Map.tryFind value.Id
                     |> Option.map (substitute bindings >> tools.Substitute)
-                    |> Option.filter (fun localTy -> not (freeVars localTy).IsEmpty)
+                    |> Option.filter isGeneric
                     |> Option.map (fun localTy -> target, (local, localTy))
                 | _ -> None)
         | _ -> [])

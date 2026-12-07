@@ -44,6 +44,27 @@ println(flowing { summed([1, 2, 3]) })
 """
     runSource (normalized source) |> assertRan "12\n"
 
+[<Fact>]
+let ``Run - a workflow member called from a local function generic in a context variable of its own waits for its continuation`` () =
+    let source =
+        flow
+        + """
+def summed: [Flow, Async, Clock] list(int) -> int = { xs ->
+  def through: [c] int, ([c] int -> int) -> int = { n, k -> bind(n, k) }
+  each(xs, { n ->
+    through(n, { x ->
+      sleep(1ms)
+      x * 2
+    })
+  })
+}
+
+println(flowing { summed([1, 2, 3]) })
+"""
+    let inlined, notInlined = runSourceBothWays (normalized source)
+    assertRan "12\n" inlined
+    assertRan "12\n" notInlined
+
 /// The functions `wat` defines that are state machines: those with a resume entry (see `TaskLowering`).
 let private stateMachines (wat: string) =
     Regex.Matches(wat, @"\(func \$(\S+)__resume") |> Seq.map _.Groups[1].Value |> List.ofSeq

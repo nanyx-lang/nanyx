@@ -298,7 +298,7 @@ let extractTypeLayouts (module': Module) : Map<string, string list> * Map<string
 /// that need a version that waits (see `membersCalledWaiting`).
 /// The names of the members `module'` calls with a function that can wait, as the type checker found each call's callee
 /// (`CalleeTypes` of `typed`): one whose type requires `Async`, by a name of it among `waiting`, or a context variable of
-/// the def the call is in, which may hold it where the def is used. Any other context variable, as a lambda's
+/// the def the call is in, or of a local function in it, which may hold it where the function is used (#3966). Any other context variable, as a lambda's
 /// that nothing constrains, holds nothing. Only these need a version that waits (see `WaitingMember`), so a program
 /// whose workflows never wait has none, and no state machine for one.
 let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<string>) : Set<string> =
@@ -324,8 +324,19 @@ let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<st
         module'
         |> List.collect (function
             | Kind (Def (ValueDef(_, name, _, value))) ->
-                let generic = typed.Types |> Map.tryFind name |> Option.map FunctionContexts.variablesIn |> Option.defaultValue Map.empty
-                SyntaxTree.expressionsWithin value |> List.map (fun expr -> generic, expr)
+                let within = SyntaxTree.expressionsWithin value
+                // A local function generic in a context variable of its own may be used where it holds `Async` too.
+                let ofLocals =
+                    within
+                    |> List.collect (fun expr ->
+                        match expr.Kind with
+                        | Block statements -> statements |> List.choose (function Kind (DefStatement(_, _, _, (Kind (Lambda _) as lambda))) -> Some lambda | _ -> None)
+                        | _ -> [])
+                    |> List.choose (fun lambda -> typed.ExprTypes |> Map.tryFind lambda.Id |> Option.orElse (typed.InlinedExprTypes |> Map.tryFind lambda.Id))
+                let generic =
+                    (typed.Types |> Map.tryFind name |> Option.toList) @ ofLocals
+                    |> List.fold (fun acc ty -> FunctionContexts.variablesIn ty |> Map.fold (fun acc id varName -> acc |> Map.add id varName) acc) Map.empty
+                within |> List.map (fun expr -> generic, expr)
             | Kind (Expr value) -> SyntaxTree.expressionsWithin value |> List.map (fun expr -> Map.empty, expr)
             | _ -> [])
         |> List.choose (fun (generic, expr) ->

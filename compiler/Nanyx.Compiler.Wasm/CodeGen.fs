@@ -374,7 +374,9 @@ let private localContextOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>) 
             match typed.LocalContexts |> Map.tryFind symbol.Id, typed.ContextTypes |> Map.tryFind symbol.Id |> Option.map (List.map applied), typed.SymbolTypes |> Map.tryFind symbol.Id with
             | Some written, Some contexts, Some symbolTy when written.Length = contexts.Length && List.exists carried contexts ->
                 try
-                    let bindings = CoreIrLowerTypes.bindScheme Map.empty symbolTy lambdaTy
+                    // A context variable of the local's own, which its lambda's type has too, stays one (#3966).
+                    let own = FunctionContexts.variablesIn lambdaTy
+                    let bindings = CoreIrLowerTypes.bindScheme Map.empty symbolTy lambdaTy |> Map.filter (fun id _ -> not (own.ContainsKey id))
                     Some (symbol.Id, written, lambdaTy, contexts |> List.map (CoreIrLowerTypes.substitute bindings))
                 with CoreIrLowerTypes.CannotLower _ -> None
             | _ -> None)

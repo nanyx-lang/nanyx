@@ -130,7 +130,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
     /// variables of its own.
     let genericLocalType (target: string) (rhs: Expression) =
         match input.Lifted |> Map.tryFind target, input.ExprTypes |> Map.tryFind rhs.Id |> Option.map (substitute subst) with
-        | Some (LiftedLambda _), Some ty when not (freeVars ty).IsEmpty -> Some ty
+        | Some (LiftedLambda _), Some ty when CoreIrLowerLocals.isGeneric ty -> Some ty
         | _ -> None
 
     let isFunction (name: string) =
