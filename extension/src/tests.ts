@@ -308,6 +308,24 @@ export function testId(root: string, name: string): string {
   return `${root}|test|${name}`;
 }
 
+/**
+ * The tests a run of a whole script's or package's watch reports, by full name: those its `start` says a change reaches,
+ * `impacted`, or, from a compiler without `--impacted`, all of them, `all`; and of those, with `included`, as a
+ * continuous run on a test or a file asks, only the ones it includes.
+ */
+export function reportedTests(impacted: string[] | undefined, all: string[], included?: (name: string) => boolean): string[] {
+  return (impacted ?? all).filter((name) => included === undefined || included(name));
+}
+
+/**
+ * The ID VS Code itself gives a test item, which its own commands name items by: the controller's ID, then the IDs of
+ * the item's parents and its own, `path`, from the top, each after a NUL. It isn't part of VS Code's API, so a command
+ * that takes it may not find the item in a later version, and is used where that only means falling back.
+ */
+export function vscodeTestId(controllerId: string, path: string[]): string {
+  return [controllerId, ...path].join("\0");
+}
+
 /** What a run runs of a package: all its tests, a module's, or the tests named. */
 export type Selection = { kind: "all" } | { kind: "module"; module: string } | { kind: "tests"; names: string[] };
 
