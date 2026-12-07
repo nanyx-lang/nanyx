@@ -66,6 +66,10 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   that isn't a whole program ` ```nanyx fragment `, and one the compiler gets wrong ` ```nanyx skip=#<issue> `; the
   rules are in
   [Compilation](docs/src/content/deep-dives/compilation.md#docs-examples).
+- **Diagrams are Mermaid, drawn from the code.** A docs page draws a diagram in a block fenced ` ```mermaid `. Read the
+  code it describes and draw that, keep it small enough to read on a phone, and change it when the code changes. Check
+  it with `node site/diagrams-test.mjs` from `docs/`; the conventions are in
+  [Compilation](docs/src/content/deep-dives/compilation.md#diagrams).
 - **Use types, not strings.** Prefer a union case to a string for types, kinds and keys. Never take
   structured data apart with `Split`.
 

@@ -12,6 +12,15 @@ them back, are the `...Syntax` modules in the files compiled after it, by topic:
 recovering inside an item ([#2729](https://github.com/nanyx-lang/nanyx/issues/2729)) and whether a concrete syntax
 tree is needed ([#2730](https://github.com/nanyx-lang/nanyx/issues/2730)).
 
+```mermaid
+flowchart TD
+  text([A file's text]) --> blank["Blank its directives<br/>(Directives.blank)"]
+  blank --> lexer["Lexer: tokens, with their trivia<br/>(Lexer.lex)"]
+  lexer --> layout["Layout pass: adds Indent, Newline and Dedent<br/>(Layout.layout)"]
+  layout --> parser["Recursive descent, an item at a time<br/>(DescentTopLevel)"]
+  parser --> tree(["The items, the ParseState, and the lexer's and parser's errors"])
+```
+
 - **The lexer** (`Lexer.fs`): text in, tokens out, each with its offsets and its leading and trailing trivia, lossless
   whatever the text. A string with holes is a `StringStart`, the hole's tokens, a `StringMiddle` between holes and a
   `StringEnd`. In a hole, a `:` outside the brackets and braces the hole opens starts its format spec, `"{price:.2f}"`,
