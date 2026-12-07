@@ -8,7 +8,24 @@ import { DbgHit, HitReader, parseHit } from "./dbgValues";
 import { DbgView } from "./dbgView";
 import { EnteredReport, parseChannelLine } from "./entered";
 import { EnteredView } from "./enteredView";
-import { isOn, LiveInfo, liveArguments, LiveShow, LiveTarget, liveTestArguments, LiveTests, packageDirectoryOf, Row, rowsOf, targetOf, taskName, testsOn, testsSubjectOf } from "./live";
+import {
+  isOn,
+  LiveInfo,
+  liveArguments,
+  LiveShow,
+  LiveSwitch,
+  LiveTarget,
+  liveTestArguments,
+  LiveTests,
+  migratedSettings,
+  packageDirectoryOf,
+  Row,
+  rowsOf,
+  targetOf,
+  taskName,
+  testsOn,
+  testsSubjectOf
+} from "./live";
 import { watchTask } from "./liveTask";
 import { ContinuousRun, TestExplorer } from "./testController";
 import { liveTestLine } from "./tests";
@@ -20,6 +37,12 @@ export const COMMAND_START_LIVE = "nanyx.startLiveMode";
 /** The command that stops live mode for every script and package, and every live task. */
 export const COMMAND_STOP_LIVE = "nanyx.stopLiveMode";
 
+/** The commands that start and stop one switch of live mode for the active file's script or package (see `LiveSwitch`). */
+export const COMMAND_START_LIVE_RUN = "nanyx.startLiveRun";
+export const COMMAND_STOP_LIVE_RUN = "nanyx.stopLiveRun";
+export const COMMAND_START_LIVE_TESTS = "nanyx.startLiveTests";
+export const COMMAND_STOP_LIVE_TESTS = "nanyx.stopLiveTests";
+
 /** The context key that says whether live mode is on for the active file, which picks the Live mode view's button. */
 const contextOn = "nanyx.liveModeOn";
 
@@ -29,8 +52,11 @@ export const COMMAND_TOGGLE_SHOW = "nanyx.toggleShowValues";
 /** The command that brings the terminal of the active file's live task to the front. */
 export const COMMAND_SHOW_OUTPUT = "nanyx.showLiveOutput";
 
-/** Where the user's choices are kept, by target, in the workspace's state. */
-const settingsKey = "nanyx.liveMode";
+/** Where the user's choices are kept, each switch's by target, in the workspace's state. */
+const settingsKeys: Record<LiveSwitch, string> = { run: "nanyx.liveRun", tests: "nanyx.liveTests" };
+
+/** Where an older extension kept its one switch for both, which `migrate` turns into both. */
+const oldSettingsKey = "nanyx.liveMode";
 
 /** How often a live run's `dbg` file is read for what it has written since. */
 const readEvery = 200;
@@ -47,6 +73,8 @@ interface LiveTask {
   /** The script or package it is live mode's for. */
   target: LiveTarget;
   execution?: vscode.TaskExecution;
+  /** Which switch of live mode it is the task of. */
+  which: LiveSwitch;
   /** Set when live mode stops it itself, and live mode isn't to be turned off for its target when it ends. */
   stopping: boolean;
   /** What to do once it has ended. */
@@ -54,17 +82,18 @@ interface LiveTask {
 }
 
 /**
- * Live mode (see `live.ts`): for a script or a package, a task, "Nanyx live: <name>", that runs `nanyx run --watch`
- * with its files in memory and no input, which re-runs it on every save, its output in the task's terminal and its
- * `dbg`s shown in the editor as each run writes them; and while a file of it has tests, a task, "Nanyx live tests:
- * <file>", that runs them with `nanyx test --watch`, in the Testing view. It is on only where the user started it, with
- * **Nanyx: Start live mode** or the Live mode view in the Nanyx sidebar, for the active file's script or package, which
- * brings the terminal of one that is on already to the front; **Nanyx: Stop live mode** stops every live task. The
- * tasks are VS Code's own, so **Tasks: Terminate Task** stops one, and stopping one turns live mode off for its script
- * or package. Live mode the workspace remembers as on starts its task again when the workspace opens. With
- * `nanyx.live.show` set to `every`, which the view's row and **Nanyx: Toggle showing every value** switch, a run shows
- * every value its code binds or gives, and once it ends fades every function of its own files it didn't enter (see
- * `enteredView.ts`), until live mode stops or a run shows only `dbg`s.
+ * Live mode (see `live.ts`), two switches for a script or a package, each on only where the user turned it on and
+ * remembered for the workspace on its own. Live run: a task, "Nanyx live: <name>", that runs `nanyx run --watch` with
+ * its files in memory and no input, which re-runs it on every save, its output in the task's terminal and its `dbg`s
+ * shown in the editor as each run writes them. Live tests: a task, "Nanyx live tests: <name>", that runs `nanyx test
+ * --watch --impacted` on the whole script or package, in the Testing view, re-running what each save reaches (with a
+ * compiler that can't tell, "Nanyx live tests: <file>", the saved file's tests). The Testing view's continuous run is
+ * live tests' switch (see `runContinuously`). **Nanyx: Start live run** and **Start live tests**, and their Stops,
+ * switch one for the active file's script or package; **Nanyx: Start live mode** starts both, and **Stop live mode**
+ * stops every live task. The tasks are VS Code's own, so **Tasks: Terminate Task** stops one, which turns its own switch
+ * off. With `nanyx.live.show` set to `every`, which the view's row and **Nanyx: Toggle showing every value** switch, a
+ * run shows every value its code binds or gives, and once it ends fades every function of its own files it didn't
+ * enter (see `enteredView.ts`), until live mode stops or a run shows only `dbg`s.
  */
 export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row> {
   private readonly changed = new vscode.EventEmitter<void>();
@@ -73,8 +102,11 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
   /** The live tasks, by their target's key for a run's, and by `testsKey` for a file's tests'. */
   private readonly tasks = new Map<string, LiveTask>();
   private readonly lastTests = new Map<string, { passed: number; failed: number }>();
-  /** The continuous runs of the Testing view that live mode's tasks serve, by what each task runs (see `runContinuously`). */
-  private readonly continuous = new Map<string, ContinuousRun>();
+  /**
+   * The continuous runs of the Testing view that live mode's tasks serve, by what each task runs, each with what ends it
+   * (see `runContinuously`).
+   */
+  private readonly continuous = new Map<string, ContinuousRun & { end: () => void }>();
   /** Whether the tests' task ran what a change reaches, as last asked (see `runsImpacted`), for the view to say. */
   private impactedKnown = false;
   private readonly disposables: vscode.Disposable[] = [];
@@ -97,6 +129,10 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       this.view,
       vscode.commands.registerCommand(COMMAND_START_LIVE, () => this.start()),
       vscode.commands.registerCommand(COMMAND_STOP_LIVE, () => this.stop()),
+      vscode.commands.registerCommand(COMMAND_START_LIVE_RUN, () => this.startSwitch("run")),
+      vscode.commands.registerCommand(COMMAND_STOP_LIVE_RUN, () => this.stopSwitch("run")),
+      vscode.commands.registerCommand(COMMAND_START_LIVE_TESTS, () => this.startSwitch("tests")),
+      vscode.commands.registerCommand(COMMAND_STOP_LIVE_TESTS, () => this.stopSwitch("tests")),
       this.changed.event(() => void this.updateContext()),
       vscode.commands.registerCommand(COMMAND_TOGGLE_SHOW, () => this.toggleShow()),
       vscode.commands.registerCommand(COMMAND_SHOW_OUTPUT, () => this.showTerminal()),
@@ -105,7 +141,19 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       vscode.workspace.onDidSaveTextDocument((document) => void this.saved(document)),
       vscode.tasks.onDidEndTask((event) => this.taskEnded(event.execution))
     );
-    void this.refresh();
+    void this.migrate().then(() => this.refresh());
+  }
+
+  /** Turns the one switch an older extension kept for a script or package into both of its switches. */
+  private async migrate(): Promise<void> {
+    const old = this.state.get<Record<string, boolean>>(oldSettingsKey);
+    if (old === undefined) {
+      return;
+    }
+    const migrated = migratedSettings(old, this.settings("run"), this.settings("tests"));
+    await this.state.update(settingsKeys.run, migrated.run);
+    await this.state.update(settingsKeys.tests, migrated.tests);
+    await this.state.update(oldSettingsKey, undefined);
   }
 
   dispose(): void {
@@ -117,20 +165,31 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
   }
 
   /**
-   * Starts the task of each script and package the workspace remembers live mode as on for, once, when there is a
-   * compiler to run: the extension calls it each time it has found one.
+   * Starts the tasks the workspace remembers as on, each switch's of each script and package, once, when there is a
+   * compiler to run: the extension calls it each time it has found one. A live tests task that runs a file's tests
+   * alone, from a compiler that can't tell what a change reaches, starts at the next save instead.
    */
   restore(): void {
     if (this.restored || !this.compiler()) {
       return;
     }
     this.restored = true;
-    for (const [key, on] of Object.entries(this.state.get<Record<string, boolean>>(settingsKey, {}))) {
-      if (on && fs.existsSync(key)) {
-        const target = targetOf(key, fs.statSync(key).isDirectory() ? key : undefined);
-        void this.startRun(target, false);
+    void this.migrate().then(async () => {
+      const impacted = await this.runsImpacted();
+      for (const which of ["run", "tests"] as LiveSwitch[]) {
+        for (const [key, on] of Object.entries(this.settings(which))) {
+          if (!on || !fs.existsSync(key)) {
+            continue;
+          }
+          const target = targetOf(key, fs.statSync(key).isDirectory() ? key : undefined);
+          if (which === "run") {
+            void this.startRun(target, false);
+          } else if (impacted) {
+            void this.startTestsTask(target, target.target, true, true, false);
+          }
+        }
       }
-    }
+    });
   }
 
   /** The script or package of the active editor's file, if it is a Nanyx file on disk. */
@@ -142,18 +201,25 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     return { target: targetOf(document.fileName, packageDirectoryOf(document.fileName)), document };
   }
 
-  private setting(target: LiveTarget): boolean | undefined {
-    return this.state.get<Record<string, boolean>>(settingsKey, {})[target.key];
+  /** Each script's and package's setting of the switch `which`, as the workspace remembers them. */
+  private settings(which: LiveSwitch): Record<string, boolean> {
+    return this.state.get<Record<string, boolean>>(settingsKeys[which], {});
   }
 
-  private async setSetting(target: LiveTarget, on: boolean): Promise<void> {
-    const settings = { ...this.state.get<Record<string, boolean>>(settingsKey, {}) };
+  /** Whether the switch `which` is on for `target`. */
+  private setting(target: LiveTarget, which: LiveSwitch): boolean | undefined {
+    return this.settings(which)[target.key];
+  }
+
+  /** Turns the switch `which` on or off for `target`, as the workspace remembers it. */
+  private async setSetting(target: LiveTarget, which: LiveSwitch, on: boolean): Promise<void> {
+    const settings = { ...this.settings(which) };
     if (on) {
       settings[target.key] = true;
     } else {
       delete settings[target.key];
     }
-    await this.state.update(settingsKey, settings);
+    await this.state.update(settingsKeys[which], settings);
   }
 
   /** Asks the language server what the active file's entry point is, and shows it. */
@@ -186,9 +252,11 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     const item = new vscode.TreeItem(row.label);
     item.description = row.description;
     item.tooltip = row.tooltip;
-    if (row.label.startsWith("Live mode is")) {
-      const on = row.label.endsWith("on");
-      item.contextValue = on ? "liveOn" : "liveOff";
+    // Each switch's row, with its own start or stop button (see the view's menus in package.json).
+    const switchRow = /^Live (run is|tests are) (on|off)$/.exec(row.label);
+    if (switchRow) {
+      const on = switchRow[2] === "on";
+      item.contextValue = `${switchRow[1] === "run is" ? "liveRun" : "liveTests"}${on ? "On" : "Off"}`;
       item.iconPath = new vscode.ThemeIcon(on ? "pass-filled" : "circle-large-outline");
     } else if (row.label.startsWith("Shows ")) {
       item.contextValue = "showSwitch";
@@ -206,9 +274,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
       return [{ label: "Open a .nyx file", tooltip: "Live mode re-runs a script, or a package's @entry, on every save." }];
     }
     const info = this.infos.get(active.target.key);
-    const setting = this.setting(active.target);
     const tests = this.testsOf(active.document.fileName);
-    return rowsOf(active.target, info, isOn(info, setting), tests, testsOn(tests, setting), this.show());
+    return rowsOf(active.target, info, isOn(info, this.setting(active.target, "run")), tests, testsOn(tests, this.setting(active.target, "tests")), this.show());
   }
 
   /** What a live run shows (`nanyx.live.show`). */
@@ -233,53 +300,114 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     }
   }
 
-  /** Sets the context key the Live mode view's Start and Stop buttons read: whether live mode is on for the active file. */
+  /**
+   * Sets the context key the Live mode view's Start and Stop buttons read: whether either switch of live mode is on for
+   * the active file.
+   */
   private async updateContext(): Promise<void> {
     const active = this.activeTarget();
-    const on = active !== undefined && this.setting(active.target) === true;
+    const on = active !== undefined && (this.setting(active.target, "run") === true || this.setting(active.target, "tests") === true);
     await vscode.commands.executeCommand("setContext", contextOn, on);
   }
 
   /**
-   * Starts live mode for the active file's script or package: its task, and its tests' if the file has tests, each
-   * brought to the front if it is running already.
+   * Starts live mode for the active file's script or package, both switches: its run, if it has an entry point, and its
+   * tests, if it has tests, each brought to the front if it is running already.
    */
   private async start(): Promise<void> {
-    const active = this.activeTarget();
-    if (!active) {
-      void vscode.window.showInformationMessage("Live mode is for a .nyx file: open one first.");
+    const found = await this.activeForStart();
+    if (!found) {
       return;
     }
-    await Promise.all([this.refresh(), this.tests.relist(active.document.fileName)]);
-    const info = this.infos.get(active.target.key);
-    const file = active.document.fileName;
-    const tests = this.testsOf(file);
-    const hasEntry = info !== undefined && info.entry !== null;
-    const impacted = await this.runsImpacted();
-    const anyTests = this.hasTests(active.target, file, impacted);
+    const { active, hasEntry, anyTests } = found;
     if (!hasEntry && !anyTests) {
       void vscode.window.showInformationMessage(`${active.target.name} has no entry point or tests to run.`);
       return;
     }
-    await this.setSetting(active.target, true);
+    if (hasEntry) {
+      await this.setSetting(active.target, "run", true);
+    }
+    if (anyTests) {
+      await this.setSetting(active.target, "tests", true);
+    }
     this.changed.fire();
     if (hasEntry) {
       await this.startRun(active.target, true);
     }
     if (anyTests) {
-      await this.startTests(active.target, file, !hasEntry);
+      await this.startTests(active.target, active.document.fileName, !hasEntry);
     }
   }
 
-  /** Stops live mode for every script and package it is on for, and every live task but those continuous runs use. */
+  /** The active file's script or package, listed afresh, and whether it has an entry point and tests to run. */
+  private async activeForStart(): Promise<{ active: { target: LiveTarget; document: vscode.TextDocument }; hasEntry: boolean; anyTests: boolean } | undefined> {
+    const active = this.activeTarget();
+    if (!active) {
+      void vscode.window.showInformationMessage("Live mode is for a .nyx file: open one first.");
+      return undefined;
+    }
+    await Promise.all([this.refresh(), this.tests.relist(active.document.fileName)]);
+    const info = this.infos.get(active.target.key);
+    const hasEntry = info !== undefined && info.entry !== null;
+    const anyTests = this.hasTests(active.target, active.document.fileName, await this.runsImpacted());
+    return { active, hasEntry, anyTests };
+  }
+
+  /**
+   * Starts one switch of live mode, `which`, for the active file's script or package, whatever else the file has: its
+   * live run, or its live tests, brought to the front.
+   */
+  private async startSwitch(which: LiveSwitch): Promise<void> {
+    const found = await this.activeForStart();
+    if (!found) {
+      return;
+    }
+    const { active, hasEntry, anyTests } = found;
+    if (which === "run" ? !hasEntry : !anyTests) {
+      void vscode.window.showInformationMessage(`${active.target.name} has no ${which === "run" ? "entry point" : "tests"} to run.`);
+      return;
+    }
+    await this.setSetting(active.target, which, true);
+    this.changed.fire();
+    if (which === "run") {
+      await this.startRun(active.target, true);
+    } else {
+      await this.startTests(active.target, active.document.fileName, true);
+    }
+  }
+
+  /** Stops one switch of live mode, `which`, for the active file's script or package: its live run, or its live tests. */
+  private async stopSwitch(which: LiveSwitch): Promise<void> {
+    const active = this.activeTarget();
+    if (active) {
+      await this.turnOff(active.target, which);
+    }
+  }
+
+  /**
+   * Turns the switch `which` off for `target`, and stops its tasks: its run's, or each of its tests' with the
+   * continuous run of the Testing view that one serves, which is the same switch.
+   */
+  private async turnOff(target: LiveTarget, which: LiveSwitch): Promise<void> {
+    await this.setSetting(target, which, false);
+    const tasks = [...this.tasks.values()].filter((task) => task.target.key === target.key && task.which === which);
+    await Promise.all(tasks.map((task) => this.stopTask(task)));
+    if (which === "tests") {
+      this.continuous.get(target.target)?.end();
+    } else {
+      this.entered.clear("live");
+    }
+    this.changed.fire();
+  }
+
+  /** Stops live mode for every script and package it is on for, both switches, and every live task. */
   private async stop(): Promise<void> {
-    const settings = this.state.get<Record<string, boolean>>(settingsKey, {});
-    const wasOn = Object.values(settings).filter((on) => on).length;
-    // A tests task a continuous run of the Testing view is using goes on: the run's eye button stops it.
-    const stopping = [...this.tasks].filter(([key]) => ![...this.continuous.keys()].some((subject) => key === testsKey(subject))).map(([, task]) => task);
-    const running = stopping.length;
-    await this.state.update(settingsKey, {});
-    await Promise.all(stopping.map((task) => this.stopTask(task)));
+    const wasOn = new Set([...Object.entries(this.settings("run")), ...Object.entries(this.settings("tests"))].filter(([, on]) => on).map(([key]) => key)).size;
+    const running = this.tasks.size;
+    await this.state.update(settingsKeys.run, {});
+    await this.state.update(settingsKeys.tests, {});
+    await Promise.all([...this.tasks.values()].map((task) => this.stopTask(task)));
+    [...this.continuous.values()].forEach((continuous) => continuous.end());
     this.entered.clear("live");
     this.changed.fire();
     const stopped = running > 0 ? `, and ${running} task${running === 1 ? "" : "s"} stopped` : "";
@@ -352,15 +480,14 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     // The tests are listed again first, since the save may have added or removed some.
     await this.tests.relist(document.fileName);
     this.changed.fire();
-    const setting = this.setting(target);
-    if (isOn(this.infos.get(target.key), setting) && !this.tasks.has(target.key)) {
+    if (isOn(this.infos.get(target.key), this.setting(target, "run")) && !this.tasks.has(target.key)) {
       await this.startRun(target, false);
     }
     // The tests a change reaches, of the whole script or package, which its task's watch finds itself; with an older
     // compiler, the file's own tests alone.
     const impacted = await this.runsImpacted();
     const subject = testsSubjectOf(target, document.fileName, impacted);
-    if (setting === true && this.hasTests(target, document.fileName, impacted) && !this.tasks.has(testsKey(subject))) {
+    if (this.setting(target, "tests") === true && this.hasTests(target, document.fileName, impacted) && !this.tasks.has(testsKey(subject))) {
       await this.startTests(target, document.fileName, false);
     }
   }
@@ -433,6 +560,7 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     const live: LiveTask = {
       name,
       target,
+      which: "run",
       stopping: false,
       ended: () => {
         clearInterval(reading);
@@ -489,35 +617,42 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
         return liveTestLine(line);
       }
     });
-    await this.execute(testsKey(subject), { name, target, stopping: false, ended: () => void watch.ended() }, task, reveal);
+    await this.execute(testsKey(subject), { name, target, which: "tests", stopping: false, ended: () => void watch.ended() }, task, reveal);
   }
 
   /**
    * Serves a continuous run of the Testing view, `continuous`, of the tests of `root`, a script or a package's
-   * directory, until `token` is cancelled: with live mode's task for its tests, which runs once and then on each save,
-   * started if none is running. It runs what a change reaches, or, with a compiler that can't tell, every test. Once the
-   * continuous run ends, the task is stopped unless live mode is on for the script or package.
+   * directory: the eye button is live tests' switch, so turning it on turns live tests on, starting their task, which
+   * runs once and then on each save, or keeping the one running. It runs what a change reaches, or, with a compiler
+   * that can't tell, every test. Turning the eye off, `token`'s cancellation, turns live tests off; turning live tests
+   * off another way ends the continuous run.
    */
   async runContinuously(root: string, continuous: ContinuousRun, token: vscode.CancellationToken): Promise<void> {
     const target = targetOf(root, fs.existsSync(root) && fs.statSync(root).isDirectory() ? root : undefined);
     const subject = target.target;
-    this.continuous.set(subject, continuous);
+    let end = () => {};
+    const ended = new Promise<"ended" | "cancelled">((resolve) => {
+      end = () => resolve("ended");
+      const cancelled = token.onCancellationRequested(() => {
+        cancelled.dispose();
+        resolve("cancelled");
+      });
+      if (token.isCancellationRequested) {
+        resolve("cancelled");
+      }
+    });
+    const serving = { ...continuous, end };
+    this.continuous.get(subject)?.end();
+    this.continuous.set(subject, serving);
+    await this.setSetting(target, "tests", true);
     this.changed.fire();
     await this.startTestsTask(target, subject, true, await this.runsImpacted(), false);
-    if (!token.isCancellationRequested) {
-      await new Promise<void>((resolve) => {
-        const cancelled = token.onCancellationRequested(() => {
-          cancelled.dispose();
-          resolve();
-        });
-      });
-    }
-    if (this.continuous.get(subject) === continuous) {
+    const how = await ended;
+    if (this.continuous.get(subject) === serving) {
       this.continuous.delete(subject);
     }
-    const task = this.tasks.get(testsKey(subject));
-    if (task && this.setting(target) !== true) {
-      await this.stopTask(task);
+    if (how === "cancelled") {
+      await this.turnOff(target, "tests");
     }
     this.changed.fire();
   }
@@ -557,8 +692,8 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
   }
 
   /**
-   * After a task has ended: if it is a live task, forgets it, and, unless live mode stopped it itself, turns live mode
-   * off for its script or package, stopping its other task, and says so.
+   * After a task has ended: if it is a live task, forgets it, and, unless live mode stopped it itself, turns its own
+   * switch off for its script or package, its live run's or its live tests', and says so.
    */
   private taskEnded(execution: vscode.TaskExecution): void {
     const found = [...this.tasks.entries()].find(([, task]) => task.execution === execution);
@@ -568,16 +703,9 @@ export class LiveMode implements vscode.Disposable, vscode.TreeDataProvider<Row>
     const [key, task] = found;
     this.tasks.delete(key);
     task.ended();
-    if (!task.stopping && this.setting(task.target) !== true) {
-      // A task a continuous run started, which live mode isn't on for, ended by itself.
-      void vscode.window.showInformationMessage(`Nanyx: ${task.name} stopped, and with it the continuous run of its tests.`);
-    } else if (!task.stopping) {
-      void this.setSetting(task.target, false);
-      for (const other of [...this.tasks.values()].filter((other) => other.target.key === task.target.key)) {
-        void this.stopTask(other);
-      }
-      this.entered.clear("live");
-      void vscode.window.showInformationMessage(`Live mode is off for ${task.target.name}: ${task.name} was stopped.`);
+    if (!task.stopping) {
+      void this.turnOff(task.target, task.which);
+      void vscode.window.showInformationMessage(`Live ${task.which === "run" ? "run" : "tests"} off for ${task.target.name}: ${task.name} was stopped.`);
     }
     this.changed.fire();
   }

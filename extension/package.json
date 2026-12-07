@@ -167,6 +167,26 @@
         "icon": "$(debug-stop)"
       },
       {
+        "command": "nanyx.startLiveRun",
+        "title": "Nanyx: Start live run",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveRun",
+        "title": "Nanyx: Stop live run",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "nanyx.startLiveTests",
+        "title": "Nanyx: Start live tests",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveTests",
+        "title": "Nanyx: Stop live tests",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "nanyx.toggleShowValues",
         "title": "Nanyx: Toggle showing every value",
         "icon": "$(eye)"
@@ -323,13 +343,23 @@
           "group": "inline"
         },
         {
-          "command": "nanyx.startLiveMode",
-          "when": "view == nanyx.live && viewItem == liveOff",
+          "command": "nanyx.startLiveRun",
+          "when": "view == nanyx.live && viewItem == liveRunOff",
           "group": "inline"
         },
         {
-          "command": "nanyx.stopLiveMode",
-          "when": "view == nanyx.live && viewItem == liveOn",
+          "command": "nanyx.startLiveTests",
+          "when": "view == nanyx.live && viewItem == liveTestsOff",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.stopLiveRun",
+          "when": "view == nanyx.live && viewItem == liveRunOn",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.stopLiveTests",
+          "when": "view == nanyx.live && viewItem == liveTestsOn",
           "group": "inline"
         },
         {
