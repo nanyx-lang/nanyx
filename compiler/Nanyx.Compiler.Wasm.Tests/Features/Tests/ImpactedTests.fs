@@ -148,3 +148,29 @@ let ``Across a project each package runs the tests a change reaches, and a chang
     let afterUtil = tested ()
     Assert.Contains("Running 1 test in acme.util\n", afterUtil)
     Assert.Contains("Running 1 test in app\n", afterUtil)
+
+[<Fact>]
+let ``A run stopped part way keeps what the tests that ended ran, so a fix runs them again`` () =
+    // A watch stops a run when a file changes. The red results of the tests that ended are shown, so what they ran is
+    // kept: otherwise, once the bug that failed them is fixed, the code is as the store last had it, and they don't run.
+    use directory = new TempDirectory()
+    directory.Write
+        "checks.nyx"
+        "::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\ndef double: int -> int = { n -> n * 2 }\n\ndef spin: int -> int = { n -> spin(n + 1) }\n\n@test\ndef doubles = {\n  assert(double(2) == 4)\n}\n\n@test(#io)\ndef `never ends` = {\n  assert(file.write(path.of(\"started.txt\"), \"started\") == #ok)\n  assert(spin(0) == 0)\n}\n"
+    let impacted () =
+        (nanyxIn directory.Path [ "test"; "--impacted"; "--list"; "checks.nyx" ]).StandardOutput.ReplaceLineEndings "\n"
+    // A first run, that `doubles` ends, and then the test after it is started, which ends `doubles`'s run.
+    use stop = new System.Threading.CancellationTokenSource()
+    let running = System.Threading.Tasks.Task.Run(fun () -> nanyxInStopping stop.Token directory.Path [ "test"; "--impacted"; "--timeout"; "120"; "checks.nyx" ])
+    let started = Path.Combine(directory.Path, "started.txt")
+    let deadline = System.DateTime.UtcNow.AddMinutes 3.0
+    while not (File.Exists started) && System.DateTime.UtcNow < deadline do
+        System.Threading.Thread.Sleep 50
+    Assert.True(File.Exists started, "the second test never started")
+    stop.Cancel()
+    running.Wait()
+    Assert.DoesNotContain("checks.doubles", impacted ())
+    Assert.Contains("checks.`never ends`", impacted ())
+    // A bug in `double`, which `doubles` ran, reaches it again.
+    change directory "checks.nyx" (fun text -> text.Replace("n * 2", "n * 3"))
+    Assert.Contains("checks.doubles", impacted ())

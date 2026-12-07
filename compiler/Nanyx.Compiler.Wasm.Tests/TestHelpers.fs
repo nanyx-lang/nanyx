@@ -411,6 +411,10 @@ let nanyxWatching (stop: Threading.CancellationToken) (directory: string) (argum
         File.Delete inputFile
 
 /// `nanyxInUntil`, with the environment variables `variables`.
+/// `nanyxIn` until `stop` is cancelled, which stops what the command is doing, as a watch stops a run when a file changes.
+let nanyxInStopping (stop: Threading.CancellationToken) (directory: string) (arguments: string list) : RunOutcome =
+    inProcessWith (Some(testStore ())) None stop directory "" [] (command arguments)
+
 let nanyxInUntilWith (stop: Threading.CancellationToken) (directory: string) (variables: (string * string) list) (arguments: string list) : RunOutcome =
     inProcessWith None None stop directory "" variables (command arguments)
 
