@@ -20,7 +20,7 @@ export type RelativeIndentation =
   | #sameIndentation
 
 def TextLine.isBlank: TextLine -> bool = { line ->
-  line.text \string.trim == ""
+  line.text \trim == ""
 }
 
 def letterOrDigit = Regex.parse('[a-zA-Z0-9]') \orCrash("bad pattern")
@@ -50,15 +50,12 @@ export def iterLines
   = { document, start, direction ->
     def advance = directionToDelta(direction)
 
-    seq.unfold(
-      start
-      { current ->
-        if current >= 0 and current < document.lineCount then
-          #some(document.lineAt(current), advance(current))
-        else
-          #done
-      }
-    )
+    seq.unfold(start) { current ->
+      if current >= 0 and current < document.lineCount then
+        #some(document.lineAt(current), advance(current))
+      else
+        #done
+    }
   }
 
 type Neighbours = ((#some(TextLine) | #none), (#some(TextLine) | #none))
@@ -69,18 +66,15 @@ export def iterLinesOutwards: TextDocument, int -> seq(Neighbours) = { document,
     if n >= 0 and n < document.lineCount then #some(document.lineAt(n)) else #none
   }
 
-  seq.unfold(
-    1
-    { distance ->
-      def back = lineNumber - distance
-      def forward = lineNumber + distance
+  seq.unfold(1) { distance ->
+    def back = lineNumber - distance
+    def forward = lineNumber + distance
 
-      if back >= 0 or forward < document.lineCount then
-        #some((lineAt(back), lineAt(forward)), distance + 1)
-      else
-        #done
-    }
-  )
+    if back >= 0 or forward < document.lineCount then
+      #some((lineAt(back), lineAt(forward)), distance + 1)
+    else
+      #done
+  }
 }
 
 export def nearestSignificantLine: TextDocument, int -> TextLine = { document, lineNumber ->
@@ -118,7 +112,7 @@ export def relativeIndentation: TextLine, TextLine -> RelativeIndentation = { fr
 def documentOf: list(string) -> TextDocument = { source ->
   def lines =
     source \mapIndexed { i, text ->
-      def indent = text.length - (text \string.trimStart).length
+      def indent = text.length - (text \trimStart).length
       TextLine(number = i, text = text, firstNonWhitespace = indent)
     }
 
@@ -135,7 +129,7 @@ def documentOf: list(string) -> TextDocument = { source ->
 }
 
 def describe: (#some(TextLine) | #none) -> string = {
-  | #some(line) -> "line {line.number}: {line.text \string.trim}"
+  | #some(line) -> "line {line.number}: {line.text \trim}"
   | #none -> "none"
 }
 

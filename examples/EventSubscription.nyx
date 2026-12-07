@@ -37,7 +37,7 @@ def checkOk: Response -> #some(Response) | #httpError(int) = { response ->
 
 -- The server answers with the event's id, `id=<id>`
 def readId: string -> #some(id: string) | #badResponse = { body ->
-  match body \string.splitOnce(on = "=")
+  match body \splitOnce(on = "=")
     | #some("id", id) -> #some(id = id)
     | _ -> #badResponse
 }

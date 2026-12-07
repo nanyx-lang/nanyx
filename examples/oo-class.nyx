@@ -68,7 +68,7 @@ export def AttestationCache.refresh
 export def AttestationCache.certificateChain
   : AttestationCache -> #some(list(string)) | #none
   = { cache ->
-    cache.current \mapSome { a -> a.certificateChain }
+    cache.current \mapSome { .certificateChain }
   }
 
 def show: (#some(AttestationCache) | #attestationFailed) -> string = {
