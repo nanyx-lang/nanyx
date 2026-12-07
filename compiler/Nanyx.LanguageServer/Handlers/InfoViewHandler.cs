@@ -226,6 +226,8 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
 
         Location? Locate(Parser.Program.SourceSpan span) => LocationOf(uri, document, span);
         string Signature(string name, string type) => LaidOut(request.Width, name, type);
+        // A symbol's name as `name: type` writes it: an operator or a sentence in backticks (see `Names.written`).
+        string Written(string name) => Parser.Program.Names.written(name);
         string? DocOf(NyxCompiler.Symbol symbol) => docs?.ForSymbol(symbol)?.Value;
 
         // A custom pattern's def is written as the pattern was declared, whose keyword links to the declaration (see
@@ -238,10 +240,10 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
         // A type's definition writes its name, `type Bag.elem = int`.
         InfoViewItem Name(InfoView.ScopedName name) => AsDeclared(name.Name, name.Type?.Value, new()
         {
-            Text = name.Type?.Value is not { } type ? name.Name
+            Text = name.Type?.Value is not { } type ? Written(name.Name)
                 : name.Kind.IsTypeDefinition ? type
-                : Signature(name.Name, type),
-            Name = new InfoViewName(0, name.Name.Length),
+                : Signature(Written(name.Name), type),
+            Name = new InfoViewName(0, Written(name.Name).Length),
             Detail = Describe(name.Kind),
             Location = Locate(name.Declaration),
             Documentation = DocOf(name.Symbol)
@@ -283,8 +285,8 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                     [
                         AsDeclared(called.Symbol.Name, type, new InfoViewItem
                         {
-                            Text = Signature(called.Symbol.Name, type),
-                            Name = new InfoViewName(0, called.Symbol.Name.Length),
+                            Text = Signature(Written(called.Symbol.Name), type),
+                            Name = new InfoViewName(0, Written(called.Symbol.Name).Length),
                             Location = Locate(called.Span),
                             Documentation = DocOf(called.Symbol)
                         }, null)
@@ -348,7 +350,7 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                         [
                             AsDeclared(expression.Name, expression.Type, new InfoViewItem
                             {
-                                Text = Signature(expression.Name, expression.Type),
+                                Text = Signature(expression.Symbol is null ? expression.Name : Written(expression.Name), expression.Type),
                                 Location = Locate(expression.Span),
                                 Documentation = expression.Symbol?.Value is { } symbol ? DocOf(symbol) : partDoc
                             }, null) with { Name = null }
@@ -432,8 +434,8 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                 var signature = scope.Type?.Value is { } type
                     ? AsDeclared(scope.Symbol?.Value.Name ?? "", type, new InfoViewItem
                     {
-                        Text = Signature(scope.Symbol?.Value.Name ?? "", type),
-                        Name = scope.Symbol?.Value is { } named ? new InfoViewName(0, named.Name.Length) : null,
+                        Text = Signature(scope.Symbol?.Value is { } written ? Written(written.Name) : "", type),
+                        Name = scope.Symbol?.Value is { } named ? new InfoViewName(0, Written(named.Name).Length) : null,
                         Location = Locate(scope.Span),
                         Documentation = scope.Symbol?.Value is { } def ? DocOf(def) : null
                     }, null)
