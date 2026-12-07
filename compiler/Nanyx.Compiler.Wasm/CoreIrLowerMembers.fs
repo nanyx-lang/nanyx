@@ -339,3 +339,10 @@ let coerceAll (tools: MemberTools) (scope: Scope) (atoms: Atom list) (tys: IrTyp
                 if converting then tools.Settle (Expr.make (Atom atom) (atomType atom)) (fun atom -> go rest (atom :: acc))
                 else go rest (atom :: acc))
     if tys.IsEmpty then k atoms else go (List.zip atoms tys) []
+
+/// The key of the member of `key` in `scope` that a call or a use of it at the IR type `wanted` reads: its version that
+/// waits, where the scope has one and `wanted` waits where the member's other version doesn't (see `WaitingMember`).
+let memberKeyAt (scope: Scope) (key: ContextMemberKey) (wanted: IrType option) : ContextMemberKey =
+    match wanted, ContextMemberKey.waiting key |> Option.filter scope.Members.ContainsKey with
+    | Some wanted, Some waiting when waitsWhereNot wanted scope.Members.[key].Type -> waiting
+    | _ -> key

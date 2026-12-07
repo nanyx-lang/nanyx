@@ -16,6 +16,11 @@ type ContextMemberKey =
     | PlainMember of context: string * memberName: string
     /// The member of an instance of a parameterised context (`toString` of `ToString(int)`).
     | InstanceMember of instance: TypeKey * memberName: string
+    /// The version of a context's member generic in a context variable of its own (`try` of `Proc`, `[c] ... ([c] a ->
+    /// ...) -> ...`) where that variable holds `Async`: one that can wait, for a call whose functions do. A context
+    /// without parameters lays out both (see `CoreIrLowerTypes.waitingMemberType`), and each call picks one (#3506). It
+    /// is keyed by the context, as the member is (see `PlainMember`).
+    | WaitingMember of context: string * memberName: string
 
 /// The members of each context, by the context's name, in the order the context's layout stores them: what a function
 /// value that requires the context takes (see `CoreIrLowerTypes.toIrTypeIn`).
@@ -35,15 +40,17 @@ module ContextMemberKey =
         part name :: (arguments |> List.map typeText) |> String.concat "_"
 
     /// `key` as text, for the names of the parameters and locals that hold its member: the member's name,
-    /// `<context>_<member>` for a context without parameters' (`Console_write`), or
-    /// `<context>_<type arguments>_<member>` for an instance's member (`ToString_int_toString`). Two keys never have the
-    /// same text, since a `_` in a name is written `-5F-` (`To_Text_a_to_text` is `To-5F-Text_a_to-5F-text`), and an
-    /// instance has at least one type argument.
+    /// `<context>_<member>` for a context without parameters' (`Console_write`) and `<context>_<member>_waits` for its
+    /// version that waits (`Proc_try_waits`), or `<context>_<type arguments>_<member>` for an instance's member
+    /// (`ToString_int_toString`). Two keys never have the same text, since a `_` in a name is written `-5F-`
+    /// (`To_Text_a_to_text` is `To-5F-Text_a_to-5F-text`), an instance has at least one type argument, and no context is
+    /// both one without parameters and a parameterised one.
     let text (key: ContextMemberKey) =
         match key with
         | NamedMember name -> part name
         | PlainMember(context, memberName) -> $"{part context}_{part memberName}"
         | InstanceMember(instance, memberName) -> $"{typeText instance}_{part memberName}"
+        | WaitingMember(context, memberName) -> $"{part context}_{part memberName}_waits"
 
     /// Whether `available` is the member `required` is, at other type arguments maybe: the same member of the same
     /// context (a required `toString` of `ToString(a)` and an available one of `ToString(int)`).
@@ -63,13 +70,14 @@ module ContextMemberKey =
         match key with
         | NamedMember name
         | PlainMember(_, name)
+        | WaitingMember(_, name)
         | InstanceMember(_, name) -> name
 
     /// Whether one of `keys` is a member by the name `memberName` that is not a parameterised context's: one a `use` of a
     /// record binds, or a context without parameters'. A parameterised context's member is in scope by its own name
     /// too only where none is.
     let hasPlainNamed (memberName: string) (keys: seq<ContextMemberKey>) =
-        keys |> Seq.exists (function NamedMember name | PlainMember(_, name) -> name = memberName | InstanceMember _ -> false)
+        keys |> Seq.exists (function NamedMember name | PlainMember(_, name) | WaitingMember(_, name) -> name = memberName | InstanceMember _ -> false)
 
     /// The member a `use` of a record binds by the name of `required`, a context without parameters' member, if
     /// `available`, those in scope, have it: it serves for the context, whose members are found by their names.
@@ -79,11 +87,20 @@ module ContextMemberKey =
         | _ -> None
 
     /// The one member of another context without parameters among `available` with the name of `required`, a context
-    /// without parameters' member: it serves for it, as a context's members serve for any context with the same ones.
+    /// without parameters' member or its version that waits: it serves for it, as a context's members serve for any
+    /// context with the same ones.
     let otherPlain (available: seq<ContextMemberKey>) (required: ContextMemberKey) : ContextMemberKey option =
-        match required with
-        | PlainMember(_, memberName) ->
-            match available |> Seq.filter (function PlainMember(_, name) -> name = memberName | _ -> false) |> List.ofSeq with
+        let only (matches: ContextMemberKey -> bool) =
+            match available |> Seq.filter matches |> List.ofSeq with
             | [ one ] -> Some one
             | _ -> None
+        match required with
+        | PlainMember(_, memberName) -> only (function PlainMember(_, name) -> name = memberName | _ -> false)
+        | WaitingMember(_, memberName) -> only (function WaitingMember(_, name) -> name = memberName | _ -> false)
+        | _ -> None
+
+    /// The version that waits of `key`, a context without parameters' member (see `WaitingMember`).
+    let waiting (key: ContextMemberKey) =
+        match key with
+        | PlainMember(context, memberName) -> Some (WaitingMember(context, memberName))
         | _ -> None

@@ -287,3 +287,15 @@ let boxedCalling (tools: LiftedTools) (functionName: string) (boxed: string) (bo
           Body = body
           Place = None }
     | _ -> internalError $"a call through a boxed specialisation from '{IrType.show expectedTy}' to '{IrType.show boxedTy}'"
+
+/// Where `value`, a `use` binding's marked to be lowered as its version that waits (`ClosureSyntax.waitingOf`), is a
+/// closure block over a lifted lambda whose type, once `substitute`d, is generic in context variables of its own: the
+/// lambda and what it captures, the bindings its version that waits is lowered at, with those holding `Async`, and the
+/// type it then has, which keys it apart from the version that doesn't (see `WaitingMember`). Any other value is lowered
+/// as it is, and the `use` adapts it to the member's type.
+let waitingLambda (input: LowerInput) (substitute: Ty -> Ty) (value: Expression) =
+    match value.Kind, input.ExprTypes |> Map.tryFind value.Id |> Option.map substitute with
+    | ClosureSyntax.Closure(target, captured), Some lambdaTy when (match input.Lifted |> Map.tryFind target with Some (LiftedLambda _) -> true | _ -> false) ->
+        waitingBindings input.ContextLayouts.Waiting lambdaTy
+        |> Option.map (fun bindings -> target, captured, bindings, CoreIrLowerTypes.substitute bindings lambdaTy)
+    | _ -> None

@@ -16,6 +16,12 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
     let hasCommentsIn start finish = placement.HasCommentsIn(start, finish)
     // An item between commas or on a line of its own, the last in its brackets if `isLast`.
     let item isLast (e: Expression) = expression (isLast || Position.endsWithItsItem e) e
+    /// `children` in `opening` and `closing`, one per line, between the offsets `start` and `finish`: a comment on the
+    /// opening bracket's line before the first stays at the end of that line (see `CommentPlacement.PlaceOnOpeningLine`).
+    let onePerLine (opening: string) (closing: string) (start: int) (finish: int) (children: (int * int * (unit -> Doc)) list) =
+        let firstStart = match children with (childStart, _, _) :: _ -> childStart | [] -> finish
+        let afterOpening = placement.PlaceOnOpeningLine start firstStart
+        cat [ text opening; cat afterOpening; nest (cat [ hard; placement.Sequence false start finish children ]); hard; text closing ]
     let rec listDoc (span: SourceSpan) (segments: Choice<Expression list, Expression> list) : Doc =
         let items =
             segments
@@ -29,7 +35,7 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
             let children =
                 items
                 |> List.mapi (fun index ((_, item: Expression) as entry) -> item.Span.Start, item.Span.End, fun () -> itemDoc index entry)
-            cat [ text "["; nest (cat [ hard; placement.Sequence false span.Start span.End children ]); hard; text "]" ]
+            onePerLine "[" "]" span.Start span.End children
         else
             bracketed "[" "]" (List.mapi itemDoc items)
 
@@ -42,7 +48,7 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
             let children =
                 entries
                 |> List.mapi (fun index ((key: Expression, value: Expression) as entry) -> key.Span.Start, value.Span.End, fun () -> entryDoc index entry)
-            cat [ text "["; nest (cat [ hard; placement.Sequence false span.Start span.End children ]); hard; text "]" ]
+            onePerLine "[" "]" span.Start span.End children
         else
             bracketed "[" "]" (List.mapi entryDoc entries)
 
@@ -122,7 +128,7 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
                 |> List.mapi (fun index field ->
                     let value = valueOf field
                     value.Span.Start, value.Span.End, fun () -> build index field)
-            cat [ text "("; nest (cat [ hard; placement.Sequence false start finish children ]); hard; text ")" ]
+            onePerLine "(" ")" start finish children
         // With a comment among them, the fields are built inside the sequence, which places the comments.
         if hasCommentsIn start finish then onePerLine fieldDoc else bracketed "(" ")" (List.mapi fieldDoc fields)
 

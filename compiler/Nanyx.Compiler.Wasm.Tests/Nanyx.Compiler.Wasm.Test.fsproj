@@ -67,6 +67,7 @@
     <Compile Include="Features\Contexts\RunTypedContextTests.fs" />
     <Compile Include="Features\Contexts\RunAttachedInstanceContextTests.fs" />
     <Compile Include="Features\Contexts\RunUseInstanceTests.fs" />
+    <Compile Include="Features\Contexts\RunMemberCallInstanceTests.fs" />
     <Compile Include="Features\Contexts\RunContextKeyTests.fs" />
     <Compile Include="Features\Contexts\RunContextMemberValueTests.fs" />
     <Compile Include="Features\Contexts\RunGenericContextMemberTests.fs" />
@@ -98,6 +99,7 @@
     <Compile Include="Features\Contexts\SettledInstanceTests.fs" />
     <Compile Include="Features\Asserts\RunAssertTests.fs" />
     <Compile Include="Features\Async\WaitingSpecialisationTests.fs" />
+    <Compile Include="Features\Async\WaitingMemberTests.fs" />
     <Compile Include="Features\Async\RunStateMachineTests.fs" />
     <Compile Include="Features\Async\RunTaskTests.fs" />
     <Compile Include="Features\Async\WaitDepthTests.fs" />
@@ -173,6 +175,7 @@
     <Compile Include="Features\Hosts\RunFileLinesTests.fs" />
     <Compile Include="Features\Hosts\RunMemoryFileSystemTests.fs" />
     <Compile Include="Features\Hosts\FreePortTests.fs" />
+    <Compile Include="Features\Hosts\PortTakenTests.fs" />
     <Compile Include="Features\Hosts\ServeWhilePoolBusyTests.fs" />
     <Compile Include="Features\Hosts\RunHttpClientTests.fs" />
     <Compile Include="Features\Hosts\RunHttpHostTests.fs" />
@@ -399,6 +402,7 @@
     <Compile Include="Features\Units\DbgMeasuredValueTests.fs" />
     <Compile Include="Features\Units\RunDimensionToStringTests.fs" />
     <Compile Include="Features\Units\RunDimensionDivisionTests.fs" />
+    <Compile Include="Features\Units\RunDimensionFieldTests.fs" />
     <Compile Include="Features\Units\RunDerivedUnitTests.fs" />
     <Compile Include="Features\Units\RunAttachedMeasuredOperatorTests.fs" />
     <Compile Include="Features\Units\RunMeasuredDescriptionTests.fs" />

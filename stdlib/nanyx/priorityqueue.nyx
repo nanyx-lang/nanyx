@@ -229,12 +229,6 @@ def sameRuns: [Ord(p), Eq(p), Eq(v)] list((p, v)), list((p, v)) -> bool = { xs, 
       if sameElements(xRun, yRun) then sameRuns(xRest, yRest) else false
 }
 
---| The hash of `x`: a function of one `Hash`, so that a caller that requires two, as [`hashRuns`]
-  does, calls each through the type of what it hashes.
-def hashOf: [Hash(a)] a -> int = { x ->
-  hash(x)
-}
-
 --| `seed` with the hash of each run of equal priorities in the sorted `entries` folded in, in turn:
   a run's hash is the sum of its entries', so the order within it does not change it.
 def hashRuns: [Ord(p), Hash(p), Hash(v)] list((p, v)), int -> int = { entries, seed ->
@@ -246,7 +240,7 @@ def hashRuns: [Ord(p), Hash(p), Hash(v)] list((p, v)), int -> int = { entries, s
       def runHash = list.fold(
         run
         0
-        { total, entry -> int.wrappingAdd(total, __hashCombine(hashOf(entry.0), hashOf(entry.1))) }
+        { total, entry -> int.wrappingAdd(total, __hashCombine(hash(entry.0), hash(entry.1))) }
       )
 
       hashRuns(rest, __hashCombine(seed, runHash))

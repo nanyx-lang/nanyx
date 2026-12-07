@@ -172,6 +172,18 @@ function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
   variable at a tuple, so `ret((x, y))` passes the tuple whole and `ret(x, y)` passes one made of its arguments, where
   a function whose input is a tuple takes the tuple's elements (`CoreIrLowerArguments.takesOneValue`,
   [#2413](https://github.com/nanyx-lang/nanyx/issues/2413)).
+- A member of a context without parameters that is generic in a context variable of its own, as `Proc`'s `try` is in
+  `[c] ((#some(a) | r), ([c] a -> #some(b) | r)) -> #some(b) | r`, is laid out twice: once with the variable holding no
+  context, and once, its version that waits (`WaitingMember`, `Proc_try_waits`), with it holding `Async`
+  (`CoreIrLowerTypes.waitingMemberType`). A continuation that waits can't be held as one that doesn't, since whatever
+  calls it would not wait for it. So a function that requires the context takes both versions, and a call of the member
+  calls the version that waits where the type it is called at waits where the other doesn't
+  (`CoreIrLowerTypes.waitsWhereNot`), as `try` does in a `proc` whose rest calls a function that waits. A `use` binds
+  both: lambda lifting evaluates the binding into a second local marked `__waiting` (`ClosureSyntax.waitingOf`), which
+  lowers the lambda again with its own context variables holding `Async`, a specialisation of its own
+  ([#3506](https://github.com/nanyx-lang/nanyx/issues/3506)). Only a member the module calls with a function that can
+  wait, one that requires `Async` or a context variable of the def the call is in, has the version that waits
+  (`CodeGenContexts.membersCalledWaiting`), so a program whose workflows never wait makes no state machine for one.
 
 So a lambda that uses a context may leave the scope that supplies it, and a function may be named as a value where
 its contexts aren't available. A lambda that leaves still requires the context where it is called, as its type says.
@@ -319,6 +331,9 @@ it (`CoreIrLowerCallee.withAssociatedArguments`), so `countAll` at a `Bag` of in
 at the type the call fixes. A body need have no value of an associated type it passes on: `{ b, e -> b ** e }` on
 `[Num(a)]` passes its `fraction` on to `__pow`, which divides with it. A context member's type that names an
 associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGen.fs`).
+One the signature leaves out, `item` in `[Each(c)] c -> int`, is the variable of that name in the body's types, the
+lambdas lifted out of it included, as a member called in a `memory` block is in one, so each call binds it
+([#3603](https://github.com/nanyx-lang/nanyx/issues/3603)).
 
 Another of a function's contexts may name an associated type, as `ToString(elem)` does in
 `[Iterable(c), ToString(elem)] c -> ()`: it is determined, since the instance of `Iterable` fixes it

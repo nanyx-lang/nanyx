@@ -447,6 +447,31 @@ let valueVariables (ty: Ty) : int list =
 let boxOwnVariables (memberTy: Ty) : Ty =
     substitute (valueVariables memberTy |> List.map (fun id -> id, boxedTy) |> Map.ofList) memberTy
 
+/// Where `fnTy` is generic in context variables (`[c] ... ([c] a -> b) -> ...`), each of them holding `Async`, by a
+/// name of it among `waiting`: what the version of a member of that type that waits is lowered at (see `WaitingMember`).
+let waitingBindings (waiting: Set<string>) (fnTy: Ty) : Map<int, Ty> option =
+    let own = FunctionContexts.variablesIn fnTy
+    match Seq.tryHead waiting with
+    | Some asyncName when not own.IsEmpty -> Some (own |> Map.map (fun _ _ -> TyUnion [ TyApply(asyncName, []) ]))
+    | _ -> None
+
+/// Whether a function of the IR type `wanted` waits somewhere a function of `laidOut` doesn't: itself, or a function it
+/// takes or gives, in a record's field or a tag's payload. A call of a member at `wanted` then calls its version that
+/// waits (see `WaitingMember`).
+let rec waitsWhereNot (wanted: IrType) (laidOut: IrType) : bool =
+    match wanted, laidOut with
+    | IrFunction(input, output, _, waits), IrFunction(input', output', _, waits') ->
+        (waits && not waits') || waitsWhereNot input input' || waitsWhereNot output output'
+    | IrRecord fields, IrRecord fields' ->
+        fields |> List.exists (fun (name, ty) -> fields' |> List.tryFind (fst >> (=) name) |> Option.exists (snd >> waitsWhereNot ty))
+    | _ -> false
+
+/// The type of the version of a member that waits (see `WaitingMember`), where `memberTy`, the type a context without
+/// parameters declares for it, is generic in context variables of its own: `memberTy` with them holding `Async` (see
+/// `waitingBindings`). None for any other member.
+let waitingMemberType (waiting: Set<string>) (memberTy: Ty) : Ty option =
+    waitingBindings waiting memberTy |> Option.map (fun bindings -> substitute bindings memberTy)
+
 /// The IR type of `ty`, once `subst` is applied. A type variable nothing constrains (the element of `[]`, the rest of
 /// an open union that no use closes) has no value of its own at run time, since nothing can make or inspect one, so it
 /// is unit, and the rest of a union adds no tags. A function type takes the members of the contexts it requires, which

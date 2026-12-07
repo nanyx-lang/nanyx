@@ -151,9 +151,25 @@ let internal unknownMember (env: TypeEnv) (span: SourceSpan) (receiver: string o
         let fields = recordFields ty |> Option.map (Map.keys >> List.ofSeq) |> Option.defaultValue []
         NameSuggestions.unknown DiagnosticCodes.UnknownMember span missing fields memberName
 
-/// The alias `name`, defined by `info`, written without arguments: a generic one is applied to its own parameters.
-let private aliasType (name: string) (info: TypeDefInfo) : Ty =
-    TyAlias(name, info.Parameters |> List.map TyVar, info.Underlying)
+/// `written`, the arguments a use of the type `info` writes, with a storage of its own for each parameter it doesn't
+/// write, a field's declared at a dimension alone (see `TypeDefInfo.WrittenParameters`), so that each use is at storages
+/// of its own (#3984). A use that gives every parameter, as a definition the compiler writes does, is as it is.
+let private withHiddenArguments (state: InferState) (info: TypeDefInfo) (written: Ty list) : Ty list * InferState =
+    if written.Length >= info.Parameters.Length then written, state
+    else
+        let fresh, next = freshVars (List.skip info.WrittenParameters info.Parameters) state
+        written @ fresh, next
+
+/// Whether `count` arguments are what a use of the type `info` can write: those its definition writes, or all of its
+/// parameters, as a definition the compiler writes does.
+let private takesArguments (info: TypeDefInfo) (count: int) =
+    count = info.WrittenParameters || count = info.Parameters.Length
+
+/// The alias `name`, defined by `info`, written without arguments: a generic one is applied to its own parameters, and
+/// to a storage of its own for each it doesn't write.
+let private aliasType (state: InferState) (name: string) (info: TypeDefInfo) : Ty * InferState =
+    let args, next = withHiddenArguments state info (info.Parameters |> List.truncate info.WrittenParameters |> List.map TyVar)
+    TyAlias(name, args, Unifier.applyToParameters info.Parameters args info.Underlying), next
 
 /// Whether `info` defines a nominal type: one declared `protected` or `private`.
 let internal isNominal (info: TypeDefInfo) =
@@ -241,9 +257,10 @@ let internal freshAliasType (state: InferState) (name: string) (info: TypeDefInf
 /// A generic one is applied to its own parameters.
 let internal namedType (state: InferState) (name: string) (info: TypeDefInfo) : Ty * InferState =
     if isNominal info then
-        let scope, next = writtenScope state info
-        nominalType info ((info.Parameters |> List.map TyVar) @ scope @ writtenContexts info []), next
-    else aliasType name info, state
+        let args, next = withHiddenArguments state info (info.Parameters |> List.truncate info.WrittenParameters |> List.map TyVar)
+        let scope, next = writtenScope next info
+        nominalType info (args @ scope @ writtenContexts info []), next
+    else aliasType state name info
 
 /// The type definition a type name written in the module means: none for a name only an aliased import brings in,
 /// which has to be written with the alias.
@@ -400,13 +417,15 @@ let rec internal typeExprToTy (state: InferState) (typeExpr: TypeExpr) : Ty * In
                 Unifier.applyToParameters info.Parameters argTys info.Underlying, recordTypeReference typeExpr info current
             | Some info when not (isNominal info) ->
                 let current = recordTypeReference typeExpr info current
-                if info.Parameters.Length = argTys.Length then
+                if takesArguments info argTys.Length then
+                    let argTys, current = withHiddenArguments current info argTys
                     TyAlias(name, argTys, Unifier.applyToParameters info.Parameters argTys info.Underlying), current
                 else
                     TyApply(name, argTys), current
             // A context required with its arguments stays applied to them (see `FunctionContexts`).
-            | Some info when not info.IsContext && info.Parameters.Length = argTys.Length ->
-                let scope, current = writtenScope (recordTypeReference typeExpr info current) info
+            | Some info when not info.IsContext && takesArguments info argTys.Length ->
+                let argTys, current = withHiddenArguments (recordTypeReference typeExpr info current) info argTys
+                let scope, current = writtenScope current info
                 nominalType info (argTys @ scope @ writtenContexts info []), current
             | Some info -> TyApply(name, argTys), recordTypeReference typeExpr info current
             | None -> TyApply(name, argTys), current
@@ -678,6 +697,7 @@ let private readTypeDefBody (state: InferState) (name: Identifier) (modifiers: T
             { Name = name
               Home = state.Home
               Parameters = paramVars
+              WrittenParameters = paramVars.Length
               Underlying = RecursiveAliases.selfMarker paramVars
               IsNominal = false
               IsPrivate = false
@@ -927,6 +947,7 @@ let private setUpTypeDef (state: InferState) (name: Identifier) (modifiers: Type
         { Name = name
           Home = stateWithParams.Home
           Parameters = paramVars
+          WrittenParameters = paramVars.Length
           Underlying = RecursiveNominals.selfMarker
           IsNominal = isNominal
           IsPrivate = isPrivate
@@ -957,6 +978,21 @@ let private setUpTypeDef (state: InferState) (name: Identifier) (modifiers: Type
       IsNominal = isNominal
       IsPrivate = isPrivate
       Self = self }
+
+/// The storages a type's definition, made from `underlyingTy`, leaves open where a field is declared at a dimension
+/// alone, `timeout: Time`, which is a measured value of a storage of its own (see `typeExprToTy`), in the order they are
+/// written: not `own`, the variables of its parameters, scope and contexts. The type is generic in each, as in a
+/// parameter it doesn't write (#3984).
+let private hiddenStorages (own: TyVar list) (underlyingTy: Ty) : TyVar list =
+    let own = own |> List.map _.Id |> Set.ofList
+    let found = ResizeArray<TyVar>()
+    let rec visit (ty: Ty) =
+        match ty with
+        | TyMeasure(_, TyVar v) when not (own.Contains v.Id) ->
+            if not (found.Exists(fun seen -> seen.Id = v.Id)) then found.Add v
+        | _ -> Ty.fold (fun () child -> visit child) () ty
+    visit underlyingTy
+    List.ofSeq found
 
 /// Registers the type definition `setup`, made from `underlyingTy`, in `next`, the state its body was read in, with
 /// `originalTypeVars` in scope again: its symbol, its members if it is a context, and each of `selfReferences`, the
@@ -990,14 +1026,18 @@ let private finishTypeDef (originalTypeVars: Map<TypeVarKey, TyVar>) (setup: Typ
                 | TypeFieldAttribute _ -> None)
             |> Map.ofList
         | _ -> Map.empty
+    let hidden =
+        if isContextDef modifiers then []
+        else hiddenStorages (paramVars @ Option.toList scope @ Option.toList contextVariable) underlyingTy
     let info =
         { Name = name
           Home = next.Home
-          Parameters = paramVars
+          Parameters = paramVars @ hidden
+          WrittenParameters = paramVars.Length
           Underlying = underlyingTy
           IsNominal = isNominal
           IsPrivate = isPrivate
-          Variances = paramVars |> List.map (fun _ -> Invariant)
+          Variances = (paramVars @ hidden) |> List.map (fun _ -> Invariant)
           IsContext = isContextDef modifiers
           IsScoped = List.exists TypeDefModifier.isScoped modifiers
           ScopedBy = scopedBy

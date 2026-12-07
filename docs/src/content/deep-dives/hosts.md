@@ -238,8 +238,10 @@ flowchart TD
   the console host's is, takes the request from the runtime, calls the handler, and gives the runtime the response; a
   request the runtime wrote wrongly is answered with a 400 without calling the handler. The host imports the
   runtime's own `nanyx:serve`, and `nanyx run` serves any program whose module imports it (`WasmServer.serves`),
-  whatever its host: it compiles the module once, listens on `http://localhost:<port>/` with .NET's `HttpListener`,
-  and answers each request in a store and an instance of its own, on a thread of its own. An instance that traps or
+  whatever its host: it compiles the module once, listens on `http://localhost:<port>/` with .NET's `HttpListener`
+  (`SiteServer.listen`), and answers each request in a store and an instance of its own, on a thread of its own. When it
+  stops it lets go of the listener with `SiteServer.close`, which doesn't fail where, on Linux, disposing of a stopped
+  listener binds its port again and finds it taken. An instance that traps or
   exits without responding is answered with a 500, the reason goes to standard error, and the server carries on.
   It also `use`s a `KeyValue`, declared in the standard library's `nanyx/keyvalue` and re-exported by its prelude, on
   the runtime's `nanyx:keyvalue` (`nanyx.wasi/keyvalue`): the one thing the requests' instances share, which
@@ -456,8 +458,9 @@ flowchart TD
   the app is built into the server's `out/client`, and `WasmServer.serve`, given it as a `ClientSite`, answers
   `SiteServer.reloadPath` and the timeline's relay without the program and, where the program answers a 404, the client's file with
   `SiteServer.tryAnswer`. A `SourceWatcher` on the client's directories that the server doesn't depend on builds it again
-  while the server serves; the build's number counts the client's builds in the process, so it goes on rising across
-  the restarts of `nanyx run --watch`, and a page reloads after one too.
+  while the server serves; the build's number counts that client's builds in the process, by where it is built, so it
+  goes on rising across the restarts of `nanyx run --watch`, and a page reloads after one too. A build is counted once
+  what it says is written, and another client's build, or `nanyx build`'s, is not counted.
   Under `nanyx run --watch`, a served program isn't restarted but reloaded (`ReloadServer.cs`). `WasmServer.serve` gives
   the watch, through the shell's `ServedReloads`, the `ServedProgram` it serves, and a later run builds the program as
   ever but, finding a server serving, swaps its build in with `ServedProgram.Swap`, which compiles it on the server's

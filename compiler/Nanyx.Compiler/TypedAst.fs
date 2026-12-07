@@ -428,7 +428,11 @@ type FieldAttribute =
 type TypeDefInfo =
     { Name: string
       Home: ModuleOrigin
+      /// The type's parameters: those its definition writes, `WrittenParameters` of them, then a storage for each field
+      /// declared at a dimension alone, `timeout: Time`, which the type is generic in though it doesn't write it (#3984).
       Parameters: TyVar list
+      /// How many of `Parameters` the definition writes, as a use of the type writes its arguments: the first.
+      WrittenParameters: int
       Underlying: Ty
       /// Declared `protected` or `private`: a nominal type, as opposed to an alias of its shape.
       IsNominal: bool

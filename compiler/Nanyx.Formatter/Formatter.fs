@@ -682,7 +682,10 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
                 let start = match attributes with (_, _, span) :: _ when sourceText.Valid span -> span.Start | _ -> start
                 let attributeLines = [ for name, argument, span in attributes -> cat [ attributeDoc name argument span; hard ] ]
                 start, finish, fun () -> cat (attributeLines @ [ recordTypeField field; (if isPositional field then text "," else Doc.empty) ]))
-        cat [ text "("; nest (cat [ hard; sequence false body.Span.Start body.Span.End children ]); hard; text ")" ]
+        // A comment after the `(`, on its line, stays there (see `CommentPlacement.PlaceOnOpeningLine`).
+        let firstStart = match children with (childStart, _, _) :: _ -> childStart | [] -> body.Span.End
+        let afterOpening = placement.PlaceOnOpeningLine body.Span.Start firstStart
+        cat [ text "("; cat afterOpening; nest (cat [ hard; sequence false body.Span.Start body.Span.End children ]); hard; text ")" ]
 
     and importDoc (start: int) (finish: int) (items: ImportItem list) : Doc = imports.ImportDoc start finish items
 

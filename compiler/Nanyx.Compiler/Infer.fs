@@ -347,6 +347,16 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             inferExpr env state value
             |> Result.map (fun (typed, next) -> mkTypedExpr expr measured None None None, addConstraintAt value.Span typed.Type storage next)
         | _ -> Error [ Diagnostics.at DiagnosticCodes.TypeMismatch expr.Span $"'{name}' gives a value of the measured type expected of it, and none is" ]
+    // A member of a context in scope at several instances is the member of the one its arguments fit (see
+    // `MemberCallInstances`). The arguments are inferred to find it, and again as the call's.
+    | FunctionCall(name, _, args) when MemberCallInstances.ambiguous env state name ->
+        let picked =
+            match inferAll env state args with
+            | Ok (typedArgs, tried) -> MemberCallInstances.picked env tried name (inputTypeFromArgs (typedArgs |> List.map _.Type))
+            | Error _ -> None
+        match picked with
+        | Some written -> inferExprKind env (MemberCallInstances.record expr.Id written state) { expr with Kind = ContextMemberCall(written, name, args) }
+        | None -> InferCalls.inferCall inferExpr inferLambdaWithExpected env (ExpectedLiterals.intoMapEntries state expr) expr name None args
     | FunctionCall(name, spanOpt, args) -> InferCalls.inferCall inferExpr inferLambdaWithExpected env (ExpectedLiterals.intoMapEntries state expr) expr name spanOpt args
     | Lambda(args, body, _) ->
         let expectedInput, expectedReturn =
@@ -924,7 +934,7 @@ and internal inferDefValue (env: TypeEnv) (state: InferState) (expr: Expression)
                 | Error _ -> false
             match annotation.AttachedInput, Unifier.unalias typed.Type with
             | Some attached, TyFunc(input, _, _) when
-                isOpen input && Solving.unify ((input, attached, Equal, expr.Span) :: agreeing) |> Result.isOk
+                isOpen input && Solving.unifyFresh ((input, attached, Equal, expr.Span) :: agreeing) |> Result.isOk
                 ->
                 typed, addConstraintAt expr.Span input attached next
             | _ -> typed, next)

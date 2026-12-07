@@ -810,25 +810,28 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
         match qualifiedName.LastIndexOf '.' with
         | dot when dot > 0 -> Some (qualifiedName.Substring(0, dot))
         | _ -> None
-    let inScopeAs (ctx: TypeExpr) (memberName: Identifier) =
+    // Only the member itself, where it is known, or the ambient instance's: `list.loop`, attached to `list`, is not
+    // `Iterable`'s `loop` in scope for `list.fromIterable` (#3603).
+    let inScopeAs (ctx: TypeExpr) (memberName: Identifier) (symbol: SymbolId option) =
         let ctxQualifier =
             match ctx.Kind with
             | TypeName ctxName
             | TypeApply(ctxName, _) -> qualifier ctxName
             | _ -> None
+        let isMember (scheme: TypeScheme) = symbol.IsNone || scheme.Symbol = symbol
         if (TypeEnv.tryFind memberName env).IsSome then
             memberName
         else
             [ qualifier name; ctxQualifier ]
             |> List.choose id
             |> List.map (fun prefix -> $"{prefix}.{memberName}")
-            |> List.tryFind (fun qualified -> (TypeEnv.tryFind qualified env).IsSome)
+            |> List.tryFind (fun qualified -> TypeEnv.tryFind qualified env |> Option.exists isMember || isAmbientMember env state qualified)
             |> Option.defaultValue memberName
     let requiredMembers =
         contexts
         |> List.map (fun ctx ->
             let members, _ = collectContextMembers state ctx
-            ctx, members |> List.map (fun (memberName, _, _) -> inScopeAs ctx memberName))
+            ctx, members |> List.map (fun (memberName, _, symbol) -> inScopeAs ctx memberName symbol))
     let isCarried (ctx: TypeExpr) =
         match ctx.Kind with
         | TypeName ctxName
@@ -896,7 +899,7 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
                 | Some info when info.IsContext && info.IsNominal ->
                     let members, _ = collectContextMembers state ctx
                     let isOther (memberName, _, symbol: SymbolId option) =
-                        match TypeEnv.tryFind (inScopeAs ctx memberName) env with
+                        match TypeEnv.tryFind (inScopeAs ctx memberName symbol) env with
                         | Some scheme -> symbol.IsSome && scheme.Symbol <> symbol
                         | None -> false
                     if members |> List.exists isOther then Some (ctxName, info) else None

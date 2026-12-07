@@ -127,7 +127,9 @@ let aliases (keys: ContextMemberKey list) (written: (ContextMemberKey * 'a) list
     written
     |> List.choose (function
         | InstanceMember(_, memberName), value -> Some (memberName, value)
-        | (NamedMember _ | PlainMember _), _ -> None)
+        | NamedMember _, _
+        | PlainMember _, _
+        | WaitingMember _, _ -> None)
     |> List.groupBy fst
     |> List.choose (function
         | memberName, [ (_, value) ] when not (ContextMemberKey.hasPlainNamed memberName keys) -> Some (NamedMember memberName, value)

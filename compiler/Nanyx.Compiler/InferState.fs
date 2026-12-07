@@ -449,6 +449,10 @@ type InferState =
             /// The names a block import brings in, each with the qualified name of the definition or type it stands
             /// for: `zero` (or `m.zero`, under `as m`) for `money.zero`.
             BlockAliases: Map<string, string>;
+            /// The calls of a context's member by its own name where the context is in scope at several instances, by
+            /// the call's node, each with the instance its arguments fit, as a signature or a `use` writes it (see
+            /// `MemberCallInstances`).
+            MemberCallInstances: Map<NodeId, TypeExpr>;
             /// The names imports bring in that a module gives from its own blocks (see `CheckedModule.BlockReExports`),
             /// as written (`area`, or `g.area` under `as g`), each with the symbol of the definition it stands for and
             /// the name that definition is inlined under.
@@ -698,6 +702,7 @@ let emptyState =
             Origin = SourceSpan.none;
             BlockImports = [];
             BlockAliases = Map.empty;
+            MemberCallInstances = Map.empty;
             ImportedBlockNames = Map.empty;
             ImportSites = Map.empty;
             ContextInstances = Map.empty;
@@ -1021,7 +1026,7 @@ let internal annotationsAt (origin: SourceSpan) (state: InferState) : (SourceSpa
         noted
         |> List.filter (fun (_, declared, _) ->
             let others = fromThere |> List.filter (fun (_, right, _, _) -> right <> declared)
-            others.Length < fromThere.Length && Solving.unify (others @ agreeing.Value) |> Result.isOk)
+            others.Length < fromThere.Length && Solving.unifyFresh (others @ agreeing.Value) |> Result.isOk)
         |> List.map (fun (written, _, label) -> written, label)
     | None -> []
 

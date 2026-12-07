@@ -520,7 +520,7 @@ let private settleInstanceInScope (env: TypeEnv) (state: InferState) (ctxName: I
         let pairs = if instanceArgs.Length = argTys.Length then List.zip instanceArgs argTys else []
         if not pairs.IsEmpty
            && instanceArgs |> List.exists (TypeEnv.freeTyVars >> Set.isEmpty >> not)
-           && Solving.unify ((pairs |> List.map (fun (instanceArg, argTy) -> instanceArg, argTy, Equal, span)) @ Solving.agreeing state.Constraints) |> Result.isOk
+           && Solving.unifyFresh ((pairs |> List.map (fun (instanceArg, argTy) -> instanceArg, argTy, Equal, span)) @ Solving.agreeing state.Constraints) |> Result.isOk
         then Some (pairs |> List.fold (fun current (instanceArg, argTy) -> addConstraintAt span instanceArg argTy current) state)
         else None)
 
@@ -640,7 +640,9 @@ let rec private synthesizeInstance (env: TypeEnv) (state: InferState) (calleeNam
                 |> Result.bind (fun (bound, current: InferState) ->
                     let definition = definition.Value
                     let definitionTy, next = instantiate current (TypeEnv.tryFind definition env).Value
-                    // An error earlier in the module is set aside (see `Solving.agreeing`).
+                    // An error earlier in the module is set aside (see `Solving.agreeing`). Asked for each instance made from a
+                    // type's definitions, this is solved on top of what was solved lately, not afresh as `Solving.unifyFresh`
+                    // would, which costs a fifth of checking the library: its answer may depend on what was (#3705).
                     match Solving.unify ((memberTy, definitionTy, Equal, span) :: Solving.agreeing next.Constraints) with
                     | Ok _ -> Ok (bound @ [ memberName, definition, definitionTy ], addConstraintAt span memberTy definitionTy next)
                     | Error _ ->
