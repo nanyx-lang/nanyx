@@ -153,6 +153,16 @@ pass is `DeferredErrors.deferErrors`, and the backend lowers what it leaves to a
   -> if flag then x else missing(x) }` is an `(a, bool) -> a`, so each use of it is of a known type, and only one that
   takes the failing branch stops there. A generic def with an error is lowered at each type it is used at, as any is,
   each with the trap ([#2771](https://github.com/nanyx-lang/nanyx/issues/2771)).
+- **A number literal the code around it made no number keeps its default type.** In `mut n = 0` and then `n := "x"`, or
+  `if x == 0 then 1 else "s"`, the literal's own variable is made `string` by the code around it. Generalising the def
+  gives the literal its default type at the literal (`NumericLiterals.settle`), as the check once the module is solved
+  does, so that both blame the code around it, and the def's type and its uses' types agree
+  ([#3471](https://github.com/nanyx-lang/nanyx/issues/3471)).
+- **A trap stays a trap.** A rewrite after the deferral pass that inference found for the expression a trap replaced,
+  such as the definition a pipe calls, is dropped, so `"abc" \replace("b", "XX")` stops at its error rather than calling
+  `string.replace` ([#3915](https://github.com/nanyx-lang/nanyx/issues/3915)). A `mut` outside a `memory` block is
+  still a cell of its value's type, and the trap that replaces it is boxed as the cell would be when a lambda captures
+  it.
 - **A call given a value of the error type is never made.** The value is a deferred error, which stops the program
   before the call, so a context the callee requires at that type, which the type checker found no instance of, is
   passed a stand-in (`CoreIrLowerInstances.neverCalled`): `format(nope, "x")` reports `nope` where the program reaches
