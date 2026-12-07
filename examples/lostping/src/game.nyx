@@ -222,7 +222,7 @@ def spawned: [Random] Game -> Game = { game ->
 --| `game` with each obstacle moved `by` to the left, and those that have left the room gone.
 def scrolled: Game, Distance -> Game = { game, by ->
   game with (
-    obstacles = game.obstacles \map({ o -> o with (x = o.x - by) }) \filter({ o -> o.x > -60px })
+    obstacles = game.obstacles \map { o -> o with (x = o.x - by) } \filter { o -> o.x > -60px }
   )
 }
 
@@ -246,7 +246,7 @@ export def Game.step: [Random] Game, Time(int) -> Game = { game, elapsed ->
         )
       )
 
-      if moved.obstacles \any({ o -> hits(moved.robot, o) })
+      if moved.obstacles \any { o -> hits(moved.robot, o) }
         then moved with (phase = #over(0ms), best = max(moved.best, Game.score(moved)))
         else moved
     | #over(since) -> game with (phase = #over(since + t))
@@ -255,10 +255,9 @@ export def Game.step: [Random] Game, Time(int) -> Game = { game, elapsed ->
 
 --| `game` after each of `count` steps of `each`, with obstacles drawn from the seed `seed`.
 def stepped: Game, Time(int), int, int -> Game = { game, each, count, seed ->
-  random.seeded(
-    seed
-    { list.fold(list.replicate(each, count = count), game, { g, t -> Game.step(g, t) }) }
-  )
+  random.seeded(seed) {
+    list.replicate(each, count = count) \fold(game) { g, t -> Game.step(g, t) }
+  }
 }
 
 @test
@@ -320,11 +319,11 @@ def `obstacles come at the room's edge, at least 240px apart, the same for the s
 
   def game = run(7)
   assert(game.obstacles == run(7).obstacles)
-  assert(list.length(game.obstacles) > 1)
+  assert(game.obstacles.length > 1)
 
-  def xs = game.obstacles \map({ o -> o.x })
-  def gaps = list.zip(xs, list.skip(xs, 1)) \map({ (a, b) -> b - a })
-  assert(gaps \all({ gap -> gap >= 240px }))
+  def xs = game.obstacles \map { .x }
+  def gaps = xs \zip(xs \skip(1)) \map { (a, b) -> b - a }
+  assert(gaps \all { gap -> gap >= 240px })
 }
 
 @test
