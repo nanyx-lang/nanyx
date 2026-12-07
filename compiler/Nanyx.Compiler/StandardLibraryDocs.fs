@@ -55,13 +55,9 @@ let private entryOf (export: Export) : Entry =
       Doc = export.Doc
       Members = export.Members }
 
-/// A name written as source writes it: an operator in backticks, after the type it is attached to if it is, as
-/// `` `==` `` or `` int.`+` ``, and the prelude's sequence type by its alias, `seq.map` (see `Seqs`).
-let private writtenName (name: string) =
-    let name = Seqs.shownName name
-    let at = name.LastIndexOf '.'
-    let qualifier, own = if at > 0 then name.Substring(0, at + 1), name.Substring(at + 1) else "", name
-    if Regex.IsMatch(own, @"^[A-Za-z_][A-Za-z0-9_]*$") then name else $"{qualifier}`{own}`"
+/// A name written as source writes it (see `CodeNames.written`), as `` `==` `` or `` int.`+` ``, and the prelude's
+/// sequence type by its alias, `seq.map` (see `Seqs`).
+let private writtenName (name: string) = CodeNames.written (Seqs.shownName name)
 
 /// `text` as inline code: in double backticks, with a space inside each, if it has a backtick of its own.
 let private code (text: string) =
@@ -117,7 +113,7 @@ let private typeSignature (typed: TypedModule) (symbol: Symbol) (info: TypeDefIn
             let types = Unifier.tysToDisplayStringsIn typeDefs Source (List.map snd written)
             // A context's associated types come first, as it declares them (see `AssociatedTypes`).
             let associated = info.AssociatedTypes |> List.map (fun name -> $"  {name}: type")
-            let lines = associated @ List.map2 (fun (name, _) ty -> $"  {writtenName name}: {ty}") written types
+            let lines = associated @ List.map2 (fun (name, _) ty -> $"  {Names.written name}: {ty}") written types
             "(\n" + String.concat "\n" lines + "\n)"
         | _ -> Unifier.tyToDisplayStringIn typeDefs Source shape
     fst (Definition.writtenTypeDefinition None writeShape symbol info true)
@@ -236,7 +232,7 @@ let private render (moduleDoc: string option) (exports: (Entry * string) list) =
     let entry (export: Entry, _) =
         let members =
             export.Members
-            |> List.choose (fun (name, doc) -> doc |> Option.map (fun doc -> $"- {code (writtenName name)}: {indented 2 doc}"))
+            |> List.choose (fun (name, doc) -> doc |> Option.map (fun doc -> $"- {code (Names.written name)}: {indented 2 doc}"))
         [ $"## {code (headingName export.Name)}"
           $"```nanyx fragment\n{export.Written}\n```"
           yield! Option.toList export.Doc

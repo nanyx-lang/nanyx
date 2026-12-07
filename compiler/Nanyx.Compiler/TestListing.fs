@@ -1,7 +1,5 @@
 namespace NyxCompiler
 
-open System.Text.RegularExpressions
-
 /// The tests of a package or a script as an editor lists them without running them: what `nanyx test --list` lists,
 /// read from a check of the test build, with no WebAssembly made. A check reuses the modules this process has checked
 /// already (see `Library.checkedSourceFiles`), so listing again after a save checks only what the save changed.
@@ -10,15 +8,10 @@ module TestListing =
     /// error that can't be deferred, there are none.
     type Listing = { Built: bool; Tests: Test list }
 
-    let private plainIdentifier = Regex "^[A-Za-z_][A-Za-z0-9_]*$"
-
     /// A test's full name as the runner shows it and `--test` takes it: its module's name, then its own, in backticks
     /// unless it is a plain name, as geometry.`adds points`.
     let fullName (moduleName: string) (name: string) =
-        let written =
-            if plainIdentifier.IsMatch name && not (Parser.Program.Keywords.reserved.Contains name) then name
-            else $"`{name}`"
-        $"{moduleName}.{written}"
+        $"{moduleName}.{Parser.Program.CodeNames.written name}"
 
     /// The full name of a row of a test marked `@test(#cases(rows))`, `number` from 1, as the runner shows it and
     /// `--test` takes it: the test's, then the number in brackets, as geometry.`polish notation` [2].

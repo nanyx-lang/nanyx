@@ -115,11 +115,11 @@ let private withContextsAt (typed: TypedModule) (symbol: Symbol) (ty: Ty) : Ty *
 let private declared (symbol: Symbol) (typeWritten: string) =
     match Signatures.patternDeclaration symbol.Name typeWritten, symbol.Kind with
     | Some pattern, _ -> pattern
-    | None, TopLevelValue -> $"def {symbol.Name}: {typeWritten}"
+    | None, TopLevelValue -> $"def {CodeNames.written symbol.Name}: {typeWritten}"
     | None, LocalValue
     | None, Parameter
     | None, PatternVariable
-    | None, ContextMember -> $"{symbol.Name}: {typeWritten}"
+    | None, ContextMember -> $"{Names.written symbol.Name}: {typeWritten}"
     | None, ImportedModule
     | None, TypeDefinition
     | None, UnitOfMeasure -> typeWritten

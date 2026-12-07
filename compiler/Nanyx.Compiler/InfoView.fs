@@ -234,7 +234,7 @@ let private lambdaHeading (source: string) (around: Expression list) (lambda: Ex
     | None, Lambda(_, body, _) when isMemoryBlock ->
         let named =
             match body.Kind with
-            | ContextNames(names, _) -> names |> List.map (fun (name, _, _) -> $"context {name}")
+            | ContextNames(names, _) -> names |> List.map (fun (name, _, _) -> $"context {CodeNames.written name}")
             | _ -> []
         { Label = Some MemoryCells.memoryFunction
           Code = if named.IsEmpty then "{ … }" else $"""{{ {String.concat ", " named} -> … }}""" },
@@ -364,7 +364,7 @@ let private defHeading (name: Identifier) : Heading =
       Code =
         match Signatures.patternName name with
         | Some tags -> $"{PatternSyntax.keyword} {tags}"
-        | None -> $"def {name}" }
+        | None -> $"def {CodeNames.written name}" }
 
 /// The module's scope, with no names or contexts yet: headed by the name its `module` declaration gives it, if any.
 let private moduleScope (syntax: Module) : Scope =
