@@ -126,7 +126,19 @@ other share a store, so a script's keeps every test.
 A function's definition added to a file reaches nothing, since nothing calls it until a function that does changes.
 Lines added between items reach nothing either, since no item's text changes. A comment inside a function is part of
 its text, so it reaches the tests that ran the function. `--impacted` records coverage, as `--coverage` does, so each
-test that runs is kept again, and with `--watch` each run is told from the last.
+test that runs is kept again, and with `--watch` each run is told from the last:
+
+```mermaid
+flowchart TD
+  build["Check and build the tests, with coverage points"] --> pick["Choose the tests a change reaches, by what the store says each last ran<br/>(CoverageStore.impacted)"]
+  pick --> run["Run them, keeping what each ran"]
+  run --> save["Save it in the store, .nanyx/coverage/coverage.json<br/>(CoverageSession.Save)"]
+  save --> wait["--watch: wait for a change"]
+  wait -->|a file changes| build
+```
+
+A change while the tests run stops the run, and the store keeps what the tests that ended ran before the next run
+starts.
 
 ## Coverage carried
 

@@ -1,13 +1,13 @@
 ---
 title: "Compilation"
-description: "What the backend compiles, how constraints are solved and errors deferred, the binary format, and how the docs examples are tested"
+description: "What the backend compiles, how constraints are solved and errors deferred, the binary format, how the docs examples are tested, and how the docs draw diagrams"
 order: 1
 ---
 
 This section says how the compiler and its tools work today. What is still open, undecided or planned is in
 [Work in progress](../work-in-progress/workstreams), where each workstream has a page. This page covers what the
 WebAssembly backend compiles, how the type checker solves constraints and defers errors, the binary format the backend
-writes, and how the docs' examples are tested; the compilation
+writes, how the docs' examples are tested, and how the docs draw diagrams; the compilation
 workstream's own page is [Compilation](../work-in-progress/compilation).
 
 # What the backend compiles
@@ -15,7 +15,30 @@ workstream's own page is [Compilation](../work-in-progress/compilation).
 The parser, type checker, WebAssembly backend and runtime are libraries; the `nanyx` CLI is the only executable
 (see [The `nanyx` command](../standard-tools/command-line)). The backend lowers a typed module to the core IR (see
 [Memory management](./memory-management#core-ir)), writes WebAssembly text from it, and `WasmBinary.fs` assembles the
-text to the binary format for `nanyx build` and `nanyx wasm` (below).
+text to the binary format for `nanyx build` and `nanyx wasm` (below). The main steps, with the module or function that
+takes each:
+
+```mermaid
+flowchart TD
+  source([A module's source]) --> parse["Parse: lexer, layout, parser<br/>(Nanyx.Parser)"]
+  parse --> imports["Check the modules it imports"]
+  imports --> desugar["Desugar: workflows, patterns, defaults"]
+  desugar --> infer["Type-check, solving constraints<br/>(InferModule)"]
+  infer --> link["Inline the imports' definitions<br/>(ModuleLinking)"]
+  link --> lint["Run the linters, if it has no errors<br/>(Linters.run)"]
+  lint --> lift["Lift lambdas out<br/>(LambdaLifting)"]
+  lift --> lower["Lower to the core IR<br/>(CoreIrLowerModule)"]
+  lower --> inline["Inline calls<br/>(CoreIrInline)"]
+  inline --> reach["Keep what the start or exports reach<br/>(CoreIrReach)"]
+  reach --> count["Count references<br/>(CoreIrCounting, CoreIrReuse)"]
+  count --> emit["Write WebAssembly text, which nanyx run runs<br/>(CoreIrEmit)"]
+  emit --> wasm(["Assemble the .wasm of nanyx build and nanyx wasm<br/>(WasmBinary)"])
+```
+
+The compile ends with the linters (`Compiler.compileChecked`), which read the type-checked module and report what they
+find, but change nothing in it. The backend reads that module, a `TypedModule`, from **Lift lambdas out** on
+(`CodeGen.transpileTypedModuleWithOptions`). A caller that stops at errors, as `nanyx run` does, stops before the
+backend when a linter's rule is configured as an error.
 
 - Top-level `def` values are exported as wasm functions, except one that declares contexts (see
   [Context calls](./context-calls)). Top-level expressions (and the `@entry` definition) run from a WebAssembly start
@@ -153,6 +176,16 @@ pass is `DeferredErrors.deferErrors`, and the backend lowers what it leaves to a
   -> if flag then x else missing(x) }` is an `(a, bool) -> a`, so each use of it is of a known type, and only one that
   takes the failing branch stops there. A generic def with an error is lowered at each type it is used at, as any is,
   each with the trap ([#2771](https://github.com/nanyx-lang/nanyx/issues/2771)).
+- **A number literal the code around it made no number keeps its default type.** In `mut n = 0` and then `n := "x"`, or
+  `if x == 0 then 1 else "s"`, the literal's own variable is made `string` by the code around it. Generalising the def
+  gives the literal its default type at the literal (`NumericLiterals.settle`), as the check once the module is solved
+  does, so that both blame the code around it, and the def's type and its uses' types agree
+  ([#3471](https://github.com/nanyx-lang/nanyx/issues/3471)).
+- **A trap stays a trap.** A rewrite after the deferral pass that inference found for the expression a trap replaced,
+  such as the definition a pipe calls, is dropped, so `"abc" \replace("b", "XX")` stops at its error rather than calling
+  `string.replace` ([#3915](https://github.com/nanyx-lang/nanyx/issues/3915)). A `mut` outside a `memory` block is
+  still a cell of its value's type, and the trap that replaces it is boxed as the cell would be when a lambda captures
+  it.
 - **A call given a value of the error type is never made.** The value is a deferred error, which stops the program
   before the call, so a context the callee requires at that type, which the type checker found no instance of, is
   passed a stand-in (`CoreIrLowerInstances.neverCalled`): `format(nope, "x")` reports `nope` where the program reaches
@@ -239,3 +272,27 @@ page's **Run in the playground** link opens it so, and checks it prints what its
 
 The repository's `README.md` follows the same rules as a page: its ` ```nanyx ` blocks are compiled, run and checked
 for formatting as the pages' are.
+
+# Diagrams
+
+A block fenced ` ```mermaid ` on a docs page is a [Mermaid](https://mermaid.js.org) diagram, as the one at the top of
+this page is. The build leaves its source on the page as a code block (`docs/site/diagrams.mjs`), and the browser draws
+it there in the site's colours, light or dark as the page is (`docs/src/lib/diagrams.ts`). Mermaid, whose version
+`docs/package.json` pins, is loaded only on a page that has a diagram, once the page has loaded; without scripts, the
+reader sees the source. It lays a diagram out with dagre (`docs/site/diagram-config.mjs`): its default, ELK, would load
+1.5 MB more script. The tests of the docs' examples, the formatter's and the parser's corpus read only
+` ```nanyx ` blocks, so they leave a diagram alone.
+
+A diagram shows how something works today, so draw it from the code it is about, not from the prose around it, and
+change it with that code. Name the module or function that takes each step, in brackets on its own line
+(`<br/>`), as the prose does. Keep it small enough to read on a phone: a `flowchart TD` of a dozen nodes or fewer,
+labels of a few words, and no more than two or three nodes side by side.
+
+`docs/site/diagrams-test.mjs` draws every diagram on every page with that Mermaid, in headless Chromium, and lists any
+that doesn't parse or draw by its page and line. From `docs/`, with the site's dependencies installed:
+
+```bash
+node site/diagrams-test.mjs
+```
+
+It needs no build of the site. The Compiler workflow's Browser test job runs it.

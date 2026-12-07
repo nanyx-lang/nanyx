@@ -323,7 +323,7 @@ let internal inferMatch
         // An arm for a tag the scrutinee's closed union doesn't have can never match: it is reported, and the arms
         // are not typed, so the tag it names isn't added to the union as well. So is one that reads a payload with named
         // fields by position, at the pattern, not wherever the arms' union would meet the scrutinee's.
-        errors <- UnknownTagArms.ofArms resolvedScrutineeTypes arms @ PayloadFieldArms.ofArms resolvedScrutineeTypes arms
+        errors <- RepeatedBinders.ofArms arms @ UnknownTagArms.ofArms resolvedScrutineeTypes arms @ PayloadFieldArms.ofArms resolvedScrutineeTypes arms
         let mutable scrutineeOverrides: Map<int, Ty> = Map.empty
         for (index, scrutineeTy) in scrutineeTypes |> List.indexed do
             // The arms describe the scrutinee's union, payloads included (`ArmUnion`). With a catch-all arm they
