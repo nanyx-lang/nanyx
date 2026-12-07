@@ -924,7 +924,7 @@ and internal inferDefValue (env: TypeEnv) (state: InferState) (expr: Expression)
                 | Error _ -> false
             match annotation.AttachedInput, Unifier.unalias typed.Type with
             | Some attached, TyFunc(input, _, _) when
-                isOpen input && Solving.unify ((input, attached, Equal, expr.Span) :: agreeing) |> Result.isOk
+                isOpen input && Solving.unifyFresh ((input, attached, Equal, expr.Span) :: agreeing) |> Result.isOk
                 ->
                 typed, addConstraintAt expr.Span input attached next
             | _ -> typed, next)
