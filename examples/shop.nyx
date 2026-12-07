@@ -127,7 +127,7 @@ def discount: list(Priced) -> GBP = { lines ->
 
 def printLines: [Console] list(Priced) -> () = { lines ->
   for lines | line ->
-    println("{line.name:<20}{line.qty:>4} x {printMoney(line.each):>6}{printMoney(line.cost):>8}")
+    println("{line.name:<20}{line.qty:>4} x {printMoney(line.each):>7}{printMoney(line.cost):>9}")
 }
 
 def printReceipt: [Console] string, list(Priced) -> () = { customer, lines ->
@@ -136,9 +136,9 @@ def printReceipt: [Console] string, list(Priced) -> () = { customer, lines ->
   println(rule(43))
   printLines(lines)
   println(rule(43))
-  println("{"Subtotal":<34}{printMoney(subtotal(lines)):>8}")
-  if off > 0p then println("{"Bulk discount":<34}{"-{printMoney(off)}":>8}")
-  println("{"Total ({itemCount(lines)} items)":<34}{printMoney(subtotal(lines) - off):>8}")
+  println("{"Subtotal":<34}{printMoney(subtotal(lines)):>9}")
+  if off > 0p then println("{"Bulk discount":<34}{"-{printMoney(off)}":>9}")
+  println("{"Total ({itemCount(lines)} items)":<34}{printMoney(subtotal(lines) - off):>9}")
 
   println("")
 }
@@ -259,7 +259,7 @@ def takings = [12gbp, 30gbp, 41gbp, 25gbp, 18gbp, 52gbp, 47gbp, 22gbp, 15gbp, 33
 
 def printHours: [Console] int, list(GBP) -> () = { opening, amounts ->
   for amounts, opening.. | amount, hour ->
-    println("{hour:>3}:00 {printMoney(amount):>3} {bar(amount // 3gbp)}")
+    println("{hour:>3}:00 {printMoney(amount):>4} {bar(amount // 3gbp)}")
 }
 
 -- The hour, from `opening`, that took the most: the first, if several did.
