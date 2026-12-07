@@ -1249,8 +1249,8 @@ To fix it, rename or remove one of the definitions.
 
 # NYX0114: Not a built-in type
 
-A type is written `Int`, `Float`, `Bool` or `Char`, or `unit` or `Unit`. Those are not types: the built-in types are
-`int`, `float`, `bool` and `char`, and the type of `()` is written `()`. An editor offers to write the right name.
+A type is written `Int`, `Float`, `Bool`, `Char` or `String`, or `unit` or `Unit`. Those are not types: the built-in types
+are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), and the type of `()` is written `()`. An editor offers to write the right name.
 
 ```nanyx
 def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: write 'int'

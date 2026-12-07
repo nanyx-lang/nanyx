@@ -107,7 +107,9 @@ Each entry also keeps:
 - the hash of what the project is built with besides its own files: the compiler's version, the manifest and the
   lockfile, and every file of a dependency's code (`DependenciesOf`).
 
-A package's store keeps only the tests the package has, so a test renamed or deleted is dropped. Scripts beside each
+The store is written once a run ends, and also when a run is stopped part way, as a watch stops one when a file
+changes: the tests that ended have shown their results, so what they ran is kept, and the next run tells what reaches
+them from it. A test the stop interrupted keeps what its run before ran. A package's store keeps only the tests the package has, so a test renamed or deleted is dropped. Scripts beside each
 other share a store, so a script's keeps every test.
 
 ## What a change reaches

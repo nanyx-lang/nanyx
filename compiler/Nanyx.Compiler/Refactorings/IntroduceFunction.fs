@@ -156,9 +156,9 @@ let at
                 let parameterList =
                     match parameters with
                     | [] -> "()"
-                    | _ -> parameters |> List.map (fun symbol -> if isCell symbol then $"mut {symbol.Name}" else symbol.Name) |> String.concat ", "
+                    | _ -> parameters |> List.map (fun symbol -> if isCell symbol then $"mut {CodeNames.written symbol.Name}" else CodeNames.written symbol.Name) |> String.concat ", "
                 let call =
-                    let arguments = parameters |> List.map (fun symbol -> if isCell symbol then $"mut {symbol.Name}" else symbol.Name)
+                    let arguments = parameters |> List.map (fun symbol -> if isCell symbol then $"mut {CodeNames.written symbol.Name}" else CodeNames.written symbol.Name)
                     $"""{name}({String.concat ", " arguments})"""
                 let selectedText = SourceSpan.textIn source selection
                 // The function's body, written as its lines are, and what the selection becomes.
@@ -168,9 +168,9 @@ let at
                     | SelectedStatements _, [] ->
                         let ends = match (List.last run).Kind with DefStatement _ -> "\n()" | _ -> ""
                         selectedText + ends, call
-                    | SelectedStatements _, [ single ] -> $"{selectedText}\n{single.Name}", $"def {single.Name} = {call}"
+                    | SelectedStatements _, [ single ] -> $"{selectedText}\n{CodeNames.written single.Name}", $"def {CodeNames.written single.Name} = {call}"
                     | SelectedStatements _, several ->
-                        let names = several |> List.map (fun symbol -> symbol.Name) |> String.concat ", "
+                        let names = several |> List.map (fun symbol -> CodeNames.written symbol.Name) |> String.concat ", "
                         $"{selectedText}\n({names})", $"def ({names}) = {call}"
                 // The def, with each line after its first indented by `indent`.
                 let defText (indent: string) =

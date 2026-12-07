@@ -325,6 +325,26 @@ export function reportedTests(impacted: string[] | undefined, all: string[], inc
   return (impacted ?? all).filter((name) => included === undefined || included(name));
 }
 
+/** An item of a tree, such as a test item, as far as `isUnder` reads it. */
+export interface Nested {
+  readonly id: string;
+  readonly parent: Nested | undefined;
+}
+
+/**
+ * Whether `item` is one of the items whose IDs are `chosen`, or is under one, by its parents: as an item a run's request
+ * includes is. It goes by IDs, which stay the same when the tests are listed again, not by the request's items, which
+ * a listing replaces, so that a run asked for before a listing still includes the tests it lists.
+ */
+export function isUnder(item: Nested | undefined, chosen: ReadonlySet<string>): boolean {
+  for (let at = item; at; at = at.parent) {
+    if (chosen.has(at.id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * The ID VS Code itself gives a test item, which its own commands name items by: the controller's ID, then the IDs of
  * the item's parents and its own, `path`, from the top, each after a NUL. It isn't part of VS Code's API, so a command

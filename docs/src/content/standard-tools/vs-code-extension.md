@@ -633,7 +633,7 @@ or doesn't start the continuous run within a few seconds, live tests start all t
 results show in the view either way.
 
 A continuous run on less than the package, such as one test or one module, reports only the tests it was turned on
-for. The task still runs every test the change reaches, so the coverage marks of the others are kept up to date, but
+for, those under it as the view lists them when the run starts, a test added since included. The task still runs every test the change reaches, so the coverage marks of the others are kept up to date, but
 their results in the view stay as they were. The Run profile and **Run with Coverage** can each run continuously;
 Debug can't. With `nanyx.testing.coverage` off, or a compiler older than 0.79.0, which can't tell what a change
 reaches, each save runs every test of the script or package.
@@ -651,9 +651,10 @@ A run of tests from the Testing view, or from live mode, records which lines eac
 
 A line with nothing to run, such as a comment or a type, has no mark. A line is marked by the innermost places on it a
 test may run: the arm of a `match` on it, not the `match` around it. The marks show what each test's latest run that
-recorded coverage ran, so after a run of one test, the other tests' marks stay as they were. A file's marks are taken
-down when you edit it, as its lines no longer line up, and come back with the next run that reports it, as live mode's
-does on save. A run gives every test's last coverage, as the project keeps it, moved with its code, so a test that
+recorded coverage ran, so after a run of one test, the other tests' marks stay as they were. While you edit a file, its marks are stale: they show what the tests ran before the edit, so they're drawn
+hatched, striped across, and move with the text, a line you replace losing its mark. Hovering a line with a hatched
+mark says so. They're drawn afresh when the next run reports the file, as live tests' run does on save. VS Code shows
+a mark's hover over the line's text, not over the gutter. A run gives every test's last coverage, as the project keeps it, moved with its code, so a test that
 didn't run again keeps its marks where its code is now (needs compiler 0.79.0 or later; with an older one, only the
 tests that ran since a file's code changed mark it). **Nanyx: Show or hide test coverage** shows or hides the marks.
 
