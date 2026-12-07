@@ -15,7 +15,7 @@ export type Casing = #camel | #pascal | #kebab | #snake | #title | #sentence
 def word = Regex.parse('[A-Z]?[a-z0-9]+|[A-Z]+') \orCrash("bad pattern")
 
 def splitWords: string -> list(string) = { input ->
-  input \Regex.findAll(word) \map { m -> m.text } \toList
+  input \Regex.findAll(word) \map { .text } \toList
 }
 
 def capitalize: string -> string = { word ->
@@ -26,8 +26,8 @@ def capitalize: string -> string = { word ->
 
 export def rejoin: list(string), Casing -> string = { words, casing ->
   match casing
-    | #kebab -> words \map { s -> s \lowercase } \string.join("-")
-    | #snake -> words \map { s -> s \lowercase } \string.join("_")
+    | #kebab -> words \map { \lowercase } \string.join("-")
+    | #snake -> words \map { \lowercase } \string.join("_")
     | #pascal -> words \map(capitalize) \string.join("")
     | #title -> words \map(capitalize) \string.join(" ")
     | #camel ->
@@ -38,7 +38,7 @@ export def rejoin: list(string), Casing -> string = { words, casing ->
       match words
         | [] -> ""
         | [first, ...rest] -> capitalize(first) ++ " " ++ rest
-          \map { s -> s \lowercase }
+          \map { \lowercase }
           \string.join(" ")
 }
 
