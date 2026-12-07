@@ -152,6 +152,11 @@ module Intrinsics =
     let boxNew = prefix + "box_new"
     let boxGet = prefix + "box_get"
     let boxSet = prefix + "box_set"
+    /// A new lazy value's cell holding a value (see `LazyCells`), the value it holds, and the cell changed to hold
+    /// another, which gives up the one it held.
+    let lazyNew = prefix + "lazy_new"
+    let lazyGet = prefix + "lazy_get"
+    let lazySet = prefix + "lazy_set"
     /// A new mutable array of a list's elements (see `MutableArrays`), its elements as a list, its length and its
     /// element at an index, as for an array, and its element at an index changed, which gives up the one it held. The
     /// standard library checks each index is in range.
@@ -329,6 +334,9 @@ module Intrinsics =
           boxNew, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, Boxes.ofType element, []); Symbol = None; ProvidedBy = None }
           boxGet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(Boxes.ofType element, element, []); Symbol = None; ProvidedBy = None }
           boxSet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Boxes.ofType element; element ], unitTy, []); Symbol = None; ProvidedBy = None }
+          lazyNew, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, LazyCells.ofType element, []); Symbol = None; ProvidedBy = None }
+          lazyGet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(LazyCells.ofType element, element, []); Symbol = None; ProvidedBy = None }
+          lazySet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ LazyCells.ofType element; element ], unitTy, []); Symbol = None; ProvidedBy = None }
           marrayOfList, { Quantified = set [ elementVar.Id ]; Type = TyFunc(listOf element, MutableArrays.ofType element, []); Symbol = None; ProvidedBy = None }
           marrayToList, { Quantified = set [ elementVar.Id ]; Type = TyFunc(MutableArrays.ofType element, listOf element, []); Symbol = None; ProvidedBy = None }
           marrayLength, { Quantified = set [ elementVar.Id ]; Type = TyFunc(MutableArrays.ofType element, intTy, []); Symbol = None; ProvidedBy = None }

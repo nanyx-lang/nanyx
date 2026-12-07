@@ -4,10 +4,11 @@ description: "Lazy(a): a pure value worked out the first time it is read, and ke
 order: 42
 ---
 
-> **Status: decided; not built.** The stages:
+> **Status: decided; the type built.** The stages:
 >
 > 1. `Lazy(a)`, with `Lazy.of`, `Lazy.ready` and `Lazy.value`, [#3901](https://github.com/nanyx-lang/nanyx/issues/3901):
->    open.
+>    built ([prelude: lazy values](../stdlib/prelude-lazy), and its representation in
+>    [Memory management](../deep-dives/memory-management)).
 > 2. A lazy value that refers to itself is a compile error, [#3903](https://github.com/nanyx-lang/nanyx/issues/3903):
 >    open.
 > 3. `lazy! e` for `Lazy.of({ e })`, [#3902](https://github.com/nanyx-lang/nanyx/issues/3902): open, with its
@@ -103,7 +104,7 @@ is `Lazy.of { e }`.
 
 # Representation
 
-The first version ([#3901](https://github.com/nanyx-lang/nanyx/issues/3901)):
+Built ([#3901](https://github.com/nanyx-lang/nanyx/issues/3901)):
 
 - **A built-in cell.** The type checker has a built-in `lazycell(s)`, declared as `box(a)` is (`Boxes`), with
   intrinsics to make, read and write one. None requires a context. The prelude declares

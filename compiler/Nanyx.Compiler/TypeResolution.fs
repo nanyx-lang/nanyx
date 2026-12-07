@@ -64,6 +64,7 @@ let internal isBuiltInTypeName (name: string) =
     || name = Maps.storeName
     || Arrays.isTypeName name
     || Boxes.isTypeName name
+    || LazyCells.isTypeName name
     || MutableArrays.isTypeName name
     || TypeValues.isTypeName name
     || TypeValues.isDescriptionType name
@@ -365,6 +366,8 @@ let rec internal typeExprToTy (state: InferState) (typeExpr: TypeExpr) : Ty * In
             Arrays.ofType argTys.[0], current
         elif Boxes.isTypeName name && argTys.Length = 1 then
             Boxes.ofType argTys.[0], current
+        elif LazyCells.isTypeName name && argTys.Length = 1 then
+            LazyCells.ofType argTys.[0], current
         elif MutableArrays.isTypeName name && argTys.Length = 1 then
             MutableArrays.ofType argTys.[0], current
         elif TypeValues.isTypeName name && argTys.Length = 1 && (tryFindTypeDef name current).IsNone then
