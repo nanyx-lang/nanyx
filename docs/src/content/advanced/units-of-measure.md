@@ -151,6 +151,33 @@ what its result is, as an [`@extern`](../tour/attributes#extern) has, writes a s
 type, in its result ([NYX0293](../standard-tools/errors#nyx0293)). A constrained dimension is written without a storage,
 `Bytes`, since it has only one ([NYX0294](../standard-tools/errors#nyx0294)).
 
+A type whose field is declared at a dimension alone is generic in that field's storage, as in a parameter it doesn't
+write. Each value of it has a storage of its own, in its own module and in any that imports it:
+
+```nanyx
+type Request = (url: string, timeout: Time)
+
+def quick = Request(url = "a", timeout = 3s)
+def slow = Request(url = "b", timeout = 1.5s)
+println(quick.timeout)
+println(slow.timeout)
+-- 3s
+-- 1500ms
+```
+
+The type is written without its storage, `Request`, wherever nothing names it. A function that needs a context of it,
+as one that prints the field does, writes it as the type's last argument, and requires the context there:
+
+```nanyx fragment
+def describe: [ToString(a)] Request(a) -> string = { r -> "{r.url} times out after {r.timeout}" }
+```
+
+Hover and messages write the storage the same way, only where a context names it. A function that prints the field
+with its type left out is inferred to be one of these, but can't yet be compiled
+([#3986](https://github.com/nanyx-lang/nanyx/issues/3986)), and one written with the storage prints the field as a
+count of its storage unit, `3000000000ns`, rather than `3s`, until
+[#3987](https://github.com/nanyx-lang/nanyx/issues/3987).
+
 # Arithmetic
 
 `+`, `-` and the comparisons take two values of one dimension, and `*` and `/` scale one by a plain number of its

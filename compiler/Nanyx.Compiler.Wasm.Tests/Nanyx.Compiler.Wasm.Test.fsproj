@@ -402,6 +402,7 @@
     <Compile Include="Features\Units\DbgMeasuredValueTests.fs" />
     <Compile Include="Features\Units\RunDimensionToStringTests.fs" />
     <Compile Include="Features\Units\RunDimensionDivisionTests.fs" />
+    <Compile Include="Features\Units\RunDimensionFieldTests.fs" />
     <Compile Include="Features\Units\RunDerivedUnitTests.fs" />
     <Compile Include="Features\Units\RunAttachedMeasuredOperatorTests.fs" />
     <Compile Include="Features\Units\RunMeasuredDescriptionTests.fs" />
