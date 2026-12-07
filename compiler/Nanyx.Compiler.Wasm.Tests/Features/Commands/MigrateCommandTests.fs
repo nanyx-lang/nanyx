@@ -40,11 +40,11 @@ formatter = (lineWidth = 80)
     Assert.DoesNotContain("#!", migrated)
     Assert.EndsWith(
         """
-def greet = { name -> println("Hello, " ++ name ++ "!") }
+def greet = { name -> println("Hello, {name}!") }
 
 @entry
 def main = {
-  list.fold(["Ada", "Grace", "Barbara"], (), { _, name -> greet(name) })
+  for ["Ada", "Grace", "Barbara"] | name -> greet(name)
 }
 """,
         migrated)

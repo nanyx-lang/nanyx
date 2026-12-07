@@ -15,7 +15,7 @@ module money =
   export def Money.toString: Money -> string = { m ->
     def pounds = m.pence // 100
     def rest = m.pence % 100
-    if rest < 10 then "£{pounds}.0{rest}" else "£{pounds}.{rest}"
+    "£{pounds}.{rest:02}"
   }
 
 import money
@@ -23,6 +23,6 @@ import money
 def tea: Money = Money.new(250)
 def cake: Money = Money.new(305)
 
-def total: Money = Money.add(tea, cake)
+def total: Money = tea \add(cake)
 
-println("Tea and cake: " ++ Money.toString(total))
+println("Tea and cake: {total}")

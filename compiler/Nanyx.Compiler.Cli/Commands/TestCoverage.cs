@@ -29,6 +29,22 @@ internal static partial class CliCommands
         /// <summary>Each point, by the number the build gives it: its file, and its number in its file.</summary>
         public List<(string File, int Index)> Numbered { get; } = [];
 
+        /// <summary>Where each file's points start and end in its text, in the order of <see cref="Files"/>'s.</summary>
+        public Dictionary<string, List<(int Start, int End)>> Offsets { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The text of each file with points, its line endings made <c>\n</c>, as the parser reads it.</summary>
+        public Dictionary<string, string> Texts { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Each file with points as the coverage store compares it (see <c>CoverageStore.fileOf</c>).</summary>
+        public FSharpMap<string, CoverageFile> Sources { get; set; } = MapModule.Empty<string, CoverageFile>();
+
+        /// <summary>The point of <paramref name="file"/> that starts and ends where given, if it has one: its number in the file.</summary>
+        public int? IndexAt(string file, int start, int end)
+        {
+            var index = Offsets.TryGetValue(file, out var offsets) ? offsets.IndexOf((start, end)) : -1;
+            return index < 0 ? null : index;
+        }
+
         /// <summary>The points <paramref name="ran"/>, numbers the build gives them, by file, each file's in order.</summary>
         public SortedDictionary<string, SortedSet<int>> ByFile(IEnumerable<int> ran)
         {
@@ -55,13 +71,13 @@ internal static partial class CliCommands
     /// </summary>
     private static CoveragePoints CoveragePointsOf(FSharpList<string> files, TypedModule typed, string? root)
     {
+        var texts = new Dictionary<string, string>();
         var parsed = files
             .Where(File.Exists)
-            .Select(file => Nanyx.LargeStack.run(FuncConvert.FromFunc(() => Api.parseModuleFile(file, SharedFiles.readText(file)))))
-            .Where(result => result.IsOk)
-            .Select(result => result.ResultValue);
-        var spans = CodeGen.coveragePoints(files, typed, ListModule.OfSeq(parsed)).ToList();
-        var texts = new Dictionary<string, string>();
+            .Select(file => (File: file, Parsed: Nanyx.LargeStack.run(FuncConvert.FromFunc(() => Api.parseModuleFile(file, SharedFiles.readText(file))))))
+            .Where(each => each.Parsed.IsOk)
+            .ToList();
+        var spans = CodeGen.coveragePoints(files, typed, ListModule.OfSeq(parsed.Select(each => each.Parsed.ResultValue))).ToList();
         var located = spans
             .Select((span, number) =>
             {
@@ -75,18 +91,29 @@ internal static partial class CliCommands
             .ToList();
         var points = new CoveragePoints();
         var numbered = new (string, int)[spans.Count];
-        foreach (var (number, file, _, point) in located)
+        foreach (var (number, file, span, point) in located)
         {
             if (!points.Files.TryGetValue(file, out var inFile))
             {
                 points.Files[file] = inFile = [];
+                points.Offsets[file] = [];
             }
 
             numbered[number] = (file, inFile.Count);
             inFile.Add(point);
+            points.Offsets[file].Add((span.Start, span.End));
         }
 
         points.Numbered.AddRange(numbered);
+        // Each file as the coverage store compares it, its text read as `EndOf` read it.
+        foreach (var (file, result) in parsed)
+        {
+            EndOf(new SourceSpan(file, 0, 0, 0, 0), texts);
+            var shown = PackageModulesModule.shownFile(SourceRoot(root), file);
+            points.Texts[shown] = texts[file];
+            points.Sources = points.Sources.Add(shown, CoverageStore.fileOf(texts[file], result.ResultValue));
+        }
+
         return points;
     }
 
@@ -204,12 +231,11 @@ internal static partial class CliCommands
     }
 
     /// <summary>
-    /// Writes how many of the points <paramref name="points"/> has the tests <paramref name="runs"/> ran between them: in
-    /// all, then in each file, as the text report ends.
+    /// Writes how many of the points <paramref name="points"/> has <paramref name="ran"/> names, by file, in all and in
+    /// each file, as the text report ends: what every test's last run ran.
     /// </summary>
-    private static void WriteCoverageSummary(TextWriter writer, CoveragePoints points, IEnumerable<TestRun> runs)
+    private static void WriteCoverageSummary(TextWriter writer, CoveragePoints points, SortedDictionary<string, SortedSet<int>> ran)
     {
-        var ran = points.ByFile(runs.Where(run => FSharpOption<TestCoverage>.get_IsSome(run.Coverage)).SelectMany(run => run.Coverage.Value.Ran));
         var total = points.Files.Values.Sum(inFile => inFile.Count);
         var covered = ran.Values.Sum(indexes => indexes.Count);
         string Share(int part, int whole) => whole == 0 ? "100%" : $"{part * 100 / whole}%";

@@ -5,6 +5,7 @@
 module view
 
 import (
+  nanyx/math as (max)
   board
   stats
   tumbler.shared/api as (Scored, Vault, VaultKind)
@@ -87,19 +88,18 @@ def pickRow: int, Pick -> Html(Msg) = { row, pick ->
   lazy(
     key = "pick-{row}-{pick.word}-{code}"
     render = {
-      def letters = string.chars(pick.word)
+      def letters = pick.word \chars
 
       div(
         [class("row picked"), property("aria-label", pick.word)]
-        list.zip(letters, pick.marks)
-          \map(
-            { (letter, mark) ->
-              div(
-                [class("dial mark-{markName(mark)}"), property("title", markSaid(mark))]
-                [span([class("letter")], [text(char.toString(letter))]), span([class("pin")], [])]
-              )
-            }
-          )
+        letters
+          \zip(pick.marks)
+          \map { (letter, mark) ->
+            div(
+              [class("dial mark-{markName(mark)}"), property("title", markSaid(mark))]
+              [span([class("letter")], [text(char.toString(letter))]), span([class("pin")], [])]
+            )
+          }
       )
     }
   )
@@ -109,8 +109,8 @@ def pickRow: int, Pick -> Html(Msg) = { row, pick ->
   is keyed by the count of refusals, so that each refusal makes it anew and the stylesheet's shake
   plays again.
 def typingRow: Board -> Html(Msg) = { board ->
-  def typed = string.chars(board.typing) \map({ c -> dial(char.toString(c), "typed") })
-  def empty = list.replicate(emptyDial, count = wordLength - list.length(typed))
+  def typed = board.typing \chars \map { c -> dial(char.toString(c), "typed") }
+  def empty = list.replicate(emptyDial, count = wordLength - typed.length)
   def refused = if board.refusals > 0 then " refused" else ""
   def checking = if board.sending is #checking(_) then " checking" else ""
 
@@ -138,9 +138,9 @@ def emptyRows: int -> Html(Msg) = { count ->
 
 --| The rows of the lock: the picks made, the one being typed, and the rest, empty.
 def lockRows: Board -> list(Html(Msg)) = { board ->
-  def made = list.mapIndexed(board.picks, pickRow)
+  def made = board.picks \mapIndexed(pickRow)
   def typing = if board.phase is #picking then [typingRow(board)] else []
-  def left = pickLimit - list.length(made) - list.length(typing)
+  def left = pickLimit - made.length - typing.length
 
   [...made, ...typing, emptyRows(left)]
 }
@@ -160,13 +160,13 @@ def letterKey: Board, char -> Html(Msg) = { board, letter ->
 
 --| The keyboard. It changes only when a pick is made, so it is a lazy part keyed by the picks.
 def keyboard: Board -> Html(Msg) = { board ->
-  def made = board.picks \map({ pick -> pick.word }) \string.join(".")
+  def made = board.picks \map { pick -> pick.word } \string.join(".")
 
   lazy(
     key = "keys-{made}"
     render = {
       def row = { i, letters ->
-        def keys = string.chars(letters) \map({ c -> letterKey(board, c) })
+        def keys = letters \string.chars \map { c -> letterKey(board, c) }
 
         if i == 2
           then div(
@@ -183,7 +183,7 @@ def keyboard: Board -> Html(Msg) = { board ->
           else div([class("keys")], keys)
       }
 
-      div([class("keyboard")], list.mapIndexed(keyRows, row))
+      div([class("keyboard")], keyRows \mapIndexed(row))
     }
   )
 }
@@ -227,7 +227,7 @@ def statsView: Stats -> Html(Msg) = { stats ->
     div([class("figure")], [strong([], [text(value)]), span([], [text(label)])])
   }
 
-  def most = list.fold(stats.spread, 1, { m, n -> if n > m then n else m })
+  def most = stats.spread \fold(1, max)
 
   def bar = { i, n ->
     div(
@@ -252,7 +252,7 @@ def statsView: Stats -> Html(Msg) = { stats ->
           figure("{stats.best}", "best")
         ]
       )
-      div([class("spread")], list.mapIndexed(stats.spread, bar))
+      div([class("spread")], stats.spread \mapIndexed(bar))
       p([class("hint")], [text("Kept for this visit only.")])
     ]
   )

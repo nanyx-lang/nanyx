@@ -322,3 +322,11 @@ let ``nanyx test --files-in-memory runs an #io test over the real files, and kee
     let written = nanyxIn directory.Path [ "test"; "main.nyx" ]
     Assert.True(written.ExitCode = 0, written.StandardOutput + written.StandardError)
     Assert.Equal("hello", System.IO.File.ReadAllText(System.IO.Path.Combine(directory.Path, "out.txt")))
+
+[<Fact>]
+let ``A test whose block gives back a value is NYX0310 alone, with no error from the build that runs it`` () =
+    let valued = "export module valued\n\nexport def add: int, int -> int = { x, y -> x + y }\n\n@test\ndef `adds` = {\n  add(2, 3) == 5\n}\n"
+    let outcome = testing [] [ "src/valued.nyx", valued ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains("NYX0310", outcome.StandardError)
+    Assert.DoesNotContain("NYX0201", outcome.StandardError)

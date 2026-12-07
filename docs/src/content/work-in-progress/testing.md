@@ -70,8 +70,6 @@ Settled with the maintainer on 6 December 2026, for tests in doc comments:
   in ([#2932](https://github.com/nanyx-lang/nanyx/issues/2932)).
 - **`@test(#io)` under another host.** It gives the console host's contexts, which a program under the HTTP host, whose
   prelude has no `Env` or `FileSystem`, can't name, so such a test is `NYX0312` for now.
-- **Live mode and the importing modules' tests.** Live mode re-runs a saved file's tests, but not the tests of the
-  modules that import it. [Live coverage](./live-coverage) plans to re-run every test whose coverage a change reaches.
 
 # Tests from a table
 

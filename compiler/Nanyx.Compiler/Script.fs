@@ -591,23 +591,49 @@ module Script =
                 | None -> Result.Error [ Diagnostics.general DiagnosticCodes.InvalidManifestValue (Hosts.noFilesInMemory host) ]
             | _ -> Result.Ok (own, testHost))
         |> Result.map (fun (own, testHost) ->
-            let root = Path.Combine(Path.GetDirectoryName filePath, Package.testRootFile)
+            let directory = Path.GetDirectoryName filePath
+            let root = Path.Combine(directory, Package.testRootFile)
+            // The module the script declares, if it declares one, which its doc tests are shown in.
+            let declared =
+                match parseModuleFileWithNames filePath source with
+                | Result.Ok (syntax, _, moduleBlocks) -> FileImports.declaration moduleBlocks syntax |> Option.map fst
+                | Result.Error _ -> None
+            // With doc tests, the script is compiled with them after it, as tests of its own (see `DocTests.ofScript`).
+            let docs = DocTests.ofScript filePath (declared |> Option.defaultValue (Path.GetFileNameWithoutExtension filePath)) source
+            let compiledPath, compiledSource =
+                match docs with
+                | Some docs -> docs.Path, docs.Source
+                | None -> filePath, source
             // The script keeps its own host, whose prelude it sees; only the root runs under the test host.
             let build =
                 { own with
                     TestRoot = Some root
                     TestHost = Option.map2 (fun host hostPackage -> host, hostPackage) testHost.Host testHost.HostPackage }
-            let script = Compiler.compileSourceInReporting listener SharedFiles.readText build Linters.none filePath source |> withDirectives directives
-            let own (tests: Test list) = tests |> List.filter (fun test -> PackageModules.samePath test.Span.File filePath)
+            let script =
+                Compiler.compileSourceInReporting listener SharedFiles.readText build Linters.none compiledPath compiledSource
+                |> withDirectives directives
+            let own (tests: Test list) = tests |> List.filter (fun test -> PackageModules.samePath test.Span.File compiledPath)
+            // What the script with its doc tests reports is mapped back to the script (see `DocTests.originalSpan`).
+            let placed (result: CompileResult) =
+                match docs with
+                | Some _ ->
+                    { result with
+                        Diagnostics = result.Diagnostics |> List.map DocTests.originalDiagnostic
+                        Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = typed.Tests |> List.map DocTests.shown }) }
+                | None -> result
             match script.Typed |> Option.map (_.Tests >> own) with
             | Some (_ :: _ as tests) ->
-                let imported = $"\"./{Path.GetFileNameWithoutExtension filePath}\""
+                // By its path, though it declares a module (see `Library`'s check of a test root's imports).
+                let imported =
+                    let relative = Path.GetRelativePath(directory, compiledPath).Replace('\\', '/')
+                    $"\"./{relative.Substring(0, relative.Length - Path.GetExtension(relative).Length)}\""
                 let result = Compiler.compileSourceInReporting listener SharedFiles.readText build Linters.none root (Package.testRootSource [ imported, tests.Length ])
-                script,
-                Some
-                    { result with
-                        // The root imports the script, so it reports the script's errors again, through that import.
-                        Diagnostics = script.Diagnostics @ result.Diagnostics |> List.map Diagnostics.inItsModule |> List.distinct
-                        ErrorsDeferred = script.ErrorsDeferred && result.ErrorsDeferred
-                        Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = own typed.Tests }) }
-            | _ -> script, None)
+                placed script,
+                Some (
+                    placed
+                        { result with
+                            // The root imports the script, so it reports the script's errors again, through that import.
+                            Diagnostics = script.Diagnostics @ result.Diagnostics |> List.map Diagnostics.inItsModule |> List.distinct
+                            ErrorsDeferred = script.ErrorsDeferred && result.ErrorsDeferred
+                            Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = own typed.Tests }) })
+            | _ -> placed script, None)

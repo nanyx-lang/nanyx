@@ -99,15 +99,11 @@ def answer: [Typed(a)] int, a -> Response = { status, value ->
 def served: [c] string, int, ([c, Clock, KeyValue, Random] () -> a) -> a = { iso, seed, body ->
   def at = Instant.fromIsoString(iso) \orCrash("the tests' times are ISO 8601")
 
-  keyvalue.inMemory(
-    []
-    {
-      random.seeded(
-        seed
-        { use Clock(now = { _ -> at }, ticks = { _ -> 0ms }, sleep = { _ -> () }) in body() }
-      )
+  keyvalue.inMemory([]) {
+    random.seeded(seed) {
+      use Clock(now = { _ -> at }, ticks = { _ -> 0ms }, sleep = { _ -> () }) in body()
     }
-  )
+  }
 }
 
 --| Asks for `POST path` with `body`, and gives the answer.
@@ -128,134 +124,108 @@ def picked: [Clock, KeyValue, Random] Vault, string -> Response = { vault, word 
 
 @test
 def `the vault of the day is the same all day, under a new id each time` = {
-  served(
-    "2026-12-06T08:00:00Z"
-    1
-    {
-      def morning = vaultOf("daily")
-      assert(morning.name == "Vault of the day · No. 1")
-      assert(morning.picks == 6)
-      assert(string.length(morning.vault) == 16)
+  served("2026-12-06T08:00:00Z", 1) {
+    def morning = vaultOf("daily")
+    assert(morning.name == "Vault of the day · No. 1")
+    assert(morning.picks == 6)
+    assert(morning.vault.length == 16)
 
-      def again = vaultOf("daily")
-      assert(again.vault != morning.vault)
+    def again = vaultOf("daily")
+    assert(again.vault != morning.vault)
 
-      -- Its word is answers' word of the day, whichever id it is played under.
-      def word = answers.answer(answers.dailyIndex(answers.firstDay))
+    -- Its word is answers' word of the day, whichever id it is played under.
+    def word = answers.answer(answers.dailyIndex(answers.firstDay))
 
-      assert(
-        picked(morning, word).body ==
-          '{"marks":["set","set","set","set","set"],"phase":"opened","left":5}'
-      )
+    assert(
+      picked(morning, word).body ==
+        '{"marks":["set","set","set","set","set"],"phase":"opened","left":5}'
+    )
 
-      assert(picked(again, word).status == 200)
-    }
-  )
+    assert(picked(again, word).status == 200)
+  }
 
-  served("2026-12-07T23:59:00Z", 1, { assert(vaultOf("daily").name == "Vault of the day · No. 2") })
+  served("2026-12-07T23:59:00Z", 1) { assert(vaultOf("daily").name == "Vault of the day · No. 2") }
 }
 
 @test
 def `a pick is scored by the server, and a word that isn't one uses no pick` = {
-  served(
-    "2026-12-06T08:00:00Z"
-    1
-    {
-      def vault = vaultOf("daily")
-      def word = answers.answer(answers.dailyIndex(answers.firstDay))
+  served("2026-12-06T08:00:00Z", 1) {
+    def vault = vaultOf("daily")
+    def word = answers.answer(answers.dailyIndex(answers.firstDay))
 
-      def unknown = picked(vault, "crany")
-      assert(unknown.status == 422)
-      assert(unknown.body == '{"error":"Not a word the locksmith knows"}')
-      assert(picked(vault, "abbe").status == 400)
-      assert(post("/api/vaults/{vault.vault}/picks", '{').status == 400)
-      assert(post("/api/vaults/{vault.vault}/picks", "crane").status == 400)
+    def unknown = picked(vault, "crany")
+    assert(unknown.status == 422)
+    assert(unknown.body == '{"error":"Not a word the locksmith knows"}')
+    assert(picked(vault, "abbe").status == 400)
+    assert(post("/api/vaults/{vault.vault}/picks", '{').status == 400)
+    assert(post("/api/vaults/{vault.vault}/picks", "crane").status == 400)
 
-      def scored = json.decode(type Scored, picked(vault, "crane").body) \orCrash(
-        "a pick is scored"
-      )
+    def scored = json.decode(type Scored, picked(vault, "crane").body) \orCrash("a pick is scored")
 
-      assert(scored.marks == score(word, "crane"))
-      assert(scored.left == 5)
-      assert(scored.answer == #none)
+    assert(scored.marks == score(word, "crane"))
+    assert(scored.left == 5)
+    assert(scored.answer == #none)
 
-      -- Upper case is read as lower.
-      assert(picked(vault, "GHOST").status == 200)
-    }
-  )
+    -- Upper case is read as lower.
+    assert(picked(vault, "GHOST").status == 200)
+  }
 }
 
 @test
 def `the sixth wrong pick jams the lock and tells the word, and no answer before it does` = {
-  served(
-    "2026-12-06T08:00:00Z"
-    1
-    {
-      def vault = vaultOf("daily")
-      def word = answers.answer(answers.dailyIndex(answers.firstDay))
-      def wrong = ["crane", "ghost", "lumpy", "fried", "dwarf", "jived"] \filter({ w -> w != word })
+  served("2026-12-06T08:00:00Z", 1) {
+    def vault = vaultOf("daily")
+    def word = answers.answer(answers.dailyIndex(answers.firstDay))
+    def wrong = ["crane", "ghost", "lumpy", "fried", "dwarf", "jived"] \filter { w -> w != word }
 
-      def bodies = list.take(wrong, 5) \map({ w -> picked(vault, w).body })
+    def bodies = wrong \take(5) \map { w -> picked(vault, w).body }
 
-      assert(
-        bodies \all(
-          { body -> not string.contains(body, word) and not string.contains(body, "answer") }
-        )
-      )
+    assert(
+      bodies \all { body -> not string.contains(body, word) and not string.contains(body, "answer")
+      }
+    )
 
-      def last = json.decode(
-        type Scored
-        picked(vault, list.last(wrong) \orCrash("six words")).body
-      )
-        \orCrash("the last pick is scored")
+    def jammed = json.decode(type Scored, picked(vault, wrong \last \orCrash("six words")).body)
+      \orCrash("the last pick is scored")
 
-      assert(last.phase == #jammed)
-      assert(last.left == 0)
-      assert(last.answer == #some(word))
+    assert(jammed.phase == #jammed)
+    assert(jammed.left == 0)
+    assert(jammed.answer == #some(word))
 
-      def after = picked(vault, word)
-      assert(after.status == 409)
-      assert(after.body == '{"error":"This vault is finished"}')
-    }
-  )
+    def after = picked(vault, word)
+    assert(after.status == 409)
+    assert(after.body == '{"error":"This vault is finished"}')
+  }
 }
 
 @test
 def `a random vault is locked with an answer the seed decides` = {
   def wordOf = { seed ->
-    served(
-      "2026-12-06T08:00:00Z"
-      seed
-      {
-        def vault = vaultOf("random")
-        assert(vault.name == "A random vault")
+    served("2026-12-06T08:00:00Z", seed) {
+      def vault = vaultOf("random")
+      assert(vault.name == "A random vault")
 
-        match find(vault.vault)
-          | #some(game) -> answers.answer(game.answer)
-          | #notFound -> ""
-      }
-    )
+      match find(vault.vault)
+        | #some(game) -> answers.answer(game.answer)
+        | #notFound -> ""
+    }
   }
 
-  assert([1..20] \all({ seed -> wordOf(seed) == wordOf(seed) and isWord(wordOf(seed)) }))
-  assert([1..20] \map(wordOf) \list.distinct \list.length > 10)
+  assert([1..20] \all { seed -> wordOf(seed) == wordOf(seed) and isWord(wordOf(seed)) })
+  assert([1..20] \map(wordOf) \distinct \length > 10)
 }
 
 @test
 def `other vaults, paths and methods are answered with errors` = {
-  served(
-    "2026-12-06T08:00:00Z"
-    1
-    {
-      def missing = post("/api/vaults/0123456789abcdef/picks", '{"word": "crane"}')
-      assert(missing.status == 404)
-      assert(missing.body == '{"error":"There is no vault 0123456789abcdef"}')
-      assert(post("/api/vaults", '{"kind": "weekly"}').status == 400)
-      assert(post("/api/elsewhere", "").status == 404)
+  served("2026-12-06T08:00:00Z", 1) {
+    def missing = post("/api/vaults/0123456789abcdef/picks", '{"word": "crane"}')
+    assert(missing.status == 404)
+    assert(missing.body == '{"error":"There is no vault 0123456789abcdef"}')
+    assert(post("/api/vaults", '{"kind": "weekly"}').status == 400)
+    assert(post("/api/elsewhere", "").status == 404)
 
-      def got = respond(Request.of(#get, "http://localhost/api/vaults"))
-      assert(got.status == 405)
-      assert(Response.header(got, "Allow") == #some("POST"))
-    }
-  )
+    def got = respond(Request.of(#get, "http://localhost/api/vaults"))
+    assert(got.status == 405)
+    assert(Response.header(got, "Allow") == #some("POST"))
+  }
 }

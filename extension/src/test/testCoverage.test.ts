@@ -119,3 +119,30 @@ test("a file's statements are run when any test ran them, or when the test asked
   assert.deepEqual(model.statementsOf(file)[1].range, range(4, 11, 4, 17));
   assert.deepEqual(model.testsRunning(file).sort(), ["negative", "none"]);
 });
+
+test("a run's carried coverage puts back what tests that didn't run again ran, where their code is now", () => {
+  const model = new CoverageModel();
+  model.setPoints(root, points);
+  model.setTest("none", "shapes.none", root, ran("none", [0, 1]), "");
+  // The code moved: what `none` ran is dropped with the old points, and the run's `coverage` object carries it back.
+  const moved: PointsEvent = { type: "points", files: [{ file: "src/shapes.nyx", points: [[5, 3, 7, 18], [6, 12, 6, 18], [7, 12, 7, 18]] }] };
+  model.setPoints(root, moved);
+  assert.equal(model.marksOf(file).lines.get(4), "notRun");
+  const changed = model.setCarried(
+    root,
+    {
+      type: "coverage",
+      tests: [
+        { name: "shapes.none", outcome: "passed", covered: { "src/shapes.nyx": [0, 1] } },
+        { name: "shapes.negative", outcome: "failed", covered: { "src/shapes.nyx": [2] }, failedAt: { file: "src/shapes.nyx", line: 7, column: 12, message: "it failed" } }
+      ]
+    },
+    (name) => `id:${name}`
+  );
+  assert.deepEqual(changed, [file]);
+  const marks = model.marksOf(file);
+  assert.equal(marks.lines.get(5), "passed");
+  assert.equal(marks.lines.get(6), "failed");
+  assert.deepEqual(marks.failures, [{ test: "shapes.negative", line: 6, character: 11, message: "it failed" }]);
+  assert.deepEqual(model.testsRunning(file).sort(), ["id:shapes.negative", "id:shapes.none"]);
+});
