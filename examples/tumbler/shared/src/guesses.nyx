@@ -294,14 +294,14 @@ export def guessCount: int = 8_636
 --| The word at `index` of `strings`, packed as above, or no letters past the end.
 def unpacked: Array(string), int -> string = { strings, index ->
   match strings(index // perString)
-    | #some(packed) -> string.substring(packed, start = index % perString * 5, length = 5)
+    | #some(packed) -> packed \substring(start = index % perString * 5, length = 5)
     | #notFound -> ""
 }
 
 --| Whether the first `count` words `at` gives, from index 0, are in order, each after the one
   before it.
 export def sorted: (int -> string), int -> bool = { at, count ->
-  [1..<count] \all({ i -> string.compare(at(i - 1), at(i)) == #less })
+  [1..<count] \all { i -> string.compare(at(i - 1), at(i)) == #less }
 }
 
 --| The word at `index`, counting from 0 in alphabetical order.
@@ -330,7 +330,7 @@ def searched: string, int, int -> bool = { word, low, high ->
 @test
 def `the words are five letters each, sorted` = {
   assert(sorted(guess, guessCount))
-  assert([0..<guessCount] \all({ i -> string.length(guess(i)) == 5 }))
+  assert([0..<guessCount] \all { i -> guess(i).length == 5 })
   assert(guess(guessCount) == "")
 }
 
