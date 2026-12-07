@@ -1,11 +1,12 @@
 ---
-title: "Proposal: Time-travel debugging"
+title: "Time-travel debugging"
 description: "A timeline of a browser app's messages and models, which the editor scrubs backwards and forwards"
 order: 9
 ---
 
-This page proposes time-travel debugging for browser apps: pausing an app, or opening a saved session, and moving
-backwards and forwards through what happened, each step's page shown at once.
+This page is the design of time-travel debugging for browser apps: pausing an app, or opening a saved session, and
+moving backwards and forwards through what happened, each step's page shown at once. Every step of its [plan](#plan) is
+built; what is left are its [open questions](#open-questions).
 
 # What there is
 
