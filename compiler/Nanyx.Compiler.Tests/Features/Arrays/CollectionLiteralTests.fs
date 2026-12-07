@@ -191,3 +191,22 @@ let ``A range beside other items in a literal is NYX0336, at the range`` () =
         let code, _, text = onlyDiagnostic (normalized source)
         Assert.Equal(DiagnosticCodes.RangeBesideItems.Code, code)
         Assert.Equal(range, text)
+
+[<Fact>]
+let ``A set and an array of tags with a spread take the union expected`` () =
+    // The runs of items around the spread are lists of the union, not of their own tags (#3551).
+    let source =
+        """
+def flags: list(#read | #write) -> set(#read | #write) = { more -> [#read, ...more, #read] }
+def modes: list(#read | #write) -> Array(#read | #write) = { more -> [#read, ...more, #write] }
+"""
+    let typeOf = asciiTypeIn (compileClean (normalized source))
+    Assert.Equal("list(#read | #write) -> set(#read | #write)", typeOf "flags")
+    Assert.Equal("list(#read | #write) -> array(#read | #write)", typeOf "modes")
+
+[<Fact>]
+let ``A tag the union doesn't have beside a spread in a set is a type mismatch at the tag`` () =
+    let source = "def flags: list(#read | #write) -> set(#read | #write) = { more -> [#read, ...more, #exec] }\n"
+    let code, _, text = onlyDiagnostic (normalized source)
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
+    Assert.Equal("#exec", text)

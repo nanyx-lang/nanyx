@@ -200,6 +200,10 @@ def transform: Data -> Data = { data ->
 }
 ```
 
+An exported definition's type can name a type the module doesn't export, as a private type of its own or one it
+imports: a module that imports it can use the values it gives, print them and compare them, but can't write the type's
+name unless some module exports it.
+
 A module need not be exported to be imported by the other modules of its own package; it is available to them as long as it contains at least one exported definition. To make it importable by other packages too, declare it with `export module`, as `export module http` (see [Public modules](./packages#public-modules)). Re-exports, below, then decide what it offers them.
 
 ## Re-exporting

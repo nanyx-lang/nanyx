@@ -21,6 +21,7 @@
     <Compile Include="Features\Arithmetic\DivisionTests.fs" />
     <Compile Include="Features\Arithmetic\DifferenceTests.fs" />
     <Compile Include="Features\Intervals\IntervalTests.fs" />
+    <Compile Include="Features\Intervals\IntervalMismatchTests.fs" />
     <Compile Include="Features\Operators\OperatorTests.fs" />
     <Compile Include="Features\Operators\CoalesceTests.fs" />
     <Compile Include="Features\Arithmetic\ComparisonLiteralTests.fs" />
@@ -76,6 +77,7 @@
     <Compile Include="Features\Contexts\IterableTests.fs" />
     <Compile Include="Features\Contexts\AddContextFixTests.fs" />
     <Compile Include="Features\Contexts\ContextTests.fs" />
+    <Compile Include="Features\Contexts\PureArgumentTests.fs" />
     <Compile Include="Features\Contexts\ContextEscapeTests.fs" />
     <Compile Include="Features\Contexts\ScopedContextTests.fs" />
     <Compile Include="Features\Contexts\KeywordOrderTests.fs" />
@@ -165,6 +167,7 @@
     <Compile Include="Features\Imports\PackageReadWhileSavedTests.fs" />
     <Compile Include="Features\Imports\PartialModuleTests.fs" />
     <Compile Include="Features\Imports\ImportedTypeTests.fs" />
+    <Compile Include="Features\Imports\ReachedTypeTests.fs" />
     <Compile Include="Features\Imports\ImportedGenericTypeTests.fs" />
     <Compile Include="Features\Imports\SelectiveImportTests.fs" />
     <Compile Include="Features\Imports\ReExportTests.fs" />
@@ -188,6 +191,7 @@
     <Compile Include="Features\Lambdas\ReturnedLambdaTests.fs" />
     <Compile Include="Features\Lazy\LazyTests.fs" />
     <Compile Include="Features\Lists\ListLiteralTests.fs" />
+    <Compile Include="Features\Lists\EmptyListPrintTests.fs" />
     <Compile Include="Features\Linters\LinterTests.fs" />
     <Compile Include="Features\Linters\LintAnswersTests.fs" />
     <Compile Include="Features\Linters\UnusedBindingsTests.fs" />
@@ -338,6 +342,7 @@
     <Compile Include="Features\Types\ProtectedShapesTests.fs" />
     <Compile Include="Features\Types\OpenRecordsTests.fs" />
     <Compile Include="Features\Types\RecordsTests.fs" />
+    <Compile Include="Features\Types\RecordFieldFaultTests.fs" />
     <Compile Include="Features\Types\FieldNameErrorTests.fs" />
     <Compile Include="Features\Types\FieldSuggestionTests.fs" />
     <Compile Include="Features\Types\TagNotInUnionTests.fs" />

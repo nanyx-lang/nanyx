@@ -121,7 +121,11 @@ passes the instance the type checker found for it there, as a call to a top-leve
   keys, as a lambda inside a lambda captures the members that one is passed, so that it can call a function that
   requires the context at the function's own variable, as `{ t -> eq(s, t) }` does in
   `def outer = { s -> { t -> eq(s, t) } }` (`passedMembers` in `CodeGen.fs`,
-  [#2813](https://github.com/nanyx-lang/nanyx/issues/2813)). So a lambda captures members from the innermost function
+  [#2813](https://github.com/nanyx-lang/nanyx/issues/2813)). A lambda whose type requires a context at a variable of the
+  function it is written in, as a `list.build` block's `[c, Emit(a)]` does in a function generic in `a`, has the members
+  each call passes it by the key of the context at that variable's name too (`Emit_a_emit`,
+  `CoreIrLowerInstances.namedKeys`), so that a lambda inside it captures them by that key
+  ([#3755](https://github.com/nanyx-lang/nanyx/issues/3755)). So a lambda captures members from the innermost function
   around it that has them: the top-level def, a lambda, or a local function. A local function inside another captures
   them from that one, which captured them from the function around it in turn. An inferred local function that calls a
   function that requires a well-known context, such as `Eq`, at a variable of its own requires the context too, as it
@@ -139,7 +143,9 @@ passes the instance the type checker found for it there, as a call to a top-leve
   (`CoreIrLowerLocals.usesWithBindings`), however deep the local functions are nested. Inlining makes these members
   direct calls where they are known, as it does any closure's.
 - A top-level function named as a value is a closure over a wrapper that takes the members its value's type requires
-  and captures the others, found where it is named.
+  and captures the others, found where it is named. Named at a structure of the variables the signature around it
+  writes, as `hashOf` is at `(k, v)` in a `[Hash(k), Hash(v)]` def, it captures the instance derived from theirs, as a
+  call there does (`ContextInstances.resolveInstancesAt`, [#3614](https://github.com/nanyx-lang/nanyx/issues/3614)).
 - A def with context variables, such as `[c]` in `run: [c] ([c] () -> string) -> string`, is specialised on the
   members of the contexts they stand for at each call (`CoreIrLower.callee`), and takes those members after the ones
   it declares.

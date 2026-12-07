@@ -61,27 +61,23 @@ let writtenKeys (layouts: ContextLayouts) (written: TypeExpr list) : ContextMemb
             |> List.map (fun (memberName, _) -> contextMemberKey (Some context) memberName)
         | _ -> [])
 
-/// Each of `members`, those a lifted local function takes by key, of the parameterised contexts it requires, `contexts`
-/// as its closure's type has them, by the other key its body finds it by: the key of the context as the function's type
-/// writes it (`written`, see `LiftedLambda`), `Show_b_show` for the member keyed `Show_Point_show` of `[Show(b)]`. None
-/// where the contexts are not the ones written, in order.
-let byWrittenKeys (layouts: ContextLayouts) (contexts: Ty list) (written: TypeExpr list) (members: (ContextMemberKey * 'a) list) : (ContextMemberKey * 'a) list =
-    let instances =
-        Unifier.writtenContexts contexts
-        |> List.choose (fun context ->
-            match FunctionContexts.withoutScope context with
-            | TyApply(name, _ :: _) as applied -> typeKeyOfType applied |> Option.map (fun key -> name, key)
-            | _ -> None)
-    let writtenInstances =
-        written
-        |> List.choose (fun context ->
-            match context.Kind with
-            | TypeApply(name, _ :: _) -> Some (name, context)
-            | _ -> None)
-    if List.map fst instances <> List.map fst writtenInstances then []
+/// The parameterised contexts among `contexts`, a function type's, each by its name and its type key (see `typeKeyOf`).
+let private instanceKeys (keyOf: Ty -> TypeKey option) (contexts: Ty list) : (string * TypeKey option) list =
+    Unifier.writtenContexts contexts
+    |> List.choose (fun context ->
+        match FunctionContexts.withoutScope context with
+        | TyApply(name, _ :: _) as applied -> Some (name, keyOf applied)
+        | _ -> None)
+
+/// Each of `members`, those a lifted function takes by key, of the parameterised contexts it requires, `contexts` as its
+/// closure's type has them, by the other key of its context in `others`, one for each of them in order. None where the
+/// contexts are not those, in order.
+let private byOtherKeys (layouts: ContextLayouts) (contexts: Ty list) (others: (string * TypeKey) list) (members: (ContextMemberKey * 'a) list) : (ContextMemberKey * 'a) list =
+    let instances = instanceKeys typeKeyOfType contexts |> List.choose (fun (name, key) -> key |> Option.map (fun key -> name, key))
+    if List.map fst instances <> List.map fst others then []
     else
-        List.zip instances writtenInstances
-        |> List.collect (fun ((name, key), (_, writtenContext)) ->
+        List.zip instances others
+        |> List.collect (fun ((name, key), (_, other)) ->
             layouts.Parameterised
             |> Map.tryFind name
             |> Option.map snd
@@ -89,7 +85,41 @@ let byWrittenKeys (layouts: ContextLayouts) (contexts: Ty list) (written: TypeEx
             |> List.choose (fun (memberName, _) ->
                 members
                 |> List.tryFind (fst >> (=) (InstanceMember(key, memberName)))
-                |> Option.map (fun (_, value) -> contextMemberKey (Some writtenContext) memberName, value)))
+                |> Option.map (fun (_, value) -> InstanceMember(other, memberName), value)))
+
+/// Each of `members`, those a lifted local function takes by key, of the parameterised contexts it requires, `contexts`
+/// as its closure's type has them, by the other key its body finds it by: the key of the context as the function's type
+/// writes it (`written`, see `LiftedLambda`), `Show_b_show` for the member keyed `Show_Point_show` of `[Show(b)]`. None
+/// where the contexts are not the ones written, in order.
+let byWrittenKeys (layouts: ContextLayouts) (contexts: Ty list) (written: TypeExpr list) (members: (ContextMemberKey * 'a) list) : (ContextMemberKey * 'a) list =
+    let others =
+        written
+        |> List.choose (fun context ->
+            match contextMemberKey (Some context) "", context.Kind with
+            | InstanceMember(key, _), TypeApply(name, _ :: _) -> Some (name, key)
+            | _ -> None)
+    byOtherKeys layouts contexts others members
+
+/// The keys of the members of the parameterised contexts among `contexts`, a lambda's type's where it is written, at
+/// type variables its owner's signature names: `Emit_a_emit` for `[Emit(a)]` in a function generic in `a`. Each call
+/// passes the lambda the members, which a lambda inside it captures from it by these keys, as the specialised keys are
+/// not known where lambdas are lifted (see `byNamedKeys`).
+let namedKeys (layouts: ContextLayouts) (contexts: Ty list) : ContextMemberKey list =
+    instanceKeys namedTypeKeyOfType contexts
+    |> List.filter (fun (_, key) -> key.IsSome)
+    |> List.collect (fun (name, key) ->
+        layouts.Parameterised
+        |> Map.tryFind name
+        |> Option.map snd
+        |> Option.defaultValue []
+        |> List.map (fun (memberName, _) -> InstanceMember(key.Value, memberName)))
+
+/// Each of `members`, those a lifted lambda takes by key, of the parameterised contexts it requires, `contexts` as its
+/// closure's type has them, by the key `namedKeys` gives it where the lambda is written, of `written`, the contexts of
+/// its type there: `Emit_a_emit` for the member keyed `Emit_int_emit`.
+let byNamedKeys (layouts: ContextLayouts) (contexts: Ty list) (written: Ty list) (members: (ContextMemberKey * 'a) list) : (ContextMemberKey * 'a) list =
+    let others = instanceKeys namedTypeKeyOfType written |> List.choose (fun (name, key) -> key |> Option.map (fun key -> name, key))
+    byOtherKeys layouts contexts others members
 
 /// Each of `written` (see `byWrittenKeys`) by the member's own name too, `show` for `Show_b_show`, where no other of
 /// them and none of `keys` has a member of that name.

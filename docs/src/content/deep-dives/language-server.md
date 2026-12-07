@@ -16,6 +16,34 @@ the rest read that compile. The VS Code extension in `extension/` finds or downl
 feature is a handler class in `Nanyx.LanguageServer/Handlers/`, and the tests in `Nanyx.LanguageServer.Tests` talk to
 the server over the real wire protocol. How refactorings are built is in [Refactorings](./refactorings).
 
+The extension starts `nanyx lsp`, and the editor sends it the whole text of a document when it is opened and on every
+change. An opened document is compiled at once; a change is compiled once the document has gone 150 ms without another,
+only its latest text, one compile at a time. The compile is kept for the open document, and its diagnostics sent back:
+
+```mermaid
+flowchart TD
+  start(["Editor starts nanyx lsp<br/>(restartClient)"]) --> sync["Opened or changed: whole text<br/>(TextDocumentSyncHandler)"]
+  sync --> wait["A change waits for a pause<br/>(CompileScheduler)"]
+  wait --> compile["Compile the latest text<br/>(DocumentStore.Compile)"]
+  compile --> record["Kept as the open document<br/>(DocumentStore.Record)"]
+  record --> publish(["Diagnostics to the editor<br/>(DiagnosticsPublisher.Publish)"])
+```
+
+A request such as hover doesn't compile: it reads the compile kept for the document. While the user types, the latest
+text often doesn't parse, so a request reads the last text of the document that was typed (`OpenDocument.LastGood`),
+which `DocumentStore.Record` keeps as `PreviousGood` while newer texts aren't. Hover reads it like this, and shows
+nothing in a top-level item edited since, which that compile may have wrong:
+
+```mermaid
+flowchart TD
+  request["Hover request<br/>(HoverHandler)"] --> open["The open document<br/>(DocumentStore.TryGet)"]
+  open --> lastGood["Its last typed text<br/>(OpenDocument.LastGood)"]
+  lastGood --> toLast["Cursor moved into that text<br/>(OpenDocument.ToLastGood)"]
+  toLast --> type["Type read from its compile<br/>(Hover.typeAt)"]
+  type --> fromLast["Span moved back<br/>(OpenDocument.FromLastGood)"]
+  fromLast --> shown(["Hover shown"])
+```
+
 # Completion
 
 Completion (`NyxCompiler.Completion` and `CompletionHandler`) is asked for while the user types, when the text often

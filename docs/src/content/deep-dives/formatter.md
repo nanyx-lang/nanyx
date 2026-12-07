@@ -83,7 +83,8 @@ construct are written once, as documents, and the printer decides where to break
   and keeps it if `StringEscapes.decode` gives back the parsed text. A triple-quoted string is printed by `StringPrinter`:
   its texts as written and its holes laid out, and, across lines, its lines in line with its opening quotes where they
   start a line, or else one step further in than the line they are on (Doc.IfLineStart tells the two apart as it
-  renders), each keeping its indentation beyond the closing quotes', so its text is the same.
+  renders), each keeping its indentation beyond the closing quotes', so its text is the same. A line that ends in
+  spaces is written as a `Doc.Verbatim`, whose spaces the renderer keeps where it trims the others at a line's end.
 - Identifiers, operators and keywords are printed as written; the formatter never renames.
 - The tree doesn't keep where a record type's lines broke, so `Formatter.typeBody` reads from the source whether a
   type or context definition's record has a line break straight after its `(` (`SourceText.LineBreakAt`). If it does,

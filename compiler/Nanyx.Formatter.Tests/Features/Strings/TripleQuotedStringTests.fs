@@ -74,3 +74,14 @@ x
 QQQ)
 }"""
     formatsTo (quoted expected) (quoted written)
+
+[<Fact>]
+let ``The spaces a line of a string across lines ends in are kept`` () =
+    // `normalized` would trim the spaces at the end of the source, so each source ends in code instead.
+    for quotes in [ "QQQ"; "'''" ] do
+        let source = quoted $"def d = {quotes}\n  a  \n  b {{1}}  \n  {quotes}\n\nprintln(d)\n"
+        Assert.Equal(source, formatChecked source)
+    // Moved to a new indent, the string's lines keep their spaces too.
+    let formatted = formatChecked (quoted "def f = { x -> println(QQQ\n  a  \n  QQQ) }\n")
+    Assert.Contains("a  \n", formatted)
+    Assert.Equal(formatted, formatChecked formatted)

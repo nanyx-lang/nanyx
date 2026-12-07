@@ -11,6 +11,20 @@ in progress.
 
 # How it's built
 
+A program finds its host, sees its prelude and hands its entry to the host's `run`, and the module that comes out
+imports only the foreign functions of the code it keeps. The list below says more of each step:
+
+```mermaid
+flowchart TD
+  named(["The host a manifest or a script names<br/>(Manifest.check, Script.readFrom)"]) --> read["Read the host's own manifest<br/>(Package.hostIn)"]
+  read --> prelude["Import the host's prelude into each module of the program<br/>(Library.checkModule)"]
+  prelude --> entry["Append __host.run(main) for the @entry<br/>(Attributes.applyAttributes)"]
+  entry --> fit["Check the entry fits run's parameter, or NYX0237<br/>(Hosts.entryMismatch)"]
+  fit --> inline["Inline run and the entry into the start<br/>(CoreIrInline.inlineCalls)"]
+  inline --> reach["Keep what the start reaches<br/>(CoreIrReach.reachedFrom)"]
+  reach --> imports(["Import only the foreign functions it calls<br/>(CoreIrFacts.collect)"])
+```
+
 - **A host declares itself.** A host package's manifest has `host = (root = "...", prelude = "...")` in its `package`
   (`Manifest.checkHostDeclaration` checks it, `HostPackages.ofManifest` reads it into `Manifest.Declares`). `Host`
   (`Hosts.fs`) is what the compiler knows of one: its package, its root module, its prelude and its directory. The
@@ -29,7 +43,7 @@ in progress.
   package's file, the language server's included, passes `@entry` to that host's `run`, and the host's imports resolve
   in its own package. `--host` on `run`, `build` and `check` replaces it with a host the compiler ships or the
   directory of one (`Package.withHost`); on a script it is a usage error.
-- **A script chooses its host.** `Script.read` reads a script's `::host` and `::install` directives into the
+- **A script chooses its host.** `Script.readFrom` reads a script's `::host` and `::install` directives into the
   entries a manifest's `host` and `dependencies` would be (`Manifest.hostEntry`, `Manifest.dependencyEntries`), so they
   are checked as a manifest's are, with the same errors, at the word each is about. `Package.scriptModules` reads the packages
   they name, the console host when there is no `::host`, into a module table for the script's build
