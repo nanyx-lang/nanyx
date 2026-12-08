@@ -24,7 +24,7 @@ def main = {
 [<Fact>]
 let ``Run - except with several arms, a nested tag and a binding`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 type Loaded = #some(int) | #error(#notFound | #io(string) | #denied)
 

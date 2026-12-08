@@ -294,7 +294,7 @@ public sealed class DiagnosticsTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-1");
 
-        Open(uri, "import nanyx/text\n\ndef shout = string.uppercase(\"hi\")\n");
+        Open(uri, "import nanyx/string\n\ndef shout = string.uppercase(\"hi\")\n");
 
         var diagnostics = await NextPublished(uri);
         Assert.Empty(diagnostics.Diagnostics!);

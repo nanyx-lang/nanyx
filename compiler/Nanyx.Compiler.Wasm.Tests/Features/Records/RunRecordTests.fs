@@ -281,7 +281,7 @@ println("{list.length(big([P(x = 1), P(x = 2)]))}")
 let ``Run - field reads on the parameters of lambdas passed to list functions`` () =
     let source =
         """
-import nanyx/text
+import nanyx/string
 
 type Product = (name: string, price: int, stock: int)
 

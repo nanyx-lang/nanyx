@@ -262,7 +262,7 @@ A whole program is checked further by what its comments say:
   Comments that give a value, such as `def result = add5(10)  -- 15`, are not checked.
 
 The examples print with the console host's prelude, which every program sees, and use strings without
-importing `nanyx/text`, so the test adds that import to every block that doesn't have it, after its module's doc comment
+importing `nanyx/string`, so the test adds that import to every block that doesn't have it, after its module's doc comment
 and declaration if it has them, but for a block that turns a linter on with `::linter`, which would report the import
 unused. Anything else a block uses, such as `nanyx/math`, it imports itself.
 

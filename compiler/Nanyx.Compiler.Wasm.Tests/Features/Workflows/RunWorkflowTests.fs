@@ -73,7 +73,7 @@ def main = {
 let ``Run - a builder may require contexts of its own`` () =
     // `logged` requires `Log`, which its caller supplies, and the block's keywords call `Steps`'s members.
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 context Log = (log: [Console] string -> ())
 

@@ -66,16 +66,16 @@ let ``An import used only in a type is not reported`` () =
 [<Fact>]
 let ``A module imported by the file and by a module block is used by each where it is used`` () =
     let block = withFinalNewline """module inner =
-  import nanyx/text
+  import nanyx/string
   export def a = string.trim(" x ")"""
-    Assert.Empty(reported ("import nanyx/text\n" + block + (withFinalNewline """def b = string.trim(" y ")""")))
+    Assert.Empty(reported ("import nanyx/string\n" + block + (withFinalNewline """def b = string.trim(" y ")""")))
     // The block's import is its own: a use in the block does not use the file's, nor one outside it the block's.
     Assert.Equal<(string * string) list>(
-        [ "It is imported but never used", "nanyx/text" ],
-        reported ("import nanyx/text\n" + block + "def b = 1\n"))
-    let source = withFinalNewline """import nanyx/text
+        [ "It is imported but never used", "nanyx/string" ],
+        reported ("import nanyx/string\n" + block + "def b = 1\n"))
+    let source = withFinalNewline """import nanyx/string
 module inner =
-  import nanyx/text
+  import nanyx/string
   export def a = 1
 def b = string.trim(" y ")"""
     let reportedAt =
@@ -86,9 +86,9 @@ def b = string.trim(" y ")"""
 
 [<Fact>]
 let ``An unused import is reported at the import, under its alias or its module`` () =
-    let source = "import (\n  nanyx/math as m\n  nanyx/text as s\n  nanyx/host\n)\ndef x = m.abs(3)\n"
+    let source = "import (\n  nanyx/math as m\n  nanyx/string as s\n  nanyx/host\n)\ndef x = m.abs(3)\n"
     Assert.Equal<(string * string) list>(
-        [ "It is imported but never used", "nanyx/text as s"
+        [ "It is imported but never used", "nanyx/string as s"
           "It is imported but never used", "nanyx/host" ],
         reported source)
 
@@ -128,7 +128,7 @@ let ``The fix for an import on its own removes the statement's line`` () =
 let ``The fix for one import of several removes its line, or the import and the space before it`` () =
     Assert.Equal(
         ("import (\n  nanyx/math as m\n)\ndef x = m.abs(3)\n", "Remove the import of `s`"),
-        fixed' "import (\n  nanyx/math as m\n  nanyx/text as s -- for later\n)\ndef x = m.abs(3)\n")
+        fixed' "import (\n  nanyx/math as m\n  nanyx/string as s -- for later\n)\ndef x = m.abs(3)\n")
     Assert.Equal(
         ("import (nanyx/math as m)\ndef x = m.abs(3)\n", "Remove the import of `s`"),
-        fixed' "import (nanyx/math as m nanyx/text as s)\ndef x = m.abs(3)\n")
+        fixed' "import (nanyx/math as m nanyx/string as s)\ndef x = m.abs(3)\n")

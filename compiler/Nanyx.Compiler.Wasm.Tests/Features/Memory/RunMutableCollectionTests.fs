@@ -33,7 +33,7 @@ def main = {
 let ``Run - a reverse Polish calculator keeps its numbers on a stack`` () =
     let source = """
 import nanyx/collections.mutable
-import nanyx/text
+import nanyx/string
 
 def apply: string, float, float -> #some(float) | #none = { op, a, b ->
   match op

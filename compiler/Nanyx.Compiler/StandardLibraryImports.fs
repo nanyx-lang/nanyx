@@ -4,7 +4,7 @@ module NyxCompiler.StandardLibraryImports
 
 open Parser.Program
 
-/// An import of a standard-library module: its path, as `nanyx/text`, and the name it is imported as, if any.
+/// An import of a standard-library module: its path, as `nanyx/string`, and the name it is imported as, if any.
 type Import = { Path: string; Alias: string option }
 
 /// The imports that would bring `name` into scope, given the standard-library modules that export each name, by
@@ -30,7 +30,7 @@ let line (import: Import) =
     | None -> $"import {import.Path}"
 
 /// The end of the error for `name`, which is not in scope, that says where the standard library defines it, given
-/// the modules that export each name (`exports`): ". 'trim' is defined in 'nanyx/text': add `import nanyx/text`".
+/// the modules that export each name (`exports`): ". 'trim' is defined in 'nanyx/string': add `import nanyx/string`".
 /// Empty when no module exports it.
 let hint (exports: Map<string, string list>) (name: string) : string =
     match candidates exports name with

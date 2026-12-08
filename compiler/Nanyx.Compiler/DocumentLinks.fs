@@ -5,7 +5,7 @@ module NyxCompiler.DocumentLinks
 open System.IO
 open Parser.Program
 
-/// Where a link goes: a file, by its full path or, for the standard library's, its import path (`nanyx/text.nyx`); or
+/// Where a link goes: a file, by its full path or, for the standard library's, its import path (`nanyx/string.nyx`); or
 /// a web page.
 type LinkTarget =
     | ToFile of string

@@ -56,7 +56,7 @@ def main = {
 [<Fact>]
 let ``Run - a lambda of two parameters is called by the standard library with each tuple of a list`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def numberGame = { rules ->
   { i ->

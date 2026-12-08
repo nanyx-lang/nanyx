@@ -28,7 +28,7 @@
   in RE2, and `(?i)` matches both cases of the ASCII, Latin-1, Greek and Cyrillic letters.
 @partial export module regex
 
-import nanyx/text
+import nanyx/string
 
 -- Regexes ---------------------------------------------------------------------------------------
 

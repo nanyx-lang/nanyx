@@ -84,7 +84,7 @@ println("{a == b} {a == Trie.insert(b, [1], "z")}")
 let ``Run - a trie's elements are compared and hashed with their own == and hash`` () =
     runSource
         """
-import nanyx/text
+import nanyx/string
 import nanyx/collections
 
 type Code = protected string
@@ -169,7 +169,7 @@ println("{StringTrie.longestPrefixOf(t, "hélp")} {StringTrie.longestPrefixOf(t,
     |> assertRan "#some(1) #some(2) #notFound #some(3)\ntrue true false\n#some(hé, 2) #some(日本, 3) #none\n"
 
 let private lookingUp =
-    normalized """import nanyx/text
+    normalized """import nanyx/string
 import nanyx/collections
 
 def key: int -> string = { n -> string.repeat("aé", n) }

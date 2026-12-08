@@ -194,11 +194,11 @@ public sealed class CompletionTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-5");
 
-        Open(uri, "import nanyx/text\ndef s = \"abc\"\ndef double = { n -> n * 2 }\ndef r = s\n");
+        Open(uri, "import nanyx/string\ndef s = \"abc\"\ndef double = { n -> n * 2 }\ndef r = s\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         // The `\` was just typed, so the text does not parse.
-        Change(uri, version: 2, "import nanyx/text\ndef s = \"abc\"\ndef double = { n -> n * 2 }\ndef r = s \\\n");
+        Change(uri, version: 2, "import nanyx/string\ndef s = \"abc\"\ndef double = { n -> n * 2 }\ndef r = s \\\n");
         Assert.NotEmpty((await NextPublished(uri)).Diagnostics!);
 
         var items = (await CompletionsAt(uri, 3, 11)).OrderBy(item => item.SortText).ToList();
@@ -254,7 +254,7 @@ public sealed class CompletionTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-6");
 
-        Open(uri, "import nanyx/text\ndef s = \"abc\"\ndef n = s.length\n");
+        Open(uri, "import nanyx/string\ndef s = \"abc\"\ndef n = s.length\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         Assert.Equal(
@@ -267,7 +267,7 @@ public sealed class CompletionTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-3");
 
-        Open(uri, "import nanyx/text as t\ndef shout = t.string.uppercase(\"hi\")\n");
+        Open(uri, "import nanyx/string as t\ndef shout = t.string.uppercase(\"hi\")\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         Assert.Contains(await CompletionsAt(uri, 1, 14), item => item.Label == "string" && item.Kind == CompletionItemKind.Module);
@@ -279,7 +279,7 @@ public sealed class CompletionTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-reserved");
         var text = """
-            import nanyx/text
+            import nanyx/string
             import nanyx/math
             def s = "abc"
             def r = s
@@ -317,7 +317,7 @@ public sealed class CompletionTests : LanguageServerTestBase
         Change(uri, version: 2, "import nanyx/ma\n");
         await NextPublished(uri);
         var modules = await CompletionsAt(uri, 0, 15);
-        Assert.Equal(["async", "clock", "collections", "host", "keyvalue", "manifest", "math", "memory", "random", "tcp", "text", "time"], modules.Select(item => item.Label));
+        Assert.Equal(["async", "clock", "collections", "host", "keyvalue", "manifest", "math", "memory", "random", "string", "tcp", "text", "time"], modules.Select(item => item.Label));
         var math = modules.Single(item => item.Label == "math");
         Assert.Equal(new Range(0, 13, 0, 15), math.TextEdit?.TextEdit?.Range);
         Assert.StartsWith("Numeric utilities.\n", math.Documentation?.MarkupContent?.Value);

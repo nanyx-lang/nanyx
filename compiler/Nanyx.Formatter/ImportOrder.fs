@@ -29,8 +29,8 @@ let compare (a: ImportItem) (b: ImportItem) =
 /// The imports sorted. The sort is stable, so duplicates keep their order.
 let sort (items: ImportItem list) = List.sortWith compare items
 
-/// Imports in a row are written as one import of all their items: `import nanyx/math` and `import nanyx/text` become
-/// `import (` / `nanyx/math` / `nanyx/text` / `)`. An item that `importsOf` gives imports for joins the run of the item
+/// Imports in a row are written as one import of all their items: `import nanyx/math` and `import nanyx/string` become
+/// `import (` / `nanyx/math` / `nanyx/string` / `)`. An item that `importsOf` gives imports for joins the run of the item
 /// before it when that one is an import too and `joins previous next` allows it. `merge` makes one item of each run of
 /// more than one, from the run and all its imports in order.
 let mergeRuns (importsOf: 'a -> ImportItem list option) (joins: 'a -> 'a -> bool) (merge: 'a list -> ImportItem list -> 'a) (items: 'a list) : 'a list =

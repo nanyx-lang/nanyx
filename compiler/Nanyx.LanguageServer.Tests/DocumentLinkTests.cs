@@ -38,7 +38,7 @@ public sealed class DocumentLinkTests : LanguageServerTestBase
             module main
 
             import app/shapes
-            import nanyx/text as t
+            import nanyx/string as t
 
             def here = (origin, t.string.uppercase("hi"))
             """.ReplaceLineEndings("\n");
@@ -52,7 +52,7 @@ public sealed class DocumentLinkTests : LanguageServerTestBase
         Assert.Equal(
             [
                 (new Range(2, 7, 2, 17), DocumentUri.FromFileSystemPath(shapes)),
-                (new Range(3, 7, 3, 17), DocumentUri.FromFileSystemPath(TempPath("stdlib", "nanyx", "text.nyx")))
+                (new Range(3, 7, 3, 19), DocumentUri.FromFileSystemPath(TempPath("stdlib", "nanyx", "string.nyx")))
             ],
             links.Select(link => (link.Range, link.Target!)));
     }

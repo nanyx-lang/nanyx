@@ -709,7 +709,7 @@ export module shout.host
 
 import (
   nanyx/host
-  nanyx/text
+  nanyx/string
   shout.log as (Log)
 )
 

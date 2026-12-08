@@ -47,7 +47,7 @@ let ``A doc comment that documents nothing is reported, with a fix that makes it
 let ``A doc comment that documents something is not reported`` () =
     let source =
         """--| The module.
-import nanyx/text
+import nanyx/string
 
 --| A point.
 type Point = (

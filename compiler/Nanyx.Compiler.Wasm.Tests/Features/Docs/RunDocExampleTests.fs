@@ -59,13 +59,13 @@ let private homePageDirectory = Path.GetFullPath(Path.Combine(docsContentDirecto
 let homePageExamples () : obj array seq =
     Directory.GetFiles(homePageDirectory, "*.nyx") |> Array.sort |> Seq.map (fun path -> [| box (Path.GetFileName path) |])
 
-/// A docs example works on strings with `nanyx/text` without importing it, as though it imported it: after its
+/// A docs example works on strings with `nanyx/string` without importing it, as though it imported it: after its
 /// directives and its module declaration, if it has them, and before its first line of code. It prints with the
 /// console host's prelude, which every program sees.
 let private withImports (code: string) =
     // An example that turns a linter on gets no import it doesn't write, which the linter would report unused.
     let imports =
-        [ "nanyx/text" ]
+        [ "nanyx/string" ]
         |> List.filter (fun name -> not (code.Contains $"import {name}") && not (code.Contains "::linter"))
         |> List.map (fun name -> $"import {name}")
     let lines = code.Split('\n') |> List.ofArray

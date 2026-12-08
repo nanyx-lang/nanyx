@@ -1517,7 +1517,7 @@ module Compiler =
     let compileSourceWith (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         compileFrom options (SourceFile (Path.GetFullPath filePath)) source
 
-    /// Compiles `source`, the editor's text of the standard-library file at `filePath` (`stdlib/nanyx/text.nyx` in a
+    /// Compiles `source`, the editor's text of the standard-library file at `filePath` (`stdlib/nanyx/string.nyx` in a
     /// checkout, or the copy the editor opens a definition in), as the library module it is a file of, as a build of the
     /// library checks it: with the intrinsics in scope, without importing the prelude if it is the prelude, and with the
     /// module's other files if it is split across files. Its syntax nodes are reported in `filePath`. None if the file is

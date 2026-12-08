@@ -22,7 +22,7 @@ import (
   nanyx/host as (cancelled)
   nanyx/host
   nanyx/random as (Random)
-  nanyx/text
+  nanyx/string
   nanyx.cli/console as (Console, IoError)
   nanyx.cli/env as (Env)
   nanyx.fs/filesystem as (FileSystem, FsError)

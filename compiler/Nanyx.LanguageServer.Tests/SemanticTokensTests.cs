@@ -82,7 +82,7 @@ public sealed class SemanticTokensTests : LanguageServerTestBase
         var source = """
             module shapes
 
-            import nanyx/text as t
+            import nanyx/string as t
 
             type Point = (x: int, y: int)
             context Log = (log: string -> ())
@@ -101,7 +101,7 @@ public sealed class SemanticTokensTests : LanguageServerTestBase
         Assert.Equal(
             [
                 (0, "shapes", "namespace", "declaration"),
-                (2, "nanyx/text", "namespace", "declaration"),
+                (2, "nanyx/string", "namespace", "declaration"),
                 (2, "t", "namespace", "declaration"),
                 (4, "Point", "type", "declaration"),
                 (4, "x", "property", "declaration"),

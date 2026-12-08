@@ -7,7 +7,7 @@ open Nanyx.Formatter
 /// Fixes that import the module a name comes from. A name that is not in scope, but that a module the file may import
 /// exports, gets one fix per module that exports it: another module of the file's package, those nearest the file
 /// first, then a public module of a package it depends on, then a standard-library module, as `string.trim` gets
-/// `import nanyx/text`. A name qualified by a module's name, as `math.abs`, gets the aliased import that makes the
+/// `import nanyx/string`. A name qualified by a module's name, as `math.abs`, gets the aliased import that makes the
 /// qualifier mean that module: `import nanyx/math as math`. The prelude is left out, since its names are always in
 /// scope. An import is written as the file writes its imports (see `importEdit`), and one that would make a name the
 /// file uses ambiguous is not offered: the error says so instead.
@@ -31,7 +31,7 @@ module ImportFixes =
             |> Map.ofList)
 
     /// `exports`, the standard-library modules that export each name, with each module named by its import path, as
-    /// `nanyx/text`.
+    /// `nanyx/string`.
     let exportPaths (exports: Map<string, string list>) =
         exports |> Map.map (fun _ modules -> modules |> List.map ((+) StandardLibrary.importPrefix))
 
@@ -239,7 +239,7 @@ module ImportFixes =
         /// The text does not parse, so there is nowhere to put it yet.
         | NotParsed
 
-    /// The insertion that imports the module at `path` (`nanyx/text`) into the module whose text is `source` (with its
+    /// The insertion that imports the module at `path` (`nanyx/string`) into the module whose text is `source` (with its
     /// line endings made `\n`), placed as the missing-import quick fix places one: for a library browser's button.
     let insertion (source: string) (path: string) : ImportInsertion =
         match parseModuleFileWithNames "" source with

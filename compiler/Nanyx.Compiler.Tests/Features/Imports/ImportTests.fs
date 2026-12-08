@@ -152,7 +152,7 @@ export def unused = { 5 }""" ]
 
 [<Fact>]
 let ``Only the standard-library definitions a program reaches are inlined`` () =
-    let result = Compiler.compile (normalized """import nanyx/text
+    let result = Compiler.compile (normalized """import nanyx/string
 def x = string.contains("abc", "b")""")
     Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
     let names = valueDefinitionNames result

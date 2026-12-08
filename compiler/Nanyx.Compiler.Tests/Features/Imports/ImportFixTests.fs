@@ -29,9 +29,9 @@ let ``The fix is for the unknown function's diagnostic`` () =
 
 [<Fact>]
 let ``The import goes after the last import`` () =
-    let source = "import nanyx/text\n\ndef n = abs(1)\n"
+    let source = "import nanyx/string\n\ndef n = abs(1)\n"
     Assert.Equal<(string * string) list>(
-        [ "Add `import nanyx/math`", "import nanyx/text\nimport nanyx/math\n\ndef n = abs(1)\n" ],
+        [ "Add `import nanyx/math`", "import nanyx/string\nimport nanyx/math\n\ndef n = abs(1)\n" ],
         fixesFor source)
 
 [<Fact>]
@@ -87,5 +87,5 @@ let ``A name several modules export offers one fix for each`` () =
 [<Fact>]
 let ``The standard library's exports leave out the prelude's`` () =
     let exports = ImportFixes.standardLibraryExports.Value
-    Assert.Equal<string list>([ "text" ], exports.["string.trim"])
+    Assert.Equal<string list>([ "string" ], exports.["string.trim"])
     Assert.False(exports.ContainsKey "list.map")

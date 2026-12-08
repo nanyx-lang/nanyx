@@ -192,7 +192,7 @@ in.
 type StringTrie(v) = protected Trie(char, v)
 ```
 
-A trie whose keys are strings, each read as its characters, as [`string.chars`](text#stringchars) gives them. Its
+A trie whose keys are strings, each read as its characters, as [`string.chars`](string#stringchars) gives them. Its
 functions take and give strings, and give its keys sorted.
 
 ## `StringTrie.empty`

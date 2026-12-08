@@ -44,7 +44,7 @@ let ``Run - a returned lambda's parameter takes its type from the def's annotati
     // #1749
     let source =
         """
-import nanyx/text
+import nanyx/string
 
 def f: string -> string -> int = { a -> { b -> b \length } }
 

@@ -78,8 +78,8 @@ playground's has neither: one that names a host with `::host`, or uses what only
 depends on a package from the index, such as `nanyx.json`, which the playground can't download. The
 [error reference](./errors)'s examples have neither either: each shows an error.
 
-The docs' examples use strings without importing `nanyx/text`, so the playground adds `import nanyx/text` to them, as
-the tests that run them do.
+The docs' examples use strings without importing `nanyx/string`, so the playground adds an import of it to them, as the
+tests that run them do: `import nanyx/text`, the module's old name, which the release the playground runs knows.
 
 # Sharing
 

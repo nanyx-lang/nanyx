@@ -41,7 +41,7 @@ internal static class SourceLocations
     /// </summary>
     public static Location? InFile(Parser.Program.SourceSpan span, StandardLibrarySource standardLibrary)
     {
-        // A standard-library module is named by its import path instead ("nanyx/text.nyx").
+        // A standard-library module is named by its import path instead ("nanyx/string.nyx").
         var path = Path.IsPathRooted(span.File) ? span.File : standardLibrary.TryGetPath(span.File);
         if (path is null)
         {

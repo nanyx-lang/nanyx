@@ -51,7 +51,7 @@ def main = {
 [<Fact>]
 let ``Run - a generic function that interpolates its parameter writes each type it is called with`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 type Point = (x: int, y: int)
 def Point.toString = { p -> "({p.x}, {p.y})" }
@@ -71,7 +71,7 @@ def main = {
 [<Fact>]
 let ``Run - a function that requires ToString writes a tag passed to it by its name`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def angled = { value -> "<{value}>" }
 def labelled: [ToString(a)] (string, a) -> string = { name, value -> "{name}: {value}" }

@@ -122,7 +122,7 @@ A program reaches outside itself in two ways:
 
 - **Intrinsics** are operations the compiler implements itself, such as `__nanyx_string_length` or
   `__nanyx_memory_allocate`. They are private to the standard library and change whenever the compiler does. The standard
-  library exposes stable functions over them, such as `nanyx/text`'s `string.length`.
+  library exposes stable functions over them, such as `nanyx/string`'s `string.length`.
 - **Foreign functions** are imports the embedder provides: WASI's `args_get` and `fd_write` under the CLI, or a page's
   JavaScript. This is the boundary a host lives on.
 

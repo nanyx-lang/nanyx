@@ -45,7 +45,7 @@ let private typePart (source: string) (typeName: string) (span: SourceSpan) =
     if (SourceSpan.textIn source span).StartsWith(typeName + ".") then Some { span with End = span.Start + typeName.Length }
     else None
 
-/// Whether the import `symbol`, declared in `source`, is written with an alias (`import nanyx/text as t`).
+/// Whether the import `symbol`, declared in `source`, is written with an alias (`import nanyx/string as t`).
 let private hasAlias (source: string) (symbol: Symbol) =
     System.Text.RegularExpressions.Regex.IsMatch(SourceSpan.textIn source symbol.Declaration, $@"\bas\s+{System.Text.RegularExpressions.Regex.Escape symbol.Name}$")
 

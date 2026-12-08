@@ -1,9 +1,6 @@
 module csv
 
-import (
-  nanyx/math
-  nanyx/text
-)
+import nanyx/math
 
 type Stock = (
   ticker: string

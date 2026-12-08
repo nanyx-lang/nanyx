@@ -20,7 +20,7 @@ let ofSource (file: string) (source: string) : FileDocComments =
 let private others = ConcurrentDictionary<string, DateTime * FileDocComments>()
 
 /// The doc comments of the file at `file`, which is not the document: a file on disk, or a standard-library module
-/// named by its import path (`nanyx/text.nyx`). `None` for any other.
+/// named by its import path (`nanyx/string.nyx`). `None` for any other.
 let private ofOtherFile (file: string) : FileDocComments option =
     let prefix = StandardLibrary.importPrefix
     if Path.IsPathRooted file then
