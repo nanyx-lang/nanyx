@@ -8,7 +8,8 @@ Import it with `import nanyx/text`. A [`Text`](#text) holds a string and counts 
 each character (see [string: graphemes](string-graphemes)), where a `string`'s length and offsets count bytes. Its
 length, a grapheme by number and a slice all count graphemes, so code that lays text out, truncates it or moves a cursor
 through it can make a `Text` once and work in graphemes from there on. A text finds a grapheme by number in the same
-time wherever it is, through an index it builds the first time it needs one.
+time wherever it is, through an index it builds the first time it needs one, which
+[Text and graphemes](../deep-dives/text) describes.
 
 The module also re-exports [`nanyx/string`](string), whose old name `nanyx/text` was, so that code that imports
 `nanyx/text` for the functions on strings still builds.
