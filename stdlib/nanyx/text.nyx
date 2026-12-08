@@ -107,20 +107,34 @@ def chunkBytes: Chunk -> int = { chunk ->
 
 -- Building the index ----------------------------------------------------------------------------
 
+--| The width of each grapheme of `bounds`, each starting at one and ending where the next starts,
+  last first, in front of `found`.
+def widthsFrom: list(int), list(int) -> list(int) = { bounds, found ->
+  match bounds
+    | [first, second, ...rest] -> widthsFrom([second, ...rest], [second - first, ...found])
+    | _ -> found
+}
+
 --| The width of each grapheme of `bounds`, each starting at one and ending where the next starts.
 def widthsOf: list(int) -> list(int) = { bounds ->
-  match bounds
-    | [first, second, ...rest] -> [second - first, ...widthsOf([second, ...rest])]
-    | _ -> []
+  list.reverse(widthsFrom(bounds, []))
 }
+
+--| `counts`, each a width and how many graphemes have it, with one more of `width`, after `before`,
+  the counts already passed, last first.
+def countedFrom
+  : list((int, int)), int, list((int, int)) -> list((int, int))
+  = { counts, width, before ->
+    match counts
+      | [] -> list.reverse([(width, 1), ...before])
+      | [(w, n), ...rest] -> if w == width
+        then list.reverse(before) ++ [(w, n + 1), ...rest]
+        else countedFrom(rest, width, [(w, n), ...before])
+  }
 
 --| `counts`, each a width and how many graphemes have it, with one more of `width`.
 def countedWith: list((int, int)), int -> list((int, int)) = { counts, width ->
-  match counts
-    | [] -> [(width, 1)]
-    | [(w, n), ...rest] -> if w == width
-      then [(w, n + 1), ...rest]
-      else [(w, n), ...countedWith(rest, width)]
+  countedFrom(counts, width, [])
 }
 
 --| The width most of `widths` have. A chunk has few different widths, so this takes time in
