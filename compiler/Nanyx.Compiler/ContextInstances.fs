@@ -609,6 +609,51 @@ let private fixedTwoWays (state: InferState) (ctxName: Identifier) (argTys: Ty l
         | Error _ -> None
     | None -> None
 
+/// The plain and scoped contexts the definition `definition`, as `env` binds it, requires at `definitionTy`, its type
+/// at an instance, beyond what `memberTy`, the type of the member it is, declares: `Memory` for `MArray.loop` as
+/// `Iterable`'s `loop`, which declares only a variable of its own, and the contexts a type generic in contexts carries
+/// for a `loop` that pulls it. Matching the definition against the member puts them in the member's variable, which
+/// each use of the member makes fresh, so nothing a use of the context requires names them (#3997). A scoped context
+/// is matched by `FunctionContexts.PlainContext` too, by its name. A definition that writes no contexts and whose type
+/// carries none requires nothing beyond any member, so it is not read further: most are, such as `int.+`.
+let private beyondMember (env: TypeEnv) (memberTy: Ty) (definition: Identifier) (definitionTy: Ty) (state: InferState) : Ty list * InferState =
+    let declared =
+        match Unifier.unalias memberTy with
+        | TyFunc(_, _, contexts) -> contexts |> List.choose (function FunctionContexts.PlainContext name -> Some name | _ -> None) |> Set.ofList
+        | _ -> Set.empty
+    // The definition's contexts as naming it as a value gives them: those it writes, and what its own context variables
+    // are at the instance's types.
+    match contextRequirementsOf env state definition, TypeEnv.tryFind definition env with
+    | Some [], Some scheme when (match Unifier.unalias scheme.Type with TyFunc(_, _, own) -> own.IsEmpty | _ -> true) -> [], state
+    | Some written, Some scheme ->
+        let ty, next = ContextVariables.ofNamedValue written scheme.Type (resolveSoFar state definitionTy) state
+        match Unifier.unalias ty with
+        | TyFunc(_, _, contexts) ->
+            ContextVariables.resolved (resolveSoFar next) contexts
+            |> List.filter (function FunctionContexts.PlainContext name -> not (declared.Contains name) | _ -> false),
+            next
+        | _ -> [], next
+    | _ -> [], state
+
+/// `state` with what each definition in `bound` (each member's name, its definition and the definition's type at the
+/// instance) requires beyond its member's type in `members` (see `beyondMember`) required where `calleeName` finds the
+/// instance at `span`, as a call to the definition would require it. A call the parser makes, such as a `for` loop's
+/// `__toSeq`, names the definition instead.
+let private requireBeyondMembers (env: TypeEnv) (calleeName: Identifier) (span: SourceSpan) (members: (Identifier * Ty) list) (bound: (Identifier * Identifier * Ty) list) (state: InferState) : Result<InferState, Diagnostic list> =
+    bound
+    |> List.fold (fun result (memberName, definition, definitionTy) ->
+        result
+        |> Result.bind (fun current ->
+            match members |> List.tryFind (fst >> (=) memberName) with
+            | Some (_, memberTy) ->
+                match beyondMember env memberTy definition definitionTy current with
+                | [], _ -> Ok current
+                | used, next ->
+                    let requirer = if MadeUpNames.isMadeUp calleeName then definition else calleeName
+                    let requirePlain current ctx = ensureContextAvailable None true env current requirer [ ctx ] None span
+                    ContextVariables.require requirePlain requirer span used (LambdaContexts.recordUnsupplied env used next)
+            | None -> Ok current)) (Ok state)
+
 /// The instance of `ctxName` applied to `argTys` built from the definitions attached to the type it is for, its first
 /// argument, as `Point.0` and `Point.+` make a `Sum(Point)`, or from the prelude's for the `Default` of
 /// `#some(a) | #none`: each member's name and the definition it is. The definitions' types must be the members' types,
@@ -616,8 +661,10 @@ let private fixedTwoWays (state: InferState) (ctxName: Identifier) (argTys: Ty l
 /// whose definition requires parameterised contexts of its own, as `Queue.==` requires `Eq(a)`, is that definition
 /// passed the instances a call to it at the member's type finds (`InstanceDerived`), as an instance derived from a
 /// type's parts is. The context's associated types are what the definitions' types fix them as, and what an alias
-/// attached to the type, `type Bag.elem = int`, says; one they leave open is an error, as is one they fix two ways.
-let rec private synthesizeInstance (env: TypeEnv) (state: InferState) (calleeName: Identifier) (ctxName: Identifier) (argTys: Ty list) (span: SourceSpan) : Result<ContextInstance * InferState, Diagnostic list> =
+/// attached to the type, `type Bag.elem = int`, says; one they leave open is an error, as is one they fix two ways. The
+/// contexts a definition requires beyond what its member's type declares are required where the instance is found,
+/// when `requireBeyond` (see `requireBeyondMembers`).
+let rec private synthesizeInstance (requireBeyond: bool) (env: TypeEnv) (state: InferState) (calleeName: Identifier) (ctxName: Identifier) (argTys: Ty list) (span: SourceSpan) : Result<ContextInstance * InferState, Diagnostic list> =
     let ctxText = WrittenContexts.instanceText state ctxName argTys
     let requirer = InterpolationHoles.requirer calleeName argTys
     let fail message = Error [ Diagnostics.at DiagnosticCodes.MissingContextMembers span message |> Diagnostics.about ctxText ]
@@ -661,16 +708,20 @@ let rec private synthesizeInstance (env: TypeEnv) (state: InferState) (calleeNam
                 | unfixed -> Error [ unfixedError state false ctxName argTys attachTo unfixed span ])
             |> Result.bind (fun (bound, next) ->
                 let synthesized = InstanceSynthesized (bound |> List.map (fun (memberName, definition, _) -> memberName, definition))
+                let required =
+                    if requireBeyond then requireBeyondMembers env calleeName span members bound
+                    else Ok
                 match bound with
                 | [ memberName, definition, definitionTy ] ->
                     // The contexts the definition requires are found as for a call to it, at a node of their own.
                     let at = Expression.at span (IdentifierExpr definition)
                     resolveInstancesAt false env next at definition (Some definitionTy) span
+                    |> Result.bind required
                     |> Result.map (fun next ->
                         let foundLater = next.PendingContextInstances |> List.exists (fun pending -> pending.Call = at.Id)
                         if next.ContextInstances.ContainsKey at.Id || foundLater then InstanceDerived(memberName, definition, at.Id), next
                         else synthesized, next)
-                | _ -> Ok (synthesized, next))
+                | _ -> required next |> Result.map (fun next -> synthesized, next))
         | _ when InterpolationHoles.isHole calleeName -> fail (InterpolationHoles.noInstance forType)
         | missing ->
             let notDefined = if missing.Length = 1 then "is not defined: define it" else "are not defined: define them"
@@ -840,7 +891,7 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                     | None, None when TypeValues.passesBuiltIn env ctxName argTys ->
                         Ok (found @ [ Some (InstanceSynthesized TypeValues.builtInMembers) ], current)
                     | None, None when canSynthesize env ctxName argTys ->
-                        match synthesizeInstance env current name ctxName argTys calleeSpan, settledInScope current with
+                        match synthesizeInstance true env current name ctxName argTys calleeSpan, settledInScope current with
                         | Ok (instance, next), _ -> Ok (found @ [ Some instance ], next)
                         | Error _, Some settled -> Ok settled
                         | Error errors, None -> Error errors
@@ -919,7 +970,7 @@ let private hasOwnInstance (env: TypeEnv) (state: InferState) (call: NodeId) (sp
             (ctxName = InterpolationHoles.context && InterpolationHoles.hasBuiltInInstance forType)
             || InterpolationHoles.passesBuiltIn env ctxName argTys
             || (derivedInstance env state Set.empty (fun _ -> None) None ctxName call span ctxName argTys |> Option.exists Result.isOk)
-            || (canSynthesize env ctxName argTys && synthesizeInstance env state ctxName ctxName argTys span |> Result.isOk)
+            || (canSynthesize env ctxName argTys && synthesizeInstance false env state ctxName ctxName argTys span |> Result.isOk)
     | _ -> false
 
 /// What a type's own instance of `ctxName` is called in the error for a `use` that would replace it: the member, for a
@@ -975,7 +1026,7 @@ let internal wellKnownInstance (wellKnown: WellKnownContexts.WellKnownContext) (
     match instanceInScope env state wellKnown.Context [ ty ] with
     | Some inScope -> Ok (Some (InstanceInScope inScope), state)
     | None when not (WellKnownContexts.isBuiltIn ty) && (tryResolveAttachedFunction env ty wellKnown.Member).IsSome ->
-        synthesizeInstance env state op wellKnown.Context [ ty ] span
+        synthesizeInstance true env state op wellKnown.Context [ ty ] span
         |> Result.map (fun (instance, next) -> Some instance, next)
     | None -> Ok (None, state)
 
@@ -1141,7 +1192,7 @@ let internal resolvePendingInstances (env: TypeEnv) (state: InferState) (name: I
             derivedInstance env current rigid instanceOf annotatedDef pending.Callee pending.Call pending.Span pending.Context argTys
         let attached env =
             if canSynthesize env pending.Context argTys then
-                Some (synthesizeInstance env current pending.Callee pending.Context argTys pending.Span)
+                Some (synthesizeInstance true env current pending.Callee pending.Context argTys pending.Span)
             else None
         let synthesize env =
             derived env |> Option.orElseWith (fun () -> attached env)
@@ -1275,7 +1326,7 @@ let internal synthesizeSettledInstances (env: TypeEnv) (state: InferState) (name
             // Only the type the instance is for is resolved. The others are constrained as the call has them: resolved,
             // one may be a union rest the unifier made up, which is numbered afresh each time the constraints are solved.
             let argTys = resolveSoFar current pending.ArgTys.Head :: pending.ArgTys.Tail
-            synthesizeInstance env current pending.Callee pending.Context argTys pending.Span
+            synthesizeInstance true env current pending.Callee pending.Context argTys pending.Span
             |> Result.map (fun (instance, next) ->
                 { next with ContextInstances = ContextInference.withInstance pending instance next.ContextInstances })))
         (Ok { state with PendingContextInstances = others })
