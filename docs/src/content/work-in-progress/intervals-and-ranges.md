@@ -4,9 +4,10 @@ description: "One generic type for a stretch of any ordered values, with ranges 
 order: 3
 ---
 
-> **Status: decided, being built.** The design below was settled on 2026-12-02. Its points and differences and the
-> [`Interval` type](../stdlib/prelude-intervals) are built; `..` doesn't make one yet. [Build order](#build-order) says
-> what is left, and [Open ideas](#open-ideas) what is for later.
+> **Status: decided, mostly built.** The design below was settled on 2026-12-02. Its points and differences, the
+> [`Interval` type](../stdlib/prelude-intervals), `..` and `..<` making one, collection literals and slicing are built
+> ([Ranges](../tour/ranges)). What is left is lowering a `for` over an interval value to a counting loop
+> ([#3627](https://github.com/nanyx-lang/nanyx/issues/3627)); [Open ideas](#open-ideas) is what is for later.
 
 The standard library will have one type for a stretch of ordered values, `Interval(a)`: the instants between two times,
 the numbers between 0 and 1, the versions from 2.0 up. It is generic over any type with an order, so the library needs
