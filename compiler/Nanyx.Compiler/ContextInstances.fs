@@ -613,7 +613,9 @@ let private fixedTwoWays (state: InferState) (ctxName: Identifier) (argTys: Ty l
 /// at an instance, beyond what `memberTy`, the type of the member it is, declares: `Memory` for `MArray.loop` as
 /// `Iterable`'s `loop`, which declares only a variable of its own, and the contexts a type generic in contexts carries
 /// for a `loop` that pulls it. Matching the definition against the member puts them in the member's variable, which
-/// each use of the member makes fresh, so nothing a use of the context requires names them (#3997).
+/// each use of the member makes fresh, so nothing a use of the context requires names them (#3997). A scoped context
+/// is matched by `FunctionContexts.PlainContext` too, by its name. A definition that writes no contexts and whose type
+/// carries none requires nothing beyond any member, so it is not read further: most are, such as `int.+`.
 let private beyondMember (env: TypeEnv) (memberTy: Ty) (definition: Identifier) (definitionTy: Ty) (state: InferState) : Ty list * InferState =
     let declared =
         match Unifier.unalias memberTy with
@@ -622,6 +624,7 @@ let private beyondMember (env: TypeEnv) (memberTy: Ty) (definition: Identifier) 
     // The definition's contexts as naming it as a value gives them: those it writes, and what its own context variables
     // are at the instance's types.
     match contextRequirementsOf env state definition, TypeEnv.tryFind definition env with
+    | Some [], Some scheme when (match Unifier.unalias scheme.Type with TyFunc(_, _, own) -> own.IsEmpty | _ -> true) -> [], state
     | Some written, Some scheme ->
         let ty, next = ContextVariables.ofNamedValue written scheme.Type (resolveSoFar state definitionTy) state
         match Unifier.unalias ty with
@@ -646,7 +649,7 @@ let private requireBeyondMembers (env: TypeEnv) (calleeName: Identifier) (span: 
                 match beyondMember env memberTy definition definitionTy current with
                 | [], _ -> Ok current
                 | used, next ->
-                    let requirer = if calleeName.StartsWith "__" then definition else calleeName
+                    let requirer = if MadeUpNames.isMadeUp calleeName then definition else calleeName
                     let requirePlain current ctx = ensureContextAvailable None true env current requirer [ ctx ] None span
                     ContextVariables.require requirePlain requirer span used (LambdaContexts.recordUnsupplied env used next)
             | None -> Ok current)) (Ok state)

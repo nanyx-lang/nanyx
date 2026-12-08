@@ -290,8 +290,7 @@ and memberAtoms (tools: MemberTools) (scope: Scope) (node: NodeId option) (membe
             | None, None, None ->
                 match byKey (ContextMemberKey.otherPlain scope.Members.Keys key) with
                 | Some var -> found (AVar var)
-                // The type checker requires every member a call needs where it is, so one missing here is the backend's bug.
-                | None -> internalError $"the context member '{ContextMemberKey.text key}' is not in scope"
+                | None -> cannot $"the context member '{ContextMemberKey.text key}', which is not in scope"
     go members []
 
 /// The member the call at `node` finds where `argument` says (see `ContextArgument`), as the callee takes it at
