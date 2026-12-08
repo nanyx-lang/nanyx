@@ -105,7 +105,7 @@ match response
 ```nanyx
 import (
   nanyx/math as m
-  nanyx/string as t -- Linter warning: Unused import 't'
+  nanyx/random as r -- Linter warning: Unused import 'r'
 )
 
 def x = m.sqrt(16.0)
