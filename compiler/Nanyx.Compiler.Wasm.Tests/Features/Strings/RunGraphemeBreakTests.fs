@@ -42,21 +42,16 @@ let private cases =
 let private literal (codePoints: int list) =
     "\"" + (codePoints |> List.map (fun c -> $"\\u{{{c:X}}}") |> String.concat "") + "\""
 
-[<Fact>]
-let ``Run - the segmenter ends each grapheme where every case of Unicode's GraphemeBreakTest.txt does`` () =
+/// Asserts that a program of `definitions` and, for each case, `println(ends(<the case's text>))`, prints the byte offsets
+/// at which each of the case's graphemes ends, and lists the cases that differ.
+let private endsAsEveryCaseDoes (definitions: string) =
     Assert.True(cases.Length > 800, $"{cases.Length} cases")
     let source =
         normalized
-            ($"""import nanyx/string
-
-def ends: string, int, list(int) -> list(int) = {{ s, at, found ->
-  if at >= string.length(s) then list.reverse(found) else
-    def next = __graphemeEnd(s, at)
-    ends(s, next, [next, ...found])
-}}
-
-"""
-             + (cases |> List.map (fun case -> $"println(ends({literal case.CodePoints}, 0, []))") |> String.concat "\n")
+            ("import nanyx/string\n\n"
+             + definitions
+             + "\n"
+             + (cases |> List.map (fun case -> $"println(ends({literal case.CodePoints}))") |> String.concat "\n")
              + "\n")
     let outcome = runSource source
     Assert.True((outcome.ExitCode = 0), $"{outcome.StandardOutput}\n{outcome.StandardError}")
@@ -68,6 +63,33 @@ def ends: string, int, list(int) -> list(int) = {{ s, at, found ->
             let expected = "[" + (case.Ends |> List.map string |> String.concat ", ") + "]"
             if actual = expected then None else Some $"line {case.Line}: expected {expected}, got {actual}: {case.Text}")
     Assert.True(failures.IsEmpty, $"{failures.Length} of {cases.Length} cases differ:\n" + String.concat "\n" failures)
+
+[<Fact>]
+let ``Run - the segmenter ends each grapheme where every case of Unicode's GraphemeBreakTest.txt does`` () =
+    endsAsEveryCaseDoes
+        """def endsFrom: string, int, list(int) -> list(int) = { s, at, found ->
+  if at >= string.length(s) then list.reverse(found) else
+    def next = __graphemeEnd(s, at)
+    endsFrom(s, next, [next, ...found])
+}
+
+def ends: string -> list(int) = { s -> endsFrom(s, 0, []) }
+"""
+
+[<Fact>]
+let ``Run - string.graphemes, which walks a string once, splits every case of GraphemeBreakTest.txt as the segmenter does`` () =
+    // `string.graphemes` carries the rules' state from one grapheme to the next, and takes ASCII its own way.
+    endsAsEveryCaseDoes
+        """def endsOf: list(Grapheme), int, list(int) -> list(int) = { graphemes, at, found ->
+  match graphemes
+    | [] -> list.reverse(found)
+    | [g, ...rest] ->
+      def next = at + string.length(Grapheme.toString(g))
+      endsOf(rest, next, [next, ...found])
+}
+
+def ends: string -> list(int) = { s -> endsOf(s \graphemes, 0, []) }
+"""
 
 /// Samples of text, each repeated to a few hundred graphemes: ASCII, accented Latin, Cyrillic, CJK, Devanagari, and chat
 /// with emoji.
@@ -100,6 +122,8 @@ def count: string, int, int -> int = {{ s, at, found ->
 
 def segmented: int -> int = {{ n -> count(long(n), 0, 0) }}
 
+def walked: int -> int = {{ n -> long(n) \graphemes \list.length }}
+
 def made: int -> int = {{ n -> string.length(long(n)) }}
 """
     use program = instantiateWasm source []
@@ -107,13 +131,20 @@ def made: int -> int = {{ n -> string.length(long(n)) }}
         samples
         |> List.mapi (fun n (name, _) ->
             // A first call of each, so that neither measurement pays for building the top-level values.
-            program.Call("segmented", n) |> ignore
-            program.Call("made", n) |> ignore
+            for f in [ "segmented"; "walked"; "made" ] do
+                program.Call(f, n) |> ignore
             let graphemes = uint64 (program.Call("segmented", n))
-            name, (program.Work("segmented", n) - program.Work("made", n)) / graphemes)
-    let table = perGrapheme |> List.map (fun (name, work) -> $"{name}: {work} fuel a grapheme") |> String.concat "\n"
-    // When this was written: 171 for English, 355 to 1,658 for the rest. A grapheme of ASCII takes the fast path, and no
-    // grapheme should take much more than its code points' lookups in the tables.
-    for name, work in perGrapheme do
-        let limit = if name = "English" then 250UL else 2500UL
-        Assert.True(work < limit, $"{name}: {work} fuel a grapheme, more than {limit}\n{table}")
+            let made = program.Work("made", n)
+            name, (program.Work("segmented", n) - made) / graphemes, (program.Work("walked", n) - made) / graphemes)
+    let table =
+        perGrapheme
+        |> List.map (fun (name, ends, walk) -> $"{name}: {ends} fuel a grapheme by __graphemeEnd, {walk} by string.graphemes")
+        |> String.concat "\n"
+    // When this was written: by `__graphemeEnd`, 171 for English and 356 to 1,667 for the rest; by `string.graphemes`,
+    // which reads each code point once but makes a string and a list cell for each grapheme, 671 for English and 723 to
+    // 1,514 for the rest. A grapheme of ASCII takes a fast path, and no grapheme should take much more than its code
+    // points' lookups in the tables.
+    for name, ends, walk in perGrapheme do
+        let endsLimit, walkLimit = if name = "English" then 250UL, 1000UL else 2500UL, 2500UL
+        Assert.True(ends < endsLimit, $"{name}: {ends} fuel a grapheme by __graphemeEnd, more than {endsLimit}\n{table}")
+        Assert.True(walk < walkLimit, $"{name}: {walk} fuel a grapheme by string.graphemes, more than {walkLimit}\n{table}")
