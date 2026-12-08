@@ -63,6 +63,10 @@ Lazy values arrive in the prelude, the string type is called `Utf8String`, and t
   context members, a context's associated type a signature leaves out, a local function generic in a context variable
   given a continuation that waits, a handler generic in a type only its block's context has, a lambda that captures a
   block's context, and a protected or private context with parameters.
+- A context instance built from a type's attached definitions requires the contexts those definitions need beyond
+  their members' types where the instance is found, as `Memory` for an `MArray` passed as an `Iterable`, or `Console`
+  for a `[Console] Stream(int)`, and passes them, rather than trapping at run time
+  ([Context synthesis](../advanced/contexts#context-synthesis)).
 - An unannotated function that interpolates a field of its record compiles, a type's constructor can be called
   through an import's alias, and a type an export's type reaches is carried in with the import.
 - `nanyx run` of a script whose statements wait runs it rather than saying there is nothing to run.
