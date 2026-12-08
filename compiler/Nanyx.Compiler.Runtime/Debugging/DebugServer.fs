@@ -67,8 +67,10 @@ module DebugServer =
     /// The thread a run is, the only one the protocol knows of a program that isn't served.
     let private runThread = 1
 
-    /// Serves a session for `target` on `input` and `output`, and gives the exit code it ends with.
-    let serve (input: Stream) (output: Stream) (target: DebugTarget) : int =
+    /// Serves a session for `target` on `input` and `output`, and gives the exit code it ends with. `describe` is given,
+    /// once the session has set up, what says the state the session's program is in, as text, for a test that waits too
+    /// long for it to say anything (#3727): read from any thread, while the program runs, so only for a reader to see.
+    let serveDescribing (input: Stream) (output: Stream) (target: DebugTarget) (describe: (unit -> string) -> unit) : int =
         let table = SpanTable.read target.Wasm
         let statements = table |> Option.map SpanTable.statementLines |> Option.defaultValue Map.empty
         let mutable sequence = 0
@@ -340,6 +342,12 @@ module DebugServer =
                             frameLocals.[at.Depth] <- (List.ofSeq written, at.Line)
                         | None -> ()
                 member _.Crashed message = stopHere "exception" (Some message) None }
+
+        describe (fun () ->
+            let frames = try stack.Frames |> List.map string |> String.concat " < " with ex -> $"(unread: {ex.Message})"
+            let pendingText = match pending with Some(reason, at) -> $"{reasonName reason} at {at.File}:{at.Line}" | None -> "none"
+            $"pauseAsked {Volatile.Read(&pauseAsked.contents)}, pausing {session.Pausing}, pending {pendingText}, writing {writing}, "
+            + $"resumed {resumed.IsSome}, terminating {terminating}, statements passed {steps}, program's stack: {frames}")
 
         // The program, once the client has set its breakpoints, on a thread of its own, which ends the session.
         let mutable exitCode = 0
@@ -646,3 +654,6 @@ module DebugServer =
         if not (isNull program) then program.Join(TimeSpan.FromSeconds 10.0) |> ignore
         try Directory.Delete(folder, true) with _ -> ()
         exitCode
+
+    /// Serves a session for `target` on `input` and `output`, and gives the exit code it ends with (see `serveDescribing`).
+    let serve (input: Stream) (output: Stream) (target: DebugTarget) : int = serveDescribing input output target ignore

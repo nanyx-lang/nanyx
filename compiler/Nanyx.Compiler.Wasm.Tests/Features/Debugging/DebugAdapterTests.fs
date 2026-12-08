@@ -40,6 +40,8 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
     let messages = new BlockingCollection<JsonObject>()
     let mutable sequence = 0
     let mutable exitCode = -1
+    // What says the debugger's state, once the session has set up (see `DebugServer.serveDescribing`).
+    let mutable state: unit -> string = fun () -> "not yet set up"
     let mutable evaluations = 0
     let listening = new ManualResetEventSlim()
     let notes = ConcurrentQueue<string>()
@@ -87,7 +89,7 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
         let serverOut = new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle)
         Thread(
             (fun () ->
-                exitCode <- DebugServer.serve serverIn serverOut target
+                exitCode <- DebugServer.serveDescribing serverIn serverOut target (fun describe -> state <- describe)
                 serverOut.Dispose()),
             IsBackground = true)
     do
@@ -139,7 +141,8 @@ type private Client(directory: string, file: string, recorded: RecordingMode opt
                     if Dap.text "category" message.["body"] = Some "stdout" then this.StandardOutput.Append text |> ignore
                 if predicate message then found <- Some message
             | _ when messages.IsCompleted -> failwith $"The debugger ended its session first, the program having written:\n{this.Output}"
-            | _ -> failwith $"The debugger said nothing for {hung.TotalMinutes} minutes, the program having written:\n{this.Output}"
+            // What the debugger had of the program then, to tell a pause it lost from a stop it never said (#3727).
+            | _ -> failwith $"The debugger said nothing for {hung.TotalMinutes} minutes, its state being {(try state () with ex -> ex.Message)}, the program having written:\n{this.Output}"
         found.Value
 
     /// Sends the request `command` with `arguments`, and gives its response's body.
