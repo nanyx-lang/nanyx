@@ -20,6 +20,7 @@
   ],
   "private": [
     "Decoder",
+    "Grapheme",
     "Instant",
     "Lazy",
     "MArray",

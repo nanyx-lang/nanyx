@@ -271,5 +271,12 @@ An ASCII character other than CR, with ASCII after it, is a grapheme of its own,
 decoding it or reading the tables: about 170 fuel a grapheme of English, against 350 to 1,700 for accented Latin,
 Cyrillic, CJK, Devanagari and emoji, which the same test guards.
 
+[`string.graphemes`](../stdlib/string-graphemes#stringgraphemes) walks a whole string once and carries what the rules
+read from one grapheme to the next, where `__graphemeEnd` starts afresh at each and so reads the code point after each
+grapheme twice. It takes ASCII but CR and LF without decoding it too, unless a Prepend is before it, which GB9b joins it
+to. Each grapheme it gives is a [`Grapheme`](../stdlib/string-graphemes#grapheme), a private type over the string of its
+bytes, so it compares, hashes and orders as that string does and `Grapheme.toString` gives the string back without a
+copy. `RunGraphemeBreakTests.fs` checks the walk against every case of `GraphemeBreakTest.txt` too, and guards its work.
+
 Format what you write before committing it: CI fails if any file under `stdlib/` is not formatted (see
 [AGENTS.md](https://github.com/nanyx-lang/nanyx/blob/main/AGENTS.md#nanyx-code)).

@@ -249,3 +249,153 @@ export def __graphemeEnd: string, int -> int = { s, start ->
         linkedAfter(false, c)
       )
 }
+
+-- Graphemes -------------------------------------------------------------------------------------
+
+--| One grapheme: what a reader takes for one character, as UAX #29's extended grapheme clusters
+  have it. "é" is one, whether it is written as one code point or as an `e` and a combining accent,
+  and so is "👍🏽", an emoji and a skin tone, or "🇬🇧", two regional indicators.
+
+  A grapheme holds its UTF-8 bytes as a string does: [`Grapheme.toString`] gives that string back
+  without copying it, and two graphemes compare, hash and order as their strings do, which
+  allocates nothing. Make one with [`string.graphemes`] or [`Grapheme.fromString`].
+
+  ```nanyx test
+  import nanyx/string
+
+  def letters = "e\u{301}🇬🇧" \graphemes
+
+  assert(letters.length == 2)
+  assert(letters \list.map { g -> g \Grapheme.toString } == ["e\u{301}", "🇬🇧"])
+
+  match Grapheme.fromString("🇬🇧")
+    | #some(flag) -> assert(letters \list.contains(flag))
+    | #notOneGrapheme -> assert(false)
+  ```
+export type Grapheme = private string
+
+--| The grapheme `s` is, when `s` is exactly one: `#some(g)`. An empty string, or one of more than
+  one grapheme, is `#notOneGrapheme`.
+
+  ```nanyx test
+  import nanyx/string
+
+  assert(Grapheme.fromString("e\u{301}") \isSome)
+  assert(Grapheme.fromString("ab") == #notOneGrapheme)
+  assert(Grapheme.fromString("") == #notOneGrapheme)
+  ```
+export def Grapheme.fromString: string -> #some(Grapheme) | #notOneGrapheme = { s ->
+  if s.length > 0 and __graphemeEnd(s, 0) == s.length then #some(Grapheme(s)) else #notOneGrapheme
+}
+
+--| The string of `g`'s bytes, which it holds, so nothing is copied.
+export def Grapheme.toString: Grapheme -> string = { Grapheme(s) ->
+  s
+}
+
+--| Whether `g` and `h` are the same grapheme: the same bytes. "é" written as one code point and "é"
+  written as an `e` and a combining accent are two graphemes, as they are two strings: compare
+  normalised text where that matters.
+export def Grapheme.`==`: Grapheme, Grapheme -> bool = { g, h ->
+  Grapheme.toString(g) == Grapheme.toString(h)
+}
+
+--| The hash of `g`'s bytes, which agrees with [`Grapheme.==`].
+export def Grapheme.hash: Grapheme -> int = { g ->
+  string.hash(Grapheme.toString(g))
+}
+
+--| `g` and `h` in the order of their strings, by code point.
+export def Grapheme.compare: Grapheme, Grapheme -> #less | #equal | #greater = { g, h ->
+  string.compare(Grapheme.toString(g), Grapheme.toString(h))
+}
+
+--| The characters of `g`, the Unicode scalar values it is made of: one for "é" written as one code
+  point, two for "👍🏽".
+
+  ```nanyx test
+  import nanyx/string
+
+  assert("👍🏽" \graphemes \list.map { g -> g \Grapheme.chars } \list.map { cs -> cs.length } == [2])
+  ```
+export def Grapheme.chars: Grapheme -> list(char) = { g ->
+  string.chars(Grapheme.toString(g))
+}
+
+--| `found` with the grapheme of `s` from byte `start` up to byte `stop` in front, when it isn't empty.
+def withGrapheme: string, int, int, list(Grapheme) -> list(Grapheme) = { s, start, stop, found ->
+  if stop > start
+    then [Grapheme(__nanyx_string_slice(s, start, __nanyx_wrapping_sub(stop, start))), ...found]
+    else found
+}
+
+--| The Grapheme_Cluster_Break of the ASCII character `b`, which is not CR or LF.
+def asciiBreak: int -> GraphemeBreak = { b ->
+  if b < 0x20 or b == 0x7F then #control else #other
+}
+
+--| The graphemes of `s` from byte `at` on, the one in progress starting at byte `start`, last first,
+  in front of `found`: one walk over the string, which carries what the rules read from one
+  grapheme to the next, where [`__graphemeEnd`] starts afresh at each. `before`, `regionals`,
+  `emoji` and `linked` describe the code point before `at`, as [`breaksBefore`] takes them, when
+  `at` is past `start`. An ASCII character but CR or LF starts a grapheme unless a Prepend is before it
+  (GB4, GB999; GB9b), so it is taken without decoding it then. Stack-safe: it calls itself only in tail position.
+def graphemesFrom
+  : string, int, int, GraphemeBreak, int, int, bool, list(Grapheme) -> list(Grapheme)
+  = { s, at, start, before, regionals, emoji, linked, found ->
+    def lead = __nanyx_string_byte_at(s, at)
+
+    if at >= string.length(s)
+      then withGrapheme(s, start, at, found)
+      else if lead < 0x80 and lead != 0x0D and lead != 0x0A and not isPrepend(before) then graphemesFrom(
+        s
+        __nanyx_wrapping_add(at, 1)
+        at
+        asciiBreak(lead)
+        0
+        0
+        false
+        withGrapheme(s, start, at, found)
+      ) else
+        def length = utf8Length(lead)
+        def c = graphemeClass(codePointFrom(s, at, lead, length))
+        def after = breakOfClass(c)
+        def next = __nanyx_wrapping_add(at, length)
+
+        if at > start and not breaksBefore(before, after, c, regionals, emoji, linked)
+          then graphemesFrom(
+            s
+            next
+            start
+            after
+            (if isRegional(after) then __nanyx_wrapping_add(regionals, 1) else 0)
+            emojiAfter(emoji, c)
+            linkedAfter(linked, c)
+            found
+          )
+          else graphemesFrom(
+            s
+            next
+            at
+            after
+            (if isRegional(after) then 1 else 0)
+            emojiAfter(0, c)
+            linkedAfter(false, c)
+            withGrapheme(s, start, at, found)
+          )
+  }
+
+--| Each grapheme of `s`, in order: what a reader takes for each of its characters (see
+  [`Grapheme`]). It reads the string once, and is stack-safe: it works on a string of any length.
+
+  ```nanyx test
+  assert(
+    "e\u{301}👍🏽🇬🇧!" \graphemes \list.map { g -> g \Grapheme.toString } ==
+      ["e\u{301}", "👍🏽", "🇬🇧", "!"]
+  )
+
+  assert("e\u{301}👍🏽🇬🇧!" \chars \list.length == 7)
+  ```
+export def string.graphemes: string -> list(Grapheme) = { s ->
+  list.reverse(graphemesFrom(s, 0, 0, #control, 0, 0, false, []))
+}
