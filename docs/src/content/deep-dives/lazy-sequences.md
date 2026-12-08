@@ -13,7 +13,9 @@ sequence's block ([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)), a s
 ([#2731](https://github.com/nanyx-lang/nanyx/issues/2731)), a `for` over only unbounded ranges
 ([#2777](https://github.com/nanyx-lang/nanyx/issues/2777)) and fusing chains of `map` and `filter`
 ([#2773](https://github.com/nanyx-lang/nanyx/issues/2773)). Compiling `seq { }` on async's state machines is on
-[Effect handlers](../work-in-progress/effect-handlers).
+[Effect handlers](../work-in-progress/effect-handlers). Making `Iterable` a cursor that is stepped, so that two
+collections can be walked side by side and a sequence that needs contexts is `Iterable`, is on
+[Pull iteration](../work-in-progress/pull-iteration).
 
 # One type
 
