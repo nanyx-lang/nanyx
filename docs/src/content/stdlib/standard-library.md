@@ -34,6 +34,7 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
 - [time](./time) — [`Time`](./prelude-time) and [`Instant`](./prelude-instant), which the prelude puts in scope
   everywhere (`nanyx/time`)
 - [string](./string) — functions on strings (`nanyx/string`), and [their graphemes](./string-graphemes)
+- [text](./text) — `Text`, a string counted in graphemes (`nanyx/text`)
 - [math](./math) — numeric functions and constants (`nanyx/math`)
 - [async](./async) — `Async`, the context of the functions that can wait (`nanyx/async`)
 - [random](./random) — `Random`, random numbers from the host or from a seed (`nanyx/random`)

@@ -1,7 +1,447 @@
---| The old name of [`nanyx/string`], kept so that code and packages that import `nanyx/text` still
-  build: this module only re-exports that one. Import `nanyx/string`, or nothing, since a string's
-  functions need no import. To be removed when `Text` takes the name `nanyx/text`, once the
-  packages that import it have moved.
+--| `Text`, an immutable sequence of graphemes: what a reader takes for each character. Where a
+  `string`'s length and offsets count bytes, a text's count graphemes, so code that lays text out,
+  truncates it or moves a cursor through it can change to graphemes once and stay there.
+
+  A text keeps the bytes of the string it was made from as they are, so [`Text.toString`] gives
+  them back without a copy, and an index of where each of its graphemes starts. The index is built
+  the first time something asks for a grapheme by number, its length or a slice, and kept: a text
+  that is only walked, or only shown, never builds it. With it, a grapheme is found in the same
+  time wherever it is.
+
+  This module also re-exports [`nanyx/string`], whose old name it was, so that packages that import
+  `nanyx/text` for the functions on strings still build. That goes once they have moved.
 export module text
 
 export nanyx/string
+
+import nanyx/collections
+
+-- The index -------------------------------------------------------------------------------------
+--
+-- A text's graphemes are indexed in chunks of `chunkSize`, so grapheme `i` is in chunk `i / 64`. A
+-- chunk is stored as whichever of these takes fewest bytes:
+--
+-- - `#uniform(start, width)`: every grapheme is `width` bytes, the first at byte `start`.
+-- - `#exceptions(start, width, positions, extra)`: most are `width` bytes. `positions` are the
+--   others, in order, and `extra[e]` is how many bytes longer than `width` the graphemes up to and
+--   including `positions[e]` are in all, less where they are shorter, so grapheme `k` starts at
+--   `start + k * width` plus the `extra` of the last position before it, found by halves.
+-- - `#mixed(start, offsets)`: the offset of each grapheme from `start`, then of the chunk's end.
+-- - `#wide(offsets)`: the byte of each grapheme, then of the chunk's end, for a chunk too long for
+--   the others' 16-bit offsets.
+--
+-- The arithmetic is on offsets that can't overflow, so it uses the wrapping and bitwise
+-- intrinsics, single instructions, where `+`, `*` and `/` call helpers that check.
+
+--| How many graphemes a chunk holds.
+def chunkSize: int = 64
+
+--| A chunk of a text's index (see above).
+type Chunk =
+  | #uniform(int, int)
+  | #exceptions(int, int, array(U8), array(I16))
+  | #mixed(int, array(U16))
+  | #wide(array(int))
+
+--| A text's index: its chunks, and how many graphemes it has.
+type Index = (chunks: array(Chunk), length: int)
+
+--| Text: the bytes of a string, and the index of its graphemes, built when it is first needed.
+export type Text = private (bytes: string, index: Lazy(Index))
+
+--| The element at `i` of `xs`, which has one.
+def elementAt: array(a), int -> a = { xs, i ->
+  __nanyx_array_get(xs, i)
+}
+
+--| The U16 at `i` of `xs`, which has one, as an int.
+def u16At: array(U16), int -> int = { xs, i ->
+  U16.toInt(__nanyx_array_get(xs, i))
+}
+
+--| How many of `positions` from `low` up to `high` are before `k`, plus `low`: the index of the first
+  that is `k` or after, found by halves.
+def positionsBefore: array(U8), int, int, int -> int = { positions, k, low, high ->
+  if low >= high then low else
+    def middle = __nanyx_shift_right(__nanyx_wrapping_add(low, high), 1)
+
+    if U8.toInt(__nanyx_array_get(positions, middle)) < k
+      then positionsBefore(positions, k, __nanyx_wrapping_add(middle, 1), high)
+      else positionsBefore(positions, k, low, middle)
+}
+
+--| The byte at which grapheme `k` of `chunk` starts, or, for `k` one past its last, at which it ends.
+def startIn: Chunk, int -> int = { chunk, k ->
+  match chunk
+    | #uniform(start, width) -> __nanyx_wrapping_add(start, __nanyx_wrapping_mul(k, width))
+    | #exceptions(start, width, positions, extra) ->
+      def before = positionsBefore(positions, k, 0, __nanyx_array_length(positions))
+
+      def more = if before == 0
+        then 0
+        else I16.toInt(__nanyx_array_get(extra, __nanyx_wrapping_sub(before, 1)))
+
+      __nanyx_wrapping_add(__nanyx_wrapping_add(start, __nanyx_wrapping_mul(k, width)), more)
+    | #mixed(start, offsets) -> __nanyx_wrapping_add(start, u16At(offsets, k))
+    | #wide(offsets) -> elementAt(offsets, k)
+}
+
+--| The byte at which grapheme `i` of the text indexed by `index` starts, or, for `i` its length, the
+  byte after its last.
+def startOf: Index, int -> int = { index, i ->
+  def chunk = __nanyx_shift_right(i, 6)
+
+  if chunk >= __nanyx_array_length(index.chunks)
+    then startIn(elementAt(index.chunks, __nanyx_wrapping_sub(chunk, 1)), chunkSize)
+    else startIn(elementAt(index.chunks, chunk), __nanyx_bit_and(i, 63))
+}
+
+--| How many bytes a chunk takes, as the index stores it: what a chunk is chosen to make small.
+def chunkBytes: Chunk -> int = { chunk ->
+  match chunk
+    | #uniform(_, _) -> 16
+    | #exceptions(_, _, positions, _) -> 24 + 3 * __nanyx_array_length(positions)
+    | #mixed(_, offsets) -> 16 + 2 * __nanyx_array_length(offsets)
+    | #wide(offsets) -> 8 + 8 * __nanyx_array_length(offsets)
+}
+
+-- Building the index ----------------------------------------------------------------------------
+
+--| The width of each grapheme of `bounds`, each starting at one and ending where the next starts.
+def widthsOf: list(int) -> list(int) = { bounds ->
+  match bounds
+    | [first, second, ...rest] -> [second - first, ...widthsOf([second, ...rest])]
+    | _ -> []
+}
+
+--| `counts`, each a width and how many graphemes have it, with one more of `width`.
+def countedWith: list((int, int)), int -> list((int, int)) = { counts, width ->
+  match counts
+    | [] -> [(width, 1)]
+    | [(w, n), ...rest] -> if w == width
+      then [(w, n + 1), ...rest]
+      else [(w, n), ...countedWith(rest, width)]
+}
+
+--| The width most of `widths` have. A chunk has few different widths, so this takes time in
+  proportion to its length.
+def commonest: list(int) -> int = { widths ->
+  list.fold(
+    list.fold(widths, [], countedWith)
+    (width = 0, count = 0)
+    { best, (width, count) -> if count > best.count then (width = width, count = count) else best }
+  ).width
+}
+
+--| The U16 of `n`, which fits one.
+def u16: int -> U16 = { n ->
+  __nanyx_int_cast(n)
+}
+
+--| The chunk of the graphemes whose starts are `bounds`, but the last, which is where the chunk ends.
+def chunkOf: list(int) -> Chunk = { bounds ->
+  def widths = widthsOf(bounds)
+  def first = list.head(bounds) \someOr(0)
+  def end = list.last(bounds) \someOr(0)
+
+  match widths
+    | [] -> #uniform(first, 0)
+    | [width, ...rest] ->
+      if list.all(rest, { w -> w == width })
+        then #uniform(first, width)
+        else if end - first > 65_535 then #wide(array.fromList(bounds)) else
+          def common = commonest(widths)
+          def numbered = list.zip(list.init(list.length(widths), { k -> k }), widths)
+          def differing = list.filter(numbered, { (_, w) -> w != common })
+          def extra = list.skip(list.scan(differing, 0, { total, (_, w) -> total + w - common }), 1)
+          def mixed = #mixed(first, array.fromList(list.map(bounds, { b -> u16(b - first) })))
+
+          -- An exceptions chunk's sums of extra bytes are signed 16-bit, so one whose sums don't fit is mixed.
+          if list.any(extra, { e -> e < -32_768 or e > 32_767 }) then mixed else
+            def exceptions = #exceptions(
+              first
+              common
+              array.fromList(list.map(differing, { (k, _) -> __nanyx_int_cast(k) }))
+              array.fromList(list.map(extra, { e -> __nanyx_int_cast(e) }))
+            )
+
+            if chunkBytes(exceptions) < chunkBytes(mixed) then exceptions else mixed
+}
+
+--| The chunks of the graphemes that start at each of `starts`, the last ending at byte `end`, in front
+  of `chunks`, last first.
+def chunksFrom: list(int), int, list(Chunk) -> list(Chunk) = { starts, end, chunks ->
+  if list.isEmpty(starts) then chunks else
+    def rest = list.skip(starts, chunkSize)
+
+    def stop =
+      match rest
+        | [next, ..._] -> next
+        | [] -> end
+
+    chunksFrom(rest, end, [chunkOf(list.take(starts, chunkSize) ++ [stop]), ...chunks])
+}
+
+--| The index of graphemes that start at each of `starts`, the last ending at byte `end`, after the
+  chunks `before`, which are whole.
+def indexOf: array(Chunk), list(int), int -> Index = { before, starts, end ->
+  def chunks = list.reverse(chunksFrom(starts, end, []))
+
+  Index(
+    chunks = (if __nanyx_array_length(before) == 0
+      then array.fromList(chunks)
+      else array.fromList(array.toList(before) ++ chunks))
+    length = __nanyx_wrapping_add(
+      __nanyx_wrapping_mul(__nanyx_array_length(before), chunkSize)
+      list.length(starts)
+    )
+  )
+}
+
+--| The index of `s`, from one walk over its graphemes.
+def indexOfString: string -> Index = { s ->
+  def starts = __graphemeFold(s, 0, [], { found, start, _ -> [start, ...found] })
+  indexOf(Array[], list.reverse(starts), string.length(s))
+}
+
+--| `t`'s index, built now if it hasn't been.
+def indexOfText: Text -> Index = { t ->
+  Lazy.value(t.index)
+}
+
+--| The byte at which grapheme `i` of the text indexed by `index` starts, each of those from `from` up
+  to `until`, shifted by `by`, last first, in front of `found`.
+def startsBetween: Index, int, int, int, list(int) -> list(int) = { index, from, until, by, found ->
+  if from >= until
+    then found
+    else startsBetween(
+      index
+      __nanyx_wrapping_add(from, 1)
+      until
+      by
+      [startOf(index, from) + by, ...found]
+    )
+}
+
+--| The byte at which each grapheme of the text indexed by `index` from `from` up to `until` starts,
+  shifted by `by`, in order.
+def startsOf: Index, int, int, int -> list(int) = { index, from, until, by ->
+  list.reverse(startsBetween(index, from, until, by, []))
+}
+
+--| The first `count` chunks of `index`, which are whole.
+def wholeChunks: Index, int -> array(Chunk) = { index, count ->
+  array.fromList(list.take(array.toList(index.chunks), count))
+}
+
+-- Texts -----------------------------------------------------------------------------------------
+
+--| The text of `s`. Nothing is segmented until a grapheme is asked for by number, or the text's
+  length or a slice of it, or an append to it.
+
+  ```nanyx test
+  import nanyx/text
+
+  def t = Text.fromString("e\u{301}👍🏽!")
+
+  assert(t \Text.length == 3)
+  assert(t \Text.toString == "e\u{301}👍🏽!")
+  ```
+export def Text.fromString: string -> Text = { s ->
+  Text(bytes = s, index = lazy { indexOfString(s) })
+}
+
+--| The text of `s`, with its index built now: for a text that will be looked up by number straight
+  away, where a lazy index would build a function only to call it at once.
+export def Text.indexedNow: string -> Text = { s ->
+  Text(bytes = s, index = Lazy.ready(indexOfString(s)))
+}
+
+--| The bytes `t` was made from, as a string, without a copy.
+export def Text.toString: Text -> string = { t ->
+  t.bytes
+}
+
+--| How many graphemes `t` has: what a reader would count as its characters.
+
+  ```nanyx test
+  import nanyx/text
+
+  assert(Text.fromString("🇬🇧🇫🇷") \Text.length == 2)
+  assert(Text.fromString("") \Text.length == 0)
+  ```
+export def Text.length: Text -> int = { t ->
+  indexOfText(t).length
+}
+
+--| Whether `t` has no graphemes.
+export def Text.isEmpty: Text -> bool = { t ->
+  string.length(t.bytes) == 0
+}
+
+--| Grapheme `i` of `t`, counting from 0, or `#notFound` when `t` has none at `i`. It takes the same
+  time wherever the grapheme is.
+
+  ```nanyx test
+  import nanyx/text
+
+  def t = Text.fromString("a👍🏽b")
+
+  match t \Text.at(1)
+    | #some(g) -> assert(g \Grapheme.toString == "👍🏽")
+    | #notFound -> assert(false)
+
+  assert(t \Text.at(3) == #notFound)
+  ```
+export def Text.at: Text, int -> #some(Grapheme) | #notFound = { t, i ->
+  def index = indexOfText(t)
+
+  if i < 0 or i >= index.length then #notFound else
+    def start = startOf(index, i)
+    def stop = startOf(index, __nanyx_wrapping_add(i, 1))
+    #some(__graphemeOf(__nanyx_string_slice(t.bytes, start, __nanyx_wrapping_sub(stop, start))))
+}
+
+--| Each grapheme of `t`, in order. It segments `t` as it goes, so it builds no index.
+export def Text.graphemes: Text -> list(Grapheme) = { t ->
+  string.graphemes(t.bytes)
+}
+
+--| The graphemes of `t` from `from` up to, not including, `until`, each held to `0` and `t`'s length.
+  The slice's index is worked out from `t`'s, which this builds, without segmenting anything again;
+  where the slice starts on a chunk of `t`'s, it shares `t`'s chunks.
+
+  ```nanyx test
+  import nanyx/text
+
+  def t = Text.fromString("a👍🏽é🇬🇧z")
+
+  assert(Text.slice(t, 1, 4) \Text.toString == "👍🏽é🇬🇧")
+  assert(Text.slice(t, 1, 4) \Text.length == 3)
+  assert(Text.slice(t, -5, 2) \Text.toString == "a👍🏽")
+  ```
+export def Text.slice: Text, int, int -> Text = { t, from, until ->
+  def index = indexOfText(t)
+  def first = if from < 0 then 0 else if from > index.length then index.length else from
+  def last = if until < first then first else if until > index.length then index.length else until
+  def start = startOf(index, first)
+  def end = startOf(index, last)
+  def bytes = __nanyx_string_slice(t.bytes, start, __nanyx_wrapping_sub(end, start))
+
+  Text(bytes = bytes, index = lazy { slicedIndex(index, first, last, start, end) })
+}
+
+--| The index of the graphemes from `first` up to `last` of the text indexed by `index`, which run from
+  byte `start` to byte `end`: its whole chunks shared, rebased, where `first` starts one, and the
+  rest worked out from where each grapheme starts.
+def slicedIndex: Index, int, int, int, int -> Index = { index, first, last, start, end ->
+  def shared = if __nanyx_bit_and(first, 63) == 0
+    then __nanyx_wrapping_sub(__nanyx_shift_right(last, 6), __nanyx_shift_right(first, 6))
+    else 0
+
+  def chunks = list.map(
+    list.take(list.skip(array.toList(index.chunks), __nanyx_shift_right(first, 6)), shared)
+    { chunk -> rebased(chunk, 0 - start) }
+  )
+
+  def from = __nanyx_wrapping_add(first, __nanyx_wrapping_mul(shared, chunkSize))
+  indexOf(array.fromList(chunks), startsOf(index, from, last, 0 - start), end - start)
+}
+
+--| `chunk`, its graphemes moved `by` bytes. Its offsets are from its start, but for a wide one's, so
+  only that one is copied.
+def rebased: Chunk, int -> Chunk = { chunk, by ->
+  match chunk
+    | #uniform(start, width) -> #uniform(start + by, width)
+    | #exceptions(start, width, positions, extra) -> #exceptions(
+      start + by
+      width
+      positions
+      extra
+    )
+    | #mixed(start, offsets) -> #mixed(start + by, offsets)
+    | #wide(offsets) -> #wide(array.map(offsets, { o -> o + by }))
+}
+
+--| `a` and then `b`. Graphemes can join where they meet: "e" and then a combining accent is one
+  grapheme, "é", and so are two regional indicators, so the text can have fewer graphemes than the
+  two. Only the seam is segmented again: from the start of `a`'s last grapheme to the first grapheme
+  of `b`'s that the walk ends at too. `a`'s whole chunks before it are shared.
+
+  ```nanyx test
+  import nanyx/text
+
+  def joined = Text.append(Text.fromString("cafe"), Text.fromString("\u{301}!"))
+
+  assert(joined \Text.toString == "cafe\u{301}!")
+  assert(joined \Text.length == 5)
+  ```
+export def Text.append: Text, Text -> Text = { a, b ->
+  def bytes = a.bytes ++ b.bytes
+
+  Text(
+    bytes = bytes
+    index = lazy { appendedIndex(bytes, indexOfText(a), indexOfText(b), string.length(a.bytes)) }
+  )
+}
+
+--| The starts of the graphemes of `joined` from byte `at` on, last first, in front of `found`, up to
+  the first that is a grapheme of the text after byte `seam`, indexed by `after`, too: its `j`th
+  grapheme, or one after it. Gives that start's place in `after` and the starts found. Every
+  grapheme of `after` from there on is one of `joined`, since the rules start afresh at each.
+def seamFrom
+  : string, int, int, Index, int, list(int) -> (next: int, starts: list(int))
+  = { joined, at, seam, after, j, found ->
+    if at >= string.length(joined) then (next = after.length, starts = found) else
+      def stop = __graphemeEnd(joined, at)
+      def bound = __nanyx_wrapping_sub(stop, seam)
+
+      if bound <= 0 then seamFrom(joined, stop, seam, after, j, [at, ...found]) else
+        def k = firstAtOrAfter(after, bound, j)
+
+        if k < after.length and startOf(after, k) == bound
+          then (next = k, starts = [at, ...found])
+          else seamFrom(joined, stop, seam, after, k, [at, ...found])
+  }
+
+--| The first grapheme of the text indexed by `index`, from `j` on, that starts at or after byte
+  `bound`, or its length.
+def firstAtOrAfter: Index, int, int -> int = { index, bound, j ->
+  if j >= index.length or startOf(index, j) >= bound
+    then j
+    else firstAtOrAfter(index, bound, __nanyx_wrapping_add(j, 1))
+}
+
+--| The index of `joined`, which is the text indexed by `before`, `seam` bytes long, and then the one
+  indexed by `after`.
+def appendedIndex: string, Index, Index, int -> Index = { joined, before, after, seam ->
+  if before.length == 0
+    then Index(chunks = array.map(after.chunks, { c -> rebased(c, seam) }), length = after.length)
+    else if after.length == 0 then before else
+      def last = __nanyx_wrapping_sub(before.length, 1)
+      def shared = __nanyx_shift_right(last, 6)
+      def kept = startsOf(before, __nanyx_wrapping_mul(shared, chunkSize), last, 0)
+      def found = seamFrom(joined, startOf(before, last), seam, after, 0, [])
+      def rest = startsOf(after, found.next, after.length, seam)
+
+      indexOf(
+        wholeChunks(before, shared)
+        kept ++ list.reverse(found.starts) ++ rest
+        string.length(joined)
+      )
+}
+
+--| Whether `t` and `u` are the same text: the same bytes.
+export def Text.`==`: Text, Text -> bool = { t, u ->
+  t.bytes == u.bytes
+}
+
+--| The hash of `t`'s bytes, which agrees with [`Text.==`].
+export def Text.hash: Text -> int = { t ->
+  string.hash(t.bytes)
+}
+
+--| `t` and `u` in the order of their strings, by code point.
+export def Text.compare: Text, Text -> #less | #equal | #greater = { t, u ->
+  string.compare(t.bytes, u.bytes)
+}
