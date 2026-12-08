@@ -8,6 +8,73 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.80.0
+
+*8 December 2026*
+
+Lazy values arrive in the prelude, the string type is called `Utf8String`, and the functions on strings move to
+`nanyx/string`, clearing `nanyx/text` for a type of text made of graphemes. A type with a field of a dimension alone,
+`timeout: Time`, can now be used from another module, and many contexts that failed to compile now do.
+
+**Language**
+
+- The string type's capitalised name is `Utf8String`; `string` is still its alias, and is what the compiler prints.
+  **This breaks code** that writes `String`: like `Int` and `Bool`, it is now the error
+  [`NYX0114`](../standard-tools/errors#nyx0114-not-a-built-in-type), with a fix that writes `string`
+  ([Attached definitions](../advanced/attached-definitions)).
+- A type with a field of a dimension alone, as `(url: string, timeout: Time)`, is generic in that field's storage, so it
+  can be used from another module and given `3s` or `1.5s`. A function that needs a context of the storage writes it,
+  as `[ToString(a)] W(a) -> string` ([Units of measure](../advanced/units-of-measure#dimensions-in-types)).
+- A measured value whose storage is a type variable prints in its units, `3s` rather than `3000000000ns`, and a field a
+  default fills in has the storage its literal is written in ([Printing](../advanced/units-of-measure#printing)).
+- A name bound twice in one pattern is [`NYX0215`](../standard-tools/errors#nyx0215-name-bound-twice-in-a-pattern), and
+  a lambda given where a pure function is expected, in an annotated def, is
+  [`NYX0227`](../standard-tools/errors#nyx0227-function-requires-contexts-not-allowed-here).
+- A context's member called at several instances is the one its arguments fit, and two contexts may have members of the
+  same name ([Contexts](../advanced/contexts)).
+
+**Standard library**
+
+- `Lazy(a)` is a pure value worked out the first time it is read, and kept: `lazy { e }` makes one, `Lazy.value(x)`
+  reads it and `Lazy.ready(v)` wraps a value already worked out. It needs no context
+  ([prelude: lazy values](../stdlib/prelude-lazy)).
+- The functions on strings are in [`nanyx/string`](../stdlib/string). They need no import; one is needed only to name
+  `StringSlice`. `import nanyx/text` still works for now and gives the same functions, but `nanyx/text` will become the
+  module of `Text`, so import `nanyx/string`, or nothing.
+- `padStart` and `padEnd` never cut a multi-byte fill in the middle of a character.
+- A range that reaches `int.maxValue` stops at it, and an int past its type's range is a failed scan, not a crash.
+
+**Tools**
+
+- The VS Code extension's live mode, coverage marks and continuous runs work with this release's test runner: a stopped
+  watch run keeps the coverage of the tests that ended, so `nanyx test --watch --impacted` reruns a test that went red
+  once the bug is fixed ([Coverage](../standard-tools/command-line#coverage)).
+- Hover, go to definition and signature help work on a name an import lists, on a call through an import's alias, and
+  on a context member's call. Hover, the Info view and refactorings write a name that needs backticks with them.
+- A syntax error names the tokens it expects as they are written, `x = 20` says a def can't be reassigned, a tag pattern
+  with the wrong number of payload values is reported at the pattern, and each fault of a record literal at its own
+  field.
+- The formatter keeps a comment after an opening bracket on its line, the spaces a triple-quoted string's lines end in,
+  and a trailing comment the same when formatted twice.
+
+**Fixes**
+
+- Many programs that used contexts and failed to compile with `NYX0301` or crashed now compile: an inferred def's
+  context members, a context's associated type a signature leaves out, a local function generic in a context variable
+  given a continuation that waits, a handler generic in a type only its block's context has, a lambda that captures a
+  block's context, and a protected or private context with parameters.
+- A context instance built from a type's attached definitions requires the contexts those definitions need beyond
+  their members' types where the instance is found, as `Memory` for an `MArray` passed as an `Iterable`, or `Console`
+  for a `[Console] Stream(int)`, and passes them, rather than trapping at run time
+  ([Context synthesis](../advanced/contexts#context-synthesis)).
+- An unannotated function that interpolates a field of its record compiles, a type's constructor can be called
+  through an import's alias, and a type an export's type reaches is carried in with the import.
+- `nanyx run` of a script whose statements wait runs it rather than saying there is nothing to run.
+- Printing a list of `undefined` works, an empty range pattern that leaves out `int.minValue` matches nothing, and a
+  block bumped past 4 GB is out of memory rather than corrupt.
+- The language server's test listing leaves out the row and values of an ordinary test rather than sending them as
+  null.
+
 # 0.79.0
 
 *7 December 2026*
