@@ -369,7 +369,7 @@ type InferState =
             /// the official linter's `redundantTypeName` draws faint (#3159).
             RedundantTypeNames: Set<NodeId>;
             /// The standard-library modules that export each value, type and context, as their import paths
-            /// (`nanyx/text`), by the name they export it under: where a built-in type's owned definitions are found.
+            /// (`nanyx/string`), by the name they export it under: where a built-in type's owned definitions are found.
             StandardLibraryExports: Lazy<Map<string, string list>>;
             /// `StandardLibraryExports` with each module named by the public module a program imports it through
             /// (`nanyx/collections` for `nanyx/stack`): the imports the error for a name that is not in scope suggests.

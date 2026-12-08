@@ -8,7 +8,7 @@ export module stdin
 
 import (
   nanyx/host
-  nanyx/text
+  nanyx/string
   nanyx.cli/console as (IoError)
 )
 

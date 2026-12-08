@@ -3,7 +3,7 @@
 module casing
 
 import (
-  nanyx/text
+  nanyx/string
   nanyx.regex/regex
 )
 

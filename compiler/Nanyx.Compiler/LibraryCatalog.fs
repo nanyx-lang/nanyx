@@ -30,12 +30,12 @@ type LibraryExport =
       Signature: string
       /// The doc comment, as Markdown with its links written out.
       Doc: string option
-      /// The import that brings the name in, `import nanyx/text`; `None` for the prelude's, which need none.
+      /// The import that brings the name in, `import nanyx/string`; `None` for the prelude's, which need none.
       Import: string option
-      /// Where it is declared, in the library's file named by its import path (`nanyx/text.nyx`).
+      /// Where it is declared, in the library's file named by its import path (`nanyx/string.nyx`).
       Declaration: SourceSpan }
 
-/// A module of the standard library: its import path, `nanyx/text`, and its doc comment.
+/// A module of the standard library: its import path, `nanyx/string`, and its doc comment.
 type LibraryModule = { Name: string; Doc: string option }
 
 /// The compile of each module, by its name, made the first time it is asked for.
@@ -98,7 +98,7 @@ type internal ModuleExports =
       Typed: TypedModule
       Exports: (LibraryExport * Symbol) list }
 
-/// The module name of the import path `importPath` (`nanyx/text`), when it is one the browser lists.
+/// The module name of the import path `importPath` (`nanyx/string`), when it is one the browser lists.
 let private moduleNameOf (importPath: string) =
     if importPath.StartsWith(StandardLibrary.importPrefix, StringComparison.Ordinal) then
         Some (importPath.Substring StandardLibrary.importPrefix.Length) |> Option.filter (fun name -> List.contains name (listedModuleNames ()))
@@ -122,7 +122,7 @@ let internal moduleExports (moduleName: string) : ModuleExports =
                  |> List.map (fun export -> exportOf typed import export, export.Symbol)
              { ModuleName = moduleName; Typed = typed; Exports = exports })).Value
 
-/// What the module at `importPath` (`nanyx/text`) exports, without the names it reserves, with doc comments whose links
+/// What the module at `importPath` (`nanyx/string`) exports, without the names it reserves, with doc comments whose links
 /// lead where `linkTo` says: its own, in the order its files declare them, then what it re-exports, in the order it
 /// re-exports them, each where the module it comes from declares it (`nanyx/collections` lists `Stack.push`, declared
 /// in `nanyx/stack.nyx`). `None` when the browser lists no module of that path (see `listedModuleNames`).

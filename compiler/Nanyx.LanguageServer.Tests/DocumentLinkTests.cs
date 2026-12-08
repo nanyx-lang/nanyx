@@ -38,7 +38,7 @@ public sealed class DocumentLinkTests : LanguageServerTestBase
             module main
 
             import app/shapes
-            import nanyx/text as t
+            import nanyx/string as t
 
             def here = (origin, t.string.uppercase("hi"))
             """.ReplaceLineEndings("\n");

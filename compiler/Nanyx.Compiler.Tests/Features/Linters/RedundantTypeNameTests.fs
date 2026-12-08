@@ -53,7 +53,7 @@ let ``A pipe is not reported where a plain definition of the name is in scope, w
 
 [<Fact>]
 let ``A pipe written through a module's alias is not reported`` () =
-    Assert.Empty(reported "import nanyx/text as t\n\ndef trimmed = \" a \" \\t.string.trim\n")
+    Assert.Empty(reported "import nanyx/string as t\n\ndef trimmed = \" a \" \\t.string.trim\n")
 
 [<Fact>]
 let ``A pipe is not reported where the value's type has a definition of the name of its own, which the name alone would find`` () =

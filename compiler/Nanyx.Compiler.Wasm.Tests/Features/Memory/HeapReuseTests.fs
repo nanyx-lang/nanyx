@@ -10,7 +10,7 @@ open TranspilerWasmTestHelpers
 let ``Heap reuse - a string grown by ++ twenty thousand times stays under a megabyte`` () =
     let source =
         normalized
-            """import nanyx/text
+            """import nanyx/string
 
 def grow: int, string -> string = { n, acc ->
   if n == 0 then acc else grow(n - 1, acc ++ "ab")
@@ -26,7 +26,7 @@ def run: int -> int = { n -> string.length(grow(n, "")) }
 let ``Heap reuse - a string built from twenty thousand lines by ++ finishes in a few copies of its size`` () =
     let source =
         normalized
-            """import nanyx/text
+            """import nanyx/string
 
 def build: int, string -> string = { n, acc ->
   if n == 0 then acc else build(n - 1, acc ++ "line {n} of the text, padded out\n")

@@ -319,7 +319,7 @@ def main = {
 [<Fact>]
 let ``Run - a def whose then branch failed is of its else branch's type, so piping its value is checked (#2771)`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def g = { x -> if x == 0 then nope else x }
 

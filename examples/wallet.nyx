@@ -1,6 +1,6 @@
 module wallet
 
-import nanyx/text
+import nanyx/string
 
 -- Classifying bitcoin addresses by their prefix, and resolving a wallet's
 -- aliases to the addresses they stand for.

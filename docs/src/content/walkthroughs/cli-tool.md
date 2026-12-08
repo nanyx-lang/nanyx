@@ -28,7 +28,7 @@ Then `src/main.nyx` reads the file and counts its words:
 module main
 
 import (
-  nanyx/text
+  nanyx/string
   nanyx.fs/file as file
   nanyx.fs/path as path
 )

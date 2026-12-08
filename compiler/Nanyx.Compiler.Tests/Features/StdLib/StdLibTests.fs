@@ -86,9 +86,9 @@ def main = { greet("hi") }"""
     Assert.True(result.Typed.Value.TypeDefs.ContainsKey "Console")
 
 [<Fact>]
-let ``nanyx/text exports string functions with their types`` () =
+let ``nanyx/string exports string functions with their types`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 def shout = string.uppercase("hi")
 def n = string.length("hi")
 def parts = string.split("a,b", on = ",")
@@ -121,15 +121,15 @@ def allWords = string.words("a b")"""
     Assert.Equal(TyApply("list", [ TyPrimitive "string" ]), types.["allWords"])
 
 [<Fact>]
-let ``nanyx/text rejects a wrongly typed argument`` () =
-    let result = Compiler.compile (normalized """import nanyx/text
+let ``nanyx/string rejects a wrongly typed argument`` () =
+    let result = Compiler.compile (normalized """import nanyx/string
 
 def bad = string.repeat("ab", "twice")""")
     assertReports DiagnosticCodes.TypeMismatch result
 
 [<Fact>]
 let ``Standard library private helpers are not imported`` () =
-    let result = Compiler.compile (normalized """import nanyx/text
+    let result = Compiler.compile (normalized """import nanyx/string
 
 def bad = indexFrom("abc", "b", 0)""")
     let message = result.Diagnostics |> List.head |> fun diag -> diag.Message
@@ -137,7 +137,7 @@ def bad = indexFrom("abc", "b", 0)""")
 
 [<Fact>]
 let ``Compiler intrinsics are not in scope in user code`` () =
-    let result = Compiler.compile (normalized """import nanyx/text
+    let result = Compiler.compile (normalized """import nanyx/string
 
 def bad = __nanyx_string_length("abc")""")
     let message = result.Diagnostics |> List.head |> fun diag -> diag.Message
@@ -165,26 +165,37 @@ let ``A standard-library module still checks its calls to intrinsics`` () =
 [<Fact>]
 let ``Standard library import with alias is qualified`` () =
     let source =
-        normalized """import nanyx/text as t
+        normalized """import nanyx/string as t
 def shout = t.string.uppercase("hi")"""
     let result = Compiler.compile source
     Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
     Assert.Equal(TyPrimitive "string", result.Typed.Value.Types.["shout"])
-    let unqualified = Compiler.compile (normalized """import nanyx/text as t
+    let unqualified = Compiler.compile (normalized """import nanyx/string as t
 
 def shout = string.uppercase("hi")""")
     assertReports DiagnosticCodes.UnknownFunction unqualified
 
 [<Fact>]
-let ``nanyx/text functions are attached to String`` () =
-    let result = Compiler.compile (normalized """import nanyx/text
+let ``nanyx/text, the string module's old name, still imports what nanyx/string exports`` () =
+    let result =
+        Compiler.compile (normalized """import nanyx/text as t
+import nanyx/text
+
+def shout = t.string.uppercase("hi")
+def part: StringSlice = "hello" \slice(1..3)""")
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    Assert.Equal(TyPrimitive "string", result.Typed.Value.Types.["shout"])
+
+[<Fact>]
+let ``nanyx/string functions are attached to String`` () =
+    let result = Compiler.compile (normalized """import nanyx/string
 def s = " a "
 def piped = s \ trim
 def called = string.trim(s)""")
     Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
     Assert.Equal(TyPrimitive "string", result.Typed.Value.Types.["piped"])
     Assert.Equal(TyPrimitive "string", result.Typed.Value.Types.["called"])
-    let bare = Compiler.compile (normalized """import nanyx/text
+    let bare = Compiler.compile (normalized """import nanyx/string
 def x = trim(" a ")""")
     Assert.Contains("'trim' is not in scope", (List.head bare.Diagnostics).Message)
 
@@ -294,26 +305,26 @@ def t = math.truncate(-3.9)""")
         Assert.Equal(TyPrimitive "int", result.Typed.Value.Types.[name])
 
 [<Fact>]
-let ``nanyx/text rejects a labelled argument passed by position`` () =
-    let result = Compiler.compile (normalized """import nanyx/text
+let ``nanyx/string rejects a labelled argument passed by position`` () =
+    let result = Compiler.compile (normalized """import nanyx/string
 
 def parts = string.split("a,b", ",")""")
     let diagnostic = List.exactlyOne result.Diagnostics
     Assert.Equal(DiagnosticCodes.PositionalForNamedArgument.Code, diagnostic.Code)
     Assert.Equal("'string.split' takes 'on' by name, not by position: write 'on = ...'", diagnostic.Message)
-    let piped = List.exactlyOne (Compiler.compile "import nanyx/text\n\ndef parts = \"a,b\" \\split(\",\")").Diagnostics
+    let piped = List.exactlyOne (Compiler.compile "import nanyx/string\n\ndef parts = \"a,b\" \\split(\",\")").Diagnostics
     Assert.Equal(diagnostic.Message, piped.Message)
-    let named = Compiler.compile (normalized """import nanyx/text
+    let named = Compiler.compile (normalized """import nanyx/string
 
 def parts = string.split("a,b", on = ",")""")
     Assert.True(named.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{named.Diagnostics}")
 
 [<Fact>]
-let ``nanyx/text reports a labelled argument passed by position once, not in the defs after it`` () =
+let ``nanyx/string reports a labelled argument passed by position once, not in the defs after it`` () =
     // As `shop.nyx` wrote it before `padStart`'s `width` and `fill` had to be named: the matches after it were
     // reported as errors too.
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def pad = { n -> string.padStart("{n}", 2, "0") }
 def quantity = { s -> match int.fromString(s)

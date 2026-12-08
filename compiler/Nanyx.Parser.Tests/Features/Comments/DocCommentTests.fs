@@ -158,7 +158,7 @@ def f = {
 [<Fact>]
 let ``A doc comment at the top of the file before module or an import documents the module`` () =
     Assert.Equal<_ list>([ "Shapes.", "module" ], documented "--| Shapes.\nmodule shapes\n\ndef a = 1\n")
-    Assert.Equal<_ list>([ "Text.", "module" ], documented "--| Text.\nimport nanyx/text\n\ndef a = 1\n")
+    Assert.Equal<_ list>([ "Text.", "module" ], documented "--| Text.\nimport nanyx/string\n\ndef a = 1\n")
     Assert.Equal<_ list>([ "A.", "a" ], documented "--| A.\ndef a = 1\n")
 
 [<Fact>]

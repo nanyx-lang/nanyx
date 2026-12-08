@@ -11,7 +11,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - string join puts the separator between each pair, empty pieces included`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {
@@ -28,7 +28,7 @@ def main = {
 [<Fact>]
 let ``Run - string join and concat take a list, an array, a sequence, a set and a stack`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 import nanyx/collections
 
 @entry
@@ -49,7 +49,7 @@ let ``Joining a list collects it once and copies each piece once`` () =
     // Through `Iterable`, joining a list of 1,000 pieces did 475 work a piece, where the list-only helper alone did 53
     // (#3523, which #3519 and #3520 are for). This holds the cost where it is, and the allocations to a cell or two a piece.
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def pieces: int, list(string) -> list(string) = { n, acc ->
   if n == 0 then acc else pieces(n - 1, ["item", ...acc])
@@ -70,7 +70,7 @@ def joined: int -> int = { n -> string.length(string.join(pieces(n, []), ",")) }
 [<Fact>]
 let ``Run - uppercase, lowercase and reverse change a string's bytes or characters in order`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {
@@ -86,7 +86,7 @@ def main = {
 let ``Run - string join of 100,000 pieces gives every byte of them`` () =
     // Joining with `++` copied the result so far for each piece, and ran out of memory at 20,000 of these.
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def lines: int, list(string) -> list(string) = { n, acc ->
   if n == 0 then acc else lines(n - 1, ["item {n % 10}", ...acc])
@@ -105,7 +105,7 @@ def main = {
 [<Fact>]
 let ``Changing case makes one allocation, whatever the length`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def made: int -> int = { n -> string.length(string.repeat("abcdefghij", n)) }
 

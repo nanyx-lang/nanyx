@@ -167,7 +167,7 @@ public sealed class CompletionContextTests
     [InlineData("import |", false, "")]
     [InlineData("import nan|", false, "nan")]
     [InlineData("import nanyx/te|", false, "nanyx/te")]
-    [InlineData("module main\n\nimport nanyx/text.|", false, "nanyx/text.")]
+    [InlineData("module main\n\nimport nanyx/string.|", false, "nanyx/string.")]
     [InlineData("import (\n  nanyx/console\n  nanyx/|", false, "nanyx/")]
     [InlineData("import (nanyx/console |", false, "")]
     [InlineData("import \"|", true, "")]
@@ -179,11 +179,11 @@ public sealed class CompletionContextTests
     [Theory]
     [InlineData("def a = nanyx|")]
     [InlineData("imp|")]
-    [InlineData("import nanyx/text as t|")]
+    [InlineData("import nanyx/string as t|")]
     [InlineData("import \"util.nyx\"|")]
-    [InlineData("import nanyx/text\ndef a = b|")]
-    [InlineData("import (\n  nanyx/text\n)\ndef a = b|")]
-    [InlineData("import (\n  nanyx/text\n)|")]
+    [InlineData("import nanyx/string\ndef a = b|")]
+    [InlineData("import (\n  nanyx/string\n)\ndef a = b|")]
+    [InlineData("import (\n  nanyx/string\n)|")]
     public void There_is_no_import_path_outside_an_imports_items(string marked) =>
         Assert.Null(ImportPathAt(marked));
 

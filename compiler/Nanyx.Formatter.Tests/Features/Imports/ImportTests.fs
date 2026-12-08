@@ -9,31 +9,31 @@ let ``Imports and module blocks are printed as written`` () =
     unchanged (normalized """import nanyx/console
 
 import (
-  nanyx/text as t
+  nanyx/string as t
   "./local.nyx"
 )""")
     unchanged (lines [ "module app"; ""; "module geometry ="; "  def origin = 0"; "  def unit = 1"; ""; "def p = geometry.origin" ])
 
 [<Fact>]
 let ``Imports stay together, however many lines they span`` () =
-    unchanged (lines [ "import nanyx/console"; ""; "import ("; "  nanyx/math"; "  nanyx/text"; ")"; ""; "import nanyx/result"; ""; "def a = 1" ])
+    unchanged (lines [ "import nanyx/console"; ""; "import ("; "  nanyx/math"; "  nanyx/string"; ")"; ""; "import nanyx/result"; ""; "def a = 1" ])
 
 [<Fact>]
 let ``Imports in a row go in one bracketed import`` () =
-    Assert.Equal(lines [ "import ("; "  nanyx/math"; "  nanyx/text"; ")" ], format (lines [ "import nanyx/math"; "import nanyx/text" ]))
+    Assert.Equal(lines [ "import ("; "  nanyx/math"; "  nanyx/string"; ")" ], format (lines [ "import nanyx/math"; "import nanyx/string" ]))
     Assert.Equal(
-        lines [ "import ("; "  nanyx/console"; "  nanyx/math as math"; "  nanyx/text"; ")"; ""; "def a = 1" ],
-        format (lines [ "import nanyx/console"; "import nanyx/math as math"; "import (nanyx/text)"; ""; "def a = 1" ]))
+        lines [ "import ("; "  nanyx/console"; "  nanyx/math as math"; "  nanyx/string"; ")"; ""; "def a = 1" ],
+        format (lines [ "import nanyx/console"; "import nanyx/math as math"; "import (nanyx/string)"; ""; "def a = 1" ]))
 
 [<Fact>]
 let ``A comment between imports goes inside the brackets`` () =
     Assert.Equal(
-        lines [ "import ("; "  nanyx/math"; "  -- for padding"; "  nanyx/text"; ")" ],
-        format (lines [ "import nanyx/math"; "-- for padding"; "import nanyx/text" ]))
+        lines [ "import ("; "  nanyx/math"; "  -- for padding"; "  nanyx/string"; ")" ],
+        format (lines [ "import nanyx/math"; "-- for padding"; "import nanyx/string" ]))
 
 [<Fact>]
 let ``A blank line between imports keeps them apart`` () =
-    unchanged (lines [ "import nanyx/math"; ""; "import nanyx/text" ])
+    unchanged (lines [ "import nanyx/math"; ""; "import nanyx/string" ])
 
 [<Fact>]
 let ``A single import stays on one line`` () =
@@ -42,8 +42,8 @@ let ``A single import stays on one line`` () =
 [<Fact>]
 let ``Imports in a row in a module block go in one bracketed import too`` () =
     Assert.Equal(
-        lines [ "module m ="; "  import ("; "    nanyx/math"; "    nanyx/text"; "  )"; ""; "  def a = 1" ],
-        format (lines [ "module m ="; "  import nanyx/math"; "  import nanyx/text"; "  def a = 1" ]))
+        lines [ "module m ="; "  import ("; "    nanyx/math"; "    nanyx/string"; "  )"; ""; "  def a = 1" ],
+        format (lines [ "module m ="; "  import nanyx/math"; "  import nanyx/string"; "  def a = 1" ]))
 
 [<Fact>]
 let ``A selection is printed after as, and after & with an alias`` () =

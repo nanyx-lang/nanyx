@@ -11,7 +11,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - string.replace replaces every occurrence, at either end, next to each other and of several bytes`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def show: string, string, string -> string = { s, pattern, replacement ->
   "[{string.replace(s, pattern = pattern, replacement = replacement)}]"
@@ -38,7 +38,7 @@ def main = {
 [<Fact>]
 let ``Run - string.repeat repeats any number of times, and none for 0 or less`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {
@@ -54,7 +54,7 @@ def main = {
 [<Fact>]
 let ``Run - string.padStart and padEnd pad to the width, a byte count, and leave a string as wide as it unchanged`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {
@@ -91,7 +91,7 @@ for padded | p -> println("{p \toUtf8} {string.fromUtf8(p \toUtf8)}")
 [<Fact>]
 let ``Run - string.reverse turns characters of one to four bytes around, each whole`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {
@@ -103,7 +103,7 @@ def main = {
     runSource source |> assertRan "[] [x] [ba]\n[c😀b€a] [😀€é] [😀]\ntrue\n"
 
 let private building =
-    normalized """import nanyx/text
+    normalized """import nanyx/string
 
 def made: int -> int = { n -> string.length("a-b-c-d-{n}") }
 

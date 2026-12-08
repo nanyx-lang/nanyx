@@ -180,7 +180,7 @@ def json = '''
   '''
 ```
 
-For library string operations (`length`, `split`, `trim`, etc.), see [text](../stdlib/text).
+For library string operations (`length`, `split`, `trim`, etc.), see [string](../stdlib/string).
 
 # Equality and comparison
 

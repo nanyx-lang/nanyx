@@ -10,7 +10,7 @@ open TranspilerWasmTestHelpers
 /// The start of each program: `xs` is the list 1 to 20,000, and `show` gives a list's length, first element and
 /// last element.
 let private withList (body: string) =
-    normalized """import nanyx/text
+    normalized """import nanyx/string
 
 def upTo: int, list(int) -> list(int) = { n, acc -> if n == 0 then acc else upTo(n - 1, [n, ...acc]) }
 def first: list(int) -> int = {

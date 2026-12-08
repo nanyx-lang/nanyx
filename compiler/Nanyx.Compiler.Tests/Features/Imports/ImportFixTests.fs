@@ -29,9 +29,9 @@ let ``The fix is for the unknown function's diagnostic`` () =
 
 [<Fact>]
 let ``The import goes after the last import`` () =
-    let source = "import nanyx/text\n\ndef n = abs(1)\n"
+    let source = "import nanyx/string\n\ndef n = abs(1)\n"
     Assert.Equal<(string * string) list>(
-        [ "Add `import nanyx/math`", "import nanyx/text\nimport nanyx/math\n\ndef n = abs(1)\n" ],
+        [ "Add `import nanyx/math`", "import nanyx/string\nimport nanyx/math\n\ndef n = abs(1)\n" ],
         fixesFor source)
 
 [<Fact>]

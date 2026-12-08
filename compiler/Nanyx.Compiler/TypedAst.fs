@@ -633,7 +633,7 @@ type ContextInstance =
 type ProvidedContext = { Context: Ty; Provider: ContextProvider }
 
 /// The module an import brings in: the file it is read from, as its spans name it (a full path, or a standard-library
-/// module's import path, `nanyx/text.nyx`), and the name its `module` line declares, if it has one.
+/// module's import path, `nanyx/string.nyx`), and the name its `module` line declares, if it has one.
 type ImportedFile = { File: string; Name: string option }
 
 /// The doc comments of what a module can name, each with what it documents, recorded when the module is checked: the

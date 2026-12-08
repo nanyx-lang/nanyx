@@ -14,7 +14,7 @@ A single file can be executed on its own. It does not need module or members dec
 ::install nanyx.fs
 
 import (
-  nanyx/text
+  nanyx/string
   nanyx.fs/file as file
   nanyx.fs/path as path
 )

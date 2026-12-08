@@ -2,7 +2,7 @@ module csv
 
 import (
   nanyx/math
-  nanyx/text
+  nanyx/string
 )
 
 type Stock = (

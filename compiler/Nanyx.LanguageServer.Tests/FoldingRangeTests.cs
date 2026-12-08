@@ -29,13 +29,13 @@ public sealed class FoldingRangeTests : LanguageServerTestBase
         var uri = DocumentUri.FromFileSystemPath(TempPath("imports.nyx"));
 
         Open(uri, """
-            import nanyx/text as t
+            import nanyx/string as t
             import nanyx/math as m
 
             def shout = t.string.uppercase("hi")
 
             module inner =
-              import nanyx/text as t2
+              import nanyx/string as t2
               import nanyx/math as m2
 
               def quiet = t2.string.lowercase("HI")

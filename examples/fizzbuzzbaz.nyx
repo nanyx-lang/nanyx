@@ -3,7 +3,7 @@
   of both 3 and 7 is replaced with "fizzbaz".
 module fizzbuzzbaz
 
-import nanyx/text
+import nanyx/string
 
 def playNumber: (divisor: int, word: string, i: int) -> string = { divisor, word, i ->
   if i % divisor == 0 then word else ""

@@ -5,7 +5,7 @@ open TranspilerWasmTestHelpers
 
 // `show...` match on the value: `dbg` of a tag returned from a call prints its raw encoding.
 let private header =
-    normalized """import nanyx/text
+    normalized """import nanyx/string
 
 def showInts: [Console] list(int) -> () = { xs ->
   println("[" ++ string.join(xs \list.map(int.toString), ", ") ++ "]")

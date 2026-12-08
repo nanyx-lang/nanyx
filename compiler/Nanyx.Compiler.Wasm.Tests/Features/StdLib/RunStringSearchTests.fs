@@ -36,7 +36,7 @@ def pieces: int -> int = { n -> list.length(string.split("a,bb,ccc,dddd", on = "
 [<Fact>]
 let ``Run - searching finds a needle at either end, of several bytes, longer than the string, or empty`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {

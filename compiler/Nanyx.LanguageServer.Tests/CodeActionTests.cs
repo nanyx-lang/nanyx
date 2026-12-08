@@ -212,7 +212,7 @@ public sealed class CodeActionTests : LanguageServerTestBase
     public async Task An_unused_import_has_a_quick_fix_that_removes_it()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-13");
-        const string text = "::linter nanyx.lint\nimport (\n  nanyx/math as m\n  nanyx/text as t\n)\nexport def x: int = m.abs(3)\n";
+        const string text = "::linter nanyx.lint\nimport (\n  nanyx/math as m\n  nanyx/string as t\n)\nexport def x: int = m.abs(3)\n";
 
         Open(uri, text);
         var published = Assert.Single((await NextPublished(uri)).Diagnostics!);

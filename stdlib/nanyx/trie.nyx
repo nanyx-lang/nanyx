@@ -25,7 +25,7 @@
   entries makes one: `Trie[[1] => "a", [1, 2] => "b"]`, or `StringTrie["a" => 1, "ab" => 2]`.
 module trie
 
-import nanyx/text
+import nanyx/string
 
 -- A node: the value of the key that leads to it, if it has one, the node below it for each element
 -- that continues a key, and how many keys it and the nodes below it hold values for. Only the root

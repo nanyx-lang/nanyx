@@ -1,7 +1,7 @@
 namespace Nanyx.LanguageServer;
 
 /// <summary>An import path written up to the cursor.</summary>
-/// <param name="IsFile">Whether it is a file's path, in quotes (<c>"util.nyx"</c>), rather than a module's (<c>nanyx/text</c>).</param>
+/// <param name="IsFile">Whether it is a file's path, in quotes (<c>"util.nyx"</c>), rather than a module's (<c>nanyx/string</c>).</param>
 /// <param name="Written">What is written of it so far, without the opening quote.</param>
 public sealed record ImportPath(bool IsFile, string Written);
 

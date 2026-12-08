@@ -2332,7 +2332,7 @@ but never redefine one it has, so `"abc" \length` is always the string's length
 ([Extending a type](../advanced/attached-definitions#extending-a-type)).
 
 ```nanyx
-def string.length: string -> int = { s -> 42 }  -- error NYX0254: 'string.length' is already in scope for 'string', from nanyx/text, and an attached definition can extend a type but not redefine what it has: give it another name
+def string.length: string -> int = { s -> 42 }  -- error NYX0254: 'string.length' is already in scope for 'string', from nanyx/string, and an attached definition can extend a type but not redefine what it has: give it another name
 ```
 
 To fix it, give the definition a name of its own, or, to change how a value behaves, wrap it in a protected type

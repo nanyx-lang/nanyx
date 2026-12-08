@@ -13,8 +13,8 @@ This page describes how the standard library is built today. What it offers is d
 
 The standard library is an ordinary package named `nanyx`, written in Nanyx, with one module per file
 under [`stdlib/nanyx/`](https://github.com/nanyx-lang/nanyx/tree/main/stdlib/nanyx) at the repository root. A
-program imports its modules like any other package's: `import nanyx/math`, `import nanyx/text`, or
-`import nanyx/text as t` for qualified access.
+program imports its modules like any other package's: `import nanyx/math`, `import nanyx/string`, or
+`import nanyx/string as t` for qualified access.
 
 It ships inside the compiler. `NanyxCompiler.fsproj` embeds every `stdlib/nanyx/*.nyx` file as a
 resource named `nanyx/<file>.nyx`, so the published single-file `nanyx` binary carries the library

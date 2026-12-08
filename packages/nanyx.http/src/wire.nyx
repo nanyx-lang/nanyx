@@ -9,7 +9,7 @@ export module wire
 
 import (
   nanyx/clock as (wholeMilliseconds)
-  nanyx/text
+  nanyx/string
   nanyx.http/request as (Method, Request)
   nanyx.http/response as (Response)
 )

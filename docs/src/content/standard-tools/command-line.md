@@ -454,7 +454,7 @@ src/greetings.nyx (0.05s of 0.21s)
     └── nanyx/prelude (cached)
 src/main.nyx (0.20s of 0.25s)
 ├── nanyx/prelude (cached)
-├── nanyx/text (cached)
+├── nanyx/string (cached)
 ├── src/format.nyx (cached)
 └── src/greetings.nyx (cached)
 Emitted the program in 0.031s
@@ -696,9 +696,9 @@ needs at the types it matched, if any:
 
 ```text
 $ nanyx search trim
-def string.trim: string -> string  (import nanyx/text)
-def string.trimEnd: string -> string  (import nanyx/text)
-def string.trimStart: string -> string  (import nanyx/text)
+def string.trim: string -> string  (import nanyx/string)
+def string.trimEnd: string -> string  (import nanyx/string)
+def string.trimStart: string -> string  (import nanyx/string)
 ```
 
 It exits with 1 when nothing matches, and with 2 when the query is neither a name nor a type.

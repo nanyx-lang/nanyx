@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - string.toUtf8 gives one-, two-, three- and four-byte characters' bytes, and fromUtf8 reads them back`` () =
     let source =
-        """import nanyx/text
+        """import nanyx/string
 
 @entry
 def main = {
@@ -29,7 +29,7 @@ def main = {
 [<Fact>]
 let ``Run - string.toUtf8 of an empty string is empty, and fromUtf8 of no bytes is the empty string`` () =
     let source =
-        """import nanyx/text
+        """import nanyx/string
 
 @entry
 def main = {
@@ -44,7 +44,7 @@ def main = {
 [<Fact>]
 let ``Run - string.fromUtf8 accepts the edges of each sequence length`` () =
     let source =
-        """import nanyx/text
+        """import nanyx/string
 
 def decode: list(int) -> string = { xs ->
   match string.fromUtf8(array.fromList(xs \map { x -> U8.fromInt(x) }))
@@ -71,7 +71,7 @@ def main = {
 [<Fact>]
 let ``Run - string.fromUtf8 gives #invalidUtf8 for bytes that aren't well-formed UTF-8`` () =
     let source =
-        """import nanyx/text
+        """import nanyx/string
 
 def decode: list(int) -> string = { xs ->
   match string.fromUtf8(array.fromList(xs \map { x -> U8.fromInt(x) }))
@@ -109,7 +109,7 @@ def main = {
 [<Fact>]
 let ``Run - string.toUtf8 and fromUtf8 work on a 100,000-byte string`` () =
     let source =
-        """import nanyx/text
+        """import nanyx/string
 
 @entry
 def main = {
@@ -124,7 +124,7 @@ def main = {
     runSource (source.ReplaceLineEndings "\n") |> assertRan "100000\n100000 true\n"
 
 let private decoding =
-    normalized """import nanyx/text
+    normalized """import nanyx/string
 import nanyx/collections
 
 def encoded: int -> int = { n ->

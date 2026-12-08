@@ -6,7 +6,7 @@ module main
 
 import (
   nanyx/math as math
-  nanyx/text
+  nanyx/string
 )
 
 -- Money ------------------------------------------------------------------------------------------
