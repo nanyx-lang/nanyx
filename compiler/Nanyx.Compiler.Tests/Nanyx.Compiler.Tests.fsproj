@@ -75,6 +75,7 @@
     <Compile Include="Features\Contexts\AssociatedTypeTests.fs" />
     <Compile Include="Features\Contexts\AssociatedTypeContextTests.fs" />
     <Compile Include="Features\Contexts\TypedContextTests.fs" />
+    <Compile Include="Features\Contexts\InstanceMemberContextTests.fs" />
     <Compile Include="Features\Contexts\IterableTests.fs" />
     <Compile Include="Features\Contexts\AddContextFixTests.fs" />
     <Compile Include="Features\Contexts\ContextTests.fs" />
