@@ -142,7 +142,7 @@ public sealed class DefinitionTests : LanguageServerTestBase
             Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
             // A qualified import of nanyx/string, and a definition the prelude brings into scope, in one of its files.
-            AssertDefinitionInStandardLibrary(await SingleDefinitionAt(uri, 1, 22), "text.nyx", "uppercase");
+            AssertDefinitionInStandardLibrary(await SingleDefinitionAt(uri, 1, 22), "string.nyx", "uppercase");
             AssertDefinitionInStandardLibrary(await SingleDefinitionAt(uri, 2, 13), "prelude-numbers.nyx", "fromString");
         }
         finally

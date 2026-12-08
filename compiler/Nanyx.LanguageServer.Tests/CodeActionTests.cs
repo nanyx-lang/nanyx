@@ -216,7 +216,7 @@ public sealed class CodeActionTests : LanguageServerTestBase
 
         Open(uri, text);
         var published = Assert.Single((await NextPublished(uri)).Diagnostics!);
-        Assert.Equal(("default/unusedImports", new Range(3, 2, 3, 17)), (published.Code?.String, published.Range));
+        Assert.Equal(("default/unusedImports", new Range(3, 2, 3, 19)), (published.Code?.String, published.Range));
 
         var remove = Assert.Single(await CodeActionsIn(uri, new Range(3, 4, 3, 4)), action => action.Title.StartsWith("Remove"));
         Assert.Equal(("Remove the import of `t`", CodeActionKind.QuickFix), (remove.Title, remove.Kind));

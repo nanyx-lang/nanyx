@@ -100,7 +100,7 @@ public sealed class ModuleDocTests : LanguageServerTestBase
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         Assert.StartsWith(
-            "```nanyx\nmodule text\n```\n\n---\n\nFunctions on strings.\n",
+            "```nanyx\nmodule string\n```\n\n---\n\nFunctions on strings.\n",
             (await HoverAt(uri, 0, 10))?.Contents.MarkupContent?.Value);
     }
 
@@ -117,11 +117,11 @@ public sealed class ModuleDocTests : LanguageServerTestBase
                 """.ReplaceLineEndings("\n"));
             var uri = DocumentUri.FromFileSystemPath(Path.Combine(directory.FullName, "main.nyx"));
 
-            Open(uri, "import nanyx/te\n");
+            Open(uri, "import nanyx/st\n");
             await NextPublished(uri);
-            var text = (await CompletionsAt(uri, 0, 15)).Single(item => item.Label == "text");
-            Assert.Equal(MarkupKind.Markdown, text.Documentation?.MarkupContent?.Kind);
-            Assert.StartsWith("Functions on strings.\n", text.Documentation?.MarkupContent?.Value);
+            var strings = (await CompletionsAt(uri, 0, 15)).Single(item => item.Label == "string");
+            Assert.Equal(MarkupKind.Markdown, strings.Documentation?.MarkupContent?.Kind);
+            Assert.StartsWith("Functions on strings.\n", strings.Documentation?.MarkupContent?.Value);
 
             Change(uri, version: 2, "import \"\n");
             await NextPublished(uri);

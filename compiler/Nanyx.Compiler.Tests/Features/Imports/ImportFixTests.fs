@@ -87,5 +87,5 @@ let ``A name several modules export offers one fix for each`` () =
 [<Fact>]
 let ``The standard library's exports leave out the prelude's`` () =
     let exports = ImportFixes.standardLibraryExports.Value
-    Assert.Equal<string list>([ "text" ], exports.["string.trim"])
+    Assert.Equal<string list>([ "string" ], exports.["string.trim"])
     Assert.False(exports.ContainsKey "list.map")

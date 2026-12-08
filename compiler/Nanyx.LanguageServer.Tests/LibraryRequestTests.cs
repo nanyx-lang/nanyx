@@ -89,7 +89,7 @@ public sealed class LibraryRequestTests : LanguageServerTestBase
         Assert.False(string.IsNullOrWhiteSpace(trim.Documentation));
         Assert.Equal("import nanyx/string", trim.Import);
         Assert.NotNull(trim.Location);
-        Assert.EndsWith("text.nyx", trim.Location.Uri.Path);
+        Assert.EndsWith("string.nyx", trim.Location.Uri.Path);
         Assert.Equal(187, trim.Location.Range.Start.Line);
     }
 
@@ -155,7 +155,7 @@ public sealed class LibraryRequestTests : LanguageServerTestBase
         Assert.Equal("import nanyx/string", lines.Import);
         Assert.Empty(lines.Needs);
         Assert.NotNull(lines.Location);
-        Assert.EndsWith("text.nyx", lines.Location.Uri.Path);
+        Assert.EndsWith("string.nyx", lines.Location.Uri.Path);
     }
 
     [Fact]
