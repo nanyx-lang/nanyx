@@ -227,6 +227,12 @@ requires contexts on its context members too (`CoreIrLowerKnown.fs`):
   `Interval.loop` specialised on `int.next` and `int.compare`, which are inlined, rather than passing it closures over
   them ([#3639](https://github.com/nanyx-lang/nanyx/issues/3639)). Where the member is used as a value, its closure
   captures the members' values, as a derived member's closure always did.
+- A member of an instance built from attached definitions whose definition has a context variable that the instance's
+  type fixes is not known: `Stream.loop: [c, k] ([c] Stream(a)), …`, as `Iterable`'s `loop` for a
+  `[Console] Stream(int)`, needs `Console`'s members, which the type checker requires where the instance is found
+  ([#3997](https://github.com/nanyx-lang/nanyx/issues/3997)). Its closure is over the wrapper at the instance's types,
+  contexts and all, and captures those members there, as a function named as a value captures its parameterised
+  contexts' (`CoreIrLowerMembers.capturedByMember`, [#3998](https://github.com/nanyx-lang/nanyx/issues/3998)).
 - In a specialisation, a known member is not a parameter. A call to it is a direct `call` or `return_call`. A call that
   passes it on passes it as known, so the callee is specialised on it too. The exception is a lambda that captures
   values: the specialisation still takes its closure, as the lambda's environment, and a call through it is a direct
