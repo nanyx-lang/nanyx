@@ -183,8 +183,11 @@ the ones the module sees: the derived definition turns the plan into a call in N
 call in the backend's IR. So the two write a value the same, with one caveat: a printer is one function for each type,
 wherever it is called from, so it writes in the units the program's root module sees (`LowerInput.Units`), where a
 derived `toString` writes in those of the module it is in. A printer is compiled for the storage the function it is in
-is specialised at, so a `dbg` in a generic function writes a `Time(a)` called with a `Time(int)` as an `int`'s, `1500ms`,
-where the function's `toString`, which has only `ToString(a)`, writes `1500000000ns`. Linking keeps the functions the
+is specialised at, so a `dbg` in a generic function writes a `Time(a)` called with a `Time(int)` as an `int`'s, `1500ms`.
+The function's `toString` has only `ToString(a)`, so for a storage that is a variable the derived definition reads the
+storage's text back with `int.fromString`, or else `float.fromString`, and writes the number with the plan for an
+integer or a float (`StructuralInstances.measuredText`): `1500ms` too. A text that is neither is written as it is, in
+the default storage unit. Linking keeps the functions the
 printers call (`MeasuredText.printerFunctions`), whatever the program names, as it keeps a map's `toList`; a program
 that writes no measured value doesn't reach them, and its code is as it was.
 
