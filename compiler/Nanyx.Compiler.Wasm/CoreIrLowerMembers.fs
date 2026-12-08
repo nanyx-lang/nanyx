@@ -242,11 +242,20 @@ and memberAtoms (tools: MemberTools) (scope: Scope) (node: NodeId option) (membe
                 match scope.Members |> Map.toList |> List.filter (fst >> ContextMemberKey.sameMember key) with
                 | [ _, var ] -> Some var
                 | _ -> None
-            match foundAtCall, scope.Members |> Map.tryFind key |> Option.orElseWith compatible, tools.Input.AmbientMembers |> Map.tryFind key with
+            // A context without parameters' member is found as a call finds it (see `CodeGenContexts.contextArguments`):
+            // by the name a `use` of a record binds it by, before the ambient instance's, and as another such context's
+            // of its name after it.
+            let byKey (found: ContextMemberKey option) = found |> Option.map (fun key -> scope.Members.[key])
+            let inScope =
+                scope.Members |> Map.tryFind key |> Option.orElseWith compatible |> Option.orElseWith (fun () -> byKey (ContextMemberKey.recordNamed scope.Members.Keys key))
+            match foundAtCall, inScope, tools.Input.AmbientMembers |> Map.tryFind key with
             | Some (argument, memberTy), _, _ -> argumentAtom tools scope argument memberTy found
             | None, Some var, _ -> found (AVar var)
             | None, None, Some wrapper -> found (wrapperClosure tools wrapper None)
-            | None, None, None -> cannot $"the context member '{ContextMemberKey.text key}', which is not in scope"
+            | None, None, None ->
+                match byKey (ContextMemberKey.otherPlain scope.Members.Keys key) with
+                | Some var -> found (AVar var)
+                | None -> cannot $"the context member '{ContextMemberKey.text key}', which is not in scope"
     go members []
 
 /// The member a call finds where `argument` says (see `ContextArgument`), as the callee takes it at `memberTy` where
@@ -331,9 +340,9 @@ let coerceAll (tools: MemberTools) (scope: Scope) (atoms: Atom list) (tys: IrTyp
                 else go rest (atom :: acc))
     if tys.IsEmpty then k atoms else go (List.zip atoms tys) []
 
-/// The key of the member `name` in `scope` that a call or a use of it at the IR type `wanted` reads: its version that
+/// The key of the member of `key` in `scope` that a call or a use of it at the IR type `wanted` reads: its version that
 /// waits, where the scope has one and `wanted` waits where the member's other version doesn't (see `WaitingMember`).
-let memberKeyAt (scope: Scope) (name: string) (wanted: IrType option) : ContextMemberKey =
-    match wanted, scope.Members |> Map.tryFind (WaitingMember name) with
-    | Some wanted, Some _ when waitsWhereNot wanted scope.Members.[NamedMember name].Type -> WaitingMember name
-    | _ -> NamedMember name
+let memberKeyAt (scope: Scope) (key: ContextMemberKey) (wanted: IrType option) : ContextMemberKey =
+    match wanted, ContextMemberKey.waiting key |> Option.filter scope.Members.ContainsKey with
+    | Some wanted, Some waiting when waitsWhereNot wanted scope.Members.[key].Type -> waiting
+    | _ -> key

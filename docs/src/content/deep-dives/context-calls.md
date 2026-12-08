@@ -75,10 +75,15 @@ A function value whose type requires contexts ([Parametric contexts](../tour/lam
 takes their members as parameters after its others, and each call passes them: the IR type `IrFunction` lists them,
 by key, contexts without parameters sorted by name, then instances of parameterised ones sorted by key, and each
 context's members in its layout's order ([#836](https://github.com/nanyx-lang/nanyx/issues/836)). A context without
-parameters is passed as it is in scope where the call is. A parameterised one is required at the types the value is
-called with, and its members are keyed by that instance (`Show_Point_show` for `show` of `Show(Point)`): each call
-passes the instance the type checker found for it there, as a call to a top-level function does
-([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
+parameters is passed as it is in scope where the call is. Its members are keyed by the context and the member
+(`Console_write`), so two such contexts with a member of the same name are kept apart: a call of a member by its own
+name is of the context the type checker found it to name (`LowerInput.MemberContexts`), and a member a callee requires
+is the one of its key in scope, else the one a `use` of a record binds by its name, else the ambient instance's, else
+the one member of that name of another context without parameters, which serves for it
+(`CodeGenContexts.contextArguments`, [#3480](https://github.com/nanyx-lang/nanyx/issues/3480)). A parameterised one
+is required at the types the value is called with, and its members are keyed by that instance (`Show_Point_show` for
+`show` of `Show(Point)`): each call passes the instance the type checker found for it there, as a call to a top-level
+function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
 
 - A lifted lambda takes the members of the contexts its type requires as parameters. It still captures the members of
   the others its scope supplies, those of a parameterised context found where it is made: those of the def around it
@@ -169,7 +174,7 @@ passes the instance the type checker found for it there, as a call to a top-leve
   [#2413](https://github.com/nanyx-lang/nanyx/issues/2413)).
 - A member of a context without parameters that is generic in a context variable of its own, as `Proc`'s `try` is in
   `[c] ((#some(a) | r), ([c] a -> #some(b) | r)) -> #some(b) | r`, is laid out twice: once with the variable holding no
-  context, and once, its version that waits (`WaitingMember`, `try_waits`), with it holding `Async`
+  context, and once, its version that waits (`WaitingMember`, `Proc_try_waits`), with it holding `Async`
   (`CoreIrLowerTypes.waitingMemberType`). A continuation that waits can't be held as one that doesn't, since whatever
   calls it would not wait for it. So a function that requires the context takes both versions, and a call of the member
   calls the version that waits where the type it is called at waits where the other doesn't

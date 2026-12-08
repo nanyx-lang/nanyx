@@ -101,3 +101,18 @@ type internal Scope =
       /// In a lifted lambda, the captured locals that hold a local function generic in type variables of its own: its
       /// type, and the field of the environment that holds its closure at each type arguments it is used at here.
       CapturedLocals: Map<string, Ty * (IrType list * int) list> }
+
+/// The context member the name `name`, at the node `node`, calls or names, if one in `scope` is: the member of the
+/// context without parameters the type checker found it to name (see `LowerInput.MemberContexts`), or else the one in
+/// scope by the name, a `use` of a record's or a parameterised context's member's own name, or else the one member of a
+/// context without parameters of that name.
+let memberNamed (memberContexts: Map<Parser.Program.NodeId, string>) (scope: Scope) (node: Parser.Program.NodeId) (name: string) : (ContextMemberKey * Var) option =
+    let inScope (key: ContextMemberKey) = scope.Members |> Map.tryFind key |> Option.map (fun var -> key, var)
+    memberContexts
+    |> Map.tryFind node
+    |> Option.bind (fun context -> inScope (ContextMemberKey.plain context name))
+    |> Option.orElseWith (fun () -> inScope (NamedMember name))
+    |> Option.orElseWith (fun () ->
+        match scope.Members |> Map.toList |> List.filter (fun (key, _) -> match key with PlainMember(_, memberName) -> memberName = name | _ -> false) with
+        | [ one ] -> Some one
+        | _ -> None)

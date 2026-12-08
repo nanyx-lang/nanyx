@@ -42,7 +42,8 @@ let layoutKeys (layouts: ContextLayouts) (typeLayouts: Map<string, string list>)
     |> Option.defaultValue []
     |> List.collect (fun memberName ->
         match contextMemberKey (Some ctxType) memberName with
-        | NamedMember _ as key when List.contains (WaitingMember memberName) plain -> [ key; WaitingMember memberName ]
+        | PlainMember _ as key when (ContextMemberKey.waiting key) |> Option.exists (fun waits -> List.contains waits plain) ->
+            key :: Option.toList (ContextMemberKey.waiting key)
         | key -> [ key ])
 
 /// `exprTypes` with the type of each function `module'` names as a value (a closure over its wrapper: `wrapped` gives
@@ -219,13 +220,17 @@ let contextArguments
         |> Seq.sortBy ContextMemberKey.text
         |> Seq.tryFind (fun availableKey -> not (used.Contains availableKey) && ContextMemberKey.sameMember requiredKey availableKey)
 
-    // The member in scope, else the ambient instance's, else none (see `ContextArgument.Unfound`).
+    // The member in scope, else, for a context without parameters, the one a `use` of a record binds by its name, else
+    // the ambient instance's, else another such context's of its name (see `ContextMemberKey.otherPlain`), else none
+    // (see `ContextArgument.Unfound`).
     let memberFor (requiredKey: ContextMemberKey) (resolvedKey: ContextMemberKey) =
         if scopeKeys.Contains resolvedKey then CoreIrLowerInput.MemberInScope resolvedKey
         else
-            match ambientMembers |> Map.tryFind resolvedKey with
-            | Some wrapper -> CoreIrLowerInput.ClosureOverWrapper wrapper
-            | None -> CoreIrLowerInput.Unfound requiredKey
+            match ContextMemberKey.recordNamed scopeKeys resolvedKey, ambientMembers |> Map.tryFind resolvedKey, ContextMemberKey.otherPlain scopeKeys resolvedKey with
+            | Some named, _, _ -> CoreIrLowerInput.MemberInScope named
+            | None, Some wrapper, _ -> CoreIrLowerInput.ClosureOverWrapper wrapper
+            | None, None, Some other -> CoreIrLowerInput.MemberInScope other
+            | None, None, None -> CoreIrLowerInput.Unfound requiredKey
 
     // Where the type checker found each context the callee requires, as each required member's instance, in the order
     // of `required`: none for a call it found nothing for. A function that does not write its type may also require
@@ -240,8 +245,9 @@ let contextArguments
                 layoutKeys layouts typeLayouts contextType
                 |> List.map (function
                     | NamedMember memberName
+                    | PlainMember(_, memberName)
                     | InstanceMember(_, memberName) -> memberName, instance
-                    | WaitingMember memberName -> memberName, None))
+                    | WaitingMember(_, memberName) -> memberName, None))
             |> fun (perMember: (string * ContextInstance option) list) -> if perMember.Length = required.Length then Some perMember else None
         | _ -> None
 
@@ -362,13 +368,13 @@ let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<stri
     // A member generic in a context variable of its own is followed by its version that waits (see `WaitingMember`),
     // where something calls it with a function that can wait (`calledWaiting`, see `membersCalledWaiting`).
     let calledWaiting = calledWaiting waiting
-    let withWaiting (memberName: string, ty: Ty) =
+    let withWaiting (context: string) (memberName: string, ty: Ty) =
         let laidOut = CoreIrLowerTypes.boxOwnVariables ty
         let waitingVersion =
             if calledWaiting.Contains memberName then CoreIrLowerTypes.waitingMemberType waiting laidOut else None
-        (contextMemberKey None memberName, laidOut)
-        :: (waitingVersion |> Option.map (fun waits -> WaitingMember memberName, waits) |> Option.toList)
-    { Plain = declared false |> List.map (fun (name, _, members) -> name, members |> List.collect withWaiting) |> Map.ofList
+        let key = ContextMemberKey.plain context memberName
+        (key, laidOut) :: (waitingVersion |> Option.map (fun waits -> (ContextMemberKey.waiting key).Value, waits) |> Option.toList)
+    { Plain = declared false |> List.map (fun (name, _, members) -> name, members |> List.collect (withWaiting name)) |> Map.ofList
       Parameterised = declared true |> List.map (fun (name, info, members) -> name, (info.Parameters, members)) |> Map.ofList
       Waiting = waiting }
 
@@ -377,7 +383,7 @@ let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<stri
 /// by the context's name.
 let waitingMembersOf (layouts: ContextLayouts) : Map<string, Set<string>> =
     layouts.Plain
-    |> Map.map (fun _ members -> members |> List.choose (function WaitingMember memberName, _ -> Some memberName | _ -> None) |> Set.ofList)
+    |> Map.map (fun _ members -> members |> List.choose (function WaitingMember(_, memberName), _ -> Some memberName | _ -> None) |> Set.ofList)
     |> Map.filter (fun _ names -> not names.IsEmpty)
 
 /// The version that waits of each member of the context `name` that has one, with its type, as `layouts` lays it out.
@@ -409,3 +415,14 @@ let declaredContextArgument (declared: Ty list option) (count: int) (contextInde
         | TyApply(_, args) -> List.tryItem argumentIndex args
         | _ -> None)
     |> Option.filter (TypeEnv.freeTyVars >> Set.isEmpty)
+
+/// The context without parameters among `typeDefs` whose member each name the type checker resolved to one names, by
+/// the name's node (see `LowerInput.MemberContexts`), by the name it declares itself under.
+let memberContextsOf (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeId, SymbolId>) : Map<NodeId, string> =
+    let contextOf =
+        typeDefs
+        |> Map.values
+        |> Seq.filter (fun info -> info.IsContext && info.Parameters.IsEmpty)
+        |> Seq.collect (fun info -> info.Members.Values |> Seq.map (fun symbol -> symbol, info.Name))
+        |> Map.ofSeq
+    references |> Map.toSeq |> Seq.choose (fun (node, symbol) -> contextOf |> Map.tryFind symbol |> Option.map (fun context -> node, context)) |> Map.ofSeq

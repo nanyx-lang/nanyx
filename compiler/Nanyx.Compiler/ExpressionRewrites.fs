@@ -283,8 +283,10 @@ module internal ExpressionRewrites =
                             // A parameterised context's instance is loaded as `use Show(show = ...)` is, on the name's
                             // node, which the instance is recorded by (see `ContextNames.recordLoad`).
                             | Some _ -> Some { value with Kind = FunctionCall(instance.Context, None, [ Expression.synthetic (RecordExpr fields) ]) }
-                            // Nodes of their own: the name's node has the name's type.
-                            | None -> Some (Expression.synthetic (RecordExpr fields)))
+                            // A context without parameters' instance is loaded as `use Log(log = ...)` is, so that the
+                            // backend keys its members by the context, as it does the def's own (#3480). Nodes of their
+                            // own: the name's node has the name's type.
+                            | None -> Some (Expression.synthetic (FunctionCall(instance.Context, None, [ Expression.synthetic (RecordExpr fields) ]))))
                 | _ -> None
             let rewrite =
                 mapExpressionKinds (fun current kind ->

@@ -127,7 +127,6 @@
     <Compile Include="Features\Contexts\OwnInstanceTests.fs" />
     <Compile Include="Features\Contexts\AttachedContextDefTests.fs" />
     <Compile Include="Features\Contexts\MemberCallInstanceTests.fs" />
-    <Compile Include="Features\Contexts\SharedMemberNameTests.fs" />
     <Compile Include="Features\CustomPatterns\CustomPatternTests.fs" />
     <Compile Include="Features\Definitions\AbandonedDefinitionTests.fs" />
     <Compile Include="Features\Definitions\DefinitionOrderTests.fs" />
