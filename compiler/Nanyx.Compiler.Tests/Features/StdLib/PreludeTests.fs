@@ -216,5 +216,5 @@ let ``An import's definition wins over the prelude's without being ambiguous`` (
 let ``The prelude is not listed among the standard-library modules to import`` () =
     let result = Compiler.compile "import nanyx/nope"
     let message = (List.head result.Diagnostics).Message
-    Assert.Contains("nanyx/text", message)
+    Assert.Contains("nanyx/string", message)
     Assert.DoesNotContain("nanyx/prelude", message)

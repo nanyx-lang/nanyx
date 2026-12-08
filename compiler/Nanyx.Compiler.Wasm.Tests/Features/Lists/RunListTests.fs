@@ -70,7 +70,7 @@ dbg(first([]))
 let ``Run - list spread in expressions`` () =
     // Regression: `[1, ...rest]` worked as a pattern but not as an expression (#44).
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def sum: list(int) -> int = {
   | [] -> 0
@@ -89,7 +89,7 @@ def main = {
 [<Fact>]
 let ``Run - ++ joins lists`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def front = ["a", "b"]
 println(string.join(front ++ ["c"] ++ [], "-"))
@@ -170,7 +170,7 @@ empty""")
 
 /// Prints a list of ints, for the tests of the prelude's List functions below.
 let private showInts =
-    normalized """import nanyx/text
+    normalized """import nanyx/string
 
 def show: list(int) -> string = {
   | [] -> "[]"

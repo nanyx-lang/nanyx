@@ -19,7 +19,8 @@ type MismatchKind =
     | NominalShape of NominalId * isPrivate: bool * shape: Ty * given: Ty * path: MismatchStep list
     /// A value of no nominal type given for the nominal type, private when `isPrivate`, whose shape it doesn't have
     /// either: outside the type's home module, the error says where values of it come from (see `ProtectedShapes`).
-    | NominalExpected of NominalId * isPrivate: bool
+    /// Then the value's type, as the alias it was written as if it was one.
+    | NominalExpected of NominalId * isPrivate: bool * given: Ty
     /// Two records that differ in one field each, whose names are close, so one is likely the other misspelled: the
     /// field only the first has and the second record's type, then the field only the second has and the first's.
     /// Each type is named as its alias if it was written as one: `P`.
@@ -624,12 +625,10 @@ module Unifier =
                 | TyVar v -> TyVar { v with Name = None }
                 | other -> other)
 
-    /// `ty` as `tyToString` writes it, with a spread written in `notation`, the associated types of the contexts of
-    /// `typeDefs` written by name, and a union that holds all the tags of a union alias of `typeDefs` written with its
-    /// name (see `TypePrinting.printTy`).
-    let private printIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (ty: Ty) : string =
-        let spread = match notation with Unicode -> "…" | Ascii | Source -> "..."
-        printTy (printingFor spread (associatedIn typeDefs) (unionAliasesIn typeDefs) ty) true ty
+    /// `ty` as `tyToString` writes it, with a spread written in `notation`, and the names of `typeDefs`, with a type's
+    /// argument it doesn't write written where `contextVars` name it (see `TypePrinting.printWithTypeDefs`).
+    let private printIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (contextVars: Set<string>) (ty: Ty) : string =
+        printWithTypeDefs typeDefs (match notation with Unicode -> "…" | Ascii | Source -> "...") contextVars ty
 
     /// `ty` for a reader, in `notation`, with the variables the compiler made up named as `displayRenaming`
     /// describes, a rest that appears nowhere else written as a bare spread: `(name: α, …)`, `#some(α) | …`, and the
@@ -639,7 +638,7 @@ module Unifier =
     let tyToDisplayStringIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (ty: Ty) : string =
         let ty = apply (associatedRenamingIn typeDefs notation ty) ty
         let ty = apply (associatedNaming typeDefs ty) ty
-        printIn typeDefs notation (apply (displayRenaming notation (loneRests notation ty) ty) ty)
+        printIn typeDefs notation Set.empty (apply (displayRenaming notation (loneRests notation ty) ty) ty)
 
     /// `ty` for a reader, as `tyToDisplayStringIn` writes it, where no context has associated types and no union has an
     /// alias.
@@ -663,7 +662,8 @@ module Unifier =
         let named = associatedNaming typeDefs (TyApply("", tys))
         let tys = tys |> List.map (apply named)
         let renamed = displayRenaming notation (loneAcross notation tys) (TyApply("", tys))
-        tys |> List.map (apply renamed >> printIn typeDefs notation)
+        let tys = tys |> List.map (apply renamed)
+        tys |> List.map (printIn typeDefs notation (namedByContextsIn typeDefs tys))
 
     /// The text of a message `text` writes, given how to write each type it names: as hover writes them, in `Unicode`,
     /// with the types named together (see `tysToDisplayStringsIn`), so that a variable the compiler made up is `α` in
@@ -693,7 +693,7 @@ module Unifier =
         let renamed = displayRenaming notation lone (TyApply("", tys))
         varsInPrintOrder (TyApply("", tys))
         |> List.filter (fun v -> not (lone.Contains v.Id))
-        |> List.map (fun v -> v, printIn Map.empty notation (apply renamed (TyVar v)))
+        |> List.map (fun v -> v, printIn Map.empty notation Set.empty (apply renamed (TyVar v)))
 
     /// The rest variables of `ty` that only stand for tags it gives out: ones that appear in no function's input.
     /// Nothing can add a tag to such a union, so it has no more tags than those written: its rest is empty. In
@@ -850,10 +850,17 @@ module Unifier =
         // The name of the alias each type compared was written as, by the type it stands for: `P` for a record of `P`'s
         // fields, so a misspelled field can say which record it is not a field of.
         let aliasNames = Dictionary<Ty, string>(HashIdentity.Structural)
+        // The alias each type compared was written as, by the type it stands for, for a mismatch to write it as it is
+        // written: `'Interval(int)' vs 'seq(int)'`, not the record an interval is (#3736).
+        let aliases = Dictionary<Ty, Ty>(HashIdentity.Structural)
         let unfoldAlias (ty: Ty) =
             let underlying = RecursiveAliases.underlying ty
             aliasNames[underlying] <- tyToString ty
+            if not (aliases.ContainsKey underlying) then aliases[underlying] <- ty
             underlying
+        // The mismatch of `left` and `right`, each written as the alias it was written as, if it was one.
+        let writtenAs ty = match aliases.TryGetValue ty with | true, alias -> alias | _ -> ty
+        let mismatchMessage left right = mismatchMessage (writtenAs left) (writtenAs right)
         // Where a chain of variables each solved to the next ends, in `start`, by the first variable of the chain: a
         // variable that is not solved there to another. Each constraint of an else-if joins a branch to the next, so
         // the solve its constraints were given to makes each branch's variable stand for the one before it, and
@@ -1476,14 +1483,14 @@ module Unifier =
                             && fitsWithoutEffect (fun () -> loop subst [ (other, underlying, Assignable, origin) ]) ->
                             fail (mismatchMessage l r) origin (NominalShape(nominal, isPrivate, underlying, l, current.Path))
                         | other, TyNominal(nominal, _, _, { IsPrivate = true }) when not (match other with TyNominal _ -> true | _ -> false) ->
-                            fail (mismatchMessage l r) origin (NominalExpected(nominal, true))
+                            fail (mismatchMessage l r) origin (NominalExpected(nominal, true, writtenAs l))
                         | TyNominal(_, _, _, { IsPrivate = true }), _
                         | _, TyNominal(_, _, _, { IsPrivate = true }) ->
                             fail (mismatchMessage l r) origin TypesDiffer
                         | RecursiveNominals.Nominal(_, _, underlying, false), other when not (match other with TyNominal _ -> true | _ -> false) ->
                             loop subst (alike (underlying, other, Equal, origin) :: rest)
                         | other, TyNominal(nominal, _, _, { IsPrivate = false }) when not (match other with TyNominal _ -> true | _ -> false) ->
-                            fail (mismatchMessage l r) origin (NominalExpected(nominal, false))
+                            fail (mismatchMessage l r) origin (NominalExpected(nominal, false, writtenAs l))
                         | TyNominal _, TyNominal _ ->
                             fail (mismatchMessage l r) origin TypesDiffer
                         | _ ->

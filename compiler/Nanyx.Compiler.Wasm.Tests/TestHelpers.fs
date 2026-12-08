@@ -983,10 +983,14 @@ let runCheckedHost (arguments: string list) (wat: string) : Result<string * int,
     finally
         File.Delete input
 
-/// The ports `freePort` gives: below the system's dynamic range (49152 to 65535 on Windows), from which it gives the
-/// local ports of outgoing connections and a listener on port 0, so that nothing but another test can take one between
-/// `freePort` and the server's bind (#3819, #3820). Each process starts at a place of its own in the range.
-let private firstPort, portCount = 20000, 28000
+/// The ports `freePort` gives: below the system's dynamic range, from which it gives the local ports of outgoing
+/// connections and a listener on port 0, so that nothing but another test can take one between `freePort` and the
+/// server's bind (#3819, #3820). That range starts at 32768 on Linux and 49152 on Windows and macOS, so these end below
+/// the lower (#3985). Each process starts at a place of its own in the range.
+let private firstPort, portCount = 20000, 12768
+
+/// The first and last port `freePort` gives.
+let freePortRange = firstPort, firstPort + portCount - 1
 let private portsGiven = ref (Random.Shared.Next portCount)
 
 /// A port nothing is listening on, which this process hasn't given before: a test's server binds it after, and
@@ -1101,29 +1105,18 @@ let writeHttpHostPackage (directory: string) (port: int) (main: string) =
     File.WriteAllText(Path.Combine(directory, "server.nyxp"), manifest)
     File.WriteAllText(Path.Combine(directory, "src", "main.nyx"), main)
 
-/// Runs `nanyx run` on the package in `directory`, which serves on `port`, calls `requests` with a client once it
-/// answers, then stops it, and gives what the run printed.
-let rec serving (directory: string) (port: int) (requests: Net.Http.HttpClient -> unit) : RunOutcome =
-    servingWith [] [] directory port requests
-
-/// `serving`, with the environment variables `variables` and `options` after `run`.
-and servingWith (variables: (string * string) list) (options: string list) (directory: string) (port: int) (requests: Net.Http.HttpClient -> unit) : RunOutcome =
-    use stop = new Threading.CancellationTokenSource()
-    // On a thread of its own, not the thread pool's, which it would hold for as long as it serves: the pool also
-    // finishes the requests it answers, and the test's own, and on a loaded machine is slow to make up a thread it lacks
-    // (#2367).
-    let run = Threading.Tasks.Task.Factory.StartNew((fun () -> nanyxInUntilWith stop.Token directory variables ("run" :: options)), Threading.Tasks.TaskCreationOptions.LongRunning)
-    use client = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 30.0)
+/// Waits for the server that `run`, started now, serves on `port` to answer a first request, for up to `limit`, then
+/// fails with what it wrote, as it does if it stops first; `stop` stops it then. The first request may wait for as long as
+/// the server has left to start, not the 30 seconds a later one may: a machine busy with other work can take a while to
+/// answer a new server's first (#3820). It is sent and read on this thread, which a pool short of threads can't hold up.
+let waitForServer (port: int) (limit: TimeSpan) (run: Threading.Tasks.Task<RunOutcome>) (stop: Threading.CancellationTokenSource) =
     let started = DateTime.UtcNow
-    let deadline = started.AddSeconds 60.0
-    // The first request may wait for as long as the server has left to start, not the 30 seconds a later one may: a
-    // machine busy with other work can take a while to answer a new server's first (#3820).
+    let deadline = started + limit
     use waiting = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = Threading.Timeout.InfiniteTimeSpan)
-    let rec waitForServer () =
+    let rec wait () =
         let answered =
             try
                 use left = new Threading.CancellationTokenSource(max TimeSpan.Zero (deadline - DateTime.UtcNow))
-                // Sent and read on this thread, which a pool short of threads can't hold up.
                 use request = new Net.Http.HttpRequestMessage(Net.Http.HttpMethod.Get, "/")
                 waiting.Send(request, left.Token).Dispose()
                 true
@@ -1138,9 +1131,24 @@ and servingWith (variables: (string * string) list) (options: string list) (dire
                 stop.Cancel()
                 failwith $"The server didn't start:\n{run.Result.StandardError}"
             Threading.Thread.Sleep 200
-            waitForServer ()
+            wait ()
+    wait ()
+
+/// Runs `nanyx run` on the package in `directory`, which serves on `port`, calls `requests` with a client once it
+/// answers, then stops it, and gives what the run printed.
+let rec serving (directory: string) (port: int) (requests: Net.Http.HttpClient -> unit) : RunOutcome =
+    servingWith [] [] directory port requests
+
+/// `serving`, with the environment variables `variables` and `options` after `run`.
+and servingWith (variables: (string * string) list) (options: string list) (directory: string) (port: int) (requests: Net.Http.HttpClient -> unit) : RunOutcome =
+    use stop = new Threading.CancellationTokenSource()
+    // On a thread of its own, not the thread pool's, which it would hold for as long as it serves: the pool also
+    // finishes the requests it answers, and the test's own, and on a loaded machine is slow to make up a thread it lacks
+    // (#2367).
+    let run = Threading.Tasks.Task.Factory.StartNew((fun () -> nanyxInUntilWith stop.Token directory variables ("run" :: options)), Threading.Tasks.TaskCreationOptions.LongRunning)
+    use client = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 30.0)
     try
-        waitForServer ()
+        waitForServer port (TimeSpan.FromSeconds 60.0) run stop
         // An answer from a server that has stopped is another's on the same port: this one couldn't take it.
         if run.IsCompleted then failwith $"The server stopped before it was asked anything, and another answered on its port:\n{run.Result.StandardError}"
         requests client

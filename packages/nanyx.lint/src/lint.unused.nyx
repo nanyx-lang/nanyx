@@ -188,6 +188,13 @@ def definitionsOf: list(TopLevelItem) -> list(TopLevelItem) = { items ->
   )
 }
 
+--| Whether `item` declares a context: a type definition marked `context`.
+def declaresContext: TopLevelItem -> bool = { item ->
+  match item.kind
+    | #typeDef(t) -> list.any(t.modifiers, { modifier -> modifier is #context })
+    | _ -> false
+}
+
 --| The name of the def `second` is, when `first` marks it `@test` or `@entry`.
 def markedRun: TopLevelItem, TopLevelItem -> #some(string) | #skip = { first, second ->
   match (first.kind, second.kind)
@@ -246,11 +253,17 @@ export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
     )
   }
 
-  def messageFor = {
-    | #typeDefinition -> "The type is never used"
-    | #contextMember -> "The context's member is never used"
-    | #unitOfMeasure -> "The unit is never used"
-    | _ -> "It is never used"
+  -- A context's symbol is a type definition's, as a type's is: the item that declares it tells
+  -- them apart.
+  def messageFor: Symbol, TopLevelItem -> string = { symbol, definition ->
+    match symbol.kind
+      | #typeDefinition ->
+        if declaresContext(definition)
+          then "The context is never used"
+          else "The type is never used"
+      | #contextMember -> "The context's member is never used"
+      | #unitOfMeasure -> "The unit is never used"
+      | _ -> "It is never used"
   }
 
   def isCandidate = {
@@ -308,7 +321,9 @@ export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
                   ]
                 )
 
-          #some(report("unusedPrivateDefinitions", symbol, at, messageFor(symbol.kind), fixes))
+          #some(
+            report("unusedPrivateDefinitions", symbol, at, messageFor(symbol, definition), fixes)
+          )
       | #notFound -> #skip
   }
 
@@ -380,9 +395,9 @@ def usedIn: [Analysis] Expr -> list(string) = { value ->
   list.flatten([ofCallee, ofDefs, members])
 }
 
---| The name of the context a type written in a def's contexts names, if it names one the module
-  knows: not a context variable.
-def contextNamed: [Analysis] TypeExpr -> #some(string) | #none = { context ->
+--| The name of the context a type written in a def's contexts names, as written, if it names one
+  the module knows: not a context variable.
+def writtenContext: [Analysis] TypeExpr -> #some(string) | #none = { context ->
   def name =
     match context.kind
       | #name(n) -> #some(n)
@@ -392,6 +407,12 @@ def contextNamed: [Analysis] TypeExpr -> #some(string) | #none = { context ->
   match name
     | #some(n) -> (if isContext(n) then #some(n) else #none)
     | #none -> #none
+}
+
+--| The one name of the context `name` names, whichever name the module writes it by (see
+  [`Analysis`]'s `contextNamed`), or `name` itself where it names none.
+def oneName: [Analysis] string -> string = { name ->
+  contextNamed(name) ?? name
 }
 
 --| A def that isn't exported, whose value is a lambda, with its name, its signature and its
@@ -467,14 +488,16 @@ export def unusedContexts: [Analysis] Module -> list(Report) = { m ->
   def reportsOf: string, TypeExpr, Expr -> list(Report) = { name, annotation, value ->
     match annotation.kind
       | #withContexts(w) ->
-        def used = usedIn(value)
+        -- A context is compared by its one name, which an import's list and a qualified name both
+        -- give (#3622).
+        def used = list.map(usedIn(value), oneName)
 
         list.filterMap(
           w.contexts
           { context ->
-            match contextNamed(context)
+            match writtenContext(context)
               | #some(contextName) ->
-                if context.span.start >= 0 and not list.contains(used, contextName) then
+                if context.span.start >= 0 and not list.contains(used, oneName(contextName)) then
                   def fix = (
                     title = "Remove `{contextName}`"
                     edits = [removing(annotation.span, w.contexts, w.inner, context)]

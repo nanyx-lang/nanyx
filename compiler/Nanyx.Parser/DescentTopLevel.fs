@@ -450,6 +450,7 @@ and private definitionOrExpression (c: Cursor) (start: int) (inBlock: bool) : To
         | DefStatement(isExport, name, typeOpt, value) -> single (Def(ValueDef(isExport, name, typeOpt, value)))
         | _ -> c.GiveUp "a `mut` declaration that isn't a def"
     else
+        DescentBlocks.reassignment c
         let value = DescentControl.statementValue c
         single (Expr value)
 

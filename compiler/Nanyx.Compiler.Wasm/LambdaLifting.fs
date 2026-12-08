@@ -34,6 +34,10 @@ type LiftedOrigin =
 /// A local def whose value is a lambda: its name, and where its `def` statement is written.
 and LocalDefinition = { Name: string; Statement: SourceSpan }
 
+/// The lambdas, as written, that lifting took out of the definition `owner`, of those `origins` gives.
+let liftedFrom (origins: Map<string, LiftedOrigin>) (owner: string) : Expression list =
+    origins |> Map.values |> Seq.filter (fun origin -> origin.Owner = owner) |> Seq.map _.Lambda |> List.ofSeq
+
 /// `ty` with the type parameters of a context replaced by the arguments of one of its instances.
 let rec private substituteTypeParameters (arguments: Map<string, TypeExpr>) (ty: TypeExpr) : TypeExpr =
     let recur = substituteTypeParameters arguments
@@ -85,8 +89,10 @@ let private annotateFromMemberType (memberType: TypeExpr option) (args: (string 
 /// `TypedModule.UseContexts`): its members are keyed by it, and read from the value one by one. A `use` left behind
 /// binds such a member by its key's text, and the key of each such name is returned too. So is the plain context each
 /// local a `use` binding is evaluated into binds a member of, where the `use` names it (`use Proc(...)`), by the local's
-/// name: two plain contexts may have members of the same name.
-let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCaptures: Map<string, ContextMemberKey list>) (requiresContexts: string -> bool) (passedMembers: LocalDefinition option -> Expression -> Set<ContextMemberKey>) (useContexts: Map<NodeId, TypeExpr>) (ambientDefinitions: string list) (module': Module) : Module * Map<string, LiftedOrigin> * Map<string, string> * Map<string, ContextMemberKey> * Map<string, string> =
+/// name: two plain contexts may have members of the same name. A member that `waitingMembers` says has a version that
+/// waits (see `WaitingMember`), by its plain context's name, is bound by that key too, to a local of its own whose value
+/// is the binding's marked to be lowered as that version (`ClosureSyntax.waitingOf`).
+let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, int>) (synthesized: Set<string>) (memberCaptures: Map<string, ContextMemberKey list>) (requiresContexts: string -> bool) (passedMembers: LocalDefinition option -> Expression -> Set<ContextMemberKey>) (useContexts: Map<NodeId, TypeExpr>) (ambientDefinitions: string list) (module': Module) : Module * Map<string, LiftedOrigin> * Map<string, string> * Map<string, ContextMemberKey> * Map<string, string> =
     let lifted = System.Collections.Generic.List<TopLevelItem>()
     let origins = System.Collections.Generic.Dictionary<string, LiftedOrigin>()
     let wrappers = System.Collections.Generic.Dictionary<string, string>()
@@ -180,12 +186,14 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
             wrappers.[name] <- wrapperName
             wrapperName
 
-    /// The name a `use` left behind binds the member of `key` by: a named member's name, or an instance's member's key's
+    /// The name a `use` left behind binds the member of `key` by: a named member's name, or a context's member's key's
     /// text, noted in `useKeys`.
     let fieldName (key: ContextMemberKey) =
         match key with
         | NamedMember name -> name
-        | InstanceMember _ ->
+        | PlainMember _
+        | InstanceMember _
+        | WaitingMember _ ->
             let name = ContextMemberKey.text key
             useKeys.[name] <- key
             name
@@ -197,10 +205,7 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
     /// is called is among them, and from `body`, the body lifted. The members of the keys in `passed`, which each call
     /// passes the lambda (see `passedMembers`), are not among them.
     let withMembers (passed: Set<ContextMemberKey>) (written: Expression) (body: Expression) (captured: string list) =
-        let memberName (key: ContextMemberKey) =
-            match key with
-            | NamedMember name
-            | InstanceMember(_, name) -> name
+        let memberName = ContextMemberKey.memberName
         let mentioned =
             SyntaxTree.expressionsWithin written @ SyntaxTree.expressionsWithin body
             |> List.choose (fun expr ->
@@ -217,7 +222,14 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
         let usedMembers =
             useMembers
             |> List.filter (fun (local, keys) ->
-                callsContexts || mentioned.Contains local || keys |> List.exists (function NamedMember name -> mentioned.Contains name | InstanceMember _ -> false))
+                callsContexts
+                || mentioned.Contains local
+                || keys
+                   |> List.exists (function
+                       | NamedMember name
+                       | PlainMember(_, name)
+                       | WaitingMember(_, name) -> mentioned.Contains name
+                       | InstanceMember _ -> false))
             |> List.filter (fun (_, keys) -> not (keys |> List.exists passed.Contains))
             |> List.map fst
         let ownerMembers =
@@ -237,10 +249,11 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
         let passed = passedMembers local lambda
         // A member the lambda is passed is found by its name too, so a `use` around it of the same context at other
         // type arguments doesn't bind that name over it (#2570).
-        let passedNames = passed |> Seq.choose (function InstanceMember(_, memberName) -> Some memberName | NamedMember _ -> None) |> Set.ofSeq
+        let passedNames =
+            passed |> Seq.choose (function InstanceMember(_, memberName) -> Some memberName | NamedMember _ | PlainMember _ | WaitingMember _ -> None) |> Set.ofSeq
         let rebound (key: ContextMemberKey) =
             not (passed.Contains key)
-            && (match key with NamedMember name -> not (passedNames.Contains name) | InstanceMember _ -> true)
+            && (match key with NamedMember name -> not (passedNames.Contains name) | PlainMember _ | WaitingMember _ | InstanceMember _ -> true)
         let useBinding =
             useMembers
             |> List.filter (fun (local, _) -> List.contains local captured)
@@ -396,9 +409,26 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
                                 | Some (Kind (TypeName contextName)) -> bindingContexts.[local] <- contextName
                                 | _ -> ()
                                 memberName, key, local, liftMember contextType memberName value)
-                        // Each member by its key, and by its own name too, as the block can call it by that (`a == b`
-                        // after `use ignoringCase` calls its `==`).
-                        let names = locals |> List.map (fun (memberName, key, local, _) -> local, [ key; NamedMember memberName ] |> List.distinct)
+                        // A member of a plain context with a version that waits is bound to that version too.
+                        let locals =
+                            locals
+                            |> List.collect (fun (memberName, key, local, value) ->
+                                match contextType with
+                                | Some (Kind (TypeName contextName)) when waitingMembers |> Map.tryFind contextName |> Option.exists (Set.contains memberName) ->
+                                    let waitingKey = ContextMemberKey.waiting key |> Option.defaultValue (WaitingMember(contextName, memberName))
+                                    let waitingLocal = $"__use_{sanitizeIdentifier (ContextMemberKey.text waitingKey)}_{counter}"
+                                    counter <- counter + 1
+                                    bindingContexts.[waitingLocal] <- contextName
+                                    [ memberName, key, local, value; memberName, waitingKey, waitingLocal, ClosureSyntax.waitingOf value ]
+                                | _ -> [ memberName, key, local, value ])
+                        // Each member by its key, and a parameterised context's by its own name too, as the block can
+                        // call it by that (`a == b` after `use Eq(Word)(...)` calls its `==`). A context without
+                        // parameters' member is found by the context the type checker found a call of it to name (see
+                        // `CoreIrLowerScope.memberNamed`), and one a `use` of a record binds is keyed by its name.
+                        let names =
+                            locals
+                            |> List.map (fun (memberName, key, local, _) ->
+                                local, (match key with InstanceMember _ -> [ key; NamedMember memberName ] | NamedMember _ | PlainMember _ | WaitingMember _ -> [ key ]))
                         let fields =
                             names
                             |> List.collect (fun (local, keys) -> keys |> List.map (fun key -> NamedField(fieldName key, Expression.synthetic (IdentifierExpr local))))
@@ -450,7 +480,10 @@ let lift (externArities: Map<string, int>) (synthesized: Set<string>) (memberCap
         // so one captures them as it captures a `use`'s, from the parameters they come in: by key, and by name where no
         // other has that name.
         let instanceMembers =
-            let keys = passedMembers local lambda |> Set.toList |> List.choose (function InstanceMember(_, memberName) as key -> Some (key, memberName) | NamedMember _ -> None)
+            let keys =
+                passedMembers local lambda
+                |> Set.toList
+                |> List.choose (function InstanceMember(_, memberName) as key -> Some (key, memberName) | NamedMember _ | PlainMember _ | WaitingMember _ -> None)
             keys
             |> List.map (fun (key, memberName) ->
                 let unique = keys |> List.filter (snd >> (=) memberName) |> List.length = 1

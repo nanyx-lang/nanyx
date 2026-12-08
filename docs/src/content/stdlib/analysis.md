@@ -119,6 +119,7 @@ context Analysis = (
   redundantTypeName: NodeId -> bool
   docComments: () -> list(DocComment)
   isContext: string -> bool
+  contextNamed: string -> #some(string) | #none
   contextOfMember: NodeId -> #some(string) | #none
   instanceDefinitions: () -> list(string)
   preludeNames: () -> list(string)
@@ -161,6 +162,10 @@ What type checking found out about the module a linter checks, asked by node or 
 - `docComments`: The module's doc comments, each with what it documents.
 - `isContext`: Whether the module can name a context by this name: one it declares or imports, not a
   type or a context variable.
+- `contextNamed`: The one name of the context the module names by this name, the same whichever name it is
+  written by: for a context an import lists, `Logger` in `import logging as logging & (Logger)`,
+  its qualified name, `logging.Logger`, as `logging.Logger` gives too. None for a name that names
+  no context.
 - `contextOfMember`: The name of the context whose member a name, call or operator refers to, if it refers to a
   member of one the module can name, as `x + y` does to `Add`'s.
 - `instanceDefinitions`: The names of the module's defs that an instance built from a type's attached definitions

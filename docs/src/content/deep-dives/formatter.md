@@ -33,6 +33,11 @@ attaches each comment to a node:
 - A comment on the same line after code is a *trailing* comment of the last node that ends on that line before it,
   and stays on that line. A construct written on one line that the layout breaks keeps its comment on its first line:
   the comment is put before it, and ends the first line the construct is laid out on (`CommentPlacement.Sequence`).
+  Formatted again, that comment is at the end of the construct's first line, which nothing inside it places, and it
+  stays there; a type whose head's line ends in one keeps its record on the next line. A comment after an opening
+  bracket, on its line, stays at the end of that line, in a list, a call's or record's brackets or a record type
+  (`CommentPlacement.PlaceOnOpeningLine`), so formatting twice gives what formatting once does
+  ([#3797](https://github.com/nanyx-lang/nanyx/issues/3797)).
   A comment after a lambda's `{` or `->`, before its body, stays there (`LambdaPrinter.lambdaDoc`), and so does one
   after a match arm's `->`, before its result: at the end of the `->`'s line, or on a line of its own at the result's
   indent, with the result on the line after it (`BranchPrinter.armBodyAfter`).
@@ -83,7 +88,8 @@ construct are written once, as documents, and the printer decides where to break
   and keeps it if `StringEscapes.decode` gives back the parsed text. A triple-quoted string is printed by `StringPrinter`:
   its texts as written and its holes laid out, and, across lines, its lines in line with its opening quotes where they
   start a line, or else one step further in than the line they are on (Doc.IfLineStart tells the two apart as it
-  renders), each keeping its indentation beyond the closing quotes', so its text is the same.
+  renders), each keeping its indentation beyond the closing quotes', so its text is the same. A line that ends in
+  spaces is written as a `Doc.Verbatim`, whose spaces the renderer keeps where it trims the others at a line's end.
 - Identifiers, operators and keywords are printed as written; the formatter never renames.
 - The tree doesn't keep where a record type's lines broke, so `Formatter.typeBody` reads from the source whether a
   type or context definition's record has a line break straight after its `(` (`SourceText.LineBreakAt`). If it does,
@@ -178,8 +184,8 @@ disagree. `nanyx lsp --no-format-hints` turns them off.
 # The repository's Nanyx
 
 `stdlib/` and `packages/` are checked by `nanyx format --check` in CI
-([#223](https://github.com/nanyx-lang/nanyx/issues/223)). The examples, the docs site's home page's examples
-(`docs/src/home`), and the docs' code blocks fenced ` ```nanyx `, are checked by a test that CI runs (`CorpusTests`, "The examples and the docs' code blocks are
+([#223](https://github.com/nanyx-lang/nanyx/issues/223)). The examples, with their `.nyxp` manifests, the docs site's
+home page's examples (`docs/src/home`), and the docs' code blocks fenced ` ```nanyx `, are checked by a test that CI runs (`CorpusTests`, "The examples and the docs' code blocks are
 formatted"), which names each one that isn't formatted and shows what it should be. A test rather than a CLI step,
 because the command can't read a Markdown file. Every example in `examples/` parses, and a test fails naming each one
 that doesn't, with its parse error ("Every example parses"); `RunExampleTests` runs each example and checks what it

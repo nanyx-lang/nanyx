@@ -293,12 +293,6 @@ def treeOfList: [Ord(k)] list((k, v)) -> Tree(k, v) = { entries ->
   list.fold(entries, tip, { tree, entry -> insertIn(tree, entry.0, entry.1, []) })
 }
 
---| The hash of `x`: a function of one `Hash`, so that a caller that requires two calls each
-  through the type of what it hashes.
-def hashOf: [Hash(a)] a -> int = { x ->
-  hash(x)
-}
-
 -- SortedMap -------------------------------------------------------------------------------------
 
 --| The map with no keys.
@@ -515,7 +509,7 @@ export def SortedMap.`==`: [Eq(k), Eq(v)] SortedMap(k, v), SortedMap(k, v) -> bo
 
 --| The hash of the entries of `m`, in order: the same for any two maps `==` finds equal.
 export def SortedMap.hash: [Hash(k), Hash(v)] SortedMap(k, v) -> int = { m ->
-  __listHashBy(0, SortedMap.toList(m), { entry -> __hashCombine(hashOf(entry.0), hashOf(entry.1)) })
+  __listHashBy(0, SortedMap.toList(m), { entry -> __hashCombine(hash(entry.0), hash(entry.1)) })
 }
 
 --| `m` as its literal is written, the smallest key first: `SortedMap[1 => a, 2 => b]`, and

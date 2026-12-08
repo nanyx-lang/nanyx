@@ -157,7 +157,17 @@ let forEachPulling
                 let step (next: Var -> Expr) =
                     let value = element IrInt
                     let following = local "__for_following" IrInt
-                    let moveOn = Expr.letIn following (Expr.make (Prim(Binary "+", [ AVar counter; AInt 1L ])) IrInt) (Expr.make (Assign(counter, AVar following)) IrUnit)
+                    let count = Expr.letIn following (Expr.make (Prim(Binary "+", [ AVar counter; AInt 1L ])) IrInt) (Expr.make (Assign(counter, AVar following)) IrUnit)
+                    // A range that reaches its last value stops there, before counting past it: that value could be
+                    // `int.maxValue`.
+                    let moveOn =
+                        let endsAt (lastValue: Atom) =
+                            let atLast = local "__for_at_last" IrBool
+                            Expr.letIn atLast (Expr.make (Prim(Binary "==", [ AVar counter; lastValue ])) IrBool) (Expr.make (If(AVar atLast, stop, count)) IrUnit)
+                        match rangeEnd with
+                        | RangeEnd.Through _ -> endsAt (AVar finish)
+                        | RangeEnd.Before _ -> count
+                        | RangeEnd.Open -> endsAt (AInt System.Int64.MaxValue)
                     let body = Expr.letIn value (Expr.make (Atom(AVar counter)) IrInt) (Expr.doThen (next value) moveOn)
                     if last.IsNone then body
                     else

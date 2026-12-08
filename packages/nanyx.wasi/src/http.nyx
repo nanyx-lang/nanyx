@@ -7,7 +7,7 @@ import (
   nanyx/async as (Async)
   nanyx/host as (cancelled)
   nanyx/host
-  nanyx/text
+  nanyx/string
   abi as (Output, aligned8, freeOptionalString, listFrom, readableEnd, returned, takeString, writableEnd)
   nanyx.http/client as (HttpError)
   nanyx.http/request as (Method, Request)

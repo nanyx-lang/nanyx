@@ -151,6 +151,39 @@ what its result is, as an [`@extern`](../tour/attributes#extern) has, writes a s
 type, in its result ([NYX0293](../standard-tools/errors#nyx0293)). A constrained dimension is written without a storage,
 `Bytes`, since it has only one ([NYX0294](../standard-tools/errors#nyx0294)).
 
+A type whose field is declared at a dimension alone is generic in that field's storage, as in a parameter it doesn't
+write. Each value of it has a storage of its own, in its own module and in any that imports it:
+
+```nanyx
+type Request = (url: string, timeout: Time)
+
+def quick = Request(url = "a", timeout = 3s)
+def slow = Request(url = "b", timeout = 1.5s)
+println(quick.timeout)
+println(slow.timeout)
+-- 3s
+-- 1500ms
+```
+
+The type is written without its storage, `Request`, wherever nothing names it. A function that needs a context of it,
+as one that prints the field does, writes it as the type's last argument, and requires the context there:
+
+```nanyx
+type Request = (url: string, timeout: Time)
+
+def describe: [ToString(a)] Request(a) -> string = { r ->
+  "{r.url} times out after {r.timeout}"
+}
+
+println(describe(Request(url = "a", timeout = 3s)))
+-- a times out after 3s
+```
+
+A measured value is written the same in such a function as at the storage it is given: `3s`, not a count of its
+storage unit. Hover and messages write the storage the same way, only where a context names it. A function that prints
+the field with its type left out is inferred to be one of these, but can't yet be compiled
+([#3986](https://github.com/nanyx-lang/nanyx/issues/3986)).
+
 # Arithmetic
 
 `+`, `-` and the comparisons take two values of one dimension, and `*` and `/` scale one by a plain number of its
@@ -346,15 +379,15 @@ println([1s, 2min, 3hr])
 -- [1s, 2min, 3hr]
 ```
 
-Only the units the printing module can write are tried: its own, and those it imports. A generic `Time(a)` is printed
-in the default storage unit, `1500000000ns`, and needs `ToString(a)`, as choosing a unit needs a comparison; a function
-that wants a unit chosen takes a `Time(int)` or a `Time(float)`. A value of a derived dimension is written in its
+Only the units the printing module can write are tried: its own, and those it imports. A generic `Time(a)` needs
+`ToString(a)`, and is printed as its storage's text read back as a number would be: as an `int`, `1500ms`, or else as a
+`float`. One whose storage's text is no number is printed in the default storage unit, `1500000000ns`. A value of a derived dimension is written in its
 parts' default display units (see [Units of a derived dimension](#units-of-a-derived-dimension)), and an `int` that is
 no whole number of them in their default storage units. A module that can't see a dimension's default storage unit
 prints its value as the dimension around its number of default storage units, `Time(1500000000)`.
 
-`dbg` writes a measured value as `toString` does, in the units the program's main module sees, and so do the debugger
-and a test's output. In a generic function it can do better than `toString` there: it is compiled for the storage the
+`dbg` writes a measured value as `toString` does, in the units the program's main module sees, and so does the
+debugger. A test's output writes it in the units the modules with tests see, their own and those they import. In a generic function it can do better than `toString` there: it is compiled for the storage the
 function is called with, so a `Time(a)` called with a `Time(int)` is written `1500ms`, where the function's `toString`
 writes `1500000000ns`.
 

@@ -178,6 +178,24 @@ module internal ModuleLinking =
             | Expr value -> { item with Kind = Expr (rewrite value) }
             | _ -> item)
 
+    /// `module'` with each call of a context's member by its own name, where the context is in scope at several
+    /// instances, written as a call of the member of the instance its arguments fit, `Hash(v).hash(y)` for `hash(y)` (see
+    /// `MemberCallInstances`), which the backend passes that instance's member for.
+    let internal writeMemberCallInstances (state: NyxCompiler.Infer.InferState) (module': Module) : Module =
+        if state.MemberCallInstances.IsEmpty then module'
+        else
+            let rewrite =
+                mapExpressionKinds (fun current kind ->
+                    match kind, state.MemberCallInstances |> Map.tryFind current.Id with
+                    | FunctionCall(name, _, args), Some written -> ContextMemberCall(written, name, args)
+                    | other, _ -> other)
+            module'
+            |> List.map (fun item ->
+                match item.Kind with
+                | Def (ValueDef(isExport, name, typeOpt, value)) -> { item with Kind = Def (ValueDef(isExport, name, typeOpt, rewrite value)) }
+                | Expr value -> { item with Kind = Expr (rewrite value) }
+                | _ -> item)
+
     /// `module'` with each bare name that reaches a def attached to a context written as that def's name, `start` as
     /// `Async.start` (see `AttachedContextDefs`), so that what follows inference sees the def it names.
     let internal writeAttachedNames (state: NyxCompiler.Infer.InferState) (module': Module) : Module =

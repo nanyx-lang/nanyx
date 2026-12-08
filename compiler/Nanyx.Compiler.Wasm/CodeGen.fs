@@ -374,7 +374,9 @@ let private localContextOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>) 
             match typed.LocalContexts |> Map.tryFind symbol.Id, typed.ContextTypes |> Map.tryFind symbol.Id |> Option.map (List.map applied), typed.SymbolTypes |> Map.tryFind symbol.Id with
             | Some written, Some contexts, Some symbolTy when written.Length = contexts.Length && List.exists carried contexts ->
                 try
-                    let bindings = CoreIrLowerTypes.bindScheme Map.empty symbolTy lambdaTy
+                    // A context variable of the local's own, which its lambda's type has too, stays one (#3966).
+                    let own = FunctionContexts.variablesIn lambdaTy
+                    let bindings = CoreIrLowerTypes.bindScheme Map.empty symbolTy lambdaTy |> Map.filter (fun id _ -> not (own.ContainsKey id))
                     Some (symbol.Id, written, lambdaTy, contexts |> List.map (CoreIrLowerTypes.substitute bindings))
                 with CoreIrLowerTypes.CannotLower _ -> None
             | _ -> None)
@@ -413,19 +415,23 @@ let private contextMemberAliases
     |> List.groupBy fst
     |> List.choose (fun (memberName, aliased) ->
         match aliased with
-        | [ (_, key) ] when List.contains key keys && not (List.contains (NamedMember memberName) keys) -> Some (memberName, key)
+        | [ (_, key) ] when List.contains key keys && not (ContextMemberKey.hasPlainNamed memberName keys) -> Some (memberName, key)
         | _ -> None)
 
 /// The members of the contexts `name` requires, as the core IR takes them: each with its type, from the context's
-/// definition with its parameters as the function's annotation gives them, where that can be worked out.
+/// definition with its parameters as the function's annotation gives them, or as the type checker found the contexts it
+/// declares (see `declaredContextArgument`), where that can be worked out.
 let private coreIrContextParameters
     (defs: (string * TypeExpr option * Expression) list)
+    (contextLayouts: ContextLayouts)
     (functionContextTypes: Map<string, TypeExpr list>)
     (typeLayouts: Map<string, string list>)
     (functionContextRequirements: Map<string, ContextMemberKey list>)
     (typeDefs: Map<string, TypeDefInfo>)
     (definitionTypes: Map<string, Ty>)
+    (declaredContexts: Map<string, Ty list>)
     (exprTypes: Map<NodeId, Ty>)
+    (liftedFrom: string -> Expression list)
     (name: string) =
     // The function's own type variables, by the names its annotation gives them. A context's associated type may be
     // written only in the contexts, `elem` in `[Iter(c)] c -> int`; one its parameters or result write is that one.
@@ -454,11 +460,16 @@ let private coreIrContextParameters
             | _ -> TypeExpr.children typeExpr |> List.collect written
         signature |> Option.map (written >> Set.ofList) |> Option.defaultValue Set.empty
     let argumentTy = writtenArgumentType (definitionTypes |> Map.tryFind name |> Option.map namedVars |> Option.defaultValue []) annotated
-    // The variables its body's types name, by name.
+    // The variables its body's types name, by name, and those of the lambdas lifted out of it, where a member may be
+    // called, as `each` is in a `memory` block.
     let bodyVars =
         lazy (
             match defs |> List.tryFind (fun (defName, _, _) -> defName = name) with
-            | Some (_, _, value) -> SyntaxTree.expressionsWithin value |> List.choose (fun expr -> exprTypes |> Map.tryFind expr.Id) |> List.collect namedVars
+            | Some (_, _, value) ->
+                value :: liftedFrom name
+                |> List.collect SyntaxTree.expressionsWithin
+                |> List.choose (fun expr -> exprTypes |> Map.tryFind expr.Id)
+                |> List.collect namedVars
             | None -> [])
     let contextTypes = functionContextTypes |> Map.tryFind name |> Option.defaultValue []
     // The names of the associated types its contexts write, which another of its contexts may name too, as
@@ -476,9 +487,11 @@ let private coreIrContextParameters
                 | _ -> []
             | _ -> [])
         |> Set.ofList
+    let declaredArgument = declaredContextArgument (declaredContexts |> Map.tryFind name) contextTypes.Length
     let memberTypes =
         contextTypes
-        |> List.collect (fun ctxType ->
+        |> List.indexed
+        |> List.collect (fun (contextIndex, ctxType) ->
             let baseName, arguments =
                 match ctxType.Kind with
                 | TypeApply(baseName, arguments) -> baseName, arguments
@@ -494,14 +507,16 @@ let private coreIrContextParameters
                     // the body has neither, as an unannotated def's body names none, and its signature writes it, as the
                     // inferred `[Iterable(a, b)] a -> Sequence(b)` does, it is a variable of the name the context writes,
                     // apart from the def's own, which each call binds by that name too: held boxed, it would not be the
-                    // type a member known at the call has it at (`list.loop`'s `a`). One the signature leaves out, `item`
-                    // in `[Each(c, item)] c -> int`, no call binds, so it is held boxed, as a member's own type variables are.
+                    // type a member known at the call has it at (`list.loop`'s `a`). The body's types include those of
+                    // the lambdas lifted out of it, where a member is often called, as `each` is in a `memory` block, so
+                    // one the signature leaves out, `item` in `[Each(c, item)] c -> int`, is found there (#3603). One
+                    // nothing names, which no call binds, is held boxed, as a member's own type variables are.
                     let firstAssociated = info.Parameters.Length - info.AssociatedTypes.Length
                     let bodyVar (varName: string) = bodyVars.Value |> List.tryFind (fst >> (=) varName) |> Option.map snd
                     let argumentTys =
                         arguments
                         |> List.mapi (fun index arg ->
-                            match argumentTy arg, arg.Kind with
+                            match argumentTy arg |> Option.orElse (declaredArgument contextIndex index), arg.Kind with
                             | None, TypeVar varName when index >= firstAssociated || associatedNames.Contains varName ->
                                 bodyVar varName
                                 |> Option.orElse (if index >= firstAssociated then bodyVar info.AssociatedTypes.[index - firstAssociated] else None)
@@ -537,8 +552,8 @@ let private coreIrContextParameters
                         | _ -> None
                     else None
                 | _ -> None
-            layoutOf typeLayouts baseName |> Option.defaultValue []
-            |> List.map (fun memberName -> contextMemberKey (Some ctxType) memberName, memberTy memberName))
+            (layoutOf typeLayouts baseName |> Option.defaultValue [] |> List.map (fun memberName -> contextMemberKey (Some ctxType) memberName, memberTy memberName))
+            @ waitingVersionsOf contextLayouts baseName)
         |> Map.ofList
     let parameters =
         functionContextRequirements.[name]
@@ -607,11 +622,16 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
         |> Set.ofSeq
     // Each record type's fields, in the order a record stores them, and their types, which lifting leaves as they are.
     let typeLayouts, typeFieldTypes = extractTypeLayouts module'
+    // The module's types, and the contexts of the modules it imports that it doesn't name itself, which a definition
+    // inlined from one of them may require (see `TypedModule.InlinedTypeDefs`).
+    let typeDefs = typed.InlinedTypeDefs |> Map.fold (fun acc name info -> acc |> Map.add name info) typed.TypeDefs
+    // The members of each context, as a function value that requires the context takes them.
+    let contextLayouts = contextLayoutsOf typeDefs typeLayouts (membersCalledWaiting typed module')
     // A lambda lifted out of a function that requires contexts captures the function's members it may call, by the names
     // of the parameters they come in, so that it can call them and pass them on.
     let memberCaptures =
         let defs = module' |> List.choose (function Kind (Def (ValueDef(_, name, typeOpt, expr))) -> Some(name, typeOpt, expr) | _ -> None)
-        contextMemberKeys defs typeLayouts
+        contextMemberKeys defs contextLayouts typeLayouts
     // A function that is passed context members where it is called: one whose type requires contexts, or context variables,
     // or a local function that requires parameterised ones, whose call may be passed one the def around it has.
     let localsRequiringContexts =
@@ -622,20 +642,17 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
         || match typed.Types |> Map.tryFind name |> Option.map Unifier.unalias with
            | Some (TyFunc(_, _, contexts)) -> not (Unifier.writtenContexts contexts).IsEmpty
            | _ -> false
-    // The module's types, and the contexts of the modules it imports that it doesn't name itself, which a definition
-    // inlined from one of them may require (see `TypedModule.InlinedTypeDefs`).
-    let typeDefs = typed.InlinedTypeDefs |> Map.fold (fun acc name info -> acc |> Map.add name info) typed.TypeDefs
-    // The members of each context, as a function value that requires the context takes them.
-    let contextLayouts = contextLayoutsOf typeDefs typeLayouts
     // A lambda is passed the members of the contexts its type requires at each call, so it does not capture them, and
     // a local function those of the parameterised contexts it requires too, which its lambda's type leaves out (see
     // `localContextOf`). Those are keyed as the local writes them (`Eq_b_==`), as a lifted local has them in scope (see
     // `CoreIrLowerInstances.byWrittenKeys`), since a key needs the type variable's name: a lambda inside the local
-    // captures them from it by those keys (#2813).
+    // captures them from it by those keys (#2813). So is a lambda's of a context at a type variable of its owner's, by
+    // the name the owner's signature gives the variable (see `CoreIrLowerInstances.namedKeys`).
     let passedMembers (local: LambdaLifting.LocalDefinition option) (lambda: Expression) =
         let ofType =
             match checkedTypes |> Map.tryFind lambda.Id with
-            | Some (TyFunc(_, _, contexts)) -> CoreIrLowerTypes.contextMembersOf contextLayouts contexts |> List.map fst
+            | Some (TyFunc(_, _, contexts)) ->
+                (CoreIrLowerTypes.contextMembersOf contextLayouts contexts |> List.map fst) @ CoreIrLowerInstances.namedKeys contextLayouts contexts
             | _ -> []
         let ofLocal =
             local
@@ -645,7 +662,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
         ofType @ ofLocal |> Set.ofList
     // The lambdas of the context members nothing reads, before lifting takes them out of their `use`s.
     let unreadMembers = UnreadMembers.lambdas (contextLayouts.Plain.Keys |> Set.ofSeq) module'
-    let module', liftedOrigins, functionWrappers, useKeys, useBindingContexts = LambdaLifting.lift (externs |> Map.map (fun _ declared -> declared.Parameters.Length)) synthesizedMembers memberCaptures requiresContexts passedMembers typed.UseContexts (typed.AmbientMembers |> List.map _.Definition) module'
+    let module', liftedOrigins, functionWrappers, useKeys, useBindingContexts = LambdaLifting.lift (waitingMembersOf contextLayouts) (externs |> Map.map (fun _ declared -> declared.Parameters.Length)) synthesizedMembers memberCaptures requiresContexts passedMembers typed.UseContexts (typed.AmbientMembers |> List.map _.Definition) module'
     let localContexts = localContextsOf typed checkedTypes liftedOrigins
     let withLocalContexts (exprTypes: Map<NodeId, Ty>) =
         localContexts
@@ -686,7 +703,9 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
             | contextTypes -> Some (name, contextTypes))
         |> Map.ofList
 
-    let functionContextRequirements = contextMemberKeys defs typeLayouts
+    let functionContextRequirements = contextMemberKeys defs contextLayouts typeLayouts
+
+    let declaredContexts = declaredContextsOf typed defs
 
     // The ambient context instance: the definition the type checker found for each member of an ambient context
     // (`TypedModule.AmbientMembers`) stands in for that member whenever a callee requires the context and the caller
@@ -698,9 +717,10 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     // Lambda lifting made those wrappers only where something may need them.
     let ambientContextMembers =
         typed.AmbientMembers
-        |> List.distinctBy _.Member
+        |> List.distinctBy (fun ambient -> ContextMemberKey.plain ambient.Context ambient.Member)
         |> List.filter (fun ambient -> not (functionContextRequirements.ContainsKey ambient.Definition))
-        |> List.choose (fun ambient -> functionWrappers |> Map.tryFind ambient.Definition |> Option.map (fun wrapper -> NamedMember ambient.Member, wrapper))
+        |> List.choose (fun ambient ->
+            functionWrappers |> Map.tryFind ambient.Definition |> Option.map (fun wrapper -> ContextMemberKey.plain ambient.Context ambient.Member, wrapper))
         |> Map.ofList
 
     // Every definition that is not generic, the start function, and the specialisations and lifted functions they
@@ -753,12 +773,12 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
               DefinitionTypes = typed.Types
               ContextParameters =
                 functionContextRequirements
-                |> Map.map (fun name _ -> coreIrContextParameters defs functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types allExprTypes name)
+                |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts allExprTypes (LambdaLifting.liftedFrom liftedOrigins) name)
               ContextArguments =
                 fun name callId scopeKeys passed ->
                     try
                         Ok (contextArguments
-                                functionContextRequirements functionContextTypes typeLayouts contextInstances functionWrappers
+                                functionContextRequirements functionContextTypes contextLayouts typeLayouts contextInstances functionWrappers
                                 ambientContextMembers scopeKeys passed name callId)
                     with Failure message -> Error message
               FoundMember =
@@ -772,6 +792,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
               AmbientMembers = ambientContextMembers
               UseKeys = useKeys
               UseBindingContexts = useBindingContexts
+              MemberContexts = memberContextsOf typeDefs typed.References
               BuiltInHoles =
                 contextInstances |> Map.filter (fun _ found -> found = [ Some InstanceBuiltIn ]) |> Map.keys |> Set.ofSeq
               TopLevelReferences =

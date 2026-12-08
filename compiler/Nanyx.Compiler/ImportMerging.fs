@@ -118,6 +118,8 @@ module internal ImportMerging =
           /// The exported types and contexts the import brings in, as it selects them.
           SelectedTypes: Set<string>
           ExportedTypeDefs: Map<string, TypeDefInfo>
+          /// The types the exported values' types name that the module doesn't export (see `ReachedTypes`).
+          ReachedTypeDefs: TypeDefInfo list
           Exports: Map<string, Symbol>
           ExportedSymbols: Map<SymbolId, Symbol>
           ExportedTypeSymbols: Map<SymbolId, Symbol>
@@ -248,6 +250,7 @@ module internal ImportMerging =
           SelectedValues = selectedValues
           SelectedTypes = exportedTypeDefs |> Map.fold (fun acc name _ -> if isSelected name then acc |> Set.add name else acc) Set.empty
           ExportedTypeDefs = exportedTypeDefs
+          ReachedTypeDefs = ReachedTypes.ofTypes imported.Typed.TypeDefs exportedTypeDefs selectedValueTypes.Values
           Exports = exports
           ExportedSymbols = exportedSymbols
           ExportedTypeSymbols = exportedTypeSymbols
@@ -426,7 +429,7 @@ module internal ImportMerging =
             state.ContextRequirements |> Map.filter (fun name _ -> not (contribution.Replaced.Contains name)) |> addAll contribution.ContextRequirements
         let contextSignatures =
             state.ContextSignatures |> Map.filter (fun name _ -> not (contribution.Replaced.Contains name)) |> addAll contribution.ContextSignatures
-        let typeDefs = ModuleLinking.mergeTypeDefs typeDefs exportedTypeDefs
+        let typeDefs = ModuleLinking.mergeTypeDefs typeDefs exportedTypeDefs |> ReachedTypes.addTo contribution.ReachedTypeDefs
         // A unit is written unqualified, as in `500ms`, under an alias too: an import brings in the units its module
         // exports, or those it selects. Two units of one name are ambiguous where the name is written (see `Units`), but
         // for the prelude's, which another import's replaces.

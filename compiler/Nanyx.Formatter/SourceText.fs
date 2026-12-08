@@ -30,6 +30,9 @@ type SourceText(source: string) =
     /// The offset of the end of the line `offset` is on.
     member _.LineEnd offset = lines.End(lines.LineOf offset)
 
+    /// The offset of the start of the line `offset` is on.
+    member _.LineStart offset = lines.Start(lines.LineOf offset)
+
     /// Whether `span` is a span of the source.
     member _.Valid (span: SourceSpan) = valid span
 
@@ -113,7 +116,8 @@ type SourceText(source: string) =
     member _.IsPipedMatch (e: Expression) (value: Expression) = (pipedMatchAt e value).IsSome
 
     /// The pattern of a destructuring def as written, from after `def` to the `=` outside any brackets, with its
-    /// spacing made regular. It keeps the form it was written in: `def (x, y) =` or `def x, y =`.
+    /// spacing made regular. It keeps the form it was written in: `def (x, y) =` or `def x, y =`. A name in backticks
+    /// is kept as it is written, spaces, brackets and all.
     member _.WrittenPattern (span: SourceSpan) =
         if not (valid span) then
             None
@@ -124,10 +128,13 @@ type SourceText(source: string) =
             else
                 let startAt = defAt + 3
                 let mutable depth = 0
+                let mutable inBackticks = false
                 let mutable equalsAt = -1
                 let mutable i = startAt
                 while equalsAt < 0 && i < span.End do
                     match source[i] with
+                    | '`' -> inBackticks <- not inBackticks
+                    | _ when inBackticks -> ()
                     | '(' -> depth <- depth + 1
                     | ')' -> depth <- depth - 1
                     | '=' when depth = 0 -> equalsAt <- i
@@ -136,4 +143,5 @@ type SourceText(source: string) =
                 if equalsAt < 0 then
                     None
                 else
-                    Some(Regex.Replace(source.Substring(startAt, equalsAt - startAt), @"\s+", "").Replace(",", ", "))
+                    let regular (m: Match) = if m.Value.StartsWith "`" then m.Value elif m.Value = "," then ", " else ""
+                    Some(Regex.Replace(source.Substring(startAt, equalsAt - startAt), @"`[^`]*`|\s+|,", MatchEvaluator regular))

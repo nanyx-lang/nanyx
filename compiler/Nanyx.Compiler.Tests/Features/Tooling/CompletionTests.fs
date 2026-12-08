@@ -124,7 +124,7 @@ def q = p
     // A tuple's numbered items are not names, and a value not yet known to be a record has no fields.
     Assert.Empty(members "def q" [ "t" ])
     // A string's built-in property, but never what is attached to `String`: that follows a pipe.
-    let withText = withFinalNewline """import nanyx/text
+    let withText = withFinalNewline """import nanyx/string
 def s = "abc"
 def q = s"""
     Assert.Equal<(string * Completion.MemberKind * string option) list>(
@@ -177,7 +177,7 @@ let ``After an import's alias come its exports, and after a prefix the names und
         Assert.Equal<(string * Completion.MemberKind * string option) list>(
             [ "foo", Completion.Definition, Some "int"; "twice", Completion.Definition, Some "int -> int" ],
             membersIn (Compiler.compileFile mainPath) mainSource "def value" [ "m" ]))
-    let source = withFinalNewline """import nanyx/text as t
+    let source = withFinalNewline """import nanyx/string as t
 def shout = t.string.uppercase("hi")"""
     let members = membersIn (Compiler.compile source) source "def shout"
     // A dotted export is offered a segment at a time.
@@ -202,7 +202,7 @@ let private pipeTargetsIn (source: string) (at: string) (path: string list) =
 [<Fact>]
 let ``After a pipe come the definitions attached to the piped value's type, then the functions in scope`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 def s = "abc"
 def double = { n -> n * 2 }
 def r = s
@@ -246,7 +246,7 @@ let private reserved (names: string list) = names |> List.filter (fun name -> na
 [<Fact>]
 let ``The standard library's reserved names are never offered, at the start of an expression, after a pipe or after a dot`` () =
     let written =
-        """import nanyx/text
+        """import nanyx/string
 import nanyx/math
 def s = "abc"
 def r = s

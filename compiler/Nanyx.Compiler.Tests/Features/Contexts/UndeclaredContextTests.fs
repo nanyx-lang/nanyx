@@ -43,7 +43,8 @@ def g: int -> int = { n ->
     | other -> failwith $"Expected one diagnostic, got %A{other}"
 
 [<Fact>]
-let ``A lambda runs in the contexts of the def it is written in`` () =
+let ``A lambda given for a function that requires no contexts can't use one, whatever its def declares`` () =
+    // It is the lambda's error, NYX0227, not its def's: declaring the context on the def wouldn't help (#3918).
     let source =
         normalized """def twice: (() -> ()) -> () = { k ->
   k()
@@ -52,9 +53,9 @@ let ``A lambda runs in the contexts of the def it is written in`` () =
 def run: () -> () = { twice({ println("x") }) }
 """
         + entryCalling "run()"
-    match undeclaredContexts source with
-    | [ text, _ ] -> Assert.Equal("println", text)
-    | other -> failwith $"Expected one diagnostic, got %A{other}"
+    let diagnostic = Assert.Single (Compiler.compile source).Diagnostics
+    Assert.Equal(DiagnosticCodes.ContextsNotAllowed.Code, diagnostic.Code)
+    Assert.Equal("{ println(\"x\") }", textAt source (spanOf diagnostic))
 
 [<Fact>]
 let ``A local function whose type declares no context cannot call a member of the runtime's Console`` () =

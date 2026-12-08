@@ -90,7 +90,7 @@ let ``An attached constructor of a protected string takes a string`` () =
     let source =
         """module ids
 
-import nanyx/text
+import nanyx/string
 
 export type UserId = protected string
 
@@ -256,7 +256,7 @@ def a = "x" \ t.string.shout""")
 
 [<Fact>]
 let ``A string's and a list's length are built-in properties, read with a dot`` () =
-    // No import: the property is the string's own, not `nanyx/text`'s `String.length`.
+    // No import: the property is the string's own, not `nanyx/string`'s `String.length`.
     let result =
         Compiler.compile (
             withFinalNewline """def s = "hello"
@@ -299,13 +299,13 @@ let ``A lambda argument still reads a record's field when the arguments before i
 
 [<Fact>]
 let ``A dot on a value does not reach a definition attached to its type, and the error says to pipe`` () =
-    let code, message, _ = onlyDiagnostic (withFinalNewline """import nanyx/text
+    let code, message, _ = onlyDiagnostic (withFinalNewline """import nanyx/string
 def s = "nanyx"
 def b = s.isEmpty""")
     Assert.Equal(DiagnosticCodes.UnknownMember.Code, code)
     Assert.Equal("'string' has no property 'isEmpty', but 'string.isEmpty' is attached to its type: call it with a pipe, as in `s \\isEmpty`", message)
     // Called, it reads as a function named `s.startsWith`.
-    let code, message, _ = onlyDiagnostic (withFinalNewline """import nanyx/text
+    let code, message, _ = onlyDiagnostic (withFinalNewline """import nanyx/string
 def s = "nanyx"
 def b = s.startsWith("nan")""")
     Assert.Equal(DiagnosticCodes.UnknownFunction.Code, code)
@@ -319,11 +319,11 @@ def b = s.startsWith("nan")""")
 def n = s.size"""))
 
 [<Fact>]
-let ``nanyx/text imported with as is only reached qualified from a pipe`` () =
-    let qualified = Compiler.compile (normalized """import nanyx/text as t
+let ``nanyx/string imported with as is only reached qualified from a pipe`` () =
+    let qualified = Compiler.compile (normalized """import nanyx/string as t
 def x = " a " \ t.string.trim""")
     Assert.True(qualified.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{qualified.Diagnostics}")
-    let short = Compiler.compile (normalized """import nanyx/text as t
+    let short = Compiler.compile (normalized """import nanyx/string as t
 def x = " a " \ trim""")
     assertReports DiagnosticCodes.UnknownFunction short
 

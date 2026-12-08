@@ -7,7 +7,7 @@ open Nanyx.Compiler.Tests.TestSupport
 [<Fact>]
 let ``A pipe on the result of a function defined later finds the function attached to its type`` () =
     let result =
-        compileClean """import nanyx/text
+        compileClean """import nanyx/string
 
 def found = later(5) \contains("x")
 
@@ -17,7 +17,7 @@ def later = { x -> "text {x}" }"""
 [<Fact>]
 let ``A function's pipe on the result of a function defined later finds the function attached to its type`` () =
     let result =
-        compileClean """import nanyx/text
+        compileClean """import nanyx/string
 
 def shout = { n -> later(n) \trim }
 
@@ -37,7 +37,7 @@ def id = { x -> x }"""
 [<Fact>]
 let ``Unannotated functions that call each other still check, in the order they are written`` () =
     let result =
-        compileClean """import nanyx/text
+        compileClean """import nanyx/string
 
 def check = { n -> isEven(n) \toString \contains("t") }
 

@@ -33,7 +33,7 @@ let private fixedWith (verb: string) (source: string) =
 let private fixed' (source: string) = fixedWith "Remove" source
 
 [<Fact>]
-let ``An unused private def, type and context are reported at their names`` () =
+let ``An unused private def, type and context are reported at their names, each called what it is`` () =
     // The example from the official linter's page in the docs.
     let source =
         normalized """module shapes
@@ -45,7 +45,7 @@ export def area = { w, h -> w * h }
     Assert.Equal<(string * string) list>(
         [ "It is never used", "scale"
           "The type is never used", "Corner"
-          "The type is never used", "Logger"
+          "The context is never used", "Logger"
           "The context's member is never used", "log" ],
         reported source)
 

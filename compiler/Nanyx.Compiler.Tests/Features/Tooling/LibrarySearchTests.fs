@@ -43,7 +43,7 @@ let ``A name finds the names that contain it, the one it names first`` () =
     let matches = search "trim"
     Assert.Equal("string.trim", matches.Head.Name)
     Assert.Contains(matches, fun found -> found.Name = "string.trimStart")
-    Assert.Equal(Some "import nanyx/text", matches.Head.Import)
+    Assert.Equal(Some "import nanyx/string", matches.Head.Import)
 
 [<Fact>]
 let ``An export's type variables are instantiated`` () =

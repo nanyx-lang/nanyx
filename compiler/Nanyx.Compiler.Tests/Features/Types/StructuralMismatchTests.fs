@@ -69,7 +69,8 @@ let ``A mismatch in a nested record names the dotted path to it`` () =
 type Shape = (origin: Point, name: string)
 type Scene = (shape: Shape)
 
-def scene: Scene = (shape = (origin = (x = 1, y = "two"), name = "s"))
+def raw = (shape = (origin = (x = 1, y = "two"), name = "s"))
+def scene: Scene = raw
 """
     let code, message, _ = onlyDiagnostic source
     Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in field 'shape.origin.y': 'string' vs 'int'"), (code, message))
@@ -81,7 +82,8 @@ let ``A mismatch in a tag's payload says it is in the payload`` () =
             """type Point = (x: int, y: int)
 
 def wrap: #ok(Point) -> int = { _ -> 1 }
-def w = wrap(#ok((x = 1, y = "no")))
+def p = (x = 1, y = "no")
+def w = wrap(#ok(p))
 """
     let code, message, _ = onlyDiagnostic source
     Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in field 'y' of the payload of '#ok': 'string' vs 'int'"), (code, message))
@@ -96,7 +98,8 @@ let ``Fields missing, extra and of the wrong type are each listed`` () =
     let source =
         normalized
             """def mixed: (a: int, b: string, c: bool) -> int = { _ -> 1 }
-def x = mixed((a = "no", b = 1, d = true))
+def given = (a = "no", b = 1, d = true)
+def x = mixed(given)
 """
     let _, message, _ = onlyDiagnostic source
     Assert.Equal(

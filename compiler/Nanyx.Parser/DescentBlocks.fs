@@ -111,10 +111,24 @@ and private typeDefinitionStatement (c: Cursor) (start: int) =
     | TypeDef(name, modifiers, parameters, body) -> statementFrom c start (TypeDefStatement(name, modifiers, parameters, body))
     | ValueDef _ -> raise NoMatch
 
+/// Reports a statement that is a name given a value with `=`, `x = 20`: a def's value can't change, and the statement
+/// reads as one, as it would in most languages, rather than as the name and then a `=` that nothing expects (#3563).
+/// The parser can't tell a def from a `mut` cell, so the message names both ways to write it. Only a name that starts
+/// its line, or follows a `;`, starts such a statement.
+and internal reassignment (c: Cursor) : unit =
+    let startsStatement = not c.OnSameLine || (match c.At -1 with Code previous -> previous.Kind = Semicolon | _ -> true)
+    if startsStatement && (c.Is Name || c.Is BacktickedName) && c.IsAt(1, Equals) && c.OnSameLineAt 1 then
+        match c.At 1 with
+        | Code equals ->
+            c.ReportBetween c.Start equals.End
+                "A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`"
+        | _ -> ()
+
 /// One line's statement as the statements it stands for: one, or the defs a destructuring def desugars into. A def
 /// written `export` is an error, as only a module exports (#2960).
 and private statementItems (c: Cursor) : Statement list =
     let start = c.Start
+    reassignment c
     if c.IsKeyword "export" && (match c.At 1 with Code next -> c.Text next = "def" | _ -> false) then
         c.Report start "A def in a function's block is local to it, so it can't be exported: declare it at the top level, or in a module block, to export it"
     if c.IsKeyword "def" then
@@ -488,7 +502,7 @@ and private lambdaBody (c: Cursor) : Expression =
 /// A lambda parameter: a name and its type if written, `x` or `x: int`, noted as declared by
 /// the lambda, with a default, `x = 3`, or `?`, `x?`, if it has one (see `LambdaDefaultSyntax`).
 and private parameter (c: Cursor) (annotation: Cursor -> TypeExpr) : Identifier * TypeExpr option =
-    let name, span = identifierWithSpan c
+    let name, span = name c
     c.NoteName name span
     let isOptional = c.Adjacent && c.Is(Operator, "?")
     if isOptional then c.Take() |> ignore

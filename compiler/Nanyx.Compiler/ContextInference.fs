@@ -124,7 +124,9 @@ module internal ContextInference =
                 | _ -> None
             | TyTag(name, None) -> Some (TypeTag(name, None))
             | TyTag(name, Some payload) -> typeExprOf names payload |> Option.map (fun payload -> TypeTag(name, Some payload))
-            | TyUnion [] -> None
+            // `undefined`, the type of what gives no value, written by its name, so that a definition derived for a
+            // `list(undefined)` can be annotated (#3948).
+            | TyUnion [] -> Some (TypeName "undefined")
             | TyUnion items -> all items |> Option.map TypeUnion
             // Only inside what a recursive alias stands for, which is written by the alias's name.
             | TyRecursive _

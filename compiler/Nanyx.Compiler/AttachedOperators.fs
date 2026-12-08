@@ -58,13 +58,13 @@ module internal AttachedOperators =
                     error $"'{name}' cannot be defined, because '{builtIn}' is a built-in type, so its {decides} is the compiler's own: make a nominal type of it to define its own {decides}"
                 | _ -> Ok ()
 
-    /// The standard-library modules that own the attached definition `name` (`string.length`, owned by `nanyx/text`):
+    /// The standard-library modules that own the attached definition `name` (`string.length`, owned by `nanyx/string`):
     /// those that export it, where it is attached to a built-in type. A built-in type's owned definitions are in scope
     /// wherever its values are, whether or not their module is imported (see "Extending a type" in the docs'
     /// Attached definitions page). None for the module being checked, which may define its own.
     let private ownerModules (state: InferState) (name: Identifier) : string list =
         let dot = name.LastIndexOf '.'
-        // The paths are import paths, `nanyx/text`, and a module of the library is named without its package: `text`.
+        // The paths are import paths, `nanyx/string`, and a module of the library is named without its package: `string`.
         let isHome (path: string) =
             match state.Home with
             | StandardLibraryModule moduleName -> path.EndsWith("/" + moduleName)

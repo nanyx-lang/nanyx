@@ -223,6 +223,9 @@ module internal ExpressionRewrites =
             | AssignSyntax.Call(Kind (FunctionCall(form, _, [ cell ])), value) when form = CellSyntax.unbox -> FunctionCall(CellSyntax.setBox, None, [ cell; value ])
             | AssignSyntax.Call(Kind (FunctionCall(form, _, [ cell ])), value) when form = CellSyntax.read -> FunctionCall(AssignSyntax.builtIn, None, [ cell; value ])
             | MutSyntax.Call value when boxedValues.Contains current.Id -> FunctionCall(CellSyntax.box, None, [ value ])
+            // A `mut` a deferred error made a trap, as one outside a `memory` block is, is still boxed, of the cell's type
+            // (the node's), so that a lambda that captures the cell is compiled as usual and stops where it is made (#3915).
+            | CrashSyntax.Call _ when boxedValues.Contains current.Id -> FunctionCall(CellSyntax.box, None, [ { current with Kind = kind } ])
             // Passing a cell passes its box.
             | CellPassingSyntax.Argument(Kind (FunctionCall(form, _, [ cell ]))) when form = CellSyntax.unbox -> cell.Kind
             | other -> other)
@@ -280,8 +283,10 @@ module internal ExpressionRewrites =
                             // A parameterised context's instance is loaded as `use Show(show = ...)` is, on the name's
                             // node, which the instance is recorded by (see `ContextNames.recordLoad`).
                             | Some _ -> Some { value with Kind = FunctionCall(instance.Context, None, [ Expression.synthetic (RecordExpr fields) ]) }
-                            // Nodes of their own: the name's node has the name's type.
-                            | None -> Some (Expression.synthetic (RecordExpr fields)))
+                            // A context without parameters' instance is loaded as `use Log(log = ...)` is, so that the
+                            // backend keys its members by the context, as it does the def's own (#3480). Nodes of their
+                            // own: the name's node has the name's type.
+                            | None -> Some (Expression.synthetic (FunctionCall(instance.Context, None, [ Expression.synthetic (RecordExpr fields) ]))))
                 | _ -> None
             let rewrite =
                 mapExpressionKinds (fun current kind ->

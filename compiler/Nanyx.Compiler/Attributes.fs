@@ -126,6 +126,10 @@ module Attributes =
         let body = TestCases.byIndex "index" true runs
         TopLevelItem.at span (Def (ValueDef(true, testDispatcher, None, Expression.at span (Lambda([ "index", None ], body, false)))))
 
+    /// Whether `name` is that of a def the compiler adds to a module to run its tests: the `testDispatcher` a test build
+    /// gives it, or a `TestCases.helper`. No source writes one.
+    let isAddedForTests (name: Identifier) = name = testDispatcher || TestCases.isHelper name
+
     /// `declared`, the names `module'` declares as the parser found them, with those of the `testDispatcher` a test build
     /// gave it, if it did, at the first test, and of each `TestCases.helper`, where its attribute's argument starts, with
     /// nothing written there, so that the editor shows it nowhere: each def's name and its parameter. Inference finds a

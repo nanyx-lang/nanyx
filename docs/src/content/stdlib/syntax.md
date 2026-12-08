@@ -53,7 +53,7 @@ the number as written and the unit's name.
 type ImportSource = #module(string) | #path(string)
 ```
 
-Where an import comes from: a module by its name, `nanyx/text`, or a file by its path.
+Where an import comes from: a module by its name, `nanyx/string`, or a file by its path.
 
 ## `Import`
 

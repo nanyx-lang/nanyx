@@ -9,7 +9,7 @@ namespace Nanyx.LanguageServer.Handlers;
 [Parallel, Method(LibraryModulesHandler.Method, Direction.ClientToServer)]
 public sealed record LibraryModulesParams : IRequest<IReadOnlyList<LibraryModuleItem>>;
 
-/// <summary>A module of the standard library: its import path (<c>nanyx/text</c>) and its doc comment, as Markdown.</summary>
+/// <summary>A module of the standard library: its import path (<c>nanyx/string</c>) and its doc comment, as Markdown.</summary>
 public sealed record LibraryModuleItem
 {
     public required string Name { get; init; }
@@ -17,7 +17,7 @@ public sealed record LibraryModuleItem
 }
 
 /// <summary>
-/// The parameters of <c>nanyx/libraryModule</c>: the module's import path, as <c>nanyx/text</c> or <c>nanyx.fs/path</c>,
+/// The parameters of <c>nanyx/libraryModule</c>: the module's import path, as <c>nanyx/string</c> or <c>nanyx.fs/path</c>,
 /// and, for a package's module, the document whose build lists the package (see <see cref="LibraryPackagesParams"/>).
 /// </summary>
 [Parallel, Method(LibraryModuleHandler.Method, Direction.ClientToServer)]

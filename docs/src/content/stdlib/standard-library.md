@@ -4,7 +4,7 @@ description: "The modules of the standard library"
 order: 1
 ---
 
-The standard library is the modules under `nanyx/`. The [prelude](./prelude) is imported into every module, so what it defines needs no import. Anything else is imported from one of the library's public modules, by what it is for, as `import nanyx/collections`, except that what a module attaches to a built-in type, as `nanyx/text` does to `string`, is in scope without an import. The library's files are organised by topic, and the public modules re-export them: each page in this section describes a public module, or one file of the library, whose reference is generated from the doc comments in the library's source, `stdlib/nanyx/`.
+The standard library is the modules under `nanyx/`. The [prelude](./prelude) is imported into every module, so what it defines needs no import. Anything else is imported from one of the library's public modules, by what it is for, as `import nanyx/collections`, except that what a module attaches to a built-in type, as `nanyx/string` does to `string`, is in scope without an import. The library's files are organised by topic, and the public modules re-export them: each page in this section describes a public module, or one file of the library, whose reference is generated from the doc comments in the library's source, `stdlib/nanyx/`.
 
 # Public modules
 
@@ -33,7 +33,7 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
 - [memory](./memory) — [mref](./mref), mutable references, cells that are values (`nanyx/memory`)
 - [time](./time) — [`Time`](./prelude-time) and [`Instant`](./prelude-instant), which the prelude puts in scope
   everywhere (`nanyx/time`)
-- [text](./text) — functions on strings (`nanyx/text`)
+- [string](./string) — functions on strings (`nanyx/string`)
 - [math](./math) — numeric functions and constants (`nanyx/math`)
 - [async](./async) — `Async`, the context of the functions that can wait (`nanyx/async`)
 - [random](./random) — `Random`, random numbers from the host or from a seed (`nanyx/random`)
@@ -132,7 +132,7 @@ These exist today:
 - `MStack(a)` and `MList(a)` for a stack and a list changed in place, inside a `memory` block ([mstack](./mstack), [mlist](./mlist))
 - `MArray(a)` for a fixed-length array changed in place, inside a `memory` block ([marray](./marray))
 - `MUnionFind` for joining elements into groups and asking which are together, inside a `memory` block ([munionfind](./munionfind))
-- `Slice(a)`, `MSlice(a)` and `StringSlice` for views of part of an array, a mutable array or a string, which share its storage ([slice](./slice), [mslice](./mslice), [text](./text#stringslice))
+- `Slice(a)`, `MSlice(a)` and `StringSlice` for views of part of an array, a mutable array or a string, which share its storage ([slice](./slice), [mslice](./mslice), [string](./string#stringslice))
 - `Task(a)` for a computation started with `start!`, which runs while its starter does other things until it is awaited ([async](./async#task))
 
 Waiting is not a type but a context: a function that can wait requires [`Async`](./async). There is no stream type either: a stream is a `seq` whose steps require `Async` ([Streams: async sequences](../work-in-progress/concurrency-and-crash-boundaries#streams-async-sequences)).

@@ -212,11 +212,11 @@ public sealed class CodeActionTests : LanguageServerTestBase
     public async Task An_unused_import_has_a_quick_fix_that_removes_it()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-13");
-        const string text = "::linter nanyx.lint\nimport (\n  nanyx/math as m\n  nanyx/text as t\n)\nexport def x: int = m.abs(3)\n";
+        const string text = "::linter nanyx.lint\nimport (\n  nanyx/math as m\n  nanyx/string as t\n)\nexport def x: int = m.abs(3)\n";
 
         Open(uri, text);
         var published = Assert.Single((await NextPublished(uri)).Diagnostics!);
-        Assert.Equal(("default/unusedImports", new Range(3, 2, 3, 17)), (published.Code?.String, published.Range));
+        Assert.Equal(("default/unusedImports", new Range(3, 2, 3, 19)), (published.Code?.String, published.Range));
 
         var remove = Assert.Single(await CodeActionsIn(uri, new Range(3, 4, 3, 4)), action => action.Title.StartsWith("Remove"));
         Assert.Equal(("Remove the import of `t`", CodeActionKind.QuickFix), (remove.Title, remove.Kind));

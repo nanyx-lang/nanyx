@@ -160,8 +160,8 @@
     local.get $size
     i32.add
     local.tee $rest
-    local.get $ptr
-    i32.lt_u
+    global.get $heap_ptr
+    i32.le_u
     if
       unreachable
     end

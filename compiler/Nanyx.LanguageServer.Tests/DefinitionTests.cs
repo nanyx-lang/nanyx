@@ -138,11 +138,11 @@ public sealed class DefinitionTests : LanguageServerTestBase
             });
             var uri = DocumentUri.Parse("untitled:Untitled-2");
 
-            Open(uri, "import nanyx/text as t\ndef shout = t.string.uppercase(\"hi\")\ndef n = int.fromString(\"1\")\n");
+            Open(uri, "import nanyx/string as t\ndef shout = t.string.uppercase(\"hi\")\ndef n = int.fromString(\"1\")\n");
             Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
-            // A qualified import of nanyx/text, and a definition the prelude brings into scope, in one of its files.
-            AssertDefinitionInStandardLibrary(await SingleDefinitionAt(uri, 1, 22), "text.nyx", "uppercase");
+            // A qualified import of nanyx/string, and a definition the prelude brings into scope, in one of its files.
+            AssertDefinitionInStandardLibrary(await SingleDefinitionAt(uri, 1, 22), "string.nyx", "uppercase");
             AssertDefinitionInStandardLibrary(await SingleDefinitionAt(uri, 2, 13), "prelude-numbers.nyx", "fromString");
         }
         finally
@@ -177,16 +177,16 @@ public sealed class DefinitionTests : LanguageServerTestBase
         try
         {
             var standardLibrary = new StandardLibrarySource(root.FullName);
-            var path = standardLibrary.TryGetPath("nanyx/text.nyx")!;
+            var path = standardLibrary.TryGetPath("nanyx/string.nyx")!;
             File.SetAttributes(path, FileAttributes.Normal);
             File.WriteAllText(path, "changed");
 
             // The second time, the copy is neither read nor written again.
-            Assert.Equal(path, standardLibrary.TryGetPath("nanyx/text.nyx"));
+            Assert.Equal(path, standardLibrary.TryGetPath("nanyx/string.nyx"));
             Assert.Equal("changed", File.ReadAllText(path));
             // Another instance, as a new process would have, compares the copy and writes it again.
-            Assert.Equal(path, new StandardLibrarySource(root.FullName).TryGetPath("nanyx/text.nyx"));
-            Assert.Equal(NyxCompiler.StandardLibrary.tryLoadFile("nanyx/text.nyx").Value, File.ReadAllText(path));
+            Assert.Equal(path, new StandardLibrarySource(root.FullName).TryGetPath("nanyx/string.nyx"));
+            Assert.Equal(NyxCompiler.StandardLibrary.tryLoadFile("nanyx/string.nyx").Value, File.ReadAllText(path));
         }
         finally
         {

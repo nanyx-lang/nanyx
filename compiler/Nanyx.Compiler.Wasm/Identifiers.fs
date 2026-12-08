@@ -27,21 +27,25 @@ let rec private typeKeyOf (t: TypeExpr) =
     | TypeFunc(input, output) -> TypeKey("->", [ typeKeyOf input; typeKeyOf output ])
     | _ -> TypeKey("unknown", [])
 
-/// The key a context member is known by in the backend: the member's name for a plain context, and the instance's
-/// member for an instance of a parameterised one (`toString` of `ToString(int)`).
+/// The key a context member is known by in the backend: the context's and the member's names for a plain context
+/// (`write` of `Console`), the instance's member for an instance of a parameterised one (`toString` of
+/// `ToString(int)`), and the member's name alone for a member of no context named, as a `use` of a record binds.
 let contextMemberKey (contextType: TypeExpr option) (memberName: string) =
     match contextType with
     | Some ({ TypeExpr.Kind = TypeApply _ } as applied) -> InstanceMember(typeKeyOf applied, memberName)
+    | Some { TypeExpr.Kind = TypeName context } -> ContextMemberKey.plain context memberName
     | _ -> NamedMember memberName
 
-/// `ty` as a type key, as `typeKeyOf` keys the type an annotation would write for it (`Show(Point)`); none for a type
-/// with a type variable in it, or one an annotation cannot write. A tuple is keyed as a written one is.
-let rec typeKeyOfType (ty: NyxCompiler.Ty) : TypeKey option =
+/// `ty` as a type key, as `typeKeyOf` keys the type an annotation would write for it (`Show(Point)`), each type variable
+/// in it keyed by `variable`; none for one `variable` gives none for, or a type an annotation cannot write. A tuple is
+/// keyed as a written one is.
+let rec private typeKeyWith (variable: NyxCompiler.TyVar -> TypeKey option) (ty: NyxCompiler.Ty) : TypeKey option =
+    let typeKeyOfType = typeKeyWith variable
     let all (tys: NyxCompiler.Ty list) =
         let keys = tys |> List.map typeKeyOfType
         if keys |> List.forall Option.isSome then Some (keys |> List.map Option.get) else None
     match ty with
-    | NyxCompiler.TyVar _
+    | NyxCompiler.TyVar v -> variable v
     | NyxCompiler.TyOpenRecord _
     | NyxCompiler.TyRecursive _
     | NyxCompiler.TySelf _
@@ -66,6 +70,15 @@ let rec typeKeyOfType (ty: NyxCompiler.Ty) : TypeKey option =
     | NyxCompiler.TyTag(name, payload) -> all (Option.toList payload) |> Option.map (fun keys -> TypeKey("#" + name, keys))
     | NyxCompiler.TyUnion items -> all items |> Option.map (fun keys -> TypeKey("|", keys))
     | NyxCompiler.TyFunc(input, output, _) -> all [ input; output ] |> Option.map (fun keys -> TypeKey("->", keys))
+
+/// `ty` as a type key, as `typeKeyOf` keys the type an annotation would write for it (`Show(Point)`); none for a type
+/// with a type variable in it, or one an annotation cannot write.
+let typeKeyOfType (ty: NyxCompiler.Ty) : TypeKey option = typeKeyWith (fun _ -> None) ty
+
+/// `ty` as a type key, each type variable in it keyed by the name a signature gives it, as `typeKeyOf` keys the type
+/// the signature writes (`Emit(a)`); none for a type with a variable no signature names.
+let namedTypeKeyOfType (ty: NyxCompiler.Ty) : TypeKey option =
+    typeKeyWith (fun v -> v.Name |> Option.map (fun name -> TypeKey(name, []))) ty
 
 /// `name` as a WebAssembly identifier. ASCII letters, digits, `_` and `-` are kept, and a `.` becomes `_`. Any other
 /// character becomes its code in hex between dashes, `-20-` for a space, so that names that differ only there, such

@@ -361,14 +361,15 @@ type InferState =
             /// ambiguous; one to a definition of the module's own, or to a local, is not.
             AmbiguousImports: Map<string, SymbolId * string list>;
             /// The attached definition each pipe calls, by the pipe's node, where that is not the name written:
-            /// `x \trim` on a string calls `string.trim`.
+            /// `x \trim` on a string calls `string.trim`. So is the type each constructor call written through an
+            /// import's alias makes, by its own name: `q.Pt(x = 1)` makes a `Pt` (#3510).
             PipeTargets: Map<NodeId, Identifier>;
             /// The pipes whose target is written with the name of a type, `xs \list.map`, where the name without it
             /// calls the same definition, and no plain definition of that name is in scope to confuse a reader: what
             /// the official linter's `redundantTypeName` draws faint (#3159).
             RedundantTypeNames: Set<NodeId>;
             /// The standard-library modules that export each value, type and context, as their import paths
-            /// (`nanyx/text`), by the name they export it under: where a built-in type's owned definitions are found.
+            /// (`nanyx/string`), by the name they export it under: where a built-in type's owned definitions are found.
             StandardLibraryExports: Lazy<Map<string, string list>>;
             /// `StandardLibraryExports` with each module named by the public module a program imports it through
             /// (`nanyx/collections` for `nanyx/stack`): the imports the error for a name that is not in scope suggests.
@@ -448,6 +449,10 @@ type InferState =
             /// The names a block import brings in, each with the qualified name of the definition or type it stands
             /// for: `zero` (or `m.zero`, under `as m`) for `money.zero`.
             BlockAliases: Map<string, string>;
+            /// The calls of a context's member by its own name where the context is in scope at several instances, by
+            /// the call's node, each with the instance its arguments fit, as a signature or a `use` writes it (see
+            /// `MemberCallInstances`).
+            MemberCallInstances: Map<NodeId, TypeExpr>;
             /// The names imports bring in that a module gives from its own blocks (see `CheckedModule.BlockReExports`),
             /// as written (`area`, or `g.area` under `as g`), each with the symbol of the definition it stands for and
             /// the name that definition is inlined under.
@@ -697,6 +702,7 @@ let emptyState =
             Origin = SourceSpan.none;
             BlockImports = [];
             BlockAliases = Map.empty;
+            MemberCallInstances = Map.empty;
             ImportedBlockNames = Map.empty;
             ImportSites = Map.empty;
             ContextInstances = Map.empty;
@@ -1020,7 +1026,7 @@ let internal annotationsAt (origin: SourceSpan) (state: InferState) : (SourceSpa
         noted
         |> List.filter (fun (_, declared, _) ->
             let others = fromThere |> List.filter (fun (_, right, _, _) -> right <> declared)
-            others.Length < fromThere.Length && Solving.unify (others @ agreeing.Value) |> Result.isOk)
+            others.Length < fromThere.Length && Solving.unifyFresh (others @ agreeing.Value) |> Result.isOk)
         |> List.map (fun (written, _, label) -> written, label)
     | None -> []
 

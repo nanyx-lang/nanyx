@@ -118,7 +118,7 @@ println("{copied}")
 let ``Run - a string slice views part of a string without copying it`` () =
     runSource
         """
-import nanyx/text
+import nanyx/string
 
 def line = "let x = 42;"
 def rest = line \slice(8..<100)
@@ -137,7 +137,7 @@ println(StringSlice.toString(StringSlice.slice(rest, 0..<2)))
 let ``Run - a string slice finds a needle among the bytes it views`` () =
     runSource
         """
-import nanyx/text
+import nanyx/string
 
 def text = "a\nbc\nd"
 def rest = text \slice(2..<100)

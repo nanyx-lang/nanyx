@@ -240,15 +240,23 @@ let private contextArgTysAtCall (state: InferState) (shared: Map<TypeVarKey, TyV
     argTys |> List.map (resolveSoFar current), argTys, read, current
 
 /// `env` with the instance a `use` of the value of type `valueTy` loads in scope, when it is one of a parameterised
-/// context: a value whose type is the context applied to types, as `use Sum(int)(...)` makes (recorded by the node of
-/// `value`, see `TypedModule.UseContexts`). A `use` loads only a context's constructor (see `UseDischarge.notLoadable`),
+/// context: a value whose type is the context applied to types, as `use Sum(int)(...)` makes, or, for a protected or
+/// private context, the nominal type of its instances (recorded by the node of `value`, see `TypedModule.UseContexts`). A `use` loads only a context's constructor (see `UseDischarge.notLoadable`),
 /// so no other value's type is read for the contexts it fits. A number literal in it that nothing has settled is of its
 /// default type (see `NumericLiterals`).
 let internal useInstance (env: TypeEnv) (state: InferState) (value: Expression) (valueTy: Ty) : TypeEnv * InferState =
     let state = NumericLiterals.settleWithin [ valueTy ] state
-    match resolveSoFar state valueTy with
-    | TyAlias(ctxName, (_ :: _ as argTys), _)
-    | TyApply(ctxName, (_ :: _ as argTys)) when isContextName state ctxName ->
+    // A protected or private context's constructor makes a nominal value: its instance is of the context by the name
+    // `state` knows it by.
+    let instanceOf (ty: Ty) =
+        match ty with
+        | TyNominal(nominal, (_ :: _ as argTys), _, _) ->
+            state.TypeDefs |> Map.tryPick (fun name info -> if info.IsContext && TypeDefInfo.nominalId info = nominal then Some (name, argTys) else None)
+        | TyAlias(ctxName, (_ :: _ as argTys), _)
+        | TyApply(ctxName, (_ :: _ as argTys)) when isContextName state ctxName -> Some (ctxName, argTys)
+        | _ -> None
+    match instanceOf (resolveSoFar state valueTy) with
+    | Some (ctxName, argTys) ->
         let context = TyApply(ctxName, argTys)
         match ContextInference.typeExprOf (ContextInference.varNames context) context with
         | Some written ->
@@ -512,7 +520,7 @@ let private settleInstanceInScope (env: TypeEnv) (state: InferState) (ctxName: I
         let pairs = if instanceArgs.Length = argTys.Length then List.zip instanceArgs argTys else []
         if not pairs.IsEmpty
            && instanceArgs |> List.exists (TypeEnv.freeTyVars >> Set.isEmpty >> not)
-           && Solving.unify ((pairs |> List.map (fun (instanceArg, argTy) -> instanceArg, argTy, Equal, span)) @ Solving.agreeing state.Constraints) |> Result.isOk
+           && Solving.unifyFresh ((pairs |> List.map (fun (instanceArg, argTy) -> instanceArg, argTy, Equal, span)) @ Solving.agreeing state.Constraints) |> Result.isOk
         then Some (pairs |> List.fold (fun current (instanceArg, argTy) -> addConstraintAt span instanceArg argTy current) state)
         else None)
 
@@ -632,7 +640,9 @@ let rec private synthesizeInstance (env: TypeEnv) (state: InferState) (calleeNam
                 |> Result.bind (fun (bound, current: InferState) ->
                     let definition = definition.Value
                     let definitionTy, next = instantiate current (TypeEnv.tryFind definition env).Value
-                    // An error earlier in the module is set aside (see `Solving.agreeing`).
+                    // An error earlier in the module is set aside (see `Solving.agreeing`). Asked for each instance made from a
+                    // type's definitions, this is solved on top of what was solved lately, not afresh as `Solving.unifyFresh`
+                    // would, which costs a fifth of checking the library: its answer may depend on what was (#3705).
                     match Solving.unify ((memberTy, definitionTy, Equal, span) :: Solving.agreeing next.Constraints) with
                     | Ok _ -> Ok (bound @ [ memberName, definition, definitionTy ], addConstraintAt span memberTy definitionTy next)
                     | Error _ ->
@@ -714,6 +724,13 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                     let argTys, current = Units.storageArguments current ctxName argTys
                     let argTysAsRead, current = Units.storageArguments current ctxName argTysAsRead
                     let settled = choosingArguments current ctxName argTys |> List.forall (TypeEnv.freeTyVars >> Set.isEmpty)
+                    // A function named as a value at a type whose variables are all ones the signature it is in writes
+                    // has its type settled as far as it will be: those variables are its callers', so a structure of
+                    // them has the instance derived from theirs, as at a call (#3614).
+                    let ofDeclared =
+                        reference && not settled
+                        && (let written = current.TypeVars |> Map.toSeq |> Seq.choose (function WrittenVar _, var -> Some var.Id | _ -> None) |> Set.ofSeq
+                            Set.isSubset (choosingArguments current ctxName argTys |> List.map TypeEnv.freeTyVars |> Set.unionMany) written)
                     let current = recordAssociatedArguments current call.Id ctxName args argTysAsRead
                     // A well-known context of a type with no member attached is the compiler's own (see
                     // `WellKnownContexts.resolveCall`). `Eq` of a structure with a part that has an `==` of its own
@@ -732,7 +749,7 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                             |> Option.map (fun inScope ->
                                 found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env next calleeSpan ctxName argTys argTysAsRead))
                     let wellKnown =
-                        if reference && not settled then None
+                        if reference && not settled && not ofDeclared then None
                         else
                             wellKnownInstanceAtCall env ctxName argTys (fun ty -> (instanceInScope env current ctxName [ ty ]).IsSome)
                             |> Option.bind (fun (wellKnown, instance) ->
@@ -744,6 +761,9 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                         if settled then
                             derivedInstance env current Set.empty (fun _ -> None) None name call.Id calleeSpan ctxName argTys
                             |> Option.map (Result.map (fun (instance, next) -> found @ [ Some instance ], next))
+                        elif ofDeclared then
+                            derivedInstance env current rigid (variableInstanceIn env current ctxName) None name call.Id calleeSpan ctxName argTys
+                            |> Option.map (Result.map (fun (instance, next) -> found @ [ Some instance ], next))
                         else None
                     match instanceInScope env current ctxName argTys, wellKnown |> Option.orElseWith derived with
                     | Some inScope, _ ->
@@ -752,7 +772,7 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                     // members' names, finds its instance once something settles the type, as a call does: in an
                     // unannotated def once the def is inferred, and anywhere else once the module is, such as where
                     // only the type a def writes settles it (`def u: Point = apply(des, "ab")`).
-                    | None, _ when reference && not settled ->
+                    | None, _ when reference && not settled && not ofDeclared ->
                         match ensureContextAvailable (Some call.Id) true env current name [ ctx ] (Some (WrittenContexts.missingText current ctxName argTys)) calleeSpan, current.ContextScope with
                         | Ok _, _ -> Ok (found @ [ None ], current)
                         | Error errors, scope when not (snd (Solving.solve current.Constraints) |> List.exists (snd >> SourceSpan.contains call.Span)) ->

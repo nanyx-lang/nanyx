@@ -80,7 +80,7 @@ module internal LambdaArguments =
         let settled = NumericLiterals.settleWithin (typedItems |> List.map _.Type) state
         let agreeing = Solving.agreeing settled.Constraints
         // The constraints are solved first to last, as the tuple's would be.
-        let fits (constraints: Constraint list) = Solving.unify (constraints @ agreeing) |> Result.isOk
+        let fits (constraints: Constraint list) = Solving.unifyFresh (constraints @ agreeing) |> Result.isOk
         let assignable given expected : Constraint = (given, expected, Assignable, tupleSpan)
         let items = List.zip typedItems paramTys
         let upTo count = items |> List.truncate count |> List.map (fun (typed: TypedExpr, paramTy) -> assignable typed.Type paramTy)

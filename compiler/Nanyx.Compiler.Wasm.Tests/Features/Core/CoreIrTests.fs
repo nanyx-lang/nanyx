@@ -262,7 +262,7 @@ def main = {
     Assert.Contains("""return_call $Point_show""", wat)
     // A member that is not known, such as a `use` of a lambda chosen as the program runs, arrives in a parameter of its
     // own, after the function's own parameters.
-    Assert.Contains("""(func $twice (param $__ctx_ask i32) (result i64)""", wat)
+    Assert.Contains("""(func $twice (param $__ctx_Ask_ask i32) (result i64)""", wat)
 
 [<Fact>]
 let ``Floats, pipes, guards and for loops go through the core IR`` () =
@@ -400,6 +400,7 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       AmbientMembers = Map.empty
       UseKeys = Map.empty
       UseBindingContexts = Map.empty
+      MemberContexts = Map.empty
       BuiltInHoles = Set.empty
       TopLevelReferences = Map.empty
       DefinitionSpans = Map.empty

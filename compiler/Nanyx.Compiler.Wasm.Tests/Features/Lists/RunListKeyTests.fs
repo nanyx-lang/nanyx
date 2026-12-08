@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 /// The start of each program: four people, two of each age, and `nameOf`, which names the person a `minBy` or
 /// `maxBy` found.
 let private withPeople (body: string) =
-    """import nanyx/text
+    """import nanyx/string
 
 type Person = (name: string, age: int)
 

@@ -11,7 +11,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - string.replace replaces every occurrence, at either end, next to each other and of several bytes`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def show: string, string, string -> string = { s, pattern, replacement ->
   "[{string.replace(s, pattern = pattern, replacement = replacement)}]"
@@ -38,7 +38,7 @@ def main = {
 [<Fact>]
 let ``Run - string.repeat repeats any number of times, and none for 0 or less`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {
@@ -52,9 +52,9 @@ def main = {
     |> assertRan "[] [] []\n[ab] [abab] [abcabcabcabcabcabcabc]\n[é€é€é€]\n500005\n"
 
 [<Fact>]
-let ``Run - string.padStart and padEnd cut their fill at the width, a byte count, and leave a string as wide as it unchanged`` () =
+let ``Run - string.padStart and padEnd pad to the width, a byte count, and leave a string as wide as it unchanged`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {
@@ -68,12 +68,30 @@ def main = {
 }
 """
     runSource source
-    |> assertRan "[007] [700]\n[xyzxyab] [abxyzxy]\n[long] [long]\n[ab] [---]\n[€€é] [ééé]\n6\n100000\n"
+    |> assertRan "[007] [700]\n[xyzxyab] [abxyzxy]\n[long] [long]\n[ab] [---]\n[€€é] [ééé]\n5\n100000\n"
+
+[<Fact>]
+let ``Run - padding with a multi-byte fill leaves out a character that doesn't fit, so the result is well-formed`` () =
+    // It cut the fill at the width, mid-character, which left a string that isn't UTF-8 (#3893).
+    let source =
+        normalized """def padded = [
+  "5" \padStart(width = 4, fill = "£"),
+  "5" \padEnd(width = 4, fill = "£"),
+  "5" \padStart(width = 5, fill = "£"),
+  "x" \padStart(width = 3, fill = "€"),
+  "x" \padEnd(width = 6, fill = "a€")
+]
+
+for padded | p -> println("{p \toUtf8} {string.fromUtf8(p \toUtf8)}")
+"""
+    runSource source
+    |> assertRan
+        "[194, 163, 53] #some(£5)\n[53, 194, 163] #some(5£)\n[194, 163, 194, 163, 53] #some(££5)\n[120] #some(x)\n[120, 97, 226, 130, 172, 97] #some(xa€a)\n"
 
 [<Fact>]
 let ``Run - string.reverse turns characters of one to four bytes around, each whole`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {
@@ -85,7 +103,7 @@ def main = {
     runSource source |> assertRan "[] [x] [ba]\n[c😀b€a] [😀€é] [😀]\ntrue\n"
 
 let private building =
-    normalized """import nanyx/text
+    normalized """import nanyx/string
 
 def made: int -> int = { n -> string.length("a-b-c-d-{n}") }
 

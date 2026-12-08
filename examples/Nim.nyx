@@ -13,7 +13,6 @@ module nim
 import (
   nanyx/math as math
   nanyx/random as random
-  nanyx/text
 )
 
 -- Players ------------------------------------------------------------------

@@ -48,7 +48,7 @@ def main = {
   for shout(["a", "b"]) | s -> println(s)
 }
 """
-    Assert.Contains("__ctx_greet", lambdaText (transpileWat source))
+    Assert.Contains("__ctx_Greet_greet", lambdaText (transpileWat source))
     runSource source |> assertRan "hi a!\nhi b!\n"
 
 [<Fact>]
@@ -66,3 +66,32 @@ def main = {
 """
     Assert.DoesNotContain("__use_", lambdaText (transpileWat source))
     runSource source |> assertRan "hi a?\nhi b?\n"
+
+// A lambda inside one each call passes a parameterised context at a type variable of its owner's, `Emit(a)` in a
+// `list.build` block of a function generic in `a`, captures the context's members from it (#3755).
+[<Fact>]
+let ``Run - a lambda inside a block passed a context at a type variable captures its members`` () =
+    let source =
+        """
+context Shout(a) = (shout: a -> ())
+
+def shouted: [c] ([c, Shout(a)] () -> ()) -> list(a) = { block ->
+  list.build {
+    use Shout(shout = { s -> emit(s) }) in block()
+  }
+}
+
+def twice: list(a) -> list(a) = { xs ->
+  list.build {
+    def each = { x ->
+      emit(x)
+      emit(x)
+    }
+    for xs | x -> each(x)
+  }
+}
+
+println(shouted { shout(1); shout(2) })
+println(twice(["a", "b"]))
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "[1, 2]\n[a, a, b, b]\n"

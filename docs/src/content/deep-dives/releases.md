@@ -34,6 +34,18 @@ so an archive without its packages, or whose embedded Wasmtime library didn't su
 
 # The release
 
+What a push to `main` with a new version runs. The tests (`Test`, `Wasm tests`) and the `Browser test`, which builds
+`nanyx-browser.zip` and `nanyx-demos.zip`, run beside these jobs, and `Release` waits for them too.
+
+```mermaid
+flowchart TD
+  bump["New version merged to main<br/>(Directory.Build.props)"] --> version["Version untagged, notes from the changelog<br/>(Version)"]
+  version --> publish["Five archives and the shipped .nyxpkg files<br/>(Publish)"]
+  publish --> wait["Wait for the tests and the browser test<br/>(Release)"]
+  wait --> check["Stop if the tag exists<br/>(Release)"]
+  check --> release["Tag compiler/&lt;version&gt;, attach the assets and the notes<br/>(Release)"]
+```
+
 Merging a change to the compiler's `<Version>` on `main` is the release. The `Release` job, which runs only on `main`
 and after the tests, the browser test, the `Version` job and the publish jobs, tags the commit `compiler/<version>` and attaches the
 archives it has just built and tested to a GitHub release named `Compiler <version>`, with the browser build,

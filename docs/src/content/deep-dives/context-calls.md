@@ -75,10 +75,15 @@ A function value whose type requires contexts ([Parametric contexts](../tour/lam
 takes their members as parameters after its others, and each call passes them: the IR type `IrFunction` lists them,
 by key, contexts without parameters sorted by name, then instances of parameterised ones sorted by key, and each
 context's members in its layout's order ([#836](https://github.com/nanyx-lang/nanyx/issues/836)). A context without
-parameters is passed as it is in scope where the call is. A parameterised one is required at the types the value is
-called with, and its members are keyed by that instance (`Show_Point_show` for `show` of `Show(Point)`): each call
-passes the instance the type checker found for it there, as a call to a top-level function does
-([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
+parameters is passed as it is in scope where the call is. Its members are keyed by the context and the member
+(`Console_write`), so two such contexts with a member of the same name are kept apart: a call of a member by its own
+name is of the context the type checker found it to name (`LowerInput.MemberContexts`), and a member a callee requires
+is the one of its key in scope, else the one a `use` of a record binds by its name, else the ambient instance's, else
+the one member of that name of another context without parameters, which serves for it
+(`CodeGenContexts.contextArguments`, [#3480](https://github.com/nanyx-lang/nanyx/issues/3480)). A parameterised one
+is required at the types the value is called with, and its members are keyed by that instance (`Show_Point_show` for
+`show` of `Show(Point)`): each call passes the instance the type checker found for it there, as a call to a top-level
+function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
 
 - A lifted lambda takes the members of the contexts its type requires as parameters. It still captures the members of
   the others its scope supplies, those of a parameterised context found where it is made: those of the def around it
@@ -121,7 +126,11 @@ passes the instance the type checker found for it there, as a call to a top-leve
   keys, as a lambda inside a lambda captures the members that one is passed, so that it can call a function that
   requires the context at the function's own variable, as `{ t -> eq(s, t) }` does in
   `def outer = { s -> { t -> eq(s, t) } }` (`passedMembers` in `CodeGen.fs`,
-  [#2813](https://github.com/nanyx-lang/nanyx/issues/2813)). So a lambda captures members from the innermost function
+  [#2813](https://github.com/nanyx-lang/nanyx/issues/2813)). A lambda whose type requires a context at a variable of the
+  function it is written in, as a `list.build` block's `[c, Emit(a)]` does in a function generic in `a`, has the members
+  each call passes it by the key of the context at that variable's name too (`Emit_a_emit`,
+  `CoreIrLowerInstances.namedKeys`), so that a lambda inside it captures them by that key
+  ([#3755](https://github.com/nanyx-lang/nanyx/issues/3755)). So a lambda captures members from the innermost function
   around it that has them: the top-level def, a lambda, or a local function. A local function inside another captures
   them from that one, which captured them from the function around it in turn. An inferred local function that calls a
   function that requires a well-known context, such as `Eq`, at a variable of its own requires the context too, as it
@@ -139,7 +148,9 @@ passes the instance the type checker found for it there, as a call to a top-leve
   (`CoreIrLowerLocals.usesWithBindings`), however deep the local functions are nested. Inlining makes these members
   direct calls where they are known, as it does any closure's.
 - A top-level function named as a value is a closure over a wrapper that takes the members its value's type requires
-  and captures the others, found where it is named.
+  and captures the others, found where it is named. Named at a structure of the variables the signature around it
+  writes, as `hashOf` is at `(k, v)` in a `[Hash(k), Hash(v)]` def, it captures the instance derived from theirs, as a
+  call there does (`ContextInstances.resolveInstancesAt`, [#3614](https://github.com/nanyx-lang/nanyx/issues/3614)).
 - A def with context variables, such as `[c]` in `run: [c] ([c] () -> string) -> string`, is specialised on the
   members of the contexts they stand for at each call (`CoreIrLower.callee`), and takes those members after the ones
   it declares.
@@ -161,6 +172,18 @@ passes the instance the type checker found for it there, as a call to a top-leve
   variable at a tuple, so `ret((x, y))` passes the tuple whole and `ret(x, y)` passes one made of its arguments, where
   a function whose input is a tuple takes the tuple's elements (`CoreIrLowerArguments.takesOneValue`,
   [#2413](https://github.com/nanyx-lang/nanyx/issues/2413)).
+- A member of a context without parameters that is generic in a context variable of its own, as `Proc`'s `try` is in
+  `[c] ((#some(a) | r), ([c] a -> #some(b) | r)) -> #some(b) | r`, is laid out twice: once with the variable holding no
+  context, and once, its version that waits (`WaitingMember`, `Proc_try_waits`), with it holding `Async`
+  (`CoreIrLowerTypes.waitingMemberType`). A continuation that waits can't be held as one that doesn't, since whatever
+  calls it would not wait for it. So a function that requires the context takes both versions, and a call of the member
+  calls the version that waits where the type it is called at waits where the other doesn't
+  (`CoreIrLowerTypes.waitsWhereNot`), as `try` does in a `proc` whose rest calls a function that waits. A `use` binds
+  both: lambda lifting evaluates the binding into a second local marked `__waiting` (`ClosureSyntax.waitingOf`), which
+  lowers the lambda again with its own context variables holding `Async`, a specialisation of its own
+  ([#3506](https://github.com/nanyx-lang/nanyx/issues/3506)). Only a member the module calls with a function that can
+  wait, one that requires `Async` or a context variable of the def the call is in, has the version that waits
+  (`CodeGenContexts.membersCalledWaiting`), so a program whose workflows never wait makes no state machine for one.
 
 So a lambda that uses a context may leave the scope that supplies it, and a function may be named as a value where
 its contexts aren't available. A lambda that leaves still requires the context where it is called, as its type says.
@@ -264,24 +287,24 @@ type class dictionaries.
 ## Associated types
 
 A context's [associated types](../advanced/contexts#associated-types) are its last parameters, which a signature
-doesn't write. `AssociatedTypes.fs` writes the module that way before inference: `context Iter(c) = (elem: type, ...)`
-declares `Iter(c, elem)` (`TypeDefModifier.AssociatedTypes`, `TypeDefInfo.AssociatedTypes`), `[Iter(c)]` in a
-signature is `[Iter(c, elem)]` over a type variable of the signature named `elem` (or `Iter(c).elem` where another
-context in scope has one of that name), `Iter(c, elem = string)` is `Iter(c, string)`, and a context written as a type,
-as a `use Iter(Bag)(...)` writes it, is given a `_` for each. The type checker then needs little that is new: an
+doesn't write. `AssociatedTypes.fs` writes the module that way before inference: `context Iterable(c) = (elem: type, ...)`
+declares `Iterable(c, elem)` (`TypeDefModifier.AssociatedTypes`, `TypeDefInfo.AssociatedTypes`), `[Iterable(c)]` in a
+signature is `[Iterable(c, elem)]` over a type variable of the signature named `elem` (or `Iterable(c).elem` where another
+context in scope has one of that name), `Iterable(c, elem = string)` is `Iterable(c, string)`, and a context written as a type,
+as a `use Iterable(Bag)(...)` writes it, is given a `_` for each. The type checker then needs little that is new: an
 instance is chosen by the arguments but its associated types, and fixes those (`ContextInstances.nearestOf`); one built
 from attached definitions fixes them by its members' types, as `int.fromString` fixes the `failure` of `FromString(int)`, or by
 an attached alias, `type Bag.elem = int`, and leaving one unfixed or fixing it two ways is an error.
 
 A type is written back for a reader with each associated type it uses bound by name in its context, never bare: a
-signature's `[Iter(c)] c, elem -> elem` is written `[Iter(c, elem = a)] c, a -> a`, as the bare `elem` would read as a
+signature's `[Iterable(c)] c, elem -> elem` is written `[Iterable(c, elem = a)] c, a -> a`, as the bare `elem` would read as a
 type's name. Given the module's type definitions (`Unifier.tyToDisplayStringIn`, `Signatures.typesWithContexts`),
 `Unifier.associatedRenaming` gives a signature's variable named after an associated type, where the type uses it
 elsewhere too, the next Latin letter the type doesn't use, as `displayRenaming` names a variable in `Source`, whatever the
 notation; one inference leaves open is named with the rest, `[Num(α, fraction = β)] α, α -> β`. Each variable gets its
-own name, so two `Iter`s bind two. The printer (`TypePrinting.printTy`) writes each associated argument by name,
-`Iter(c, elem = string)`, but for a variable of that associated type's name, which is then one the type uses nowhere
-else, so it is left out: `[Iter(c)] c -> int`. Source can still write the bare `elem` and `Iter(c).elem`; only the
+own name, so two `Iterable`s bind two. The printer (`TypePrinting.printTy`) writes each associated argument by name,
+`Iterable(c, elem = string)`, but for a variable of that associated type's name, which is then one the type uses nowhere
+else, so it is left out: `[Iterable(c)] c -> int`. Source can still write the bare `elem` and `Iterable(c).elem`; only the
 printed form changes. Hover, the info view (its Context flow too, which names a def's contexts together with its type),
 `nanyx check`, the type lenses, the stdlib reference and the refactorings that write a type do so, and so does a
 diagnostic (`Unifier.messageText`, `Unifier.typeText`): a
@@ -297,17 +320,20 @@ them has one name, `'α' vs '#some(α)'`, and none is written by the number the 
 one type writes it with `typeText`. A variable a signature names keeps its name. `Unifier.tyToString`, which writes
 made-up variables by their numbers, is left for the backend's names and for tests that compare types.
 
-A function's type need not write its associated types, as `elem` in `countAll: [Iter(c)] c -> int`, though its body has
+A function's type need not write its associated types, as `elem` in `countAll: [Iterable(c)] c -> int`, though its body has
 values of them, whose layout depends on what they are. So the type checker records what each one is at each call, by
 the name the callee's signature gives it (`TypedModule.AssociatedArguments`), or, for one the signature fixes,
 `[Iterable(c, elem = int)]`, by the context's name for it, and keeps those names on the variables when the constraints
 are solved (`InferState.AssociatedVariables`). The backend binds the callee's variables of those names, in its body's
 types, in the associated types its own calls pass on and in its context members' types, to them where it specialises
 it (`CoreIrLowerCallee.withAssociatedArguments`), so `countAll` at a `Bag` of ints reads the `int` in
-`#some(elem, c)`, and a member known at the call, such as the generic `list.loop` for `Iterable(list(int))`, is called
+the `elem` its `loop` passes on, and a member known at the call, such as the generic `list.loop` for `Iterable(list(int))`, is called
 at the type the call fixes. A body need have no value of an associated type it passes on: `{ b, e -> b ** e }` on
 `[Num(a)]` passes its `fraction` on to `__pow`, which divides with it. A context member's type that names an
 associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGen.fs`).
+One the signature leaves out, `item` in `[Each(c)] c -> int`, is the variable of that name in the body's types, the
+lambdas lifted out of it included, as a member called in a `memory` block is in one, so each call binds it
+([#3603](https://github.com/nanyx-lang/nanyx/issues/3603)).
 
 Another of a function's contexts may name an associated type, as `ToString(elem)` does in
 `[Iterable(c), ToString(elem)] c -> ()`: it is determined, since the instance of `Iterable` fixes it
@@ -329,7 +355,7 @@ field's own name, it writes `into` wherever the def writes it as a type, in its 
 its value (`type into` among them), as the type variable it is; `into: Type(a)` needs nothing, since `a` is a type
 variable already. The old forms, `type a` as a positional parameter (a `TypeArgument` type, read as `Type(a)`) and
 `into: type` as a named one (written as `into: Type(into)`), still compile for one release, and `TypeArguments.rewrite`
-gives each a warning whose fix rewrites it (NYX0282). `AssociatedTypes` then reads the type in a `type Iter(c).elem` or
+gives each a warning whose fix rewrites it (NYX0282). `AssociatedTypes` then reads the type in a `type Iterable(c).elem` or
 `type elem` as it reads any type written in a def's value, so an associated type is a type argument too. It also reports a type parameter declared wrongly (NYX0270), and
 a `Type` value chosen with `if` or `match` or held in a list with another type's (NYX0272), each read then as the
 first, so that inference has no conflict among them to report again.

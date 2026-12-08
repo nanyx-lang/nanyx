@@ -618,7 +618,10 @@ let internal asConstructorField (fieldTy: Ty) (infer: InferState -> Result<'T * 
 /// parameter's contexts are only variables that the result carries and the callee does not declare, as `d` in
 /// `seq.map: ([c] seq(a)), ([d] a -> b) -> [c, d] seq(b)`, the call does not run the lambda: the value it gives carries
 /// what the lambda requires, as a constructor's field does (see `asConstructorField`), so the lambda is inferred
-/// outside the def or value around the call (#1738).
+/// outside the def or value around the call (#1738). Where the parameter's type is a function that requires no contexts,
+/// the lambda can't use the contexts a def declares either, so it is inferred outside a def whose type is written too:
+/// what it uses is then in its type, and giving it for the parameter is the error that it requires contexts not allowed
+/// there (NYX0227), not that the def doesn't declare them (#3918).
 let internal asCarriedArgument (ownContexts: Ty list) (resultTy: Ty) (paramTy: Ty) (infer: InferState -> Result<'T * InferState, Diagnostic list>) (state: InferState) =
     let carried = TypeEnv.freeTyVars (resolveSoFar state resultTy)
     let own = ownContexts |> List.map TypeEnv.freeTyVars |> Set.unionMany
@@ -629,6 +632,7 @@ let internal asCarriedArgument (ownContexts: Ty list) (resultTy: Ty) (paramTy: T
     match state.ContextScope, Unifier.unalias (resolveSoFar state paramTy) with
     | (DefScope _ | ValueScope _ | ScriptValueScope _ as scope), TyFunc(_, _, (_ :: _ as contexts)) when contexts |> List.forall isCarried ->
         inferCarried scope infer state
+    | DefScope(_, false) as scope, TyFunc(_, _, []) -> inferCarried scope infer state
     | _ -> infer state
 
 /// `what` needs the ambient context `ctxName` where nothing nearer supplies it: fine at the top level, inferred for
@@ -806,25 +810,28 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
         match qualifiedName.LastIndexOf '.' with
         | dot when dot > 0 -> Some (qualifiedName.Substring(0, dot))
         | _ -> None
-    let inScopeAs (ctx: TypeExpr) (memberName: Identifier) =
+    // Only the member itself, where it is known, or the ambient instance's: `list.loop`, attached to `list`, is not
+    // `Iterable`'s `loop` in scope for `list.fromIterable` (#3603).
+    let inScopeAs (ctx: TypeExpr) (memberName: Identifier) (symbol: SymbolId option) =
         let ctxQualifier =
             match ctx.Kind with
             | TypeName ctxName
             | TypeApply(ctxName, _) -> qualifier ctxName
             | _ -> None
+        let isMember (scheme: TypeScheme) = symbol.IsNone || scheme.Symbol = symbol
         if (TypeEnv.tryFind memberName env).IsSome then
             memberName
         else
             [ qualifier name; ctxQualifier ]
             |> List.choose id
             |> List.map (fun prefix -> $"{prefix}.{memberName}")
-            |> List.tryFind (fun qualified -> (TypeEnv.tryFind qualified env).IsSome)
+            |> List.tryFind (fun qualified -> TypeEnv.tryFind qualified env |> Option.exists isMember || isAmbientMember env state qualified)
             |> Option.defaultValue memberName
     let requiredMembers =
         contexts
         |> List.map (fun ctx ->
             let members, _ = collectContextMembers state ctx
-            ctx, members |> List.map (fun (memberName, _, _) -> inScopeAs ctx memberName))
+            ctx, members |> List.map (fun (memberName, _, symbol) -> inScopeAs ctx memberName symbol))
     let isCarried (ctx: TypeExpr) =
         match ctx.Kind with
         | TypeName ctxName
@@ -892,7 +899,7 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
                 | Some info when info.IsContext && info.IsNominal ->
                     let members, _ = collectContextMembers state ctx
                     let isOther (memberName, _, symbol: SymbolId option) =
-                        match TypeEnv.tryFind (inScopeAs ctx memberName) env with
+                        match TypeEnv.tryFind (inScopeAs ctx memberName symbol) env with
                         | Some scheme -> symbol.IsSome && scheme.Symbol <> symbol
                         | None -> false
                     if members |> List.exists isOther then Some (ctxName, info) else None

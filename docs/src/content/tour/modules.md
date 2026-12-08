@@ -200,6 +200,10 @@ def transform: Data -> Data = { data ->
 }
 ```
 
+An exported definition's type can name a type the module doesn't export, as a private type of its own or one it
+imports: a module that imports it can use the values it gives, print them and compare them, but can't write the type's
+name unless some module exports it.
+
 A module need not be exported to be imported by the other modules of its own package; it is available to them as long as it contains at least one exported definition. To make it importable by other packages too, declare it with `export module`, as `export module http` (see [Public modules](./packages#public-modules)). Re-exports, below, then decide what it offers them.
 
 ## Re-exporting
@@ -321,7 +325,7 @@ A block is imported exactly as a file module is:
 - The import can come before or after the block, since declaration order doesn't matter in a module.
 - The name is the block's short name (`money`), even when the file declares a module of its own and the block's full name is `myModule.money`. A block can import the blocks nested directly inside it the same way.
 
-A block is also isolated as a file module is. It sees its own definitions and types, the blocks nested in it, the prelude, and what it imports itself, but not the rest of its file. So a block that needs `nanyx/text` imports it inside the block, and an import inside a block is that block's alone. A block is a module rather than a program, so it can't have top-level code: everything in it is a definition, a type, an import or a re-export.
+A block is also isolated as a file module is. It sees its own definitions and types, the blocks nested in it, the prelude, and what it imports itself, but not the rest of its file. So a block that needs `nanyx/string` imports it inside the block, and an import inside a block is that block's alone. A block is a module rather than a program, so it can't have top-level code: everything in it is a definition, a type, an import or a re-export.
 
 A block can [re-export](#re-exporting) too, of a block nested in it or of another file's module, in either form: `export inner` or `export util (double)` in a block makes `inner`'s exports, or `double`, part of what the block exports, so an import of the block brings them in with its own.
 
@@ -344,7 +348,7 @@ Because sharing a module name across files is easy to do by accident, each fragm
 
 The fragments are found by the module name they declare: among the source files of a [package](./packages), wherever they are in it (a host's package too), and among the files of the standard library. A script cannot be split, since it has no module name.
 
-The imports of each fragment apply to the whole module, as if they had all been written in one file. Below, `format.nyx` imports `nanyx/text` for `trim`, and `validation.nyx` could call `trim` too without importing it again.
+The imports of each fragment apply to the whole module, as if they had all been written in one file. Below, `format.nyx` imports `nanyx/string` for `trim`, and `validation.nyx` could call `trim` too without importing it again.
 
 ```nanyx fragment
 -- validation.nyx
@@ -358,7 +362,7 @@ export def validate: string -> bool = { s -> s \isNonEmpty }
 -- format.nyx
 @partial module utils
 
-import nanyx/text
+import nanyx/string
 
 def isNonEmpty: string -> bool = { s -> s.length > 0 }
 
@@ -437,7 +441,7 @@ import shared
 
 Nanyx's standard library appears as a package called `nanyx`. Its files are organised by topic, and a program imports
 it by what it is for, through its public modules: `nanyx/collections`, `nanyx/collections.mutable`, `nanyx/memory`,
-`nanyx/time`, `nanyx/text`, `nanyx/math`, `nanyx/async`, `nanyx/random` and `nanyx/clock`
+`nanyx/time`, `nanyx/string`, `nanyx/math`, `nanyx/async`, `nanyx/random` and `nanyx/clock`
 ([Standard library](../stdlib/standard-library)):
 
 ```nanyx

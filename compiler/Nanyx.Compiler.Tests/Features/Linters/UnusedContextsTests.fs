@@ -96,3 +96,22 @@ let ``A local def's unused context is reported`` () =
 }
 """
     Assert.Equal<(string * string) list>([ "'Log' is required but not used by 'say'", "Log" ], reported source)
+
+[<Fact>]
+let ``A context imported by name is used where the body calls its member, written by that name or qualified (#3622)`` () =
+    let main =
+        "module main\n\nimport logging as logging & (Logger)\n\ndef shout: [Logger] int -> () = { n ->\n  log(\"n is {n}\")\n}\n\ndef whisper: [logging.Logger] int -> () = { n ->\n  log(\"n was {n}\")\n}\n\ndef quiet: [Logger, Console] int -> () = { n ->\n  println(\"n is {n}\")\n}\n\n@entry\ndef main = {\n  use Logger(log = { m -> println(m) })\n  shout(13)\n  whisper(1)\n  quiet(2)\n}\n"
+    use package =
+        new TempPackage(
+            [ "demo.nyxp", """(package = (name = "demo", version = "0.1.0"), linters = [(package = "nanyx.lint")], host = (package = "nanyx.cli.host"))"""
+              "logging.nyx", "module logging\n\nexport context Logger = (log: string -> ())\n"
+              "main.nyx", main ]
+        )
+    let store = SeededPackages.user ()
+    let build = Package.build (Package.withLinters (makeLinter store) (okOf (Package.findIn store package.Root)))
+    let reports = build.Diagnostics |> List.filter (fun diagnostic -> diagnostic.Code = "default/unusedContexts")
+    // Only `quiet`'s `Logger` is unused, and its fix removes it.
+    let diagnostic = Assert.Single(reports)
+    Assert.Equal("'Logger' is required but not used by 'quiet'", diagnostic.Message)
+    let fix = Assert.Single(diagnostic.Fixes)
+    Assert.Contains("def quiet: [Console] int -> () = { n ->", applyFix main fix)

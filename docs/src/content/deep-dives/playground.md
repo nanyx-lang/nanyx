@@ -154,8 +154,9 @@ as the menu opens it, its files in the link's fragment (`filesFragment`), with i
 and, for one the playground can't run, why; a link to an example the menu shows read-only opens it read-only, so a
 `skip` holds there too. `playground-examples.mjs` reads the
 tour's examples: a block is runnable when it is fenced ` ```nanyx ` with nothing after `nanyx` and has no `-- error` comment, which are the
-blocks [the tests run](./compilation#docs-examples). As those tests do, it adds `import nanyx/text` to each that doesn't
-import it or turn a linter on, after its module declaration or else after its directives; the links under the examples
+blocks [the tests run](./compilation#docs-examples). As those tests add `import nanyx/string`, it adds `import nanyx/text`, the module's old
+name, which the release it runs has and which still works beside `nanyx/string` for now, to each that doesn't import it
+or turn a linter on, after its module declaration or else after its directives; the links under the examples
 on every page open their code so. Choosing an example asks
 before it replaces code that was changed since it was opened. What a runnable block is (`isRunnable`) and the code it
 runs as (`playgroundCode`) are in `docs/site/playground-code.mjs`, which the tour's pages read in the browser too.

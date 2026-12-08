@@ -171,3 +171,20 @@ def main = {
 }
 """
     assertRan "30 30\n" (nanyxIn (Path.Combine(directory.Path, "app")) [ "run" ])
+
+[<Fact>]
+let ``Run - a default of a field typed with a dimension alone is filled in at the storage its literal gives`` () =
+    // `timeout: Time`, not `Time(int)`: the default's function is generic in the storage, as its literal is, so the field
+    // takes the storage the literal would where it is filled in: an `int` for `30s`, a `float` for `0.5ns` (#3532).
+    let source =
+        normalized """type W = (url: string, timeout: Time = 30s, short: Time = 0.5ns)
+
+def o = W(url = "x")
+println(o.timeout)
+println(o.short)
+def p: W = (url = "y")
+println(p.timeout)
+def q = W(url = "z", timeout = 1.5s)
+println(q.timeout)
+"""
+    runSource source |> assertRan "30s\n0.5ns\n30s\n1500ms\n"

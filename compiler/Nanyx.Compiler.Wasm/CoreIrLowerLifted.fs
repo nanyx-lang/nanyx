@@ -108,8 +108,15 @@ let liftedCapturing (tools: LiftedTools) (name: string) (parameterNames: string 
     let members =
         tools.MembersOf (requiredContexts lambdaTy) |> List.map (fun (key, ty) -> key, tools.NewVar (tools.UniqueName (contextMemberParameter key)) Param ty)
     tools.SetSelfMembers (members |> List.map (fun (key, var) -> key, var.Type))
-    // A parameterised context's members are in scope by the key its type writes too, which its body finds them by.
-    let written = CoreIrLowerInstances.byWrittenKeys input.ContextLayouts (requiredContexts lambdaTy) written members
+    // A parameterised context's members are in scope by the key its type writes too, which its body finds them by, or,
+    // for a lambda whose type writes none, by the key of the context at the type variables of its owner's it is written
+    // at, which a lambda inside it captures them by (see `CodeGen.passedMembers`).
+    let written =
+        match written, input.ExprTypes |> Map.tryFind lambda.Id with
+        | [], Some writtenTy ->
+            CoreIrLowerInstances.byNamedKeys input.ContextLayouts (requiredContexts lambdaTy) (requiredContexts writtenTy) members
+            |> List.filter (fun (key, _) -> not (members |> List.exists (fst >> (=) key)))
+        | _ -> CoreIrLowerInstances.byWrittenKeys input.ContextLayouts (requiredContexts lambdaTy) written members
     // And by its own name, as a top-level function's are (see `CodeGen.contextMemberAliases`), where no other context
     // the lambda requires has a member of that name. A lambda passed where its parameter's type gives it an instance
     // (`withM { empty }` for `([Monoid(int)] () -> b) -> b`) writes none: its members are named by the instance's keys.
@@ -280,3 +287,15 @@ let boxedCalling (tools: LiftedTools) (functionName: string) (boxed: string) (bo
           Body = body
           Place = None }
     | _ -> internalError $"a call through a boxed specialisation from '{IrType.show expectedTy}' to '{IrType.show boxedTy}'"
+
+/// Where `value`, a `use` binding's marked to be lowered as its version that waits (`ClosureSyntax.waitingOf`), is a
+/// closure block over a lifted lambda whose type, once `substitute`d, is generic in context variables of its own: the
+/// lambda and what it captures, the bindings its version that waits is lowered at, with those holding `Async`, and the
+/// type it then has, which keys it apart from the version that doesn't (see `WaitingMember`). Any other value is lowered
+/// as it is, and the `use` adapts it to the member's type.
+let waitingLambda (input: LowerInput) (substitute: Ty -> Ty) (value: Expression) =
+    match value.Kind, input.ExprTypes |> Map.tryFind value.Id |> Option.map substitute with
+    | ClosureSyntax.Closure(target, captured), Some lambdaTy when (match input.Lifted |> Map.tryFind target with Some (LiftedLambda _) -> true | _ -> false) ->
+        waitingBindings input.ContextLayouts.Waiting lambdaTy
+        |> Option.map (fun bindings -> target, captured, bindings, CoreIrLowerTypes.substitute bindings lambdaTy)
+    | _ -> None

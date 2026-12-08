@@ -10,7 +10,7 @@ import (
   nanyx/collections
   nanyx/host as (cancelled)
   nanyx/host
-  nanyx/text
+  nanyx/string
   files as (bytesAt, within)
   nanyx.cli/console as (Console, IoError)
   nanyx.cli/env as (Env)

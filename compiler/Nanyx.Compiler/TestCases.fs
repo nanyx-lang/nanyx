@@ -92,14 +92,19 @@ module TestCases =
     /// else __row1) | _ -> () }`. Every build has it, so that every build checks the rows against the test, and the
     /// module's `Attributes.testDispatcher` calls it in a test build. The rows are named once, and the test called
     /// once, so that a row it can't take is one error.
+    ///
+    /// The lambda and the match are written at the start of `at`, not over it: an error deferred to run time replaces
+    /// the outermost expression written at its span (see `DeferredErrors.deferErrors`), and a row the test can't take is
+    /// reported at `at`, so that it is the rows, or the call, that stop the row's run, and the helper stays a function.
     let helper (cases: Cases) (test: Identifier) (at: SourceSpan) : TopLevelItem =
         let expr kind = Expression.at at kind
+        let around kind = Expression.at { at with End = at.Start } kind
         let names = cases.Rows |> List.mapi (fun index _ -> $"__row{index}")
         let pattern = Pattern.at at (ListPattern(names |> List.map (IdentifierPattern >> Pattern.at at), None))
         let row = byIndex "index" false (names |> List.map (fun name -> at, expr (IdentifierExpr name)))
         let run = expr (FunctionCall(test, None, [ row ]))
-        let body = expr (Match([ cases.Written ], [ [ pattern ], run; [ Pattern.at at WildcardPattern ], expr UnitExpr ]))
-        TopLevelItem.at at (Def (ValueDef(false, cases.Helper, None, expr (Lambda([ "index", None ], body, false)))))
+        let body = around (Match([ cases.Written ], [ [ pattern ], run; [ Pattern.at at WildcardPattern ], expr UnitExpr ]))
+        TopLevelItem.at at (Def (ValueDef(false, cases.Helper, None, around (Lambda([ "index", None ], body, false)))))
 
     /// The values of `row`, as `source`, the text of its file, writes them, on one line: a record's fields each with its
     /// name, `(input = "42", expected = 42.0)`, as a table literal's row is, and any other row as it is written.

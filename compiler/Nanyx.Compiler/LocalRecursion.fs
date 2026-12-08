@@ -19,12 +19,14 @@ let written (value: Expression) =
     | _ -> value
 
 /// An error at each place the value of the local def `name` names it, when the def is not `rec` and `env`, the scope
-/// around the def, binds nothing of that name either.
+/// around the def, binds nothing of that name either. A pipe to the name, `xs \last` in `def last = ...`, is not one:
+/// a pipe calls the definition the piped value's type attaches under the name first, `list.last`, and one that finds
+/// none is the pipe's own error (#3873).
 let selfReferences (env: TypeEnv) (name: Identifier) (value: Expression) : Diagnostic list =
     if isRec value || env.Names.ContainsKey name then []
     else
         SyntaxTree.freeReferences value
-        |> List.filter (fst >> (=) name)
+        |> List.filter (fun (referenced, at) -> referenced = name && not (match at.Kind with Pipe(_, piped, _, _) -> piped = name | _ -> false))
         |> List.map (fun (_, at) ->
             let message = $"A local def can't see itself: write `rec {name} = ...` to make it recursive"
             Diagnostics.at DiagnosticCodes.UnknownIdentifier at.Span message |> Diagnostics.about name)

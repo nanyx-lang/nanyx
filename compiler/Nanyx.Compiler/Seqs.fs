@@ -47,6 +47,16 @@ module Seqs =
     /// The prelude's type of a range that isn't read as a sequence.
     let intervalTypeName = "Interval"
 
+    /// Whether `ty` is an `Interval`, as its alias writes it.
+    let (|IntervalType|_|) (ty: Ty) =
+        match ty with
+        | TyAlias(name, [ _ ], _) when name = intervalTypeName -> Some ()
+        | _ -> None
+
+    /// What an error says of an `Interval` given where a sequence is expected, as a range is since it became one (#3630).
+    let intervalForSequence =
+        $"An interval is not a sequence: make a sequence of its values with `{intervalTypeName}.toSeq`, as in `{intervalTypeName}.toSeq(1..5)`, or write the range in `seq[...]`, as in `seq[1..5]`"
+
     /// The prelude's functions any other range is a call to, which make an `Interval`: `first..last`, `first..<last` and
     /// `first..`.
     let intervalOfFunction = $"{intervalTypeName}.of"

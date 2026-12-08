@@ -70,8 +70,25 @@ type CommentPlacement(parsed: SourceModule, indentSize: int, sourceText: SourceT
                 |> Seq.fold min Int32.MaxValue
             let orphans = unplacedIn childStart childEnd
             let before, after = orphans |> List.partition (fun i -> (snd comments[i]).Start < firstPlacedByChild)
+            // A comment at the end of the child's first line, which the child doesn't place, stays at the end of its
+            // first line, as a comment after a child written on one line is put there when the layout breaks it (below),
+            // so formatting again changes nothing (#3797).
+            let firstLineComment =
+                match before with
+                | [ i ] ->
+                    match comments[i] with
+                    | WrittenComment _, span when sourceText.LineOf span.Start = sourceText.LineOf childStart -> Some i
+                    | _ -> None
+                | _ -> None
+            let before = before |> List.filter (fun i -> Some i <> firstLineComment)
             for i in before do
                 placeComment true i
+            let doc =
+                match firstLineComment with
+                | Some i ->
+                    placed[i] <- true
+                    cat [ Doc.trailingComment (fst comments[i]); doc ]
+                | None -> doc
             let trailing =
                 match unplacedIn childEnd (min (sourceText.LineEnd (max childStart (childEnd - 1)) + 1) (max childEnd follower)) with
                 | i :: _ when childEnd > childStart -> Some i
@@ -115,6 +132,18 @@ type CommentPlacement(parsed: SourceModule, indentSize: int, sourceText: SourceT
               let comment, span = comments[i]
               if sourceText.LineOf span.Start = sourceText.LineOf (max 0 (lastEnd - 1)) then Doc.trailingComment comment
               else cat [ Doc.hardLine; Doc.comment comment ] ]
+
+    /// The comments not yet placed on the line `start` is on, from it to `finish`, placed at the end of that line: those
+    /// after the opening bracket of what is laid out one per line from `start`, before its first item, `( -- why`, which
+    /// stay after the bracket as the first formatting put them there (#3797).
+    member _.PlaceOnOpeningLine (start: int) (finish: int) : Doc list =
+        [ for i in unplacedIn start finish do
+              let comment, span = comments[i]
+              match comment with
+              | WrittenComment _ when sourceText.LineOf span.Start = sourceText.LineOf start ->
+                  placed[i] <- true
+                  yield Doc.trailingComment comment
+              | _ -> () ]
 
     /// The text and span of the comment at `index`, which stays unplaced.
     member _.Comment(index: int) = comments[index]

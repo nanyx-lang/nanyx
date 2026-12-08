@@ -172,10 +172,10 @@ let ``Imported names refer to the imported definition and the import`` () =
         check "module main\nimport mod as m1\ndef value = m1.foo" "m1.foo" "m1"
         check "module main\nimport mod\ndef value = foo" "foo" "mod"
         // A standard-library definition is declared in the library's own module.
-        let source = normalized """import nanyx/text as t
+        let source = normalized """import nanyx/string as t
 def shout = t.string.uppercase("hi")"""
         let toUpper = (symbolAt (fun typed -> typed.References) (Compiler.compile source) (offsetOf source "t.string.uppercase" 0 2)).Value
-        Assert.Equal("nanyx/text.nyx", toUpper.Declaration.File))
+        Assert.Equal("nanyx/string.nyx", toUpper.Declaration.File))
 
 /// What the name at `offset` goes to, as go-to-definition finds it: its kind, file and where it is declared.
 let private definitionOf (result: CompileResult) (offset: int) =
@@ -314,7 +314,7 @@ let ``References to a recursive type include its names in its own definition`` (
 
 [<Fact>]
 let ``References to an import are the alias its names are written with`` () =
-    let source = withFinalNewline """import nanyx/text as t
+    let source = withFinalNewline """import nanyx/string as t
 def a = t.string.uppercase("x")
 def b = t.string.uppercase("y")"""
     Assert.Equal<(string * int) list>(

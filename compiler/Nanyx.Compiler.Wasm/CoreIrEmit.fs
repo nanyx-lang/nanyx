@@ -1270,12 +1270,17 @@ type private FunctionEmitter(context: EmitContext) =
             | OverArray _ ->
                 [ $"local.get ${localName stream.End}"; "i64.eqz"; done'; $"local.get ${localName stream.Cursor}"; load stream.Element.Type 0; $"local.set ${localName stream.Element}" ]
             | OverStore(_, walk) -> CoreIrEmitStoreWalk.next touching depth done' stream walk
+        // A range that reaches its last value ends there, before counting past it: that value could be `int.maxValue`.
         let advance (stream: ForStream) =
-            match stream.Source with
-            | OverRange _
-            | OverRangeFrom _ ->
+            // Made only for a range: naming the helper emits it.
+            let count () =
                 let element = localName stream.Element
                 [ $"local.get ${element}"; "i64.const 1"; $"call ${helper Helpers.intAdd}"; $"local.set ${element}" ]
+            let endsAt (lastCode: string) = [ $"local.get ${localName stream.Element}"; lastCode; "i64.eq"; done' ] @ count ()
+            match stream.Source with
+            | OverRange(_, _, true) -> endsAt $"local.get ${localName stream.End}"
+            | OverRange(_, _, false) -> count ()
+            | OverRangeFrom _ -> endsAt $"i64.const {System.Int64.MaxValue}"
             | OverList _ ->
                 let cursor = localName stream.Cursor
                 [ $"local.get ${cursor}"; touching $"i32.load offset={CoreIrLayout.tailOffset stream.Element.Type}"; $"local.set ${cursor}" ]

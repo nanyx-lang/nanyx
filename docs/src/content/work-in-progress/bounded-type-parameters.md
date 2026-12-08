@@ -54,7 +54,7 @@ The first three are [#3345](https://github.com/nanyx-lang/nanyx/issues/3345).
 2. **Bounds on a context's parameters.** Whether a context, too, can write `context [Ord(k)] Index(k) = (...)`, so
    that an instance of `Index(k)` exists only for keys with an `Ord`, and whether that bound is implied in the same
    way. Today a context's bound is NYX0326.
-3. **Associated types in a bound.** Whether `type [Iter(c)] Walker(c) = (source: c, last: Iter(c).elem)` should let
+3. **Associated types in a bound.** Whether `type [Iterable(c)] Walker(c) = (source: c, last: Iterable(c).elem)` should let
    a type's fields name an associated type of its bound.
 
 # Related

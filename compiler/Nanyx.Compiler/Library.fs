@@ -614,10 +614,13 @@ module Compiler =
                                 let names = (Map.toList env.Names) @ (types |> Map.toList |> List.map (fun (name, ty) -> name, TypeEnv.mono (Unifier.apply subst ty)))
                                 ProtectedShapes.shapeError state names (normalizeSource source) desugared nominal isPrivate shape span
                             // So does a value of another type, which no value written here could be, in a second line.
-                            | NominalExpected(nominal, isPrivate) when not (Visibility.inNominalHome state nominal span) ->
+                            | NominalExpected(nominal, isPrivate, given) when not (Visibility.inNominalHome state nominal span) ->
                                 let names = (Map.toList env.Names) @ (types |> Map.toList |> List.map (fun (name, ty) -> name, TypeEnv.mono (Unifier.apply subst ty)))
-                                { Diagnostics.at (MemoryCells.mismatchCode state span) span message with
-                                    Suggestions = [ ProtectedShapes.homeNote state names nominal isPrivate ] }
+                                let note =
+                                    match given with
+                                    | Seqs.IntervalType when nominal = Seqs.nominal -> Seqs.intervalForSequence
+                                    | _ -> ProtectedShapes.homeNote state names nominal isPrivate
+                                { Diagnostics.at (MemoryCells.mismatchCode state span) span message with Suggestions = [ note ] }
                             | ContextsNotAllowed -> Diagnostics.at DiagnosticCodes.ContextsNotAllowed span message
                             | MisspelledField(onlyLeft, rightRecord, onlyRight, leftRecord) -> MisspelledFields.diagnose state desugared span (onlyLeft, rightRecord, onlyRight, leftRecord) |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
                             | FieldsDiffer(onlyLeft, onlyRight) -> Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message
@@ -756,7 +759,7 @@ module Compiler =
                     else DeferredErrors.deferErrors (DeferredErrors.sitesOf state mismatchErrors sourceRoot)
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
                 let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
-                let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
+                let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> ModuleLinking.writeMemberCallInstances state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
                 // Each `assert` is written out with its message's source text and values (see `Asserts`).
                 let isFunction (node: NodeId) =
                     match state.ExprTypes |> Map.tryFind node |> Option.map (Unifier.apply subst >> Unifier.unalias) with
@@ -1514,7 +1517,7 @@ module Compiler =
     let compileSourceWith (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         compileFrom options (SourceFile (Path.GetFullPath filePath)) source
 
-    /// Compiles `source`, the editor's text of the standard-library file at `filePath` (`stdlib/nanyx/text.nyx` in a
+    /// Compiles `source`, the editor's text of the standard-library file at `filePath` (`stdlib/nanyx/string.nyx` in a
     /// checkout, or the copy the editor opens a definition in), as the library module it is a file of, as a build of the
     /// library checks it: with the intrinsics in scope, without importing the prelude if it is the prelude, and with the
     /// module's other files if it is split across files. Its syntax nodes are reported in `filePath`. None if the file is

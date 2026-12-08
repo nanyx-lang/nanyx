@@ -66,7 +66,7 @@ def t = "x" \shout("y")"""
 
 [<Fact>]
 let ``A pipe to a qualified function that does not take the value says only what it takes`` () =
-    let source = """import nanyx/text
+    let source = """import nanyx/string
 
 type UserId = protected int
 
@@ -111,7 +111,7 @@ let ``A pipe to a definition a standard-library module attaches to a built-in ty
 
 [<Fact>]
 let ``A pipe to a standard-library definition imported with as says how to reach it`` () =
-    let source = normalized """import nanyx/text as t
+    let source = normalized """import nanyx/string as t
 def a = " x " \trim"""
     let _, message, _ = onlyDiagnosticIn source (Compiler.compile source)
     Assert.Equal("'string' has no attached 'trim', and there is no function 'trim' in scope, but 'string.trim' is available as 't.string.trim'", message)

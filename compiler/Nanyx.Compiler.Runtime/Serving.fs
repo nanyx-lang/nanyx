@@ -330,14 +330,11 @@ module WasmServer =
         | Error error -> Error error
         | Ok module' ->
             let served = ServedProgram(engine, ServedBuild(module', WasmRunner.spanTable program, 1))
-            use listener = new HttpListener()
-            let address = $"http://localhost:{port}/"
-            listener.Prefixes.Add address
-            match (try listener.Start(); None with :? HttpListenerException as ex -> Some ex.Message) with
-            | Some reason ->
+            match SiteServer.listen port with
+            | Error reason ->
                 served.Stop()
                 Error(CannotServe(port, reason))
-            | None ->
+            | Ok(listener, address) ->
                 listening address
                 serving served
                 let gate = obj ()
@@ -362,7 +359,7 @@ module WasmServer =
                     with :? OperationCanceledException -> ()
                 finally
                     Task.WaitAll(answering.Keys |> Array.ofSeq, TimeSpan.FromSeconds 5.0) |> ignore
-                    listener.Stop()
+                    SiteServer.close listener
                     served.Stop()
                 Ok()
 
@@ -388,12 +385,9 @@ module WasmServer =
         | Error error -> Error error
         | Ok module' ->
             use module' = module'
-            use listener = new HttpListener()
-            let address = $"http://localhost:{port}/"
-            listener.Prefixes.Add address
-            match (try listener.Start(); None with :? HttpListenerException as ex -> Some ex.Message) with
-            | Some reason -> Error(CannotServe(port, reason))
-            | None ->
+            match SiteServer.listen port with
+            | Error reason -> Error(CannotServe(port, reason))
+            | Ok(listener, address) ->
                 listening address
                 let gate = obj ()
                 let table = WasmRunner.spanTable program
@@ -420,5 +414,5 @@ module WasmServer =
                             finally debugger.Answered number
                     with :? OperationCanceledException -> ()
                 finally
-                    listener.Stop()
+                    SiteServer.close listener
                 Ok()

@@ -91,6 +91,7 @@ export def run: [HostRuntime] ([Analysis] Module -> list(Report)) -> () = { lint
       redundantTypeName = { node -> ask(type bool, about("redundantTypeName", node)) }
       docComments = { () -> ask(type list(DocComment), #tag("docComments", #unit)) }
       isContext = { name -> ask(type bool, #tag("isContext", #text(name))) }
+      contextNamed = { name -> ask(type MaybeName, #tag("contextNamed", #text(name))) }
       contextOfMember = { node -> ask(type MaybeName, about("contextOfMember", node)) }
       instanceDefinitions = { () -> ask(type list(string), #tag("instanceDefinitions", #unit)) }
       preludeNames = { () -> ask(type list(string), #tag("preludeNames", #unit)) }

@@ -13,7 +13,16 @@ let cannot message = raise (CannotLower message)
 let rec freeVars (ty: Ty) : int list =
     match ty with
     | TyVar v -> [ v.Id ]
-    | TyFunc(input, output, _) -> freeVars input @ freeVars output
+    // The arguments of a parameterised context the function requires are its types too: a variable only one of them
+    // has, `a` in `([Pushed(a)] () -> ()) -> int`, is what the function's caller passes the context's members at
+    // (#3963). A scope and a context variable are not.
+    | TyFunc(input, output, contexts) ->
+        let ofContexts =
+            contexts
+            |> List.collect (function
+                | TyApply(_, args) -> args |> List.filter (function TyScope _ -> false | _ -> true) |> List.collect freeVars
+                | _ -> [])
+        freeVars input @ freeVars output @ ofContexts
     | TyContexts _ -> []
     // What a nominal type is made from has no variables its arguments don't have, and what one that names itself is
     // made from has the contexts it carries as a value (see `RecursiveNominals`).
@@ -397,6 +406,17 @@ and private bindContexts (bindings: Map<int, Ty>) (contexts: Ty list) (contexts'
             | TyApply(name, args), TyApply(name', args') -> name = name' && args.Length = args'.Length && not (freeVars namedContext).IsEmpty
             | _ -> false)
     let others = concreteContexts contexts' |> List.filter (fun context -> not (List.contains context named || instanceOfNamed context))
+    // A named context's arguments are bound to those of the one context of its name the instance requires: `a` in
+    // `[Pushed(a)]` is `int` where the instance requires `Pushed(int)` (#3963).
+    let bindings =
+        named
+        |> List.fold (fun acc context ->
+            match context with
+            | TyApply(name, args) when not (freeVars context).IsEmpty ->
+                match contexts' |> List.filter (function TyApply(name', args') -> name' = name && args'.Length = args.Length | _ -> false) with
+                | [ TyApply(_, args') ] -> List.fold2 bindScheme acc args args'
+                | _ -> acc
+            | _ -> acc) bindings
     contexts
     |> List.choose (function TyVar v -> Some v | _ -> None)
     |> List.mapi (fun index v -> v, (if index = 0 then others else []))
@@ -426,6 +446,31 @@ let valueVariables (ty: Ty) : int list =
 /// are held in a box, the same whatever they are (see `CoreIrLowerBoxes`).
 let boxOwnVariables (memberTy: Ty) : Ty =
     substitute (valueVariables memberTy |> List.map (fun id -> id, boxedTy) |> Map.ofList) memberTy
+
+/// Where `fnTy` is generic in context variables (`[c] ... ([c] a -> b) -> ...`), each of them holding `Async`, by a
+/// name of it among `waiting`: what the version of a member of that type that waits is lowered at (see `WaitingMember`).
+let waitingBindings (waiting: Set<string>) (fnTy: Ty) : Map<int, Ty> option =
+    let own = FunctionContexts.variablesIn fnTy
+    match Seq.tryHead waiting with
+    | Some asyncName when not own.IsEmpty -> Some (own |> Map.map (fun _ _ -> TyUnion [ TyApply(asyncName, []) ]))
+    | _ -> None
+
+/// Whether a function of the IR type `wanted` waits somewhere a function of `laidOut` doesn't: itself, or a function it
+/// takes or gives, in a record's field or a tag's payload. A call of a member at `wanted` then calls its version that
+/// waits (see `WaitingMember`).
+let rec waitsWhereNot (wanted: IrType) (laidOut: IrType) : bool =
+    match wanted, laidOut with
+    | IrFunction(input, output, _, waits), IrFunction(input', output', _, waits') ->
+        (waits && not waits') || waitsWhereNot input input' || waitsWhereNot output output'
+    | IrRecord fields, IrRecord fields' ->
+        fields |> List.exists (fun (name, ty) -> fields' |> List.tryFind (fst >> (=) name) |> Option.exists (snd >> waitsWhereNot ty))
+    | _ -> false
+
+/// The type of the version of a member that waits (see `WaitingMember`), where `memberTy`, the type a context without
+/// parameters declares for it, is generic in context variables of its own: `memberTy` with them holding `Async` (see
+/// `waitingBindings`). None for any other member.
+let waitingMemberType (waiting: Set<string>) (memberTy: Ty) : Ty option =
+    waitingBindings waiting memberTy |> Option.map (fun bindings -> substitute bindings memberTy)
 
 /// The IR type of `ty`, once `subst` is applied. A type variable nothing constrains (the element of `[]`, the rest of
 /// an open union that no use closes) has no value of its own at run time, since nothing can make or inspect one, so it

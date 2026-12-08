@@ -29,7 +29,7 @@ export type Literal =
   | #bool(bool)
   | #measure(number: string, unit: string)
 
---| Where an import comes from: a module by its name, `nanyx/text`, or a file by its path.
+--| Where an import comes from: a module by its name, `nanyx/string`, or a file by its path.
 export type ImportSource = #module(string) | #path(string)
 
 --| One module an import brings in: where from, the alias it is given, the names `as (a, b)`

@@ -12,7 +12,7 @@ open Nanyx.Formatter
 open NyxCompiler.Refactorings.RefactoringText
 
 /// What an import a move needs brings in: names, as `import shapes as (Point, origin)` selects them, or everything
-/// under an alias, as `import nanyx/text as t`.
+/// under an alias, as `import nanyx/string as t`.
 type private Brings =
     | Names of string list
     | Aliased of string

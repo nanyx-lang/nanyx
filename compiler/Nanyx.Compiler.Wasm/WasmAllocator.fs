@@ -339,7 +339,9 @@ let allocHelper (checks: bool) (heapBase: int) =
           yield "      end"
           yield "    end"
           yield "  end"
-          // Nothing free fits: bump `$heap_ptr`. Past 4 GB the end of the block wraps around, which is out of memory.
+          // Nothing free fits: bump `$heap_ptr`. Past 4 GB the end of the block wraps around, which is out of memory. It is
+          // compared with `$heap_ptr`, not with the block's pointer, which wraps to 0 itself when `$heap_ptr` is the
+          // last word below 4 GB (#3734); the end can't be `$heap_ptr` itself unless the block is all 4 GB.
           yield "  global.get $heap_ptr"
           yield "  i32.const 4"
           yield "  i32.add"
@@ -347,8 +349,8 @@ let allocHelper (checks: bool) (heapBase: int) =
           yield "  local.get $size"
           yield "  i32.add"
           yield "  local.tee $rest"
-          yield "  local.get $ptr"
-          yield "  i32.lt_u"
+          yield "  global.get $heap_ptr"
+          yield "  i32.le_u"
           yield "  if"
           yield "    unreachable"
           yield "  end"

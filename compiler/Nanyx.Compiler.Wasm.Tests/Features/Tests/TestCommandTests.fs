@@ -14,6 +14,18 @@ let private testing (options: string list) (files: (string * string) list) =
     nanyxIn directory.Path ([ "test" ] @ options)
 
 [<Fact>]
+let ``A failing test writes a measured value of a dimension the package declares in the units its module sees (#3840)`` () =
+    let units =
+        "export module units\n\nexport dimension Distance(float)\n\n@baseUnit export unit px: Distance\n\nexport dimension Speed = Distance / Time\n"
+    let game =
+        "module game\n\nimport units as (px)\n\n@test\ndef `reaches the top` = {\n  def y = 90.5px\n  def speed = 320px / 1s\n  assert(y <= 90px and speed == 0px / 1s)\n}\n"
+    let outcome = testing [ "--seed"; "7" ] [ "src/units.nyx", units; "src/game.nyx", game ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains("y = 90.5px", outcome.StandardOutput)
+    Assert.Contains("speed = 320.0px/s", outcome.StandardOutput)
+    Assert.DoesNotContain("Distance(", outcome.StandardOutput)
+
+[<Fact>]
 let ``nanyx test reports each test, with why one failed and what it printed, and ends with 1`` () =
     let outcome = testing [ "--seed"; "7" ] [ "src/geometry.nyx", geometry ]
     Assert.Equal(1, outcome.ExitCode)
@@ -145,6 +157,19 @@ let ``nanyx run of a script with only defs, none of them main, says it has nothi
     let outcome = nanyxIn directory.Path [ "run"; "maths.nyx" ]
     Assert.Equal(0, outcome.ExitCode)
     Assert.Contains("maths.nyx has nothing to run: mark a def @entry, write statements at its top level, or mark a def @test", outcome.StandardError)
+
+[<Fact>]
+let ``nanyx run of a script whose statements wait runs them, and doesn't say it has nothing to run`` () =
+    // A top-level `concurrent` block is rewritten into one call, which the script's entry point once wasn't made of
+    // (#3737). The value that reads a line runs in the entry point too, before it.
+    use directory = new TempDirectory()
+    directory.Write
+        "waits.nyx"
+        "def f: [Async, Clock] int -> int = { n ->\n  sleep(1ms)\n  n\n}\ndef line = readLine()\nconcurrent {\n  def a = start { f(1) }\n  println(\"a={await(a)} {line}\")\n}\n"
+    let outcome = nanyxWithInput "hello\n" [ "run"; System.IO.Path.Combine(directory.Path, "waits.nyx") ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("a=1 #some(hello)\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.DoesNotContain("nothing to run", outcome.StandardError)
 
 [<Fact>]
 let ``nanyx run of a script with statements and tests runs the statements, not the tests`` () =

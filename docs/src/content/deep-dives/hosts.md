@@ -11,6 +11,20 @@ in progress.
 
 # How it's built
 
+A program finds its host, sees its prelude and hands its entry to the host's `run`, and the module that comes out
+imports only the foreign functions of the code it keeps. The list below says more of each step:
+
+```mermaid
+flowchart TD
+  named(["The host a manifest or a script names<br/>(Manifest.check, Script.readFrom)"]) --> read["Read the host's own manifest<br/>(Package.hostIn)"]
+  read --> prelude["Import the host's prelude into each module of the program<br/>(Library.checkModule)"]
+  prelude --> entry["Append __host.run(main) for the @entry<br/>(Attributes.applyAttributes)"]
+  entry --> fit["Check the entry fits run's parameter, or NYX0237<br/>(Hosts.entryMismatch)"]
+  fit --> inline["Inline run and the entry into the start<br/>(CoreIrInline.inlineCalls)"]
+  inline --> reach["Keep what the start reaches<br/>(CoreIrReach.reachedFrom)"]
+  reach --> imports(["Import only the foreign functions it calls<br/>(CoreIrFacts.collect)"])
+```
+
 - **A host declares itself.** A host package's manifest has `host = (root = "...", prelude = "...")` in its `package`
   (`Manifest.checkHostDeclaration` checks it, `HostPackages.ofManifest` reads it into `Manifest.Declares`). `Host`
   (`Hosts.fs`) is what the compiler knows of one: its package, its root module, its prelude and its directory. The
@@ -29,7 +43,7 @@ in progress.
   package's file, the language server's included, passes `@entry` to that host's `run`, and the host's imports resolve
   in its own package. `--host` on `run`, `build` and `check` replaces it with a host the compiler ships or the
   directory of one (`Package.withHost`); on a script it is a usage error.
-- **A script chooses its host.** `Script.read` reads a script's `::host` and `::install` directives into the
+- **A script chooses its host.** `Script.readFrom` reads a script's `::host` and `::install` directives into the
   entries a manifest's `host` and `dependencies` would be (`Manifest.hostEntry`, `Manifest.dependencyEntries`), so they
   are checked as a manifest's are, with the same errors, at the word each is about. `Package.scriptModules` reads the packages
   they name, the console host when there is no `::host`, into a module table for the script's build
@@ -224,8 +238,10 @@ in progress.
   the console host's is, takes the request from the runtime, calls the handler, and gives the runtime the response; a
   request the runtime wrote wrongly is answered with a 400 without calling the handler. The host imports the
   runtime's own `nanyx:serve`, and `nanyx run` serves any program whose module imports it (`WasmServer.serves`),
-  whatever its host: it compiles the module once, listens on `http://localhost:<port>/` with .NET's `HttpListener`,
-  and answers each request in a store and an instance of its own, on a thread of its own. An instance that traps or
+  whatever its host: it compiles the module once, listens on `http://localhost:<port>/` with .NET's `HttpListener`
+  (`SiteServer.listen`), and answers each request in a store and an instance of its own, on a thread of its own. When it
+  stops it lets go of the listener with `SiteServer.close`, which doesn't fail where, on Linux, disposing of a stopped
+  listener binds its port again and finds it taken. An instance that traps or
   exits without responding is answered with a 500, the reason goes to standard error, and the server carries on.
   It also `use`s a `KeyValue`, declared in the standard library's `nanyx/keyvalue` and re-exported by its prelude, on
   the runtime's `nanyx:keyvalue` (`nanyx.wasi/keyvalue`): the one thing the requests' instances share, which
@@ -442,8 +458,9 @@ in progress.
   the app is built into the server's `out/client`, and `WasmServer.serve`, given it as a `ClientSite`, answers
   `SiteServer.reloadPath` and the timeline's relay without the program and, where the program answers a 404, the client's file with
   `SiteServer.tryAnswer`. A `SourceWatcher` on the client's directories that the server doesn't depend on builds it again
-  while the server serves; the build's number counts the client's builds in the process, so it goes on rising across
-  the restarts of `nanyx run --watch`, and a page reloads after one too.
+  while the server serves; the build's number counts that client's builds in the process, by where it is built, so it
+  goes on rising across the restarts of `nanyx run --watch`, and a page reloads after one too. A build is counted once
+  what it says is written, and another client's build, or `nanyx build`'s, is not counted.
   Under `nanyx run --watch`, a served program isn't restarted but reloaded (`ReloadServer.cs`). `WasmServer.serve` gives
   the watch, through the shell's `ServedReloads`, the `ServedProgram` it serves, and a later run builds the program as
   ever but, finding a server serving, swaps its build in with `ServedProgram.Swap`, which compiles it on the server's

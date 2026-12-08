@@ -428,7 +428,11 @@ type FieldAttribute =
 type TypeDefInfo =
     { Name: string
       Home: ModuleOrigin
+      /// The type's parameters: those its definition writes, `WrittenParameters` of them, then a storage for each field
+      /// declared at a dimension alone, `timeout: Time`, which the type is generic in though it doesn't write it (#3984).
       Parameters: TyVar list
+      /// How many of `Parameters` the definition writes, as a use of the type writes its arguments: the first.
+      WrittenParameters: int
       Underlying: Ty
       /// Declared `protected` or `private`: a nominal type, as opposed to an alias of its shape.
       IsNominal: bool
@@ -629,7 +633,7 @@ type ContextInstance =
 type ProvidedContext = { Context: Ty; Provider: ContextProvider }
 
 /// The module an import brings in: the file it is read from, as its spans name it (a full path, or a standard-library
-/// module's import path, `nanyx/text.nyx`), and the name its `module` line declares, if it has one.
+/// module's import path, `nanyx/string.nyx`), and the name its `module` line declares, if it has one.
 type ImportedFile = { File: string; Name: string option }
 
 /// The doc comments of what a module can name, each with what it documents, recorded when the module is checked: the
