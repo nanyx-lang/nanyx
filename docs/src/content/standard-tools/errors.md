@@ -2497,23 +2497,19 @@ alias, `type Bag.elem = int`. Name it as a type variable is named, but longer: `
 A signature names an associated type bare, as `elem`, where two contexts in its list have one of that name.
 
 ```nanyx
-context Iter(c) = (elem: type, next: c -> #some(elem, c) | #done)
-
-def pick: [Iter(c), Iter(d)] c, d, elem -> elem = { xs, ys, fallback -> fallback }  -- error NYX0266: 'elem' is an associated type of 'Iter(c)' and 'Iter(d)'
+def pick: [Iterable(c), Iterable(d)] c, d, elem -> elem = { xs, ys, fallback -> fallback }  -- error NYX0266: 'elem' is an associated type of 'Iterable(c)' and 'Iterable(d)'
 ```
 
-To fix it, write which one, as the message shows: `Iter(c).elem` or `Iter(d).elem`.
+To fix it, write which one, as the message shows: `Iterable(c).elem` or `Iterable(d).elem`.
 
 # NYX0267: Associated type the context does not have
 
-A constraint fixes an associated type the context doesn't have, as `Iter(c, item = int)`, or one of its members that
-isn't a type, as `Iter(c, next = int)`; or a signature names the associated type of a context it doesn't require, as
-`Iter(d).elem` in a signature whose list has only `Iter(c)`.
+A constraint fixes an associated type the context doesn't have, as `Iterable(c, item = int)`, or one of its members that
+isn't a type, as `Iterable(c, loop = int)`; or a signature names the associated type of a context it doesn't require, as
+`Iterable(d).elem` in a signature whose list has only `Iterable(c)`.
 
 ```nanyx
-context Iter(c) = (elem: type, next: c -> #some(elem, c) | #done)
-
-def total: [Iter(c, item = int)] c -> int = { xs -> 0 }  -- error NYX0267: 'Iter' has none of this name
+def total: [Iterable(c, item = int)] c -> int = { xs -> 0 }  -- error NYX0267: 'Iterable' has none of this name
 ```
 
 To fix it, name an associated type the context declares, or add the context whose associated type the signature

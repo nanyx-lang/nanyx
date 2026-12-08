@@ -287,24 +287,24 @@ type class dictionaries.
 ## Associated types
 
 A context's [associated types](../advanced/contexts#associated-types) are its last parameters, which a signature
-doesn't write. `AssociatedTypes.fs` writes the module that way before inference: `context Iter(c) = (elem: type, ...)`
-declares `Iter(c, elem)` (`TypeDefModifier.AssociatedTypes`, `TypeDefInfo.AssociatedTypes`), `[Iter(c)]` in a
-signature is `[Iter(c, elem)]` over a type variable of the signature named `elem` (or `Iter(c).elem` where another
-context in scope has one of that name), `Iter(c, elem = string)` is `Iter(c, string)`, and a context written as a type,
-as a `use Iter(Bag)(...)` writes it, is given a `_` for each. The type checker then needs little that is new: an
+doesn't write. `AssociatedTypes.fs` writes the module that way before inference: `context Iterable(c) = (elem: type, ...)`
+declares `Iterable(c, elem)` (`TypeDefModifier.AssociatedTypes`, `TypeDefInfo.AssociatedTypes`), `[Iterable(c)]` in a
+signature is `[Iterable(c, elem)]` over a type variable of the signature named `elem` (or `Iterable(c).elem` where another
+context in scope has one of that name), `Iterable(c, elem = string)` is `Iterable(c, string)`, and a context written as a type,
+as a `use Iterable(Bag)(...)` writes it, is given a `_` for each. The type checker then needs little that is new: an
 instance is chosen by the arguments but its associated types, and fixes those (`ContextInstances.nearestOf`); one built
 from attached definitions fixes them by its members' types, as `int.fromString` fixes the `failure` of `FromString(int)`, or by
 an attached alias, `type Bag.elem = int`, and leaving one unfixed or fixing it two ways is an error.
 
 A type is written back for a reader with each associated type it uses bound by name in its context, never bare: a
-signature's `[Iter(c)] c, elem -> elem` is written `[Iter(c, elem = a)] c, a -> a`, as the bare `elem` would read as a
+signature's `[Iterable(c)] c, elem -> elem` is written `[Iterable(c, elem = a)] c, a -> a`, as the bare `elem` would read as a
 type's name. Given the module's type definitions (`Unifier.tyToDisplayStringIn`, `Signatures.typesWithContexts`),
 `Unifier.associatedRenaming` gives a signature's variable named after an associated type, where the type uses it
 elsewhere too, the next Latin letter the type doesn't use, as `displayRenaming` names a variable in `Source`, whatever the
 notation; one inference leaves open is named with the rest, `[Num(α, fraction = β)] α, α -> β`. Each variable gets its
-own name, so two `Iter`s bind two. The printer (`TypePrinting.printTy`) writes each associated argument by name,
-`Iter(c, elem = string)`, but for a variable of that associated type's name, which is then one the type uses nowhere
-else, so it is left out: `[Iter(c)] c -> int`. Source can still write the bare `elem` and `Iter(c).elem`; only the
+own name, so two `Iterable`s bind two. The printer (`TypePrinting.printTy`) writes each associated argument by name,
+`Iterable(c, elem = string)`, but for a variable of that associated type's name, which is then one the type uses nowhere
+else, so it is left out: `[Iterable(c)] c -> int`. Source can still write the bare `elem` and `Iterable(c).elem`; only the
 printed form changes. Hover, the info view (its Context flow too, which names a def's contexts together with its type),
 `nanyx check`, the type lenses, the stdlib reference and the refactorings that write a type do so, and so does a
 diagnostic (`Unifier.messageText`, `Unifier.typeText`): a
@@ -320,14 +320,14 @@ them has one name, `'α' vs '#some(α)'`, and none is written by the number the 
 one type writes it with `typeText`. A variable a signature names keeps its name. `Unifier.tyToString`, which writes
 made-up variables by their numbers, is left for the backend's names and for tests that compare types.
 
-A function's type need not write its associated types, as `elem` in `countAll: [Iter(c)] c -> int`, though its body has
+A function's type need not write its associated types, as `elem` in `countAll: [Iterable(c)] c -> int`, though its body has
 values of them, whose layout depends on what they are. So the type checker records what each one is at each call, by
 the name the callee's signature gives it (`TypedModule.AssociatedArguments`), or, for one the signature fixes,
 `[Iterable(c, elem = int)]`, by the context's name for it, and keeps those names on the variables when the constraints
 are solved (`InferState.AssociatedVariables`). The backend binds the callee's variables of those names, in its body's
 types, in the associated types its own calls pass on and in its context members' types, to them where it specialises
 it (`CoreIrLowerCallee.withAssociatedArguments`), so `countAll` at a `Bag` of ints reads the `int` in
-`#some(elem, c)`, and a member known at the call, such as the generic `list.loop` for `Iterable(list(int))`, is called
+the `elem` its `loop` passes on, and a member known at the call, such as the generic `list.loop` for `Iterable(list(int))`, is called
 at the type the call fixes. A body need have no value of an associated type it passes on: `{ b, e -> b ** e }` on
 `[Num(a)]` passes its `fraction` on to `__pow`, which divides with it. A context member's type that names an
 associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGen.fs`).
@@ -355,7 +355,7 @@ field's own name, it writes `into` wherever the def writes it as a type, in its 
 its value (`type into` among them), as the type variable it is; `into: Type(a)` needs nothing, since `a` is a type
 variable already. The old forms, `type a` as a positional parameter (a `TypeArgument` type, read as `Type(a)`) and
 `into: type` as a named one (written as `into: Type(into)`), still compile for one release, and `TypeArguments.rewrite`
-gives each a warning whose fix rewrites it (NYX0282). `AssociatedTypes` then reads the type in a `type Iter(c).elem` or
+gives each a warning whose fix rewrites it (NYX0282). `AssociatedTypes` then reads the type in a `type Iterable(c).elem` or
 `type elem` as it reads any type written in a def's value, so an associated type is a type argument too. It also reports a type parameter declared wrongly (NYX0270), and
 a `Type` value chosen with `if` or `match` or held in a list with another type's (NYX0272), each read then as the
 first, so that inference has no conflict among them to report again.
