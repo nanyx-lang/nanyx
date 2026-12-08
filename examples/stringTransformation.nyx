@@ -2,10 +2,7 @@
 
 module casing
 
-import (
-  nanyx/string
-  nanyx.regex/regex
-)
+import nanyx.regex/regex
 
 export type Casing = #camel | #pascal | #kebab | #snake | #title | #sentence
 

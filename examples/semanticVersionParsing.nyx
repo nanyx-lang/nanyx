@@ -1,7 +1,5 @@
 module semanticVersion
 
-import nanyx/string
-
 type SemanticVersion = (
   major: int
   minor: int

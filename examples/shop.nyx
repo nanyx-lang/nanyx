@@ -4,10 +4,7 @@ module main
 -- a printed receipt, a stock report with a bar chart, an RPN calculator for the till, and a few
 -- statistics about the day. Everything here runs on the current compiler (`nanyx run shop.nyx`).
 
-import (
-  nanyx/math as math
-  nanyx/string
-)
+import nanyx/math as math
 
 -- Money ------------------------------------------------------------------------------------------
 
