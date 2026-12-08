@@ -217,7 +217,7 @@ and the module. Each scope's heading names it by its code and links to it: the e
 `lambda { message -> … } (line 4)`, or, for a shorthand lambda, as it is written, `lambda { * 2 } (line 4)`; a `for`
 loop's body as the loop is written, `for words | word -> … (line 4)`; a `memory` block by the `Memory` it names,
 `memory { context m -> … } (line 4)`, or `memory { … } (line 4)`; a definition by its name, `def greet`; a type's
-declaration as it is declared, `context Iter(c)`; the module by its name.
+declaration as it is declared, `context Iterable(c)`; the module by its name.
 Click the heading's arrow to open or close a scope. The module starts closed, and so does every scope after the third,
 not counting the messages, the expression or type, and the definition it calls, since the side bar is narrow. A `use` is part of the
 scope it is in.
@@ -260,7 +260,7 @@ view, such as a long parameter's, wraps.
   shows it.
 - **The type**, in place of the expression when the cursor is on a type, or a type is selected. On a type's name, in an
   annotation, a signature or a type's definition, or on the name a declaration declares, the scope is headed as the
-  type is declared, `type Point`, `context Iter` or `dimension Distance`, with its **Definition** as hover writes it,
+  type is declared, `type Point`, `context Iterable` or `dimension Distance`, with its **Definition** as hover writes it,
   linked to where it is declared, and its doc comment; a built-in type such as `int` shows what hover says of it. A
   selected type, such as `list(Point)` in an annotation, is headed by its text, `type list(Point)`, with its **Type** as
   the compiler reads it; the selection is chosen as an expression's is, so `list(` shows nothing. A type variable, such

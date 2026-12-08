@@ -72,7 +72,7 @@ It works, but:
 ```nanyx fragment
 def things: List(any ToString) = [1, "two", 3.5]
 def shapes: List(any [Draw, Area]) = [Circle(radius = 1.0), Square(side = 2.0)]
-def numbers: any Iter(elem = int) = [1, 2, 3]
+def numbers: any Iterable(elem = int) = [1, 2, 3]
 ```
 
 `any C` is a value of some type `t` with a `C(t)` instance. The hidden type is the context's first parameter, so `any`

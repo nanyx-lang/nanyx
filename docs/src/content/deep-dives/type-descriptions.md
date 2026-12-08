@@ -19,7 +19,7 @@ Three problems led here. Code that follows a type's structure (serialisation, eq
 written by hand or built into the compiler. A decoder, `def deserialise: [Decode(a)] string -> a`, mentions its type
 only in its output, so the call site had no good way to say which `a` it wants, as Haskell's `read` and Rust's `parse`
 have none, and where nothing fixed `a` the user got an ambiguity error that is hard to read. And a constraint over
-collections had to carry the element type everywhere, `[Iter(c, a)]`, though it follows from the container. Associated
+collections had to carry the element type everywhere, `[Iterable(c, a)]`, though it follows from the container. Associated
 types ([Contexts](../advanced/contexts#associated-types)) answer the last; type arguments answer the other two. Both are
 the same thing: a record member whose value is a type.
 

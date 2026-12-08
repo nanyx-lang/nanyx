@@ -495,45 +495,57 @@ Where a function's operators don't fit one context, its type lists the contexts 
 
 ## Associated types
 
-A context can have a member whose value is a type, an associated type, written `name: type`. Its other members name it as a type:
+A context can have a member whose value is a type, an associated type, written `name: type`. Its other members name it as a type. The prelude's `Iterable` has one, the type of the elements a collection holds:
 
 ```nanyx fragment
-context Iter(c) = (elem: type, next: c -> #some(elem, c) | #done)
+export context Iterable(c) = (elem: type, loop: [k] (c, ([k] elem -> #continue | r)) -> #done | r)
 ```
 
-The element type follows from the container's, so a function constrains only the container. Without an associated type, it would be a second parameter, `Iter(c, a)`, written in every signature that uses the context.
+The element type follows from the container's, so a function constrains only the container. Without an associated type, it would be a second parameter, `Iterable(c, a)`, written in every signature that uses the context.
 
-A signature names the associated type `Iter(c).elem`, or just `elem` when no other context in the list has one of that name:
+A signature names the associated type `Iterable(c).elem`, or just `elem` when no other context in the list has one of that name:
 
 ```nanyx fragment
-def headOr: [Iter(c)] c, elem -> elem = { items, fallback ->
-  match next(items)
-    | #some(value, _) -> value
+def headOr: [Iterable(c)] c, elem -> elem = { items, fallback ->
+  match loop(items, { x -> #found(x) })
+    | #found(x) -> x
     | #done -> fallback
 }
 
-def firstPair: [Iter(c), Iter(d)] c, d -> #some((Iter(c).elem, Iter(d).elem)) | #none = { xs, ys ->
-  match Iter(c).next(xs), Iter(d).next(ys)
-    | #some(x, _), #some(y, _) -> #some((x, y))
-    | _, _ -> #none
-}
+def firstPair
+  : [Iterable(c), Iterable(d)] c, d -> #some(Iterable(c).elem, Iterable(d).elem) | #none
+  = { xs, ys ->
+    match Iterable(c).loop(xs, { x -> #found(x) }), Iterable(d).loop(ys, { y -> #found(y) })
+      | #found(x), #found(y) -> #some(x, y)
+      | _, _ -> #none
+  }
 ```
 
-When two contexts in the list have one of that name, the bare name is an error (NYX0266) that shows the qualified forms. `Iter(d).elem` where the list doesn't require `Iter(d)`, or a name the context doesn't have, is an error too (NYX0267). An associated type need not be the type of a parameter or of the result, as a context's own parameters must (NYX0236): the instance fixes it, so `def countAll: [Iter(c)] c -> int` is fine.
+When two contexts in the list have one of that name, the bare name is an error (NYX0266) that shows the qualified forms. `Iterable(d).elem` where the list doesn't require `Iterable(d)`, or a name the context doesn't have, is an error too (NYX0267). An associated type need not be the type of a parameter or of the result, as a context's own parameters must (NYX0236): the instance fixes it, so `def countAll: [Iterable(c)] c -> int` is fine.
 
 A constraint fixes an associated type with a named argument, as a call names one:
 
 ```nanyx fragment
-def joinAll: [Iter(c, elem = string)] c -> string = { items ->
-  match next(items)
-    | #some(item, rest) -> item ++ joinAll(rest)
-    | #done -> ""
+def joinAll: [Iterable(c, elem = string)] c -> string = { items ->
+  memory {
+    mut joined = ""
+
+    loop(
+      items
+      { item ->
+        joined := joined ++ item
+        #continue
+      }
+    )
+
+    joined
+  }
 }
 ```
 
-Naming a member the context doesn't have, or one that isn't a type, as in `Iter(c, next = int)`, is NYX0267.
+Naming a member the context doesn't have, or one that isn't a type, as in `Iterable(c, loop = int)`, is NYX0267.
 
-The same form binds an associated type to a type variable, `[Iter(c, elem = a)] c, a -> a`, and that is how hover, the info view, `nanyx check` and the error messages write one that the type uses, so it never reads as a type's name. `headOr` above shows as `[Iter(c, elem = a)] c, a -> a`, its variable the next letter the signature doesn't use, and `def divide = { x, y -> x / y }` as `[Num(α, fraction = β)] α, α -> β`, in the Greek letters of an inferred type. Each associated type gets its own variable, so a type that requires `Iter` twice binds two. One the type doesn't use is left out: `countAll` shows as `[Iter(c)] c -> int`. Only how a type is shown changes: a signature can still write the bare `elem`, or `Iter(c).elem`.
+The same form binds an associated type to a type variable, `[Iterable(c, elem = a)] c, a -> a`, and that is how hover, the info view, `nanyx check` and the error messages write one that the type uses, so it never reads as a type's name. `headOr` above shows as `[Iterable(c, elem = a)] c, a -> a`, its variable the next letter the signature doesn't use, and `def divide = { x, y -> x / y }` as `[Num(α, fraction = β)] α, α -> β`, in the Greek letters of an inferred type. Each associated type gets its own variable, so a type that requires `Iterable` twice binds two. One the type doesn't use is left out: `countAll` shows as `[Iterable(c)] c -> int`. Only how a type is shown changes: a signature can still write the bare `elem`, or `Iterable(c).elem`.
 
 An associated type is one of the function's type variables like any other, so a context the function needs of it is written in its type too. Interpolating an element, comparing two with `==`, adding them with `+` or passing one to a function that requires a context of it needs `ToString(elem)`, `Eq(elem)`, `Add(elem)` or that context in the list, and leaving it out is NYX0205, with a fix that adds it. A function that doesn't write its type infers them, as it does for its other variables.
 
@@ -544,7 +556,7 @@ def iterate: [Iterable(i), ToString(elem), Console] i -> () = { seq ->
 }
 ```
 
-An instance's associated type is what its members' types make it. An instance [synthesized](#context-synthesis) from a type's attached definitions finds `Bag.next` by name, and its type, `Bag -> #some(int, Bag) | #done`, makes the `elem` of `Iter(Bag)` an `int`. An instance a `use` loads is the same, and a `use` can fix one by name too, as in `use Sized(Bag, elem = int)(...)`. Where no member's type mentions an associated type, the type declares it with an alias attached to it:
+An instance's associated type is what its members' types make it. An instance [synthesized](#context-synthesis) from a type's attached definitions finds `Bag.loop` by name, and its type, `[k] Bag, ([k] int -> #continue | r) -> #done | r`, makes the `elem` of `Iterable(Bag)` an `int`. An instance a `use` loads is the same, and a `use` can fix one by name too, as in `use Sized(Bag, elem = int)(...)`. Where no member's type mentions an associated type, the type declares it with an alias attached to it:
 
 ```nanyx fragment
 context Sized(c) = (elem: type, size: c -> int)
@@ -560,7 +572,7 @@ An instance that leaves an associated type unfixed is an error that names the in
 
 Associated types cost nothing at run time: types are erased, and a generic function is specialised at each instance as usual, at its associated types too, though its type needn't write them.
 
-An associated type is also a [type argument](../tour/functions#type-arguments): `type Iter(c).elem`, or `type elem` where the bare name would do in the signature, is a value of type `Type(elem)`, so a generic function can pass its element type on to a function that takes one:
+An associated type is also a [type argument](../tour/functions#type-arguments): `type Iterable(c).elem`, or `type elem` where the bare name would do in the signature, is a value of type `Type(elem)`, so a generic function can pass its element type on to a function that takes one:
 
 ```nanyx fragment
 def describe: [Named(a)] Type(a) -> string = { t -> nameOf(t) }
