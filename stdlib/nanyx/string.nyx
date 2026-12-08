@@ -16,7 +16,7 @@
 
   Every function here is stack-safe: each one that walks a string calls itself only in tail
   position, so it works on a string of any length.
-export module string
+@partial export module string
 
 -- Everything here is written over nine compiler intrinsics: `__nanyx_string_length`,
 -- `__nanyx_string_byte_at`, `__nanyx_string_slice`, `__nanyx_string_from_byte`,

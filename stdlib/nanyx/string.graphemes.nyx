@@ -1,0 +1,251 @@
+@partial module string
+
+-- Grapheme segmentation: where each extended grapheme cluster of a string ends, by the rules of Unicode's UAX #29 at
+-- the version whose tables `string.graphemes.tables.nyx` holds. A grapheme is what a reader takes for one character,
+-- such as "é" written as an `e` and a combining accent, or "👍🏽", an emoji and a skin tone.
+
+--| A code point's Grapheme_Cluster_Break property, as UAX #29 names it. `#lv` and `#lvt` are Hangul syllables.
+type GraphemeBreak =
+  | #other
+  | #cr
+  | #lf
+  | #control
+  | #extend
+  | #zwj
+  | #regionalIndicator
+  | #prepend
+  | #spacingMark
+  | #l
+  | #v
+  | #t
+  | #lv
+  | #lvt
+
+--| A code point's Indic_Conjunct_Break property, which rule GB9c reads.
+type Conjunct = #none | #linker | #consonant | #extend
+
+-- The arithmetic below is on indices and bytes that can't overflow, so it is written with the wrapping and bitwise
+-- intrinsics, which are single instructions, where `+`, `*` and `%` call helpers that check for overflow.
+
+--| The value of the digit at byte `i` of one of the grapheme tables.
+def digitAt: string, int -> int = { table, i ->
+  __nanyx_wrapping_sub(__nanyx_string_byte_at(table, i), 48)
+}
+
+--| The value of the `i`th pair of digits of one of the grapheme tables, the more significant first.
+def twoDigitsAt: string, int -> int = { table, i ->
+  def at = __nanyx_shift_left(i, 1)
+
+  __nanyx_bit_or(
+    __nanyx_shift_left(digitAt(table, at), 5)
+    digitAt(table, __nanyx_wrapping_add(at, 1))
+  )
+}
+
+--| The grapheme class of the code point `cp`. The tables cover planes 0 to 3, then U+E0000 to U+E0FFF; every other code
+  point has the properties of class 0.
+def graphemeClass: int -> int = { cp ->
+  def index = if cp < 0x40000
+    then cp
+    else if cp >= 0xE0000 and cp < 0xE1000 then __nanyx_wrapping_sub(cp, 0xA0000) else -1
+
+  if index < 0 then 0 else
+    def middle = twoDigitsAt(graphemeTop, __nanyx_shift_right(index, 9))
+
+    def leaf = twoDigitsAt(
+      graphemeMiddle
+      __nanyx_bit_or(
+        __nanyx_shift_left(middle, 5)
+        __nanyx_bit_and(__nanyx_shift_right(index, 4), 31)
+      )
+    )
+
+    digitAt(graphemeLeaves, __nanyx_bit_or(__nanyx_shift_left(leaf, 4), __nanyx_bit_and(index, 15)))
+}
+
+--| How many bytes the UTF-8 sequence whose first byte is `lead` has.
+def utf8Length: int -> int = { lead ->
+  if lead < 0xE0 then (if lead < 0x80 then 1 else 2) else if lead < 0xF0 then 3 else 4
+}
+
+--| The six bits that the continuation byte at `at` of `s` holds.
+def continuationBits: string, int -> int = { s, at ->
+  __nanyx_bit_and(__nanyx_string_byte_at(s, at), 0x3F)
+}
+
+--| The code point of a sequence of three continuation bytes or fewer of `s`, from byte `at` up to byte `stop`, after the
+  bits `value` its lead byte gave.
+def continuedFrom: string, int, int, int -> int = { s, at, stop, value ->
+  if at >= stop
+    then value
+    else continuedFrom(
+      s
+      __nanyx_wrapping_add(at, 1)
+      stop
+      __nanyx_bit_or(__nanyx_shift_left(value, 6), continuationBits(s, at))
+    )
+}
+
+--| The code point whose UTF-8 sequence starts at byte `at` of `s` with the byte `lead`, `length` bytes long.
+def codePointFrom: string, int, int, int -> int = { s, at, lead, length ->
+  def bits = if length == 1
+    then lead
+    else if length == 2
+      then __nanyx_bit_and(lead, 0x1F)
+      else if length == 3 then __nanyx_bit_and(lead, 0x0F) else __nanyx_bit_and(lead, 0x07)
+
+  continuedFrom(s, __nanyx_wrapping_add(at, 1), __nanyx_wrapping_add(at, length), bits)
+}
+
+--| Whether `b` is Prepend.
+def isPrepend: GraphemeBreak -> bool = { b ->
+  match b
+    | #prepend -> true
+    | _ -> false
+}
+
+--| Whether `b` is a Regional_Indicator.
+def isRegional: GraphemeBreak -> bool = { b ->
+  match b
+    | #regionalIndicator -> true
+    | _ -> false
+}
+
+--| Where an emoji sequence stands after a code point of class `c`, given where it stood before it, `state`: 1 after an
+  Extended_Pictographic and any Extends after it, 2 after a ZWJ that follows those, and 0 otherwise. Rule GB11 joins an
+  Extended_Pictographic to what is before it at 2.
+def emojiAfter: int, int -> int = { state, c ->
+  if isPictographicClass(c)
+    then 1
+    else if state != 1 then 0 else
+      match breakOfClass(c)
+        | #extend -> 1
+        | #zwj -> 2
+        | _ -> 0
+}
+
+--| Whether a code point of class `c` ends an InCB Linker and any InCB Extends after it, given whether what was before
+  it did, `linked`. Rule GB9c joins an InCB Consonant to what is before it when it does.
+def linkedAfter: bool, int -> bool = { linked, c ->
+  match conjunctOfClass(c)
+    | #linker -> true
+    | #extend -> linked
+    | _ -> false
+}
+
+--| Whether a code point of class `c` is an InCB Consonant.
+def isConsonantClass: int -> bool = { c ->
+  match conjunctOfClass(c)
+    | #consonant -> true
+    | _ -> false
+}
+
+--| Whether rules GB6 to GB8 join a Hangul `after` to the `before` it follows.
+def joinsHangul: GraphemeBreak, GraphemeBreak -> bool = { before, after ->
+  match before
+    | #l ->
+      match after
+        | #l | #v | #lv | #lvt -> true
+        | _ -> false
+    | #lv | #v ->
+      match after
+        | #v | #t -> true
+        | _ -> false
+    | #lvt | #t ->
+      match after
+        | #t -> true
+        | _ -> false
+    | _ -> false
+}
+
+--| Whether UAX #29 breaks between a code point whose Grapheme_Cluster_Break is `before` and one of class `c`, whose
+  Grapheme_Cluster_Break is `after`, when `before` is not CR, LF or Control. `regionals` is how many Regional_Indicators
+  in a row end at the one before, and `emoji` and `linked` are where an emoji sequence and an Indic conjunct stand there
+  (see [`emojiAfter`] and [`linkedAfter`]).
+def breaksAfterOther
+  : GraphemeBreak, GraphemeBreak, int, int, int, bool -> bool
+  = { before, after, c, regionals, emoji, linked ->
+    match after
+      | #cr | #lf | #control -> true -- GB5
+      | #extend | #zwj | #spacingMark -> false -- GB9, GB9a
+      | _ ->
+        -- Joined by GB6, GB7 and GB8 (Hangul), GB9b (Prepend), GB9c (an Indic conjunct) and GB11 (an emoji ZWJ
+        -- sequence); between Regional_Indicators, joined in pairs by GB12 and GB13; and otherwise broken, by GB999.
+        def joined = joinsHangul(before, after) or isPrepend(before) or
+          linked and isConsonantClass(c) or emoji == 2 and isPictographicClass(c)
+
+        if joined
+          then false
+          else if isRegional(before) and isRegional(after)
+            then __nanyx_bit_and(regionals, 1) == 0
+            else true
+  }
+
+--| Whether UAX #29 breaks between a code point whose Grapheme_Cluster_Break is `before` and one of class `c`, whose
+  Grapheme_Cluster_Break is `after` (see [`breaksAfterOther`]).
+def breaksBefore
+  : GraphemeBreak, GraphemeBreak, int, int, int, bool -> bool
+  = { before, after, c, regionals, emoji, linked ->
+    match before
+      | #cr ->
+        match after
+          | #lf -> false -- GB3
+          | _ -> true -- GB4
+      | #lf | #control -> true -- GB4
+      | _ -> breaksAfterOther(before, after, c, regionals, emoji, linked)
+  }
+
+--| The byte at which the grapheme that the code points of `s` before byte `at` are part of ends: `at` itself, or past it.
+  `before` is the Grapheme_Cluster_Break of the code point before `at`, and `regionals`, `emoji` and `linked` are as
+  [`breaksBefore`] takes them. Stack-safe: it calls itself only in tail position.
+def graphemeEndFrom
+  : string, int, GraphemeBreak, int, int, bool -> int
+  = { s, at, before, regionals, emoji, linked ->
+    if at >= string.length(s) then at else
+      def lead = __nanyx_string_byte_at(s, at)
+      def length = utf8Length(lead)
+      def stop = __nanyx_wrapping_add(at, length)
+      def c = graphemeClass(codePointFrom(s, at, lead, length))
+      def after = breakOfClass(c)
+
+      if breaksBefore(before, after, c, regionals, emoji, linked) then at else
+        graphemeEndFrom(
+          s
+          stop
+          after
+          (if isRegional(after) then regionals + 1 else 0)
+          emojiAfter(emoji, c)
+          linkedAfter(linked, c)
+        )
+  }
+
+--| Whether the byte at `at` of `s` is an ASCII character but CR with ASCII, or the end, after it, which makes it a
+  grapheme of its own: only a code point past ASCII extends one, and only an LF joins a CR. The byte after a string's
+  last is 0.
+def isAsciiGrapheme: string, int -> bool = { s, at ->
+  def lead = __nanyx_string_byte_at(s, at)
+  lead < 0x80 and lead != 0x0D and __nanyx_string_byte_at(s, at + 1) < 0x80
+}
+
+--| The byte at which the grapheme of `s` that starts at byte `start` ends, which is where the next one starts, or the
+  length of `s`. `start` must be where a grapheme starts: 0, or where one ends. What the walks over a string's
+  graphemes and `Text` read.
+export def __graphemeEnd: string, int -> int = { s, start ->
+  if start >= string.length(s)
+    then string.length(s)
+    else if isAsciiGrapheme(s, start) then start + 1 else
+      def lead = __nanyx_string_byte_at(s, start)
+      def length = utf8Length(lead)
+      def stop = __nanyx_wrapping_add(start, length)
+      def c = graphemeClass(codePointFrom(s, start, lead, length))
+      def first = breakOfClass(c)
+
+      graphemeEndFrom(
+        s
+        stop
+        first
+        (if isRegional(first) then 1 else 0)
+        emojiAfter(0, c)
+        linkedAfter(false, c)
+      )
+}

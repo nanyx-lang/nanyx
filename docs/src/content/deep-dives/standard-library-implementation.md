@@ -241,5 +241,35 @@ with big integers (`Nanyx.Compiler.Wasm/PowersOfFive.fs`) and places it, 10,416 
 that call the intrinsic (`UsesPowersOfFive` in `CoreIrFacts`), after their other static data, with its address in a
 global. A program that never reads a float doesn't carry it.
 
+Data the library reads a byte at a time can be a string literal instead, which the backend lays out in the module's data
+as it is, a byte for each byte, where an array literal is built by code of about 35 bytes an element
+([#4001](https://github.com/nanyx-lang/nanyx/issues/4001)). The library reads it with `__nanyx_string_byte_at`, which
+copies nothing.
+
+## Unicode data
+
+The grapheme segmenter, in `string.graphemes.nyx` (a fragment of `nanyx/string`), finds where each extended grapheme
+cluster ends by the rules of [UAX #29](https://www.unicode.org/reports/tr29/), GB3 to GB999 with GB9a, GB9b and GB9c, at
+Unicode 18.0.0. `__graphemeEnd(s, start)` gives the byte at which the grapheme that starts at `start` ends; it is
+exported for the library's own walks over graphemes, and its name keeps it out of the reference.
+
+It reads three properties of each code point: its Grapheme_Cluster_Break, whether it is Extended_Pictographic, and its
+Indic_Conjunct_Break, which GB9c reads. The 19 combinations of them that occur are its classes, and a code point's class
+is found through three tables in `string.graphemes.tables.nyx`: a top level for each 512 code points, a middle level for
+each 16, and leaves that give each code point's class. They cover planes 0 to 3 and U+E0000 to U+E0FFF, the tags and
+variation selectors, and every other code point has the properties of an unassigned one. They are string literals of
+digits from `0` to `O`, 11,296 bytes in all, and with the segmenter's code they add about 17.6 KB to a program that finds
+graphemes; a program that doesn't, carries neither.
+
+`stdlib/unicode/generate-graphemes.py` writes the tables from the Unicode data files beside it, in
+`stdlib/unicode/18.0.0`: `GraphemeBreakProperty.txt`, `emoji-data.txt` and `DerivedCoreProperties.txt`, with Unicode's
+license. `GraphemeBreakTest.txt`, Unicode's own test, is there too, and `RunGraphemeBreakTests.fs` checks every case of it.
+To move to a new version, put its files in a directory of its own, change `VERSION` in the script, run it from the
+repository's root, and delete the old directory. It writes the tables as the formatter would.
+
+An ASCII character other than CR, with ASCII after it, is a grapheme of its own, so the segmenter takes it without
+decoding it or reading the tables: about 170 fuel a grapheme of English, against 350 to 1,700 for accented Latin,
+Cyrillic, CJK, Devanagari and emoji, which the same test guards.
+
 Format what you write before committing it: CI fails if any file under `stdlib/` is not formatted (see
 [AGENTS.md](https://github.com/nanyx-lang/nanyx/blob/main/AGENTS.md#nanyx-code)).
