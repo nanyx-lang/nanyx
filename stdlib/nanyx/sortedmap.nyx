@@ -1,6 +1,6 @@
 --| Sorted maps and sets: keys kept in order, with range queries.
 
-  A `SortedMap(k, v)` maps keys to values, as a [`map`](prelude-maps) does, but keeps its keys in
+  A `SortedMap(k, v)` maps keys to values, as a [`Map`](prelude-maps) does, but keeps its keys in
   order, so it also answers questions a hash map can't: the first and last keys
   ([`SortedMap.first`], [`SortedMap.last`]), the nearest key at or below a given one and at or
   above it ([`SortedMap.floor`], [`SortedMap.ceiling`]), the entries whose keys are in an
@@ -668,7 +668,7 @@ export def SortedMap.all: [c] SortedMap(k, v), ([c] k, v -> bool) -> bool = { m,
 }
 
 --| The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
-  the value is `other`'s, as for [`map.union`]. It splits one map at the other's keys and joins the
+  the value is `other`'s, as for [`Map.union`]. It splits one map at the other's keys and joins the
   parts, in time that grows with the smaller's size times the log of how many times larger the
   other is, and little more when their keys fall in separate stretches.
 export def SortedMap.union

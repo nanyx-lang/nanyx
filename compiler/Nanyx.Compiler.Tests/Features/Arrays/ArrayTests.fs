@@ -35,10 +35,10 @@ let ``Arrays have no hash`` () =
     let source =
         """
 import nanyx/collections
-def s = set.fromList([array.fromList([1])])
+def s = Set.fromList([array.fromList([1])])
 """
     let message, at = missingContext (normalized source)
-    Assert.Equal("set.fromList", at)
+    Assert.Equal("Set.fromList", at)
     Assert.Contains("arrays have no hash", message)
 
 [<Fact>]

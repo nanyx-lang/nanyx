@@ -146,7 +146,7 @@ package = (
         id = "duplicateItems"
         title = "Item written twice in a set or map literal"
         severity = #error
-        description = "A set literal with two equal items, such as `[#read, #read]` where a `set` is expected, or a map literal with two equal keys, such as `[\"a\" => 1, \"a\" => 2]`, where the later entry replaces the earlier. Only constants are compared: literals, and tags whose payloads are constants."
+        description = "A set literal with two equal items, such as `[#read, #read]` where a `Set` is expected, or a map literal with two equal keys, such as `[\"a\" => 1, \"a\" => 2]`, where the later entry replaces the earlier. Only constants are compared: literals, and tags whose payloads are constants."
       )
       (
         id = "unmarkedDocExamples"

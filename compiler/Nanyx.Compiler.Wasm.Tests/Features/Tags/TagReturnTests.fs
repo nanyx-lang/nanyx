@@ -45,12 +45,12 @@ let ``The second version calls itself with a tail call, and leaves the payload w
 [<Fact>]
 let ``A map lookup that finds its key allocates nothing for the #some it gives`` () =
     let source =
-        normalized """def keys: map(int, string) = seq[0..99] \seq.fold(map.empty, { m, k -> map.insert(m, k, "v{k}") })
+        normalized """def keys: Map(int, string) = seq[0..99] \seq.fold(Map.empty, { m, k -> Map.insert(m, k, "v{k}") })
 
 def lookedUp: int, int -> int = { n, acc ->
   if n == 0
     then acc
-    else match map.get(keys, n % 100)
+    else match Map.get(keys, n % 100)
       | #some(v) -> lookedUp(n - 1, acc + string.length(v))
       | _ -> lookedUp(n - 1, acc)
 }

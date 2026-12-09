@@ -2,7 +2,7 @@
 /// (#2312, see "Returning a tag without its cell" in docs/src/content/deep-dives/memory-management.md). The second
 /// version returns the tag's code, and leaves the payload of a tag that has one in a global of the payload's WebAssembly
 /// type (see `WasmRuntime.Helpers.returnSlot`), which the caller reads first thing in the arm that matched. So a call
-/// such as `match map.get(m, k) | #some(v) -> ...` allocates no cell for the `#some`. The function itself becomes a
+/// such as `match Map.get(m, k) | #some(v) -> ...` allocates no cell for the `#some`. The function itself becomes a
 /// wrapper that calls its second version and builds the cell, for every other use of it: a call whose result is kept,
 /// passed on or matched otherwise, and a closure over it.
 module internal Transpiler.Wasm.CoreIrTagReturns

@@ -37,7 +37,7 @@ files that do, with whole-module re-exports. `nanyx/collections` re-exports `sta
 facades re-export are plain `module`s, which the library's own files import directly
 ([#2029](https://github.com/nanyx-lang/nanyx/issues/2029)).
 
-`list`, `seq`, `map`, `set`, `Time` and `Instant` are the prelude's, written in its files, since the prelude's code
+`list`, `seq`, `Map`, `Set`, `Time` and `Instant` are the prelude's, written in its files, since the prelude's code
 and theirs use each other and every other module imports the prelude: the prelude re-exporting them from another
 module would be an import cycle. So `nanyx/collections` and `nanyx/time` re-export them from the prelude, selecting
 each by its type, which brings the definitions attached to it, `list.map` with `list`, though the prelude only

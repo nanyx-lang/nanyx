@@ -30,11 +30,11 @@ import nanyx/string
 -- A node: the value of the key that leads to it, if it has one, the node below it for each element
 -- that continues a key, and how many keys it and the nodes below it hold values for. Only the root
 -- of an empty trie holds none.
-type Node(k, v) = #node((#some(v) | #none), map(k, Node(k, v)), int)
+type Node(k, v) = #node((#some(v) | #none), Map(k, Node(k, v)), int)
 
 export type Trie(k, v) = protected Node(k, v)
 
-def emptyNode: Node(k, v) = #node(#none, map.empty, 0)
+def emptyNode: Node(k, v) = #node(#none, Map.empty, 0)
 
 --| How many keys `node` and the nodes below it hold values for.
 def countOf: Node(k, v) -> int = { | #node(_, _, count) -> count }
@@ -61,7 +61,7 @@ def descend
       | [first, ...rest] ->
         def #node(_, children, _) = node
 
-        match map.at(children, first)
+        match Map.at(children, first)
           | #some(child) -> descend(child, rest, [(node, first), ...path], extend)
           | #notFound -> if extend
             then descend(emptyNode, rest, [(node, first), ...path], extend)
@@ -81,8 +81,8 @@ def rebuild
 
         def kept =
           if countOf(node) == 0
-            then map.remove(children, element)
-            else map.insert(children, element, node)
+            then Map.remove(children, element)
+            else Map.insert(children, element, node)
 
         rebuild(#node(own, kept, count + delta), above, delta)
   }
@@ -113,7 +113,7 @@ def nodeAt: [Eq(k), Hash(k)] Node(k, v), list(k) -> #some(Node(k, v)) | #none = 
     | [first, ...rest] ->
       def #node(_, children, _) = node
 
-      match map.at(children, first)
+      match Map.at(children, first)
         | #some(child) -> nodeAt(child, rest)
         | #notFound -> #none
 }
@@ -137,7 +137,7 @@ def collectPairs
         def (#node(own, children, _), reversedPath) = next
 
         def below = list.map(
-          map.toList(children)
+          Map.toList(children)
           { entry -> (entry.1, [entry.0, ...reversedPath]) }
         )
 
@@ -162,7 +162,7 @@ def longestFrom
     match rest
       | [] -> found
       | [first, ...others] ->
-        match map.at(children, first)
+        match Map.at(children, first)
           | #some(child) -> longestFrom(child, others, depth + 1, found)
           | #notFound -> found
   }
@@ -173,7 +173,7 @@ def stringNodeAt: Node(char, v), string, int -> #some(Node(char, v)) | #none = {
   if at >= string.length(key) then #some(node) else
     def #node(_, children, _) = node
 
-    match map.at(children, __stringCharAt(key, at))
+    match Map.at(children, __stringCharAt(key, at))
       | #some(child) -> stringNodeAt(child, key, __stringNextChar(key, at))
       | #notFound -> #none
 }
@@ -190,7 +190,7 @@ def stringLongestFrom
 
     if at >= string.length(key)
       then found
-      else match map.at(children, __stringCharAt(key, at))
+      else match Map.at(children, __stringCharAt(key, at))
         | #some(child) -> stringLongestFrom(child, key, __stringNextChar(key, at), found)
         | #notFound -> found
   }

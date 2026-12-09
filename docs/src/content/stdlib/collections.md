@@ -24,12 +24,12 @@ type, so they come with it:
 | --- | --- | --- |
 | `list(a)` | indexed lists | [lists](./prelude-lists) |
 | `seq(a)` | lazy sequences, ranges among them | [sequences](./prelude-sequences) |
-| `map(k, v)`, `set(a)` | key/value lookup and membership | [maps and sets](./prelude-maps) |
+| `Map(k, v)`, `Set(a)` | key/value lookup and membership | [maps and sets](./prelude-maps) |
 | `Array(a)` | fixed-length arrays read by index in constant time | [array](./array) |
 | `Slice(a)` | views of part of an array, which share its storage | [slice](./slice) |
 | `Stack(a)` | immutable stacks, last in, first out | [stack](./stack) |
 | `Queue(a)` | immutable queues, first in, first out | [queue](./queue) |
 | `Trie(k, v)`, `StringTrie(v)` | maps whose keys are sequences, with prefix queries | [trie](./trie) |
 
-`list`, `seq`, `map` and `set` are in the [prelude](./prelude) too, so they are in scope everywhere without an import.
+`list`, `seq`, `Map` and `Set` are in the [prelude](./prelude) too, so they are in scope everywhere without an import.
 The collections that change in place are in [`nanyx/collections.mutable`](./collections-mutable).

@@ -71,7 +71,7 @@ module internal LambdaArguments =
     /// fit the callee's input, `inputTy`, whose parameters are `paramTys`: at the first argument that does not fit with
     /// those before it, rather than at the whole tuple, `tupleSpan`. When that is a lambda whose result would fit
     /// without an argument before it, the error is that argument's, which fixed the type the lambda's parameters took
-    /// (see `inferTupleItems`) too narrowly: in `map.fold(m, #none, { first, key, w -> if w > 0 then #some(w) else first })`,
+    /// (see `inferTupleItems`) too narrowly: in `Map.fold(m, #none, { first, key, w -> if w > 0 then #some(w) else first })`,
     /// the `#none` (#2452). Only where it is reported changes, not which constraints there are or their order.
     let reportedSpan (state: InferState) (tupleSpan: SourceSpan) (typedItems: TypedExpr list) (paramTys: Ty list) (tupleTy: Ty) (inputTy: Ty) : SourceSpan =
         // A number literal among them that nothing has settled yet is taken to be of its default type, as it is once

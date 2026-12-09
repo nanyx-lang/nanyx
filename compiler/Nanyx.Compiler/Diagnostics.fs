@@ -314,6 +314,9 @@ module DiagnosticCodes =
     /// A sized number type written by the name it had before #3894, as `I32` for `Int32`: a warning for now, to be
     /// `NotABuiltInType` once the published packages that write the former names are republished.
     let FormerSizedNumberName = code 338 "Sized number type written by its former name" Severity.Warning
+    /// `map` or `set` written for `Map` or `Set`, in a type or before a dot: a warning for now, to be an error once the
+    /// published packages that write them are republished (#3920, #4063).
+    let FormerCollectionName = code 339 "Map or set type written by its former name" Severity.Warning
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -354,7 +357,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; FormerSizedNumberName
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; FormerSizedNumberName; FormerCollectionName
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

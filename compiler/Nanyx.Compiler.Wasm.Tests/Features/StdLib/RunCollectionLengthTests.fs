@@ -14,7 +14,7 @@ import nanyx/collections.mutable
 @entry
 def main = {
   def m = ["a" => 1, "b" => 2, "c" => 3]
-  def s = set.fromList([1, 2, 2, 3, 3])
+  def s = Set.fromList([1, 2, 2, 3, 3])
   def sizes = memory {
     def items = MList.empty()
     items += 4
@@ -23,7 +23,7 @@ def main = {
     stack \push("x")
     (MList.length(items), MStack.length(stack))
   }
-  println("{map.length(m)} {set.length(s)} {m \map.length} {s \set.length} {sizes}")
+  println("{Map.length(m)} {Set.length(s)} {m \Map.length} {s \Set.length} {sizes}")
 }
 """
     |> assertRan "3 3 3 3 (2, 1)\n"
