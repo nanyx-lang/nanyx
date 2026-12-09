@@ -182,6 +182,7 @@ let rec internal inferExpr (env: TypeEnv) (state: InferState) (expr: Expression)
                 // function written, which is not called, are not required of it.
                 | Error _ when next.PipeTargets.ContainsKey expr.Id -> Ok next
                 | resolved -> resolved
+                |> Result.map (fun next -> resolveVariableInstances env next expr name (SyntaxTree.nameSpan spanOpt expr))
                 |> Result.bind (fun next -> resolveReferenceInstances env next expr)
                 |> Result.bind (fun next -> localFunctionArguments env next expr)
                 |> Result.bind (fun next ->

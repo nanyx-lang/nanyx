@@ -88,6 +88,10 @@ type LowerInput =
       /// Where a call to the definition of this name, at this node, finds each context member it requires, given the
       /// keys of the members in scope there and of those its callers pass instead (`PassedByCaller`); or why it cannot.
       ContextArguments: string -> NodeId -> Set<ContextMemberKey> -> Set<ContextMemberKey> -> Result<ContextArgument list, string>
+      /// Where the call at this node finds each member of the parameterised contexts its callee's context variables
+      /// stand for there, where the type checker found an instance of one (see `InstanceForVariable`), by the member's key
+      /// at the call's types as this substitution makes them, given the keys of the members in scope there (#4007).
+      VariableArguments: NodeId -> (Ty -> Ty) -> Set<ContextMemberKey> -> Map<ContextMemberKey, ContextArgument>
       /// Where a call through a function value, at this node, finds the member of this name of the context at this place
       /// among those the value's type writes (see `LocalCallees`), given the keys of the members in scope there:
       /// the key of a member in scope, or else where else it is, where the type checker found the context at the call.

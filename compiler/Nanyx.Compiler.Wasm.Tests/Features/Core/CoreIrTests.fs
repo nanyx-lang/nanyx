@@ -394,6 +394,7 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       DefinitionTypes = typed.Types
       ContextParameters = Map.empty
       ContextArguments = fun _ _ _ _ -> Ok []
+      VariableArguments = fun _ _ _ -> Map.empty
       FoundMember = fun _ _ _ _ -> None
       LocalCallees = Map.empty
       ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty }
