@@ -321,16 +321,20 @@ def stepsUpTo
 
 -- The values `offset(first, scale(step, n))` from `n` on, up to the `last`th, which is never past the
 -- end, so none past it is worked out.
-def stepsTo: [Offset(a)] a, delta, int, int -> seq(a) = { first, step, n, last ->
-  Sequence(
-    next = {
-      if n > last then #done else
-        def x = offset(first, scale(step, n))
+def stepsTo
+  : [Offset(a)] a, delta, int, int -> seq(a)
+  = { context f: Offset(a), first, step, n, last ->
+    Sequence(
+      next = {
+        use f
 
-        #next(x, if n == last then seq.empty() else stepsTo(first, step, n + 1, last))
-    }
-  )
-}
+        if n > last then #done else
+          def x = offset(first, scale(step, n))
+
+          #next(x, if n == last then seq.empty() else stepsTo(first, step, n + 1, last))
+      }
+    )
+  }
 
 --| The values of `i` in steps of `step` from its start: `day \by(15min)` is every quarter of an
   hour of an interval of instants, `day`, and `(0.0..1.0) \by(0.1)` is eleven
