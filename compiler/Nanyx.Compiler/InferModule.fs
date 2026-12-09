@@ -13,6 +13,17 @@ open NyxCompiler.Contexts
 open NyxCompiler.ContextInstances
 open NyxCompiler.Infer
 
+/// Where the module's constraints make the annotation's variable `var` some other type, and the code written there,
+/// if it is on one line of `file`, the module's own file (#2835): the constraint that fails once `var` is held to a type
+/// of its own, which nothing else is. `None` where none does, or the code there can't be read, as in another file.
+let private forcedAt (state: InferState) (file: string) (var: TyVar) : (SourceSpan * string) option =
+    let rigid = TyPrimitive $"'{var.Id}"
+    match Solving.unifyFresh ((TyVar var, rigid, Equal, SourceSpan.none) :: Solving.agreeing state.Constraints) with
+    | Error (_, at) when not (SourceSpan.isNone at) && at.File = file && at.End <= state.SourceText.Length ->
+        let written = state.SourceText.Substring(at.Start, at.End - at.Start)
+        if written = "" || written.Contains '\n' then None else Some (at, written)
+    | _ -> None
+
 /// The type variables of a def's annotation are rigid: the body has to work for every type they stand for.
 /// Once the constraints gathered so far are solved, each must still be a variable of its own. One bound to
 /// a concrete type, or to the same type as another of the annotation's variables, means the annotation is
@@ -49,16 +60,28 @@ let private checkAnnotationIsRigid (state: InferState) (name: Identifier) (span:
                         resolved
                         |> List.take index
                         |> List.tryFind (fun (_, otherTy) -> otherTy = ty)
-                        |> Option.map (fun (otherName, _) -> $"'{varName}' would have to be '{otherName}'")
+                        |> Option.map (fun (otherName, _) -> $"'{varName}' would have to be '{otherName}'", None)
                     // What failed to check was reported where it failed: it is not another error here.
                     | concrete when Unifier.holdsError concrete -> None
-                    | concrete -> Some $"'{varName}' would have to be '{Unifier.typeText state.TypeDefs (Unifier.apply displayNames concrete)}'")
+                    | concrete ->
+                        let typeText = Unifier.typeText state.TypeDefs (Unifier.apply displayNames concrete)
+                        match forcedAt state span.File (snd (List.item index vars)) with
+                        | Some (at, written) -> Some ($"'{varName}' would have to be '{typeText}', which '{written}' makes it", Some (at, written, varName, typeText))
+                        | None -> Some ($"'{varName}' would have to be '{typeText}'", None))
                 |> List.choose id
             if problems.IsEmpty then
                 Ok ()
             else
-                let details = Diagnostics.listed problems
-                Error [ Diagnostics.at DiagnosticCodes.AnnotationTooGeneral span $"The annotation of '{name}' is more general than its inferred type, where {details}" |> Diagnostics.about name ]
+                let details = Diagnostics.listed (List.map fst problems)
+                let diagnostic =
+                    Diagnostics.at DiagnosticCodes.AnnotationTooGeneral span $"The annotation of '{name}' is more general than its inferred type, where {details}"
+                    |> Diagnostics.about name
+                let diagnostic =
+                    problems
+                    |> List.choose snd
+                    |> List.fold (fun diagnostic (at, written, varName, typeText) ->
+                        diagnostic |> Diagnostics.withRelated at $"'{written}' makes '{varName}' {MeasuredHelp.withArticle typeText} here") diagnostic
+                Error [ diagnostic ]
 
 /// `item` with the ambient contexts it was inferred to require (`required`, by the def's name) in its annotation, where
 /// it is a def that does not write its type: after the parameterised contexts it was given, or on their own

@@ -1526,7 +1526,16 @@ needs a particular type, or the same type as another variable.
 def same: a -> b = { x -> x }  -- error NYX0202: The annotation of 'same' is more general than its inferred type, where 'b' would have to be 'a'
 ```
 
-To fix it, write the type the body has (here `a -> a`), or leave the annotation out and let the type be inferred.
+Where the body makes a variable a particular type, the message names the code that does, and points at it:
+
+```nanyx
+def divide: [Num(a, fraction = float)] a, a -> a = { x, y -> x / y }  -- error NYX0202: The annotation of 'divide' is more general than its inferred type, where 'a' would have to be 'float', which 'x / y' makes it
+```
+
+`Num`'s `/` gives a `fraction`, a `float` here, so `divide` can't give back an `a`.
+
+To fix it, write the type the body has (here `a -> a`, or `a, a -> float` for `divide`), or leave the annotation out and
+let the type be inferred.
 
 # NYX0203: Non-exhaustive match
 
