@@ -527,8 +527,7 @@
   (func $char_next (param $c i32) (result i32) (local $n_i64 i64)
     local.get $c
     i64.extend_i32_u
-    local.set $n_i64
-    local.get $n_i64
+    local.tee $n_i64
     i64.const 55295
     i64.eq
     (if (result i32)

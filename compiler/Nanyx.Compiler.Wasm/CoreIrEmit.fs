@@ -1510,7 +1510,11 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
         match func.Place, context.ShownFile with
         | Some place, Some shownFile -> [ definitionMarker shownFile place ]
         | _ -> []
-    let bodyCode = defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ] |> String.concat "\n    " |> withoutRepeatedMarkers
+    let bodyCode =
+        defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ]
+        |> String.concat "\n    "
+        |> withoutRepeatedMarkers
+        |> WatPeephole.tidy
     let header =
         [ func.Params |> List.map (fun p -> $"(param ${localName p} {CoreIrLayout.valueType p.Type})") |> String.concat " "
           $"(result {CoreIrLayout.valueType func.Result})"
@@ -1543,7 +1547,7 @@ let emitStart (context: EmitContext) (func: Function) (before: string list) (aft
     let emitter = FunctionEmitter(context)
     emitter.Declared <- declaredLocals func.Body |> List.map fst |> Set.ofList
     let body = emitter.Expand $"{emitter.Sequence false func.Body}\n    {dropValue func.Body.Type}"
-    let bodyCode = before @ emitter.ProbingCopy @ body :: after |> String.concat "\n    " |> withoutRepeatedMarkers
+    let bodyCode = before @ emitter.ProbingCopy @ body :: after |> String.concat "\n    " |> withoutRepeatedMarkers |> WatPeephole.tidy
     let header =
         match localDeclarations (declaredLocals func.Body @ emitter.ExtraLocals) with
         | "" -> ""

@@ -79,6 +79,7 @@
     <Compile Include="CoreIrReach.fs" />
     <Compile Include="CoreIrUnusedRegions.fs" />
     <Compile Include="WatPieces.fs" />
+    <Compile Include="WatPeephole.fs" />
     <Compile Include="CoreIrEmitReads.fs" />
     <Compile Include="CoreIrSplitPoints.fs" />
     <Compile Include="TaskLowering.fs" />
