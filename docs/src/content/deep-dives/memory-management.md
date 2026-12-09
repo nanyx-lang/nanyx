@@ -460,7 +460,10 @@ On the IR, following the paper:
 Steps 1 and 2 are `CoreIrCounting.fs`, run on every function of the module after it is lowered and calls are inlined
 into it ([Inlining](./inlining)), which adds three
 nodes to the IR: `dup x1, ...; e`, `drop x1, ...; e`, and `e then drop x1, ...` (drop once `e` is done).
-`CoreIrDrop.fs` generates the dup and drop function of each type.
+`CoreIrDrop.fs` generates the dup and drop function of each type. A program, a module with a start function, keeps only
+those something calls, from its code, the runtime, the function table or another drop function, with the `retain`,
+`release` and `free` they call (`WatUnreferenced.prune`): hello world has no dup function and no `retain`. A library
+keeps them all, since what embeds it may give up the values its functions return.
 
 - **Every variable owns its reference,** except a parameter its function borrows, a name a pattern binds that the
   arm does not use, and, inside a `for` loop's body or a guard, every variable from outside it. Each instruction
