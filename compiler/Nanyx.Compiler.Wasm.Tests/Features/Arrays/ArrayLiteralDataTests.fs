@@ -27,10 +27,11 @@ let private wasmSize (source: string) = (Transpiler.Wasm.WasmBinary.assemble (tr
 [<Fact>]
 let ``An array literal of 4,000 ints takes about their size in the module, not code for each`` () =
     let many = List.init 4000 (fun index -> index % 256)
-    let grown = wasmSize (tableOf many) - wasmSize (tableOf [ 1; 2 ])
+    // Lowering a literal of thousands of items takes more stack than a test's thread has (#3859).
+    let grown = onLargeStack (fun () -> wasmSize (tableOf many) - wasmSize (tableOf [ 1; 2 ]))
     // 8 bytes for each int, and a little for the data segment's own encoding; each written by code took about 35.
     Assert.InRange(grown, 3998 * 8, 3998 * 9)
-    runSource (tableOf many) |> assertRan $"{List.sum many}\n"
+    onLargeStack (fun () -> runSource (tableOf many)) |> assertRan $"{List.sum many}\n"
 
 [<Fact>]
 let ``The constant items are one memory.copy from the data, and the others are written as they were`` () =

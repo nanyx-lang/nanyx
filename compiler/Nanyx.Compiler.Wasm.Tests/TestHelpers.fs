@@ -923,6 +923,18 @@ and instantiateWatWith (define: Wasmtime.Linker -> unit) (wat: string) (dropped:
     | start -> start.Invoke()
     new WasmProgram(engine, store, instance)
 
+/// `f`'s result, computed on a thread of its own with a stack of 256 MB: for a test that compiles an array literal of
+/// thousands of items, whose lowering takes more stack than a test's thread has (#3859).
+let onLargeStack (f: unit -> 'T) : 'T =
+    let mutable result = Unchecked.defaultof<'T>
+    let mutable failure: exn option = None
+    let thread = Threading.Thread((fun () -> try result <- f () with error -> failure <- Some error), 256 * 1024 * 1024)
+    thread.Start()
+    thread.Join()
+    match failure with
+    | Some error -> raise error
+    | None -> result
+
 /// `source` compiled with memory checks, instantiated and run (see `instantiateWat`).
 let instantiateWasm (source: string) (dropped: Transpiler.Wasm.CoreIr.IrType list) =
     instantiateWat (transpileWatWith checkedOptions source) dropped
