@@ -487,26 +487,9 @@
     i32.load
   )
   (func $__nanyx_string_alloc (param $len i32) (result i32)
-    (local $s i32)
     local.get $len
-    i32.const -2
-    i32.gt_u
-    if
-      i32.const -1
-      call $__nanyx_alloc
-      drop
-    end
-    local.get $len
-    i32.const 1
-    i32.add
     local.get $len
     call $__nanyx_new_object
-    local.tee $s
-    local.get $len
-    i32.add
-    i32.const 0
-    i32.store8
-    local.get $s
   )
   (func $__nanyx_string_concat (param $a i32) (param $b i32) (result i32)
     (local $lenA i32)
@@ -723,12 +706,12 @@
   (type $ctx_fn_2_i32_i64_to_i32 (func (param i32 i64) (result i32)))
   (table $ctx_table 0 funcref)
 
-  (data (i32.const 256) "\00\00\00\00\00\00\00\00\00\00\00\00")
-  (data (i32.const 268) "\00\00\00\00\04\00\00\00[9] \00\00\00\00")
-  (data (i32.const 284) "\00\00\00\00\09\00\00\00xString: \00\00\00")
-  (data (i32.const 304) "\00\00\00\00\0b\00\00\00, yString: \00")
-  (data (i32.const 324) "\00\00\00\00\1c\00\00\00xString: fake, yString: fake\00\00\00\00")
-  (data (i32.const 364) "\00\00\00\00\04\00\00\00fake\00\00\00\00")
+  (data (i32.const 256) "\00\00\00\00\00\00\00\00")
+  (data (i32.const 264) "\00\00\00\00\04\00\00\00[9] ")
+  (data (i32.const 276) "\00\00\00\00\09\00\00\00xString: \00\00\00")
+  (data (i32.const 296) "\00\00\00\00\0b\00\00\00, yString: \00")
+  (data (i32.const 316) "\00\00\00\00\1c\00\00\00xString: fake, yString: fake")
+  (data (i32.const 352) "\00\00\00\00\04\00\00\00fake")
 
   (func $compareStrings__int__string (param $x_i64 i64) (param $y i32) (param $__ctx_Describe_a_describe i32) (param $__ctx_Describe_b_describe i32) (result i32) (local $xString i32) (local $yString i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32)
     local.get $__ctx_Describe_a_describe
@@ -743,10 +726,10 @@
     i32.load
     call_indirect (type $ctx_fn_2)
     local.set $yString
-    i32.const 276
-    i32.const 292
+    i32.const 272
+    i32.const 284
     local.get $xString
-    i32.const 312
+    i32.const 304
     local.get $yString
     call $__nanyx_string_concat
     local.tee $__owned_3
@@ -775,21 +758,21 @@
   )
 
   (func $main (result i32) (local $__owned_0 i32)
-    i32.const 276
-    i32.const 332
+    i32.const 272
+    i32.const 324
     call $__nanyx_string_quote
     local.tee $__owned_0
     call $dbg_str
     local.get $__owned_0
     call $__nanyx_drop_string
-    i32.const 372
-    i32.const 372
+    i32.const 360
+    i32.const 360
     call $__nanyx_string_equals
   )
   (export "main" (func $main))
 
   (func $__lambda_1 (param $__env i32) (param $i_i64 i64) (result i32)
-    i32.const 372
+    i32.const 360
   )
   (export "__lambda_1" (func $__lambda_1))
 
