@@ -758,7 +758,9 @@
   (data (i32.const 284) "\00\00\00\00\05\00\00\00[10] \00\00\00")
   (data (i32.const 300) "\00\00\00\00\05\00\00\00[11] \00\00\00")
   (data (i32.const 316) "\00\00\00\00\05\00\00\00Alice\00\00\00")
-  (data (i32.const 332) "\00\00\00\00\03\00\00\00Bob\00")
+  (data (i32.const 332) "\00\00\00\00\02\00\00\0030\00\00")
+  (data (i32.const 344) "\00\00\00\00\03\00\00\00Bob\00")
+  (data (i32.const 356) "\00\00\00\00\02\00\00\0025\00\00")
 
   (func $printPerson (param $p i32) (result i32) (local $__dbg_value_1_i64 i64) (local $__dbg_value_2_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32)
     i32.const 276
@@ -825,7 +827,7 @@
   )
   (export "printPerson" (func $printPerson))
 
-  (func $main (result i32) (local $p i32) (local $__dbg_value_1__in1_i64 i64) (local $__dbg_value_2__in1_i64 i64) (local $p2 i32) (local $__dbg_value_1__in2_i64 i64) (local $__dbg_value_2__in2_i64 i64) (local $__field_name_15 i32) (local $__field_score_16_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__reuse_1 i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32) (local $__owned_4 i32) (local $__owned_5 i32) (local $__owned_6 i32) (local $__owned_7 i32)
+  (func $main (result i32) (local $p i32) (local $__dbg_value_2__in1_i64 i64) (local $p2 i32) (local $__dbg_value_2__in2_i64 i64) (local $__field_name_15 i32) (local $__field_score_16_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__reuse_1 i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32) (local $__owned_4 i32) (local $__owned_5 i32) (local $__owned_6 i32) (local $__owned_7 i32)
     i32.const 20
     i32.const 1
     call $__nanyx_new_object
@@ -881,25 +883,8 @@
     call $dbg_str
     local.get $__owned_0
     call $__nanyx_drop_string
-    i64.const 30
-    local.set $__dbg_value_1__in1_i64
     i32.const 292
-    i32.const 0
-    local.set $__interp_len
-    local.get $__dbg_value_1__in1_i64
-    i32.const 1
-    call $__nanyx_int_text_length
-    local.get $__interp_len
-    i32.add
-    local.tee $__interp_len
-    call $__nanyx_string_alloc
-    local.tee $__interp_base
-    local.tee $__interp_cursor
-    local.get $__dbg_value_1__in1_i64
-    i32.const 1
-    call $__nanyx_int_text_write
-    local.set $__interp_cursor
-    local.get $__interp_base
+    i32.const 340
     local.tee $__owned_2
     call $dbg_str
     local.get $__owned_2
@@ -934,7 +919,7 @@
     i64.const 25
     i32.const 0
     call $__nanyx_record_set_i64
-    i32.const 340
+    i32.const 352
     i32.const 8
     call $__nanyx_record_set
     i64.const 80
@@ -953,25 +938,8 @@
     call $dbg_str
     local.get $__owned_4
     call $__nanyx_drop_string
-    i64.const 25
-    local.set $__dbg_value_1__in2_i64
     i32.const 292
-    i32.const 0
-    local.set $__interp_len
-    local.get $__dbg_value_1__in2_i64
-    i32.const 1
-    call $__nanyx_int_text_length
-    local.get $__interp_len
-    i32.add
-    local.tee $__interp_len
-    call $__nanyx_string_alloc
-    local.tee $__interp_base
-    local.tee $__interp_cursor
-    local.get $__dbg_value_1__in2_i64
-    i32.const 1
-    call $__nanyx_int_text_write
-    local.set $__interp_cursor
-    local.get $__interp_base
+    i32.const 364
     local.tee $__owned_6
     call $dbg_str
     local.get $__owned_6

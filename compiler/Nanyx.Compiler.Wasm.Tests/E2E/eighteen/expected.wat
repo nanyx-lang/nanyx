@@ -661,13 +661,10 @@
   (data (i32.const 268) "\00\00\00\00\05\00\00\00[11] \00\00\00")
   (data (i32.const 284) "\00\00\00\00\05\00\00\00Hello\00\00\00")
 
-  (func $f__known (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__owned_0 i32) (local $__owned_1 i32)
+  (func $f__known (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__owned_0 i32)
     i32.const 276
     i32.const 292
-    local.tee $__owned_1
     call $__nanyx_string_quote
-    local.get $__owned_1
-    call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
     local.get $__owned_0
@@ -677,24 +674,15 @@
     call $__nanyx_int_add
   )
 
-  (func $main (result i64) (local $x__in1_i64 i64) (local $y__in1_i64 i64) (local $__owned_0 i32) (local $__owned_1 i32)
-    i64.const 3
-    local.set $x__in1_i64
-    i64.const 4
-    local.set $y__in1_i64
+  (func $main (result i64) (local $__owned_0 i32)
     i32.const 276
     i32.const 292
-    local.tee $__owned_1
     call $__nanyx_string_quote
-    local.get $__owned_1
-    call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
     local.get $__owned_0
     call $__nanyx_drop_string
-    local.get $x__in1_i64
-    local.get $y__in1_i64
-    call $__nanyx_int_add
+    i64.const 7
   )
   (export "main" (func $main))
 

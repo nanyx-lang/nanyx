@@ -224,29 +224,6 @@
       i32.load
     end
   )
-  (func $__nanyx_int_add (param $a i64) (param $b i64) (result i64)
-    (local $r i64)
-    local.get $a
-    local.get $b
-    i64.add
-    local.set $r
-    local.get $a
-    local.get $r
-    i64.xor
-    local.get $b
-    local.get $r
-    i64.xor
-    i64.and
-    i64.const 0
-    i64.lt_s
-    if
-      i64.const -9223372036854775808
-      i64.const -1
-      i64.div_s
-      drop
-    end
-    local.get $r
-  )
 
   (func $getOrDefault__int (param $opt i32) (param $default_i64 i64) (result i64) (local $__match_tmp_0 i32) (local $__payload_value_i64 i64) (local $__code_0 i32)
     local.get $opt
@@ -276,10 +253,8 @@
     )
   )
 
-  (func $main (result i64) (local $a_i64 i64)
-    i64.const 42
-    i64.const 99
-    call $__nanyx_int_add
+  (func $main (result i64)
+    i64.const 141
   )
   (export "main" (func $main))
 

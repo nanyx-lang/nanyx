@@ -91,6 +91,13 @@ def x = 10
 x = 20  -- error NYX0001: A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`
 ```
 
+A def written as a function header, as other languages write a function, says how to write it: a function is a lambda
+that a `def` binds.
+
+```nanyx
+def f(a: int) = a + 1  -- error NYX0001: A function is a lambda that a `def` binds, not a name with parameters: write `def f = { a: int -> a + 1 }`
+```
+
 To fix it, write what the message says is expected. When the position is at the end of the file, a bracket or brace
 is usually left open further up. To give a name a new value, bind a new name with `def`, or, inside a `memory` block,
 make it a cell with `mut` and change it with `:=` ([Memory](../advanced/memory)).
@@ -104,7 +111,8 @@ To fix it, check the path given to the command, which is read from the directory
 # NYX0003: Import not found
 
 An import names a file or a module that does not exist. For a file-path import, the path is read from the importing
-file's directory, and `.nyx` is added to it.
+file's directory, and `.nyx` is added to it. The error names the whole path of the file it looked for, as
+`/work/app/helpers.nyx`.
 
 ```nanyx
 import "./helpers" as helpers  -- error NYX0003: There is no file at this path, which is read from the importing file's directory

@@ -17,18 +17,8 @@
   )
   (export "threshold" (func $threshold))
 
-  (func $main__build (result i64) (local $x__in1_i64 i64)
-    i64.const 15
-    i64.const 10
-    i64.ge_s
-    (if (result i64)
-      (then
-        i64.const 1
-      )
-      (else
-        i64.const 0
-      )
-    )
+  (func $main__build (result i64)
+    i64.const 1
   )
 
   (func $main (result i64)

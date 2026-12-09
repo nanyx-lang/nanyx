@@ -662,13 +662,10 @@
     local.get $p
   )
 
-  (func $__nanyx_start (local $__owned_0 i32) (local $__owned_1 i32)
+  (func $__nanyx_start (local $__owned_0 i32)
     i32.const 276
     i32.const 292
-    local.tee $__owned_1
     call $__nanyx_string_quote
-    local.get $__owned_1
-    call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
     local.get $__owned_0
