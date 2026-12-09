@@ -67,14 +67,16 @@ def run: int -> int = { n -> total(list.map(nums(n, []), { i -> "a fairly long s
 // A block too big for a size class goes on the large list, but `free` finds the free blocks either side of it by the
 // size words at their ends (boundary tags), so it never walks the list (#1614). Each string here is built between two
 // list cells, and the list is reversed in place, so that the strings are freed lowest first, none of them next to
-// another: in a list kept in address order, each would have been put after all the others.
+// another: in a list kept in address order, each would have been put after all the others. Each string's number has
+// six digits, so that every block is the same size: the test counts freeing, and `alloc`'s first fit on the large list
+// walks past every free block too small for it, as one of 276 bytes would past those of 272.
 
 [<Fact>]
 let ``Heap reuse - dropping eighty thousand strings of 300 bytes, apart, takes work in proportion to their number`` () =
     let source =
         normalized
             """def line: int -> string = { n ->
-  "string {n}: this string is padded out past the largest size class, so that freeing it puts it on the list of large blocks, not a list of its own size; the list is long, as none of these strings is next to another, and each would have been put after all the others"
+  "string {n + 100000}: this string is padded out past the largest size class, so that freeing it puts it on the list of large blocks, not a list of its own size; the list is long, as none of these strings is next to another, and each would have been put after all the others"
 }
 def strings: int, list(string) -> list(string) = { n, acc ->
   if n == 0 then acc else strings(n - 1, [line(n), ...acc])

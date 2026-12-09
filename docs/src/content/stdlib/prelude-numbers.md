@@ -96,13 +96,18 @@ context Offset(a) = (
   delta: type
   offset: a, delta -> a
   scale: delta, int -> delta
+  stepsWithin: a, delta, a -> int
 )
 ```
 
 The values of type `a` that a difference moves: `offset(x, d)` is `x` moved by `d`, a `delta`,
-and `scale(d, n)` is `d` taken `n` times. A number is moved by a number and an `Instant` by a
-`Time`, so an interval of either can be counted through in steps. A type gets one by attaching
-the two members, `def Day.offset = ...` and `def Day.scale = ...`.
+`scale(d, n)` is `d` taken `n` times, and `stepsWithin(x, d, limit)`, for a `d` that moves
+forward, is how many whole steps of `d` from `x` stay at or before `limit`: the largest `n` with
+`offset(x, scale(d, n))` at or before it, or -1 when `limit` is before `x`. It is worked out
+without moving past `limit`, so it can't overflow where the values in between don't. A number is
+moved by a number and an `Instant` by a `Time`, so an interval of either can be counted through in
+steps. A type gets one by attaching the three members, `def Day.offset = ...`,
+`def Day.scale = ...` and `def Day.stepsWithin = ...`.
 
 ## `Num`
 
@@ -197,6 +202,17 @@ def int.scale: int, int -> int
 ```
 
 `d` taken `times` times: `d * times`.
+
+## `int.stepsWithin`
+
+```nanyx fragment
+def int.stepsWithin: int, int, int -> int
+```
+
+How many whole steps of `d`, above 0, from `x` stay at or before `limit`: `(limit - x) // d`,
+or -1 when `limit` is before `x`. It is worked out in two parts when `x` is negative and `limit`
+isn't, so that it doesn't overflow however far apart they are, and it is `int.maxValue` when the
+steps are more than that. `int`'s [`Offset`](#offset).
 
 ## `` int.`*` ``
 
@@ -358,6 +374,16 @@ def float.scale: float, int -> float
 ```
 
 `d` taken `times` times: `d * times`, so a step taken ten times is ten steps, with one rounding.
+
+## `float.stepsWithin`
+
+```nanyx fragment
+def float.stepsWithin: float, float, float -> int
+```
+
+How many whole steps of `d`, above 0, from `x` stay at or before `limit`, the `n`th step at
+`x + d * n`, as [`float.offset`](#floatoffset) and [`float.scale`](#floatscale) work it out; -1 when `limit` is before `x`,
+and `int.maxValue` when the steps are more than that. `float`'s [`Offset`](#offset).
 
 ## `` float.`*` ``
 

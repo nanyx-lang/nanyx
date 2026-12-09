@@ -107,7 +107,6 @@ and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues
 | Issue | What | Stage |
 |---|---|---|
 | [#2193](https://github.com/nanyx-lang/nanyx/issues/2193) | Which core functions `Stack`, `Queue` and the tries get | Planning |
-| [#3995](https://github.com/nanyx-lang/nanyx/issues/3995) | The sorted set's `union`, `intersection` and `difference` on split and join | Ready |
 
 # More data structures
 
@@ -123,12 +122,6 @@ on it (a finger tree's own type waits on [Nested types](nested-types)), an inter
 more they get is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`. `SortedMap` and
 `SortedSet` have what `map` and `set` have of it but `filterMap`, `select` and `selectOne`, and `SortedSet` has `at`,
 by position.
-
-What is open on the sorted map and set:
-
-- **`union`, `intersection` and `difference` insert the smaller into the larger.** Splitting and joining trees would
-  do them in time that grows with the smaller's size times the log of the larger's over it
-  ([#3995](https://github.com/nanyx-lang/nanyx/issues/3995)).
 
 # Open questions
 

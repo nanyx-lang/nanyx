@@ -226,8 +226,10 @@ module internal ModuleLinking =
     /// set's `toList`, and the functions that convert one's store, which the backend calls to read one, as `dbg` does,
     /// or to box one for its type's description, where nothing names them (see `Maps.toList` and `Maps.convertedStore`),
     /// and, in a program with measured values, `printers`, the functions `dbg` writes one with (see
-    /// `MeasuredText.printerFunctions`), a dimension's attached `toString` among them.
-    let internal reachedItems (instances: Map<NodeId, ContextInstance option list>) (own: Module) (exported: string list) (printers: string list) (inlined: TopLevelItem list) : TopLevelItem list =
+    /// `MeasuredText.printerFunctions`), a dimension's attached `toString` among them. A member access `x.m` keeps every
+    /// attached `X.m`, since what `x` is isn't known for a definition inlined, but for one in `own` that `readsField`
+    /// says the type checker read as a record's field (#3634).
+    let internal reachedItems (instances: Map<NodeId, ContextInstance option list>) (readsField: Expression -> bool) (own: Module) (exported: string list) (printers: string list) (inlined: TopLevelItem list) : TopLevelItem list =
         let bodies =
             inlined
             |> List.choose (function
@@ -258,10 +260,23 @@ module internal ModuleLinking =
         let isAttached (name: string) =
             let qualifier = name.Substring(0, name.LastIndexOf '.')
             TypeResolution.isBuiltInTypeName qualifier || typeNames.Contains qualifier
+        // The names `value` refers to, less the `.m` of each member access `readsField` says reads a record's field,
+        // unless another access in it names `.m` too: a field read names no attached definition, so it doesn't keep
+        // every `X.m` (#3634).
+        let ownReferences (value: Expression) =
+            let accesses =
+                SyntaxTree.expressionsWithin value
+                |> List.choose (fun within ->
+                    match within.Kind with
+                    | MemberAccess(_, memberName, _) -> Some (readsField within, $".{memberName}")
+                    | _ -> None)
+            let named (field: bool) = accesses |> List.filter (fst >> (=) field) |> List.map snd |> Set.ofList
+            let fieldsOnly = Set.difference (named true) (named false)
+            SyntaxTree.referencedNames value |> List.filter (fieldsOnly.Contains >> not)
         let rootNames =
             own
             |> List.collect (function
-                | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) -> SyntaxTree.referencedNames value @ synthesizedMembersIn instances value
+                | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) -> ownReferences value @ synthesizedMembersIn instances value
                 | _ -> [])
         let isReferenced (referenced: Set<string>) (name: string) =
             referenced.Contains name
