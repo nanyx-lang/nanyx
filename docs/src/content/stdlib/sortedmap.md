@@ -314,8 +314,9 @@ def SortedMap.union: [Ord(k)] SortedMap(k, v), SortedMap(k, v) -> SortedMap(k, v
 ```
 
 The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
-the value is `other`'s, as for [`map.union`](prelude-maps#mapunion). The smaller map's entries are inserted into the
-larger's.
+the value is `other`'s, as for [`map.union`](prelude-maps#mapunion). It splits one map at the other's keys and joins the
+parts, in time that grows with the smaller's size times the log of how many times larger the
+other is, and little more when their keys fall in separate stretches.
 
 ## `` SortedMap.`==` ``
 
@@ -569,7 +570,8 @@ Whether every element of `s` passes `test`.
 def SortedSet.union: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a)
 ```
 
-The elements of `s` and those of `t`. The smaller set's are inserted into the larger.
+The elements of `s` and those of `t`, in time that grows with the smaller's size times the log
+of how many times larger the other is, as for [`SortedMap.union`](#sortedmapunion).
 
 ## `SortedSet.intersection`
 
@@ -577,7 +579,7 @@ The elements of `s` and those of `t`. The smaller set's are inserted into the la
 def SortedSet.intersection: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a)
 ```
 
-The elements of `s` that are also in `t`.
+The elements of `s` that are also in `t`, in time that grows as for [`SortedSet.union`](#sortedsetunion).
 
 ## `SortedSet.difference`
 
@@ -585,7 +587,8 @@ The elements of `s` that are also in `t`.
 def SortedSet.difference: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a)
 ```
 
-The elements of `s` that are not in `t`.
+The elements of `s` that are not in `t`, in time that grows as for [`SortedSet.union`](#sortedsetunion), so a
+small `s` costs little however large `t` is.
 
 ## `SortedSet.isSubset`
 
