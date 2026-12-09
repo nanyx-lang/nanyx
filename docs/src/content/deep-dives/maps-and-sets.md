@@ -13,11 +13,14 @@ the official linter's [`duplicateItems`](../standard-tools/official-linter#item-
 
 # How it works
 
-- **The types.** `Map(k, v)` and `Set(a)` are types the compiler knows, as it knows `list(a)`, by those names
-  (`Nanyx.Compiler/Maps.fs` and `Sets.fs`), which the prelude's functions are attached to. They have no lowercase
-  alias: `map` and `set` in a type or before a dot are `NYX0114`, with a fix that writes `Map` or `Set`
-  (`BuiltinTypeNames.fs`). A type's description still tags one `map` or `set` (`TypeValues.collectionDescriptions`):
-  that is the tag of a `match` on a type, not a type's name.
+- **The types.** `Map(k, v)` and `Set(a)` are types the compiler knows, as it knows `list(a)`. It works with them as
+  `map` and `set` (`Nanyx.Compiler/Maps.fs` and `Sets.fs`), the names the prelude's functions are attached to, and
+  `BuiltinTypeNames.fs` reads `Map` and `Set` as those, as it reads `List` as `list`, so a module's own `type Map` is
+  still a type of its own; the type printer writes them `Map` and `Set` (`TypePrinting.fs`). `map` and `set` written in
+  a type or before a dot are deprecated, `NYX0338`, a warning with a fix that writes `Map` or `Set`, and still mean the
+  types, so that packages published with them keep compiling
+  ([#3920](https://github.com/nanyx-lang/nanyx/issues/3920)). A type's description tags one `map` or `set`
+  (`TypeValues.collectionDescriptions`), the tag of a `match` on a type.
 - **Literals.** `[k => v, ...]` with no other expected type is a map: the parser makes it a call to the prelude's
   `__map` with the list of the entries as tuples, `__map([(k, v), ...])` (`MapSyntax` in
   `Nanyx.Parser/ExpressionSyntax.fs`), so the type checker and the backend see an ordinary call. A set literal, or a map

@@ -315,7 +315,7 @@ def SortedMap.union: [Ord(k)] SortedMap(k, v), SortedMap(k, v) -> SortedMap(k, v
 ```
 
 The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
-the value is `other`'s, as for [`Map.union`](prelude-maps#mapunion). The smaller map's entries are inserted into the
+the value is `other`'s, as for `Map.union`. The smaller map's entries are inserted into the
 larger's.
 
 ## `` SortedMap.`==` ``

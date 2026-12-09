@@ -8,15 +8,19 @@ open NyxCompiler.ExpressionRewrites
 /// them, before the dot of an attached definition (`def Utf8String.trim` is `def string.trim`) as in a type
 /// (`List(I64)` is `list(int)`). The compiler works with the alias, so it prints `list(string)`: this pass writes each
 /// type's name as its alias before inference (#692). `Int`, `Float`, `Bool` and `String` are not types, and are an
-/// error with a fix that writes `int`, `float`, `bool` and `string`. `Map` and `Set` have no alias: `map` and `set`,
-/// which were theirs, are an error in a type or before a dot, with a fix that writes `Map` or `Set` (#3920). The type of `()` is written `()`: `unit` and `Unit` in a type are an
-/// error with a fix that writes it (#2630).
+/// error with a fix that writes `int`, `float`, `bool` and `string`. `Map` and `Set` are written only so, and printed
+/// so, though the compiler works with `map` and `set` (`Maps.typeName`, `Sets.typeName`), as it does `list` for `List`:
+/// `map` and `set` written in a type or before a dot are deprecated, a warning with a fix that writes `Map` or `Set`,
+/// and still mean the type, so that packages published with them keep compiling (#3920). The type of `()` is written
+/// `()`: `unit` and `Unit` in a type are an error with a fix that writes it (#2630).
 module internal BuiltinTypeNames =
     /// Each built-in type's name and the alias the compiler works with.
     let private aliases =
         Map.ofList
             [ "Utf8String", "string"
               "List", Lists.typeName
+              "Map", Maps.typeName
+              "Set", Sets.typeName
               "Array", Arrays.typeName
               "I64", "int"
               "F64", "float"
@@ -33,17 +37,19 @@ module internal BuiltinTypeNames =
     /// Each spelling that is not a type and the alias to write instead.
     let private notTypes = Map.ofList [ "Int", "int"; "Float", "float"; "Bool", "bool"; "Char", Chars.name; "String", "string" ]
 
-    /// The aliases `Map` and `Set` had, each with the type's name to write instead. Only a type, or the type before a
-    /// dot, is reported: `map` and `set` on their own are values' names, as `list.map` is.
-    let private retired = Map.ofList [ "map", Maps.typeName; "set", Sets.typeName ]
+    /// The deprecated lowercase names of `Map` and `Set`, each with the name to write instead. Only a type, or the type
+    /// before a dot, is reported: `map` and `set` on their own are values' names, as `list.map` is.
+    let private deprecated = Map.ofList [ Maps.typeName, "Map"; Sets.typeName, "Set" ]
 
     /// The error for `written`, which is not a type, at `span`, with the fix that writes `alias`.
     let private error (span: SourceSpan) (written: string) (alias: string) : Diagnostic =
-        let message =
-            if retired.ContainsKey written then $"The built-in type is written '{alias}', not '{written}'"
-            else $"A built-in type's name is in lower case: write '{alias}'"
-        { (Diagnostics.at DiagnosticCodes.NotABuiltInType span message |> Diagnostics.about written) with
+        { (Diagnostics.at DiagnosticCodes.NotABuiltInType span $"A built-in type's name is in lower case: write '{alias}'" |> Diagnostics.about written) with
             Fixes = [ { Title = $"Write `{alias}`"; Edits = [ { Span = span; NewText = alias } ] } ] }
+
+    /// The warning for `written`, a deprecated name of `name`, at `span`, with the fix that writes `name`.
+    let private deprecation (span: SourceSpan) (written: string) (name: string) : Diagnostic =
+        { (Diagnostics.at DiagnosticCodes.DeprecatedTypeName span $"The built-in type is written '{name}': '{written}' is deprecated, and will be an error" |> Diagnostics.about written) with
+            Fixes = [ { Title = $"Write `{name}`"; Edits = [ { Span = span; NewText = name } ] } ] }
 
     /// The names `()`'s type is not written by, though the compiler calls it `unit`.
     let private unitNames = set [ "unit"; "Unit" ]
@@ -73,8 +79,8 @@ module internal BuiltinTypeNames =
                 | _ -> [])
         let own = Set.ofList (ownTypeNames module')
         // `map` and `set` where the module declares a value of that name, which before a dot in an expression may be
-        // that value, as `set` is in `{ set -> set.length }`: there they are left as written (#3920).
-        let boundRetired =
+        // that value, as `set` is in `{ set -> set.length }`: there they are not reported (#3920).
+        let boundDeprecated =
             declared
             |> Map.toSeq
             |> Seq.filter (fun ((_, declarer), _) ->
@@ -85,16 +91,19 @@ module internal BuiltinTypeNames =
                 | _ -> false)
             |> Seq.collect snd
             |> Seq.map fst
-            |> Seq.filter retired.ContainsKey
+            |> Seq.filter deprecated.ContainsKey
             |> Set.ofSeq
         // The alias `written` at `span` stands for, reporting it if it is not a type; `inExpression` when it is
         // written before a dot in an expression.
         let tryAliasIn (inExpression: bool) (span: SourceSpan) (written: string) =
-            if own.Contains written || (inExpression && boundRetired.Contains written) then
+            if own.Contains written || (inExpression && boundDeprecated.Contains written) then
+                None
+            else if deprecated.ContainsKey written then
+                // Reported, and left as it is, since it is the name the compiler works with.
+                errors.Add(deprecation span written deprecated.[written])
                 None
             else
-                let notType = notTypes |> Map.tryFind written |> Option.orElse (retired |> Map.tryFind written)
-                match aliases |> Map.tryFind written |> Option.orElse (libraryAliases |> Map.tryFind written), notType with
+                match aliases |> Map.tryFind written |> Option.orElse (libraryAliases |> Map.tryFind written), notTypes |> Map.tryFind written with
                 | Some alias, _ -> Some alias
                 | None, Some alias ->
                     errors.Add(error span written alias)

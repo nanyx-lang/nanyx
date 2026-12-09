@@ -311,6 +311,8 @@ module DiagnosticCodes =
     /// A lazy value whose function can reach the lazy value itself, which would hold the cell that holds it (see
     /// `LazyCycles`).
     let LazySelfReference = code 337 "Lazy value that refers to itself" Severity.Error
+    /// `map` or `set` written for `Map` or `Set`, in a type or before a dot: deprecated, to be an error later (#3920).
+    let DeprecatedTypeName = code 338 "Deprecated name of a built-in type" Severity.Warning
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -351,7 +353,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; DeprecatedTypeName
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

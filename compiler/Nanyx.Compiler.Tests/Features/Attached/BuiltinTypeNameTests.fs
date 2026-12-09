@@ -133,22 +133,32 @@ let ``An error for Int is the only one when the alias would check`` () =
     Assert.Equal("A built-in type's name is in lower case: write 'int'", diagnostic.Message)
 
 [<Fact>]
-let ``map and set are not types, and the fix writes Map or Set`` () =
+let ``map and set are deprecated names of Map and Set, a warning whose fix writes Map or Set`` () =
     let source =
         """def Map.twice = { (m: Map(string, int)) -> m }
 def map.size = { (m: Map(string, int)) -> Map.length(m) }
 def m: map(string, int) = ["a" => 1]
 def s: set(int) = [1]
-def e = set.fromList([1])""".ReplaceLineEndings "\n"
+def e = set.fromList([1])
+def n = map.size(m)""".ReplaceLineEndings "\n"
+    let result = Compiler.compile source
+    Assert.DoesNotContain(result.Diagnostics, fun diagnostic -> diagnostic.Severity = Severity.Error)
+    let deprecated =
+        result.Diagnostics
+        |> List.filter (fun diagnostic -> diagnostic.Code = DiagnosticCodes.DeprecatedTypeName.Code)
+        |> List.map (fun diagnostic ->
+            Assert.Equal(Severity.Warning, diagnostic.Severity)
+            let span = diagnostic.Span.Value
+            source.Substring(span.Start, span.End - span.Start), applyFix source (List.exactlyOne diagnostic.Fixes))
     Assert.Equal<(string * string) list>(
         [ "map", source.Replace("def map.size", "def Map.size")
           "map", source.Replace(": map(string, int) =", ": Map(string, int) =")
           "set", source.Replace(": set(int)", ": Set(int)")
-          "set", source.Replace("set.fromList", "Set.fromList") ],
-        notTypes source)
+          "set", source.Replace("set.fromList", "Set.fromList")
+          "map", source.Replace("map.size(m)", "Map.size(m)") ],
+        deprecated)
     let diagnostic = Assert.Single((Compiler.compile "def s: set(int) = [1]").Diagnostics)
-    Assert.Equal(DiagnosticCodes.NotABuiltInType.Code, diagnostic.Code)
-    Assert.Equal("The built-in type is written 'Set', not 'set'", diagnostic.Message)
+    Assert.Equal("The built-in type is written 'Set': 'set' is deprecated, and will be an error", diagnostic.Message)
 
 [<Fact>]
 let ``Map and Set are what the compiler works with and prints`` () =
@@ -158,7 +168,7 @@ let ``Map and Set are what the compiler works with and prints`` () =
 
 [<Fact>]
 let ``A value named map or set is the value before a dot`` () =
-    compileClean "def size = { (set: Set(int)) -> set.length }\ndef keys = { (map: Map(string, int)) -> map.length }" |> ignore
+    compileClean "def size = { (set: (length: int)) -> set.length }\ndef keys = { (map: (count: int)) -> map.count }" |> ignore
     compileClean "def map = (length = 2)\ndef n = map.length" |> ignore
 
 [<Fact>]

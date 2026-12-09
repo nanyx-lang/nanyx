@@ -48,122 +48,122 @@ A set's elements need an `Eq` and a `Hash` of their type, as a map's keys do, so
 
 <!-- The reference below is generated from the doc comments in stdlib/ and packages/ by `nanyx stdlib-docs`: edit those, not this. -->
 
-## `Map.empty`
+## `map.empty`
 
 ```nanyx fragment
-def Map.empty: Map(k, v)
+def map.empty: Map(k, v)
 ```
 
 The map with no keys. `[]` where a map is expected is this map.
 
-## `Map.fromList`
+## `map.fromList`
 
 ```nanyx fragment
-def Map.fromList: [Eq(k), Hash(k)] list((k, v)) -> Map(k, v)
+def map.fromList: [Eq(k), Hash(k)] list((k, v)) -> Map(k, v)
 ```
 
 The map holding each of `entries`, in order: of two entries with the same key, the later wins.
 
-## `Map.fromArray`
+## `map.fromArray`
 
 ```nanyx fragment
-def Map.fromArray: [Eq(k), Hash(k)] array((k, v)) -> Map(k, v)
+def map.fromArray: [Eq(k), Hash(k)] array((k, v)) -> Map(k, v)
 ```
 
 The map holding each of `entries`, in order: of two entries with the same key, the later wins.
 What a literal builds a map with where a map is expected, as `[]` is, or written `Map[...]`.
 
-## `Map.fromSeq`
+## `map.fromSeq`
 
 ```nanyx fragment
-def Map.fromSeq: [Eq(k), Hash(k), c] ([c] seq((k, v))) -> Map(k, v)
+def map.fromSeq: [Eq(k), Hash(k), c] ([c] seq((k, v))) -> Map(k, v)
 ```
 
 The map holding each of the entries of `s`, pulled now, in order: of two entries with the same
 key, the later wins, as in [`Map.fromList`](#mapfromlist). It requires the contexts the sequence's steps do.
 
-## `Map.build`
+## `map.build`
 
 ```nanyx fragment
-def Map.build: [Eq(k), Hash(k), c] ([c, Emit((k, v))] () -> ()) -> Map(k, v)
+def map.build: [Eq(k), Hash(k), c] ([c, Emit((k, v))] () -> ()) -> Map(k, v)
 ```
 
 The map of the entries `block` emits, through `Emit`: `Map.build { emit(("a", 1)) }`. Of two
 entries with the same key, the later wins. The same as `list.build(block) \Map.fromList`.
 
-## `Map.toList`
+## `map.toList`
 
 ```nanyx fragment
-def Map.toList: Map(k, v) -> list((k, v))
+def map.toList: Map(k, v) -> list((k, v))
 ```
 
 The entries of `m`, each a key and its value, in the order of their keys' hashes: an order that
 is the same for two maps with the same keys, however they were built, but that a program should
 not rely on. Sort the list for an order of your own: `Map.toList(m) \list.sortBy { entry -> entry.0 }`.
 
-## `Map.toSeq`
+## `map.toSeq`
 
 ```nanyx fragment
-def Map.toSeq: Map(k, v) -> seq((k, v))
+def map.toSeq: Map(k, v) -> seq((k, v))
 ```
 
 The entries of `m` as a sequence of key-value pairs, in the order [`Map.toList`](#maptolist) gives them.
 
-## `Map.loop`
+## `map.loop`
 
 ```nanyx fragment
-def Map.loop: [c] Map(k, v), ([c] (k, v) -> #continue | r) -> #done | r
+def map.loop: [c] Map(k, v), ([c] (k, v) -> #continue | r) -> #done | r
 ```
 
 `f` called on each entry of `m`, in the order [`Map.toList`](#maptolist) gives them, until it gives something
 other than `#continue`, which is the result; `#done` when it reaches the end. A map is
 `Iterable` by it.
 
-## `Map.at`
+## `map.at`
 
 ```nanyx fragment
-def Map.at: [Eq(k), Hash(k)] Map(k, v), k -> #some(v) | #notFound
+def map.at: [Eq(k), Hash(k)] Map(k, v), k -> #some(v) | #notFound
 ```
 
 The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
 
-## `Map.get`
+## `map.get`
 
 ```nanyx fragment
-def Map.get: [Eq(k), Hash(k)] Map(k, v), k -> #some(v) | #notFound
+def map.get: [Eq(k), Hash(k)] Map(k, v), k -> #some(v) | #notFound
 ```
 
 [`Map.at`](#mapat), by the name it had before. It goes once the packages that still call it, `nanyx.json` and
 `nanyx.redis`, are published again calling `Map.at` ([#3530](https://github.com/nanyx-lang/nanyx/issues/3530)).
 
-## `Map.containsKey`
+## `map.containsKey`
 
 ```nanyx fragment
-def Map.containsKey: [Eq(k), Hash(k)] Map(k, v), k -> bool
+def map.containsKey: [Eq(k), Hash(k)] Map(k, v), k -> bool
 ```
 
 Whether `m` holds a value for `key`.
 
-## `Map.insert`
+## `map.insert`
 
 ```nanyx fragment
-def Map.insert: [Eq(k), Hash(k)] Map(k, v), k, v -> Map(k, v)
+def map.insert: [Eq(k), Hash(k)] Map(k, v), k, v -> Map(k, v)
 ```
 
 `m` with `key` holding `value`, in place of any value it held before.
 
-## `Map.remove`
+## `map.remove`
 
 ```nanyx fragment
-def Map.remove: [Eq(k), Hash(k)] Map(k, v), k -> Map(k, v)
+def map.remove: [Eq(k), Hash(k)] Map(k, v), k -> Map(k, v)
 ```
 
 `m` without `key` or its value. A map that has no `key` is given back as it is.
 
-## `Map.length`
+## `map.length`
 
 ```nanyx fragment
-def Map.length: Map(k, v) -> int
+def map.length: Map(k, v) -> int
 ```
 
 The number of keys.
@@ -177,125 +177,125 @@ def list.groupBy: [Eq(b), Hash(b), c] list(a), ([c] a -> b) -> Map(b, list(a))
 The elements of `xs` grouped by `key`: a map from each key to the elements that have it, in
 order.
 
-## `Map.keys`
+## `map.keys`
 
 ```nanyx fragment
-def Map.keys: Map(k, v) -> list(k)
+def map.keys: Map(k, v) -> list(k)
 ```
 
 The keys of `m`, in the order of [`Map.toList`](#maptolist).
 
-## `Map.values`
+## `map.values`
 
 ```nanyx fragment
-def Map.values: Map(k, v) -> list(v)
+def map.values: Map(k, v) -> list(v)
 ```
 
 The values of `m`, in the order of [`Map.toList`](#maptolist).
 
-## `Map.isEmpty`
+## `map.isEmpty`
 
 ```nanyx fragment
-def Map.isEmpty: Map(k, v) -> bool
+def map.isEmpty: Map(k, v) -> bool
 ```
 
 Whether `m` has no keys.
 
-## `Map.fold`
+## `map.fold`
 
 ```nanyx fragment
-def Map.fold: [c] Map(k, v), b, ([c] (b, k, v) -> b) -> b
+def map.fold: [c] Map(k, v), b, ([c] (b, k, v) -> b) -> b
 ```
 
 `step` applied to `acc` and each key and value of `m` in turn, in the order of [`Map.toList`](#maptolist).
 
-## `Map.foldWhile`
+## `map.foldWhile`
 
 ```nanyx fragment
-def Map.foldWhile: [c] Map(k, v), b, ([c] (b, k, v) -> #some(b) | r) -> #some(b) | r
+def map.foldWhile: [c] Map(k, v), b, ([c] (b, k, v) -> #some(b) | r) -> #some(b) | r
 ```
 
 [`Map.fold`](#mapfold) that can stop part-way: `step` gives `#some(acc)` to go on to the next key and
 value, and anything else it gives ends the fold there and is its result, as it is. A fold that
 runs to the end gives `#some(acc)`. `step` isn't called again after it stops.
 
-## `Map.reduce`
+## `map.reduce`
 
 ```nanyx fragment
-def Map.reduce: [c] Map(k, v), ([c] (v, v) -> v) -> #some(v) | #empty
+def map.reduce: [c] Map(k, v), ([c] (v, v) -> v) -> #some(v) | #empty
 ```
 
 The values of `m` combined with `f`, in the order of [`Map.toList`](#maptolist), starting from the first: `["a" => 4, "b" => 5]
 \Map.reduce { * }` is `#some(20)`, and an empty map, having no first value, gives `#empty`. To
 start from another value, use [`Map.fold`](#mapfold).
 
-## `Map.map`
+## `map.map`
 
 ```nanyx fragment
-def Map.map: [c] Map(k, v), ([c] v -> w) -> Map(k, w)
+def map.map: [c] Map(k, v), ([c] v -> w) -> Map(k, w)
 ```
 
 `m` with `f` applied to each value. The keys stay as they are, in the same order.
 
-## `Map.filter`
+## `map.filter`
 
 ```nanyx fragment
-def Map.filter: [c] Map(k, v), ([c] (k, v) -> bool) -> Map(k, v)
+def map.filter: [c] Map(k, v), ([c] (k, v) -> bool) -> Map(k, v)
 ```
 
 The entries of `m` whose key and value pass `keep`, in the same order.
 
-## `Map.filterMap`
+## `map.filterMap`
 
 ```nanyx fragment
-def Map.filterMap: [c] Map(k, v), ([c] (k, v) -> #some(w) | #skip) -> Map(k, w)
+def map.filterMap: [c] Map(k, v), ([c] (k, v) -> #some(w) | #skip) -> Map(k, w)
 ```
 
 The entries of `m` whose key and value `f` gives `#some` for, each with the new value it gives,
 in the same order: a [`Map.filter`](#mapfilter) and a [`Map.map`](#mapmap) in one walk. Keys `f` gives `#skip` for
 are left out.
 
-## `Map.any`
+## `map.any`
 
 ```nanyx fragment
-def Map.any: [c] Map(k, v), ([c] (k, v) -> bool) -> bool
+def map.any: [c] Map(k, v), ([c] (k, v) -> bool) -> bool
 ```
 
 Whether `test` holds for any key and its value (so `false` for an empty map). It stops at the
 first entry it holds for.
 
-## `Map.all`
+## `map.all`
 
 ```nanyx fragment
-def Map.all: [c] Map(k, v), ([c] (k, v) -> bool) -> bool
+def map.all: [c] Map(k, v), ([c] (k, v) -> bool) -> bool
 ```
 
 Whether `test` holds for every key and its value (so `true` for an empty map). It stops at the
 first entry it fails for.
 
-## `Map.find`
+## `map.find`
 
 ```nanyx fragment
-def Map.find: [c] Map(k, v), ([c] (k, v) -> bool) -> #some(k, v) | #notFound
+def map.find: [c] Map(k, v), ([c] (k, v) -> bool) -> #some(k, v) | #notFound
 ```
 
 An entry of `m` whose key and value pass `test`, as a key-value pair, or `#notFound`. Which entry,
 when several pass, is unspecified: a program should not rely on the order of a map's entries.
 
-## `Map.select`
+## `map.select`
 
 ```nanyx fragment
-def Map.select: [Eq(j), Hash(j), c] Map(k, v), ([c, Emit((j, w))] (k, v) -> ()) -> Map(j, w)
+def map.select: [Eq(j), Hash(j), c] Map(k, v), ([c, Emit((j, w))] (k, v) -> ()) -> Map(j, w)
 ```
 
 The map of the key-value pairs `f` emits for each entry in turn, each entry a key-value pair,
 through `Emit`, as in [`list.select`](prelude-lists#listselect). Of two pairs with the same key, the one emitted later
 wins, in an order a program should not rely on.
 
-## `Map.selectOne`
+## `map.selectOne`
 
 ```nanyx fragment
-def Map.selectOne: [c, d] Map(k, v), ([c] (k, v) -> [d] seq(b)) -> #some(b) | #notFound
+def map.selectOne: [c, d] Map(k, v), ([c] (k, v) -> [d] seq(b)) -> #some(b) | #notFound
 ```
 
 A value `f` yields, running it on the entries of `m` in turn, each a key-value pair, or
@@ -303,270 +303,270 @@ A value `f` yields, running it on the entries of `m` in turn, each a key-value p
 value, when `f` could yield for several entries, is unspecified: a program should not rely on the
 order of a map's entries.
 
-## `Map.update`
+## `map.update`
 
 ```nanyx fragment
-def Map.update: [Eq(k), Hash(k), c] Map(k, v), k, ([c] #some(v) | #notFound -> v) -> Map(k, v)
+def map.update: [Eq(k), Hash(k), c] Map(k, v), k, ([c] #some(v) | #notFound -> v) -> Map(k, v)
 ```
 
 `m` with `key` holding `f` of what `m` holds for it, `#some(value)` or `#notFound`. A key `m`
 does not have is added.
 
-## `Map.union`
+## `map.union`
 
 ```nanyx fragment
-def Map.union: [Eq(k), Hash(k)] Map(k, v), Map(k, v) -> Map(k, v)
+def map.union: [Eq(k), Hash(k)] Map(k, v), Map(k, v) -> Map(k, v)
 ```
 
 The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
 the value is `other`'s, as a later entry wins in `Map.fromList`, so `defaults \Map.union(overrides)`
 gives the overrides.
 
-## `Map.unionWith`
+## `map.unionWith`
 
 ```nanyx fragment
-def Map.unionWith: [Eq(k), Hash(k), c] Map(k, v), Map(k, v), ([c] (v, v) -> v) -> Map(k, v)
+def map.unionWith: [Eq(k), Hash(k), c] Map(k, v), Map(k, v), ([c] (v, v) -> v) -> Map(k, v)
 ```
 
 As `Map.union`, but where both have a key the value is `combine` of `m`'s value and `other`'s.
 
-## `Set.empty`
+## `set.empty`
 
 ```nanyx fragment
-def Set.empty: Set(a)
+def set.empty: Set(a)
 ```
 
-## `Set.fromList`
+## `set.fromList`
 
 ```nanyx fragment
-def Set.fromList: [Eq(a), Hash(a)] list(a) -> Set(a)
+def set.fromList: [Eq(a), Hash(a)] list(a) -> Set(a)
 ```
 
 The set of the elements of `xs`, each once.
 
-## `Set.fromArray`
+## `set.fromArray`
 
 ```nanyx fragment
-def Set.fromArray: [Eq(a), Hash(a)] array(a) -> Set(a)
+def set.fromArray: [Eq(a), Hash(a)] array(a) -> Set(a)
 ```
 
 The set of the elements of `xs`, each once. What a literal
 builds a set with, `Set[1, 2]`, or `[1, 2]` where a set is expected.
 
-## `Set.fromSeq`
+## `set.fromSeq`
 
 ```nanyx fragment
-def Set.fromSeq: [Eq(a), Hash(a), c] ([c] seq(a)) -> Set(a)
+def set.fromSeq: [Eq(a), Hash(a), c] ([c] seq(a)) -> Set(a)
 ```
 
 The set of the elements of `s`, pulled now, each once. It
 requires the contexts the sequence's steps do.
 
-## `Set.build`
+## `set.build`
 
 ```nanyx fragment
-def Set.build: [Eq(a), Hash(a), c] ([c, Emit(a)] () -> ()) -> Set(a)
+def set.build: [Eq(a), Hash(a), c] ([c, Emit(a)] () -> ()) -> Set(a)
 ```
 
 The set of what `block` emits, through `Emit`: `Set.build { emit(1); emit(1) }` holds one `1`.
 The same as `list.build(block) \Set.fromList`.
 
-## `Set.toList`
+## `set.toList`
 
 ```nanyx fragment
-def Set.toList: Set(a) -> list(a)
+def set.toList: Set(a) -> list(a)
 ```
 
 The elements of `s`, in the order of their hashes, as [`Map.toList`](#maptolist) gives a map's keys: the same
 for two sets with the same elements, however they were built, but not one a program should rely on.
 
-## `Set.toSeq`
+## `set.toSeq`
 
 ```nanyx fragment
-def Set.toSeq: Set(a) -> seq(a)
+def set.toSeq: Set(a) -> seq(a)
 ```
 
 The elements of `s` as a sequence, in the order [`Set.toList`](#settolist) gives them.
 
-## `Set.loop`
+## `set.loop`
 
 ```nanyx fragment
-def Set.loop: [k] Set(a), ([k] a -> #continue | r) -> #done | r
+def set.loop: [k] Set(a), ([k] a -> #continue | r) -> #done | r
 ```
 
 `f` called on each element of `s`, in the order [`Set.toList`](#settolist) gives them, until it gives
 something other than `#continue`, which is the result; `#done` when it reaches the end. A set is
 `Iterable` by it.
 
-## `Set.contains`
+## `set.contains`
 
 ```nanyx fragment
-def Set.contains: [Eq(a), Hash(a)] Set(a), a -> bool
+def set.contains: [Eq(a), Hash(a)] Set(a), a -> bool
 ```
 
 Whether `s` holds `x`.
 
-## `Set.insert`
+## `set.insert`
 
 ```nanyx fragment
-def Set.insert: [Eq(a), Hash(a)] Set(a), a -> Set(a)
+def set.insert: [Eq(a), Hash(a)] Set(a), a -> Set(a)
 ```
 
 `s` with `x` added. A set that holds `x` is given back as it is.
 
-## `Set.remove`
+## `set.remove`
 
 ```nanyx fragment
-def Set.remove: [Eq(a), Hash(a)] Set(a), a -> Set(a)
+def set.remove: [Eq(a), Hash(a)] Set(a), a -> Set(a)
 ```
 
 `s` without `x`. A set that does not hold `x` is given back as it is.
 
-## `Set.length`
+## `set.length`
 
 ```nanyx fragment
-def Set.length: Set(a) -> int
+def set.length: Set(a) -> int
 ```
 
 The number of elements.
 
-## `Set.isEmpty`
+## `set.isEmpty`
 
 ```nanyx fragment
-def Set.isEmpty: Set(a) -> bool
+def set.isEmpty: Set(a) -> bool
 ```
 
 Whether `s` has no elements.
 
-## `Set.fold`
+## `set.fold`
 
 ```nanyx fragment
-def Set.fold: [c] Set(a), b, ([c] (b, a) -> b) -> b
+def set.fold: [c] Set(a), b, ([c] (b, a) -> b) -> b
 ```
 
 `step` applied to `acc` and each element of `s` in turn, in the order of [`Set.toList`](#settolist).
 
-## `Set.foldWhile`
+## `set.foldWhile`
 
 ```nanyx fragment
-def Set.foldWhile: [c] Set(a), b, ([c] (b, a) -> #some(b) | r) -> #some(b) | r
+def set.foldWhile: [c] Set(a), b, ([c] (b, a) -> #some(b) | r) -> #some(b) | r
 ```
 
 [`Set.fold`](#setfold) that can stop part-way: `step` gives `#some(acc)` to go on to the next element,
 and anything else it gives ends the fold there and is its result, as it is. A fold that runs to the
 end gives `#some(acc)`. `step` isn't called again after it stops.
 
-## `Set.reduce`
+## `set.reduce`
 
 ```nanyx fragment
-def Set.reduce: [c] Set(a), ([c] (a, a) -> a) -> #some(a) | #empty
+def set.reduce: [c] Set(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `s` combined with `f`, in the order of [`Set.toList`](#settolist), starting from the first: `Set[1, 2, 3, 4, 5]
 \Set.reduce { * }` is `#some(120)`, and an empty set, having no first element, gives `#empty`. To
 start from another value, use [`Set.fold`](#setfold).
 
-## `Set.map`
+## `set.map`
 
 ```nanyx fragment
-def Set.map: [Eq(b), Hash(b), c] Set(a), ([c] a -> b) -> Set(b)
+def set.map: [Eq(b), Hash(b), c] Set(a), ([c] a -> b) -> Set(b)
 ```
 
 The set of `f` of each element of `s`. Elements that `f` makes equal are kept once, where the
 first of them was.
 
-## `Set.filter`
+## `set.filter`
 
 ```nanyx fragment
-def Set.filter: [c] Set(a), ([c] a -> bool) -> Set(a)
+def set.filter: [c] Set(a), ([c] a -> bool) -> Set(a)
 ```
 
 The elements of `s` that pass `keep`, in the same order.
 
-## `Set.filterMap`
+## `set.filterMap`
 
 ```nanyx fragment
-def Set.filterMap: [Eq(b), Hash(b), c] Set(a), ([c] a -> #some(b) | #skip) -> Set(b)
+def set.filterMap: [Eq(b), Hash(b), c] Set(a), ([c] a -> #some(b) | #skip) -> Set(b)
 ```
 
 The set of the values `f` gives as `#some`, leaving out the elements it gives `#skip` for: a
 [`Set.filter`](#setfilter) and a [`Set.map`](#setmap) in one walk. Values that come out equal are kept once, where the
 first of them was.
 
-## `Set.select`
+## `set.select`
 
 ```nanyx fragment
-def Set.select: [Eq(b), Hash(b), c] Set(a), ([c, Emit(b)] a -> ()) -> Set(b)
+def set.select: [Eq(b), Hash(b), c] Set(a), ([c, Emit(b)] a -> ()) -> Set(b)
 ```
 
 The set of the values `f` emits for each element in turn, through `Emit`, as in
 [`list.select`](prelude-lists#listselect). Values that come out equal are kept once, where the first of them was.
 
-## `Set.any`
+## `set.any`
 
 ```nanyx fragment
-def Set.any: [c] Set(a), ([c] a -> bool) -> bool
+def set.any: [c] Set(a), ([c] a -> bool) -> bool
 ```
 
 Whether `test` holds for any element (so `false` for an empty set). It stops at the first element
 it holds for.
 
-## `Set.all`
+## `set.all`
 
 ```nanyx fragment
-def Set.all: [c] Set(a), ([c] a -> bool) -> bool
+def set.all: [c] Set(a), ([c] a -> bool) -> bool
 ```
 
 Whether `test` holds for every element (so `true` for an empty set). It stops at the first
 element it fails for.
 
-## `Set.find`
+## `set.find`
 
 ```nanyx fragment
-def Set.find: [c] Set(a), ([c] a -> bool) -> #some(a) | #notFound
+def set.find: [c] Set(a), ([c] a -> bool) -> #some(a) | #notFound
 ```
 
 An element of `s` that passes `test`, or `#notFound`. Which element, when several pass, is
 unspecified: a program should not rely on the order of a set's elements.
 
-## `Set.selectOne`
+## `set.selectOne`
 
 ```nanyx fragment
-def Set.selectOne: [c, d] Set(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+def set.selectOne: [c, d] Set(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
 ```
 
 A value `f` yields, running it on the elements of `s` in turn, or `#notFound` when it yields
 none: it stops at the first yield, as [`list.selectOne`](prelude-lists#listselectone) does. Which value, when `f` could yield
 for several elements, is unspecified: a program should not rely on the order of a set's elements.
 
-## `Set.isSubset`
+## `set.isSubset`
 
 ```nanyx fragment
-def Set.isSubset: [Eq(a), Hash(a)] Set(a), Set(a) -> bool
+def set.isSubset: [Eq(a), Hash(a)] Set(a), Set(a) -> bool
 ```
 
 Whether `t` holds every element of `s`.
 
-## `Set.union`
+## `set.union`
 
 ```nanyx fragment
-def Set.union: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a)
+def set.union: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a)
 ```
 
 The elements of `s` and those of `t`.
 
-## `Set.intersection`
+## `set.intersection`
 
 ```nanyx fragment
-def Set.intersection: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a)
+def set.intersection: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a)
 ```
 
 The elements of `s` that `t` holds too.
 
-## `Set.difference`
+## `set.difference`
 
 ```nanyx fragment
-def Set.difference: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a)
+def set.difference: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a)
 ```
 
 The elements of `s` that `t` does not hold.

@@ -7,7 +7,7 @@
   [`nanyx/collections.mutable`](collections.mutable).
 export module collections
 
-export nanyx/prelude (list, Map, Set, seq, Sequence)
+export nanyx/prelude (list, map, set, seq, Sequence)
 export nanyx/stack
 export nanyx/queue
 export nanyx/deque

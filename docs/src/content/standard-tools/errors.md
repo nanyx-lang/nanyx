@@ -1266,10 +1266,8 @@ To fix it, rename or remove one of the definitions.
 
 # NYX0114: Not a built-in type
 
-A type is written `Int`, `Float`, `Bool`, `Char` or `String`, `map` or `set`, or `unit` or `Unit`. Those are not types:
-the built-in types are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), `Map` and `Set`, and the type of
-`()` is written `()`. `map` and `set` are an error before a dot too, as in `map.fromList`. An editor offers to write the
-right name.
+A type is written `Int`, `Float`, `Bool`, `Char` or `String`, or `unit` or `Unit`. Those are not types: the built-in types
+are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), and the type of `()` is written `()`. An editor offers to write the right name.
 
 ```nanyx
 def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: write 'int'
@@ -1279,11 +1277,7 @@ def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: w
 def nothing: unit -> int = { _ -> 0 }  -- error NYX0114: The type of `()` is written '()', not 'unit'
 ```
 
-```nanyx
-def seen: set(int) = []  -- error NYX0114: The built-in type is written 'Set', not 'set'
-```
-
-To fix it, write the type as the error says, or write `()`.
+To fix it, write the type in lower case, or write `()`.
 
 # NYX0115: Initialisation cycle
 
@@ -3447,6 +3441,19 @@ def ones = {
 
 To fix it, make the recursion go through a function, as a function that makes the next lazy value, or use a
 [`seq`](../deep-dives/lazy-sequences), whose tails are functions. A lazy value that reads another lazy value is fine.
+
+# NYX0338: Deprecated name of a built-in type
+
+A type is written `map` or `set`, in a type or before a dot, as in `map.fromList`. The map and set types are written
+`Map(k, v)` and `Set(a)`, and their functions are attached to `Map` and `Set`. The lowercase names still mean the types,
+so that packages published with them keep compiling, but they are deprecated, and will be an error in a later release.
+An editor offers to write `Map` or `Set`.
+
+```nanyx
+def seen: set(int) = []  -- warning NYX0338: The built-in type is written 'Set': 'set' is deprecated, and will be an error
+```
+
+To fix it, write `Map` or `Set`. A value named `map` or `set`, as a parameter can be, is the value, and isn't reported.
 
 # NYX0301: Not supported by the WebAssembly backend
 

@@ -19,9 +19,9 @@ type Item = (compared: Expr, span: Span)
 --| What a value of `ty` is, a set, a map or something else, looking through the aliases it is.
 def collectionOf: [Analysis] Ty -> Collection = { ty ->
   def named: string -> Collection = { name ->
-    if name == "Set" then
+    if name == "set" then
       #set
-    else if name == "Map" then
+    else if name == "map" then
       #map
     else
       #other

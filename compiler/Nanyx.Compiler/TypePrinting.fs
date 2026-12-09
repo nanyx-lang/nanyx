@@ -241,6 +241,14 @@ module TypePrinting =
     /// (`(int, (a -> b))`), the input of another function (`(a -> b) -> c`) or a member of a union; a union never
     /// does. At the top, `signature` writes a function's parameters bare, as a def's annotation would:
     /// `int, (a -> b) -> a`. An open record's rest is spread with `spread`: `...` as in source, or `…` for a reader.
+    /// The name a built-in type whose name the compiler works with differs from is written and printed by: `Map` for
+    /// the `map` of `Maps.typeName`, and `Set` for `Sets.typeName`'s `set` (#3920). Any other name is as it is.
+    let private writtenName (name: string) =
+        match name with
+        | "map" -> "Map"
+        | "set" -> "Set"
+        | _ -> name
+
     let rec internal printTy (p: Printing) (signature: bool) (ty: Ty) : string =
         // A function, bracketed; in brackets its parameters are not bare.
         let grouped ty =
@@ -400,8 +408,8 @@ module TypePrinting =
         | FunctionContexts.PlainContext name -> name
         // A cell's type is written as it is in an annotation, without its scope: `mut int`.
         | FunctionContexts.CellType(held, _) -> $"mut {grouped held}"
-        | TyApply(name, [ arg ]) -> $"{name}({soleArgument arg})"
-        | TyApply(name, args) -> $"{name}({items args})"
+        | TyApply(name, [ arg ]) -> $"{writtenName name}({soleArgument arg})"
+        | TyApply(name, args) -> $"{writtenName name}({items args})"
         // A union of no tags has no values: the bottom type.
         | TyUnion [] -> "undefined"
         // A rest named nothing (see `displayRenaming`) is written as a bare spread: `#some(int) | ...`. The tags of a
