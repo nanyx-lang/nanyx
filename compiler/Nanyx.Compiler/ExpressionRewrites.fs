@@ -173,7 +173,7 @@ module internal ExpressionRewrites =
         let found = ResizeArray<string>()
         let rec add (node: NodeId) =
             for instance in instances |> Map.tryFind node |> Option.defaultValue [] do
-                match instance with
+                match instance |> Option.map ContextInstance.unwrapped with
                 | Some (InstanceSynthesized members) -> found.AddRange(List.map snd members)
                 | Some (InstanceDerived(_, definition, at)) ->
                     found.Add definition

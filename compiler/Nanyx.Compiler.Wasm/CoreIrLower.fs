@@ -525,28 +525,30 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             | Some memberVar -> this.CallValue scope expr.Id memberVar args ty k
             | None -> cannot $"the context member '{ContextMemberKey.text key}', which is not in scope"
         | ContextMemberAccess(contextType, memberName) ->
-            // `C(T).m`: the member of that instance of the context as a value.
+            // `C(T).m`: the member of that instance of the context as a value. A function member is passed its instance
+            // where it is called, so it needs none in scope here (#4007).
             let key = contextMemberKey (Some contextType) memberName
-            match scope.Members |> Map.tryFind key with
-            | Some memberVar -> this.MemberValue expr key memberVar k
-            | None -> cannot $"the context member '{ContextMemberKey.text key}', which is not in scope"
+            this.MemberValue expr key (scope.Members |> Map.tryFind key) k
         // `x \f(a, b)` is the call `f(x, a, b)`, typed at the pipe's node.
         | Pipe(value, name, range, args) -> this.Complex scope { expr with Kind = FunctionCall(name, range, pipeCallArguments value args) } k
         | InterpolatedString parts -> CoreIrLowerInterpolation.lowerInterpolation this.InterpolationTools scope expr parts k
         | Lambda _ -> cannot "a lambda"
         | _ -> cannot "this kind of expression"
 
-    /// The context member of the key `key`, `memberVar` in scope, named as a value at `expr`. A function member requires
-    /// its context where it is called, so it is a closure that calls the member it is then passed, and holds nothing of
-    /// this instance (see `CoreIrLowerLifted.memberCalling`).
-    member private this.MemberValue (expr: Expression) (key: ContextMemberKey) (memberVar: Var) (k: Expr -> Expr) : Expr =
-        match input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> toIrType) with
-        | Some (IrFunction(_, _, wanted, _) as expected) when wanted |> List.exists (fst >> (=) key) ->
+    /// The context member of the key `key`, `memberVar` in scope if it is, named as a value at `expr`. A function member
+    /// requires its context where it is called, so it is a closure that calls the member it is then passed, and holds
+    /// nothing of this instance (see `CoreIrLowerLifted.memberCalling`): it is the member's type the value wants, and no
+    /// member need be in scope. Any other member is the one in scope.
+    member private this.MemberValue (expr: Expression) (key: ContextMemberKey) (memberVar: Var option) (k: Expr -> Expr) : Expr =
+        match input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> toIrType), memberVar with
+        | Some (IrFunction(_, _, wanted, _) as expected), _ when wanted |> List.exists (fst >> (=) key) ->
             let functionName =
                 this.MemberTools.Request (SpecKey.plain $"__member_{sanitizeIdentifier (ContextMemberKey.text key)}_{IrType.mangle expected}" []) (this.MemberTools.Subst ()) (MemberCalling(key, expected))
-            let arity = 1 + (adaptedValueTypes memberVar.Type expected).Length + wanted.Length
+            let memberTy = memberVar |> Option.map _.Type |> Option.defaultWith (fun () -> wanted |> List.find (fst >> (=) key) |> snd)
+            let arity = 1 + (adaptedValueTypes memberTy expected).Length + wanted.Length
             k (Expr.make (MakeClosure(functionName, arity, [])) expected)
-        | _ -> k (Expr.make (Atom(AVar memberVar)) memberVar.Type)
+        | _, Some memberVar -> k (Expr.make (Atom(AVar memberVar)) memberVar.Type)
+        | _, None -> cannot $"the context member '{ContextMemberKey.text key}', which is not in scope"
 
     /// The name `name`, at `expr`: a local, a context member in scope, or a top-level value.
     member private this.Identifier (scope: Scope) (expr: Expression) (name: string) (k: Expr -> Expr) : Expr =
@@ -568,7 +570,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | None when (memberNamed input.MemberContexts scope expr.Id name).IsSome && not (namesOwnDefinition input expr) ->
             let key, _ = (memberNamed input.MemberContexts scope expr.Id name).Value
             let key = CoreIrLowerMembers.memberKeyAt scope key (input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> toIrType))
-            this.MemberValue expr key scope.Members.[key] k
+            this.MemberValue expr key (Some scope.Members.[key]) k
         | None when definitions.ContainsKey name && not (isFunction name) ->
             // A top-level value is compiled to a function of no parameters: evaluate it. One of a type generic in
             // contexts named where one that carries more is expected is made at its own type, and adapted (see

@@ -200,9 +200,10 @@ module internal ShadowedContexts =
                     match nodeRenames.TryGetValue node with
                     | true, renames -> rename renames value
                     | false, _ -> value)
-            let renameInstance renames instance =
+            let rec renameInstance renames instance =
                 match instance with
                 | InstanceInScope(written, provider) -> InstanceInScope(renameTypeExpr renames written, provider)
+                | InstanceForVariable(context, inner) -> InstanceForVariable(renameTy renames context, renameInstance renames inner)
                 | other -> other
             { typed with
                 Module = module'
