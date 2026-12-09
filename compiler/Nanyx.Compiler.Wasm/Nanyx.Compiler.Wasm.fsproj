@@ -31,6 +31,7 @@
     <Compile Include="CoreIrConstants.fs" />
     <Compile Include="CoreIrRegions.fs" />
     <Compile Include="CoreIrLayout.fs" />
+    <Compile Include="DataSegments.fs" />
     <Compile Include="CoreIrFacts.fs" />
     <Compile Include="TypeIdentity.fs" />
     <Compile Include="CoreIrLowerTypes.fs" />
