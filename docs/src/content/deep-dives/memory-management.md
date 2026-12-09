@@ -154,7 +154,7 @@ on the heap is (the count, the length, the bytes and a 0 byte), padded to 4 byte
 
 The constant items of a collection literal, ints, sized integers, `char`s and `bool`s next to each other, are data too
 (`ArrayData`): their bytes, as the array holds them, go in the data segment after the rest of the static data, and the
-array the literal is built in is given them with one `memory.copy` (`WriteArrayData` in the core IR), rather than code
+array the literal is built in is given each run of them with one `memory.copy` (`WriteArrayData` in the core IR), rather than code
 for each item. They have no header, since nothing points at them: each array made from the literal has its own copy.
 An item that isn't a constant is written as before, between the runs of those that are (#4001).
 
