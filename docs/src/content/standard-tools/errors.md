@@ -1408,6 +1408,21 @@ def drawn = (origin = (x = 1), name = "s")
 def shape: Shape = drawn  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
 ```
 
+A call that gives an argument by a name its callee doesn't have, or leaves out one that has no default, names the type
+it builds or the def it calls. A def's arguments are its parameters:
+
+```nanyx
+type Opt = (url: string, timeout: int = 3)
+
+def a = Opt(url = "a", timout = 5)  -- error NYX0201: 'timout' is not a field of Opt: did you mean 'timeout'?
+```
+
+```nanyx
+def greet: (string, title: string = "Mr") -> string = { n, title -> "{title} {n}" }
+
+def s = greet("Ann", colour = "red")  -- error NYX0201: greet has no parameter 'colour'
+```
+
 Two fields of one record value can make a type variable two different types. The message then names both fields and
 the type each makes it, rather than blaming the field checked second. It is reported at the field that is likely wrong,
 a value written out against one whose type is written elsewhere, as `init`'s here, and otherwise at the first, with the
