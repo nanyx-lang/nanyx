@@ -24,8 +24,8 @@ let ``Run - a type's name before the brackets builds that type`` () =
     runSource
         """
 def a = Array[4, 5]
-def s = set[1, 2, 2, 3]
-def m = map["x" => 10]
+def s = Set[1, 2, 2, 3]
+def m = Map["x" => 10]
 def l = List[7, 8]
 
 println("{a}")
@@ -140,7 +140,7 @@ def shown: Array(int) -> string = { a -> "{a}" }
 println([1..5])
 println([3..1])
 println(Array[2..4])
-println(set[1..3] \set.length)
+println(Set[1..3] \Set.length)
 println(seq[1..3] \seq.map { * 2 } \seq.toList)
 println(shown([1..4]))
 for [1..3] | n -> println(n)

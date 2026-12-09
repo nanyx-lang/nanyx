@@ -95,7 +95,7 @@ let ``Run - foldWhile on a map and a set stops at the first stop and calls the s
     runSource
         """
 def m = ["a" => 1, "b" => 2, "c" => 3]
-def s = set[1, 2, 3, 4, 5]
+def s = Set[1, 2, 3, 4, 5]
 
 -- Stops at the second entry, whichever it is, so the third would crash the step.
 def entries = Map.foldWhile(m, 0, { seen, _, _ ->

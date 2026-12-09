@@ -31,7 +31,7 @@ A map can be printed and interpolated when its keys and values can: it is writte
 
 # Sets
 
-A `Set(a)` holds each of its elements once. A set is written as a literal with its name before the brackets, `set[1, 2, 3]`, or as a plain `[...]` where a set is expected (see [Collections](../tour/collections#syntax)); it is also made from a list with `Set.fromList`, or from `Set.empty` with `Set.insert`. `for s | x -> ...` walks a set's elements.
+A `Set(a)` holds each of its elements once. A set is written as a literal with its name before the brackets, `Set[1, 2, 3]`, or as a plain `[...]` where a set is expected (see [Collections](../tour/collections#syntax)); it is also made from a list with `Set.fromList`, or from `Set.empty` with `Set.insert`. `for s | x -> ...` walks a set's elements.
 
 ```nanyx
 def seen = Set.fromList([3, 1, 3, 2])
@@ -71,7 +71,7 @@ def Map.fromArray: [Eq(k), Hash(k)] array((k, v)) -> Map(k, v)
 ```
 
 The map holding each of `entries`, in order: of two entries with the same key, the later wins.
-What a literal builds a map with where a map is expected, as `[]` is, or written `map[...]`.
+What a literal builds a map with where a map is expected, as `[]` is, or written `Map[...]`.
 
 ## `Map.fromSeq`
 
@@ -89,7 +89,7 @@ def Map.build: [Eq(k), Hash(k), c] ([c, Emit((k, v))] () -> ()) -> Map(k, v)
 ```
 
 The map of the entries `block` emits, through `Emit`: `Map.build { emit(("a", 1)) }`. Of two
-entries with the same key, the later wins. The same as `list.build(block) \map.fromList`.
+entries with the same key, the later wins. The same as `list.build(block) \Map.fromList`.
 
 ## `Map.toList`
 
@@ -226,7 +226,7 @@ def Map.reduce: [c] Map(k, v), ([c] (v, v) -> v) -> #some(v) | #empty
 ```
 
 The values of `m` combined with `f`, in the order of [`Map.toList`](#maptolist), starting from the first: `["a" => 4, "b" => 5]
-\map.reduce { * }` is `#some(20)`, and an empty map, having no first value, gives `#empty`. To
+\Map.reduce { * }` is `#some(20)`, and an empty map, having no first value, gives `#empty`. To
 start from another value, use [`Map.fold`](#mapfold).
 
 ## `Map.map`
@@ -319,7 +319,7 @@ def Map.union: [Eq(k), Hash(k)] Map(k, v), Map(k, v) -> Map(k, v)
 ```
 
 The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
-the value is `other`'s, as a later entry wins in `Map.fromList`, so `defaults \map.union(overrides)`
+the value is `other`'s, as a later entry wins in `Map.fromList`, so `defaults \Map.union(overrides)`
 gives the overrides.
 
 ## `Map.unionWith`
@@ -351,7 +351,7 @@ def Set.fromArray: [Eq(a), Hash(a)] array(a) -> Set(a)
 ```
 
 The set of the elements of `xs`, each once. What a literal
-builds a set with, `set[1, 2]`, or `[1, 2]` where a set is expected.
+builds a set with, `Set[1, 2]`, or `[1, 2]` where a set is expected.
 
 ## `Set.fromSeq`
 
@@ -369,7 +369,7 @@ def Set.build: [Eq(a), Hash(a), c] ([c, Emit(a)] () -> ()) -> Set(a)
 ```
 
 The set of what `block` emits, through `Emit`: `Set.build { emit(1); emit(1) }` holds one `1`.
-The same as `list.build(block) \set.fromList`.
+The same as `list.build(block) \Set.fromList`.
 
 ## `Set.toList`
 
@@ -462,8 +462,8 @@ end gives `#some(acc)`. `step` isn't called again after it stops.
 def Set.reduce: [c] Set(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
-The elements of `s` combined with `f`, in the order of [`Set.toList`](#settolist), starting from the first: `set[1, 2, 3, 4, 5]
-\set.reduce { * }` is `#some(120)`, and an empty set, having no first element, gives `#empty`. To
+The elements of `s` combined with `f`, in the order of [`Set.toList`](#settolist), starting from the first: `Set[1, 2, 3, 4, 5]
+\Set.reduce { * }` is `#some(120)`, and an empty set, having no first element, gives `#empty`. To
 start from another value, use [`Set.fold`](#setfold).
 
 ## `Set.map`

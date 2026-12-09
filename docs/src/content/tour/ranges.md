@@ -31,7 +31,7 @@ written in place counts through it without making anything.
 # The values of a range
 
 A range alone in a square-bracket literal is its values, in the collection the literal builds: `[1..5]` is the list of
-the numbers from 1 to 5, and `Array[1..5]` and `set[1..5]` an array and a set of them. `seq[1..10]` is a
+the numbers from 1 to 5, and `Array[1..5]` and `Set[1..5]` an array and a set of them. `seq[1..10]` is a
 [lazy sequence](../stdlib/prelude-sequences) of them, pulled only as far as it is, so `seq[0..]` counts up forever:
 
 ```nanyx

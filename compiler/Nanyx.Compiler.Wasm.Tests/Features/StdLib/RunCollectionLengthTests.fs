@@ -23,7 +23,7 @@ def main = {
     stack \push("x")
     (MList.length(items), MStack.length(stack))
   }
-  println("{Map.length(m)} {Set.length(s)} {m \map.length} {s \set.length} {sizes}")
+  println("{Map.length(m)} {Set.length(s)} {m \Map.length} {s \Set.length} {sizes}")
 }
 """
     |> assertRan "3 3 3 3 (2, 1)\n"

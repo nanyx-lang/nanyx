@@ -80,7 +80,7 @@ let ``Run - isEmpty says whether a set has no elements`` () =
         []
         [ """def none: Set(int) = Set.empty"""
           """println(show(Set.isEmpty(none)))"""
-          """println(show(Set.fromList([1]) \set.isEmpty))"""
+          """println(show(Set.fromList([1]) \Set.isEmpty))"""
           """println(show(Set.isEmpty(Set.remove(Set.fromList([1]), 1))))""" ]
     |> runSource
     |> assertRan "T\nF\nT\n"
@@ -90,8 +90,8 @@ let ``Run - fold walks a set's elements in order`` () =
     program
         []
         [ """def s = Set.fromList([3, 1, 2])"""
-          """println("{s \set.fold(0, { total, n -> total + n })}")"""
-          """println(s \set.fold("", { acc, n -> acc ++ "{n}" }))""" ]
+          """println("{s \Set.fold(0, { total, n -> total + n })}")"""
+          """println(s \Set.fold("", { acc, n -> acc ++ "{n}" }))""" ]
     |> runSource
     |> assertRan "6\n123\n"
 
@@ -100,9 +100,9 @@ let ``Run - map gives the set of what a function makes of each element`` () =
     program
         []
         [ """def s = Set.fromList([1, 2, 3])"""
-          """println("{s \set.map { % 2 } \set.length}")"""
-          """println(ints(s \set.map { % 2 }))"""
-          """println(ints(s \set.map { * 10 }))""" ]
+          """println("{s \Set.map { % 2 } \Set.length}")"""
+          """println(ints(s \Set.map { % 2 }))"""
+          """println(ints(s \Set.map { * 10 }))""" ]
     |> runSource
     |> assertRan "2\n01\n102030\n"
 
@@ -111,8 +111,8 @@ let ``Run - filter keeps the elements that pass the test`` () =
     program
         []
         [ """def s = Set.fromList([1, 2, 3, 4])"""
-          """println(ints(s \set.filter { n -> n % 2 == 0 }))"""
-          """println(show(s \set.filter({ n -> n > 9 }) \set.isEmpty))""" ]
+          """println(ints(s \Set.filter { n -> n % 2 == 0 }))"""
+          """println(show(s \Set.filter({ n -> n > 9 }) \Set.isEmpty))""" ]
     |> runSource
     |> assertRan "24\nT\n"
 
@@ -123,7 +123,7 @@ let ``Run - isSubset says whether another set holds every element`` () =
         [ """println(show(Set.isSubset(Set.fromList([1]), Set.fromList([1, 2]))))"""
           """println(show(Set.isSubset(Set.fromList([1, 3]), Set.fromList([1, 2]))))"""
           """println(show(Set.isSubset(Set.empty, Set.fromList([1]))))"""
-          """println(show(Set.fromList([2, 1]) \set.isSubset(Set.fromList([1, 2]))))""" ]
+          """println(show(Set.fromList([2, 1]) \Set.isSubset(Set.fromList([1, 2]))))""" ]
     |> runSource
     |> assertRan "T\nF\nT\nT\n"
 
@@ -143,9 +143,9 @@ let ``Run - Set.find and Set.selectOne give an element that passes, or #notFound
     program
         []
         [ "def s = Set.fromList([3, 8, 5])"
-          """println(s \set.find { n -> n % 2 == 0 })"""
-          """println(s \set.find { n -> n > 10 })"""
-          """println(s \set.selectOne { n -> if n > 6 then yield n * 2 })"""
-          """println(s \set.selectOne { n -> if n > 10 then yield n })""" ]
+          """println(s \Set.find { n -> n % 2 == 0 })"""
+          """println(s \Set.find { n -> n > 10 })"""
+          """println(s \Set.selectOne { n -> if n > 6 then yield n * 2 })"""
+          """println(s \Set.selectOne { n -> if n > 10 then yield n })""" ]
     |> runSource
     |> assertRan "#some(8)\n#notFound\n#some(16)\n#notFound\n"

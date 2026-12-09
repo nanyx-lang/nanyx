@@ -117,11 +117,11 @@ let ``Run - a map or a set beside a type nothing settles, as in a recursive type
           """type Rec = #rec(Map(int, string), list(Rec))"""
           """type Sets = #sets(Set(int), list(Sets))"""
           """def leaf = #node(0, Map.empty)""" ]
-        [ """#node(1, Map.empty \map.insert(1, leaf) \map.insert(2, leaf)) == #node(1, Map.empty \map.insert(2, leaf) \map.insert(1, leaf))"""
-          """#node(1, Map.empty \map.insert(1, leaf)) == #node(1, Map.empty \map.insert(2, leaf))"""
-          """#rec(Map.empty \map.insert(1, "a") \map.insert(2, "b"), []) == #rec(Map.empty \map.insert(2, "b") \map.insert(1, "a"), [])"""
-          """#sets(Set.empty \set.insert(1) \set.insert(2), []) == #sets(Set.empty \set.insert(2) \set.insert(1), [])"""
-          """(Map.empty \map.insert(1, "a") \map.insert(2, "b"), []) == (Map.empty \map.insert(2, "b") \map.insert(1, "a"), [])""" ]
+        [ """#node(1, Map.empty \Map.insert(1, leaf) \Map.insert(2, leaf)) == #node(1, Map.empty \Map.insert(2, leaf) \Map.insert(1, leaf))"""
+          """#node(1, Map.empty \Map.insert(1, leaf)) == #node(1, Map.empty \Map.insert(2, leaf))"""
+          """#rec(Map.empty \Map.insert(1, "a") \Map.insert(2, "b"), []) == #rec(Map.empty \Map.insert(2, "b") \Map.insert(1, "a"), [])"""
+          """#sets(Set.empty \Set.insert(1) \Set.insert(2), []) == #sets(Set.empty \Set.insert(2) \Set.insert(1), [])"""
+          """(Map.empty \Map.insert(1, "a") \Map.insert(2, "b"), []) == (Map.empty \Map.insert(2, "b") \Map.insert(1, "a"), [])""" ]
     |> runSource
     |> assertRan "T\nF\nT\nT\nT\n"
 
@@ -129,7 +129,7 @@ let ``Run - a map or a set beside a type nothing settles, as in a recursive type
 let ``Run - equal maps and sets have the same hash, however they were built, and can be keys`` () =
     comparing
         [ """def a = ["x" => 1, "y" => 2, "z" => 3]"""
-          """def b = ["z" => 3, "w" => 9, "x" => 1] \map.remove("w") \map.insert("y", 2)"""
+          """def b = ["z" => 3, "w" => 9, "x" => 1] \Map.remove("w") \Map.insert("y", 2)"""
           """def p: Set(int) = [1, 2, 3]"""
           """def q: Set(int) = [3, 2, 1]"""
           """def byMap = [a => "first"]"""
@@ -138,8 +138,8 @@ let ``Run - equal maps and sets have the same hash, however they were built, and
           """__hashOf(p) == __hashOf(q)"""
           """byMap(b) == #some("first")"""
           """bySet(q) == #some("first")"""
-          """Set.fromList([a, b]) \set.length == 1"""
-          """__hashOf(a) == __hashOf(a \map.insert("q", 4))""" ]
+          """Set.fromList([a, b]) \Set.length == 1"""
+          """__hashOf(a) == __hashOf(a \Map.insert("q", 4))""" ]
     |> runSource
     |> assertRan "T\nT\nT\nT\nT\nF\n"
 
@@ -153,7 +153,7 @@ let ``Run - a map whose keys have their own == and hash is compared and hashed t
           """def b = [Code(12) => 2, Code(1) => 1]""" ]
         [ """a == b"""
           """__hashOf(a) == __hashOf(b)"""
-          """a == (b \map.insert(Code(3), 3))""" ]
+          """a == (b \Map.insert(Code(3), 3))""" ]
     |> runSource
     |> assertRan "T\nT\nF\n"
 
@@ -169,6 +169,6 @@ let ``Run - maps built in different orders are equal inside records, lists and n
           """Holder(counts = a) == Holder(counts = b)"""
           """list.contains([["q" => 0], b], a)"""
           """same(a, b)"""
-          """same(a, b \map.remove("x"))""" ]
+          """same(a, b \Map.remove("x"))""" ]
     |> runSource
     |> assertRan "T\nT\nT\nT\nT\nF\n"

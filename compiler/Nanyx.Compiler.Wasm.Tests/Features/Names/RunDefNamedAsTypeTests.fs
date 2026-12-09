@@ -22,7 +22,7 @@ def none: () -> Map(string, int) = { Map.empty }
 
 println(list.groupBy([1, 2, 3], { x -> x % 2 }))
 println(map(4) + list(4) + string(4))
-println((empty \map.length) + Map.length(none()))
+println((empty \Map.length) + Map.length(none()))
 println(list.length([1, 2]) + string.length("abc"))
 """
     |> assertRan "[0 => [2], 1 => [1, 3]]\n15\n0\n5\n"

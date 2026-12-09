@@ -155,8 +155,8 @@ def indexed = xs \list.mapIndexed { i, x -> i + x }
 def parts = xs \list.partition { x -> x > 1 }
 def option = #some(1) \mapSome { x -> x + 1 }
 def described = #some(1) \mapSomeOr("none", { x -> "{x}" })
-def counts = Map.fromList([("a", 1)]) \map.map { v -> v + 1 }
-def odd = Set.fromList(xs) \set.filter { x -> x % 2 == 1 }
+def counts = Map.fromList([("a", 1)]) \Map.map { v -> v + 1 }
+def odd = Set.fromList(xs) \Set.filter { x -> x % 2 == 1 }
 def cell = memory { 1 }
 """
     |> ignore

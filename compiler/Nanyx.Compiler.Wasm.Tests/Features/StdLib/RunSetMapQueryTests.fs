@@ -21,13 +21,13 @@ let ``Run - set any and all test each element, and an empty set gives false and 
     let source =
         program
             """  def s = Set.fromList([1, 2, 3])
-  println(s \set.any { x -> x > 2 })
-  println(s \set.any { x -> x > 3 })
-  println(s \set.all { x -> x > 0 })
-  println(s \set.all { x -> x > 1 })
+  println(s \Set.any { x -> x > 2 })
+  println(s \Set.any { x -> x > 3 })
+  println(s \Set.all { x -> x > 0 })
+  println(s \Set.all { x -> x > 1 })
   def none: Set(int) = Set.empty
-  println(none \set.any { x -> x > 0 })
-  println(none \set.all { x -> x > 0 })"""
+  println(none \Set.any { x -> x > 0 })
+  println(none \Set.all { x -> x > 0 })"""
     runSource source |> assertRan "true\nfalse\ntrue\nfalse\nfalse\ntrue\n"
 
 [<Fact>]
@@ -60,10 +60,10 @@ let ``Run - set filterMap keeps the some values, once each`` () =
     let source =
         program
             """  def s = Set.fromList([1, 2, 3, 4, 5, 6])
-  println(s \set.filterMap { x -> if x > 1 then #some(x // 2) else #skip })
-  println(Set.length(s \set.filterMap { x -> if x > 1 then #some(x // 2) else #skip }))
+  println(s \Set.filterMap { x -> if x > 1 then #some(x // 2) else #skip })
+  println(Set.length(s \Set.filterMap { x -> if x > 1 then #some(x // 2) else #skip }))
   def none: Set(int) = Set.empty
-  println(Set.isEmpty(none \set.filterMap { x -> #some(x) }))"""
+  println(Set.isEmpty(none \Set.filterMap { x -> #some(x) }))"""
     runSource source |> assertRan "[1, 2, 3]\n3\ntrue\n"
 
 [<Fact>]
@@ -71,14 +71,14 @@ let ``Run - set select keeps the values emitted, once each`` () =
     let source =
         program
             """  def s = Set.fromList([1, 2, 3])
-  def selected = s \set.select { x ->
+  def selected = s \Set.select { x ->
     emit(x)
     emit(x + 1)
   }
   println(selected)
   println(Set.length(selected))
   def none: Set(int) = Set.empty
-  println(Set.isEmpty(none \set.select { x -> emit(x) }))"""
+  println(Set.isEmpty(none \Set.select { x -> emit(x) }))"""
     runSource source |> assertRan "[1, 2, 3, 4]\n4\ntrue\n"
 
 [<Fact>]
@@ -86,13 +86,13 @@ let ``Run - map any and all pass the key and the value, and an empty map gives f
     let source =
         program
             """  def m = ["a" => 1, "bb" => 2]
-  println(m \map.any { k, v -> string.length(k) == v })
-  println(m \map.all { k, v -> string.length(k) == v })
-  println(m \map.all { k, v -> v > 1 })
-  println(m \map.any { k, v -> v > 2 })
+  println(m \Map.any { k, v -> string.length(k) == v })
+  println(m \Map.all { k, v -> string.length(k) == v })
+  println(m \Map.all { k, v -> v > 1 })
+  println(m \Map.any { k, v -> v > 2 })
   def none: Map(string, int) = []
-  println(none \map.any { k, v -> v > 0 })
-  println(none \map.all { k, v -> v > 0 })"""
+  println(none \Map.any { k, v -> v > 0 })
+  println(none \Map.all { k, v -> v > 0 })"""
     runSource source |> assertRan "true\ntrue\nfalse\nfalse\nfalse\ntrue\n"
 
 [<Fact>]
@@ -100,7 +100,7 @@ let ``Run - map filterMap keeps each key whose value gives some, with the new va
     let source =
         program
             """  def m = ["a" => 1, "b" => 2, "c" => 3]
-  println(m \map.filterMap { k, v -> if v == 2 then #skip else #some("{k}{v}") })
+  println(m \Map.filterMap { k, v -> if v == 2 then #skip else #some("{k}{v}") })
   def none: Map(string, int) = []
-  println(none \map.filterMap { k, v -> #some(v) })"""
+  println(none \Map.filterMap { k, v -> #some(v) })"""
     runSource source |> assertRan "[a => a1, c => c3]\n[=>]\n"

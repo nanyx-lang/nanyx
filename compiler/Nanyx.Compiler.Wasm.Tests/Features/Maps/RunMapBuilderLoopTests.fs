@@ -29,8 +29,8 @@ def findIn: Set(int), int -> #some(int) | #none = { s, wanted ->
 }
 
 -- keys that share their low ten bits, so the trie is three levels deep
-def deep = seq[0..300] \seq.map { i -> (i * 1024, "v{i}") } \seq.toList \map.fromList
-def deepSet = seq[0..300] \seq.map { i -> i * 1024 } \seq.toList \set.fromList
+def deep = seq[0..300] \seq.map { i -> (i * 1024, "v{i}") } \seq.toList \Map.fromList
+def deepSet = seq[0..300] \seq.map { i -> i * 1024 } \seq.toList \Set.fromList
 
 println(find(deep, 150 * 1024))
 println(find(deep, 7))

@@ -104,7 +104,7 @@ def numbers = Array.build {
 
 println(squares)
 println(numbers)
-println(seq.take(seq[0..], 3) \set.fromSeq)
+println(seq.take(seq[0..], 3) \Set.fromSeq)
 ```
 
 This prints `[1, 4, 9, 16]`, `[1, 2, 0]` and `[0, 1, 2]`. An endless sequence such as `seq[0..]` must be cut with `seq.take` first. When the sequence's steps need a context, so does making the collection: `fromSeq` of a `[Console] seq(int)` requires `Console`.
@@ -133,7 +133,7 @@ The square-bracket literal works for any collection type that says how to be bui
 ```nanyx
 def a: Array(int) = [1, 2, 3] -- from the expected type
 def b = Array[1, 2, 3] -- from the type's name before the brackets
-def s = set[1, 2, 2, 3] -- a set of 1, 2 and 3
+def s = Set[1, 2, 2, 3] -- a set of 1, 2 and 3
 def e: Set(int) = [] -- an empty set
 def m: Map(string, int) = [] -- an empty map
 
@@ -164,7 +164,7 @@ Anything that can be iterated can be spread into a literal: a list, an array, a 
 ```nanyx
 import nanyx/collections
 
-def s = set[1, 2]
+def s = Set[1, 2]
 
 println([...s, 3])
 println(Array[0, ...1..3, ...Array.slice(Array[7, 8, 9], 1..<3)])

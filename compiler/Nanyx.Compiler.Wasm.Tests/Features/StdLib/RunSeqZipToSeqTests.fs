@@ -52,15 +52,15 @@ let ``Run - Set.toSeq and Map.toSeq give toList's elements in its order, and wor
         """@entry
 def main = {
   def s = Set.fromList([3, 1, 3, 2])
-  println(s \set.toSeq \seq.toList)
-  println(s \set.toList)
+  println(s \Set.toSeq \seq.toList)
+  println(s \Set.toList)
   def m = ["b" => 2, "a" => 1, "b" => 3]
-  println(m \map.toSeq \seq.toList)
-  println(m \map.toList)
+  println(m \Map.toSeq \seq.toList)
+  println(m \Map.toList)
   for Set.toSeq(s) | x -> println(x)
   for Map.toSeq(m) | entry -> println("{entry.0}={entry.1}")
   def empty: Set(int) = []
-  println(empty \set.toSeq \seq.toList)
+  println(empty \Set.toSeq \seq.toList)
 }
 """
     runSource (source.ReplaceLineEndings "\n")

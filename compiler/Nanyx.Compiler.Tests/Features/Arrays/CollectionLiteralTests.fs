@@ -16,8 +16,8 @@ let ``A literal's type is the expected type, the type named before it, or a list
         """
 def a: Array(int) = [1, 2]
 def b = Array[1, 2]
-def s = set[1, 2]
-def m = map["a" => 1]
+def s = Set[1, 2]
+def m = Map["a" => 1]
 def l = [1, 2]
 def e = []
 def n = ["a" => 1]
@@ -126,7 +126,7 @@ def a = [0, ...Point(x = 1, y = 2)]
 
 [<Fact>]
 let ``A list literal that spreads a set is a list of its elements`` () =
-    let types = (Compiler.compile (normalized "def s = set[1, 2]\ndef xs = [...s, 3]\n")).Typed.Value.Types
+    let types = (Compiler.compile (normalized "def s = Set[1, 2]\ndef xs = [...s, 3]\n")).Typed.Value.Types
     Assert.Equal("list(int)", Unifier.tyToString types.["xs"])
 
 [<Fact>]
@@ -173,7 +173,7 @@ let ``A range alone in a literal is its values, of the type the literal builds``
     let source =
         normalized """def xs = [1..5]
 def a = Array[1..3]
-def s = set[1..3]
+def s = Set[1..3]
 def built: Array(int) = [1..3]
 def counted = seq[1..3]
 """

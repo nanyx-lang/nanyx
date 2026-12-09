@@ -59,7 +59,7 @@ let ``Run - insert adds a key, or replaces its value, and leaves the map it was 
         [ """def keys = { m -> Map.toList(m) \list.map({ entry -> entry.0 }) \list.fold("", { acc, k -> acc ++ k }) }""" ]
         [ """def m = ["a" => 1, "b" => 2]"""
           """def added = m \insert("c", 3)"""
-          """def replaced = added \map.insert("a", 10)"""
+          """def replaced = added \Map.insert("a", 10)"""
           """found(added("c"))"""
           """found(replaced("a"))"""
           """found(m("c"))"""
@@ -192,7 +192,7 @@ let ``Run - isEmpty says whether a map has no keys`` () =
         [ """def show = { b -> if b then "T" else "F" }""" ]
         [ """def none: Map(string, int) = Map.empty"""
           """println(show(Map.isEmpty(none)))"""
-          """println(show(["a" => 1] \map.isEmpty))"""
+          """println(show(["a" => 1] \Map.isEmpty))"""
           """println(show(Map.isEmpty(Map.remove(["a" => 1], "a"))))""" ]
     |> runSource
     |> assertRan "T\nF\nT\n"
@@ -202,8 +202,8 @@ let ``Run - fold walks a map's keys and values in order`` () =
     program
         []
         [ """def m = ["a" => 1, "b" => 2]"""
-          """println("{m \map.fold(0, { total, key, value -> total + value })}")"""
-          """println(m \map.fold("", { acc, key, value -> acc ++ key ++ "{value}" }))""" ]
+          """println("{m \Map.fold(0, { total, key, value -> total + value })}")"""
+          """println(m \Map.fold("", { acc, key, value -> acc ++ key ++ "{value}" }))""" ]
     |> runSource
     |> assertRan "3\nb2a1\n"
 
@@ -211,10 +211,10 @@ let ``Run - fold walks a map's keys and values in order`` () =
 let ``Run - map changes a map's values and keeps its keys`` () =
     program
         []
-        [ """def m = ["a" => 1, "b" => 2] \map.map { * 10 }"""
-          """found(m \map.at("b"))"""
+        [ """def m = ["a" => 1, "b" => 2] \Map.map { * 10 }"""
+          """found(m \Map.at("b"))"""
           """println(Map.keys(m) \list.fold("", { acc, k -> acc ++ k }))"""
-          """def named = m \map.map { n -> "#{n}" }"""
+          """def named = m \Map.map { n -> "#{n}" }"""
           """println(Map.at(named, "a") \someOr("none"))""" ]
     |> runSource
     |> assertRan "20\nba\n#10\n"
@@ -224,8 +224,8 @@ let ``Run - filter keeps the entries that pass the test`` () =
     program
         []
         [ """def m = ["a" => 1, "b" => 2, "c" => 3]"""
-          """println(m \map.filter { key, value -> value > 1 } \map.keys \list.fold("", { acc, k -> acc ++ k }))"""
-          """println("{m \map.filter({ key, value -> key == "a" }) \map.length}")""" ]
+          """println(m \Map.filter { key, value -> value > 1 } \Map.keys \list.fold("", { acc, k -> acc ++ k }))"""
+          """println("{m \Map.filter({ key, value -> key == "a" }) \Map.length}")""" ]
     |> runSource
     |> assertRan "bc\n1\n"
 
@@ -234,7 +234,7 @@ let ``Run - update adds a missing key and changes a present one`` () =
     program
         [ """def bump = { | #some(n) -> n + 1 | #notFound -> 1 }""" ]
         [ """def counts = ["tea" => 2]"""
-          """def more = counts \map.update("tea", bump) \map.update("cake", bump)"""
+          """def more = counts \Map.update("tea", bump) \Map.update("cake", bump)"""
           """found(more("tea"))"""
           """found(more("cake"))"""
           """found(counts("tea"))"""
@@ -246,25 +246,25 @@ let ``Run - update adds a missing key and changes a present one`` () =
 [<Fact>]
 let ``Run - union keeps the first map's keys and takes the second's values`` () =
     program
-        [ """def show = { m -> println(m \map.toList \list.fold("", { acc, entry -> acc ++ entry.0 ++ "{entry.1}" })) }""" ]
+        [ """def show = { m -> println(m \Map.toList \list.fold("", { acc, entry -> acc ++ entry.0 ++ "{entry.1}" })) }""" ]
         [ """def defaults = ["a" => 1, "b" => 2]"""
-          """show(defaults \map.union(["c" => 3, "d" => 4]))"""
-          """show(defaults \map.union(["b" => 20, "c" => 3]))"""
-          """show(defaults \map.union(Map.empty))"""
+          """show(defaults \Map.union(["c" => 3, "d" => 4]))"""
+          """show(defaults \Map.union(["b" => 20, "c" => 3]))"""
+          """show(defaults \Map.union(Map.empty))"""
           """show(Map.union(Map.empty, defaults))"""
-          """show(["b" => 2, "a" => 1] \map.union(["c" => 3, "a" => 10]))""" ]
+          """show(["b" => 2, "a" => 1] \Map.union(["c" => 3, "a" => 10]))""" ]
     |> runSource
     |> assertRan "b2a1c3d4\nb20a1c3\nb2a1\nb2a1\nb2a10c3\n"
 
 [<Fact>]
 let ``Run - unionWith combines the values of a key both maps have`` () =
     program
-        [ """def show = { m -> println(m \map.toList \list.fold("", { acc, entry -> acc ++ entry.0 ++ "{entry.1}" })) }""" ]
+        [ """def show = { m -> println(m \Map.toList \list.fold("", { acc, entry -> acc ++ entry.0 ++ "{entry.1}" })) }""" ]
         [ """def counts = ["tea" => 2, "cake" => 1]"""
-          """show(counts \map.unionWith(["pie" => 4], { a, b -> a + b }))"""
-          """show(counts \map.unionWith(["cake" => 5, "pie" => 4], { a, b -> a + b }))"""
-          """show(counts \map.unionWith(["tea" => 7], { a, b -> a - b }))"""
-          """show(counts \map.unionWith(Map.empty, { a, b -> a + b }))"""
+          """show(counts \Map.unionWith(["pie" => 4], { a, b -> a + b }))"""
+          """show(counts \Map.unionWith(["cake" => 5, "pie" => 4], { a, b -> a + b }))"""
+          """show(counts \Map.unionWith(["tea" => 7], { a, b -> a - b }))"""
+          """show(counts \Map.unionWith(Map.empty, { a, b -> a + b }))"""
           """show(Map.unionWith(Map.empty, counts, { a, b -> a + b }))""" ]
     |> runSource
     |> assertRan "tea2pie4cake1\ntea2pie4cake6\ntea-5cake1\ntea2cake1\ntea2cake1\n"
@@ -317,15 +317,15 @@ def Key.`==`: Key, Key -> bool = { Key(a), Key(b) -> a == b }
 def Key.hash: Key -> int = { _ -> 7 }
 def Key.toString: Key -> string = { Key(a) -> a }
 
-def a = [Key("x") => 1, Key("y") => 2, Key("z") => 3] \map.remove(Key("y")) \map.insert(Key("w"), 4)
-def b = [Key("w") => 4, Key("z") => 3] \map.insert(Key("x"), 1)
+def a = [Key("x") => 1, Key("y") => 2, Key("z") => 3] \Map.remove(Key("y")) \Map.insert(Key("w"), 4)
+def b = [Key("w") => 4, Key("z") => 3] \Map.insert(Key("x"), 1)
 println(Map.keys(a) \list.map(Key.toString) == Map.keys(b) \list.map(Key.toString))
 println(a == b)
 println(a(Key("z")))
 println(a(Key("y")))
-def left = a \map.remove(Key("w")) \map.remove(Key("x"))
+def left = a \Map.remove(Key("w")) \Map.remove(Key("x"))
 println(Map.toList(left) \list.map { entry -> "{entry.0}={entry.1}" })
-println(Map.length(left \map.remove(Key("z"))))
+println(Map.length(left \Map.remove(Key("z"))))
 """
     |> assertRan "true\ntrue\n#some(3)\n#notFound\n[z=3]\n0\n"
 
@@ -366,7 +366,7 @@ let ``Run - a for loop over a map allocates nothing for its entries, however man
 [<Fact>]
 let ``Run - a for loop over a map walks every entry of a deep trie once, nests, and walks in step with a list`` () =
     program
-        [ """def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \map.fromList"""
+        [ """def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \Map.fromList"""
           """def total: Map(int, int) -> int = { m ->
   memory {
     mut sum = 0
@@ -393,7 +393,7 @@ let ``Run - Map.at gives the value a key holds, or #notFound`` () =
         [ """def m = ["a" => 1, "b" => 2]"""
           """found(Map.at(m, "b"))"""
           """found(Map.at(m, "z"))"""
-          """found(m \map.at("a"))""" ]
+          """found(m \Map.at("a"))""" ]
     |> runSource
     |> assertRan "2\nnot found\n1\n"
 
@@ -402,9 +402,9 @@ let ``Run - Map.select gives a map of the pairs each entry emits`` () =
     program
         []
         [ """def m = ["a" => 1, "b" => 2, "c" => 3]"""
-          """def odd = m \map.select { entry -> if entry.1 % 2 == 1 then emit((entry.1, entry.0)) }"""
+          """def odd = m \Map.select { entry -> if entry.1 % 2 == 1 then emit((entry.1, entry.0)) }"""
           """println("{Map.length(odd)} {odd(1) \someOr("-")} {odd(3) \someOr("-")} {odd(2) \someOr("-")}")"""
-          """def doubled = m \map.select { entry -> emit((entry.0, entry.1)); emit((entry.0 ++ entry.0, entry.1 * 2)) }"""
+          """def doubled = m \Map.select { entry -> emit((entry.0, entry.1)); emit((entry.0 ++ entry.0, entry.1 * 2)) }"""
           """println("{Map.length(doubled)} {doubled("bb") \someOr(0)}")""" ]
     |> runSource
     |> assertRan "2 a c -\n6 4\n"
@@ -414,9 +414,9 @@ let ``Run - Map.find and Map.selectOne give an entry that passes, or #notFound``
     program
         []
         [ """def m = ["a" => 1, "b" => 2, "c" => 3]"""
-          """println(m \map.find { key, value -> value > 2 })"""
-          """println(m \map.find { key, value -> key == "z" })"""
-          """println(m \map.selectOne { entry -> if entry.0 == "b" then yield entry.1 * 10 })"""
-          """println(m \map.selectOne { entry -> if entry.1 > 5 then yield entry.0 })""" ]
+          """println(m \Map.find { key, value -> value > 2 })"""
+          """println(m \Map.find { key, value -> key == "z" })"""
+          """println(m \Map.selectOne { entry -> if entry.0 == "b" then yield entry.1 * 10 })"""
+          """println(m \Map.selectOne { entry -> if entry.1 > 5 then yield entry.0 })""" ]
     |> runSource
     |> assertRan "#some(c, 3)\n#notFound\n#some(20)\n#notFound\n"

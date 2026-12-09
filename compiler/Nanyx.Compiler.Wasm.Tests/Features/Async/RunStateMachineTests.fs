@@ -240,7 +240,7 @@ def total: [Async] Map(int, int) -> int = { m ->
   }
 }
 
-def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \map.fromList
+def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \Map.fromList
 
 println(total(deep))
 println(Map.length(deep))""")

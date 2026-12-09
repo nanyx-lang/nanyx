@@ -46,18 +46,18 @@ let ``Run - set and map fromSeq and build, a later key winning`` () =
         program
             ""
             """  def none: seq(int) = seq.empty()
-  println(none \set.fromSeq \set.length)
-  println(seq[1..5] \set.fromSeq)
-  println(seq.take(seq[0..], 3) \set.fromSeq)
+  println(none \Set.fromSeq \Set.length)
+  println(seq[1..5] \Set.fromSeq)
+  println(seq.take(seq[0..], 3) \Set.fromSeq)
   println(Set.build {
     emit(1)
     emit(1)
     if more then emit(2)
   })
-  println(list.toSeq([("a", 1), ("b", 2), ("a", 3)]) \map.fromSeq)
+  println(list.toSeq([("a", 1), ("b", 2), ("a", 3)]) \Map.fromSeq)
   def noEntries: seq((string, int)) = seq.empty()
-  println(noEntries \map.fromSeq \map.length)
-  println(seq.map(seq.take(seq[0..], 2), { n -> (n, n * n) }) \map.fromSeq)
+  println(noEntries \Map.fromSeq \Map.length)
+  println(seq.map(seq.take(seq[0..], 2), { n -> (n, n * n) }) \Map.fromSeq)
   println(Map.build {
     emit(("x", 1))
     if more then emit(("y", 2))

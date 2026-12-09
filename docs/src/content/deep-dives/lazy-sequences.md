@@ -208,7 +208,7 @@ map's does, and the loop ends.
 ```mermaid
 flowchart TD
   loop(["for x in seq.map(seq[1..n], f)<br/>(CoreIrLowerLoops.forEachPulling)"]) --> pull["Call the sequence's next"]
-  pull --> map["The map's step pulls the range<br/>(seq.map)"]
+  pull --> Map["The map's step pulls the range<br/>(seq.map)"]
   map --> range["The range's step gives #next(1, rest)<br/>(__intRange)"]
   range --> give["The map's gives #next(f(1), the map of rest)"]
   give --> body["The body runs on f(1), and the loop keeps the rest"]
