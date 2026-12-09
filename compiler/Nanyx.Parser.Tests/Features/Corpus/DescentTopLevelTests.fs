@@ -19,7 +19,7 @@ open ParserTestHelpers
 [<InlineData("type Positive = int where { > 0 }\n")>]
 [<InlineData("context Show(a) = (show: a -> string)\nexport scoped context Memory = protected ()\n")>]
 [<InlineData("pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }\n")>]
-[<InlineData("def f: int -> int\ndef g: [HostRuntime] I32 -> I32  -- a foreign function\n")>]
+[<InlineData("def f: int -> int\ndef g: [HostRuntime] Int32 -> Int32  -- a foreign function\n")>]
 [<InlineData("def (a, b) = (1, 2)\nexport def (low, high) = (1, 2)\n")>]
 [<InlineData("module m =\n  def pair = (1, 2)\n  export def (a, b) = pair\n\nimport m\n")>]
 [<InlineData("def r =\n  def a = 1\n  a + 1  -- two\n\nprintln(r)\n")>]

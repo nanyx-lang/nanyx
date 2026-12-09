@@ -1,7 +1,7 @@
 /// WebAssembly text from the core IR (`CoreIr.fs`).
 ///
 /// Each value is held in the WebAssembly type of its type (see `CoreIrLayout`): an int in an `i64`, a float in an `f64`,
-/// an `F32` in an `f32`, everything else in an `i32`. A local of a value not held in an `i32` is named with its value
+/// a `Float32` in an `f32`, everything else in an `i32`. A local of a value not held in an `i32` is named with its value
 /// type after the variable's name, `_i64`, `_f64` or `_f32` (see `localName`), since variables of the same kind and name
 /// share a local, and may be of different types. A temporary is not stored: its value is computed
 /// where it is used, as a nested expression would be. An operand that stores to a local on the way to its value (a
@@ -302,7 +302,7 @@ type private FunctionEmitter(context: EmitContext) =
         match holeType with
         | HoleString -> Interpolation.StringHole
         | HoleInt -> intHole Interpolation.IntHole
-        | HoleSized SizedInteger.U64 -> intHole Interpolation.UnsignedHole
+        | HoleSized SizedInteger.UInt64 -> intHole Interpolation.UnsignedHole
         | HoleSized _ -> intHole Interpolation.IntHole
         | HoleBool -> Interpolation.BoolHole
         | HoleFloat -> Interpolation.FloatHole
@@ -666,7 +666,7 @@ type private FunctionEmitter(context: EmitContext) =
             | None -> internalError $"no instruction for the operator `{op}`"
         | Prim(Not, operands) -> join "\n    " [ atoms operands; "i32.eqz" ]
         | Prim(FloatBinary op, [ left; right ]) ->
-            // The instruction on the values; a comparison's result is the i32 it leaves. An `F32` is an `f32`, whose `//`
+            // The instruction on the values; a comparison's result is the i32 it leaves. A `Float32` is an `f32`, whose `//`
             // and `%`, helpers (see `DivisionCode`), are taken as a float's, which are exact, and narrowed back.
             let isF32 = atomType left = IrF32
             let floored = DivisionCode.floatHelper op
@@ -790,7 +790,7 @@ type private FunctionEmitter(context: EmitContext) =
             // An integer as one of another integer type, which the prelude has checked it fits.
             join "\n    " [ atoms [ arg ]; yield! SizedIntegerCode.cast (integerType (atomType arg)) (integerType expr.Type) ]
         | CallRuntime(name, [ arg ], _) when name = Intrinsics.toFloat ->
-            // A number as the nearest float or `F32`.
+            // A number as the nearest float or `Float32`.
             let into = if expr.Type = IrF32 then "f32" else "f64"
             let converted =
                 match atomType arg with
@@ -799,7 +799,7 @@ type private FunctionEmitter(context: EmitContext) =
                 | integer -> SizedIntegerCode.toFloat (integerType integer) into
             join "\n    " [ atoms [ arg ]; converted ]
         | CallRuntime(name, [ arg ], _) when name = Intrinsics.fromInt ->
-            // An int as a sized integer, by the helper of the type it is taken as, or as the nearest `F32`.
+            // An int as a sized integer, by the helper of the type it is taken as, or as the nearest `Float32`.
             match expr.Type with
             | IrSized integer -> join "\n    " [ atoms [ arg ]; $"call ${helper (SizedIntegerCode.fromIntHelper integer)}" ]
             | IrF32 -> join "\n    " [ atoms [ arg ]; "f32.convert_i64_s" ]
@@ -1464,16 +1464,25 @@ type private FunctionEmitter(context: EmitContext) =
                    |> Option.map (fun restPattern -> binds restPattern (listTailCode ty valueCode elements.Length) ty)
                    |> Option.defaultValue [])
             | _ -> []
+        // A state machine resuming in an arm takes it, and what it binds is restored already, so each arm is tested alone.
+        let machine = arms |> List.exists (fun arm -> holds arm.Body)
+        let conditionsOf (arm: Arm) =
+            List.map2 (fun pattern (scrutinee: Var) -> condition pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
+        // An arm and the alternatives of it after it are tested together (see `CoreIrEmitArms`).
         let rec emit (remaining: Arm list) =
             match remaining with
             | [] -> "unreachable"
-            | arm :: rest ->
-                let conditions =
-                    List.map2 (fun pattern (scrutinee: Var) -> condition pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
-                // A state machine resuming in an arm takes it, and what it binds is restored already.
+            | arm :: _ ->
+                let group, rest = if machine then [ arm ], remaining.Tail else CoreIrEmitArms.alternatives remaining
                 let allConditions =
-                    if arms |> List.exists (fun arm -> holds arm.Body) then choosing (conjunction conditions) (rangeOf arm.Body)
-                    else conjunction conditions
+                    if machine then choosing (conjunction (conditionsOf arm)) (rangeOf arm.Body)
+                    else
+                        match CoreIrEmitArms.literalSet group with
+                        | Some(index, values) when group.Length > 1 ->
+                            let scrutinee = scrutinees.[index]
+                            CoreIrEmitArms.setTest $"local.get ${localName scrutinee}" scrutinee.Type values
+                        | _ -> None
+                        |> Option.defaultWith (fun () -> group |> List.map (conditionsOf >> allOf) |> CoreIrEmitArms.anyOf)
                 let bindCode =
                     List.map2 (fun pattern (scrutinee: Var) -> binds pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
                     |> List.concat
@@ -1481,7 +1490,9 @@ type private FunctionEmitter(context: EmitContext) =
                     |> this.Resumed arm.Body
                 let armCode = join "\n    " [ bindCode; this.SequenceAs tail resultTy arm.Body ]
                 let result = CoreIrLayout.valueType resultTy
-                $"{allConditions}\n    (if (result {result})\n      (then\n        {armCode}\n      )\n      (else\n        {pieces.Add(emit rest)}\n      )\n    )"
+                // An arm that always matches is taken without a test, and the arms after it are never reached.
+                if allConditions = CoreIrEmitArms.always then armCode
+                else $"{allConditions}\n    (if (result {result})\n      (then\n        {armCode}\n      )\n      (else\n        {pieces.Add(emit rest)}\n      )\n    )"
         join "\n    " [ yield! readCodes; emit arms ]
 
 /// `code` without each place marker that says what the one before it said (see `placeMarker`).
@@ -1510,7 +1521,11 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
         match func.Place, context.ShownFile with
         | Some place, Some shownFile -> [ definitionMarker shownFile place ]
         | _ -> []
-    let bodyCode = defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ] |> String.concat "\n    " |> withoutRepeatedMarkers
+    let bodyCode =
+        defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ]
+        |> String.concat "\n    "
+        |> withoutRepeatedMarkers
+        |> WatPeephole.tidy
     let header =
         [ func.Params |> List.map (fun p -> $"(param ${localName p} {CoreIrLayout.valueType p.Type})") |> String.concat " "
           $"(result {CoreIrLayout.valueType func.Result})"
@@ -1543,7 +1558,7 @@ let emitStart (context: EmitContext) (func: Function) (before: string list) (aft
     let emitter = FunctionEmitter(context)
     emitter.Declared <- declaredLocals func.Body |> List.map fst |> Set.ofList
     let body = emitter.Expand $"{emitter.Sequence false func.Body}\n    {dropValue func.Body.Type}"
-    let bodyCode = before @ emitter.ProbingCopy @ body :: after |> String.concat "\n    " |> withoutRepeatedMarkers
+    let bodyCode = before @ emitter.ProbingCopy @ body :: after |> String.concat "\n    " |> withoutRepeatedMarkers |> WatPeephole.tidy
     let header =
         match localDeclarations (declaredLocals func.Body @ emitter.ExtraLocals) with
         | "" -> ""

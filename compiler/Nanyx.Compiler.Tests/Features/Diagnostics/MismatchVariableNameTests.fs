@@ -37,5 +37,5 @@ let private messageOf (source: string) =
 [<Fact>]
 let ``A message about one type, not a mismatch, names its variables as hover does`` () =
     Assert.Contains("but this is '#some(α)', which is option-like", messageOf "def f = { x, y -> x ?? #some(y) }")
-    Assert.EndsWith("where 'a' would have to be '(foo: int, …)'", messageOf "def f: a -> int = { x -> x.foo }")
-    Assert.EndsWith("where 'a' would have to be '[α] int, int -> int'", messageOf "def f: a -> int = { x -> x(1, 2) }")
+    Assert.EndsWith("where 'a' would have to be '(foo: int, …)', which 'x.foo' makes it", messageOf "def f: a -> int = { x -> x.foo }")
+    Assert.EndsWith("where 'a' would have to be '[α] int, int -> int', which 'x(1, 2)' makes it", messageOf "def f: a -> int = { x -> x(1, 2) }")

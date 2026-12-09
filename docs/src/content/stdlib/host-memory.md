@@ -11,7 +11,7 @@ Only a host imports it, through [`nanyx/host`](host), to pass buffers to and fro
 <!-- The reference below is generated from the doc comments in stdlib/ and packages/ by `nanyx stdlib-docs`: edit those, not this. -->
 
 A host's access to the WebAssembly module's linear memory, where it passes buffers to and from the foreign
-functions it calls (those declared with `@extern`). An address is an `I32`, the place of a byte in memory.
+functions it calls (those declared with `@extern`). An address is an `Int32`, the place of a byte in memory.
 
 These are the only unchecked operations a host performs. Nothing checks that an address is in a block the host
 allocated, or that a read or a write stays inside it: one outside the module's memory traps, as WebAssembly does,
@@ -21,7 +21,7 @@ but one inside it where the host has no block reads or overwrites the program's 
 ## `allocate`
 
 ```nanyx fragment
-def allocate: [HostRuntime] I32 -> I32
+def allocate: [HostRuntime] Int32 -> Int32
 ```
 
 A new block of `size` bytes, whose address nothing else is given until the block is given back with [`free`](#free). Its
@@ -30,7 +30,7 @@ bytes are not cleared.
 ## `free`
 
 ```nanyx fragment
-def free: [HostRuntime] I32 -> ()
+def free: [HostRuntime] Int32 -> ()
 ```
 
 Gives back the block at `address`, which [`allocate`](#allocate) made. The block must not be read, written or freed again.
@@ -38,7 +38,7 @@ Gives back the block at `address`, which [`allocate`](#allocate) made. The block
 ## `readByte`
 
 ```nanyx fragment
-def readByte: [HostRuntime] I32 -> I32
+def readByte: [HostRuntime] Int32 -> Int32
 ```
 
 The byte at `address`, from 0 to 255.
@@ -46,7 +46,7 @@ The byte at `address`, from 0 to 255.
 ## `writeByte`
 
 ```nanyx fragment
-def writeByte: [HostRuntime] I32, I32 -> ()
+def writeByte: [HostRuntime] Int32, Int32 -> ()
 ```
 
 Writes the low 8 bits of `value` at `address`.
@@ -54,15 +54,15 @@ Writes the low 8 bits of `value` at `address`.
 ## `readI32`
 
 ```nanyx fragment
-def readI32: [HostRuntime] I32 -> I32
+def readI32: [HostRuntime] Int32 -> Int32
 ```
 
-The `I32` in the 4 bytes at `address`, little-endian.
+The `Int32` in the 4 bytes at `address`, little-endian.
 
 ## `writeI32`
 
 ```nanyx fragment
-def writeI32: [HostRuntime] I32, I32 -> ()
+def writeI32: [HostRuntime] Int32, Int32 -> ()
 ```
 
 Writes `value` in the 4 bytes at `address`, little-endian.
@@ -70,15 +70,15 @@ Writes `value` in the 4 bytes at `address`, little-endian.
 ## `readI64`
 
 ```nanyx fragment
-def readI64: [HostRuntime] I32 -> int
+def readI64: [HostRuntime] Int32 -> int
 ```
 
-The `I64` in the 8 bytes at `address`, little-endian.
+The `Int64` in the 8 bytes at `address`, little-endian.
 
 ## `writeI64`
 
 ```nanyx fragment
-def writeI64: [HostRuntime] I32, int -> ()
+def writeI64: [HostRuntime] Int32, int -> ()
 ```
 
 Writes `value` in the 8 bytes at `address`, little-endian.
@@ -86,7 +86,7 @@ Writes `value` in the 8 bytes at `address`, little-endian.
 ## `addressOf`
 
 ```nanyx fragment
-def addressOf: [HostRuntime] string -> I32
+def addressOf: [HostRuntime] string -> Int32
 ```
 
 Where the bytes of `text` are, in UTF-8. When `text` is held in a name, a parameter or a def, it is kept alive
@@ -97,7 +97,7 @@ the argument itself, as in `addressOf(a ++ b)`, is not: give it a name first. Wr
 ## `byteLength`
 
 ```nanyx fragment
-def byteLength: [HostRuntime] string -> I32
+def byteLength: [HostRuntime] string -> Int32
 ```
 
 How many bytes of UTF-8 `text` takes, which [`addressOf`](#addressof) gives the first of.
@@ -105,7 +105,7 @@ How many bytes of UTF-8 `text` takes, which [`addressOf`](#addressof) gives the 
 ## `hostState`
 
 ```nanyx fragment
-def hostState: [HostRuntime] () -> I32
+def hostState: [HostRuntime] () -> Int32
 ```
 
 The address of 4096 bytes the module sets aside for its host, all zero when the program starts:
@@ -126,7 +126,7 @@ function reads, as an iovec is for WASI's `fd_write`, call this after the foreig
 ## `stringAt`
 
 ```nanyx fragment
-def stringAt: [HostRuntime] I32, I32 -> string
+def stringAt: [HostRuntime] Int32, Int32 -> string
 ```
 
 A new string holding a copy of the `length` bytes at `address`, which are taken to be UTF-8.

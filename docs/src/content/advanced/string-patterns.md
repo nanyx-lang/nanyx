@@ -48,7 +48,7 @@ What a hole reads, and its type, depend on what is written in it:
 - **A hole with a spec** reads the type the spec's type letter gives: `d`, `b`, `o`, `x` and `X` an `int`; `e`, `f`,
   `g` and `%` a `float`; and any other spec a `string`. It reads the value through [`Scan`](#the-scan-context).
 - **A hole with a type written,** `{(id: TodoId)}`, reads that type: through its `FromString` without a spec, and its
-  `Scan` with one, `{(n: I8):d}`.
+  `Scan` with one, `{(n: Int8):d}`.
 
 A hole's type never depends on what its arm does with the name, so which strings an arm matches can't change when its
 body does. A spec is checked against the hole's type as the program compiles, as an expression's hole's is

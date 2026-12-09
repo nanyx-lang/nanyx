@@ -400,6 +400,9 @@ type InferState =
             /// The source text of each default the module writes, on a type's field or a parameter, by the node of the default,
             /// as a reader is shown it (see `FieldDefaults.defaultTexts`).
             DefaultTexts: Map<NodeId, string>;
+            /// The module's text, with its line breaks as its spans count them, for a message that names code by what it
+            /// writes, as `'x / y'`. Empty where the module is not compiled from a text.
+            SourceText: string;
             /// What each literal or direct call that leaves out fields or parameters with defaults fills in, by where it is
             /// written, each as `x = default`, for an editor to show after it (see `FieldDefaults.fill`).
             DefaultHints: Map<SourceSpan, string list>;
@@ -607,6 +610,15 @@ type InferState =
             /// The names lambdas give the instances of contexts they are given, `context l`, by each name's symbol (see
             /// `ContextNames`).
             ContextNames: Map<SymbolId, ContextName>;
+            /// The `use`s of a name a lambda gives an instance, `use l`, that change nothing where they are: no other
+            /// instance of its context, and no other binding of its members, has come in scope since the lambda's body
+            /// began, so what they load is what is in scope already (see `ContextNames.unchanged`). The backend leaves them
+            /// out, and the members are the lambda's own there, which it may know (see `ExpressionRewrites.writeContextNames`).
+            UnchangedLoads: Set<NodeId>;
+            /// The `use`s of a name a lambda gives an instance of a parameterised context, `use o` of `context o: Ord(a)`:
+            /// an instance held on purpose, which a lambda inside its scope, such as one a `yield` makes of what follows
+            /// it, uses without requiring (see `LambdaContexts.suppliedWithin`, #4007).
+            HeldLoads: Set<NodeId>;
             /// The type each name that stands for a field, a case or a type argument of a description opened its
             /// packaged type at, by the name's symbol (see `TypeDescriptions.memberType`).
             OpenedPackages: Map<SymbolId, Ty> }
@@ -686,6 +698,7 @@ let emptyState =
             OptionalArguments = Map.empty;
             DeclaredParameterDefaults = Map.empty;
             DefaultTexts = Map.empty;
+            SourceText = "";
             DefaultHints = Map.empty;
             NamedLiterals = Map.empty;
             MissingFields = Map.empty;
@@ -749,6 +762,8 @@ let emptyState =
             UseDepths = Map.empty;
             SelfTypes = Map.empty;
             InferredContextVars = Map.empty;
+            UnchangedLoads = Set.empty;
+            HeldLoads = Set.empty;
             ContextNames = Map.empty;
             OpenedPackages = Map.empty }
 

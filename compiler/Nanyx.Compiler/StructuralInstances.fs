@@ -210,12 +210,12 @@ module internal StructuralInstances =
 
     /// What `ty` is built from, as far as writing it by a format spec goes: only a measured value is, and only one stored
     /// as a number `float.tryFormat` can write without losing it, an `int`, a sized integer narrower than 64 bits, a
-    /// `float` or an `F32`. Any other type has its own `tryFormat`, or none.
+    /// `float` or a `Float32`. Any other type has its own `tryFormat`, or none.
     let private formattedShapeOf (ty: Ty) : Shape option =
         match Unifier.unalias ty with
         | TyMeasure(dimension, storage) ->
             match Unifier.unalias storage with
-            | TyPrimitive("int" | "float" | "F32") -> Some (MeasureShape(dimension, storage, []))
+            | TyPrimitive "int" | FloatingType -> Some (MeasureShape(dimension, storage, []))
             | SizedIntegerType integer when SizedInteger.bits integer < 64 -> Some (MeasureShape(dimension, storage, []))
             | _ -> None
         | _ -> None
@@ -336,7 +336,7 @@ module internal StructuralInstances =
         | TyPrimitive "int" -> Some stored, None
         | SizedIntegerType integer when SizedInteger.bits integer < 64 -> Some (call (MeasuredText.toIntFunction integer) [ stored ]), None
         | TyPrimitive "float" -> None, Some stored
-        | TyPrimitive "F32" -> None, Some (call MeasuredText.f32ToFloatFunction [ stored ])
+        | Float32Type -> None, Some (call MeasuredText.f32ToFloatFunction [ stored ])
         | _ -> None, None
 
     /// The text a derived `toString` writes for `value`, a measured value of `dimension` stored as `storage`, as

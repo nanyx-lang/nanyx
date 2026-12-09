@@ -7,7 +7,7 @@ open Nanyx.Runtime.Recording
 
 /// Arithmetic a program can't finish, which stops it.
 type ArithmeticFault =
-    /// `+`, `-`, `*` or `/` on an integer type whose result is out of the type's range: the type's name (`int`, `I8`)
+    /// `+`, `-`, `*` or `/` on an integer type whose result is out of the type's range: the type's name (`int`, `Int8`)
     /// when the helper that stopped names it.
     | IntegerOverflow of typeName: string option
     /// `/` or `%` on integers by zero.
@@ -158,13 +158,18 @@ module WasmRunner =
 
 
     /// The integer type and the operation of a runtime helper on integers that the backend names `__nanyx_<type>_<op>`:
-    /// `int` and `add` for `__nanyx_int_add`, `I8` and `from_int` for `__nanyx_i8_from_int` (see `SizedIntegerCode`).
+    /// `int` and `add` for `__nanyx_int_add`, `Int8` and `from_int` for `__nanyx_int8_from_int`, `UInt8` for
+    /// `__nanyx_uint8_…` (see `SizedIntegerCode`).
     let private integerHelper (name: string) =
-        let m = Text.RegularExpressions.Regex.Match(name, "^__nanyx_(int|[iu](?:8|16|32|64))_([a-z_]+)$")
+        let m = Text.RegularExpressions.Regex.Match(name, "^__nanyx_(int|int(?:8|16|32)|uint(?:8|16|32|64))_([a-z_]+)$")
         if not m.Success then None
         else
             let ty = m.Groups.[1].Value
-            Some((if ty = "int" then ty else ty.ToUpperInvariant()), m.Groups.[2].Value)
+            let typeName =
+                if ty = "int" then ty
+                elif ty.StartsWith "uint" then "UInt" + ty.Substring 4
+                else "Int" + ty.Substring 3
+            Some(typeName, m.Groups.[2].Value)
 
     /// The runtime helper that makes a float an int, with `i64.trunc_f64_s`, which traps as a bad conversion on NaN and
     /// as an overflow on an infinity or a float out of the range of `int`.

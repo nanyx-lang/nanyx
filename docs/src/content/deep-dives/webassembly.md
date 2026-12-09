@@ -49,10 +49,10 @@ Every value is a WebAssembly number, at its own width, and nothing is boxed behi
 
 | Nanyx | WebAssembly |
 |-------|-------------|
-| `int`, `U64` | `i64` |
+| `int`, `UInt64` | `i64` |
 | `float` | `f64` |
-| `F32` | `f32` |
-| `I8` to `I32`, `U8` to `U32` | `i32`, sign- or zero-extended |
+| `Float32` | `f32` |
+| `Int8` to `Int32`, `UInt8` to `UInt32` | `i32`, sign- or zero-extended |
 | everything else | `i32`: a pointer into linear memory, or a tag's code |
 
 A tag without a payload is its own code, an odd number, so it is never on the heap. Everything else on the heap
@@ -84,6 +84,24 @@ object header and the allocator.
   segment and is never counted.
 - **Contexts.** A function that requires contexts takes their members as closures. Most calls pass members known when
   the call is compiled, so the function is specialised on them and calls them directly ([Context calls](./context-calls)).
+
+# Matches
+
+A `match` is a chain of `if`s, one for each arm, each testing the arm's patterns
+(`CoreIrEmit`, with `CoreIrEmitArms`). An arm whose patterns always match, such as `| _ ->` or a name, is taken without
+a test, and the arms after it, which can never be reached, aren't emitted.
+
+The parser makes each alternative of an arm, `| "a" | "e" -> body`, an arm of its own with the body they share. Arms
+next to each other with the same body, whose patterns bind nothing, are tested together with one condition, an
+`i32.or` of theirs, and the body is emitted once. When they test one scrutinee against int or `char` literals, the
+test is one comparison where that is less work:
+
+- **A range**, when the literals are every value from the least to the greatest: `value - least <= greatest - least`,
+  compared unsigned, so a value below the least wraps round to a large one.
+- **A bit of a mask**, when there are at least four of them, all less than a word's width apart: the value is in the
+  mask's range, and bit `value - least` of the mask is set. `| "a" | "e" | "i" | "o" | "u"` is one such test.
+
+Alternatives that bind names ([#4044](https://github.com/nanyx-lang/nanyx/issues/4044)), and a `br_table` for a match on many distinct literals ([#4045](https://github.com/nanyx-lang/nanyx/issues/4045)), are not done yet.
 
 # Which features it uses
 

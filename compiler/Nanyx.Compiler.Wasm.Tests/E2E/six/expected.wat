@@ -56,34 +56,20 @@
         local.get $mod3_i64
       i64.const 0
       i64.eq
-      i32.const 1
-      i32.and
     (if (result i64)
       (then
         i64.const 3
       )
       (else
-        i32.const 1
-      local.get $mod5_i64
+        local.get $mod5_i64
       i64.const 0
       i64.eq
-      i32.and
     (if (result i64)
       (then
         i64.const 5
       )
       (else
-        i32.const 1
-      i32.const 1
-      i32.and
-    (if (result i64)
-      (then
         local.get $n_i64
-      )
-      (else
-        unreachable
-      )
-    )
       )
     )
       )

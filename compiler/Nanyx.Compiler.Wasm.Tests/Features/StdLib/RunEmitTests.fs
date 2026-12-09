@@ -81,8 +81,8 @@ def leak: () -> MList(int) = {
     assertDiagnostic
         "NYX0233"
         "Scoped context escapes the call that supplies it"
-        "main.nyx:6:33"
-        "The result of this 'memory' call requires its 'Memory' through 'items'"
+        "main.nyx:7:5"
+        "'items' has the type 'MList(int)', which belongs to this 'memory' block, so it can't be given back from it: return what it holds instead"
         outcome.StandardOutput
 
 [<Fact>]

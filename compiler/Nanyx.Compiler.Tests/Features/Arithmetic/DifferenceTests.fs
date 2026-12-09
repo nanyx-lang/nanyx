@@ -12,12 +12,12 @@ let ``- gives a number's own type, a measured value's own, and a Time for two In
     let source =
         normalized """def i = 7 - 2
 def f = { x: float, y: float -> x - y }
-def s = { x: I8, y: I8 -> x - y }
+def s = { x: Int8, y: Int8 -> x - y }
 def t = 5ms - 2ms
 def d = { a: Instant, b: Instant -> a - b }
 """
     Assert.Equal<string list>(
-        [ "int"; "float, float -> float"; "I8, I8 -> I8"; "Time(int)"; "Instant, Instant -> Time(int)" ],
+        [ "int"; "float, float -> float"; "Int8, Int8 -> Int8"; "Time(int)"; "Instant, Instant -> Time(int)" ],
         typesOf source [ "i"; "f"; "s"; "t"; "d" ])
 
 [<Fact>]

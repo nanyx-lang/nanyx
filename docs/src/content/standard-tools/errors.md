@@ -1408,6 +1408,21 @@ def drawn = (origin = (x = 1), name = "s")
 def shape: Shape = drawn  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
 ```
 
+A call that gives an argument by a name its callee doesn't have, or leaves out one that has no default, names the type
+it builds or the def it calls. A def's arguments are its parameters:
+
+```nanyx
+type Opt = (url: string, timeout: int = 3)
+
+def a = Opt(url = "a", timout = 5)  -- error NYX0201: 'timout' is not a field of Opt: did you mean 'timeout'?
+```
+
+```nanyx
+def greet: (string, title: string = "Mr") -> string = { n, title -> "{title} {n}" }
+
+def s = greet("Ann", colour = "red")  -- error NYX0201: greet has no parameter 'colour'
+```
+
 Two fields of one record value can make a type variable two different types. The message then names both fields and
 the type each makes it, rather than blaming the field checked second. It is reported at the field that is likely wrong,
 a value written out against one whose type is written elsewhere, as `init`'s here, and otherwise at the first, with the
@@ -1526,7 +1541,16 @@ needs a particular type, or the same type as another variable.
 def same: a -> b = { x -> x }  -- error NYX0202: The annotation of 'same' is more general than its inferred type, where 'b' would have to be 'a'
 ```
 
-To fix it, write the type the body has (here `a -> a`), or leave the annotation out and let the type be inferred.
+Where the body makes a variable a particular type, the message names the code that does, and points at it:
+
+```nanyx
+def divide: [Num(a, fraction = float)] a, a -> a = { x, y -> x / y }  -- error NYX0202: The annotation of 'divide' is more general than its inferred type, where 'a' would have to be 'float', which 'x / y' makes it
+```
+
+`Num`'s `/` gives a `fraction`, a `float` here, so `divide` can't give back an `a`.
+
+To fix it, write the type the body has (here `a -> a`, or `a, a -> float` for `divide`), or leave the annotation out and
+let the type be inferred.
 
 # NYX0203: Non-exhaustive match
 
@@ -1917,10 +1941,10 @@ To fix it, put the recursion inside a tag, as in `type List = #empty | #cons(int
 
 # NYX0229: Literal out of range
 
-A number literal does not fit in its type, such as `300` for a `U8` ([Sized numbers](../advanced/sized-numbers)).
+A number literal does not fit in its type, such as `300` for a `UInt8` ([Sized numbers](../advanced/sized-numbers)).
 
 ```nanyx
-def small: U8 = 300  -- error NYX0229: '300' does not fit in U8 (0 to 255)
+def small: UInt8 = 300  -- error NYX0229: '300' does not fit in UInt8 (0 to 255)
 ```
 
 To fix it, use a value in the type's range, or a larger type.
@@ -1982,6 +2006,18 @@ def leak = memory {
 ```
 
 To fix it, give back what the cells hold, rather than the cells or a function over them.
+
+A block that gives back a value of its own, a reference or a value of a type in `Memory`'s scope, is reported at that
+value, with its type, and for a reference the call that reads it:
+
+```nanyx
+import nanyx/memory
+
+def leak = memory {
+  def r = MRef.new(42)
+  r  -- error NYX0233: 'r' has the type 'MRef(int)', which belongs to this 'memory' block, so it can't be given back from it: return 'MRef.get(r)' instead
+}
+```
 
 A def is the scope of the tasks it starts ([Async](../advanced/async#each-def-is-a-scope)), so a task, or a lambda
 that starts one, can't leave the def either:
@@ -2115,20 +2151,20 @@ To fix it, write the function type with its contexts, `def greet: [Console] stri
 
 A def marked `@extern("module", "name")` declares a foreign function: a function the embedder provides, which the
 compiled module imports. It has a written type and no value, and the type takes and returns only WebAssembly's value
-types, written `I32`, `I64`, `F32` and `F64`, or `()` for no result. Strings, records and lists don't cross the
+types, written `Int32`, `Int64`, `Float32` and `Float64`, or `()` for no result. Strings, records and lists don't cross the
 boundary: a host passes addresses and lengths in the module's memory instead.
 
 ```nanyx
 import nanyx/host
 
 @extern("env", "log")
-def log: [HostRuntime] string -> ()  -- error NYX0241: A foreign function takes and returns only WebAssembly's value types, I32, I64, F32 and F64, not 'string'
+def log: [HostRuntime] string -> ()  -- error NYX0241: A foreign function takes and returns only WebAssembly's value types, Int32, Int64, Float32 and Float64, not 'string'
 ```
 
 The same code is reported for a foreign function written with a value, one without a type, and an `@extern` that
 doesn't give the import's module and name as two strings.
 
-To fix it, write the type in value types, `def log: [HostRuntime] I32, I32 -> ()`, passing the string's address and
+To fix it, write the type in value types, `def log: [HostRuntime] Int32, Int32 -> ()`, passing the string's address and
 length.
 
 # NYX0242: Foreign function without HostRuntime
@@ -2138,11 +2174,11 @@ call a foreign function, and a library reaches the outside world only through th
 
 ```nanyx
 @extern("wasi_snapshot_preview1", "sched_yield")
-def schedYield: () -> I32  -- error NYX0242: A foreign function's type must require 'HostRuntime', so that only a host can call it: write [HostRuntime] before it
+def schedYield: () -> Int32  -- error NYX0242: A foreign function's type must require 'HostRuntime', so that only a host can call it: write [HostRuntime] before it
 ```
 
 To fix it, import `nanyx/host` and write `[HostRuntime]` before the type:
-`def schedYield: [HostRuntime] () -> I32`.
+`def schedYield: [HostRuntime] () -> Int32`.
 
 # NYX0243: Import declared with different types
 
@@ -2153,10 +2189,10 @@ each function once, at one type.
 import nanyx/host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def exitWith: [HostRuntime] I64 -> ()  -- error NYX0243: 'exitWith' imports "proc_exit" from "wasi_snapshot_preview1" as (I64) -> (), but 'procExit' imports it as (I32) -> ()
+def exitWith: [HostRuntime] Int64 -> ()  -- error NYX0243: 'exitWith' imports "proc_exit" from "wasi_snapshot_preview1" as (Int64) -> (), but 'procExit' imports it as (Int32) -> ()
 ```
 
 To fix it, declare the import once, with the type the embedder gives it, and call that one.
@@ -2678,7 +2714,7 @@ import nanyx/host
 
 -- error NYX0276: 'argument' imports from "nanyx:component", which is the compiler's own, for a host's component root: ...
 @extern("nanyx:component", "argument")
-def argument: [HostRuntime] () -> I32
+def argument: [HostRuntime] () -> Int32
 ```
 
 To fix it, import from another module: the one whose function you mean.
@@ -2920,7 +2956,7 @@ To fix it, correct the unit's name, declare it with `unit`, or import the module
 
 `x ** -n` is written on a value of a type whose `/` gives another type, its `fraction`
 ([Num(a)](../advanced/contexts#numa)). A negative power is `1 / x ** n`, which is a `fraction`, while `**` gives a value
-of the type itself, as it does on `float` and `F32`, whose fraction is themselves.
+of the type itself, as it does on `float` and `Float32`, whose fraction is themselves.
 
 ```nanyx
 type Count = protected (n: int)
@@ -3386,6 +3422,38 @@ def xs = [0, 2..4]  -- error NYX0336: A range in a square-bracket literal is exp
 ```
 
 To fix it, join a literal of the range to the others with `++`, as in `[0] ++ [2..4]`.
+
+# NYX0337: Lazy value that refers to itself
+
+The function of a [lazy value](../stdlib/prelude-lazy) reaches the lazy value itself: a local `rec` def names itself
+in it, or a top-level value is read by its own lazy value's function, directly or through the functions it calls.
+Worked out, the lazy value would hold the cell that holds it, a cycle that reference counting never frees, and reading
+it while it is being worked out would never end.
+
+```nanyx
+type Stream = protected (head: int, tail: Lazy(Stream))
+
+def ones = {
+  rec ones = lazy { Stream(head = 1, tail = ones) }  -- error NYX0337: The function of the lazy value 'ones' refers to 'ones' itself, ...
+  ones
+}
+```
+
+To fix it, make the recursion go through a function, as a function that makes the next lazy value, or use a
+[`seq`](../deep-dives/lazy-sequences), whose tails are functions. A lazy value that reads another lazy value is fine.
+
+# NYX0338: Sized number type written by its former name
+
+A warning, not an error: the build goes on. A [sized number](../advanced/sized-numbers) type is written by the name it
+had before it was spelled out, `I8` to `U64`, `F32` or `F64`, rather than `Int8` to `UInt64`, `Float32` or `Float64`,
+or a conversion to one is called by its former name, `int.toI8` rather than `int.toInt8`. The former names will be
+errors in a later release.
+
+```nanyx
+def small: U8 = 200 -- warning NYX0338: 'U8' is the former name of 'UInt8', and will be an error: write 'UInt8'
+```
+
+To fix it, write the type's name, which the warning's fix does.
 
 # NYX0301: Not supported by the WebAssembly backend
 

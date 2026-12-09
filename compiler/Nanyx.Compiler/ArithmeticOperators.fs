@@ -233,7 +233,7 @@ module internal ArithmeticOperators =
         |> Result.bind (fun (left, next) -> reread right left next |> Result.map (fun (right, next) -> left, right, next))
     /// The error for `expr`, `left ** right` with `right` a negative literal, on a value of the type `leftTy` whose `/`
     /// gives `fraction`, another type, if it does. A negative power of a type that is not an integer type is `1 / x ** n`,
-    /// a `fraction`, which the prelude's `__pow` gives as the type itself, as it is on `float` and `F32`; one whose
+    /// a `fraction`, which the prelude's `__pow` gives as the type itself, as it is on `float` and `Float32`; one whose
     /// `fraction` is another type has no such power. An integer type's is not this error: its `**` stops the program,
     /// as any negative power of an integer does.
     let negativePowerError (expr: Expression) (right: Expression) (leftTy: Ty) (fraction: Ty option) : Diagnostic option =

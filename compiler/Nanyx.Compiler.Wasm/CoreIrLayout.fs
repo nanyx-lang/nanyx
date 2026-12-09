@@ -1,8 +1,8 @@
 /// How the values of the core IR are held in WebAssembly (see "Value representation" in
 /// `docs/src/content/deep-dives/memory-management.md`): the value type each type is held in, in locals and on the
-/// stack, and where each part of an object on the heap is. An int and a `U64` are `i64`s, stored in 8 bytes, a float an
-/// `f64`, stored in 8, and an `F32` an `f32`, stored in 4; an `I8` and a `U8` are `i32`s stored in 1 byte, and an `I16`
-/// and a `U16` in 2; every other value is an `i32` (a pointer, a code, a bool, an `I32`, a `U32`), stored in 4. Values
+/// stack, and where each part of an object on the heap is. An int and a `UInt64` are `i64`s, stored in 8 bytes, a float an
+/// `f64`, stored in 8, and a `Float32` an `f32`, stored in 4; an `Int8` and a `UInt8` are `i32`s stored in 1 byte, and an `Int16`
+/// and a `UInt16` in 2; every other value is an `i32` (a pointer, a code, a bool, an `Int32`, a `UInt32`), stored in 4. Values
 /// are laid one after another, unaligned.
 module Transpiler.Wasm.CoreIrLayout
 
@@ -14,7 +14,7 @@ open Transpiler.Wasm.WasmRuntime
 let valueType (ty: IrType) =
     match ty with
     | IrInt
-    | IrSized SizedInteger.U64 -> "i64"
+    | IrSized SizedInteger.UInt64 -> "i64"
     | IrFloat -> "f64"
     | IrF32 -> "f32"
     | _ -> "i32"
@@ -25,11 +25,11 @@ let internal storage (ty: IrType) =
     | IrFloat -> Double
     | IrF32 -> Single
     | IrInt
-    | IrSized SizedInteger.U64 -> Wide
-    | IrSized SizedInteger.I8
-    | IrSized SizedInteger.U8 -> Byte
-    | IrSized SizedInteger.I16
-    | IrSized SizedInteger.U16 -> Half
+    | IrSized SizedInteger.UInt64 -> Wide
+    | IrSized SizedInteger.Int8
+    | IrSized SizedInteger.UInt8 -> Byte
+    | IrSized SizedInteger.Int16
+    | IrSized SizedInteger.UInt16 -> Half
     | _ -> Word
 
 /// How many bytes a value of `ty` takes in a field, a payload or a list cell.
@@ -43,8 +43,8 @@ let private atOffset (instruction: string) (offset: int) =
 let load (ty: IrType) (offset: int) =
     let instruction =
         match ty with
-        | IrSized SizedInteger.I8 -> "i32.load8_s"
-        | IrSized SizedInteger.I16 -> "i32.load16_s"
+        | IrSized SizedInteger.Int8 -> "i32.load8_s"
+        | IrSized SizedInteger.Int16 -> "i32.load16_s"
         | _ -> (storage ty).CopyLoad
     atOffset instruction offset
 

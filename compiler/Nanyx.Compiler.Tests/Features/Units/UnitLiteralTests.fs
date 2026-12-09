@@ -34,8 +34,8 @@ let ``Numbers of one storage are a float together if any of them must be`` () =
 [<Fact>]
 let ``A number with a unit is stored as the number expected`` () =
     Assert.Equal<string list>(
-        [ "Time(float)"; "Time(int)"; "Time(I32)" ],
-        typesAfter dimensions "def v: Time(float) = 500ms\ndef w: Time(int) = 0.5s\ndef x: Time(I32) = 1s" [ "v"; "w"; "x" ])
+        [ "Time(float)"; "Time(int)"; "Time(Int32)" ],
+        typesAfter dimensions "def v: Time(float) = 500ms\ndef w: Time(int) = 0.5s\ndef x: Time(Int32) = 1s" [ "v"; "w"; "x" ])
 
 [<Fact>]
 let ``A number with a unit of a constrained dimension is stored as its dimension's storage`` () =
@@ -57,7 +57,7 @@ let ``In integer storage, a number with a unit that is no whole number of defaul
 
 [<Fact>]
 let ``A number with a unit that doesn't fit its storage is NYX0229`` () =
-    let code, message = only "def x: Time(I8) = 1s"
+    let code, message = only "def x: Time(Int8) = 1s"
     Assert.Equal(DiagnosticCodes.LiteralOutOfRange.Code, code)
     Assert.Contains("'1s' is 1000000000 'ns'", message)
 

@@ -642,25 +642,18 @@
     call $__nanyx_int_text_length
     local.get $__interp_len
     i32.add
-    local.set $__interp_len
-    local.get $__interp_len
+    local.tee $__interp_len
     call $__nanyx_string_alloc
     local.tee $__interp_base
-    local.set $__interp_cursor
-    local.get $__interp_cursor
     local.get $__dbg_value__in1__in3_i64
     i32.const 1
     call $__nanyx_int_text_write
-    local.set $__interp_cursor
+    drop
     local.get $__interp_base
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
-    i32.const 0
-    drop
     global.get $r__built
     if
       i32.const 0

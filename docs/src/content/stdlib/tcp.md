@@ -11,7 +11,7 @@ host that provides it.
 
 `tcp.connect(host, port)` opens a connection; `tcp.write(connection, bytes)` sends bytes; `tcp.read(connection, max)`
 gives up to `max` bytes of what has arrived, waiting until something has, and no bytes once the other end has closed
-the connection; and `tcp.close(connection)` closes it. A connection carries bytes, an `Array(U8)`, one byte to an
+the connection; and `tcp.close(connection)` closes it. A connection carries bytes, an `Array(UInt8)`, one byte to an
 element. Text goes through `string.toUtf8` and `string.fromUtf8`, and what arrives comes in pieces of any size, so a
 client keeps what it has read and not yet used, and joins it with what it reads next: `Array[...kept, ...more]` copies
 each into one new array.
@@ -22,7 +22,7 @@ client's test needs no server:
 ```nanyx
 import nanyx/tcp as tcp
 
-def textOf: Array(U8) -> string = { bytes ->
+def textOf: Array(UInt8) -> string = { bytes ->
   match string.fromUtf8(bytes)
     | #some(text) -> text
     | #invalidUtf8 -> "?"
@@ -42,7 +42,7 @@ def ask: [Async, Tcp] string -> string = { question ->
     | _ -> "no connection"
 }
 
-def shout: Array(U8) -> Array(U8) = { bytes ->
+def shout: Array(UInt8) -> Array(UInt8) = { bytes ->
   string.toUtf8(string.uppercase(textOf(bytes)))
 }
 
@@ -64,7 +64,7 @@ TCP connections: a client for a network protocol, such as a database's, requires
 connects, writes and reads through it, so it can be an ordinary package that runs under any host
 that provides `Tcp`.
 
-A connection carries bytes, `Array(U8)`, in both directions: [`write`](#write) sends them, and [`read`](#read)
+A connection carries bytes, `Array(UInt8)`, in both directions: [`write`](#write) sends them, and [`read`](#read)
 gives up to as many as it is asked for of what has arrived, waiting until something has, and no
 bytes once the other end has closed the connection. A text protocol turns its text into bytes with
 `string.toUtf8`, and bytes back into text with `string.fromUtf8`. What arrives comes in pieces of
@@ -100,8 +100,8 @@ the other end resets it, described.
 ```nanyx fragment
 context Tcp = (
   openConnection: [Async] string, int -> #some(Connection) | TcpError
-  writeBytes: [Async] Connection, array(U8) -> #ok | TcpError
-  readBytes: [Async] Connection, int -> #some(array(U8)) | TcpError
+  writeBytes: [Async] Connection, array(UInt8) -> #ok | TcpError
+  readBytes: [Async] Connection, int -> #some(array(UInt8)) | TcpError
   closeConnection: Connection -> ()
 )
 ```
@@ -127,7 +127,7 @@ once it is open, or why it couldn't be.
 ## `write`
 
 ```nanyx fragment
-def write: [Async, Tcp] Connection, array(U8) -> #ok | TcpError
+def write: [Async, Tcp] Connection, array(UInt8) -> #ok | TcpError
 ```
 
 Writes `bytes` to `connection`, and gives `#ok` once they are sent.
@@ -135,7 +135,7 @@ Writes `bytes` to `connection`, and gives `#ok` once they are sent.
 ## `read`
 
 ```nanyx fragment
-def read: [Async, Tcp] Connection, int -> #some(array(U8)) | TcpError
+def read: [Async, Tcp] Connection, int -> #some(array(UInt8)) | TcpError
 ```
 
 Up to `max` bytes of what has arrived on `connection`, once something has: no bytes once the
@@ -153,7 +153,7 @@ Closes `connection`. A read or a write on it afterwards fails.
 ## `fake`
 
 ```nanyx fragment
-def fake: [c] ([c] array(U8) -> array(U8)), ([c, Tcp] () -> a) -> a
+def fake: [c] ([c] array(UInt8) -> array(UInt8)), ([c, Tcp] () -> a) -> a
 ```
 
 Runs `body` under a `Tcp` whose connections are answered by `answer`, with no network: a test

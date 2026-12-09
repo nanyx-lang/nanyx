@@ -79,6 +79,7 @@
     <Compile Include="CoreIrReach.fs" />
     <Compile Include="CoreIrUnusedRegions.fs" />
     <Compile Include="WatPieces.fs" />
+    <Compile Include="WatPeephole.fs" />
     <Compile Include="CoreIrEmitReads.fs" />
     <Compile Include="CoreIrSplitPoints.fs" />
     <Compile Include="TaskLowering.fs" />
@@ -86,6 +87,7 @@
     <Compile Include="ComponentCallback.fs" />
     <Compile Include="CoreIrEmitIntrinsics.fs" />
     <Compile Include="CoreIrEmitLocals.fs" />
+    <Compile Include="CoreIrEmitArms.fs" />
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
     <Compile Include="CoreIrEmitArraysInPlace.fs" />
