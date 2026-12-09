@@ -101,7 +101,7 @@ test is one comparison where that is less work:
 - **A bit of a mask**, when there are at least four of them, all less than a word's width apart: the value is in the
   mask's range, and bit `value - least` of the mask is set. `| "a" | "e" | "i" | "o" | "u"` is one such test.
 
-Alternatives that bind names, and a `br_table` for a match on many distinct literals, are not done yet.
+Alternatives that bind names ([#4044](https://github.com/nanyx-lang/nanyx/issues/4044)), and a `br_table` for a match on many distinct literals ([#4045](https://github.com/nanyx-lang/nanyx/issues/4045)), are not done yet.
 
 # Which features it uses
 
