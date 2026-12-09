@@ -83,6 +83,14 @@ let environmentDropName (captured: IrType list) =
     else
         "__nanyx_drop_env"
 
+/// Whether `name` is the drop function of a type (`dropName`), which takes a value and leaves nothing: not the drop of a
+/// closure's environment, which gives a result, nor the functions that drop the objects waiting.
+let isTypeDrop (name: string) =
+    name.StartsWith "__nanyx_drop_"
+    && not (name.StartsWith "__nanyx_drop_env")
+    && not (name.StartsWith "__nanyx_drop_dead_")
+    && not (name.StartsWith drainName)
+
 /// What a module drops: the types on the heap its functions use (with the types of their fields), what its
 /// closures capture, and the elements of the lists on the heap it joins with `++`.
 type Drops =

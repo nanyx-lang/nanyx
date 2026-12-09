@@ -182,6 +182,7 @@ let rec internal inferExpr (env: TypeEnv) (state: InferState) (expr: Expression)
                 // function written, which is not called, are not required of it.
                 | Error _ when next.PipeTargets.ContainsKey expr.Id -> Ok next
                 | resolved -> resolved
+                |> Result.map (fun next -> resolveVariableInstances env next expr name (SyntaxTree.nameSpan spanOpt expr))
                 |> Result.bind (fun next -> resolveReferenceInstances env next expr)
                 |> Result.bind (fun next -> localFunctionArguments env next expr)
                 |> Result.bind (fun next ->
@@ -1107,6 +1108,7 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                                 finalState
                                 |> recordSymbolType symbol declaredTy
                                 |> recordAnnotated symbol expectedDeclaredOpt.IsSome
+                                |> LazyCycles.checkLocal name expr declaredTy
                             // Each `_` the def's contexts are applied to is the type its value made it, and so is one
                             // elsewhere in its type that the value made a variable the type names.
                             let typeOpt =

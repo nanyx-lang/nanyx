@@ -632,8 +632,7 @@
 
   (func $sum (param $xs i32) (result i64) (local $__match_tmp_0 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32)
     local.get $xs
-    local.set $__match_tmp_0
-    local.get $__match_tmp_0
+    local.tee $__match_tmp_0
       i32.eqz
     (if (result i64)
       (then
@@ -728,25 +727,18 @@
     call $__nanyx_int_text_length
     local.get $__interp_len
     i32.add
-    local.set $__interp_len
-    local.get $__interp_len
+    local.tee $__interp_len
     call $__nanyx_string_alloc
     local.tee $__interp_base
-    local.set $__interp_cursor
-    local.get $__interp_cursor
     local.get $__dbg_value__in1__in1__in3_i64
     i32.const 1
     call $__nanyx_int_text_write
-    local.set $__interp_cursor
+    drop
     local.get $__interp_base
     local.tee $__owned_1
     call $dbg_str
-    i32.const 0
     local.get $__owned_1
     call $__nanyx_drop_string
-    drop
-    i32.const 0
-    drop
   )
 
   (start $__nanyx_start)

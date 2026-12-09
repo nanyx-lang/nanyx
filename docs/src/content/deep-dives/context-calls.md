@@ -153,7 +153,12 @@ function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
   call there does (`ContextInstances.resolveInstancesAt`, [#3614](https://github.com/nanyx-lang/nanyx/issues/3614)).
 - A def with context variables, such as `[c]` in `run: [c] ([c] () -> string) -> string`, is specialised on the
   members of the contexts they stand for at each call (`CoreIrLower.callee`), and takes those members after the ones
-  it declares.
+  it declares. A parameterised one is passed from the instance the type checker finds for it at the call, as for a
+  context the def declares (`ContextInstances.resolveVariableInstances`, `InstanceForVariable`): one in scope, or one
+  built from the type's attached definitions, as `ToString(int)` for `c` in `show(ToString(int).toString, 5)` is.
+  A context's member named as a value, `ToString(int).toString`, is a closure that calls the member it is passed
+  where it is called, so it needs no instance in scope where it is named
+  ([#4007](https://github.com/nanyx-lang/nanyx/issues/4007)).
 - A function value given where one requiring other contexts is expected, as an argument, a context member, a `use`
   binding, a list element, a branch of an `if` or a `match` (`CoreIrLower.Branch`), or a def's result, is adapted
   (`CoreIrLowerMembers.coerce`), and so is a value of a type generic in contexts that carries fewer than expected. A

@@ -1000,8 +1000,7 @@
     call $__nanyx_drop_fn_int_to_bool
     i32.const 0
     call $prelude_reverseOnto__int
-    local.set $__inlined14__in1__in1__in3
-    local.get $__inlined14__in1__in1__in3
+    local.tee $__inlined14__in1__in1__in3
     local.set $__for_cursor_0__in1__in1__in3
     block $__for_done_0
       loop $__for_next_0
@@ -1010,8 +1009,6 @@
         br_if $__for_done_0
         local.get $__for_cursor_0__in1__in1__in3
         i64.load
-        local.set $__for___for_element_0__in1__in1__in3_i64
-        local.get $__for___for_element_0__in1__in1__in3_i64
     local.set $__match_tmp_0__in1__in1__in3_i64
     i32.const 284
     i32.const 0
@@ -1021,37 +1018,26 @@
     call $__nanyx_int_text_length
     local.get $__interp_len
     i32.add
-    local.set $__interp_len
-    local.get $__interp_len
+    local.tee $__interp_len
     call $__nanyx_string_alloc
     local.tee $__interp_base
-    local.set $__interp_cursor
-    local.get $__interp_cursor
     local.get $__match_tmp_0__in1__in1__in3_i64
     i32.const 1
     call $__nanyx_int_text_write
-    local.set $__interp_cursor
+    drop
     local.get $__interp_base
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
-    local.get $__match_tmp_0__in1__in1__in3_i64
-        drop
         local.get $__for_cursor_0__in1__in1__in3
         i32.load offset=8
         local.set $__for_cursor_0__in1__in1__in3
         br $__for_next_0
       end
     end
-    i32.const 0
     local.get $__inlined14__in1__in1__in3
     call $__nanyx_drop_list_int
-    drop
-    i32.const 0
-    drop
     global.get $items__built
     if
       global.get $items__value

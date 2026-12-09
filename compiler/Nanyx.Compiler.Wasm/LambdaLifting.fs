@@ -371,8 +371,12 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                         | RecordExpr fields -> [], None, namedFields fields
                         // A parameterised context's instance is the one the type checker settled, `Emit(int)` for
                         // `use Emit(emit = ...)`, whose type arguments the `use` leaves to the rest of the def (#2550).
-                        // One still open, `Emit(b)` in a def generic in `b`, is evaluated as any other instance is, below.
-                        | FunctionCall(contextName, _, [ Kind (RecordExpr fields) ]) when instance |> Option.forall (TypeExpr.variablesOf >> List.isEmpty) ->
+                        // One still open, `Emit(b)` in a def generic in `b`, is evaluated as any other instance is, below,
+                        // but for one whose members are all names, as `use o` of an instance a lambda names is written
+                        // (see `ExpressionRewrites.writeContextNames`): its members are bound to them as they are.
+                        | FunctionCall(contextName, _, [ Kind (RecordExpr fields) ]) when
+                            instance |> Option.forall (TypeExpr.variablesOf >> List.isEmpty)
+                            || fields |> List.forall (function NamedField(_, Kind (IdentifierExpr _)) -> true | _ -> false) ->
                             [], instance |> Option.orElse (Some (TypeExpr.synthetic (TypeName contextName))), namedFields fields
                         | IdentifierExpr recordName when localRecords.ContainsKey recordName ->
                             [], instance, fieldsOf (Expression.from value (IdentifierExpr recordName)) localRecords.[recordName]

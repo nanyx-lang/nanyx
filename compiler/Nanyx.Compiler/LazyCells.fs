@@ -10,6 +10,15 @@ module LazyCells =
     /// The type's name, as a type writes it, `lazycell(int)`.
     let typeName = "lazycell"
 
+    /// The standard library's `Lazy(a)`, declared over the cell in the prelude.
+    let lazyNominal: NominalId = { Home = StandardLibraryModule ModuleOrigin.preludeName; Name = "Lazy" }
+
+    /// Whether `ty` is a `Lazy(a)`.
+    let isLazy (ty: Ty) =
+        match ty with
+        | TyNominal(nominal, _, _, _) -> nominal = lazyNominal
+        | _ -> false
+
     /// Whether `name` names the type.
     let isTypeName (name: string) = name = typeName
 

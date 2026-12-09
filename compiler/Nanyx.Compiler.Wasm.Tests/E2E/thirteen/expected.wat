@@ -773,10 +773,8 @@
     call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
     local.get $p
     i64.load
     local.set $__dbg_value_1_i64
@@ -788,12 +786,10 @@
     call $__nanyx_int_text_length
     local.get $__interp_len
     i32.add
-    local.set $__interp_len
-    local.get $__interp_len
+    local.tee $__interp_len
     call $__nanyx_string_alloc
     local.tee $__interp_base
-    local.set $__interp_cursor
-    local.get $__interp_cursor
+    local.tee $__interp_cursor
     local.get $__dbg_value_1_i64
     i32.const 1
     call $__nanyx_int_text_write
@@ -801,10 +797,8 @@
     local.get $__interp_base
     local.tee $__owned_2
     call $dbg_str
-    i32.const 0
     local.get $__owned_2
     call $__nanyx_drop_string
-    drop
     local.get $p
     i64.load offset=12
     local.set $__dbg_value_2_i64
@@ -816,12 +810,10 @@
     call $__nanyx_int_text_length
     local.get $__interp_len
     i32.add
-    local.set $__interp_len
-    local.get $__interp_len
+    local.tee $__interp_len
     call $__nanyx_string_alloc
     local.tee $__interp_base
-    local.set $__interp_cursor
-    local.get $__interp_cursor
+    local.tee $__interp_cursor
     local.get $__dbg_value_2_i64
     i32.const 1
     call $__nanyx_int_text_write
@@ -829,10 +821,8 @@
     local.get $__interp_base
     local.tee $__owned_3
     call $dbg_str
-    i32.const 0
     local.get $__owned_3
     call $__nanyx_drop_string
-    drop
     i32.const 0
   )
   (export "printPerson" (func $printPerson))
@@ -851,10 +841,7 @@
     i32.const 12
     call $__nanyx_record_set_i64
     local.set $p
-    i32.const 1
-    (if (result i32)
-      (then
-        local.get $p
+    local.get $p
       i32.load offset=8
         local.set $__field_name_15
     local.get $p
@@ -891,18 +878,14 @@
     call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
     i32.const 292
     i32.const 340
     local.tee $__owned_2
     call $dbg_str
-    i32.const 0
     local.get $__owned_2
     call $__nanyx_drop_string
-    drop
     local.get $__field_score_16_i64
     local.set $__dbg_value_2__in1_i64
     i32.const 308
@@ -913,12 +896,10 @@
     call $__nanyx_int_text_length
     local.get $__interp_len
     i32.add
-    local.set $__interp_len
-    local.get $__interp_len
+    local.tee $__interp_len
     call $__nanyx_string_alloc
     local.tee $__interp_base
-    local.set $__interp_cursor
-    local.get $__interp_cursor
+    local.tee $__interp_cursor
     local.get $__dbg_value_2__in1_i64
     i32.const 1
     call $__nanyx_int_text_write
@@ -926,10 +907,8 @@
     local.get $__interp_base
     local.tee $__owned_3
     call $dbg_str
-    i32.const 0
     local.get $__owned_3
     call $__nanyx_drop_string
-    drop
     local.get $__reuse_1
     i32.const 20
     i32.const 1
@@ -954,18 +933,14 @@
     call $__nanyx_drop_string
     local.tee $__owned_4
     call $dbg_str
-    i32.const 0
     local.get $__owned_4
     call $__nanyx_drop_string
-    drop
     i32.const 292
     i32.const 364
     local.tee $__owned_6
     call $dbg_str
-    i32.const 0
     local.get $__owned_6
     call $__nanyx_drop_string
-    drop
     local.get $p2
     i64.load offset=12
     local.get $p2
@@ -979,12 +954,10 @@
     call $__nanyx_int_text_length
     local.get $__interp_len
     i32.add
-    local.set $__interp_len
-    local.get $__interp_len
+    local.tee $__interp_len
     call $__nanyx_string_alloc
     local.tee $__interp_base
-    local.set $__interp_cursor
-    local.get $__interp_cursor
+    local.tee $__interp_cursor
     local.get $__dbg_value_2__in2_i64
     i32.const 1
     call $__nanyx_int_text_write
@@ -992,16 +965,9 @@
     local.get $__interp_base
     local.tee $__owned_7
     call $dbg_str
-    i32.const 0
     local.get $__owned_7
     call $__nanyx_drop_string
-    drop
     i32.const 0
-      )
-      (else
-        unreachable
-      )
-    )
   )
   (export "main" (func $main))
 
@@ -1013,16 +979,13 @@
     call $__nanyx_int_text_length
     local.get $__interp_len
     i32.add
-    local.set $__interp_len
-    local.get $__interp_len
+    local.tee $__interp_len
     call $__nanyx_string_alloc
     local.tee $__interp_base
-    local.set $__interp_cursor
-    local.get $__interp_cursor
     local.get $__dbg_value_i64
     i32.const 1
     call $__nanyx_int_text_write
-    local.set $__interp_cursor
+    drop
     local.get $__interp_base
   )
 
