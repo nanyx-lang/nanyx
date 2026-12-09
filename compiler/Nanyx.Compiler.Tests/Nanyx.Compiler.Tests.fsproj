@@ -331,6 +331,7 @@
     <Compile Include="Features\Tooling\TypeHintsTests.fs" />
     <Compile Include="Features\Tooling\TimingCategoryTests.fs" />
     <Compile Include="Features\Types\AnnotationsTests.fs" />
+    <Compile Include="Features\Types\AnnotationCauseTests.fs" />
     <Compile Include="Features\Types\BottomTypeTests.fs" />
     <Compile Include="Features\Types\UndefinedUseTests.fs" />
     <Compile Include="Features\Types\TypedHoleTests.fs" />

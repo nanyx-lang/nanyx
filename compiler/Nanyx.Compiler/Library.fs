@@ -348,6 +348,7 @@ module Compiler =
                         DeclaredParameterDefaults = parameterDefaults
                         DeclaredKeepDimension = set components.KeepDimension
                         DefaultTexts = defaultTexts
+                        SourceText = normalizeSource source
                         LambdaDefaults = lambdaDefaults
                         ModuleBlocks = moduleBlocks
                         WorkflowMemberPlaces = memberPlaces
