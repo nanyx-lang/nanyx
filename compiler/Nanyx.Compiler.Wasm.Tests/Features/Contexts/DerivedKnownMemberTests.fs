@@ -20,12 +20,12 @@ def printed: [Console] char -> () = { last ->
 printed("c")
 """
     let wat = transpileWat source
-    let loop = functionText "prelude_loopCountedFrom__U32__tags___known" wat
+    let loop = functionText "prelude_loopCountedFrom__UInt32__tags___known" wat
     Assert.DoesNotContain("__ctx_", loop)
     Assert.DoesNotContain("tag_box", loop)
     // The one call through a closure left is the loop's body (#3519).
     Assert.Equal(1, (loop.Split "call_indirect").Length - 1)
-    Assert.DoesNotContain("(func $prelude_loopCountedFrom__U32__tags_ ", wat)
+    Assert.DoesNotContain("(func $prelude_loopCountedFrom__UInt32__tags_ ", wat)
     runSource source |> assertRan "a\nb\nc\n"
 
 [<Fact>]
