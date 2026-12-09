@@ -47,7 +47,7 @@ def active: bool = true
 
 There is no separate `number` type. Generic code over numbers requires a [context](../advanced/contexts): `Add(a)` to add, `Sub(a)` to subtract, or `Num(a)` to multiply and divide as well. `int` and `float` are the built-in types that have all three.
 
-`int` is a 64-bit integer and `float` a 64-bit floating-point number, on every platform. Numbers of other fixed widths are types of their own: `I8`, `I16`, `I32`, `U8`, `U16`, `U32`, `U64` and `F32`. A literal takes the type the code around it expects, `def small: U8 = 200`, their arithmetic stops the program when the result does not fit, and each converts to the others with a definition named after the target, `I32.toInt` or `int.toU8`, which gives `#outOfRange` when the value may not fit; see [Sized numbers](../advanced/sized-numbers).
+`int` is a 64-bit integer and `float` a 64-bit floating-point number, on every platform. Numbers of other fixed widths are types of their own: `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`. A literal takes the type the code around it expects, `def small: UInt8 = 200`, their arithmetic stops the program when the result does not fit, and each converts to the others with a definition named after the target, `Int32.toInt` or `int.toUInt8`, which gives `#outOfRange` when the value may not fit; see [Sized numbers](../advanced/sized-numbers).
 
 # Characters
 
@@ -55,8 +55,8 @@ There is no separate `number` type. Generic code over numbers requires a [contex
 is not a UTF-16 code unit, and not what a reader sees as one character, which may be several scalar values. A string
 is UTF-8 bytes, as before; a `char` is one of the scalar values it holds.
 
-There is no literal of its own: a string literal is a `char` where a `char` is expected, as `200` is a `U8` where a
-`U8` is expected. Anywhere else it is a `string`, so `def c = "A"` is a string.
+There is no literal of its own: a string literal is a `char` where a `char` is expected, as `200` is a `UInt8` where a
+`UInt8` is expected. Anywhere else it is a `string`, so `def c = "A"` is a string.
 
 ```nanyx
 def initial: char = "A"
@@ -95,13 +95,13 @@ Most built-in types have a capitalised name, which is the type, and a lowercase 
 | `string` | `Utf8String` |
 | `list` | `List` |
 | `seq` | `Sequence` |
-| `int` | `I64` |
-| `float` | `F64` |
+| `int` | `Int64` |
+| `float` | `Float64` |
 | `bool` | `Boolean` |
 
 The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def Utf8String.trim` and `def string.trim` (see [Attached definitions](../advanced/attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`.
 
-The map and set types have no alias: they are written `Map(k, v)` and `Set(a)`, and the compiler prints them so. `map` and `set`, in a type or before a dot, as in `map.fromList`, are deprecated: they still mean the types, with the warning `NYX0338` and a fix that writes `Map` or `Set`, and will be an error in a later release.
+The map and set types have no alias: they are written `Map(k, v)` and `Set(a)`, and the compiler prints them so. `map` and `set`, in a type or before a dot, as in `map.fromList`, are deprecated: they still mean the types, with the warning `NYX0339` and a fix that writes `Map` or `Set`, and will be an error in a later release.
 
 `Int`, `Float`, `Bool`, `Char` and `String` are not types at all: writing one is the error `NYX0114`, with a fix that writes `int`, `float`, `bool`, `char` or `string`.
 
@@ -335,7 +335,7 @@ The first letter of a name in a type says what kind of name it is:
 - **A single lowercase letter**, such as `a`, `b` or `c`, is a type variable. The parameters of a type or a [context](../advanced/contexts) are type variables, so each of them is a single lowercase letter too: `type Pair(a, b)`, `context Store(c, i)`. A longer name, `type Box(item)`, is an error where it is written.
 - **Longer lowercase names** are reserved for [associated types](../advanced/contexts#associated-types), so one written in a type that no context in scope has as an associated type is an error too.
 
-The exceptions are the built-in types whose names are lowercase keywords for convenience: `int`, `float`, `string`, `bool`, `list`, `seq`, `any` and `undefined`. The map and set types are written `Map(k, v)` and `Set(a)`: `map` and `set` in a type are deprecated ([NYX0338](../standard-tools/errors#nyx0338)), and still reserved. These lowercase names, and `unit`, are reserved by the language, so none of them can be the name of a type variable, an associated type or a type you define.
+The exceptions are the built-in types whose names are lowercase keywords for convenience: `int`, `float`, `string`, `bool`, `list`, `seq`, `any` and `undefined`. The map and set types are written `Map(k, v)` and `Set(a)`: `map` and `set` in a type are deprecated ([NYX0339](../standard-tools/errors#nyx0339)), and still reserved. These lowercase names, and `unit`, are reserved by the language, so none of them can be the name of a type variable, an associated type or a type you define.
 
 # Type aliases
 

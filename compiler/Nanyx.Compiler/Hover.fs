@@ -407,7 +407,7 @@ let unitAt (result: CompileResult) (offset: int) : HoverInfo option =
         literal |> Option.orElseWith inType |> Option.orElseWith declaration
     | _ -> None
 
-/// The hover on a built-in type's name, such as `int`, `I64` or `List`, written in a type in the compiled root module at
+/// The hover on a built-in type's name, such as `int`, `Int64` or `List`, written in a type in the compiled root module at
 /// `offset`: what the type is (see `BuiltInTypeHover`). `None` when none is there, or when the module defines a type of
 /// that name, which is that type.
 let builtInTypeAt (result: CompileResult) (offset: int) : HoverInfo option =

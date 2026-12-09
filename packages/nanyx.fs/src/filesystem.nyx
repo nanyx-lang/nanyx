@@ -34,7 +34,7 @@ export context FileSystem = (
   --| The text of the file at `at`, read as UTF-8.
   readFile: [Async] Path -> #some(string) | FsError
   --| The bytes of the file at `at`.
-  readFileBytes: [Async] Path -> #some(Array(U8)) | FsError
+  readFileBytes: [Async] Path -> #some(Array(UInt8)) | FsError
   --| Up to `length` bytes of the file at `at`, from byte `offset` on: fewer at its end, and none
     past it, but for an `offset` past its end, which is an error: the file is shorter than it was.
     The file is opened for each call, and closed before it returns.

@@ -19,7 +19,7 @@ let private quietHost (hostLibrary: bool) =
 import nanyx/host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 
 export def exitWith: [HostRuntime] () -> () = { -> procExit(7) }
 """

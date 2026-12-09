@@ -14,7 +14,7 @@ let ``Run - a float raised to a negative power is one over its positive power`` 
 
 def inverse: [Num(a)] a -> a = { x -> x ** -1 }
 
-println("{2.0 ** -1} {F32.fromInt(4) ** -2} {math.pow(10.0, -2)} {inverse(0.5)}")
+println("{2.0 ** -1} {Float32.fromInt(4) ** -2} {math.pow(10.0, -2)} {inverse(0.5)}")
 """
     runSource source |> assertRan "0.5 0.0625 0.01 2.0\n"
 
@@ -22,9 +22,9 @@ println("{2.0 ** -1} {F32.fromInt(4) ** -2} {math.pow(10.0, -2)} {inverse(0.5)}"
 /// specialises `__pow` at the same type (#3461).
 [<Theory>]
 [<InlineData("", "g(2.0, -2)")>]
-[<InlineData("", "g(F32.fromInt(2), -2)")>]
+[<InlineData("", "g(Float32.fromInt(2), -2)")>]
 [<InlineData("import nanyx/math\n", "g(2.0, -2)")>]
-[<InlineData("import nanyx/math\n", "g(F32.fromInt(2), -2)")>]
+[<InlineData("import nanyx/math\n", "g(Float32.fromInt(2), -2)")>]
 [<InlineData("", "pow(2.0, -2)")>]
 [<InlineData("import nanyx/math\n", "pow(2.0, -2)")>]
 [<InlineData("import nanyx/math as math\n", "math.pow(2.0, -2)")>]
@@ -59,13 +59,13 @@ println(2 ** -1)
     Assert.Equal(1, outcome.ExitCode)
 
 [<Theory>]
-[<InlineData("I8.fromInt(2) ** -1")>]
-[<InlineData("I16.fromInt(2) ** -1")>]
-[<InlineData("I32.fromInt(2) ** -1")>]
-[<InlineData("U8.fromInt(2) ** -1")>]
-[<InlineData("U16.fromInt(2) ** -1")>]
-[<InlineData("U32.fromInt(2) ** -1")>]
-[<InlineData("U64.fromInt(2) ** -1")>]
+[<InlineData("Int8.fromInt(2) ** -1")>]
+[<InlineData("Int16.fromInt(2) ** -1")>]
+[<InlineData("Int32.fromInt(2) ** -1")>]
+[<InlineData("UInt8.fromInt(2) ** -1")>]
+[<InlineData("UInt16.fromInt(2) ** -1")>]
+[<InlineData("UInt32.fromInt(2) ** -1")>]
+[<InlineData("UInt64.fromInt(2) ** -1")>]
 [<InlineData("math.pow(1, -1)")>]
 let ``Run - every integer type raised to a negative power stops the program`` (expression: string) =
     let source = $"""import nanyx/math as math

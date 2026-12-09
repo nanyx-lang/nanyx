@@ -6,7 +6,7 @@ namespace Nanyx.LanguageServer.Tests;
 
 /// <summary>
 /// Hover on a built-in type's name written in a type (#2876): what the type is, and its other name where it has one, as
-/// <c>int</c> is <c>I64</c>.
+/// <c>int</c> is <c>Int64</c>.
 /// </summary>
 public sealed class BuiltInTypeHoverTests : LanguageServerTestBase
 {
@@ -14,11 +14,11 @@ public sealed class BuiltInTypeHoverTests : LanguageServerTestBase
     private const string Types = "See [Types](https://nanyx.dev/docs/tour/types).";
 
     private const string Int =
-        "```nanyx\ntype int = I64\n```\n\n`int` is another name for `I64`, a 64-bit signed integer on every target: an `int` is an `I64`, not converted to one. "
+        "```nanyx\ntype int = Int64\n```\n\n`int` is another name for `Int64`, a 64-bit signed integer on every target: an `int` is an `Int64`, not converted to one. "
         + SizedNumbers;
 
     private const string Float =
-        "```nanyx\ntype float = F64\n```\n\n`float` is another name for `F64`, a 64-bit floating-point number: a `float` is an `F64`. " + SizedNumbers;
+        "```nanyx\ntype float = Float64\n```\n\n`float` is another name for `Float64`, a 64-bit floating-point number: a `float` is a `Float64`. " + SizedNumbers;
 
     private const string Char = "```nanyx\ntype char\n```\n\nOne Unicode scalar value, written `'a'`. " + Types;
 
@@ -29,7 +29,7 @@ public sealed class BuiltInTypeHoverTests : LanguageServerTestBase
     public async Task A_built_in_type_in_a_signature_says_what_it_is()
     {
         var uri = DocumentUri.FromFileSystemPath(TempPath("hover-builtin-signature.nyx"));
-        Open(uri, "def half: int -> float = { _ -> 1.0 }\n\ndef first: char -> I64 = { _ -> 1 }\n");
+        Open(uri, "def half: int -> float = { _ -> 1.0 }\n\ndef first: char -> Int64 = { _ -> 1 }\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         var intHover = await HoverAt(uri, 0, 11);
@@ -42,17 +42,32 @@ public sealed class BuiltInTypeHoverTests : LanguageServerTestBase
 
         Assert.Equal(Char, (await HoverAt(uri, 2, 12))?.Contents.MarkupContent?.Value);
 
-        // `I64` is `int`, so it says the same.
-        var i64 = await HoverAt(uri, 2, 21);
-        Assert.Equal(Int, i64?.Contents.MarkupContent?.Value);
-        Assert.Equal(new Range(2, 19, 2, 22), i64?.Range);
+        // `Int64` is `int`, so it says the same.
+        var int64 = await HoverAt(uri, 2, 21);
+        Assert.Equal(Int, int64?.Contents.MarkupContent?.Value);
+        Assert.Equal(new Range(2, 19, 2, 24), int64?.Range);
+    }
+
+    [Fact]
+    public async Task A_sized_number_type_says_what_it_is_by_its_name()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("hover-builtin-sized.nyx"));
+        Open(uri, "def small: UInt8 = 200\n\ndef ratio: Float32 = 0.5\n\ndef wide: Float64 = 0.5\n");
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var small = await HoverAt(uri, 0, 12);
+        Assert.Equal("```nanyx\ntype UInt8\n```\n\nA 8-bit unsigned integer. " + SizedNumbers, small?.Contents.MarkupContent?.Value);
+        Assert.Equal(new Range(0, 11, 0, 16), small?.Range);
+        Assert.Equal("```nanyx\ntype Float32\n```\n\nA 32-bit floating-point number. " + SizedNumbers, (await HoverAt(uri, 2, 13))?.Contents.MarkupContent?.Value);
+        // `Float64` is `float`, so it says the same.
+        Assert.Equal(Float, (await HoverAt(uri, 4, 12))?.Contents.MarkupContent?.Value);
     }
 
     [Fact]
     public async Task A_built_in_type_in_a_type_argument_says_what_it_is()
     {
         var uri = DocumentUri.FromFileSystemPath(TempPath("hover-builtin-argument.nyx"));
-        Open(uri, "def xs: List(int) = [1, 2]\n\ndef ys: list(float) = [1.0]\n\ndef zs: list(I64) = []\n\ndef cs: List(char) = []\n");
+        Open(uri, "def xs: List(int) = [1, 2]\n\ndef ys: list(float) = [1.0]\n\ndef zs: list(Int64) = []\n\ndef cs: List(char) = []\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         var list = await HoverAt(uri, 0, 9);

@@ -1,5 +1,5 @@
 /// What hovering a built-in type's name in a type shows (see `Hover.builtInTypeAt`): what the type is, from one table,
-/// and the other name it is written by, where it has one, as `int` is `I64`. A capitalised name, `List` or `I64`, is
+/// and the other name it is written by, where it has one, as `int` is `Int64`. A capitalised name, `List` or `Int64`, is
 /// looked up by its alias (see `BuiltinTypeNames.aliasOf`), so both spellings show the same.
 module internal NyxCompiler.BuiltInTypeHover
 
@@ -15,9 +15,9 @@ let private sizedInteger (integer: SizedInteger) =
 
 /// Each built-in type, by the name the compiler works with: what hover writes for it, and what it says after.
 let private descriptions : Map<string, string * string> =
-    [ "int", "type int = I64", $"`int` is another name for `I64`, a 64-bit signed integer on every target: an `int` is an `I64`, not converted to one. See {sizedNumbers}."
-      "float", "type float = F64", $"`float` is another name for `F64`, a 64-bit floating-point number: a `float` is an `F64`. See {sizedNumbers}."
-      F32.name, $"type {F32.name}", $"A 32-bit floating-point number. See {sizedNumbers}."
+    [ "int", $"type int = {WideNumberNames.int64}", $"`int` is another name for `{WideNumberNames.int64}`, a 64-bit signed integer on every target: an `int` is an `{WideNumberNames.int64}`, not converted to one. See {sizedNumbers}."
+      "float", $"type float = {WideNumberNames.float64}", $"`float` is another name for `{WideNumberNames.float64}`, a 64-bit floating-point number: a `float` is a `{WideNumberNames.float64}`. See {sizedNumbers}."
+      Float32.name, $"type {Float32.name}", $"A 32-bit floating-point number. See {sizedNumbers}."
       "bool", "type bool", $"`true` or `false`, also written `Boolean`. See {types}."
       "string", "type string", $"Text, as UTF-8, also written `Utf8String`. See {types}."
       Chars.name, $"type {Chars.name}", $"One Unicode scalar value, written `'a'`. See {types}."
@@ -30,6 +30,6 @@ let private descriptions : Map<string, string * string> =
     |> List.map (fun (name, written, note) -> name, (written, note))
     |> Map.ofList
 
-/// What hover writes for the built-in type `written` names, as `int` or `I64`, and what it says after, if it is one.
+/// What hover writes for the built-in type `written` names, as `int` or `Int64`, and what it says after, if it is one.
 let describe (written: string) : (string * string) option =
     descriptions |> Map.tryFind (BuiltinTypeNames.aliasOf written |> Option.defaultValue written)

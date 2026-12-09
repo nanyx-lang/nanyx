@@ -85,10 +85,11 @@ is required at the types the value is called with, and its members are keyed by 
 `show` of `Show(Point)`): each call passes the instance the type checker found for it there, as a call to a top-level
 function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
 
-- A lifted lambda takes the members of the contexts its type requires as parameters. It still captures the members of
-  the others its scope supplies, those of a parameterised context found where it is made: those of the def around it
-  that it may call, by their parameters, and those each `use` in scope loads that it may call, by the locals lambda
-  lifting evaluates the `use`'s bindings into, which it loads again with a `use` of its own
+- A lifted lambda takes the members of the contexts its type requires as parameters, a parameterised context's
+  instance among them where the lambda uses it ([#4007](https://github.com/nanyx-lang/nanyx/issues/4007)). It still
+  captures the members of the others its scope supplies, those of an instance it loads itself with `use`: those of the
+  def around it that it may call, by their parameters, and those each `use` in scope loads that it may call, by the
+  locals lambda lifting evaluates the `use`'s bindings into, which it loads again with a `use` of its own
   ([#778](https://github.com/nanyx-lang/nanyx/issues/778)). It may call a member it names, by its key or its own name,
   in its body or a lambda inside it, and every member when it names a function that requires contexts
   ([#934](https://github.com/nanyx-lang/nanyx/issues/934)).
@@ -224,7 +225,10 @@ requires contexts on its context members too (`CoreIrLowerKnown.fs`):
   captures nothing is a static closure over its lifted function (`KnownLambda`), and one that captures values is known
   as a function only (`KnownLambdaOver`), since its closure differs from call to call
   ([#1877](https://github.com/nanyx-lang/nanyx/issues/1877)). A `use` of a generic function, of a cell's value or of
-  any other expression leaves the member unknown.
+  any other expression leaves the member unknown. A `use l` of a name a lambda gives an instance, where nothing loaded
+  since the lambda's body began has shadowed it, changes nothing and is left out (`InferState.UnchangedLoads`), so a
+  lambda inside it calls the def's members as one that captures them does, known where they are
+  ([#4007](https://github.com/nanyx-lang/nanyx/issues/4007)).
 - A member that is a closure over a definition derived from the parts of a type, which requires contexts of its own,
   is known when every member of those contexts is known where the type checker found them, and the definition has no
   context variables (`KnownDerived`, `CoreIrLowerMembers.knownDerived`). `Iterable`'s `loop` for `Interval(int)` is

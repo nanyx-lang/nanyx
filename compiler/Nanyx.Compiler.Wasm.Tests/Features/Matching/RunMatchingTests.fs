@@ -30,7 +30,7 @@ println(greet(#name("Ada")) ++ " / " ++ greet(#name("Bob")) ++ " / " ++ greet(#a
     runSource source |> assertRan "weekend weekend weekday\nweekend\nhello, Ada! / hello, someone / hello, stranger\n"
 
 [<Fact>]
-let ``Run - matching on float literals, of a float and of an F32`` () =
+let ``Run - matching on float literals, of a float and of a Float32`` () =
     // Regression: `| 1.5 -> ...` type-checked, and the backend could not compile the pattern (#869).
     let source =
         normalized """def size: float -> string = { x ->
@@ -39,7 +39,7 @@ let ``Run - matching on float literals, of a float and of an F32`` () =
     | 1.5 -> "one and a half"
     | _ -> "other"
 }
-def narrow: F32 -> string = { x ->
+def narrow: Float32 -> string = { x ->
   match x
     | 0.25 -> "quarter"
     | _ -> "other"

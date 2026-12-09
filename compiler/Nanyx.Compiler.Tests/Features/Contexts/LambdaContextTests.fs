@@ -289,3 +289,86 @@ let ``A lambda that calls a def that writes its type, in a cycle with its own, c
     let code, text = singleError (cycleWithWritten "apply: (int -> int), int -> int = { f, x -> f(x) }")
     Assert.Equal(DiagnosticCodes.ContextsNotAllowed.Code, code)
     Assert.Equal("{ x -> b(x) }", text)
+
+// A lambda that uses a parameterised context's instance carries it in its type too, so it can't be given back where a
+// pure function is expected, and an instance can't leave its `use` inside one (#4007).
+
+/// The codes of `source`'s diagnostics.
+let private codes (source: string) =
+    (Compiler.compile (normalized source)).Diagnostics |> List.map _.Code
+
+let private contextsNotAllowed = [ DiagnosticCodes.ContextsNotAllowed.Code ]
+
+[<Fact>]
+let ``A lambda that calls a parameterised context's member carries the instance`` () =
+    let source =
+        """context Hook(a) = (hook: a -> a)
+
+def capture: [Hook(int)] () -> ([Hook(int)] int -> int) = { { x -> hook(x) } }"""
+    Assert.Equal("() -> ([Hook(int)] int -> int)", typeOf source "capture")
+
+[<Fact>]
+let ``A lambda over a use's instance, holding a memory block's cell, can't be returned as a pure function`` () =
+    let source =
+        """context Hook(a) = (hook: a -> a)
+
+def capture: [Hook(int)] () -> (int -> int) = { { x -> hook(x) } }
+
+def counter: () -> (int -> int) = {
+  memory {
+    mut total = 0
+    use Hook(hook = { x ->
+      total := total + x
+      total
+    }) in capture()
+  }
+}"""
+    Assert.Contains(DiagnosticCodes.ContextsNotAllowed.Code, codes source)
+
+[<Fact>]
+let ``A lambda that uses a parameterised context can't be a record's pure field`` () =
+    let source =
+        """context Hook(a) = (hook: a -> a)
+
+type Handler = (f: int -> int)
+
+def build: [Hook(int)] () -> Handler = { Handler(f = { x -> hook(x) }) }"""
+    Assert.Equal<string list>(contextsNotAllowed, codes source)
+
+[<Theory>]
+[<InlineData("context Hook(a) = (hook: a -> a)")>]
+[<InlineData("context Hook(a) = protected (hook: a -> a)")>]
+[<InlineData("context Hook(a) = private (hook: a -> a)")>]
+let ``A lambda that calls a function requiring a parameterised context can't be returned as a pure function`` (declaration: string) =
+    let source =
+        $"""{declaration}
+
+def call: [Hook(a)] a -> a = {{ x -> hook(x) }}
+
+def grab: [Hook(int)] () -> (int -> int) = {{ {{ x -> call(x) }} }}
+
+def field: [Hook(int)] () -> (f: int -> int) = {{ (f = {{ x -> call(x) }}) }}"""
+    Assert.Equal<string list>(contextsNotAllowed @ contextsNotAllowed, codes source)
+
+[<Fact>]
+let ``A scoped context's instance can't leave its use inside a lambda`` () =
+    let source =
+        """scoped context Key(a) = private (unlock: a -> a)
+
+def open: [Key(a)] a -> a = { x -> unlock(x) }
+
+def grab: [Key(int)] () -> (int -> int) = { { x -> open(x) } }"""
+    Assert.Equal<string list>(contextsNotAllowed, codes source)
+
+[<Fact>]
+let ``A lambda that loads the instance its def was given with use doesn't require it`` () =
+    let source =
+        """context Hook(a) = (hook: a -> a)
+
+def keep: [Hook(a)] a -> (() -> a) = { context h: Hook(a), x ->
+  {
+    use h
+    hook(x)
+  }
+}"""
+    Assert.Equal("a -> () -> a", typeOf source "keep")

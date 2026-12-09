@@ -9,7 +9,7 @@ module MeasuredText =
     type Stored =
         /// An `int`, or a sized integer that converts to one and loses nothing.
         | StoredInt
-        /// A `float`, or an `F32`, which converts to one.
+        /// A `float`, or a `Float32`, which converts to one.
         | StoredFloat
         /// Any other storage, as a type variable's: written through the storage's own text.
         | StoredOther
@@ -49,8 +49,8 @@ module MeasuredText =
     /// The prelude's conversion of a sized integer's value to an `int`, for one that loses nothing, narrower than 64 bits.
     let toIntFunction (integer: SizedInteger) = $"{SizedInteger.name integer}.toInt"
 
-    /// The prelude's conversion of an `F32` to a `float`.
-    let f32ToFloatFunction = "F32.toFloat"
+    /// The prelude's conversion of a `Float32` to a `float`.
+    let f32ToFloatFunction = $"{Float32.name}.toFloat"
 
     /// What `dbg`'s printers call to write a measured value, which a program that has measured values keeps however
     /// it is compiled, as it can't know which values a debugger will show (see `holdMeasured`).
