@@ -206,7 +206,7 @@ def matched: int -> int = { n -> longest(100, made(n), key(n) ++ "z", 0) }
 [<Fact>]
 let ``A string trie's lookups allocate nothing for the key's characters`` () =
     // #2211: a lookup made a list of the key's characters first, with `string.chars`, before it walked the trie. It now
-    // reads the key by position, so all it allocates is each level's `map.at` result, one a character, and its own
+    // reads the key by position, so all it allocates is each level's `Map.at` result, one a character, and its own
     // result: a `get` of a key of 2 characters made 4 blocks, and makes 2.
     use program = instantiateWasm lookingUp []
     let perLookup (name: string) (n: int) =

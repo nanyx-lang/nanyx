@@ -465,7 +465,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
         | MemberAccess(Kind (IdentifierExpr qualifier), field, _) when
             topLevelArities.ContainsKey $"{qualifier}.{field}" && not (scope.Contains qualifier) ->
             closureOf expr (wrapperOf $"{qualifier}.{field}") []
-        // A value attached to a type, `map.empty`, has nothing to lift, though a top-level function bears the type's
+        // A value attached to a type, `Map.empty`, has nothing to lift, though a top-level function bears the type's
         // name: the `map` in it is the type's, not that function (#1841).
         | MemberAccess(Kind (IdentifierExpr qualifier), field, _) when
             topLevelNames.Contains $"{qualifier}.{field}" && not (scope.Contains qualifier) ->

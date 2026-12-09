@@ -112,7 +112,7 @@ export context Iterable(c) = (elem: type, loop: ([k] c, ([k] elem -> #continue |
 `loop(xs, f)` calls `f` on each element in order. `f` gives `#continue` to go on, and anything else stops the loop and
 is its result; a loop that reaches the end gives `#done`. The member has variables of its own, `k` and `r`, which each
 use of it instantiates afresh, as a call to a generic function does, so `f` can print or change a `mut`, and a loop can
-stop with whatever tag it likes. The prelude attaches a `loop` to `list`, `Array`, `set`, `map` and `seq`, and the
+stop with whatever tag it likes. The prelude attaches a `loop` to `list`, `Array`, `Set`, `Map` and `seq`, and the
 standard library's `Slice`, `Stack`, `Queue` and mutable collections attach one too. A mutable collection's requires
 `Memory` and calls `f` on the elements it holds when called.
 
@@ -174,7 +174,7 @@ prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed 
 
 # `for` loops
 
-A `for` loop walks a `list`, an array, a `seq`, a `map` or a `set` as it is, and anything else through `Iterable`, so a
+A `for` loop walks a `list`, an array, a `seq`, a `Map` or a `Set` as it is, and anything else through `Iterable`, so a
 user's type can be walked by attaching a `loop` (`Loops.inferFor`). A loop over one such collection, whose elements'
 type has no variables, is read as the prelude's `__forEach(__iterating(xs), { x -> body })` (`Loops.runsThroughLoop`),
 which calls the collection's `loop` with the loop's own lambda,
@@ -208,7 +208,7 @@ map's does, and the loop ends.
 ```mermaid
 flowchart TD
   loop(["for x in seq.map(seq[1..n], f)<br/>(CoreIrLowerLoops.forEachPulling)"]) --> pull["Call the sequence's next"]
-  pull --> map["The map's step pulls the range<br/>(seq.map)"]
+  pull --> Map["The map's step pulls the range<br/>(seq.map)"]
   map --> range["The range's step gives #next(1, rest)<br/>(__intRange)"]
   range --> give["The map's gives #next(f(1), the map of rest)"]
   give --> body["The body runs on f(1), and the loop keeps the rest"]
@@ -255,7 +255,7 @@ flowchart TD
 # Pushing with `Emit`
 
 A builder that takes every value at once has no use for laziness, so it doesn't take a sequence. `list.build`,
-`list.select`, `Array.build`, `MArray.build`, `MList.build`, `set.build`, `set.select`, `map.build`, `Queue.build`,
+`list.select`, `Array.build`, `MArray.build`, `MList.build`, `Set.build`, `Set.select`, `Map.build`, `Queue.build`,
 `Stack.build` and `Slice.select` take a function that requires the prelude's `Emit(a)`, whose one member is
 `emit: a -> ()`, and run it under a handler of their own:
 

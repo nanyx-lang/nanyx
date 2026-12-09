@@ -296,7 +296,7 @@ def total: list(string) -> #some(int) | #empty = { items ->
 }
 ```
 
-The `for` member of the builder's context runs such a loop. It takes the list, the body and the rest of the block. A loop over a map or a set is given the list `map.toList` or `set.toList` makes of it, so a builder's `for` takes only lists. The body takes an item, and gives back `#__nextItem` once it has finished with it, where the loop goes on to the next item, or else what ends the block: a failure, where a `try` fails, or a `return`'s value. A `for` loop statement like the one above becomes, roughly:
+The `for` member of the builder's context runs such a loop. It takes the list, the body and the rest of the block. A loop over a map or a set is given the list `Map.toList` or `Set.toList` makes of it, so a builder's `for` takes only lists. The body takes an item, and gives back `#__nextItem` once it has finished with it, where the loop goes on to the next item, or else what ends the block: a failure, where a `try` fails, or a `return`'s value. A `for` loop statement like the one above becomes, roughly:
 
 ```nanyx fragment
 for(items, { item -> <the body, then #__nextItem> }, { <the rest of the block> })

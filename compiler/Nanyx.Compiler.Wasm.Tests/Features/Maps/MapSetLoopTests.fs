@@ -3,20 +3,20 @@ module TranspilerWasmTests.Features.Maps.MapSetLoop
 open Xunit
 open TranspilerWasmTestHelpers
 
-// `map.loop` and `set.loop`, which make a map and a set `Iterable`, and `map.toSeq` and `set.toSeq`, walk the store
+// `Map.loop` and `Set.loop`, which make a map and a set `Iterable`, and `Map.toSeq` and `Set.toSeq`, walk the store
 // where it is, rather than a list of it (#3522).
 
-/// A program whose functions build a map and a set of `n` keys, and walk them with `map.loop` and `set.loop`: to the
+/// A program whose functions build a map and a set of `n` keys, and walk them with `Map.loop` and `Set.loop`: to the
 /// end, or stopping at the first entry.
 let private looping =
-    normalized """def built: int -> map(int, int) = { n -> seq[0..n - 1] \seq.fold(map.empty, { m, k -> map.insert(m, k, k) }) }
+    normalized """def built: int -> Map(int, int) = { n -> seq[0..n - 1] \seq.fold(Map.empty, { m, k -> Map.insert(m, k, k) }) }
 
-def builtSet: int -> set(int) = { n -> seq[0..n - 1] \seq.fold(set.empty, { s, k -> set.insert(s, k) }) }
+def builtSet: int -> Set(int) = { n -> seq[0..n - 1] \seq.fold(Set.empty, { s, k -> Set.insert(s, k) }) }
 
-def summed: map(int, int) -> int = { m ->
+def summed: Map(int, int) -> int = { m ->
   memory {
     mut sum = 0
-    def _ = map.loop(m, { _, v ->
+    def _ = Map.loop(m, { _, v ->
       sum := sum + v
       #continue
     })
@@ -24,10 +24,10 @@ def summed: map(int, int) -> int = { m ->
   }
 }
 
-def summedSet: set(int) -> int = { s ->
+def summedSet: Set(int) -> int = { s ->
   memory {
     mut sum = 0
-    def _ = set.loop(s, { x ->
+    def _ = Set.loop(s, { x ->
       sum := sum + x
       #continue
     })
@@ -35,14 +35,14 @@ def summedSet: set(int) -> int = { s ->
   }
 }
 
-def first: map(int, int) -> int = { m ->
-  match map.loop(m, { k, _ -> #found(k) })
+def first: Map(int, int) -> int = { m ->
+  match Map.loop(m, { k, _ -> #found(k) })
     | #found(k) -> k + 1
     | #done -> 0
 }
 
-def firstOfSet: set(int) -> int = { s ->
-  match set.loop(s, { x -> #found(x) })
+def firstOfSet: Set(int) -> int = { s ->
+  match Set.loop(s, { x -> #found(x) })
     | #found(x) -> x + 1
     | #done -> 0
 }
@@ -83,7 +83,7 @@ def allOfLargeSet: int -> int = { _ -> summedSet(largeSet) }
 """
 
 [<Fact>]
-let ``map.loop and set.loop allocate nothing for an element, however many there are`` () =
+let ``Map.loop and Set.loop allocate nothing for an element, however many there are`` () =
     use program = instantiateWasm looping []
     let extraPass (once: string) (twice: string) (n: int) =
         let one, sum = allocationsOf program once n
@@ -97,7 +97,7 @@ let ``map.loop and set.loop allocate nothing for an element, however many there 
         Assert.InRange(small, 0, 4)
 
 [<Fact>]
-let ``map.loop and set.loop stop walking at the first element whose callback stops`` () =
+let ``Map.loop and Set.loop stop walking at the first element whose callback stops`` () =
     use program = instantiateWasm looping []
     // The first calls build the top-level maps and sets, which are worked out when first used.
     for name in [ "firstOfSmall"; "firstOfLarge"; "allOfLarge"; "firstOfSmallSet"; "firstOfLargeSet"; "allOfLargeSet" ] do
@@ -109,15 +109,15 @@ let ``map.loop and set.loop stop walking at the first element whose callback sto
         Assert.True(large * 100.0 < all, $"{large:N0} fuel to the first of 10,000 elements, against {all:N0} for all of them")
 
 [<Fact>]
-let ``map.loop, set.loop and toSeq give the elements in the order toList does`` () =
-    """def m = seq[0..2000] \seq.map { i -> (i * 7919 % 4093, i) } \seq.toList \map.fromList
-def s = set.fromList(seq[0..2000] \seq.map { i -> i * 31 % 1999 } \seq.toList)
-def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \map.fromList
+let ``Map.loop, Set.loop and toSeq give the elements in the order toList does`` () =
+    """def m = seq[0..2000] \seq.map { i -> (i * 7919 % 4093, i) } \seq.toList \Map.fromList
+def s = Set.fromList(seq[0..2000] \seq.map { i -> i * 31 % 1999 } \seq.toList)
+def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \Map.fromList
 
-def looped: map(int, int) -> list(int) = { m ->
+def looped: Map(int, int) -> list(int) = { m ->
   memory {
     mut keys = []
-    def _ = map.loop(m, { k, _ ->
+    def _ = Map.loop(m, { k, _ ->
       keys := [k, ...keys]
       #continue
     })
@@ -125,10 +125,10 @@ def looped: map(int, int) -> list(int) = { m ->
   }
 }
 
-def loopedSet: set(int) -> list(int) = { s ->
+def loopedSet: Set(int) -> list(int) = { s ->
   memory {
     mut xs = []
-    def _ = set.loop(s, { x ->
+    def _ = Set.loop(s, { x ->
       xs := [x, ...xs]
       #continue
     })
@@ -136,14 +136,14 @@ def loopedSet: set(int) -> list(int) = { s ->
   }
 }
 
-println(looped(m) == map.keys(m))
-println(looped(deep) == map.keys(deep))
-println(loopedSet(s) == set.toList(s))
-println(map.toSeq(m) \seq.toList == map.toList(m))
-println(map.toSeq(deep) \seq.toList == map.toList(deep))
-println(set.toSeq(s) \seq.toList == set.toList(s))
-println(map.toSeq(map.empty) \seq.toList \list.length)
-println(set.toSeq(s) \seq.take(3) \seq.toList == set.toList(s) \list.take(3))
+println(looped(m) == Map.keys(m))
+println(looped(deep) == Map.keys(deep))
+println(loopedSet(s) == Set.toList(s))
+println(Map.toSeq(m) \seq.toList == Map.toList(m))
+println(Map.toSeq(deep) \seq.toList == Map.toList(deep))
+println(Set.toSeq(s) \seq.toList == Set.toList(s))
+println(Map.toSeq(Map.empty) \seq.toList \list.length)
+println(Set.toSeq(s) \seq.take(3) \seq.toList == Set.toList(s) \list.take(3))
 """
     |> normalized
     |> runSource

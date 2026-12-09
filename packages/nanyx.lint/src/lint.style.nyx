@@ -191,7 +191,7 @@ export def useInBraces: [Analysis] Module -> list(Report) = { m ->
   binds whose name is one the prelude brings into scope, which it hides wherever it is in scope
   itself. There is no fix, since a fix's edits cannot ask for the new name.
 export def shadowedPreludeNames: [Analysis] Module -> list(Report) = { _ ->
-  def names = set.fromList(preludeNames())
+  def names = Set.fromList(preludeNames())
 
   def isBinding = {
     | #topLevel -> true
@@ -206,7 +206,7 @@ export def shadowedPreludeNames: [Analysis] Module -> list(Report) = { _ ->
     { symbol ->
       match symbol.declaration
         | #some(at) ->
-          if isBinding(symbol.kind) and set.contains(names, symbol.name) then
+          if isBinding(symbol.kind) and Set.contains(names, symbol.name) then
             #some(
               rule = "shadowedPreludeNames"
               span = at

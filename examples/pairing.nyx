@@ -6,8 +6,8 @@ module devicePairing
 -- the base64 text the element carries.
 
 -- A sub-element holds text; the element holds sub-elements
-type Tag = (name: string, attrs: map(string, string), text: string)
-type Element = (name: string, attrs: map(string, string), children: list(Tag))
+type Tag = (name: string, attrs: Map(string, string), text: string)
+type Element = (name: string, attrs: Map(string, string), children: list(Tag))
 
 type Base64 = string
 
@@ -103,7 +103,7 @@ export def extractPairDevicePayload: Element, Context -> #some(Payload) | #extra
 -- Building the reply --------------------------------------------------------
 
 def textTag: string, string -> Tag = { name, text ->
-  Tag(name = name, attrs = map.empty, text = text)
+  Tag(name = name, attrs = Map.empty, text = text)
 }
 
 export def pairSuccessReply: string, Payload -> Element = { deviceId, payload ->
@@ -114,7 +114,7 @@ export def pairSuccessReply: string, Payload -> Element = { deviceId, payload ->
       | #companion(c) -> c.deviceIdentity \mapSome { id -> textTag("device_identity", id) }
       | #trustCircle(t) -> #some(textTag("device_identity", t.deviceIdentity))
 
-  Element(name = "pair_success", attrs = map.empty, children = [device, ...identity \someToList])
+  Element(name = "pair_success", attrs = Map.empty, children = [device, ...identity \someToList])
 }
 
 -- Trying it out ---------------------------------------------------------------
@@ -130,7 +130,7 @@ def describe: (#some(Payload) | #extractionFailed) -> string = {
 def main = {
   def companion = Element(
     name = "pair-device"
-    attrs = map.empty
+    attrs = Map.empty
     children = [
       textTag("pub_key", "pk-1")
       textTag("ref", "cmVm")
@@ -140,7 +140,7 @@ def main = {
 
   def trustCircle = Element(
     name = "pair-device"
-    attrs = map.empty
+    attrs = Map.empty
     children = [
       textTag("app_id", "42")
       textTag("auth_key", "ak")

@@ -4,13 +4,13 @@ open Xunit
 open TranspilerWasmTestHelpers
 
 // A `for` loop over a map or a set whose body uses a keyword is run by the builder's `for`, which takes a list: the map
-// or set is read as the list `map.toList` or `set.toList` makes of it (#2672).
+// or set is read as the list `Map.toList` or `Set.toList` makes of it (#2672).
 
 [<Fact>]
 let ``Run - a proc returns from inside a for over a map or a set, mid-walk in a deep trie, and frees everything`` () =
     let source =
         """
-def find: map(int, string), int -> #some(string) | #none = { m, wanted ->
+def find: Map(int, string), int -> #some(string) | #none = { m, wanted ->
   proc {
     for m | (k, v) ->
       if k == wanted then
@@ -19,7 +19,7 @@ def find: map(int, string), int -> #some(string) | #none = { m, wanted ->
   }
 }
 
-def findIn: set(int), int -> #some(int) | #none = { s, wanted ->
+def findIn: Set(int), int -> #some(int) | #none = { s, wanted ->
   proc {
     for s | n ->
       if n == wanted then
@@ -29,8 +29,8 @@ def findIn: set(int), int -> #some(int) | #none = { s, wanted ->
 }
 
 -- keys that share their low ten bits, so the trie is three levels deep
-def deep = seq[0..300] \seq.map { i -> (i * 1024, "v{i}") } \seq.toList \map.fromList
-def deepSet = seq[0..300] \seq.map { i -> i * 1024 } \seq.toList \set.fromList
+def deep = seq[0..300] \seq.map { i -> (i * 1024, "v{i}") } \seq.toList \Map.fromList
+def deepSet = seq[0..300] \seq.map { i -> i * 1024 } \seq.toList \Set.fromList
 
 println(find(deep, 150 * 1024))
 println(find(deep, 7))
@@ -46,7 +46,7 @@ let ``Run - a for over a map in a proc keeps the rewrites in its body, as a map 
         """
 def names = [1 => "one", 2 => "two"]
 
-def firstNamed: map(int, int) -> #some(string) | #none = { m ->
+def firstNamed: Map(int, int) -> #some(string) | #none = { m ->
   proc {
     for m | (k, v) ->
       match names(v)

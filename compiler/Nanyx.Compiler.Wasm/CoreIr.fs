@@ -50,7 +50,7 @@ type IrType =
     /// `IrType.unfold` of it.
     | IrRecursive of selected: int * bodies: IrType list
     /// In a body of an `IrRecursive`, one of the types of an `IrRecursive` around it: `depth` 0 the innermost, 1 the
-    /// one around that, and so on, as a type that holds a map of itself, `type Json = ... | #object(map(string, Json))`,
+    /// one around that, and so on, as a type that holds a map of itself, `type Json = ... | #object(Map(string, Json))`,
     /// holds `Json` inside the map's store, itself recursive (see `Maps.storeOf`); and `groupMember` which of its types.
     | IrSelf of depth: int * groupMember: int
     /// A 32-bit word that is no value of the program's: a function's slot in the table, which a closure block holds

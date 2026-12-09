@@ -91,11 +91,11 @@ let ``A match of an arm's variable and a tag checks when a call with a context v
     // `#null` when the module was solved afresh, which the call of `list.fold`, whose lambda's contexts are a
     // variable, made it be (#2070).
     let source = """
-type J = #num(int) | #null | #obj(map(string, J))
+type J = #num(int) | #null | #obj(Map(string, J))
 
-def pick: map(string, J), list(string) -> int = { o, cases ->
+def pick: Map(string, J), list(string) -> int = { o, cases ->
   def payload =
-    match map.at(o, "value")
+    match Map.at(o, "value")
       | #some(v) -> v
       | _ -> #null
   list.fold(cases, 0, { found, c -> found })

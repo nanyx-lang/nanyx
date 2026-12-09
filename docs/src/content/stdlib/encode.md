@@ -120,7 +120,7 @@ Writes a list as an array, each element by `encoder`.
 ## `dict`
 
 ```nanyx fragment
-def dict: Encoder(a) -> Encoder(map(string, a))
+def dict: Encoder(a) -> Encoder(Map(string, a))
 ```
 
 Writes a map as an object, each value by `encoder`, in the map's order.

@@ -88,20 +88,20 @@ function a `char` is a type mismatch. Write the parameter's type: `{ c: char -> 
 
 # Built-in type names
 
-Each built-in type has a capitalised name, which is the type, and a lowercase alias, a keyword that means exactly that type, as `string` means `String` in .NET. The string type's name says how it stores text, as UTF-8:
+Most built-in types have a capitalised name, which is the type, and a lowercase alias, a keyword that means exactly that type, as `string` means `String` in .NET. The string type's name says how it stores text, as UTF-8:
 
 | Alias | Type |
 |---|---|
 | `string` | `Utf8String` |
 | `list` | `List` |
 | `seq` | `Sequence` |
-| `map` | `Map` |
-| `set` | `Set` |
 | `int` | `Int64` |
 | `float` | `Float64` |
 | `bool` | `Boolean` |
 
 The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def Utf8String.trim` and `def string.trim` (see [Attached definitions](../advanced/attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`.
+
+The map and set types have no alias: they are written `Map(k, v)` and `Set(a)`, and the compiler prints them so. `map` and `set`, in a type or before a dot, as in `map.fromList`, are deprecated: they still mean the types, with the warning `NYX0339` and a fix that writes `Map` or `Set`, and will be an error in a later release.
 
 `Int`, `Float`, `Bool`, `Char` and `String` are not types at all: writing one is the error `NYX0114`, with a fix that writes `int`, `float`, `bool`, `char` or `string`.
 
@@ -335,7 +335,7 @@ The first letter of a name in a type says what kind of name it is:
 - **A single lowercase letter**, such as `a`, `b` or `c`, is a type variable. The parameters of a type or a [context](../advanced/contexts) are type variables, so each of them is a single lowercase letter too: `type Pair(a, b)`, `context Store(c, i)`. A longer name, `type Box(item)`, is an error where it is written.
 - **Longer lowercase names** are reserved for [associated types](../advanced/contexts#associated-types), so one written in a type that no context in scope has as an associated type is an error too.
 
-The exceptions are the built-in types whose names are lowercase keywords for convenience: `int`, `float`, `string`, `bool`, `list`, `seq`, `map`, `set`, `any` and `undefined`. These names, and `unit`, are reserved by the language, so none of them can be the name of a type variable, an associated type or a type you define.
+The exceptions are the built-in types whose names are lowercase keywords for convenience: `int`, `float`, `string`, `bool`, `list`, `seq`, `any` and `undefined`. The map and set types are written `Map(k, v)` and `Set(a)`: `map` and `set` in a type are deprecated ([NYX0339](../standard-tools/errors#nyx0339)), and still reserved. These lowercase names, and `unit`, are reserved by the language, so none of them can be the name of a type variable, an associated type or a type you define.
 
 # Type aliases
 
@@ -385,7 +385,7 @@ def sameAdd: int, int -> int = { x, y ->
 
 Both describe a function whose single argument is a two-field record of ints. The same rule holds inside brackets, so `(int, a -> b)` is that kind of function too, in brackets, like `| a, b -> ...` in a match is a tuple pattern that goes to its body. Brackets only group; they never change what `,` and `->` mean. So:
 
-- A function that is an item of a tuple, a type argument or a tag payload has brackets of its own: `(list(a), (a -> b)) -> list(b)`, `map(string, (a -> b))`.
+- A function that is an item of a tuple, a type argument or a tag payload has brackets of its own: `(list(a), (a -> b)) -> list(b)`, `Map(string, (a -> b))`.
 - A union never needs them: `#some(int) | #none -> int` is a function from the union.
 - In a record and in a lambda's parameter list the comma already separates fields and parameters, so a function with several parameters has them bracketed there: `(combine: (a, a) -> a)`.
 - A record of named fields that is a type's only argument can share its brackets, as a tag's payload does: `list(name: string)` is `list((name: string))`, and the formatter writes it so. A tuple can't, because `list(int, string)` would be two arguments.

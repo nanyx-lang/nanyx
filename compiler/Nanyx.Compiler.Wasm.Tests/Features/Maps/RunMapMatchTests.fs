@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 /// A program with the type `J`, whose `pick` reads `j("value")` into a local, `payload`, and then folds over a list of
 /// names with a lambda whose found value is `found`. `main` prints what `pick` gives for an object holding `value`.
 let private program (found: string) =
-    [ "type J = #num(int) | #null | #obj(map(string, J))"
+    [ "type J = #num(int) | #null | #obj(Map(string, J))"
       ""
       """def describe: () -> #union((name: string, cases: list(string))) | #int = { -> #union((name = "R", cases = ["admin", "member"])) }"""
       ""
@@ -25,7 +25,7 @@ let private program (found: string) =
       "      match j"
       "        | #obj(o) ->"
       "          def payload ="
-      """            match map.at(o, "value")"""
+      """            match Map.at(o, "value")"""
       "              | #some(v) -> v"
       "              | _ -> #null"
       """          def unknown: #some(int) | #error(string) = #error("unknown")"""
@@ -39,16 +39,16 @@ let private program (found: string) =
       ""
       "@entry"
       "def main = {"
-      """  match pick(#obj(map.fromList([("value", #obj(map.fromList([("inner", #num(2))])))])))"""
+      """  match pick(#obj(Map.fromList([("value", #obj(Map.fromList([("inner", #num(2))])))])))"""
       """    | #some(p) -> println("{p}")"""
       "    | #error(e) -> println(e)"
       "}" ]
     |> String.concat "\n"
 
 [<Fact>]
-let ``Run - an unused local of a map.at match in a match arm is dropped`` () =
+let ``Run - an unused local of a Map.at match in a match arm is dropped`` () =
     program "1" |> runSource |> assertRan "1\n"
 
 [<Fact>]
-let ``Run - a local of a map.at match captured by a lambda and passed to a call is dropped`` () =
+let ``Run - a local of a Map.at match captured by a lambda and passed to a call is dropped`` () =
     program "depth(payload)" |> runSource |> assertRan "1\n"

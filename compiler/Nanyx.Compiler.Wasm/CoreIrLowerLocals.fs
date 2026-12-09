@@ -49,7 +49,7 @@ let private localTypeArguments (tools: LocalTools) (localTy: Ty) (instanceTy: Ty
         try
             let contextVariables = FunctionContexts.variablesIn localTy |> Map.keys |> Set.ofSeq
             // A use's type leaves out the context variables the function itself requires, which the type checker keeps
-            // beside its type (see `CodeGen.localContextOf`): what they hold is read from the functions it takes.
+            // beside its type (see `CodeGenContextParameters.localContextOf`): what they hold is read from the functions it takes.
             let scheme =
                 match localTy with
                 | TyFunc(input, output, contexts) -> TyFunc(input, output, contexts |> List.filter (function TyVar _ -> false | _ -> true))

@@ -50,11 +50,11 @@ def intFor: int -> int = { n ->
   }
 }
 
-def keys: map(int, int) = seq[0..99] \seq.fold(map.empty, { m, k -> map.insert(m, k, k) })
+def keys: Map(int, int) = seq[0..99] \seq.fold(Map.empty, { m, k -> Map.insert(m, k, k) })
 
 def mapGet: int -> int = { n ->
   seq[0..n - 1] \seq.fold(0, { acc, i ->
-    match map.get(keys, i % 100)
+    match Map.get(keys, i % 100)
       | #some(v) -> acc + v
       | _ -> acc
   })
@@ -106,7 +106,7 @@ let private benchmarks =
       "Iterable's loop over Interval.of(1, n), as a for calls it", "iterableLoop", None
       "for over Interval.of(1, n) writing a mut (#3521)", "intervalFor", None
       "for over 1..n (counts in place)", "intFor", None
-      "map.get that finds its key", "mapGet", Some "mapGetSetup"
+      "Map.get that finds its key", "mapGet", Some "mapGetSetup"
       "Deque.popFront until empty", "dequePopFront", Some "dequePopFrontSetup"
       "list.find in a list of 10", "listFind", None
       "list.toSeq folded", "listToSeq", Some "listToSeqSetup"

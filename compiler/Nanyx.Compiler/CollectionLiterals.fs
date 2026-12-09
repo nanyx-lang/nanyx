@@ -99,7 +99,7 @@ let private builds (literal: Expression) (ty: Ty) =
 
 /// `state` with `items`, the list of a literal's items that `fromArray` builds a `ty` from, checked against the list of
 /// the elements a `ty` is built from: so that its runs of items, and the spreads between them, are lists of the element
-/// type expected, `[#read, ...more, #read]` for a `set(#read | #write)` lists of `#read | #write`, not of its own tags
+/// type expected, `[#read, ...more, #read]` for a `Set(#read | #write)` lists of `#read | #write`, not of its own tags
 /// (#3551). Unchanged when `fromArray`'s type doesn't say.
 let private expectItems (env: TypeEnv) (state: InferState) (fromArray: Identifier) (ty: Ty) (items: Expression) : InferState =
     match TypeEnv.tryFind fromArray env with

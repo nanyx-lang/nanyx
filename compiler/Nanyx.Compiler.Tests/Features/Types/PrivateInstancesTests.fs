@@ -46,8 +46,8 @@ let ``A function that requires a context of a private type that attaches none is
         [ "println([b, a] \\list.sort \\list.length)", noOrder
           "println([(id = b), (id = a)] \\list.sortBy({ r -> r.id }) \\list.length)", noOrder
           "println([a, b] \\list.contains(a))", noEquality
-          "println(set[a, b] \\set.length)", noEquality
-          "println([a => \"ada\"] \\map.at(a))", noEquality
+          "println(Set[a, b] \\Set.length)", noEquality
+          "println([a => \"ada\"] \\Map.at(a))", noEquality
           "def same: [Eq(t)] t, t -> bool = { x, y -> x == y }\nprintln(same(a, a))", noEquality
           "def bucket: [Hash(t)] t -> int = { x -> 0 }\nprintln(bucket(a))", noHash ]
     for use', reason in cases do
@@ -94,7 +94,7 @@ def a = ids.UserId.new(1)
 def b = ids.UserId.new(2)
 println(a == b)
 println(a < b)
-println(set[a, b] \set.length)
+println(Set[a, b] \Set.length)
 println((id = a) == (id = a))
 """
     let result = Compiler.compile source

@@ -21,10 +21,10 @@ type Pull = (span: Span, inLoop: bool)
 
 --| The pulls on the path through an expression that pulls each sequence the most, by the symbol
   that holds it: its first two pulls on that path. Two are all a report needs.
-type Pulls = map(SymbolId, list(Pull))
+type Pulls = Map(SymbolId, list(Pull))
 
 --| What each local made from sequences with effects was made from, by its symbol.
-type MadeFrom = map(SymbolId, set(SymbolId))
+type MadeFrom = Map(SymbolId, Set(SymbolId))
 
 --| A local def that names one value: the statement, its symbol and its value.
 type LocalDef = (statement: Statement, symbol: SymbolId, value: Expr)
@@ -204,18 +204,18 @@ def whileLoop: Expr -> #some(Expr, Expr) | #none = { e ->
 }
 
 --| The union of sets of symbols.
-def unionAll: list(set(SymbolId)) -> set(SymbolId) = { sets ->
-  list.fold(sets, set.empty, set.union)
+def unionAll: list(Set(SymbolId)) -> Set(SymbolId) = { sets ->
+  list.fold(sets, Set.empty, Set.union)
 }
 
 --| What pulling an expression pulls: the sequences with effects it is, or was made from, each as
   the local, parameter or pattern variable that holds it. A sequence a call makes is made from
   those it is given, and from those a lambda it is given gives: `seq { for xs | x -> yield x }` is
   made from `xs`.
-def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
+def sources: [Analysis] MadeFrom, Expr -> Set(SymbolId) = { madeFrom, e ->
   def recur = { value -> sources(madeFrom, value) }
 
-  def holds: Symbol -> set(SymbolId) = { held ->
+  def holds: Symbol -> Set(SymbolId) = { held ->
     def isLocal =
       match held.kind
         | #local -> true
@@ -231,7 +231,7 @@ def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
             | #none -> false
         | #unknown -> false
 
-    if isLocal and isEffectful then set.fromList([held.id]) else set.empty
+    if isLocal and isEffectful then Set.fromList([held.id]) else Set.empty
   }
 
   def madeBy = { () ->
@@ -246,8 +246,8 @@ def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
 
           unionAll(list.filterMap(withParameters(call), given))
         else
-          set.empty
-      | #none -> set.empty
+          Set.empty
+      | #none -> Set.empty
   }
 
   def yielding =
@@ -262,10 +262,10 @@ def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
         | #name(_) ->
           match symbolOf(e.id)
             | #some(held) ->
-              match map.at(madeFrom, held.id)
+              match Map.at(madeFrom, held.id)
                 | #some(from) -> from
                 | #notFound -> holds(held)
-            | #none -> set.empty
+            | #none -> Set.empty
         | #call(_) -> madeBy()
         | #pipe(_) -> madeBy()
         | #lambda(l) -> recur(l.body)
@@ -274,46 +274,46 @@ def sources: [Analysis] MadeFrom, Expr -> set(SymbolId) = { madeFrom, e ->
             | #some(last) ->
               match last.kind
                 | #expr(value) -> recur(value)
-                | _ -> set.empty
-            | #empty -> set.empty
-        | #if(i) -> set.union(recur(i.whenTrue), recur(i.whenFalse))
+                | _ -> Set.empty
+            | #empty -> Set.empty
+        | #if(i) -> Set.union(recur(i.whenTrue), recur(i.whenFalse))
         | #match(m) -> unionAll(list.map(m.arms, { arm -> recur(arm.body) }))
-        | _ -> set.empty
+        | _ -> Set.empty
 }
 
 --| The pulls of `first` and then `second`.
 def andThen: Pulls, Pulls -> Pulls = { first, second ->
-  map.fold(
+  Map.fold(
     second
     first
     { acc, held, pulls ->
       def before =
-        match map.at(acc, held)
+        match Map.at(acc, held)
           | #some(found) -> found
           | #notFound -> []
 
-      map.insert(acc, held, list.take(list.flatten([before, pulls]), 2))
+      Map.insert(acc, held, list.take(list.flatten([before, pulls]), 2))
     }
   )
 }
 
 --| The pulls of whichever of `one` and `other` pulls each sequence more.
 def either: Pulls, Pulls -> Pulls = { one, other ->
-  map.fold(
+  Map.fold(
     other
     one
     { acc, held, pulls ->
-      match map.at(acc, held)
+      match Map.at(acc, held)
         | #some(found) ->
-          if list.length(found) >= list.length(pulls) then acc else map.insert(acc, held, pulls)
-        | #notFound -> map.insert(acc, held, pulls)
+          if list.length(found) >= list.length(pulls) then acc else Map.insert(acc, held, pulls)
+        | #notFound -> Map.insert(acc, held, pulls)
     }
   )
 }
 
 --| The pulls of a loop's body that pulls as `body` does each time round.
 def repeated: Pulls -> Pulls = { body ->
-  map.map(
+  Map.map(
     body
     { pulls ->
       match list.head(pulls)
@@ -330,13 +330,13 @@ def repeated: Pulls -> Pulls = { body ->
   is written, since how often it runs isn't known.
 def pullsOf: [Analysis] MadeFrom, Expr -> Pulls = { madeFrom, e ->
   def recur = { value -> pullsOf(madeFrom, value) }
-  def inOrder = { values -> list.fold(list.map(values, recur), map.empty, andThen) }
-  def eitherOf = { values -> list.fold(list.map(values, recur), map.empty, either) }
+  def inOrder = { values -> list.fold(list.map(values, recur), Map.empty, andThen) }
+  def eitherOf = { values -> list.fold(list.map(values, recur), Map.empty, either) }
 
   def pull = { span, pulled ->
-    map.fromList(
+    Map.fromList(
       list.map(
-        set.toList(sources(madeFrom, pulled))
+        Set.toList(sources(madeFrom, pulled))
         { held -> (held, [(span = span, inLoop = false)]) }
       )
     )
@@ -352,15 +352,15 @@ def pullsOf: [Analysis] MadeFrom, Expr -> Pulls = { madeFrom, e ->
       match callOf(e)
         | #some(call) ->
           if call.0.givesSeq then
-            map.empty
+            Map.empty
           else
             def given = { entry -> if takesSeq(entry.0)
                 then #some(pull(entry.1.span, entry.1))
                 else #skip
             }
 
-            list.fold(list.filterMap(withParameters(call), given), map.empty, andThen)
-        | #none -> map.empty
+            list.fold(list.filterMap(withParameters(call), given), Map.empty, andThen)
+        | #none -> Map.empty
 
     andThen(inOrder(childrenOf(e).0), pulled)
   }
@@ -372,7 +372,7 @@ def pullsOf: [Analysis] MadeFrom, Expr -> Pulls = { madeFrom, e ->
         { iterable -> andThen(recur(iterable), pull(iterable.span, iterable)) }
       )
 
-      andThen(list.fold(walks, map.empty, andThen), repeated(recur(loop.body)))
+      andThen(list.fold(walks, Map.empty, andThen), repeated(recur(loop.body)))
     | #none ->
       match whileLoop(e)
         | #some(w) -> repeated(inOrder([w.0, w.1]))
@@ -425,11 +425,11 @@ def localDefs: [Analysis] Module -> list(LocalDef) = { m ->
 def madeFromIn: [Analysis] list(LocalDef) -> MadeFrom = { defs ->
   list.fold(
     defs
-    map.empty
+    Map.empty
     { madeFrom, d ->
       def found = sources(madeFrom, d.value)
 
-      if set.isEmpty(found) then madeFrom else map.insert(madeFrom, d.symbol, found)
+      if Set.isEmpty(found) then madeFrom else Map.insert(madeFrom, d.symbol, found)
     }
   )
 }
@@ -525,7 +525,7 @@ export def repeatedPulls: [Analysis] Module -> list(Report) = { m ->
 
   def pulls = list.flatMap(
     list.flatMap(m, itemExprs)
-    { value -> list.sortBy(map.toList(pullsOf(madeFrom, value)), { entry -> entry.0 }) }
+    { value -> list.sortBy(Map.toList(pullsOf(madeFrom, value)), { entry -> entry.0 }) }
   )
 
   def reportOf = { entry ->
