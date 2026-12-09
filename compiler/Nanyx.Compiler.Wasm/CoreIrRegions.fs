@@ -19,7 +19,7 @@ let ownerField = "-region-owner"
 let prevField = "-region-prev"
 
 /// The type of a link: a word, which no count follows.
-let private linkType = IrSized NyxCompiler.SizedInteger.I32
+let private linkType = IrSized NyxCompiler.SizedInteger.Int32
 
 /// The field a box's value is: after the links.
 let boxValueField = "0"
@@ -33,7 +33,7 @@ let boxType (held: IrType) =
 
 /// The fields of a new box holding `value`, its links not yet set: `WasmRegions`' `regionTrack` sets them.
 let boxFields (value: Atom) =
-    let link = ASized(NyxCompiler.SizedInteger.I32, 0L)
+    let link = ASized(NyxCompiler.SizedInteger.Int32, 0L)
     [ dropField, link; nextField, link; ownerField, link; prevField, link; boxValueField, value ]
 
 /// A box's type, with the type of what it holds.

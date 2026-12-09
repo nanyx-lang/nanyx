@@ -48,5 +48,5 @@ let layout (start: int) (blocks: (IrType * Atom list) list) : Map<IrType * Atom 
                 ((element, values), at, bytes), at + bytes.Length)
             start
     let offsets = placed |> List.map (fun (key, at, _) -> key, at) |> Map.ofList
-    let segments = placed |> List.map (fun (_, at, bytes) -> $"""  (data (i32.const {at}) "{WatText.escapeWasmData bytes}")""")
+    let segments = placed |> List.map (fun (_, at, bytes) -> $"""  (data (i32.const {at}) "{DataSegments.escapeWasmData bytes}")""")
     offsets, segments, ending

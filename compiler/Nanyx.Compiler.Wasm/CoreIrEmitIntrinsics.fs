@@ -83,7 +83,7 @@ let arithmetic = set [ "+"; "-"; "*"; "/"; "//"; "%" ]
 
 /// The code that converts a value of `from` on the stack to one of `into`, when they are held differently: only a
 /// value of no known type (see `IrError`) is held differently from a value it is taken as. It is an `i32`, and an int
-/// that becomes one keeps its low 32 bits. A float or an `F32` and such a value have nothing to keep of each other: each
+/// that becomes one keeps its low 32 bits. A float or a `Float32` and such a value have nothing to keep of each other: each
 /// is 0 as the other.
 let conversion (from: IrType) (into: IrType) =
     match CoreIrLayout.valueType from, CoreIrLayout.valueType into with

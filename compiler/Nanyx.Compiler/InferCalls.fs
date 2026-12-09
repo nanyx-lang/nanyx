@@ -283,7 +283,9 @@ let rec internal inferCall
         // What the callee requires is used where the call runs, by the lambda around it if any (see `LambdaContexts`).
         let state =
             let written = contextsRequiredByCall env state name
-            let ofMember = LambdaContexts.contextOfMember env state name |> Option.map (fun ctx -> TyApply(ctx, [])) |> Option.toList
+            let ofMember =
+                (LambdaContexts.contextOfMember env state name |> Option.map (fun ctx -> TyApply(ctx, [])) |> Option.toList)
+                @ (LambdaContexts.instanceOfMember env state name |> Option.toList)
             let state = state |> LambdaContexts.recordWritten env written |> LambdaContexts.recordUnsupplied env ofMember
             // A def not inferred yet, in a cycle with this one, is given a variable for its contexts, bound once they
             // are known.

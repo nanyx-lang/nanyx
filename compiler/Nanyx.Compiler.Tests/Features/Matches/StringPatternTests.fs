@@ -38,9 +38,9 @@ def Id.fromString: string -> #some(Id) | #invalidId = { s ->
     | #some(n) -> #some(Id(n = n))
     | _ -> #invalidId
 }
-def f: string -> #some((Id, I8)) | #none = { s ->
+def f: string -> #some((Id, Int8)) | #none = { s ->
   match s
-    | "{(id: Id)}/{(small: I8):d}" -> #some((id, small))
+    | "{(id: Id)}/{(small: Int8):d}" -> #some((id, small))
     | _ -> #none
 }
 """

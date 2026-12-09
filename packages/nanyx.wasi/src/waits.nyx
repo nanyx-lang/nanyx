@@ -23,18 +23,18 @@ import (
   its value written at the address given; or gives 0, no event, when the compiler's scheduler
   returns to the host instead, and the event comes when it makes this wait again.
 @extern("nanyx:component", "wait")
-def waitOnSet: [HostRuntime] I32, I32 -> I32
+def waitOnSet: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("$root", "[subtask-cancel]")
-def subtaskCancel: [HostRuntime] I32 -> I32
+def subtaskCancel: [HostRuntime] Int32 -> Int32
 
 --| Where the host's block keeps `at`'s field: the shared set at 40, the list of events at 44.
-def field: [HostRuntime] I32 -> I32 = { at ->
-  I32.wrappingAdd(hostState(), at)
+def field: [HostRuntime] Int32 -> Int32 = { at ->
+  Int32.wrappingAdd(hostState(), at)
 }
 
 --| The waitable set the instance shares, made the first time it is needed.
-def sharedSet: [HostRuntime] () -> I32 = { _ ->
+def sharedSet: [HostRuntime] () -> Int32 = { _ ->
   def kept = readI32(field(40))
 
   if kept != 0 then kept else
@@ -46,14 +46,14 @@ def sharedSet: [HostRuntime] () -> I32 = { _ ->
 --| The scheduler's wait on the component roots: waits on the shared set until one of its waitables
   has an event, and keeps the event's code for the task that waits on that waitable. Its timeout
   is never needed: a sleep is a subtask in the set, as a request is.
-export def componentWait: [HostRuntime] I32 -> () = { _ ->
+export def componentWait: [HostRuntime] Int32 -> () = { _ ->
   def event = allocate(8)
   if waitOnSet(sharedSet(), event) != 0 then keep(readI32(event), readI32(event + 4)) else ()
   free(event)
 }
 
 --| Keeps `code`, an event's, for the task that waits on `waitable`.
-def keep: [HostRuntime] I32, I32 -> () = { waitable, code ->
+def keep: [HostRuntime] Int32, Int32 -> () = { waitable, code ->
   def cell = allocate(12)
   writeI32(cell, readI32(field(44)))
   writeI32(cell + 4, waitable)
@@ -63,7 +63,7 @@ def keep: [HostRuntime] I32, I32 -> () = { waitable, code ->
 
 --| The code of the event kept for `waitable`, which it takes out of the list after `at`, the address
   of the link to the next cell, or `#none` when none is kept.
-def takeAfter: [HostRuntime] I32, I32 -> #some(I32) | #none = { at, waitable ->
+def takeAfter: [HostRuntime] Int32, Int32 -> #some(Int32) | #none = { at, waitable ->
   def cell = readI32(at)
 
   if cell == 0 then #none else
@@ -78,7 +78,7 @@ def takeAfter: [HostRuntime] I32, I32 -> #some(I32) | #none = { at, waitable ->
 
 --| Waits for an event for `waitable`, joined to the shared set meanwhile, while the program's other
   tasks run, and gives the code it came with.
-export def awaitEvent: [Async, HostRuntime] I32 -> I32 = { waitable ->
+export def awaitEvent: [Async, HostRuntime] Int32 -> Int32 = { waitable ->
   waitableJoin(waitable, sharedSet())
   def code = eventOf(waitable)
   waitableJoin(waitable, 0)
@@ -86,7 +86,7 @@ export def awaitEvent: [Async, HostRuntime] I32 -> I32 = { waitable ->
 }
 
 --| The code of the next event for `waitable`, once the shared set's wait has kept one.
-def eventOf: [Async, HostRuntime] I32 -> I32 = { waitable ->
+def eventOf: [Async, HostRuntime] Int32 -> Int32 = { waitable ->
   match takeAfter(field(44), waitable)
     | #some(code) -> code
     | #none ->
@@ -96,7 +96,7 @@ def eventOf: [Async, HostRuntime] I32 -> I32 = { waitable ->
 
 --| What a stream's read or write, or a future's, that may block gave, once it hasn't: `status`
   itself, or what the event for `handle` came with, while the program's other tasks run.
-export def settledAsync: [Async, HostRuntime] I32, I32 -> I32 = { handle, status ->
+export def settledAsync: [Async, HostRuntime] Int32, Int32 -> Int32 = { handle, status ->
   if status == blocked then awaitEvent(handle) else status
 }
 
@@ -105,12 +105,12 @@ export def settledAsync: [Async, HostRuntime] I32, I32 -> I32 = { handle, status
   the status names ended in, which it then drops. In a task cancelled meanwhile, the subtask is
   cancelled, and the state is one of the canonical ABI's cancelled states, 3 or 4, unless it had
   returned already.
-export def awaitCallAsync: [Async, HostRuntime] I32 -> I32 = { status ->
+export def awaitCallAsync: [Async, HostRuntime] Int32 -> Int32 = { status ->
   if status % 16 < returned then awaitReturn(status // 16) else returned
 }
 
 --| Waits until the subtask `subtask` has returned, or been cancelled, and drops it.
-def awaitReturn: [Async, HostRuntime] I32 -> I32 = { subtask ->
+def awaitReturn: [Async, HostRuntime] Int32 -> Int32 = { subtask ->
   waitableJoin(subtask, sharedSet())
   def state = subtaskEventOf(subtask)
   waitableJoin(subtask, 0)
@@ -126,7 +126,7 @@ def awaitReturn: [Async, HostRuntime] I32 -> I32 = { subtask ->
   task cancelled meanwhile, the state the subtask ends in once it is cancelled. It is taken out of
   the shared set first, which `[subtask-cancel]` requires, and it may have returned already, which
   it then says.
-def subtaskEventOf: [Async, HostRuntime] I32 -> I32 = { subtask ->
+def subtaskEventOf: [Async, HostRuntime] Int32 -> Int32 = { subtask ->
   match takeAfter(field(44), subtask)
     | #some(code) -> code
     | #none ->
@@ -141,7 +141,7 @@ def subtaskEventOf: [Async, HostRuntime] I32 -> I32 = { subtask ->
 --| Writes the `length` bytes at `address` to the writable end `writer`, as `abi`'s `writeAll` does,
   until the host has taken them all, or has dropped its end, while the program's other tasks run.
 export def writeAllAsync
-  : [Async, HostRuntime] Output, I32, I32, I32 -> ()
+  : [Async, HostRuntime] Output, Int32, Int32, Int32 -> ()
   = { output, writer, address, length ->
     if length <= 0 then () else
       def status = settledAsync(writer, output.streamWrite(writer, address, length))
@@ -149,5 +149,5 @@ export def writeAllAsync
 
       if status % 16 != 0
         then ()
-        else writeAllAsync(output, writer, I32.wrappingAdd(address, taken), length - taken)
+        else writeAllAsync(output, writer, Int32.wrappingAdd(address, taken), length - taken)
   }

@@ -64,7 +64,7 @@ Anything else is `#other`, with what the host said.
 ```nanyx fragment
 context FileSystem = (
   readFile: [Async] Path -> #some(string) | FsError
-  readFileBytes: [Async] Path -> #some(array(U8)) | FsError
+  readFileBytes: [Async] Path -> #some(array(UInt8)) | FsError
   readFileChunk: [Async] Path, int, int -> #some(string) | FsError
   writeFile: [Async] Path, string -> #ok | FsError
   appendFile: [Async] Path, string -> #ok | FsError

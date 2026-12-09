@@ -21,7 +21,7 @@ type PayloadKind =
 type HoleKind =
     | StringHole
     | IntHole
-    /// A `U64`, written as an int is but read unsigned, so it never has a sign.
+    /// A `UInt64`, written as an int is but read unsigned, so it never has a sign.
     | UnsignedHole
     | BoolHole
     /// A float, formatted to a string when the hole is evaluated (formatting allocates, which the length and write
@@ -52,7 +52,7 @@ let private staticBytes (bytes: byte array) =
     |> String.concat "\n    "
 
 /// The code that adds the length of the int `exprCode` leaves to `$__interp_len`: read signed, with a `-` before a
-/// negative one, or unsigned (a `U64`). The smallest int is its own negation: read unsigned, its magnitude is right.
+/// negative one, or unsigned (a `UInt64`). The smallest int is its own negation: read unsigned, its magnitude is right.
 let private numberLength (signed: bool) exprCode =
     $"{exprCode}\n    i32.const {(if signed then 1 else 0)}\n    call ${Helpers.intTextLength}\n    local.get $__interp_len\n    i32.add\n    local.set $__interp_len"
 
@@ -69,11 +69,6 @@ let stringCopy exprCode =
 
 let boolLength exprCode =
     $"{exprCode}\n    if\n      local.get $__interp_len\n      i32.const 4\n      i32.add\n      local.set $__interp_len\n    else\n      local.get $__interp_len\n      i32.const 5\n      i32.add\n      local.set $__interp_len\n    end"
-
-let boolWrite exprCode =
-    let trueBytes = staticBytes (Encoding.UTF8.GetBytes "true")
-    let falseBytes = staticBytes (Encoding.UTF8.GetBytes "false")
-    $"{exprCode}\n    if\n      {trueBytes}\n    else\n      {falseBytes}\n    end"
 
 let textLength (text: string) =
     $"local.get $__interp_len\n    i32.const {Encoding.UTF8.GetByteCount text}\n    i32.add\n    local.set $__interp_len"
@@ -93,6 +88,21 @@ let textWrite (offsetOf: string -> int) (text: string) =
         $"local.get $__interp_cursor\n    i32.const {offsetOf text}\n    i32.const {length}\n    memory.copy\n    local.get $__interp_cursor\n    i32.const {length}\n    i32.add\n    local.set $__interp_cursor"
     else bytesWrite text
 
+/// The text of each `bool`, which a hole of one copies from its string literal (see `textWrite`).
+let boolTexts = [ "true"; "false" ]
+
+/// The code that writes the `bool` `exprCode` leaves at `$__interp_cursor`, copied from the literal of its text.
+let boolWrite (offsetOf: string -> int) exprCode =
+    $"{exprCode}\n    if\n      {textWrite offsetOf boolTexts.[0]}\n    else\n      {textWrite offsetOf boolTexts.[1]}\n    end"
+
+/// How a tag hole prints the tag `name` without a payload.
+let tagText (name: string) = "#" + name
+
+/// What a tag hole prints before the payload of the tag `name`, and after it.
+let tagOpening (name: string) = "#" + name + "("
+
+let tagClosing = ")"
+
 let private stringLength exprCode =
     $"{exprCode}\n    i32.const {Header.infoBefore}\n    i32.sub\n    i32.load\n    local.get $__interp_len\n    i32.add\n    local.set $__interp_len"
 
@@ -104,13 +114,13 @@ let private tagPayloadLength (kind: PayloadKind) payloadCode =
     | IntPayload -> intLength payloadCode
     | BoolPayload -> boolLength payloadCode
 
-let private tagPayloadWrite (kind: PayloadKind) payloadCode =
+let private tagPayloadWrite (offsetOf: string -> int) (kind: PayloadKind) payloadCode =
     match kind with
     | StringPayload ->
         let quote = bytesWrite "\""
         $"{quote}\n    {stringCopy payloadCode}\n    {quote}"
     | IntPayload -> intWrite payloadCode
-    | BoolPayload -> boolWrite payloadCode
+    | BoolPayload -> boolWrite offsetOf payloadCode
 
 /// Each case of a tag hole in turn: the code picks the tag at run time. Calls `Helpers.tagCode`.
 let private tagHole (valueCode: string) cases (renderText: string -> string) (renderPayload: PayloadKind -> string -> string) =
@@ -118,12 +128,12 @@ let private tagHole (valueCode: string) cases (renderText: string -> string) (re
     |> List.map (fun (name, code, payloadKind) ->
         let body =
             match payloadKind with
-            | None -> renderText $"#{name}"
+            | None -> renderText (tagText name)
             | Some kind ->
                 let load = if kind = IntPayload then "i64.load" else "i32.load"
                 let payloadCode = $"{valueCode}\n    {load} offset={tagPayloadOffset}"
-                let opening = renderText ("#" + name + "(")
-                let closing = renderText ")"
+                let opening = renderText (tagOpening name)
+                let closing = renderText tagClosing
                 $"{opening}\n    {renderPayload kind payloadCode}\n    {closing}"
         $"{valueCode}\n    call ${Helpers.tagCode}\n    i32.const {code}\n    i32.eq\n    if\n      {body}\n    end")
     |> String.concat "\n    "
@@ -138,15 +148,16 @@ let holeLength (kind: HoleKind) (valueCode: string) =
     | TagHole cases -> tagHole valueCode cases textLength tagPayloadLength
     | BoolHole -> boolLength valueCode
 
-/// Writes the hole `valueCode` reads at `$__interp_cursor`.
-let holeWrite (kind: HoleKind) (valueCode: string) =
+/// Writes the hole `valueCode` reads at `$__interp_cursor`, copying the text of a `bool` or a tag's name from its
+/// literal, at `offsetOf` it (see `textWrite`).
+let holeWrite (offsetOf: string -> int) (kind: HoleKind) (valueCode: string) =
     match kind with
     | StringHole
     | FloatHole -> stringCopy valueCode
     | IntHole -> intWrite valueCode
     | UnsignedHole -> numberWrite false valueCode
-    | TagHole cases -> tagHole valueCode cases bytesWrite tagPayloadWrite
-    | BoolHole -> boolWrite valueCode
+    | TagHole cases -> tagHole valueCode cases (textWrite offsetOf) (tagPayloadWrite offsetOf)
+    | BoolHole -> boolWrite offsetOf valueCode
 
 /// The string, once its holes are in their locals: the length pass, the allocation (by `Helpers.stringAlloc`) and the
 /// write pass, leaving the string's pointer.
