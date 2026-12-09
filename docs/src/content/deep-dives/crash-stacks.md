@@ -90,7 +90,7 @@ the 500.
 the program to act on without reading it back out of stderr: the message, the place, and the stack.
 
 - **The message** reaches the runtime through an import. With `WasmOptions.CrashToRuntime`, `__nanyx_crashed` calls
-  `nanyx:crash`'s `report` with the address and length of the message's bytes before it traps (`CodeGen.CrashReport`),
+  `nanyx:crash`'s `report` with the address and length of the message's bytes before it traps (`Backend.CrashReport`),
   and the runtime keeps it (`CrashImport`), reading it through the caller's memory, so a crash in the start function,
   while the module is being instantiated, reports it too. The command line sets the option for what it runs itself:
   `nanyx run`, and a served program's instances (`RunProgram`). A module `nanyx build` or `nanyx wasm` writes, a

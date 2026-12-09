@@ -37,7 +37,7 @@ internal static partial class CliCommands
             arguments,
             directories,
             wasm,
-            CodeGen.CheckedExports.start,
+            Backend.CheckedExports.start,
             dbg,
             replayed,
             writer,

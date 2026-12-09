@@ -338,7 +338,7 @@ type private FunctionEmitter(context: EmitContext) =
             parts
             |> List.map (function
                 | Text text -> Interpolation.textWrite context.StringOffset text
-                | Hole(var, holeType) -> Interpolation.holeWrite (this.HoleKind holeType) (holeValue var holeType))
+                | Hole(var, holeType) -> Interpolation.holeWrite context.StringOffset (this.HoleKind holeType) (holeValue var holeType))
             |> String.concat "\n    "
         helper Helpers.stringAlloc |> ignore
         touching (Interpolation.measureAndWrite lengthCode writeCode)

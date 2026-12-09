@@ -6,6 +6,7 @@ open NyxCompiler
 open Parser.Program
 open Transpiler.Wasm
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 let private typedModule (source: string) =

@@ -136,8 +136,8 @@ let ``An example runs the same from its binary, with its memory checked`` (examp
         use error = new MemoryStream()
         let input = Path.GetTempFileName()
         try
-            let counters = [| Transpiler.Wasm.CodeGen.CheckedExports.liveBlocks; Transpiler.Wasm.CodeGen.CheckedExports.allocations |]
-            let start = Transpiler.Wasm.CodeGen.CheckedExports.start
+            let counters = [| Transpiler.Wasm.Backend.CheckedExports.liveBlocks; Transpiler.Wasm.Backend.CheckedExports.allocations |]
+            let start = Transpiler.Wasm.Backend.CheckedExports.start
             let io = Nanyx.Runtime.Redirected(input, output, error, [])
             let outcome =
                 match program with

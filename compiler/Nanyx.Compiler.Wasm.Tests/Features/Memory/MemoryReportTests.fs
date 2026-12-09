@@ -4,6 +4,7 @@ open System.IO
 open Wasmtime
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 // The counters the checked allocator keeps for `nanyx run --memory` (#1562), and the report the CLI makes of them.
