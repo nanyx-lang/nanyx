@@ -612,7 +612,12 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 | IrList _ -> Helpers.listConcat
                 | other -> cannot $"the operator `++` on a value of type '{IrType.show other}'"
             let ty = tyOf expr
-            this.Atoms scope [ left; right ] (fun atoms -> k (Expr.make (CallRuntime(helper, atoms, true)) ty))
+            // Two string literals are joined here, so that a top-level value made of them is a literal, which is
+            // inlined where it is read rather than built once (see `CoreIrCachedValues.isCached`).
+            this.Atoms scope [ left; right ] (fun atoms ->
+                match CoreIrConstants.joined helper atoms with
+                | Some joined -> k (Expr.make (Atom joined) ty)
+                | None -> k (Expr.make (CallRuntime(helper, atoms, true)) ty))
         | ("==" | "!="), _, _ when (match tyOf left with
                                     | IrString | IrTags _ | IrRecord _ | IrList _ | IrRecursive _ -> true
                                     | _ -> false) ->

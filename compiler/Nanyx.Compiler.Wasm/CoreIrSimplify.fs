@@ -6,6 +6,8 @@
 /// - a field read from a known closure's environment is the value the closure captured there, and one read from a
 ///   record made in the function that nothing but such reads, and matches that take it apart, uses is the value it was
 ///   made with, so the record is not made (as a function whose parameter is a tuple makes one of its elements, #1884);
+/// - a variable bound to a literal is read as that literal, and an operator on literals, a join of two string literals,
+///   and text made only of literals are worked out (see `CoreIrConstants`), as is an `if` on a known `bool`;
 /// - a `match` takes the one arm its known scrutinees match, leaves out the arms they cannot, and no longer tests a
 ///   scrutinee that every arm matches whatever it is;
 /// - the code after an `if` or a `match` that gives a tag is copied into each branch when it matches on that tag, where
@@ -14,7 +16,7 @@
 /// - a binding that nothing reads, of a value that has no effect, is not made;
 /// - once nothing more is inlined, a local read once and at once is a temporary (`withTemporaries`).
 ///
-/// What is known about a variable comes from its binding (a closure, a tag, another variable) and from the arm it is
+/// What is known about a variable comes from its binding (a closure, a tag, a literal, another variable) and from the arm it is
 /// in (the tag its pattern tests, and those the arms before it tested and failed). A value is read again somewhere else
 /// only from a variable that no other variable shares a local with and that nothing assigns, never from a temporary,
 /// which is used once, where it is computed.
@@ -35,6 +37,8 @@ type private Fact =
     | Record of Atom option list
     /// None of these tags.
     | NotTags of Set<string>
+    /// A literal (see `CoreIrConstants.isConstant`), which reads of the variable are replaced with.
+    | Constant of Atom
 
 /// Whether a value matches a pattern, as far as is known.
 type private Decision =
@@ -199,8 +203,8 @@ let private matchesOn (var: Var) (rest: Expr) =
         | Match(scrutinees, _) -> scrutinees |> List.exists (fun s -> names.Contains s.Id)
         | _ -> false)
 
-/// Whether what is known about a variable of type `ty` can tell something: not a number, a string or a `bool`, whose
-/// values the simplifier knows nothing of.
+/// Whether a variable of type `ty` can be known more of in a copy of a chain that knows a tag: not a number, a string or a
+/// `bool`, which are known only when they are bound to literals.
 let private carriesFacts (ty: IrType) =
     match ty with
     | IrInt
@@ -387,7 +391,17 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         | AVar v -> facts.TryFind v.Id
         | ATag name -> Some(Tag(name, None))
         | AStaticClosure(name, _, _) -> Some(Closure(name, []))
+        | _ when CoreIrConstants.isConstant atom -> Some(Constant atom)
         | _ -> None
+
+    /// `atom`, or the literal it is known to be.
+    let constant (facts: Map<int, Fact>) (atom: Atom) : Atom =
+        match atom with
+        | AVar v ->
+            match facts.TryFind v.Id with
+            | Some(Constant value) when atomType value = v.Type -> value
+            | _ -> atom
+        | _ -> atom
 
     /// What is known about the variable `var` bound to `value`.
     let factOfValue (facts: Map<int, Fact>) (var: Var) (value: Expr) : Fact option =
@@ -406,7 +420,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
 
     /// Whether `value` matches `pattern`, as far as `facts` tell.
     let rec decide (facts: Map<int, Fact>) (pattern: Pattern) (value: Atom) : Decision =
-        match pattern, value with
+        match pattern, constant facts value with
         | PWildcard, _ -> Matches []
         | PBind var, _ -> Matches [ var, value ]
         | PInt expected, (AInt actual | ASized(_, actual)) -> if expected = actual then Matches [] else Fails
@@ -605,7 +619,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
                 | true, value when readable value && heldAlike (atomType value) last.Type ->
                     changed <- true
                     { last with Kind = Atom value; Type = atomType value }
-                | _ -> last
+                | _ -> this.Value facts last
             | None, _ -> this.Value facts last
         Chain.rebuild (fun rebuild next -> rebuild next) (List.ofSeq rebuilt) last
 
@@ -696,11 +710,74 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
                     { e with Kind = Atom value }
                 | _ -> e
             | _ -> e
-        | If(condition, ifTrue, ifFalse) -> { e with Kind = If(condition, this.Sequence facts ifTrue, this.Sequence facts ifFalse) }
+        | If(condition, ifTrue, ifFalse) ->
+            match constant facts condition with
+            | ABool known when heldAlike (if known then ifTrue else ifFalse).Type e.Type ->
+                changed <- true
+                this.Sequence facts (if known then ifTrue else ifFalse)
+            | _ -> { e with Kind = If(condition, this.Sequence facts ifTrue, this.Sequence facts ifFalse) }
         | Match(scrutinees, arms) -> this.Match facts e scrutinees arms
+        | Atom _
+        | Prim _
+        | Call _
+        | CallRuntime _
+        | CallImport _
+        | MakeTag _
+        | MakeRecord _
+        | MakeList _
+        | MakeClosure _
+        | Interpolate _ -> this.Constants facts e
         | ForEach loop -> { e with Kind = ForEach { loop with Body = this.Sequence facts loop.Body } }
         | While loop -> { e with Kind = While { loop with Condition = this.Sequence facts loop.Condition; Body = this.Sequence facts loop.Body } }
         | _ -> e
+
+    /// An instruction with each variable known to be a literal read as that literal, and what it gives when that is known
+    /// (see `CoreIrConstants`).
+    member _.Constants (facts: Map<int, Fact>) (e: Expr) : Expr =
+        let mutable replaced = false
+        let atom (a: Atom) =
+            let value = constant facts a
+            if value <> a then replaced <- true
+            value
+        let atoms = List.map atom
+        let kind =
+            match e.Kind with
+            | Atom a -> Atom(atom a)
+            | Prim(op, args) ->
+                let args = atoms args
+                match CoreIrConstants.operator op args e.Type with
+                | Some value -> replaced <- true; Atom value
+                | None -> Prim(op, args)
+            | Call(name, args) -> Call(name, atoms args)
+            | CallRuntime(name, args, returnsValue) ->
+                let args = atoms args
+                match CoreIrConstants.joined name args with
+                | Some value -> replaced <- true; Atom value
+                | None -> CallRuntime(name, args, returnsValue)
+            | CallImport(declared, args) -> CallImport(declared, atoms args)
+            | MakeTag(name, payload) -> MakeTag(name, atom payload)
+            | MakeRecord fields -> MakeRecord(fields |> List.map (fun (name, value) -> name, atom value))
+            | MakeList items -> MakeList(atoms items)
+            | MakeClosure(name, arity, captured) -> MakeClosure(name, arity, atoms captured)
+            | Interpolate parts ->
+                let shown =
+                    parts
+                    |> List.map (fun part ->
+                        match part with
+                        | Hole(var, holeType) ->
+                            match CoreIrConstants.holeText holeType (constant facts (AVar var)) with
+                            | Some text -> replaced <- true; Text text
+                            | None -> part
+                        | Text _ -> part)
+                if shown |> List.forall (function Text _ -> true | Hole _ -> false) then
+                    replaced <- true
+                    Atom(AString(shown |> List.map (function Text text -> text | Hole _ -> "") |> String.concat ""))
+                else Interpolate shown
+            | kind -> kind
+        if replaced then
+            changed <- true
+            { e with Kind = kind }
+        else e
 
     /// A `match`: without the scrutinees every arm matches whatever they are, and the arms its scrutinees cannot match,
     /// and the arm they are known to match in its place.
