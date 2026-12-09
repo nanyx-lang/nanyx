@@ -3450,7 +3450,7 @@ so that packages published with them keep compiling, but they are deprecated, an
 An editor offers to write `Map` or `Set`.
 
 ```nanyx
-def seen: set(int) = []  -- warning NYX0338: The built-in type is written 'Set': 'set' is deprecated, and will be an error
+def seen: set(int) = [] -- warning NYX0338: The built-in type is written 'Set': 'set' is deprecated, and will be an error
 ```
 
 To fix it, write `Map` or `Set`. A value named `map` or `set`, as a parameter can be, is the value, and isn't reported.
