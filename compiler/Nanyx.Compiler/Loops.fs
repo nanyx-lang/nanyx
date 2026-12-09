@@ -65,6 +65,37 @@ let private runsThroughLoop
             | _ -> false
         | Error _ -> false)
 
+/// Whether a `for` loop over `iterable` alone counts through it with its bounds (see `inferFor`): `iterable` is an
+/// `Interval(int)`, not a range written in place, which is read as the sequence of its values. The inference is set
+/// aside.
+let private countsInterval
+    (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
+    (env: TypeEnv) (state: InferState) (iterable: Expression) =
+    match iterable.Kind with
+    | RangeSyntax.Call _ -> false
+    | _ ->
+        match inferExpr env state iterable with
+        | Ok (typedIterable, afterIterable) ->
+            match resolveSoFar afterIterable typedIterable.Type with
+            | TyAlias(name, [ element ], _) when name = Seqs.intervalTypeName ->
+                Unifier.unalias (resolveSoFar afterIterable element) = TyPrimitive "int"
+            | _ -> false
+        | Error _ -> false
+
+/// The block a `for` loop over the `Interval(int)` `iterable` is read as, at `expr`: the prelude's `intervalCounted` of
+/// it, its first and last values, held in a local, and the loop's lambda over the range from one to the other, written
+/// in place, which is counted through with nothing made (#3627).
+let private countedInterval (expr: Expression) (iterable: Expression) (lambdaExpr: Expression) =
+    let bound (index: int) =
+        Expression.from iterable (MemberAccess(Expression.from iterable (IdentifierExpr ForSyntax.counted), string index, None))
+    let range = Expression.from iterable (FunctionCall(RangeSyntax.builtIn, None, [ bound 0; bound 1 ]))
+    let counted = Expression.from iterable (FunctionCall(ForSyntax.intervalCounted, None, [ iterable ]))
+    let loop = Expression.from expr (FunctionCall(ForSyntax.builtIn, None, [ range; lambdaExpr ]))
+    { expr with
+        Kind =
+            Block [ Statement.from iterable (DefStatement(false, ForSyntax.counted, None, counted))
+                    Statement.from expr (ExprStatement loop) ] }
+
 /// `for xs, ys | arms`, at `expr`: the parser passes the iterables and a lambda of one element of each. Each iterable
 /// is anything `Iterable`, and the loop is unit. A `list(a)`, an `Array(a)`, a `seq(a)`, a `Map(k, v)` and a `Set(a)` are walked as
 /// they are. A loop over one of anything else, whose elements' type has no variables, is read as the prelude's
@@ -81,6 +112,11 @@ let inferFor
     (env: TypeEnv) (state: InferState) (expr: Expression)
     (iterables: Expression list) (lambdaExpr: Expression) (lambdaArgs: (Identifier * TypeExpr option) list) (lambdaBody: Expression) =
     match iterables with
+    // An `Interval(int)` is counted through with its bounds, as a range written in place is, rather than its lambda
+    // called through `Iterable` for each value (#3627). The loop is read as the block that does it.
+    | [ iterable ] when countsInterval inferExpr env state iterable ->
+        let read = countedInterval expr iterable lambdaExpr
+        inferExpr env state read |> Result.map (fun (typed, next) -> typed, { next with ReadAs = next.ReadAs |> Map.add expr.Id read })
     | [ iterable ] when runsThroughLoop inferExpr env state iterable ->
         // The loop's lambda is the function `__forEach` calls: what it uses is required where the loop is, through the
         // contexts `__forEach` passes on to it. The iterable goes through `__iterating`, whose call finds its `Iterable`
