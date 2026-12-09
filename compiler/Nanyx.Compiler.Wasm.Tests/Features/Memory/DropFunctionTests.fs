@@ -155,3 +155,46 @@ let ``Drop - a string literal is never freed`` () =
     program.Drop(IrString, literal)
     Assert.Equal(0, program.Word(literal - 8))
     Assert.Equal("hello", program.Text literal)
+
+// A program keeps only the drop and dup functions something calls, with the helpers they call (#3651, see
+// `WatUnreferenced`); a library keeps them all, for its embedder.
+
+[<Fact>]
+let ``A program emits no dup function and no retain that nothing calls`` () =
+    let hello = transpileWat (normalized "println(\"hi\")\n")
+    Assert.DoesNotContain("(func $__nanyx_dup_string", hello)
+    Assert.DoesNotContain("(func $__nanyx_retain", hello)
+    // A string made as the program runs is dropped, so its drop function and `release` stay, and still nothing dups it.
+    let made =
+        normalized """def letter: int -> string = { n -> if n == 0 then "a" else letter(n - 1) }
+
+println(letter(1) ++ "b")
+"""
+    let wat = transpileWat made
+    Assert.Contains("(func $__nanyx_drop_string", wat)
+    Assert.Contains("(func $__nanyx_release", wat)
+    Assert.DoesNotContain("(func $__nanyx_dup_string", wat)
+    Assert.DoesNotContain("(func $__nanyx_retain", wat)
+    runSource made |> assertRan "ab\n"
+
+[<Fact>]
+let ``A function the table holds, or a kept function calls, is kept`` () =
+    let source =
+        normalized """def adder: int -> (int -> string) = { n -> { m -> "{n + m}" } }
+
+def labels: int -> list(string) = { n -> if n == 0 then [] else ["l{n}", ...labels(n - 1)] }
+
+def run: int -> int = { n -> list.length(labels(n)) + string.length(adder(n)(1)) }
+
+println(run(3))
+"""
+    let wat = transpileWat source
+    Assert.Contains("(func $__nanyx_drop_list_string", wat)
+    Assert.Contains("(func $__nanyx_drop_string", wat)
+    runSource source |> assertRan "4\n"
+
+[<Fact>]
+let ``A library keeps every type's drop and dup function`` () =
+    let library = transpileWat (withFinalNewline """def build: int -> list(string) = { n -> ["a {n}"] }""")
+    Assert.Contains("(func $__nanyx_dup_string", library)
+    Assert.Contains("(func $__nanyx_retain", library)

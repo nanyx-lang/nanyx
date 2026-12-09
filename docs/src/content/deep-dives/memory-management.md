@@ -312,7 +312,7 @@ shape. A body is an expression with a type on every node:
 | `floatConstant(value)` | a float constant: an `f64`, or an `f32` for a `Float32` |
 | `forEach(loop)` | a `for` loop over lists and ranges of `int`s in step, its body run for each step until one of them ends |
 | `crash(messages)` | an error deferred to run time: writes the messages to stderr and ends the program |
-| `interpolate(parts)` | builds an interpolated string from its text and its holes, each already stored in its hole local, with one allocation. A chain of `++` on strings is lowered to one, its literals the text and its other operands holes, evaluated once each, left to right (`CoreIrLowerOperators`), and one whose string is read only in a hole of another is built as part of it (see [Inlining](inlining.md)), so `"a" ++ s ++ "b"` and `println(s)` allocate once |
+| `interpolate(parts)` | builds an interpolated string from its text and its holes, each already stored in its hole local: a length pass, one allocation, and a write pass, which copies each piece of text, a `bool`'s and a tag's name among them, from its string literal. A string that is only a `bool` or a tag without a payload, `"{b}"`, is never built: it is the literal `"true"` or `"false"`, or `"#name"`, picked by the value (`CoreIrLowerInterpolation`), and allocates nothing. A chain of `++` on strings is lowered to one, its literals the text and its other operands holes, evaluated once each, left to right (`CoreIrLowerOperators`), and one whose string is read only in a hole of another is built as part of it (see [Inlining](inlining.md)), so `"a" ++ s ++ "b"` and `println(s)` allocate once |
 | `dbg(location, text)` | prints the string `text`, the text of a value its type's printer wrote, after the string `location`, where the `dbg` was called (`[main.nyx:12] `); a release build has none |
 | `let x = value in body` | names a value; the value is never a `let` itself |
 | `do value; rest` | evaluates a value for its effects and drops it |
@@ -460,7 +460,10 @@ On the IR, following the paper:
 Steps 1 and 2 are `CoreIrCounting.fs`, run on every function of the module after it is lowered and calls are inlined
 into it ([Inlining](./inlining)), which adds three
 nodes to the IR: `dup x1, ...; e`, `drop x1, ...; e`, and `e then drop x1, ...` (drop once `e` is done).
-`CoreIrDrop.fs` generates the dup and drop function of each type.
+`CoreIrDrop.fs` generates the dup and drop function of each type. A program, a module with a start function, keeps only
+those something calls, from its code, the runtime, the function table or another drop function, with the `retain`,
+`release` and `free` they call (`WatUnreferenced.prune`): hello world has no dup function and no `retain`. A library
+keeps them all, since what embeds it may give up the values its functions return.
 
 - **Every variable owns its reference,** except a parameter its function borrows, a name a pattern binds that the
   arm does not use, and, inside a `for` loop's body or a guard, every variable from outside it. Each instruction
