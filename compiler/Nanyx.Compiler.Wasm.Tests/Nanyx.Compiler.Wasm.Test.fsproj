@@ -32,6 +32,7 @@
     <Compile Include="Features\Core\InliningTests.fs" />
     <Compile Include="Features\Core\ConstantFoldingTests.fs" />
     <Compile Include="Features\Core\PeepholeTests.fs" />
+    <Compile Include="Features\Core\StaticProgramTests.fs" />
     <Compile Include="Features\Core\RunLexicalTests.fs" />
     <Compile Include="Features\Core\ReachTests.fs" />
     <Compile Include="Features\Core\PreludePruningTests.fs" />
