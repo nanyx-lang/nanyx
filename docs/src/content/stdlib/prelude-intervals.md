@@ -260,8 +260,10 @@ def Interval.by: [Offset(a, delta = b), Ord(a)] Interval(a), b -> seq(a)
 
 The values of `i` in steps of `step` from its start: `day \by(15min)` is every quarter of an
 hour of an interval of instants, `day`, and `(0.0..1.0) \by(0.1)` is eleven
-floats. The `n`th value is the start moved by `step` taken `n` times, so floats don't drift. A
-start left out is stepped past. A step that doesn't move forward crashes, as does an interval
-with no start.
+floats. The `n`th value is the start moved by `step` taken `n` times, so floats don't drift, and
+an interval with an end stops at the last value at or before it, without working out one past
+it (`Offset`'s `stepsWithin`), so it doesn't overflow at the end of its type's range. A start
+left out is stepped past. A step that doesn't move forward, NaN among them, crashes, as does an
+interval with no start.
 
 <!-- End of the generated reference. -->

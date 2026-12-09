@@ -31,7 +31,7 @@ internal static partial class CliCommands
         // Without debug probes: nothing listens to them on a run, and they made most of a program's code. The debugger
         // will compile with them when it attaches. A dbg still gives what it prints to the runtime, which the console
         // runner leaves to the program and a server writes to its log.
-        CodeGen.WasmOptions OptionsExporting(bool exportStart) => new CodeGen.WasmOptions(memoryCheck != MemoryCheck.Off, inlineCalls, false, SourceRoot(packageRoot), true, debugFrom is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: yieldAtEveryWait, frameDrops: false, showValuesIn: ListModule.OfSeq(OwnFiles(result, showValuesOf)), coverageIn: FSharpList<string>.Empty);
+        Backend.WasmOptions OptionsExporting(bool exportStart) => new Backend.WasmOptions(memoryCheck != MemoryCheck.Off, inlineCalls, false, SourceRoot(packageRoot), true, debugFrom is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: yieldAtEveryWait, frameDrops: false, showValuesIn: ListModule.OfSeq(OwnFiles(result, showValuesOf)), coverageIn: FSharpList<string>.Empty);
         // Under `nanyx run --watch`, a run that can be recorded is, and the next replays it (see `RunReplayingLast`).
         var replays = memoryCheck == MemoryCheck.Off && profile is null && debugFrom is null && record is null ? shell.Replays : null;
         var options = OptionsExporting(record is not null || replays is not null);
@@ -159,7 +159,7 @@ internal static partial class CliCommands
             return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, errors);
         }
 
-        var (counted, counters) = WasmRunner.runCountingBinary(shell.Io, programArguments, directories, CodeGen.CheckedExports.start, MemoryReport.Counters, dbg, wasm);
+        var (counted, counters) = WasmRunner.runCountingBinary(shell.Io, programArguments, directories, Backend.CheckedExports.start, MemoryReport.Counters, dbg, wasm);
         var exitCode = counted.IsError ? ReportRunError(counted.ErrorValue, errors) : CheckNothingLeft(counted.ResultValue, errors);
         // The report follows what stopped the program, or the leak the check found.
         if (memoryCheck == MemoryCheck.Report && counters is not null)
@@ -219,14 +219,14 @@ internal static partial class CliCommands
     private static int CheckNothingLeft(int[] counters, TextWriter errors)
     {
         int Counter(string name) => counters[Array.IndexOf(MemoryReport.Counters, name)];
-        var live = Counter(CodeGen.CheckedExports.liveBlocks);
+        var live = Counter(Backend.CheckedExports.liveBlocks);
         if (live == 0)
         {
             return 0;
         }
 
         errors.WriteLine(
-            $"Memory check failed: {live} of the {Counter(CodeGen.CheckedExports.allocations)} blocks the program allocated were never freed");
+            $"Memory check failed: {live} of the {Counter(Backend.CheckedExports.allocations)} blocks the program allocated were never freed");
         return 1;
     }
 
@@ -350,7 +350,7 @@ internal static partial class CliCommands
             result.ModuleName is { } named ? named.Value : Path.GetFileNameWithoutExtension(script),
             entry is null ? "entry" : entry.Value);
         return new RequestTracing(
-            CodeGen.CheckedExports.start,
+            Backend.CheckedExports.start,
             FuncConvert.FromFunc<string, string, FSharpList<Entry>, Unit>((method, path, entries) =>
             {
                 // Requests are answered at once, and two saved in the same moment would take one name: they are saved

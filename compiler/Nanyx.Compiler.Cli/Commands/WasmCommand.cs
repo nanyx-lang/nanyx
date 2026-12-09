@@ -52,7 +52,7 @@ internal static partial class CliCommands
     {
         var deferred = !release && ErrorsDeferred(result);
         var exportStart = Script.hostOf(shell.Packages, shell.FullPath(inputFile)) is { } host && host.Value.ExportsStart;
-        var options = new CodeGen.WasmOptions(false, true, release, SourceRoot(null), true, false, crashToRuntime: false, dbgToEmbedder: false, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty, coverageIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty);
+        var options = new Backend.WasmOptions(false, true, release, SourceRoot(null), true, false, crashToRuntime: false, dbgToEmbedder: false, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty, coverageIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty);
         if (format == ProgramFormat.CoreIr)
         {
             return RunCoreIr(shell, result, inputFile, outputPath, options, deferred);

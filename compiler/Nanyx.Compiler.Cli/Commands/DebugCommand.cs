@@ -112,7 +112,7 @@ internal static partial class CliCommands
                 return Tuple.Create(text, exit);
             }),
             mode?.Port is not null,
-            recording is null ? null : FSharpOption<Tuple<RecordingMode, string>>.Some(Tuple.Create(recording, CodeGen.CheckedExports.start)),
+            recording is null ? null : FSharpOption<Tuple<RecordingMode, string>>.Some(Tuple.Create(recording, Backend.CheckedExports.start)),
             // An expression evaluated where it stopped, in a frame of the script or of the package's own files (see `EvaluateCommand`).
             packageRoot is null
                 ? ScriptEvaluator(shell.Packages, result, Path.Combine(debugFrom, Path.GetFileName(arguments.Head)), shown => FileOf(shown))

@@ -89,6 +89,9 @@ where that can't be done, the stopwatch stays the single line it is without `--t
 
 ## The run's box
 
+Every command prints its diagnostics with `PrintDiagnostics` in `CliDiagnostics.cs`, as Rust lays out its errors: the
+severity, code and headline, where it is, and the line of source with the span underlined (`SourceExcerpt.cs`).
+
 `RunBox.cs` (tested by `RunBoxTests.fs`) gives the compiler's lines a `│ ` gutter: the stopwatch, the timings tree
 and its live view, diagnostics, `Emitted …` and `Running with …`. There is no right border, so a long line or a
 resized terminal can't break the box, and the rules span the terminal's width (or 80 columns when the console can't

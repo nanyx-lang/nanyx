@@ -822,13 +822,18 @@ A function that does not write its type gives the `delta` too: `def sub = { x, y
 
 ## Offset(a)
 
-`Offset(a)` is the standard library's context for values that a difference moves: `offset(x, d)` is `x` moved by `d`, and `scale(d, n)` is `d` taken `n` times. Its `delta` is the type a value is moved by.
+`Offset(a)` is the standard library's context for values that a difference moves: `offset(x, d)` is `x` moved by `d`, `scale(d, n)` is `d` taken `n` times, and `stepsWithin(x, d, limit)` is how many whole steps of `d` from `x` stay at or before `limit`, worked out without moving past it. Its `delta` is the type a value is moved by.
 
 ```nanyx
-context Offset(a) = (delta: type, offset: (a, delta) -> a, scale: (delta, int) -> delta)
+context Offset(a) = (
+  delta: type
+  offset: (a, delta) -> a
+  scale: (delta, int) -> delta
+  stepsWithin: (a, delta, a) -> int
+)
 ```
 
-An `int` and a `float` are moved by a number, a measured value by one of its own dimension, and an `Instant` by a `Time`. Counting through an [interval](../work-in-progress/intervals-and-ranges) in steps reads it: the `n`th step from `start` is `offset(start, scale(step, n))`.
+An `int` and a `float` are moved by a number, a measured value by one of its own dimension, and an `Instant` by a `Time`. Counting through an [interval](../work-in-progress/intervals-and-ranges) in steps reads it: the `n`th step from `start` is `offset(start, scale(step, n))`, and an interval with an end stops at the `stepsWithin`th, so no value past the end is worked out, and an interval of ints that ends at `int.maxValue` doesn't overflow.
 
 ```nanyx
 def nth: [Offset(a)] a, delta, int -> a = { start, step, n ->

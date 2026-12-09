@@ -8,7 +8,7 @@ using Transpiler.Wasm;
 internal static partial class CliCommands
 {
     /// <summary>What <c>nanyx wasm --ir</c> does: writes the program's core IR (see <see cref="ProgramFormat.CoreIr"/>).</summary>
-    private static int RunCoreIr(Shell shell, CompileResult result, string inputFile, string? outputPath, CodeGen.WasmOptions options, bool deferred)
+    private static int RunCoreIr(Shell shell, CompileResult result, string inputFile, string? outputPath, Backend.WasmOptions options, bool deferred)
     {
         if (result.Typed is null || (HasErrors(result.Diagnostics) && !deferred))
         {

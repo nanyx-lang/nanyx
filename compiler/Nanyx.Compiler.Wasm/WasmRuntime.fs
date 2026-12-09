@@ -120,7 +120,7 @@ module Helpers =
     let crashed = NyxCompiler.Intrinsics.crashed
     /// Says that the crash about to happen is an error the compiler found and deferred to run time, not a crash the
     /// program makes: a module the runtime runs tells it, through `nanyx:crash`'s `deferred`, so that a test that expects
-    /// a crash doesn't pass by reaching one (see `CodeGen.CrashReport`, #3078); in any other it does nothing.
+    /// a crash doesn't pass by reaching one (see `Backend.CrashReport`, #3078); in any other it does nothing.
     let deferredCrash = "__nanyx_deferred"
     let stringLength = NyxCompiler.Intrinsics.stringLength
     let stringByteAt = NyxCompiler.Intrinsics.stringByteAt
@@ -411,7 +411,7 @@ let private checkedIntHelper (name: string) (instruction: string) (overflowed: s
 /// and the allocator they share. Only the helpers a module uses are emitted.
 ///
 /// Memory model: a string is a pointer to its UTF-8 bytes, with its byte length in the 4 bytes before the
-/// pointer and a 0 byte after; a list is 0 (empty) or a pointer to a cell of (head, tail); a record (or tuple) is a
+/// pointer, and nothing after them; a list is 0 (empty) or a pointer to a cell of (head, tail); a record (or tuple) is a
 /// pointer to its fields in field-name order, with its layout's number (see `RecordTable`) in the 4 bytes before the
 /// pointer. A tag without a payload is its code (see `tagCode`), which is odd; a tag with one is a pointer to a cell of
 /// (code, payload). An int or a float takes 8 bytes in a field, a head or a payload, a narrow integer 1 or 2, and every
@@ -529,20 +529,9 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
       Helpers.stringAlloc,
       lines
           [ $"(func ${Helpers.stringAlloc} (param $len i32) (result i32)"
-            "  (local $s i32)"
-            // A length whose terminating 0 byte wraps around is out of memory.
-            yield! outOfMemoryPast -2 "$len"
             "  local.get $len"
-            "  i32.const 1"
-            "  i32.add"
             "  local.get $len"
             $"  call ${Helpers.newObject}"
-            "  local.tee $s"
-            "  local.get $len"
-            "  i32.add"
-            "  i32.const 0"
-            "  i32.store8"
-            "  local.get $s"
             ")" ]
       Helpers.stringByteAt,
       lines

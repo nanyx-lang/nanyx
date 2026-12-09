@@ -21,7 +21,7 @@ let ``The official linter's lint build, built from scratch, is checked, compiled
     // The checker and the backend are compiled to machine code once a process, which a first lint after an upgrade
     // pays too, but which says nothing of the lint build: a small program is checked and compiled first.
     let warmUp = Compiler.compile "def twice = { n: int -> n * 2 }\n\nprintln(twice(21))\n"
-    Transpiler.Wasm.CodeGen.transpileTypedModuleWithOptions Transpiler.Wasm.CodeGen.WasmOptions.Default warmUp.Typed.Value
+    Transpiler.Wasm.CodeGen.transpileTypedModuleWithOptions Transpiler.Wasm.Backend.WasmOptions.Default warmUp.Typed.Value
     |> fst
     |> Transpiler.Wasm.WasmBinary.assemble
     |> ignore
@@ -41,11 +41,11 @@ let ``The official linter's lint build, built from scratch, is checked, compiled
                 step "transpile" (fun () ->
                     Nanyx.LargeStack.run (fun () ->
                         Transpiler.Wasm.CodeGen.transpileTypedModuleWithOptions
-                            { Transpiler.Wasm.CodeGen.WasmOptions.Default with CrashToRuntime = true }
+                            { Transpiler.Wasm.Backend.WasmOptions.Default with CrashToRuntime = true }
                             root.Typed.Value
                         |> fst))
             let wasm = step "assemble" (fun () -> Transpiler.Wasm.WasmBinary.assemble wat)
-            step "load" (fun () -> okOf (Nanyx.Runtime.WasmLinter.load Transpiler.Wasm.CodeGen.CheckedExports.start wasm |> Result.mapError List.singleton) |> ignore))
+            step "load" (fun () -> okOf (Nanyx.Runtime.WasmLinter.load Transpiler.Wasm.Backend.CheckedExports.start wasm |> Result.mapError List.singleton) |> ignore))
     let breakdown = steps |> Seq.map (fun (name, ms) -> $"{name} {ms:N0} ms") |> String.concat ", "
     // The limit is the Timing workflow's runner's figure, half as much again: a Release build there took 16.7 seconds
     // (check 7.5, transpile 8.8, assemble 0.2, load 0.3), where it takes 8.7 here. A Debug build, whose backend is

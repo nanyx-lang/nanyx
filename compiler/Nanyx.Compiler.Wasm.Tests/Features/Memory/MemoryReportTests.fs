@@ -60,7 +60,7 @@ def main = {
     Assert.Equal("ab\n", outcome.StandardOutput.ReplaceLineEndings "\n")
     // `letter`, which calls itself, is not inlined, so the line is built when the program runs (literals alone would be
     // joined when it is compiled). The join and the newline are one string of three bytes, built at once (#3654), with a
-    // count and a length before it and a 0 byte after it.
+    // count and a length before it, rounded up to 12 bytes.
     Assert.Equal(
         """Memory
   allocations        1

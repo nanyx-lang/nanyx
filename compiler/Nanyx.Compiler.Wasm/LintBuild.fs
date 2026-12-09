@@ -4,6 +4,7 @@ module Transpiler.Wasm.LintBuild
 
 open NyxCompiler
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 
 /// The module, in the binary format, of a lint build whose root `typed` is, compiled with `options`, its crashes given
 /// to the runtime with their messages, so that a linter that fails says why, and its start exported, as

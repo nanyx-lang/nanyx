@@ -73,6 +73,7 @@
     <Compile Include="CoreIrInline.fs" />
     <Compile Include="CoreIrTagReturns.fs" />
     <Compile Include="CoreIrClosureEntries.fs" />
+    <Compile Include="FunctionTable.fs" />
     <Compile Include="CoreIrReuseSites.fs" />
     <Compile Include="CoreIrReuseFields.fs" />
     <Compile Include="CoreIrCounting.fs" />
@@ -92,6 +93,7 @@
     <Compile Include="CoreIrEmitArms.fs" />
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
+    <Compile Include="Backend.fs" />
     <Compile Include="CoreIrEmitArraysInPlace.fs" />
     <Compile Include="CoverageMarks.fs" />
     <Compile Include="CoreIrEmit.fs" />
