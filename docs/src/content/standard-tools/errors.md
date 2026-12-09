@@ -3445,8 +3445,9 @@ To fix it, make the recursion go through a function, as a function that makes th
 # NYX0338: Sized number type written by its former name
 
 A warning, not an error: the build goes on. A [sized number](../advanced/sized-numbers) type is written by the name it
-had before it was spelled out, `I8` to `U64`, `F32` or `F64`, rather than `Int8` to `UInt64`, `Float32` or `Float64`.
-The former names will be the error [`NYX0114`](#nyx0114-not-a-built-in-type) in a later release.
+had before it was spelled out, `I8` to `U64`, `F32` or `F64`, rather than `Int8` to `UInt64`, `Float32` or `Float64`,
+or a conversion to one is called by its former name, `int.toI8` rather than `int.toInt8`. The former names will be
+errors in a later release.
 
 ```nanyx
 def small: U8 = 200 -- warning NYX0338: 'U8' is the former name of 'UInt8', and will be an error: write 'UInt8'

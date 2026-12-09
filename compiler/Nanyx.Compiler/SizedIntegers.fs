@@ -119,6 +119,13 @@ module SizedNumber =
         (SizedInteger.all |> List.map (fun integer -> SizedInteger.formerName integer, SizedInteger.name integer))
         @ [ "I64", WideNumberNames.int64; Float32.formerName, Float32.name; "F64", WideNumberNames.float64 ]
 
+    /// Each former name of a conversion to a sized number, `toI8`, and its name now, `toInt8`: a conversion is named after
+    /// the type it converts to (`int.toInt8`). A former name, called on `int`, `float` or a sized number, is a warning
+    /// with a fix that writes the new one (see `BuiltinTypeNames`).
+    let formerConversionNames : (string * string) list =
+        (SizedInteger.all |> List.map (fun integer -> "to" + SizedInteger.formerName integer, "to" + SizedInteger.name integer))
+        @ [ "to" + Float32.formerName, "to" + Float32.name ]
+
 /// Matches the types of the sized numbers.
 [<AutoOpen>]
 module SizedIntegerPatterns =

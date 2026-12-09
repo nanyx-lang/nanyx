@@ -48,6 +48,13 @@ module internal BuiltinTypeNames =
         { (Diagnostics.at DiagnosticCodes.FormerSizedNumberName span $"'{written}' is the former name of '{name}', and will be an error: write '{name}'" |> Diagnostics.about written) with
             Fixes = [ { Title = $"Write `{name}`"; Edits = [ { Span = span; NewText = name } ] } ] }
 
+    /// Each former name of a conversion to a sized number and its name now (see `SizedNumber.formerConversionNames`).
+    let private formerConversions = Map.ofList SizedNumber.formerConversionNames
+
+    /// Whether a definition attached to the type `alias` names may be a conversion of the prelude's: `int`, `float` or
+    /// a sized number.
+    let private convertsFrom (alias: string) = alias = "int" || alias = "float" || SizedNumber.isName alias
+
     /// The error for `written` at `span`, if it is not a type, or the warning if it is a sized number's former name, and
     /// what it is read as: the alias of the type it should be.
     let private notAType (span: SourceSpan) (written: string) : (Diagnostic * string) option =
@@ -95,19 +102,28 @@ module internal BuiltinTypeNames =
                     Some alias
                 | None, None -> None
 
-        // `name` with the type its last part is attached to written as its alias; `span` is where `name` is written.
-        let qualified (span: SourceSpan) (name: Identifier) : Identifier =
+        // `name` with the type its last part is attached to written as its alias; `span` is where `name` is written. A use of
+        // a conversion by its former name, `int.toI8`, is reported and read as the conversion, `int.toInt8`; a definition
+        // (`isUse` false) keeps the name it is given.
+        let qualifiedName (isUse: bool) (span: SourceSpan) (name: Identifier) : Identifier =
             let parts = name.Split('.')
             if parts.Length < 2 then
                 name
             else
                 let typeIndex = parts.Length - 2
                 let offset = parts |> Array.take typeIndex |> Array.sumBy (fun part -> part.Length + 1)
-                match tryAlias (partOf span offset parts.[typeIndex].Length) parts.[typeIndex] with
-                | None -> name
-                | Some alias ->
-                    parts.[typeIndex] <- alias
-                    String.concat "." parts
+                let written = parts.[typeIndex]
+                let alias = tryAlias (partOf span offset written.Length) written
+                alias |> Option.iter (fun alias -> parts.[typeIndex] <- alias)
+                let memberName = parts.[typeIndex + 1]
+                match formerConversions |> Map.tryFind memberName with
+                | Some conversion when isUse && not (own.Contains written) && convertsFrom (alias |> Option.defaultValue written) ->
+                    errors.Add(formerNameError (partOf span (offset + written.Length + 1) memberName.Length) memberName conversion)
+                    parts.[typeIndex + 1] <- conversion
+                | _ -> ()
+                if alias.IsNone && parts.[typeIndex + 1] = memberName then name else String.concat "." parts
+
+        let qualified = qualifiedName true
 
         // `name`, undotted, reported if it is `Int`, `Float`, `Bool`, `String` or a sized number's former name; it is left
         // as written, since no value has the alias's name.
@@ -137,7 +153,7 @@ module internal BuiltinTypeNames =
         // A def's name is written where the parser declared it, by the node of its value.
         let defName (value: Expression) (name: Identifier) =
             let span = declared |> Map.tryFind (value.Id, DefValue) |> Option.bind List.tryHead |> Option.map snd |> Option.defaultValue SourceSpan.none
-            qualified span name
+            qualifiedName false span name
 
         let expression =
             mapExpressionKinds (fun current kind ->
@@ -153,7 +169,8 @@ module internal BuiltinTypeNames =
                 // An attached definition used as a value, `List.map`, is read as a member access.
                 | MemberAccess({ Kind = IdentifierExpr written } as typeName, memberName, rangeOpt) ->
                     let renamed = qualified typeName.Span $"{written}.{memberName}"
-                    MemberAccess({ typeName with Kind = IdentifierExpr(renamed.Substring(0, renamed.LastIndexOf '.')) }, memberName, rangeOpt)
+                    let dot = renamed.LastIndexOf '.'
+                    MemberAccess({ typeName with Kind = IdentifierExpr(renamed.Substring(0, dot)) }, renamed.Substring(dot + 1), rangeOpt)
                 | Lambda(parameters, body, takesUnit) -> Lambda(parameters |> List.map (fun (name, typeOpt) -> name, typeOpt |> Option.map typeExpr), body, takesUnit)
                 | ContextMemberAccess(ctxType, memberName) -> ContextMemberAccess(typeExpr ctxType, memberName)
                 | ContextMemberCall(ctxType, memberName, args) -> ContextMemberCall(typeExpr ctxType, memberName, args)

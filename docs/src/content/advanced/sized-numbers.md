@@ -21,7 +21,8 @@ def total: int = 42
 def same: Int64 = total -- no conversion needed
 ```
 
-The types were once written `I8` to `U64`, `F32` and `F64`. Those names still compile, with the warning
+The types were once written `I8` to `U64`, `F32` and `F64`, and the conversions to them named after those names,
+`int.toI8`. Those names still compile, with the warning
 [`NYX0338`](../standard-tools/errors#nyx0338-sized-number-type-written-by-its-former-name) and a fix that writes the
 type's name, and will be an error in a later release.
 

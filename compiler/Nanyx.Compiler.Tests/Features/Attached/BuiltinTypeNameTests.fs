@@ -175,6 +175,33 @@ let ``A program that writes a sized number type's former name compiles, with onl
     Assert.Equal(TyPrimitive "UInt8", result.Typed.Value.Types.["n"])
 
 [<Fact>]
+let ``A conversion called by its former name is a warning whose fix writes its name`` () =
+    let source =
+        """def a = int.toI8(5)
+def b = float.toF32
+def c = I8.toI16
+def d = 300 \int.toU8""".ReplaceLineEndings "\n"
+    Assert.Equal<(string * string) list>(
+        [ "toI8", source.Replace("int.toI8", "int.toInt8")
+          "toF32", source.Replace("float.toF32", "float.toFloat32")
+          "I8", source.Replace("I8.toI16", "Int8.toI16")
+          "toI16", source.Replace("I8.toI16", "I8.toInt16")
+          "toU8", source.Replace("int.toU8", "int.toUInt8") ],
+        formerNames source)
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics |> List.forall (fun diagnostic -> diagnostic.Code = DiagnosticCodes.FormerSizedNumberName.Code), $"%A{result.Diagnostics}")
+    Assert.Equal(TyFunc(TyPrimitive "float", TyPrimitive "Float32", []), result.Typed.Value.Types.["b"])
+
+[<Fact>]
+let ``A definition of a type of the program's own named as a former conversion is left alone`` () =
+    let typed =
+        compileClean
+            """type Foo = (n: int)
+def Foo.toI8 = { (f: Foo) -> f.n }
+def x = Foo.toI8(Foo(n = 1))"""
+    Assert.Equal(TyPrimitive "int", typed.Types.["x"])
+
+[<Fact>]
 let ``The sized number types' names are their types, and errors print them`` () =
     let typed = compileClean "def small: UInt8 = 200\ndef wide: Float64 = 0.5\ndef half: Float32 = 0.5\ndef n = Int32.toInt"
     Assert.Equal(TyPrimitive "UInt8", typed.Types.["small"])
