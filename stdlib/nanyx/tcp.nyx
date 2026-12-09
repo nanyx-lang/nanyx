@@ -78,30 +78,30 @@ export def close: [Tcp] Connection -> () = { connection ->
   has closed the connection.
 export def fake: [c] ([c] Array(UInt8) -> Array(UInt8)), ([c, Tcp] () -> a) -> a = { answer, body ->
   memory {
-    mut waiting: map(int, Array(UInt8)) = map.fromList([])
+    mut waiting: Map(int, Array(UInt8)) = Map.fromList([])
     mut opened = 0
 
     use Tcp(
       openConnection = { _, _ ->
         opened := opened + 1
-        waiting := map.insert(waiting, opened, Array[])
+        waiting := Map.insert(waiting, opened, Array[])
         #some(Connection(id = opened))
       }
       writeBytes = { connection, bytes ->
-        match map.at(waiting, connection.id)
+        match Map.at(waiting, connection.id)
           | #some(kept) ->
-            waiting := map.insert(waiting, connection.id, Array[...kept, ...answer(bytes)])
+            waiting := Map.insert(waiting, connection.id, Array[...kept, ...answer(bytes)])
             #ok
           | #notFound -> #other("the connection is closed")
       }
       readBytes = { connection, max ->
-        match map.at(waiting, connection.id)
+        match Map.at(waiting, connection.id)
           | #some(kept) ->
-            waiting := map.insert(waiting, connection.id, array.skip(kept, max))
+            waiting := Map.insert(waiting, connection.id, array.skip(kept, max))
             #some(array.take(kept, max))
           | #notFound -> #other("the connection is closed")
       }
-      closeConnection = { connection -> waiting := map.remove(waiting, connection.id) }
+      closeConnection = { connection -> waiting := Map.remove(waiting, connection.id) }
     )
 
     body()

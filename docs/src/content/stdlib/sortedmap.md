@@ -21,7 +21,7 @@ for prices | price, item -> println("{item}: {price}") -- bun: 10, then cake: 20
 
 Sorted maps and sets: keys kept in order, with range queries.
 
-A `SortedMap(k, v)` maps keys to values, as a [`map`](prelude-maps) does, but keeps its keys in
+A `SortedMap(k, v)` maps keys to values, as a [`Map`](prelude-maps) does, but keeps its keys in
 order, so it also answers questions a hash map can't: the first and last keys
 ([`SortedMap.first`](#sortedmapfirst), [`SortedMap.last`](#sortedmaplast)), the nearest key at or below a given one and at or
 above it ([`SortedMap.floor`](#sortedmapfloor), [`SortedMap.ceiling`](#sortedmapceiling)), the entries whose keys are in an
@@ -315,7 +315,7 @@ def SortedMap.union: [Ord(k)] SortedMap(k, v), SortedMap(k, v) -> SortedMap(k, v
 ```
 
 The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
-the value is `other`'s, as for [`map.union`](prelude-maps#mapunion). It splits one map at the other's keys and joins the
+the value is `other`'s, as for `Map.union`. It splits one map at the other's keys and joins the
 parts, in time that grows with the smaller's size times the log of how many times larger the
 other is, and little more when their keys fall in separate stretches.
 

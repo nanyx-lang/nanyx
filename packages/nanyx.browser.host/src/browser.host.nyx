@@ -321,11 +321,11 @@ type Drawn(a) = (scope: int, handlers: list(Handler(a)), nested: list(string), f
 --| The lazy parts the page has drawn, by key, from the last view it was given, and the scope the
   next new part gets; and, in development, the number of views drawn, every thirtieth of which
   checks the parts it doesn't draw again, and the keys found stale, which are said once.
-type Lazies(a) = (drawn: map(string, Drawn(a)), nextScope: int, frame: int, stale: list(string))
+type Lazies(a) = (drawn: Map(string, Drawn(a)), nextScope: int, frame: int, stale: list(string))
 
 --| No lazy part drawn yet: the scope outside every lazy part is 0, and the first part's is 1.
 def noLazies: () -> Lazies(a) = { _ ->
-  Lazies(drawn = map.empty, nextScope = 1, frame = 0, stale = [])
+  Lazies(drawn = Map.empty, nextScope = 1, frame = 0, stale = [])
 }
 
 --| Drawing a view, part way: the handlers of the scope being drawn so far, the latest first, with
@@ -336,8 +336,8 @@ def noLazies: () -> Lazies(a) = { _ ->
 type Drawing(a) = (
   handlers: list(Handler(a))
   count: int
-  previous: map(string, Drawn(a))
-  drawn: map(string, Drawn(a))
+  previous: Map(string, Drawn(a))
+  drawn: Map(string, Drawn(a))
   nextScope: int
   stale: list(string)
   checking: bool
@@ -417,13 +417,13 @@ def emitHtml: [Emit(string), HostRuntime] Html(a), Drawing(a) -> Drawing(a) = { 
 
 --| `drawn` with the part of `key` the last view drew, `previous`'s, and the parts inside it, kept.
 def keptDrawn
-  : string, Drawn(a), map(string, Drawn(a)), map(string, Drawn(a)) -> map(string, Drawn(a))
+  : string, Drawn(a), Map(string, Drawn(a)), Map(string, Drawn(a)) -> Map(string, Drawn(a))
   = { key, part, previous, drawn ->
     list.fold(
       part.nested
-      map.insert(drawn, key, part)
+      Map.insert(drawn, key, part)
       { sofar, inner ->
-        match map.get(previous, inner)
+        match Map.get(previous, inner)
           | #some(innerPart) -> keptDrawn(inner, innerPart, previous, sofar)
           | #notFound -> sofar
       }
@@ -436,8 +436,8 @@ def fullText: [HostRuntime] Html(a) -> string = { html ->
   def flat = Drawing(
     handlers = []
     count = 0
-    previous = map.empty
-    drawn = map.empty
+    previous = Map.empty
+    drawn = Map.empty
     nextScope = 0
     stale = []
     checking = false
@@ -457,7 +457,7 @@ def fullText: [HostRuntime] Html(a) -> string = { html ->
 def emitLazy
   : [Emit(string), HostRuntime] string, (() -> Html(a)), Drawing(a) -> Drawing(a)
   = { key, render, drawing ->
-    def inPlace = drawing.flat or map.get(drawing.drawn, key) is #some(_)
+    def inPlace = drawing.flat or Map.get(drawing.drawn, key) is #some(_)
 
     if inPlace then
       if not drawing.flat then
@@ -467,7 +467,7 @@ def emitLazy
 
       emitHtml(render(), drawing)
     else
-      match map.get(drawing.previous, key)
+      match Map.get(drawing.previous, key)
         | #some(part) ->
           def stale =
             drawing.checking and not list.contains(drawing.stale, key) and fullText(
@@ -496,8 +496,8 @@ def emitLazy
 
           emit("]")
 
-          def nested = map.keys(inner.drawn) \filter(
-            { inside -> map.get(drawing.drawn, inside) is #notFound }
+          def nested = Map.keys(inner.drawn) \filter(
+            { inside -> Map.get(drawing.drawn, inside) is #notFound }
           )
 
           def part = Drawn(
@@ -510,7 +510,7 @@ def emitLazy
           inner with (
             handlers = drawing.handlers
             count = drawing.count
-            drawn = map.insert(inner.drawn, key, part)
+            drawn = Map.insert(inner.drawn, key, part)
           )
   }
 
@@ -523,7 +523,7 @@ def render
       handlers = []
       count = 0
       previous = lazies.drawn
-      drawn = map.empty
+      drawn = Map.empty
       nextScope = lazies.nextScope
       stale = lazies.stale
       checking = development and lazies.frame % 30 == 29
@@ -639,10 +639,10 @@ def notePage: [HostRuntime] string -> () = { text ->
 --| The handlers of the scope `scope`: `outside`, those of the view outside every lazy part, for
   0, and else those of the lazy part of `drawn` that has it, or none.
 def handlersIn
-  : int, list(Handler(a)), map(string, Drawn(a)) -> list(Handler(a))
+  : int, list(Handler(a)), Map(string, Drawn(a)) -> list(Handler(a))
   = { scope, outside, drawn ->
     if scope == 0 then outside else
-      match map.find(drawn, { _, part -> part.scope == scope })
+      match Map.find(drawn, { _, part -> part.scope == scope })
         | #some(_, part) -> part.handlers
         | #notFound -> []
   }
@@ -655,7 +655,7 @@ def handlersIn
   while the app is paused is held until it resumes.
 def nextInput
   : [Async, HostRuntime, Finished(a)]
-    bool, bool, list(Handler(a)), map(string, Drawn(a)) -> Input(a)
+    bool, bool, list(Handler(a)), Map(string, Drawn(a)) -> Input(a)
   = { development, paused, handlers, drawn ->
     def code = if development then Int32.toInt(pageNextCommand()) else -1
 

@@ -36,12 +36,12 @@ println(nested)
 let ``Run - a map literal's values and an empty map in a tag's payload check against the declared union`` () =
     runSource
         """
-type J = #num(float) | #flag(bool) | #arr(list(J)) | #obj(map(string, J))
+type J = #num(float) | #flag(bool) | #arr(list(J)) | #obj(Map(string, J))
 
 def value: J = #obj(["a" => #arr([#num(1.0)]), "b" => #arr([#flag(true)]), "c" => #obj([])])
 
 match value
-  | #obj(members) -> println(map.keys(members))
+  | #obj(members) -> println(Map.keys(members))
   | _ -> println("not an object")
 """
     |> assertRan "[b, a, c]\n"

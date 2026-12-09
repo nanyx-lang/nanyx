@@ -45,7 +45,7 @@ let rec decanonical (tools: TypeMatchTools) (ty: Ty) (boxed: Var) (k: Atom -> Ex
 
 /// `store`, a map's or a set's store in its canonical form, its keys and values boxed, as the map or set of `collection`
 /// it holds, passed to `k`, if `collection` is laid out otherwise: a map an arm of a `Type` match narrows to
-/// `map(string, v)`, which a field's `get` gave with its keys boxed (#2881). None if it is laid out so already.
+/// `Map(string, v)`, which a field's `get` gave with its keys boxed (#2881). None if it is laid out so already.
 let decanonicalStore (tools: TypeMatchTools) (collection: Ty) (store: Atom) (k: Atom -> Expr) : Expr option =
     match Unifier.unalias collection with
     | Maps.MapType _

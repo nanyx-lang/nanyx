@@ -1,7 +1,7 @@
 /// The types literals are checked against where what they are written in says what it expects of them (#1798): the
 /// value of a def declared at a type, an argument of a function whose parameter's type is known, and, inside those, an
 /// element of a list literal expected to be a `list(a)`, the payload of a tag expected to be one of a union's, and the
-/// value of an entry of a map literal expected to be a `map(k, v)`. A literal checked alone is inferred from its items,
+/// value of an entry of a map literal expected to be a `Map(k, v)`. A literal checked alone is inferred from its items,
 /// so `[#n(1)]` is a `list(#n(int))`, which no other list of tags is, lists being invariant: checked against `list(T)`,
 /// its items are `T`s, and `#arr([#arr([#n(1)]), #arr([#b(true)])])` is a `T` as declared.
 module internal NyxCompiler.ExpectedLiterals

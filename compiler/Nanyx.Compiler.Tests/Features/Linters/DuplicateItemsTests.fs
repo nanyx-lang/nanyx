@@ -28,7 +28,7 @@ let private fileFlags =
     """
 type FileFlag = #read | #write | #append
 
-def readFile: (string, options: set(FileFlag) = []) -> string = { file, options -> file }
+def readFile: (string, options: Set(FileFlag) = []) -> string = { file, options -> file }
 
 """
 
@@ -45,21 +45,21 @@ let ``A tag written twice in a set literal is reported at the second, and its fi
 let ``A string and a number written twice in sets are reported`` () =
     let source =
         """
-def names: set(string) = ["ada", "bob", "ada"]
+def names: Set(string) = ["ada", "bob", "ada"]
 
-def sizes: set(int) = [1, 2, 1]
+def sizes: Set(int) = [1, 2, 1]
 """
     let withoutSecondName =
         """
-def names: set(string) = ["ada", "bob"]
+def names: Set(string) = ["ada", "bob"]
 
-def sizes: set(int) = [1, 2, 1]
+def sizes: Set(int) = [1, 2, 1]
 """
     let withoutSecondSize =
         """
-def names: set(string) = ["ada", "bob", "ada"]
+def names: Set(string) = ["ada", "bob", "ada"]
 
-def sizes: set(int) = [1, 2]
+def sizes: Set(int) = [1, 2]
 """
     Assert.Equal<(string * string * string) list>(
         [ "`\"ada\"` is in this set already, and a set holds it once", "\"ada\"", withoutSecondName.ReplaceLineEndings "\n"
@@ -68,16 +68,16 @@ def sizes: set(int) = [1, 2]
 
 [<Fact>]
 let ``A tag with an equal constant payload is reported, and one with another payload is not`` () =
-    let source = """def sizes: set(#small(int) | #large(int)) = [#small(1), #small(2), #large(1), #small(1)]"""
+    let source = """def sizes: Set(#small(int) | #large(int)) = [#small(1), #small(2), #large(1), #small(1)]"""
     Assert.Equal<(string * string * string) list>(
         [ "`#small(1)` is in this set already, and a set holds it once",
           "#small(1)",
-          """def sizes: set(#small(int) | #large(int)) = [#small(1), #small(2), #large(1)]""" ],
+          """def sizes: Set(#small(int) | #large(int)) = [#small(1), #small(2), #large(1)]""" ],
         reported source)
 
 [<Fact>]
 let ``Items that aren't constants are not compared`` () =
-    Assert.Empty(reported """def pair: int -> set(int) = { x -> [x, x] }""")
+    Assert.Empty(reported """def pair: int -> Set(int) = { x -> [x, x] }""")
 
 [<Fact>]
 let ``A list literal may repeat its items`` () =
@@ -85,18 +85,18 @@ let ``A list literal may repeat its items`` () =
 
 [<Fact>]
 let ``A key written twice in a map literal is reported, and its fix removes the entry it replaces`` () =
-    let source = """def ages: map(string, int) = ["ada" => 36, "bob" => 40, "ada" => 37]"""
+    let source = """def ages: Map(string, int) = ["ada" => 36, "bob" => 40, "ada" => 37]"""
     Assert.Equal<(string * string * string) list>(
         [ "The key `\"ada\"` is in this map already: this entry replaces the one before it",
           "\"ada\"",
-          """def ages: map(string, int) = ["bob" => 40, "ada" => 37]""" ],
+          """def ages: Map(string, int) = ["bob" => 40, "ada" => 37]""" ],
         reported source)
 
 [<Fact>]
 let ``A set literal written over several lines loses the line of the item its fix removes`` () =
     let source =
         """
-def flags: set(#read | #write) = [
+def flags: Set(#read | #write) = [
   #read
   #write
   #read
@@ -104,7 +104,7 @@ def flags: set(#read | #write) = [
 """
     let fixedText =
         """
-def flags: set(#read | #write) = [
+def flags: Set(#read | #write) = [
   #read
   #write
 ]
@@ -115,9 +115,9 @@ def flags: set(#read | #write) = [
 
 [<Fact>]
 let ``Items on either side of a spread are compared`` () =
-    let source = """def sizes: list(int) -> set(int) = { more -> [1, ...more, 1] }"""
+    let source = """def sizes: list(int) -> Set(int) = { more -> [1, ...more, 1] }"""
     Assert.Equal<(string * string * string) list>(
         [ "`1` is in this set already, and a set holds it once",
           "1",
-          """def sizes: list(int) -> set(int) = { more -> [1, ...more] }""" ],
+          """def sizes: list(int) -> Set(int) = { more -> [1, ...more] }""" ],
         reported source)

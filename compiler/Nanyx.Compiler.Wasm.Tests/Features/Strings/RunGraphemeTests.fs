@@ -26,7 +26,7 @@ let ``Run - graphemes are equal, hash and order as their strings do`` () =
             """import nanyx/string
 
 def gs = "abaé🇬🇧é" \graphemes
-def distinct = set.fromList(gs)
+def distinct = Set.fromList(gs)
 
 println(distinct \length)
 println(gs \list.sort \list.map { g -> g \Grapheme.toString } \string.concat)

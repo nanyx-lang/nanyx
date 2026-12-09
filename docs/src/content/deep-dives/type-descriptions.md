@@ -135,7 +135,7 @@ names.
 `FunctionLowering.Match` hands a match on a `Type` to `CoreIrLowerTypeMatch.lower`:
 
 - **A known type.** In a function specialised at a type it knows, the match picks its arm at compile time. Since
-  types that share an IR type, `list(int)` and `set(int)`, would otherwise share a specialisation, a function is
+  types that share an IR type, `list(int)` and `Set(int)`, would otherwise share a specialisation, a function is
   specialised by the types its type variables stand for where a `Type` value it is given or makes can stand for them,
   in a `Type(…)` or a `Typed(…)` its type names (`SpecKey.Described`), and a lambda lifted from it with it. An arm that
   narrows `a` matches if what it narrows it to fits the type, and what that finds of its skolems, the element type of a
@@ -148,7 +148,7 @@ names.
   is boxed back to the match's type (`FunctionLowering.Branch`), both through `CoreIrLowerBoxes.convert`. A map's or a
   set's store is a recursive type, which `convert` converts through a function of its own, the body its type unfolds
   to converted part by part, calling itself where the type holds itself (`recursiveConverterFunction`, `RecursiveConverting`):
-  so a map an arm narrows to `map(string, v)` has its keys unboxed, and one the arm makes has them boxed again on the way
+  so a map an arm narrows to `Map(string, v)` has its keys unboxed, and one the arm makes has them boxed again on the way
   back (#2881). A map or a set in its canonical form, its keys and values boxed in turn, is unboxed by its type
   (`CoreIrLowerBuild.decanonicalStore`), so a value that is a collection is read in its own canonical form.
 - **Canonical boxes.** For that to work whatever the value is, a boxed value of a collection holds its elements boxed:

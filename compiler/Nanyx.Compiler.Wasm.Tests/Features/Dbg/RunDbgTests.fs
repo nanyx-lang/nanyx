@@ -138,10 +138,10 @@ def empty: list(int) = []
 dbg([1, 2])
 dbg(empty)
 dbg(["tea" => 3, "cake" => 4])
-def none: map(string, int) = map.empty
+def none: Map(string, int) = Map.empty
 dbg(none)
-dbg(set.fromList([3, 1, 3]))
-def noInts: set(int) = set.empty
+dbg(Set.fromList([3, 1, 3]))
+def noInts: Set(int) = Set.empty
 dbg(noInts)
 """
     |> printsAs """

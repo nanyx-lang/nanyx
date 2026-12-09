@@ -47,7 +47,7 @@ module KnownMember =
 
 /// What a function is lowered for: a definition, at type arguments (none when it is not generic), and specialised on the
 /// members known for some of the contexts it requires, by their keys. The others it takes as parameters. Types that
-/// share an IR type, `list(int)` and `set(int)`, have different descriptions, so the type arguments a `Type` value can
+/// share an IR type, `list(int)` and `Set(int)`, have different descriptions, so the type arguments a `Type` value can
 /// stand for are in `Described` too, as types (see `SpecKey.describedVariables`), and so are those of the function a
 /// lambda is lifted from.
 type SpecKey =

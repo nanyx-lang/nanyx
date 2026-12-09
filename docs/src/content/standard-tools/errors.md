@@ -1586,7 +1586,7 @@ An operation needs a context that the type of its value does not have: two value
 type has no order, are compared with `==` but contain functions, or are used as a map's keys but cannot be hashed.
 Where the type is a type variable of the definition, the message says which context to add to its type, and an
 editor offers to add it. The headline names the context with the type it's needed at, as in
-`Missing context 'Ord(map(string, int))'` or `Missing context 'ToString(Point)'`.
+`Missing context 'Ord(Map(string, int))'` or `Missing context 'ToString(Point)'`.
 
 ```nanyx
 def less = ["a" => 1] < ["a" => 1]  -- error NYX0205: 'map(string, int)' cannot be ordered with <: maps have no order
@@ -3454,6 +3454,19 @@ def small: U8 = 200 -- warning NYX0338: 'U8' is the former name of 'UInt8', and 
 ```
 
 To fix it, write the type's name, which the warning's fix does.
+
+# NYX0339: Map or set type written by its former name
+
+A warning, not an error: the build goes on. A type is written `map` or `set`, in a type or before a dot, as in
+`map.fromList`, rather than `Map(k, v)` or `Set(a)`, whose functions are attached to `Map` and `Set`. The lowercase
+names still mean the types, so that packages published with them keep compiling, and will be errors in a later release.
+
+```nanyx
+def seen: set(int) = [] -- warning NYX0339: 'set' is the former name of 'Set', and will be an error: write 'Set'
+```
+
+To fix it, write `Map` or `Set`, which the warning's fix does. A value named `map` or `set`, as a parameter can be, is
+the value, and isn't reported.
 
 # NYX0301: Not supported by the WebAssembly backend
 

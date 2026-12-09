@@ -427,7 +427,7 @@ let ``Printed types have the fewest brackets the grammar allows`` () =
     // has brackets of its own.
     Assert.Equal("int, (a -> b) -> c", Unifier.tyToString (TyFunc(pair (TyPrimitive "int") (TyFunc(a, b, [])), c, [])))
     Assert.Equal("(int, (a -> b))", Unifier.tyToString (pair (TyPrimitive "int") (TyFunc(a, b, []))))
-    Assert.Equal("map(string, (a -> b))", Unifier.tyToString (TyApply("map", [ TyPrimitive "string"; TyFunc(a, b, []) ])))
+    Assert.Equal("Map(string, (a -> b))", Unifier.tyToString (TyApply("map", [ TyPrimitive "string"; TyFunc(a, b, []) ])))
     // Only the signature itself writes parameters bare: a function nested in it, as its input or its result,
     // keeps its brackets, since a bare list can only come before the arrow.
     Assert.Equal("((a, b) -> c) -> (a, b) -> c", Unifier.tyToString (TyFunc(TyFunc(pair a b, c, []), TyFunc(pair a b, c, []), [])))
