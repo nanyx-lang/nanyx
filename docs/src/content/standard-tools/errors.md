@@ -1974,6 +1974,18 @@ def leak = memory {
 
 To fix it, give back what the cells hold, rather than the cells or a function over them.
 
+A block that gives back a value of its own, a reference or a value of a type in `Memory`'s scope, is reported at that
+value, with its type, and for a reference the call that reads it:
+
+```nanyx
+import nanyx/memory
+
+def leak = memory {
+  def r = MRef.new(42)
+  r  -- error NYX0233: 'r' has the type 'MRef(int)', which belongs to this 'memory' block, so it can't be given back from it: return 'MRef.get(r)' instead
+}
+```
+
 A def is the scope of the tasks it starts ([Async](../advanced/async#each-def-is-a-scope)), so a task, or a lambda
 that starts one, can't leave the def either:
 

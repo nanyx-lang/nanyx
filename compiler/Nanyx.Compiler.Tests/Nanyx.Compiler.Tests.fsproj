@@ -239,6 +239,7 @@
     <Compile Include="Features\Memory\MutableCollectionTests.fs" />
     <Compile Include="Features\Memory\MArrayTests.fs" />
     <Compile Include="Features\Memory\EscapeTests.fs" />
+    <Compile Include="Features\Memory\ResultEscapeTests.fs" />
     <Compile Include="Features\Matches\ExhaustivenessTests.fs" />
     <Compile Include="Features\Matches\MatchValuesTests.fs" />
     <Compile Include="Features\Matches\MissingArmFixTests.fs" />
