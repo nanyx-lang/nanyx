@@ -86,6 +86,7 @@
     <Compile Include="ComponentCallback.fs" />
     <Compile Include="CoreIrEmitIntrinsics.fs" />
     <Compile Include="CoreIrEmitLocals.fs" />
+    <Compile Include="CoreIrEmitArms.fs" />
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
     <Compile Include="CoreIrEmitArraysInPlace.fs" />
