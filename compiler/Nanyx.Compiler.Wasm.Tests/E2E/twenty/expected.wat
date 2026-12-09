@@ -474,12 +474,6 @@
       i32.store
     end
   )
-  (func $__nanyx_copy_bytes (param $dst i32) (param $src i32) (param $len i32)
-    local.get $dst
-    local.get $src
-    local.get $len
-    memory.copy
-  )
   (func $__nanyx_string_length (param $s i32) (result i32)
     local.get $s
     i32.const 4
@@ -490,42 +484,6 @@
     local.get $len
     local.get $len
     call $__nanyx_new_object
-  )
-  (func $__nanyx_string_concat (param $a i32) (param $b i32) (result i32)
-    (local $lenA i32)
-    (local $lenB i32)
-    (local $out i32)
-    local.get $a
-    call $__nanyx_string_length
-    local.set $lenA
-    local.get $b
-    call $__nanyx_string_length
-    local.set $lenB
-    local.get $lenA
-    local.get $lenB
-    i32.add
-    local.tee $out
-    local.get $lenA
-    i32.lt_u
-    if
-      i32.const -1
-      call $__nanyx_alloc
-      drop
-    end
-    local.get $out
-    call $__nanyx_string_alloc
-    local.set $out
-    local.get $out
-    local.get $a
-    local.get $lenA
-    call $__nanyx_copy_bytes
-    local.get $out
-    local.get $lenA
-    i32.add
-    local.get $b
-    local.get $lenB
-    call $__nanyx_copy_bytes
-    local.get $out
   )
   (func $__nanyx_string_equals (param $a i32) (param $b i32) (result i32)
     (local $len i32)
@@ -713,7 +671,7 @@
   (data (i32.const 316) "\00\00\00\00\1c\00\00\00xString: fake, yString: fake")
   (data (i32.const 352) "\00\00\00\00\04\00\00\00fake")
 
-  (func $compareStrings__int__string (param $x_i64 i64) (param $y i32) (param $__ctx_Describe_a_describe i32) (param $__ctx_Describe_b_describe i32) (result i32) (local $xString i32) (local $yString i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32)
+  (func $compareStrings__int__string (param $x_i64 i64) (param $y i32) (param $__ctx_Describe_a_describe i32) (param $__ctx_Describe_b_describe i32) (result i32) (local $xString i32) (local $yString i32) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32)
     local.get $__ctx_Describe_a_describe
     local.get $x_i64
     local.get $__ctx_Describe_a_describe
@@ -727,19 +685,74 @@
     call_indirect (type $ctx_fn_2)
     local.set $yString
     i32.const 272
-    i32.const 284
+    i32.const 0
+    local.tee $__interp_len
+    i32.const 9
+    i32.add
+    local.set $__interp_len
     local.get $xString
-    i32.const 304
+    i32.const 4
+    i32.sub
+    i32.load
+    local.get $__interp_len
+    i32.add
+    local.tee $__interp_len
+    i32.const 11
+    i32.add
+    local.set $__interp_len
     local.get $yString
-    call $__nanyx_string_concat
-    local.tee $__owned_3
-    call $__nanyx_string_concat
-    local.get $__owned_3
-    call $__nanyx_drop_string
-    local.tee $__owned_2
-    call $__nanyx_string_concat
-    local.get $__owned_2
-    call $__nanyx_drop_string
+    i32.const 4
+    i32.sub
+    i32.load
+    local.get $__interp_len
+    i32.add
+    local.tee $__interp_len
+    call $__nanyx_string_alloc
+    local.tee $__interp_base
+    local.tee $__interp_cursor
+    i32.const 284
+    i32.const 9
+    memory.copy
+    local.get $__interp_cursor
+    i32.const 9
+    i32.add
+    local.set $__interp_cursor
+    local.get $xString
+    local.tee $__interp_ptr
+    i32.const 4
+    i32.sub
+    i32.load
+    local.set $__interp_copy_len
+    local.get $__interp_cursor
+    local.get $__interp_ptr
+    local.get $__interp_copy_len
+    memory.copy
+    local.get $__interp_cursor
+    local.get $__interp_copy_len
+    i32.add
+    local.tee $__interp_cursor
+    i32.const 304
+    i32.const 11
+    memory.copy
+    local.get $__interp_cursor
+    i32.const 11
+    i32.add
+    local.set $__interp_cursor
+    local.get $yString
+    local.tee $__interp_ptr
+    i32.const 4
+    i32.sub
+    i32.load
+    local.set $__interp_copy_len
+    local.get $__interp_cursor
+    local.get $__interp_ptr
+    local.get $__interp_copy_len
+    memory.copy
+    local.get $__interp_cursor
+    local.get $__interp_copy_len
+    i32.add
+    local.set $__interp_cursor
+    local.get $__interp_base
     local.tee $__owned_1
     call $__nanyx_string_quote
     local.get $__owned_1
