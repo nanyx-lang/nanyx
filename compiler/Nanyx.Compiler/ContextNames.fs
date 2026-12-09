@@ -155,6 +155,27 @@ let recordLoad (value: Expression) (scheme: TypeScheme) (instance: ContextName) 
         | None -> state
     { state with ExprTypes = state.ExprTypes |> Map.add value.Id scheme.Type }
 
+/// Whether `use l` of `instance`, at `value` in `env`, changes nothing: each of its members is bound as it was where its
+/// lambda's body starts, and a parameterised context's instance is the nearest of its context still. A `memory` block's
+/// `Memory` makes the cells after it its block's, so its `use` is never one of them. `state` with `value` noted as one
+/// (see `InferState.UnchangedLoads`).
+let noteUnchanged (env: TypeEnv) (value: Expression) (instance: ContextName) (state: InferState) : InferState =
+    let membersUnchanged =
+        instance.Members
+        |> List.forall (fun (memberName, scheme) ->
+            TypeEnv.tryFind memberName env |> Option.exists (fun now -> now.Symbol = scheme.Symbol && now.ProvidedBy = scheme.ProvidedBy))
+    let instanceUnchanged =
+        instance.Instance
+        |> Option.forall (fun binding ->
+            let named (other: InstanceBinding) =
+                match other.Context, binding.Context with
+                | TyApply(name, _), TyApply(ownName, _) -> name = ownName
+                | _ -> false
+            env.Instances |> List.tryFind named = Some binding)
+    if instance.Scope.IsNone && not instance.Members.IsEmpty && membersUnchanged && instanceUnchanged then
+        { state with UnchangedLoads = state.UnchangedLoads.Add value.Id }
+    else state
+
 /// `env` with the members of `instance` bound again as they were where its lambda's body starts, and a `memory`
 /// block's scope the one a `mut` takes, a parameterised context's instance the nearest, and a context with no members
 /// supplied: what `use l` does.
