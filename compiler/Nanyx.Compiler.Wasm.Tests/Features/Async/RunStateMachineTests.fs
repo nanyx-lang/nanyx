@@ -231,7 +231,7 @@ let ``A function that waits in a for loop over a map resumes at the entry it sto
         "820\n41\n"
         (waiting
          + """
-def total: [Async] map(int, int) -> int = { m ->
+def total: [Async] Map(int, int) -> int = { m ->
   memory {
     mut sum = 0
     for m | (k, v) ->
@@ -243,7 +243,7 @@ def total: [Async] map(int, int) -> int = { m ->
 def deep = seq[0..40] \seq.map { i -> (i * 32 * 32 * 32, i) } \seq.toList \map.fromList
 
 println(total(deep))
-println(map.length(deep))""")
+println(Map.length(deep))""")
 
 [<Fact>]
 let ``A fold that waits, given a record to start from, and matched on, keeps the record while it makes its closure`` () =

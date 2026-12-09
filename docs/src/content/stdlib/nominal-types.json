@@ -19,7 +19,6 @@
     "Trie"
   ],
   "private": [
-    "Decoder",
     "Grapheme",
     "Instant",
     "Lazy",
@@ -29,7 +28,6 @@
     "MSlice",
     "MStack",
     "MUnionFind",
-    "Member",
     "Slice",
     "StringSlice"
   ]

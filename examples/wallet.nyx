@@ -33,7 +33,7 @@ export def AddressType.isTestnet: AddressType -> bool = {
 }
 
 -- Replace the "primary" and "funding" aliases with real addresses from the wallet
-type WalletInfo = (primary: string, funding: string, imported: map(string, string))
+type WalletInfo = (primary: string, funding: string, imported: Map(string, string))
 
 export def resolveAlias: WalletInfo, string -> string = { wallet, alias ->
   if

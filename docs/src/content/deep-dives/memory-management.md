@@ -62,7 +62,7 @@ not specialised (see [Open questions](../work-in-progress/memory-management#open
 A call of a small function that gives a tag is inlined, and case-of-case then matches the tag where it is made, so
 the cell is never allocated ([Inlining](./inlining#simplifying)). A function that is not inlined, because it calls
 itself or is over the size limit, would allocate a cell for every tag with a payload it gives, which its caller usually
-takes apart at once: every `map.get` that finds its key gave a `#some`
+takes apart at once: every `Map.get` that finds its key gave a `#some`
 ([#2312](https://github.com/nanyx-lang/nanyx/issues/2312)). So such a function gets a second version, as GHC's
 worker/wrapper does for a function that returns a constructed value (`CoreIrTagReturns`, after inlining):
 
@@ -88,7 +88,7 @@ worker/wrapper does for a function that returns a constructed value (`CoreIrTagR
 - **Only after inlining.** With `--no-inline` no function has a second version, so the two can be compared.
 
 A loop of 1,000 calls of a recursive `half: int -> #some(int) | #none` matched at once allocates nothing, and nor do
-1,000 `map.get`s that find their keys (`TagReturnTests.fs`). A `map.get` that finds its key went from 1,513 fuel and
+1,000 `Map.get`s that find their keys (`TagReturnTests.fs`). A `Map.get` that finds its key went from 1,513 fuel and
 one allocation to 1,315 and none, and a `list.find` in a list of ten from 1,380 and two to 663 and one
 (`TagReturnBenchmarks.fs`).
 

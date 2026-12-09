@@ -28,10 +28,10 @@ they stay ([#2194](https://github.com/nanyx-lang/nanyx/issues/2194)).
   `skip`, `zip` and `scan`. `seq` leaves out `reverse` and the sorts, which would have to read and keep the whole
   sequence before giving anything ([#2020](https://github.com/nanyx-lang/nanyx/issues/2020)); `list` has them.
 - **`set` and `map`** get only the ones that don't depend on order. A map's functions take the key and the value as two
-  arguments, as `map.filter` and `map.fold` do, but for `select` and `selectOne`, which take an entry as a key-value
+  arguments, as `Map.filter` and `Map.fold` do, but for `select` and `selectOne`, which take an entry as a key-value
   pair. `find` and `selectOne` are theirs too, giving some element (for a map, an entry) that passes, as
   `#some(x) | #notFound`: which, when several pass, is unspecified. `select` gives back the kind of collection it was
-  given: `map.select` a `map` of the `(k, v)` pairs each entry emits, as `set.select` gives a `set`. A map has no
+  given: `Map.select` a `map` of the `(k, v)` pairs each entry emits, as `Set.select` gives a `set`. A map has no
   `contains`: its key test is `containsKey`, as on `Trie` and `StringTrie`.
 - **The mutable types,** `MList`, `MArray`, `MStack` and `MSlice`, get the ones that only read, plus in-place `sort`,
   `reverse` and `fill`. "Only read" is taken to mean the core functions that give a value, not a new collection:
@@ -50,7 +50,7 @@ those three fit is [open](#open-questions).
 
 The indexed read is `at` on every collection, giving `#some(a) | #notFound`, for a negative index and one past the
 end. Calling an array, `xs(i)`, is `array.at`, so it gives `#notFound` too. A map's keyed read is `at` as well, and
-so are `Trie`'s and `StringTrie`'s, each giving `#notFound` for a missing key; calling a map, `m(k)`, is `map.at`.
+so are `Trie`'s and `StringTrie`'s, each giving `#notFound` for a missing key; calling a map, `m(k)`, is `Map.at`.
 There is no `get`.
 
 # Which type has which function
@@ -116,7 +116,7 @@ The library is adding structures it lacks, one per PR. The first four the mainta
 [`PriorityQueue`](../stdlib/priorityqueue), [`SortedMap` and `SortedSet`](../stdlib/sortedmap),
 [`MUnionFind`](../stdlib/munionfind) and [`Deque`](../stdlib/deque). Their pages say how each works.
 
-Later candidates, not yet chosen: a multimap (`map(k, set(v))`) and a bag (`map(a, int)`), a bitset over
+Later candidates, not yet chosen: a multimap (`Map(k, Set(v))`) and a bag (`Map(a, int)`), a bitset over
 `Array(int)`, a graph module once the heap and union-find are in, a persistent vector (RRB) or a finger tree and a rope
 on it (a finger tree's own type waits on [Nested types](nested-types)), an interval tree on the sorted map, an LRU cache, and a Bloom filter.
 

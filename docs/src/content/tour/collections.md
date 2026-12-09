@@ -60,8 +60,8 @@ Most of the time, Nanyx programs don't care very much about the specific impleme
 | Collection type | Special alias | Characteristics |
 |-----------------|-------------------|---------|
 | `list(a)` | - | Indexable collections |
-| `set(a)` | - | Membership checks |
-| `map(k, v)` | - | Key/value lookup (a map is callable: `m(k)` gives `#some(v) \| #notFound`) |
+| `Set(a)` | - | Membership checks |
+| `Map(k, v)` | - | Key/value lookup (a map is callable: `m(k)` gives `#some(v) \| #notFound`) |
 | `Array(a)` | - | Fixed length, read by index in constant time (`import nanyx/collections`; an array is callable: `xs(i)` gives `#some(a) \| #notFound`) |
 | `Stack(a)` | - | Last in, first out (`import nanyx/collections`) |
 | `Queue(a)` | - | First in, first out (`import nanyx/collections`) |
@@ -71,14 +71,14 @@ Most of the time, Nanyx programs don't care very much about the specific impleme
 ```nanyx
 def lookup = ["a" => 1, "b" => 2]
 
-def unique: set(int) = [1, 2, 2, 3]
+def unique: Set(int) = [1, 2, 2, 3]
 ```
 
-A map gives its entries, and a set its elements, in an order of its own: `map.toList`, `for` and printing all walk them in the order of their hashes. It is the same for two maps with the same keys, however they were built, but it is unspecified, so sort for an order you can rely on: `map.toList(lookup) \list.sortBy { entry -> entry.0 }`.
+A map gives its entries, and a set its elements, in an order of its own: `Map.toList`, `for` and printing all walk them in the order of their hashes. It is the same for two maps with the same keys, however they were built, but it is unspecified, so sort for an order you can rely on: `Map.toList(lookup) \list.sortBy { entry -> entry.0 }`.
 
 The functions on them are on the standard library's [lists](../stdlib/prelude-lists), [maps and sets](../stdlib/prelude-maps), [array](../stdlib/array), [stack](../stdlib/stack), [queue](../stdlib/queue) and [trie](../stdlib/trie) pages. A stack, a queue and a trie are immutable, as a list is: each operation that adds or takes away gives back a new one, and the old one still holds what it held.
 
-Each collection combines its elements into one value with `fold`, from a starting value, or with `reduce`, from its first element. An empty collection has no first element, so `reduce` gives `#some` of the result, or `#empty` for an empty one. Every function that has nothing to give when its collection is empty gives `#empty` the same way, on every collection: `head`, `last`, `min`, `max`, `minBy`, `maxBy`, `peek`, `pop` and `reduce`. One that finds nothing it looked for, as `find`, `at` and `map.get` can, gives `#notFound`. For a total, a list has `sum` and `product`, which give `0` and `1` for an empty list:
+Each collection combines its elements into one value with `fold`, from a starting value, or with `reduce`, from its first element. An empty collection has no first element, so `reduce` gives `#some` of the result, or `#empty` for an empty one. Every function that has nothing to give when its collection is empty gives `#empty` the same way, on every collection: `head`, `last`, `min`, `max`, `minBy`, `maxBy`, `peek`, `pop` and `reduce`. One that finds nothing it looked for, as `find`, `at` and `Map.get` can, gives `#notFound`. For a total, a list has `sum` and `product`, which give `0` and `1` for an empty list:
 
 ```nanyx
 println([1, 2, 3, 4] \fold(0) { + })
@@ -122,7 +122,7 @@ println("{StringTrie.withPrefix(commands, "gi")}")
 
 ## Literal types
 
-A square-bracket literal of plain items, `[1, 2, 3]`, is a `list(a)`, and one of `key => value` entries, `["a" => 1]`, is a `map(k, v)`, unless something says it's another type: the type expected where it's written, or the type's name written before the brackets. See [Syntax](#syntax).
+A square-bracket literal of plain items, `[1, 2, 3]`, is a `list(a)`, and one of `key => value` entries, `["a" => 1]`, is a `Map(k, v)`, unless something says it's another type: the type expected where it's written, or the type's name written before the brackets. See [Syntax](#syntax).
 
 Every collection can be iterated: it has the prelude's `Iterable` context, which a type gets by attaching `loop`, so a `for` loop walks it and a function can take any collection by requiring `Iterable(c)`, as `string.join` does. The context's associated type `elem` is the element type, and a function fixes it where it needs to, `[Iterable(c, elem = string)]` (see [Loops](./loops#looping-collections)).
 
@@ -134,13 +134,13 @@ The square-bracket literal works for any collection type that says how to be bui
 def a: Array(int) = [1, 2, 3] -- from the expected type
 def b = Array[1, 2, 3] -- from the type's name before the brackets
 def s = set[1, 2, 2, 3] -- a set of 1, 2 and 3
-def e: set(int) = [] -- an empty set
-def m: map(string, int) = [] -- an empty map
+def e: Set(int) = [] -- an empty set
+def m: Map(string, int) = [] -- an empty map
 
-println(set.length(s))
+println(Set.length(s))
 ```
 
-Writing the type's name before the brackets is like writing a record's type before its fields, `Point(x = 1, y = 2)`. The expected type can be a def's written type, the type a function takes, the result a lambda's type gives it, or a record field's type: `total([1, 2])` passes an array to `total: Array(int) -> int`, and `{ -> [1, 2] }` checked against `() -> Array(int)` gives back an array. With neither, plain items make a `list(a)` and `key => value` entries a `map(k, v)`; `[]` is the empty list.
+Writing the type's name before the brackets is like writing a record's type before its fields, `Point(x = 1, y = 2)`. The expected type can be a def's written type, the type a function takes, the result a lambda's type gives it, or a record field's type: `total([1, 2])` passes an array to `total: Array(int) -> int`, and `{ -> [1, 2] }` checked against `() -> Array(int)` gives back an array. With neither, plain items make a `list(a)` and `key => value` entries a `Map(k, v)`; `[]` is the empty list.
 
 A type has literals when it has an attached `fromArray`. The compiler collects the items into an `Array`, which knows its length, and passes it in; a map-like type is given an `Array` of `(key, value)` tuples:
 

@@ -23,7 +23,7 @@ first read runs it and keeps what it gives back. Every later read gives back the
 ```
 def table = lazy { buildTable(config) }
 
-def lookup = { key -> map.get(table \Lazy.value, key) }
+def lookup = { key -> Map.get(table \Lazy.value, key) }
 ```
 
 # Why it is not mutation

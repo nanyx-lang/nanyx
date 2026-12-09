@@ -3,12 +3,13 @@ namespace NyxCompiler
 open Parser.Program
 open NyxCompiler.ExpressionRewrites
 
-/// The names of the built-in types. `Utf8String`, `List`, `Map`, `Set`, `Array`, `I64`, `F64` and `Boolean` are the
-/// types, and `string`, `list` and the rest (`int`, `float` and `bool` for the last three) are keyword aliases that
-/// mean exactly them, before the dot of an attached definition (`def Utf8String.trim` is `def string.trim`) as in a
-/// type (`List(I64)` is `list(int)`). The compiler works with the alias, so it prints `list(string)`: this pass writes
-/// each type's name as its alias before inference (#692). `Int`, `Float`, `Bool` and `String` are not types, and are an
-/// error with a fix that writes `int`, `float`, `bool` and `string`. The type of `()` is written `()`: `unit` and `Unit` in a type are an
+/// The names of the built-in types. `Utf8String`, `List`, `Array`, `I64`, `F64` and `Boolean` are the types, and
+/// `string`, `list` and the rest (`int`, `float` and `bool` for the last three) are keyword aliases that mean exactly
+/// them, before the dot of an attached definition (`def Utf8String.trim` is `def string.trim`) as in a type
+/// (`List(I64)` is `list(int)`). The compiler works with the alias, so it prints `list(string)`: this pass writes each
+/// type's name as its alias before inference (#692). `Int`, `Float`, `Bool` and `String` are not types, and are an
+/// error with a fix that writes `int`, `float`, `bool` and `string`. `Map` and `Set` have no alias: `map` and `set`,
+/// which were theirs, are an error in a type or before a dot, with a fix that writes `Map` or `Set` (#3920). The type of `()` is written `()`: `unit` and `Unit` in a type are an
 /// error with a fix that writes it (#2630).
 module internal BuiltinTypeNames =
     /// Each built-in type's name and the alias the compiler works with.
@@ -16,8 +17,6 @@ module internal BuiltinTypeNames =
         Map.ofList
             [ "Utf8String", "string"
               "List", Lists.typeName
-              "Map", Maps.typeName
-              "Set", Sets.typeName
               "Array", Arrays.typeName
               "I64", "int"
               "F64", "float"
@@ -34,9 +33,16 @@ module internal BuiltinTypeNames =
     /// Each spelling that is not a type and the alias to write instead.
     let private notTypes = Map.ofList [ "Int", "int"; "Float", "float"; "Bool", "bool"; "Char", Chars.name; "String", "string" ]
 
+    /// The aliases `Map` and `Set` had, each with the type's name to write instead. Only a type, or the type before a
+    /// dot, is reported: `map` and `set` on their own are values' names, as `list.map` is.
+    let private retired = Map.ofList [ "map", Maps.typeName; "set", Sets.typeName ]
+
     /// The error for `written`, which is not a type, at `span`, with the fix that writes `alias`.
     let private error (span: SourceSpan) (written: string) (alias: string) : Diagnostic =
-        { (Diagnostics.at DiagnosticCodes.NotABuiltInType span $"A built-in type's name is in lower case: write '{alias}'" |> Diagnostics.about written) with
+        let message =
+            if retired.ContainsKey written then $"The built-in type is written '{alias}', not '{written}'"
+            else $"A built-in type's name is in lower case: write '{alias}'"
+        { (Diagnostics.at DiagnosticCodes.NotABuiltInType span message |> Diagnostics.about written) with
             Fixes = [ { Title = $"Write `{alias}`"; Edits = [ { Span = span; NewText = alias } ] } ] }
 
     /// The names `()`'s type is not written by, though the compiler calls it `unit`.
@@ -66,31 +72,51 @@ module internal BuiltinTypeNames =
                 | Kind (ModuleBlock(_, inner)) -> ownTypeNames inner
                 | _ -> [])
         let own = Set.ofList (ownTypeNames module')
-        // The alias `written` at `span` stands for, reporting it if it is not a type.
-        let tryAlias (span: SourceSpan) (written: string) =
-            if own.Contains written then
+        // `map` and `set` where the module declares a value of that name, which before a dot in an expression may be
+        // that value, as `set` is in `{ set -> set.length }`: there they are left as written (#3920).
+        let boundRetired =
+            declared
+            |> Map.toSeq
+            |> Seq.filter (fun ((_, declarer), _) ->
+                match declarer with
+                | DefValue
+                | LambdaParameters
+                | ArmBody -> true
+                | _ -> false)
+            |> Seq.collect snd
+            |> Seq.map fst
+            |> Seq.filter retired.ContainsKey
+            |> Set.ofSeq
+        // The alias `written` at `span` stands for, reporting it if it is not a type; `inExpression` when it is
+        // written before a dot in an expression.
+        let tryAliasIn (inExpression: bool) (span: SourceSpan) (written: string) =
+            if own.Contains written || (inExpression && boundRetired.Contains written) then
                 None
             else
-                match aliases |> Map.tryFind written |> Option.orElse (libraryAliases |> Map.tryFind written), notTypes |> Map.tryFind written with
+                let notType = notTypes |> Map.tryFind written |> Option.orElse (retired |> Map.tryFind written)
+                match aliases |> Map.tryFind written |> Option.orElse (libraryAliases |> Map.tryFind written), notType with
                 | Some alias, _ -> Some alias
                 | None, Some alias ->
                     errors.Add(error span written alias)
                     Some alias
                 | None, None -> None
+        let tryAlias = tryAliasIn false
 
-        // `name` with the type its last part is attached to written as its alias; `span` is where `name` is written.
-        let qualified (span: SourceSpan) (name: Identifier) : Identifier =
+        // `name` with the type its last part is attached to written as its alias; `span` is where `name` is written,
+        // `inExpression` when it is in an expression rather than a def's name.
+        let qualifiedIn (inExpression: bool) (span: SourceSpan) (name: Identifier) : Identifier =
             let parts = name.Split('.')
             if parts.Length < 2 then
                 name
             else
                 let typeIndex = parts.Length - 2
                 let offset = parts |> Array.take typeIndex |> Array.sumBy (fun part -> part.Length + 1)
-                match tryAlias (partOf span offset parts.[typeIndex].Length) parts.[typeIndex] with
+                match tryAliasIn inExpression (partOf span offset parts.[typeIndex].Length) parts.[typeIndex] with
                 | None -> name
                 | Some alias ->
                     parts.[typeIndex] <- alias
                     String.concat "." parts
+        let qualified = qualifiedIn true
 
         // `name`, undotted, reported if it is `Int`, `Float`, `Bool` or `String`; it is left as written, since no value has the alias's name.
         let unqualified (span: SourceSpan) (name: Identifier) =
@@ -119,7 +145,7 @@ module internal BuiltinTypeNames =
         // A def's name is written where the parser declared it, by the node of its value.
         let defName (value: Expression) (name: Identifier) =
             let span = declared |> Map.tryFind (value.Id, DefValue) |> Option.bind List.tryHead |> Option.map snd |> Option.defaultValue SourceSpan.none
-            qualified span name
+            qualifiedIn false span name
 
         let expression =
             mapExpressionKinds (fun current kind ->

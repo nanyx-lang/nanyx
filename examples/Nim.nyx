@@ -144,13 +144,13 @@ def bobsChoices: [Random] int -> list(bool) = { rounds ->
 
 -- Scoreboard --------------------------------------------------------------
 
-type Scores = map(Player, int)
+type Scores = Map(Player, int)
 
 def initialScores: Scores = [#alice => 0, #bob => 0]
 
 def updateScore: Scores, Player -> Scores = { scores, winner ->
   def #some(current) = scores(winner) except #notFound -> #some(0)
-  scores \map.insert(winner, current + 1)
+  scores \Map.insert(winner, current + 1)
 }
 
 def printBoard: [Console] Scores -> () = { scores ->

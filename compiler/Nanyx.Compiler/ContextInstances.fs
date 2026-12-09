@@ -478,7 +478,7 @@ let private derivedInstance
 
 /// The definition `qualifier.field` names, as `math.max` or `int.toString` do, with its scheme: none when it reads a
 /// field of the value `qualifier`. A local value named as a built-in type, as `list` in `{ list -> list.length }`, is
-/// not the type. A top-level def of that name is not a local, so `map.empty` is the map's still where a program defines
+/// not the type. A top-level def of that name is not a local, so `Map.empty` is the map's still where a program defines
 /// a `map`, and so is a library function's that is checked in the program's module (#1841).
 let internal qualifiedDefinition (env: TypeEnv) (state: InferState) (qualifier: Identifier) (field: Identifier) : (Identifier * TypeScheme) option =
     let qualifiedName = $"{qualifier}.{field}"

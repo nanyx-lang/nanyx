@@ -4,9 +4,9 @@
 
 -- Maps ------------------------------------------------------------------------------------------
 --
--- A `map(k, v)` holds one value for each of its keys. It is written `["a" => 1, "b" => 2]`, and
--- calling it looks a key up: `m("a")` is `map.at(m, "a")`. Keys are compared with `==`, so a map
--- needs an `Eq` of its key type. Attached to `map`, so they are called as `map.insert(m, k, v)`, or
+-- A `Map(k, v)` holds one value for each of its keys. It is written `["a" => 1, "b" => 2]`, and
+-- calling it looks a key up: `m("a")` is `Map.at(m, "a")`. Keys are compared with `==`, so a map
+-- needs an `Eq` of its key type. Attached to `Map`, so they are called as `Map.insert(m, k, v)`, or
 -- as `m \insert(k, v)` when `m` is known to be a map. Maps are immutable: every function gives back
 -- a new map.
 --
@@ -880,152 +880,152 @@ def storeLength: __mapStore(k, v) -> int = { store ->
 }
 
 --| `m` with each of `entries` inserted in turn.
-def insertAll: [Eq(k), Hash(k)] map(k, v), list((k, v)) -> map(k, v) = {
+def insertAll: [Eq(k), Hash(k)] Map(k, v), list((k, v)) -> Map(k, v) = {
   | m, [] -> m
-  | m, [(key, value), ...rest] -> insertAll(map.insert(m, key, value), rest)
+  | m, [(key, value), ...rest] -> insertAll(Map.insert(m, key, value), rest)
 }
 
 --| The map with no keys. `[]` where a map is expected is this map.
-export def map.empty: map(k, v) = __nanyx_map_of_store(#empty)
+export def Map.empty: Map(k, v) = __nanyx_map_of_store(#empty)
 
 --| What the compiler makes a map literal call: `["a" => 1, "b" => 2]` is
   `__map([("a", 1), ("b", 2)])`. A key written twice holds the value written last.
-export def __map: [Eq(k), Hash(k)] list((k, v)) -> map(k, v) = { entries ->
-  insertAll(map.empty, entries)
+export def __map: [Eq(k), Hash(k)] list((k, v)) -> Map(k, v) = { entries ->
+  insertAll(Map.empty, entries)
 }
 
 --| The map holding each of `entries`, in order: of two entries with the same key, the later wins.
-export def map.fromList: [Eq(k), Hash(k)] list((k, v)) -> map(k, v) = { entries ->
-  insertAll(map.empty, entries)
+export def Map.fromList: [Eq(k), Hash(k)] list((k, v)) -> Map(k, v) = { entries ->
+  insertAll(Map.empty, entries)
 }
 
 --| The map holding each of `entries`, in order: of two entries with the same key, the later wins.
   What a literal builds a map with where a map is expected, as `[]` is, or written `map[...]`.
-export def map.fromArray: [Eq(k), Hash(k)] array((k, v)) -> map(k, v) = { entries ->
-  insertAll(map.empty, list.fromArray(entries))
+export def Map.fromArray: [Eq(k), Hash(k)] array((k, v)) -> Map(k, v) = { entries ->
+  insertAll(Map.empty, list.fromArray(entries))
 }
 
 --| The map holding each of the entries of `s`, pulled now, in order: of two entries with the same
-  key, the later wins, as in [`map.fromList`]. It requires the contexts the sequence's steps do.
-export def map.fromSeq: [Eq(k), Hash(k), c] ([c] seq((k, v))) -> map(k, v) = { s ->
-  seq.fold(s, map.empty, { m, entry -> map.insert(m, entry.0, entry.1) })
+  key, the later wins, as in [`Map.fromList`]. It requires the contexts the sequence's steps do.
+export def Map.fromSeq: [Eq(k), Hash(k), c] ([c] seq((k, v))) -> Map(k, v) = { s ->
+  seq.fold(s, Map.empty, { m, entry -> Map.insert(m, entry.0, entry.1) })
 }
 
---| The map of the entries `block` emits, through [`Emit`]: `map.build { emit(("a", 1)) }`. Of two
+--| The map of the entries `block` emits, through [`Emit`]: `Map.build { emit(("a", 1)) }`. Of two
   entries with the same key, the later wins. The same as `list.build(block) \map.fromList`.
-export def map.build: [Eq(k), Hash(k), c] ([c, Emit((k, v))] () -> ()) -> map(k, v) = { block ->
-  map.fromList(list.build(block))
+export def Map.build: [Eq(k), Hash(k), c] ([c, Emit((k, v))] () -> ()) -> Map(k, v) = { block ->
+  Map.fromList(list.build(block))
 }
 
 --| The entries of `m`, each a key and its value, in the order of their keys' hashes: an order that
   is the same for two maps with the same keys, however they were built, but that a program should
-  not rely on. Sort the list for an order of your own: `map.toList(m) \list.sortBy { entry -> entry.0 }`.
-export def map.toList: map(k, v) -> list((k, v)) = { m ->
+  not rely on. Sort the list for an order of your own: `Map.toList(m) \list.sortBy { entry -> entry.0 }`.
+export def Map.toList: Map(k, v) -> list((k, v)) = { m ->
   entriesOnto(__nanyx_map_store(m), [])
 }
 
---| The entries of `m` as a sequence of key-value pairs, in the order [`map.toList`] gives them.
-export def map.toSeq: map(k, v) -> seq((k, v)) = { m ->
-  list.toSeq(map.toList(m))
+--| The entries of `m` as a sequence of key-value pairs, in the order [`Map.toList`] gives them.
+export def Map.toSeq: Map(k, v) -> seq((k, v)) = { m ->
+  list.toSeq(Map.toList(m))
 }
 
---| `f` called on each entry of `m`, in the order [`map.toList`] gives them, until it gives something
+--| `f` called on each entry of `m`, in the order [`Map.toList`] gives them, until it gives something
   other than `#continue`, which is the result; `#done` when it reaches the end. A map is
   [`Iterable`] by it.
-export def map.loop: [c] map(k, v), ([c] k, v -> #continue | r) -> #done | r = { m, f ->
-  list.loop(map.toList(m), f)
+export def Map.loop: [c] Map(k, v), ([c] k, v -> #continue | r) -> #done | r = { m, f ->
+  list.loop(Map.toList(m), f)
 }
 
 --| The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
-export def map.at: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound = { m, key ->
+export def Map.at: [Eq(k), Hash(k)] Map(k, v), k -> #some(v) | #notFound = { m, key ->
   findIn(__nanyx_map_store(m), key, hash(key), 0)
 }
 
---| [`map.at`], by the name it had before. It goes once the packages that still call it, `nanyx.json` and
-  `nanyx.redis`, are published again calling `map.at` ([#3530](https://github.com/nanyx-lang/nanyx/issues/3530)).
-export def map.get: [Eq(k), Hash(k)] map(k, v), k -> #some(v) | #notFound = { m, key ->
-  map.at(m, key)
+--| [`Map.at`], by the name it had before. It goes once the packages that still call it, `nanyx.json` and
+  `nanyx.redis`, are published again calling `Map.at` ([#3530](https://github.com/nanyx-lang/nanyx/issues/3530)).
+export def Map.get: [Eq(k), Hash(k)] Map(k, v), k -> #some(v) | #notFound = { m, key ->
+  Map.at(m, key)
 }
 
 --| Whether `m` holds a value for `key`.
-export def map.containsKey: [Eq(k), Hash(k)] map(k, v), k -> bool = { m, key ->
+export def Map.containsKey: [Eq(k), Hash(k)] Map(k, v), k -> bool = { m, key ->
   isSome(findIn(__nanyx_map_store(m), key, hash(key), 0))
 }
 
 --| `m` with `key` holding `value`, in place of any value it held before.
-export def map.insert: [Eq(k), Hash(k)] map(k, v), k, v -> map(k, v) = { m, key, value ->
+export def Map.insert: [Eq(k), Hash(k)] Map(k, v), k, v -> Map(k, v) = { m, key, value ->
   __nanyx_map_of_store(insertedIn(__nanyx_map_store(m), key, hash(key), value, 0))
 }
 
 --| `m` without `key` or its value. A map that has no `key` is given back as it is.
-export def map.remove: [Eq(k), Hash(k)] map(k, v), k -> map(k, v) = { m, key ->
+export def Map.remove: [Eq(k), Hash(k)] Map(k, v), k -> Map(k, v) = { m, key ->
   __nanyx_map_of_store(removedFrom(__nanyx_map_store(m), key, hash(key), 0))
 }
 
 --| The number of keys.
-export def map.length: map(k, v) -> int = { m ->
+export def Map.length: Map(k, v) -> int = { m ->
   storeLength(__nanyx_map_store(m))
 }
 
 --| `groups` with the elements of `xs` added, each to the front of the group of its key.
-def groupInto: [Eq(b), Hash(b), c] list(a), ([c] a -> b), map(b, list(a)) -> map(b, list(a)) = {
+def groupInto: [Eq(b), Hash(b), c] list(a), ([c] a -> b), Map(b, list(a)) -> Map(b, list(a)) = {
   | [], _, groups -> groups
   | [x, ...rest], key, groups ->
-    def group = someOr(map.at(groups, key(x)), [])
-    groupInto(rest, key, map.insert(groups, key(x), [x, ...group]))
+    def group = someOr(Map.at(groups, key(x)), [])
+    groupInto(rest, key, Map.insert(groups, key(x), [x, ...group]))
 }
 
 --| The elements of `xs` grouped by `key`: a map from each key to the elements that have it, in
   order.
-export def list.groupBy: [Eq(b), Hash(b), c] list(a), ([c] a -> b) -> map(b, list(a)) = { xs, key ->
-  map.map(groupInto(xs, key, map.empty), list.reverse)
+export def list.groupBy: [Eq(b), Hash(b), c] list(a), ([c] a -> b) -> Map(b, list(a)) = { xs, key ->
+  Map.map(groupInto(xs, key, Map.empty), list.reverse)
 }
 
---| The keys of `m`, in the order of [`map.toList`].
-export def map.keys: map(k, v) -> list(k) = { m ->
-  list.map(map.toList(m), { entry -> entry.0 })
+--| The keys of `m`, in the order of [`Map.toList`].
+export def Map.keys: Map(k, v) -> list(k) = { m ->
+  list.map(Map.toList(m), { entry -> entry.0 })
 }
 
---| The values of `m`, in the order of [`map.toList`].
-export def map.values: map(k, v) -> list(v) = { m ->
-  list.map(map.toList(m), { entry -> entry.1 })
+--| The values of `m`, in the order of [`Map.toList`].
+export def Map.values: Map(k, v) -> list(v) = { m ->
+  list.map(Map.toList(m), { entry -> entry.1 })
 }
 
 --| Whether `m` has no keys.
-export def map.isEmpty: map(k, v) -> bool = { m ->
+export def Map.isEmpty: Map(k, v) -> bool = { m ->
   match __nanyx_map_store(m)
     | #empty -> true
     | _ -> false
 }
 
---| `step` applied to `acc` and each key and value of `m` in turn, in the order of [`map.toList`].
-export def map.fold: [c] map(k, v), b, ([c] b, k, v -> b) -> b = { m, acc, step ->
+--| `step` applied to `acc` and each key and value of `m` in turn, in the order of [`Map.toList`].
+export def Map.fold: [c] Map(k, v), b, ([c] b, k, v -> b) -> b = { m, acc, step ->
   foldStore(__nanyx_map_store(m), acc, step)
 }
 
---| [`map.fold`] that can stop part-way: `step` gives `#some(acc)` to go on to the next key and
+--| [`Map.fold`] that can stop part-way: `step` gives `#some(acc)` to go on to the next key and
   value, and anything else it gives ends the fold there and is its result, as it is. A fold that
   runs to the end gives `#some(acc)`. `step` isn't called again after it stops.
-export def map.foldWhile
-  : [c] map(k, v), b, ([c] b, k, v -> #some(b) | r) -> #some(b) | r
+export def Map.foldWhile
+  : [c] Map(k, v), b, ([c] b, k, v -> #some(b) | r) -> #some(b) | r
   = { m, acc, step ->
-    list.foldWhile(map.toList(m), acc, { acc, entry -> step(acc, entry.0, entry.1) })
+    list.foldWhile(Map.toList(m), acc, { acc, entry -> step(acc, entry.0, entry.1) })
   }
 
---| The values of `m` combined with `f`, in the order of [`map.toList`], starting from the first: `["a" => 4, "b" => 5]
+--| The values of `m` combined with `f`, in the order of [`Map.toList`], starting from the first: `["a" => 4, "b" => 5]
   \map.reduce { * }` is `#some(20)`, and an empty map, having no first value, gives `#empty`. To
-  start from another value, use [`map.fold`].
-export def map.reduce: [c] map(k, v), ([c] v, v -> v) -> #some(v) | #empty = { m, f ->
-  list.reduce(map.values(m), f)
+  start from another value, use [`Map.fold`].
+export def Map.reduce: [c] Map(k, v), ([c] v, v -> v) -> #some(v) | #empty = { m, f ->
+  list.reduce(Map.values(m), f)
 }
 
 --| `m` with `f` applied to each value. The keys stay as they are, in the same order.
-export def map.map: [c] map(k, v), ([c] v -> w) -> map(k, w) = { m, f ->
+export def Map.map: [c] Map(k, v), ([c] v -> w) -> Map(k, w) = { m, f ->
   __nanyx_map_of_store(convertedStore(__nanyx_map_store(m), unchanged, f))
 }
 
 --| The entries of `m` whose key and value pass `keep`, in the same order.
-export def map.filter: [c] map(k, v), ([c] k, v -> bool) -> map(k, v) = { m, keep ->
+export def Map.filter: [c] Map(k, v), ([c] k, v -> bool) -> Map(k, v) = { m, keep ->
   __nanyx_map_of_store(
     chosenStore(
       __nanyx_map_store(m)
@@ -1035,61 +1035,61 @@ export def map.filter: [c] map(k, v), ([c] k, v -> bool) -> map(k, v) = { m, kee
 }
 
 --| The entries of `m` whose key and value `f` gives `#some` for, each with the new value it gives,
-  in the same order: a [`map.filter`] and a [`map.map`] in one walk. Keys `f` gives `#skip` for
+  in the same order: a [`Map.filter`] and a [`Map.map`] in one walk. Keys `f` gives `#skip` for
   are left out.
-export def map.filterMap: [c] map(k, v), ([c] k, v -> #some(w) | #skip) -> map(k, w) = { m, f ->
+export def Map.filterMap: [c] Map(k, v), ([c] k, v -> #some(w) | #skip) -> Map(k, w) = { m, f ->
   __nanyx_map_of_store(chosenStore(__nanyx_map_store(m), f))
 }
 
 --| Whether `test` holds for any key and its value (so `false` for an empty map). It stops at the
   first entry it holds for.
-export def map.any: [c] map(k, v), ([c] k, v -> bool) -> bool = { m, test ->
-  list.any(map.toList(m), { entry -> test(entry.0, entry.1) })
+export def Map.any: [c] Map(k, v), ([c] k, v -> bool) -> bool = { m, test ->
+  list.any(Map.toList(m), { entry -> test(entry.0, entry.1) })
 }
 
 --| Whether `test` holds for every key and its value (so `true` for an empty map). It stops at the
   first entry it fails for.
-export def map.all: [c] map(k, v), ([c] k, v -> bool) -> bool = { m, test ->
-  list.all(map.toList(m), { entry -> test(entry.0, entry.1) })
+export def Map.all: [c] Map(k, v), ([c] k, v -> bool) -> bool = { m, test ->
+  list.all(Map.toList(m), { entry -> test(entry.0, entry.1) })
 }
 
 --| An entry of `m` whose key and value pass `test`, as a key-value pair, or `#notFound`. Which entry,
   when several pass, is unspecified: a program should not rely on the order of a map's entries.
-export def map.find: [c] map(k, v), ([c] k, v -> bool) -> #some(k, v) | #notFound = { m, test ->
-  list.find(map.toList(m), { entry -> test(entry.0, entry.1) })
+export def Map.find: [c] Map(k, v), ([c] k, v -> bool) -> #some(k, v) | #notFound = { m, test ->
+  list.find(Map.toList(m), { entry -> test(entry.0, entry.1) })
 }
 
 --| The map of the key-value pairs `f` emits for each entry in turn, each entry a key-value pair,
   through [`Emit`], as in [`list.select`]. Of two pairs with the same key, the one emitted later
   wins, in an order a program should not rely on.
-export def map.select
-  : [Eq(j), Hash(j), c] map(k, v), ([c, Emit((j, w))] k, v -> ()) -> map(j, w)
+export def Map.select
+  : [Eq(j), Hash(j), c] Map(k, v), ([c, Emit((j, w))] k, v -> ()) -> Map(j, w)
   = { m, f ->
-    map.fromList(list.select(map.toList(m), f))
+    Map.fromList(list.select(Map.toList(m), f))
   }
 
 --| A value `f` yields, running it on the entries of `m` in turn, each a key-value pair, or
   `#notFound` when it yields none: it stops at the first yield, as [`list.selectOne`] does. Which
   value, when `f` could yield for several entries, is unspecified: a program should not rely on the
   order of a map's entries.
-export def map.selectOne
-  : [c, d] map(k, v), ([c] k, v -> [d] seq(b)) -> #some(b) | #notFound
+export def Map.selectOne
+  : [c, d] Map(k, v), ([c] k, v -> [d] seq(b)) -> #some(b) | #notFound
   = { m, f ->
-    list.selectOne(map.toList(m), f)
+    list.selectOne(Map.toList(m), f)
   }
 
 --| Whether the maps `m` and `n` hold the same keys, compared with `==`, and equal values for each,
   as `same` compares two values, whatever order their keys were added in. The `==` the compiler
   derives for a map calls it.
 export def __mapEqualsBy
-  : [Eq(k), c] map(k, v), map(k, v), ([c] v, v -> bool) -> bool
+  : [Eq(k), c] Map(k, v), Map(k, v), ([c] v, v -> bool) -> bool
   = { m, n, same ->
-    def theirs = map.toList(n)
+    def theirs = Map.toList(n)
 
-    if map.length(m) != list.length(theirs)
+    if Map.length(m) != list.length(theirs)
       then false
       else list.all(
-        map.toList(m)
+        Map.toList(m)
         { entry ->
           match findEntry(theirs, entry.0)
             | #some(value) -> same(entry.1, value)
@@ -1102,22 +1102,22 @@ export def __mapEqualsBy
   in no order, so that maps [`__mapEqualsBy`] finds equal have the same hash. The `hash` the
   compiler derives for a map whose keys or values have their own calls it.
 export def __mapHashBy
-  : [c] map(k, v), ([c] k -> int), ([c] v -> int) -> int
+  : [c] Map(k, v), ([c] k -> int), ([c] v -> int) -> int
   = { m, hashKey, hashValue ->
-    map.fold(
+    Map.fold(
       m
-      map.length(m)
+      Map.length(m)
       { acc, key, value -> int.bitXor(acc, __hashCombine(hashKey(key), hashValue(value))) }
     )
   }
 
 --| What the derived `toString` of a map calls: `m` as its literal is written, its entries in
-  square brackets in the order of [`map.toList`], each key and value written by `showKey` and
+  square brackets in the order of [`Map.toList`], each key and value written by `showKey` and
   `showValue` with ` => ` between them: `[tea => 3, cake => 1]`. The empty map is `[=>]`.
 export def __mapToString
-  : [c] map(k, v), ([c] k -> string), ([c] v -> string) -> string
+  : [c] Map(k, v), ([c] k -> string), ([c] v -> string) -> string
   = { m, showKey, showValue ->
-    match map.toList(m)
+    match Map.toList(m)
       | [] -> "[=>]"
       | entries -> __listToString(
         entries
@@ -1127,25 +1127,25 @@ export def __mapToString
 
 --| `m` with `key` holding `f` of what `m` holds for it, `#some(value)` or `#notFound`. A key `m`
   does not have is added.
-export def map.update
-  : [Eq(k), Hash(k), c] map(k, v), k, ([c] (#some(v) | #notFound) -> v) -> map(k, v)
+export def Map.update
+  : [Eq(k), Hash(k), c] Map(k, v), k, ([c] (#some(v) | #notFound) -> v) -> Map(k, v)
   = { m, key, f ->
-    map.insert(m, key, f(map.at(m, key)))
+    Map.insert(m, key, f(Map.at(m, key)))
   }
 
 --| The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
-  the value is `other`'s, as a later entry wins in `map.fromList`, so `defaults \map.union(overrides)`
+  the value is `other`'s, as a later entry wins in `Map.fromList`, so `defaults \map.union(overrides)`
   gives the overrides.
-export def map.union: [Eq(k), Hash(k)] map(k, v), map(k, v) -> map(k, v) = { m, other ->
-  insertAll(m, map.toList(other))
+export def Map.union: [Eq(k), Hash(k)] Map(k, v), Map(k, v) -> Map(k, v) = { m, other ->
+  insertAll(m, Map.toList(other))
 }
 
 --| `m` with each of `entries` inserted in turn, where `m` has the key already holding `combine` of
   its value and the entry's.
-def combineAll: [Eq(k), Hash(k), c] map(k, v), list((k, v)), ([c] v, v -> v) -> map(k, v) = {
+def combineAll: [Eq(k), Hash(k), c] Map(k, v), list((k, v)), ([c] v, v -> v) -> Map(k, v) = {
   | m, [], _ -> m
   | m, [(key, value), ...rest], combine ->
-    def combined = map.update(
+    def combined = Map.update(
       m
       key
       {
@@ -1157,18 +1157,18 @@ def combineAll: [Eq(k), Hash(k), c] map(k, v), list((k, v)), ([c] v, v -> v) -> 
     combineAll(combined, rest, combine)
 }
 
---| As `map.union`, but where both have a key the value is `combine` of `m`'s value and `other`'s.
-export def map.unionWith
-  : [Eq(k), Hash(k), c] map(k, v), map(k, v), ([c] v, v -> v) -> map(k, v)
+--| As `Map.union`, but where both have a key the value is `combine` of `m`'s value and `other`'s.
+export def Map.unionWith
+  : [Eq(k), Hash(k), c] Map(k, v), Map(k, v), ([c] v, v -> v) -> Map(k, v)
   = { m, other, combine ->
-    combineAll(m, map.toList(other), combine)
+    combineAll(m, Map.toList(other), combine)
   }
 
 -- Sets ------------------------------------------------------------------------------------------
 --
--- A `set(a)` holds each of its elements once. It is made with a literal, `set[1, 2, 3]`, with
--- `set.fromList([1, 2, 2, 3])`, or from `set.empty` with `set.insert`. Its elements need an `Eq` and a `Hash`, as a map's keys do.
--- Attached to `set`, so they are called as `set.contains(s, x)`, or as `s \contains(x)` when `s` is
+-- A `Set(a)` holds each of its elements once. It is made with a literal, `set[1, 2, 3]`, with
+-- `Set.fromList([1, 2, 2, 3])`, or from `Set.empty` with `Set.insert`. Its elements need an `Eq` and a `Hash`, as a map's keys do.
+-- Attached to `Set`, so they are called as `Set.contains(s, x)`, or as `s \contains(x)` when `s` is
 -- known to be a set. Sets are immutable: every function gives back a new set.
 --
 -- A set is held as the store of a map from each of its elements to `()`, built and read by the
@@ -1186,190 +1186,190 @@ def keysOnto: list((k, v)), list(k) -> list(k) = {
   | [(key, _), ...rest], acc -> keysOnto(rest, [key, ...acc])
 }
 
-export def set.empty: set(a) = __nanyx_set_of_store(#empty)
+export def Set.empty: Set(a) = __nanyx_set_of_store(#empty)
 
 --| The set of the elements of `xs`, each once.
-export def set.fromList: [Eq(a), Hash(a)] list(a) -> set(a) = { xs ->
-  list.fold(xs, set.empty, set.insert)
+export def Set.fromList: [Eq(a), Hash(a)] list(a) -> Set(a) = { xs ->
+  list.fold(xs, Set.empty, Set.insert)
 }
 
 --| The set of the elements of `xs`, each once. What a literal
   builds a set with, `set[1, 2]`, or `[1, 2]` where a set is expected.
-export def set.fromArray: [Eq(a), Hash(a)] array(a) -> set(a) = { xs ->
-  set.fromList(list.fromArray(xs))
+export def Set.fromArray: [Eq(a), Hash(a)] array(a) -> Set(a) = { xs ->
+  Set.fromList(list.fromArray(xs))
 }
 
 --| The set of the elements of `s`, pulled now, each once. It
   requires the contexts the sequence's steps do.
-export def set.fromSeq: [Eq(a), Hash(a), c] ([c] seq(a)) -> set(a) = { s ->
-  set.fromList(seq.toList(s))
+export def Set.fromSeq: [Eq(a), Hash(a), c] ([c] seq(a)) -> Set(a) = { s ->
+  Set.fromList(seq.toList(s))
 }
 
---| The set of what `block` emits, through [`Emit`]: `set.build { emit(1); emit(1) }` holds one `1`.
+--| The set of what `block` emits, through [`Emit`]: `Set.build { emit(1); emit(1) }` holds one `1`.
   The same as `list.build(block) \set.fromList`.
-export def set.build: [Eq(a), Hash(a), c] ([c, Emit(a)] () -> ()) -> set(a) = { block ->
-  set.fromList(list.build(block))
+export def Set.build: [Eq(a), Hash(a), c] ([c, Emit(a)] () -> ()) -> Set(a) = { block ->
+  Set.fromList(list.build(block))
 }
 
---| The elements of `s`, in the order of their hashes, as [`map.toList`] gives a map's keys: the same
+--| The elements of `s`, in the order of their hashes, as [`Map.toList`] gives a map's keys: the same
   for two sets with the same elements, however they were built, but not one a program should rely on.
-export def set.toList: set(a) -> list(a) = { s ->
+export def Set.toList: Set(a) -> list(a) = { s ->
   elementsOf(__nanyx_set_store(s))
 }
 
---| The elements of `s` as a sequence, in the order [`set.toList`] gives them.
-export def set.toSeq: set(a) -> seq(a) = { s ->
-  list.toSeq(set.toList(s))
+--| The elements of `s` as a sequence, in the order [`Set.toList`] gives them.
+export def Set.toSeq: Set(a) -> seq(a) = { s ->
+  list.toSeq(Set.toList(s))
 }
 
---| `f` called on each element of `s`, in the order [`set.toList`] gives them, until it gives
+--| `f` called on each element of `s`, in the order [`Set.toList`] gives them, until it gives
   something other than `#continue`, which is the result; `#done` when it reaches the end. A set is
   [`Iterable`] by it.
-export def set.loop: [k] set(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
-  list.loop(set.toList(s), f)
+export def Set.loop: [k] Set(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
+  list.loop(Set.toList(s), f)
 }
 
 --| Whether `s` holds `x`.
-export def set.contains: [Eq(a), Hash(a)] set(a), a -> bool = { s, x ->
+export def Set.contains: [Eq(a), Hash(a)] Set(a), a -> bool = { s, x ->
   isSome(findIn(__nanyx_set_store(s), x, hash(x), 0))
 }
 
 --| `s` with `x` added. A set that holds `x` is given back as it is.
-export def set.insert: [Eq(a), Hash(a)] set(a), a -> set(a) = { s, x ->
-  if set.contains(s, x)
+export def Set.insert: [Eq(a), Hash(a)] Set(a), a -> Set(a) = { s, x ->
+  if Set.contains(s, x)
     then s
     else __nanyx_set_of_store(insertedIn(__nanyx_set_store(s), x, hash(x), (), 0))
 }
 
 --| `s` without `x`. A set that does not hold `x` is given back as it is.
-export def set.remove: [Eq(a), Hash(a)] set(a), a -> set(a) = { s, x ->
+export def Set.remove: [Eq(a), Hash(a)] Set(a), a -> Set(a) = { s, x ->
   __nanyx_set_of_store(removedFrom(__nanyx_set_store(s), x, hash(x), 0))
 }
 
 --| The number of elements.
-export def set.length: set(a) -> int = { s ->
+export def Set.length: Set(a) -> int = { s ->
   storeLength(__nanyx_set_store(s))
 }
 
 --| Whether `s` has no elements.
-export def set.isEmpty: set(a) -> bool = { s ->
+export def Set.isEmpty: Set(a) -> bool = { s ->
   match __nanyx_set_store(s)
     | #empty -> true
     | _ -> false
 }
 
---| `step` applied to `acc` and each element of `s` in turn, in the order of [`set.toList`].
-export def set.fold: [c] set(a), b, ([c] b, a -> b) -> b = { s, acc, step ->
+--| `step` applied to `acc` and each element of `s` in turn, in the order of [`Set.toList`].
+export def Set.fold: [c] Set(a), b, ([c] b, a -> b) -> b = { s, acc, step ->
   foldStore(__nanyx_set_store(s), acc, { acc, x, _ -> step(acc, x) })
 }
 
---| [`set.fold`] that can stop part-way: `step` gives `#some(acc)` to go on to the next element,
+--| [`Set.fold`] that can stop part-way: `step` gives `#some(acc)` to go on to the next element,
   and anything else it gives ends the fold there and is its result, as it is. A fold that runs to the
   end gives `#some(acc)`. `step` isn't called again after it stops.
-export def set.foldWhile
-  : [c] set(a), b, ([c] b, a -> #some(b) | r) -> #some(b) | r
+export def Set.foldWhile
+  : [c] Set(a), b, ([c] b, a -> #some(b) | r) -> #some(b) | r
   = { s, acc, step ->
-    list.foldWhile(set.toList(s), acc, step)
+    list.foldWhile(Set.toList(s), acc, step)
   }
 
---| The elements of `s` combined with `f`, in the order of [`set.toList`], starting from the first: `set[1, 2, 3, 4, 5]
+--| The elements of `s` combined with `f`, in the order of [`Set.toList`], starting from the first: `set[1, 2, 3, 4, 5]
   \set.reduce { * }` is `#some(120)`, and an empty set, having no first element, gives `#empty`. To
-  start from another value, use [`set.fold`].
-export def set.reduce: [c] set(a), ([c] a, a -> a) -> #some(a) | #empty = { s, f ->
-  list.reduce(set.toList(s), f)
+  start from another value, use [`Set.fold`].
+export def Set.reduce: [c] Set(a), ([c] a, a -> a) -> #some(a) | #empty = { s, f ->
+  list.reduce(Set.toList(s), f)
 }
 
 --| The set of `f` of each element of `s`. Elements that `f` makes equal are kept once, where the
   first of them was.
-export def set.map: [Eq(b), Hash(b), c] set(a), ([c] a -> b) -> set(b) = { s, f ->
-  set.fromList(list.map(set.toList(s), f))
+export def Set.map: [Eq(b), Hash(b), c] Set(a), ([c] a -> b) -> Set(b) = { s, f ->
+  Set.fromList(list.map(Set.toList(s), f))
 }
 
 --| The elements of `s` that pass `keep`, in the same order.
-export def set.filter: [c] set(a), ([c] a -> bool) -> set(a) = { s, keep ->
+export def Set.filter: [c] Set(a), ([c] a -> bool) -> Set(a) = { s, keep ->
   __nanyx_set_of_store(
     chosenStore(__nanyx_set_store(s), { x, _ -> if keep(x) then #some() else #skip })
   )
 }
 
 --| The set of the values `f` gives as `#some`, leaving out the elements it gives `#skip` for: a
-  [`set.filter`] and a [`set.map`] in one walk. Values that come out equal are kept once, where the
+  [`Set.filter`] and a [`Set.map`] in one walk. Values that come out equal are kept once, where the
   first of them was.
-export def set.filterMap
-  : [Eq(b), Hash(b), c] set(a), ([c] a -> #some(b) | #skip) -> set(b)
+export def Set.filterMap
+  : [Eq(b), Hash(b), c] Set(a), ([c] a -> #some(b) | #skip) -> Set(b)
   = { s, f ->
-    set.fromList(list.filterMap(set.toList(s), f))
+    Set.fromList(list.filterMap(Set.toList(s), f))
   }
 
 --| The set of the values `f` emits for each element in turn, through [`Emit`], as in
   [`list.select`]. Values that come out equal are kept once, where the first of them was.
-export def set.select: [Eq(b), Hash(b), c] set(a), ([c, Emit(b)] a -> ()) -> set(b) = { s, f ->
-  set.fromList(list.select(set.toList(s), f))
+export def Set.select: [Eq(b), Hash(b), c] Set(a), ([c, Emit(b)] a -> ()) -> Set(b) = { s, f ->
+  Set.fromList(list.select(Set.toList(s), f))
 }
 
 --| Whether `test` holds for any element (so `false` for an empty set). It stops at the first element
   it holds for.
-export def set.any: [c] set(a), ([c] a -> bool) -> bool = { s, test ->
-  list.any(set.toList(s), test)
+export def Set.any: [c] Set(a), ([c] a -> bool) -> bool = { s, test ->
+  list.any(Set.toList(s), test)
 }
 
 --| Whether `test` holds for every element (so `true` for an empty set). It stops at the first
   element it fails for.
-export def set.all: [c] set(a), ([c] a -> bool) -> bool = { s, test ->
-  list.all(set.toList(s), test)
+export def Set.all: [c] Set(a), ([c] a -> bool) -> bool = { s, test ->
+  list.all(Set.toList(s), test)
 }
 
 --| An element of `s` that passes `test`, or `#notFound`. Which element, when several pass, is
   unspecified: a program should not rely on the order of a set's elements.
-export def set.find: [c] set(a), ([c] a -> bool) -> #some(a) | #notFound = { s, test ->
-  list.find(set.toList(s), test)
+export def Set.find: [c] Set(a), ([c] a -> bool) -> #some(a) | #notFound = { s, test ->
+  list.find(Set.toList(s), test)
 }
 
 --| A value `f` yields, running it on the elements of `s` in turn, or `#notFound` when it yields
   none: it stops at the first yield, as [`list.selectOne`] does. Which value, when `f` could yield
   for several elements, is unspecified: a program should not rely on the order of a set's elements.
-export def set.selectOne: [c, d] set(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound = { s, f ->
-  list.selectOne(set.toList(s), f)
+export def Set.selectOne: [c, d] Set(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound = { s, f ->
+  list.selectOne(Set.toList(s), f)
 }
 
 --| Whether `t` holds every element of `s`.
-export def set.isSubset: [Eq(a), Hash(a)] set(a), set(a) -> bool = { s, t ->
-  list.all(set.toList(s), { x -> set.contains(t, x) })
+export def Set.isSubset: [Eq(a), Hash(a)] Set(a), Set(a) -> bool = { s, t ->
+  list.all(Set.toList(s), { x -> Set.contains(t, x) })
 }
 
 --| Whether the sets `s` and `t` hold the same elements, as `same` compares two, whatever order they
   were added in. The `==` the compiler derives for a set calls it.
-export def __setEqualsBy: [c] set(a), set(a), ([c] a, a -> bool) -> bool = { s, t, same ->
-  def theirs = set.toList(t)
+export def __setEqualsBy: [c] Set(a), Set(a), ([c] a, a -> bool) -> bool = { s, t, same ->
+  def theirs = Set.toList(t)
 
-  if set.length(s) != list.length(theirs)
+  if Set.length(s) != list.length(theirs)
     then false
-    else list.all(set.toList(s), { x -> list.any(theirs, { y -> same(x, y) }) })
+    else list.all(Set.toList(s), { x -> list.any(theirs, { y -> same(x, y) }) })
 }
 
 --| The hash of the set `s` from its elements' hashes, as `hashElement` gives them, in no order, as
   [`__mapHashBy`] hashes a map.
-export def __setHashBy: [c] set(a), ([c] a -> int) -> int = { s, hashElement ->
-  set.fold(s, set.length(s), { acc, x -> int.bitXor(acc, hashElement(x)) })
+export def __setHashBy: [c] Set(a), ([c] a -> int) -> int = { s, hashElement ->
+  Set.fold(s, Set.length(s), { acc, x -> int.bitXor(acc, hashElement(x)) })
 }
 
 --| What the derived `toString` of a set calls: the elements of `s` as a list of them is written,
   each written by `show`: `[1, 2]`.
-export def __setToString: [c] set(a), ([c] a -> string) -> string = { s, show ->
-  __listToString(set.toList(s), show)
+export def __setToString: [c] Set(a), ([c] a -> string) -> string = { s, show ->
+  __listToString(Set.toList(s), show)
 }
 
 --| The elements of `s` and those of `t`.
-export def set.union: [Eq(a), Hash(a)] set(a), set(a) -> set(a) = { s, t ->
-  list.fold(set.toList(t), s, set.insert)
+export def Set.union: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a) = { s, t ->
+  list.fold(Set.toList(t), s, Set.insert)
 }
 
 --| The elements of `s` that `t` holds too.
-export def set.intersection: [Eq(a), Hash(a)] set(a), set(a) -> set(a) = { s, t ->
-  set.filter(s, { x -> set.contains(t, x) })
+export def Set.intersection: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a) = { s, t ->
+  Set.filter(s, { x -> Set.contains(t, x) })
 }
 
 --| The elements of `s` that `t` does not hold.
-export def set.difference: [Eq(a), Hash(a)] set(a), set(a) -> set(a) = { s, t ->
-  set.filter(s, { x -> not set.contains(t, x) })
+export def Set.difference: [Eq(a), Hash(a)] Set(a), Set(a) -> Set(a) = { s, t ->
+  Set.filter(s, { x -> not Set.contains(t, x) })
 }

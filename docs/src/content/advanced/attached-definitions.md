@@ -99,7 +99,7 @@ def b = Utf8String.shout("hi")
 def c = "hi" \shout
 ```
 
-`def Utf8String.shout` would be the same definition. The prelude writes its functions with the aliases: `int.fromString`, `list.map`, `map.at` and so on.
+`def Utf8String.shout` would be the same definition. The prelude writes its functions with the aliases: `int.fromString`, `list.map` and so on. `Map` and `Set` have no alias, so the prelude attaches `Map.at` and `Set.toList` to them by name.
 
 `Int`, `Float`, `Bool` and `String` are not types: `Int.fromString` is the error `NYX0114`, with a fix that writes `int`.
 

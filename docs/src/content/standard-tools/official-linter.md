@@ -335,14 +335,14 @@ The linter sees one module at a time, so a type that another module of the same 
 ```nanyx
 type FileFlag = #read | #write | #append
 
-def open: (string, options: set(FileFlag) = []) -> string = { path, options -> path }
+def open: (string, options: Set(FileFlag) = []) -> string = { path, options -> path }
 
 def log = open("app.log", options = [#append, #append]) -- Linter error: `#append` is in this set already, and a set holds it once
 ```
 
 A set holds each item once, so an item written twice in a [set literal](../stdlib/prelude-maps) is there once, and the second is usually a slip for another item. In a map literal, `["ada" => 36, "ada" => 37]`, a key written twice has one value, the later one, and the earlier entry is thrown away. The rule (`duplicateItems`) reports both, at the later item or key, and points at the one before it. It is an error by default.
 
-A square-bracket literal is a set's or a map's by its type, so the rule reports `[#append, #append]` where a `set` is expected, but not where a `list` is, which may hold an item twice. Only constants are compared: string, number and boolean literals, tags with no payload, and tags whose payload is a constant, such as `#small(1)`. Items that aren't constants, even the same name written twice, as in `[x, x]`, are never reported, since telling whether two of them are equal would take running the program. Items on either side of a spread are compared, but not the items of what is spread.
+A square-bracket literal is a set's or a map's by its type, so the rule reports `[#append, #append]` where a `Set` is expected, but not where a `list` is, which may hold an item twice. Only constants are compared: string, number and boolean literals, tags with no payload, and tags whose payload is a constant, such as `#small(1)`. Items that aren't constants, even the same name written twice, as in `[x, x]`, are never reported, since telling whether two of them are equal would take running the program. Items on either side of a spread are compared, but not the items of what is spread.
 
 Its fix in a set removes the later item. In a map, it removes the earlier entry, the one whose value is thrown away, so the map is what it was.
 

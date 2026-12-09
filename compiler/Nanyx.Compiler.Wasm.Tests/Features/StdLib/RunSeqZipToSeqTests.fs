@@ -3,7 +3,7 @@ module TranspilerWasmTests.Features.StdLib.RunSeqZipToSeq
 open Xunit
 open TranspilerWasmTestHelpers
 
-// `seq.zip` pairs two sequences, and `set.toSeq` and `map.toSeq` turn a set and a map into sequences (#1795).
+// `seq.zip` pairs two sequences, and `Set.toSeq` and `Map.toSeq` turn a set and a map into sequences (#1795).
 
 [<Fact>]
 let ``Run - seq.zip stops at the shorter sequence, and ends an endless one`` () =
@@ -47,19 +47,19 @@ def main = {
     runSource (source.ReplaceLineEndings "\n") |> assertRan "one\ntwo\nthree\n[(1, a), (2, b)]\n"
 
 [<Fact>]
-let ``Run - set.toSeq and map.toSeq give toList's elements in its order, and work in a for loop`` () =
+let ``Run - Set.toSeq and Map.toSeq give toList's elements in its order, and work in a for loop`` () =
     let source =
         """@entry
 def main = {
-  def s = set.fromList([3, 1, 3, 2])
+  def s = Set.fromList([3, 1, 3, 2])
   println(s \set.toSeq \seq.toList)
   println(s \set.toList)
   def m = ["b" => 2, "a" => 1, "b" => 3]
   println(m \map.toSeq \seq.toList)
   println(m \map.toList)
-  for set.toSeq(s) | x -> println(x)
-  for map.toSeq(m) | entry -> println("{entry.0}={entry.1}")
-  def empty: set(int) = []
+  for Set.toSeq(s) | x -> println(x)
+  for Map.toSeq(m) | entry -> println("{entry.0}={entry.1}")
+  def empty: Set(int) = []
   println(empty \set.toSeq \seq.toList)
 }
 """

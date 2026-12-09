@@ -36,7 +36,7 @@ def main = {
   println("[{string.join(["a", "b"], ",")}]")
   println("[{string.join(Array["c", "d"], ",")}]")
   println("[{string.join(seq.fromList(["e", "f"]), ",")}]")
-  println("[{string.join(set.fromList(["g"]), ",")}]")
+  println("[{string.join(Set.fromList(["g"]), ",")}]")
   println("[{string.join(Stack["h", "i"], ",")}]")
   println("[{string.concat(Array["j", "", "k"])}]")
   println("[{string.join(Array[], ",")}]")

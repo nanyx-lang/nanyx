@@ -357,7 +357,7 @@ let ``Run - a list taken from a tag a catch-all arm passed on keeps its elements
 type Game = (id: int, score: list(list(Score)))
 
 def won: list(Score) -> bool = { set ->
-  set.length >= 3
+  Set.length >= 3
 }
 
 def record: Game, string -> Game = { game, team ->

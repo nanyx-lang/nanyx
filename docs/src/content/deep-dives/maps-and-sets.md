@@ -1,6 +1,6 @@
 ---
 title: "Maps and sets"
-description: "How map(k, v) and set(a) are built"
+description: "How Map(k, v) and Set(a) are built"
 order: 8
 ---
 
@@ -13,22 +13,24 @@ the official linter's [`duplicateItems`](../standard-tools/official-linter#item-
 
 # How it works
 
-- **The types.** `map(k, v)` and `set(a)` are types the compiler knows, as it knows `list(a)`; `Map(k, v)` and
-  `Set(a)` are the same types, by their capitalised names (`Nanyx.Compiler/Maps.fs`, `Sets.fs` and
-  `BuiltinTypeNames.fs`).
+- **The types.** `Map(k, v)` and `Set(a)` are types the compiler knows, as it knows `list(a)`, by those names
+  (`Nanyx.Compiler/Maps.fs` and `Sets.fs`), which the prelude's functions are attached to. They have no lowercase
+  alias: `map` and `set` in a type or before a dot are `NYX0114`, with a fix that writes `Map` or `Set`
+  (`BuiltinTypeNames.fs`). A type's description still tags one `map` or `set` (`TypeValues.collectionDescriptions`):
+  that is the tag of a `match` on a type, not a type's name.
 - **Literals.** `[k => v, ...]` with no other expected type is a map: the parser makes it a call to the prelude's
   `__map` with the list of the entries as tuples, `__map([(k, v), ...])` (`MapSyntax` in
   `Nanyx.Parser/ExpressionSyntax.fs`), so the type checker and the backend see an ordinary call. A set literal, or a map
   literal of an expected type, goes through `fromArray` ([Syntax](../tour/collections#syntax)).
 - **Keys need `Eq` and `Hash`**, as [Hash(a)](../advanced/contexts#hasha) describes: the hash finds a key's place in
   the trie, and `==` tells apart keys whose hashes are the same.
-- **Calling a map is a lookup.** The type checker types `m(k)` as the call to `map.at` (`inferLookup` in
+- **Calling a map is a lookup.** The type checker types `m(k)` as the call to `Map.at` (`inferLookup` in
   `Infer.fs`, which reads a call of an array as `array.at` the same way) and records it in `ReadAs`, and `ExpressionRewrites.writeAsRead` writes it as that call for the backend.
   A call of a field that holds a function, `statement.setInt(position, value)`, is read the same way, as a block that
   keeps the field's value in a local and calls it (`FieldCalls`, [#1513](https://github.com/nanyx-lang/nanyx/issues/1513)).
 - **Representation.** A map is held as its *store*, a `__mapStore(k, v)`, and a set as a `__setStore(a)`. These are
   types only the prelude writes, and their `__` keeps them out of completion, hovers and the standard library's pages;
-  a map's type is always shown as `map(k, v)`. The shape of a store is defined once, by `Maps.storeOf` and
+  a map's type is always shown as `Map(k, v)`. The shape of a store is defined once, by `Maps.storeOf` and
   `Sets.storeOf` in `Nanyx.Compiler`, and every algorithm that builds or reads one is in the prelude,
   `stdlib/nanyx/prelude-maps.nyx`: whoever changes one changes the other. The prelude turns a map into its store and
   back through four intrinsics, `__nanyx_map_of_store`, `__nanyx_map_store`, `__nanyx_set_of_store` and
@@ -45,7 +47,7 @@ the official linter's [`duplicateItems`](../standard-tools/official-linter#item-
   shares the rest.
 - **One trie for one set of keys.** The root is a node, or `#empty`. A node below it has two buckets or nodes or more, or
   one node, as inserting two keys whose hashes agree on more bits makes; a node left with one bucket alone by a remove,
-  or by `map.filter`, is that bucket in the node above instead. The
+  or by `Map.filter`, is that bucket in the node above instead. The
   keys in a bucket are in the compiler's own order of their structure, which the backend has for every type
   a key can be (`CoreIrOrdering.fs`): tags by their numbers and then their payloads, and a recursive type as what it is
   made of, though neither has an `Ord`, so `<` on them is still an error. So the same keys make the same trie however
@@ -53,11 +55,11 @@ the official linter's [`duplicateItems`](../standard-tools/official-linter#item-
   five above those, and so on. That order is not one a program can rely on, and the docs call it unspecified. A tag's
   number, and so its hash too, is the program's own: the order is the same throughout a run, but not from one program to
   another, and nothing may rely on it beyond a run.
-- **A recursive type can hold a map of itself**, as `type Json = ... | #object(map(string, Json))` does: the map's
+- **A recursive type can hold a map of itself**, as `type Json = ... | #object(Map(string, Json))` does: the map's
   store is a recursive type inside the other, and the backend's `IrSelf` says which of the recursive types around it
   it stands for (`CoreIr.fs`).
 - **The compiler reads a map only through the prelude.** It reads a map's entries or a set's elements through the
-  prelude's `map.toList` and `set.toList` (`Maps.toList` and `Sets.toList`), which linking always keeps, as `dbg`
+  prelude's `Map.toList` and `Set.toList` (`Maps.toList` and `Sets.toList`), which linking always keeps, as `dbg`
   does (`CoreIrLowerDbg.fs`), but for a `for` loop, which walks the store's trie itself and hands the body the entries
   its buckets hold, borrowed, making nothing ([#2661](https://github.com/nanyx-lang/nanyx/issues/2661)): the
   backend's `OverStore` loop source (`StoreWalk` in `CoreIr.fs`, its code in `CoreIrEmitStoreWalk.fs`) goes into
@@ -84,6 +86,6 @@ the official linter's [`duplicateItems`](../standard-tools/official-linter#item-
   nothing solves in a derived comparison, as the element of an empty list's type, holds no value, so it is compared as
   `()`, which the backend makes it (`ContextInstances.derivedComparison`,
   [#2522](https://github.com/nanyx-lang/nanyx/issues/2522)). A map or a set has no order: `<` on one is an error.
-- **A call that needs `Eq` of a type with variables in it**, such as `list.distinct` on a `list(set(a))` inside a
+- **A call that needs `Eq` of a type with variables in it**, such as `list.distinct` on a `list(Set(a))` inside a
   function that requires `[Eq(a)]`, is passed the derived `==` as a closure over the `Eq(a)` the function was given
   ([#630](https://github.com/nanyx-lang/nanyx/issues/630)).

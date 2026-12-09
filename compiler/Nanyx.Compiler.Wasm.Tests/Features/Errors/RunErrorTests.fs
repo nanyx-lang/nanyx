@@ -183,7 +183,7 @@ dbg(apply { v -> v + 10 })
     Assert.DoesNotContain("Runtime error", outcome.StandardError)
 
 [<Fact>]
-let ``Run - a lambda with a deferred error that map.update calls reports it (#3462)`` () =
+let ``Run - a lambda with a deferred error that Map.update calls reports it (#3462)`` () =
     let source =
         normalized """def m = ["a" => 1]
 

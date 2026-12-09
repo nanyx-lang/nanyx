@@ -550,7 +550,7 @@ export def seq.distinct: [Eq(a)] ([c] seq(a)) -> [c] seq(a) = { s ->
 
 --| The elements of `s` whose key is not in `seen`, each the first with its key.
 def seq.distinctByAfter
-  : [Eq(b), Hash(b)] ([c] seq(a)), ([d] a -> b), set(b) -> [c, d] seq(a)
+  : [Eq(b), Hash(b)] ([c] seq(a)), ([d] a -> b), Set(b) -> [c, d] seq(a)
   = { s, key, seen ->
     Sequence(
       next = {
@@ -558,10 +558,10 @@ def seq.distinctByAfter
           | #next(x, rest) ->
             def k = key(x)
 
-            if set.contains(seen, k) then
+            if Set.contains(seen, k) then
               def more = seq.distinctByAfter(rest, key, seen)
               more.next()
-            else #next(x, seq.distinctByAfter(rest, key, set.insert(seen, k)))
+            else #next(x, seq.distinctByAfter(rest, key, Set.insert(seen, k)))
           | #done -> #done
       }
     )
@@ -572,7 +572,7 @@ def seq.distinctByAfter
 export def seq.distinctBy
   : [Eq(b), Hash(b)] ([c] seq(a)), ([d] a -> b) -> [c, d] seq(a)
   = { s, key ->
-    seq.distinctByAfter(s, key, set.empty)
+    seq.distinctByAfter(s, key, Set.empty)
   }
 
 --| The sequence of `count` elements whose element at each position is `f` applied to the position:

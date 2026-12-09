@@ -17,12 +17,12 @@ let ``Run - a def named map, list or string leaves the type's attached definitio
 def list: int -> int = { x -> x + 1 }
 def string: int -> int = { x -> x + 2 }
 
-def empty: map(string, int) = Map.empty
-def none: () -> map(string, int) = { map.empty }
+def empty: Map(string, int) = Map.empty
+def none: () -> Map(string, int) = { Map.empty }
 
 println(list.groupBy([1, 2, 3], { x -> x % 2 }))
 println(map(4) + list(4) + string(4))
-println((empty \map.length) + map.length(none()))
+println((empty \map.length) + Map.length(none()))
 println(list.length([1, 2]) + string.length("abc"))
 """
     |> assertRan "[0 => [2], 1 => [1, 3]]\n15\n0\n5\n"

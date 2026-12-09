@@ -42,9 +42,9 @@ let ``A top-level def named as a built-in type leaves the type's definitions alo
     // #1841: only a local value of the type's name is read as the value.
     let typed =
         compileClean (normalized """def map: int -> int = { x -> x }
-def empty: map(string, int) = Map.empty
-def alsoEmpty: map(string, int) = map.empty
-def size = map.length(empty)""")
+def empty: Map(string, int) = Map.empty
+def alsoEmpty: Map(string, int) = Map.empty
+def size = Map.length(empty)""")
     Assert.Equal(TyPrimitive "int", typed.Types.["size"])
 
 [<Fact>]
@@ -61,7 +61,7 @@ def e = Utf8String.toString("ab")
 def g: List(Utf8String) = ["x"]
 def f = List.map
 def m: Map(string, int) = ["a" => 1]
-def s: Set(int) = set.fromList([1])"""
+def s: Set(int) = Set.fromList([1])"""
     Assert.Equal(TyPrimitive "string", typed.Types.["a"])
     Assert.Equal(TyPrimitive "string", typed.Types.["c"])
     Assert.Equal(TyFunc(TyPrimitive "string", TyPrimitive "string", []), typed.Types.["string.shout"])
@@ -131,6 +131,35 @@ let ``An error for Int is the only one when the alias would check`` () =
     let diagnostic = Assert.Single(result.Diagnostics)
     Assert.Equal(DiagnosticCodes.NotABuiltInType.Code, diagnostic.Code)
     Assert.Equal("A built-in type's name is in lower case: write 'int'", diagnostic.Message)
+
+[<Fact>]
+let ``map and set are not types, and the fix writes Map or Set`` () =
+    let source =
+        """def Map.twice = { (m: Map(string, int)) -> m }
+def map.size = { (m: Map(string, int)) -> Map.length(m) }
+def m: map(string, int) = ["a" => 1]
+def s: set(int) = [1]
+def e = set.fromList([1])""".ReplaceLineEndings "\n"
+    Assert.Equal<(string * string) list>(
+        [ "map", source.Replace("def map.size", "def Map.size")
+          "map", source.Replace(": map(string, int) =", ": Map(string, int) =")
+          "set", source.Replace(": set(int)", ": Set(int)")
+          "set", source.Replace("set.fromList", "Set.fromList") ],
+        notTypes source)
+    let diagnostic = Assert.Single((Compiler.compile "def s: set(int) = [1]").Diagnostics)
+    Assert.Equal(DiagnosticCodes.NotABuiltInType.Code, diagnostic.Code)
+    Assert.Equal("The built-in type is written 'Set', not 'set'", diagnostic.Message)
+
+[<Fact>]
+let ``Map and Set are what the compiler works with and prints`` () =
+    let typed = compileClean "def m: Map(string, int) = [\"a\" => 1]\ndef s: Set(int) = [1]"
+    Assert.Equal("Map(string, int)", Unifier.typeText Map.empty typed.Types.["m"])
+    Assert.Equal("Set(int)", Unifier.typeText Map.empty typed.Types.["s"])
+
+[<Fact>]
+let ``A value named map or set is the value before a dot`` () =
+    compileClean "def size = { (set: Set(int)) -> set.length }\ndef keys = { (map: Map(string, int)) -> map.length }" |> ignore
+    compileClean "def map = (length = 2)\ndef n = map.length" |> ignore
 
 [<Fact>]
 let ``unit and Unit are not types, and the fix writes ()`` () =

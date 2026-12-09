@@ -9,8 +9,8 @@ let ``Run - maps with the same entries are equal, whatever order they were added
         []
         [ """["a" => 1, "b" => 2] == ["b" => 2, "a" => 1]"""
           """["a" => 1, "b" => 2] != ["b" => 2, "a" => 1]"""
-          """map.insert(map.insert(map.empty, "x", 1), "y", 2) == map.insert(map.insert(map.empty, "y", 2), "x", 1)"""
-          """map.remove(["a" => 1, "b" => 2], "a") == ["b" => 2]"""
+          """Map.insert(Map.insert(Map.empty, "x", 1), "y", 2) == Map.insert(Map.insert(Map.empty, "y", 2), "x", 1)"""
+          """Map.remove(["a" => 1, "b" => 2], "a") == ["b" => 2]"""
           """[s => 1] == ["aa" => 1]""" ]
     |> runSource
     |> assertRan "T\nF\nT\nT\nT\n"
@@ -28,18 +28,18 @@ let ``Run - maps that differ in one value or one key are not equal`` () =
 [<Fact>]
 let ``Run - maps of different sizes are not equal`` () =
     comparing
-        [ """def none: map(string, int) = map.empty""" ]
+        [ """def none: Map(string, int) = Map.empty""" ]
         [ """["a" => 1, "b" => 2] == ["a" => 1]"""
           """["a" => 1] == ["a" => 1, "b" => 2]"""
           """none == ["a" => 1]"""
-          """none == map.remove(["a" => 1], "a")""" ]
+          """none == Map.remove(["a" => 1], "a")""" ]
     |> runSource
     |> assertRan "F\nF\nF\nT\n"
 
 [<Fact>]
 let ``Run - nested maps, and records and lists that hold maps, compare the maps by their entries`` () =
     comparing
-        [ """type Shop = (name: string, prices: map(string, int))""" ]
+        [ """type Shop = (name: string, prices: Map(string, int))""" ]
         [ """["x" => ["a" => 1, "b" => 2]] == ["x" => ["b" => 2, "a" => 1]]"""
           """["x" => ["a" => 1, "b" => 2]] == ["x" => ["b" => 3, "a" => 1]]"""
           """Shop(name = "s", prices = ["t" => 1, "c" => 2]) == Shop(name = "s", prices = ["c" => 2, "t" => 1])"""
@@ -65,7 +65,7 @@ let ``Run - a map's values are compared by their own ==`` () =
 let ``Run - a function that requires Eq compares maps by their entries`` () =
     comparing
         [ """def same: [Eq(a)] a, a -> bool = { x, y -> x == y }"""
-          """def sameMaps: [Eq(k), Eq(v)] map(k, v), map(k, v) -> bool = { m, n -> m == n }""" ]
+          """def sameMaps: [Eq(k), Eq(v)] Map(k, v), Map(k, v) -> bool = { m, n -> m == n }""" ]
         [ """same(["a" => 1, "b" => 2], ["b" => 2, "a" => 1])"""
           """sameMaps(["a" => 1, "b" => 2], ["b" => 2, "a" => 1])"""
           """sameMaps(["a" => 1], ["a" => 2])"""
@@ -77,19 +77,19 @@ let ``Run - a function that requires Eq compares maps by their entries`` () =
 let ``Run - sets with the same elements are equal, whatever order they were added in`` () =
     comparing
         []
-        [ """set.fromList([1, 2, 3]) == set.fromList([3, 2, 1])"""
-          """set.fromList([1, 2, 3]) == set.fromList([3, 2])"""
-          """set.fromList([1, 2]) == set.fromList([1, 3])"""
-          """set.fromList([s]) == set.insert(set.empty, "aa")"""
-          """[set.fromList([1, 2])] == [set.fromList([2, 1])]""" ]
+        [ """Set.fromList([1, 2, 3]) == Set.fromList([3, 2, 1])"""
+          """Set.fromList([1, 2, 3]) == Set.fromList([3, 2])"""
+          """Set.fromList([1, 2]) == Set.fromList([1, 3])"""
+          """Set.fromList([s]) == Set.insert(Set.empty, "aa")"""
+          """[Set.fromList([1, 2])] == [Set.fromList([2, 1])]""" ]
     |> runSource
     |> assertRan "T\nF\nF\nT\nT\n"
 
 [<Fact>]
 let ``Run - comparing maps and sets built at run time frees everything they hold`` () =
     let source =
-        """def build: list(string) -> map(string, list(string)) = { names ->
-  list.fold(names, map.empty, { m, name -> map.insert(m, name ++ "!", [name, name ++ name]) })
+        """def build: list(string) -> Map(string, list(string)) = { names ->
+  list.fold(names, Map.empty, { m, name -> Map.insert(m, name ++ "!", [name, name ++ name]) })
 }
 
 def describe = { b -> if b then "same" else "different" }
@@ -101,7 +101,7 @@ def main = {
   def c = build(["z", "x"])
   println(describe(a == b))
   println(describe(a == c))
-  println(describe(set.fromList(map.keys(a)) == set.fromList(map.keys(b))))
+  println(describe(Set.fromList(Map.keys(a)) == Set.fromList(Map.keys(b))))
 }
 """
     source.ReplaceLineEndings "\n"
@@ -113,15 +113,15 @@ let ``Run - a map or a set beside a type nothing settles, as in a recursive type
     // The defs write no types, so an empty map or list in them leaves a variable nothing solves, which holds no value:
     // the map beside it is still compared by its entries, not by the order they were added in (#2522).
     comparing
-        [ """type Node = #node(int, map(int, Node))"""
-          """type Rec = #rec(map(int, string), list(Rec))"""
-          """type Sets = #sets(set(int), list(Sets))"""
-          """def leaf = #node(0, map.empty)""" ]
-        [ """#node(1, map.empty \map.insert(1, leaf) \map.insert(2, leaf)) == #node(1, map.empty \map.insert(2, leaf) \map.insert(1, leaf))"""
-          """#node(1, map.empty \map.insert(1, leaf)) == #node(1, map.empty \map.insert(2, leaf))"""
-          """#rec(map.empty \map.insert(1, "a") \map.insert(2, "b"), []) == #rec(map.empty \map.insert(2, "b") \map.insert(1, "a"), [])"""
-          """#sets(set.empty \set.insert(1) \set.insert(2), []) == #sets(set.empty \set.insert(2) \set.insert(1), [])"""
-          """(map.empty \map.insert(1, "a") \map.insert(2, "b"), []) == (map.empty \map.insert(2, "b") \map.insert(1, "a"), [])""" ]
+        [ """type Node = #node(int, Map(int, Node))"""
+          """type Rec = #rec(Map(int, string), list(Rec))"""
+          """type Sets = #sets(Set(int), list(Sets))"""
+          """def leaf = #node(0, Map.empty)""" ]
+        [ """#node(1, Map.empty \map.insert(1, leaf) \map.insert(2, leaf)) == #node(1, Map.empty \map.insert(2, leaf) \map.insert(1, leaf))"""
+          """#node(1, Map.empty \map.insert(1, leaf)) == #node(1, Map.empty \map.insert(2, leaf))"""
+          """#rec(Map.empty \map.insert(1, "a") \map.insert(2, "b"), []) == #rec(Map.empty \map.insert(2, "b") \map.insert(1, "a"), [])"""
+          """#sets(Set.empty \set.insert(1) \set.insert(2), []) == #sets(Set.empty \set.insert(2) \set.insert(1), [])"""
+          """(Map.empty \map.insert(1, "a") \map.insert(2, "b"), []) == (Map.empty \map.insert(2, "b") \map.insert(1, "a"), [])""" ]
     |> runSource
     |> assertRan "T\nF\nT\nT\nT\n"
 
@@ -130,15 +130,15 @@ let ``Run - equal maps and sets have the same hash, however they were built, and
     comparing
         [ """def a = ["x" => 1, "y" => 2, "z" => 3]"""
           """def b = ["z" => 3, "w" => 9, "x" => 1] \map.remove("w") \map.insert("y", 2)"""
-          """def p: set(int) = [1, 2, 3]"""
-          """def q: set(int) = [3, 2, 1]"""
+          """def p: Set(int) = [1, 2, 3]"""
+          """def q: Set(int) = [3, 2, 1]"""
           """def byMap = [a => "first"]"""
           """def bySet = [p => "first"]""" ]
         [ """__hashOf(a) == __hashOf(b)"""
           """__hashOf(p) == __hashOf(q)"""
           """byMap(b) == #some("first")"""
           """bySet(q) == #some("first")"""
-          """set.fromList([a, b]) \set.length == 1"""
+          """Set.fromList([a, b]) \set.length == 1"""
           """__hashOf(a) == __hashOf(a \map.insert("q", 4))""" ]
     |> runSource
     |> assertRan "T\nT\nT\nT\nT\nF\n"
@@ -160,7 +160,7 @@ let ``Run - a map whose keys have their own == and hash is compared and hashed t
 [<Fact>]
 let ``Run - maps built in different orders are equal inside records, lists and nominal types, through list.contains and a local function`` () =
     comparing
-        [ """type Holder = protected (counts: map(string, int))"""
+        [ """type Holder = protected (counts: Map(string, int))"""
           """def a = ["x" => 1, "y" => 2, "z" => 3]"""
           """def b = ["z" => 3, "y" => 2, "x" => 1]"""
           """def same = { p, q -> p == q }""" ]

@@ -1258,8 +1258,10 @@ To fix it, rename or remove one of the definitions.
 
 # NYX0114: Not a built-in type
 
-A type is written `Int`, `Float`, `Bool`, `Char` or `String`, or `unit` or `Unit`. Those are not types: the built-in types
-are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), and the type of `()` is written `()`. An editor offers to write the right name.
+A type is written `Int`, `Float`, `Bool`, `Char` or `String`, `map` or `set`, or `unit` or `Unit`. Those are not types:
+the built-in types are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), `Map` and `Set`, and the type of
+`()` is written `()`. `map` and `set` are an error before a dot too, as in `map.fromList`. An editor offers to write the
+right name.
 
 ```nanyx
 def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: write 'int'
@@ -1269,7 +1271,11 @@ def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: w
 def nothing: unit -> int = { _ -> 0 }  -- error NYX0114: The type of `()` is written '()', not 'unit'
 ```
 
-To fix it, write the type in lower case, or write `()`.
+```nanyx
+def seen: set(int) = []  -- error NYX0114: The built-in type is written 'Set', not 'set'
+```
+
+To fix it, write the type as the error says, or write `()`.
 
 # NYX0115: Initialisation cycle
 
@@ -1554,7 +1560,7 @@ An operation needs a context that the type of its value does not have: two value
 type has no order, are compared with `==` but contain functions, or are used as a map's keys but cannot be hashed.
 Where the type is a type variable of the definition, the message says which context to add to its type, and an
 editor offers to add it. The headline names the context with the type it's needed at, as in
-`Missing context 'Ord(map(string, int))'` or `Missing context 'ToString(Point)'`.
+`Missing context 'Ord(Map(string, int))'` or `Missing context 'ToString(Point)'`.
 
 ```nanyx
 def less = ["a" => 1] < ["a" => 1]  -- error NYX0205: 'map(string, int)' cannot be ordered with <: maps have no order

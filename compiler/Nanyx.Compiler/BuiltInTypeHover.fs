@@ -23,8 +23,8 @@ let private descriptions : Map<string, string * string> =
       Chars.name, $"type {Chars.name}", $"One Unicode scalar value, written `'a'`. See {types}."
       "unit", "type ()", $"The type of `()`, the value that says nothing. See {types}."
       Lists.typeName, $"type {Lists.typeName}(a)", $"The built-in list type, also written `List`: `List(int)` is `list(int)`, the same type. See {types}."
-      Maps.typeName, $"type {Maps.typeName}(k, v)", $"The built-in map type, also written `Map`. See {types}."
-      Sets.typeName, $"type {Sets.typeName}(a)", $"The built-in set type, also written `Set`. See {types}."
+      Maps.typeName, $"type {Maps.typeName}(k, v)", $"The built-in map type. See {types}."
+      Sets.typeName, $"type {Sets.typeName}(a)", $"The built-in set type. See {types}."
       Arrays.typeName, $"type {Arrays.typeName}(a)", $"The built-in array type, also written `Array`. See {types}." ]
     @ (SizedInteger.all |> List.map sizedInteger)
     |> List.map (fun (name, written, note) -> name, (written, note))

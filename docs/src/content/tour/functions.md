@@ -380,7 +380,7 @@ The function given to `r.build` must give a value of whichever field it is given
 Any value with a function type can be called like a function. A [map](../stdlib/prelude-maps) can be called too, and calling it is a lookup, which gives `#some(v) | #notFound`:
 
 ```nanyx
-def dict: map(string, string) =
+def dict: Map(string, string) =
   ["Hello" => "Bonjour", "Goodbye" => "Au revoir"]
 
 println(dict("Hello")) -- #some(Bonjour)

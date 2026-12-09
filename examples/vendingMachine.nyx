@@ -2,7 +2,7 @@ module vendingMachine
 
 type Item = (price: int, count: int)
 
-type Machine = (inventory: map(string, Item), coinsDeposited: int)
+type Machine = (inventory: Map(string, Item), coinsDeposited: int)
 
 export type VendError = #invalidSelection | #outOfStock | #insufficientFunds(int) -- how many more coins are needed
 
@@ -31,7 +31,7 @@ export def Machine.vend: Machine, string -> #some(Machine) | VendError = { machi
         #some(
           machine with (
             coinsDeposited = machine.coinsDeposited - item.price
-            inventory = machine.inventory \map.insert(name, item with (count = item.count - 1))
+            inventory = machine.inventory \Map.insert(name, item with (count = item.count - 1))
           )
         )
 }
