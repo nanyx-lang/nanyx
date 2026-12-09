@@ -308,11 +308,26 @@ def stepsUpTo: [Offset(a), Ord(a)] a, delta, int, Bound(a) -> seq(a) = { first, 
   )
 }
 
+-- The values `offset(first, scale(step, n))` from `n` on, up to the `last`th, which is never past the
+-- end, so none past it is worked out.
+def stepsTo: [Offset(a)] a, delta, int, int -> seq(a) = { first, step, n, last ->
+  Sequence(
+    next = {
+      if n > last then #done else
+        def x = offset(first, scale(step, n))
+
+        #next(x, if n == last then seq.empty() else stepsTo(first, step, n + 1, last))
+    }
+  )
+}
+
 --| The values of `i` in steps of `step` from its start: `day \by(15min)` is every quarter of an
   hour of an interval of instants, `day`, and `(0.0..1.0) \by(0.1)` is eleven
-  floats. The `n`th value is the start moved by `step` taken `n` times, so floats don't drift. A
-  start left out is stepped past. A step that doesn't move forward crashes, as does an interval
-  with no start.
+  floats. The `n`th value is the start moved by `step` taken `n` times, so floats don't drift, and
+  an interval with an end stops at the last value at or before it, without working out one past
+  it ([`Offset`]'s `stepsWithin`), so it doesn't overflow at the end of its type's range. A start
+  left out is stepped past. A step that doesn't move forward, NaN among them, crashes, as does an
+  interval with no start.
 export def Interval.by: [Offset(a)] Interval(a), delta -> seq(a) = { i, step ->
   def first, skipped =
     match i.start
@@ -320,7 +335,20 @@ export def Interval.by: [Offset(a)] Interval(a), delta -> seq(a) = { i, step ->
       | #excluding(s) -> (s, 1)
       | #open -> crash("An interval with no start can't be counted through: give it a start")
 
-  if offset(first, step) <= first
-    then crash("Interval.by needs a step that moves forward")
-    else stepsUpTo(first, step, skipped, i.end)
+  def next = offset(first, step)
+
+  -- A NaN step moves to a value that `compare` may still order after the start, but that isn't one
+  -- step from it.
+  if not (next > first) or stepsWithin(first, step, next) != 1 then crash(
+    "Interval.by needs a step that moves forward"
+  ) else
+    match i.end
+      | #open -> stepsUpTo(first, step, skipped, i.end)
+      | #including(e) -> stepsTo(first, step, skipped, stepsWithin(first, step, e))
+      | #excluding(e) ->
+        def last = stepsWithin(first, step, e)
+
+        if last >= 0 and not (offset(first, scale(step, last)) < e)
+          then stepsTo(first, step, skipped, last - 1)
+          else stepsTo(first, step, skipped, last)
 }

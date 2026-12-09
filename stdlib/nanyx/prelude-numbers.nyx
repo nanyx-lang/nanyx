@@ -66,10 +66,19 @@ export context Sub(a) = (delta: type, `-`: (a, a) -> delta)
 export context Negate(a) = (negate: a -> a)
 
 --| The values of type `a` that a difference moves: `offset(x, d)` is `x` moved by `d`, a `delta`,
-  and `scale(d, n)` is `d` taken `n` times. A number is moved by a number and an `Instant` by a
-  `Time`, so an interval of either can be counted through in steps. A type gets one by attaching
-  the two members, `def Day.offset = ...` and `def Day.scale = ...`.
-export context Offset(a) = (delta: type, offset: (a, delta) -> a, scale: (delta, int) -> delta)
+  `scale(d, n)` is `d` taken `n` times, and `stepsWithin(x, d, limit)`, for a `d` that moves
+  forward, is how many whole steps of `d` from `x` stay at or before `limit`: the largest `n` with
+  `offset(x, scale(d, n))` at or before it, or -1 when `limit` is before `x`. It is worked out
+  without moving past `limit`, so it can't overflow where the values in between don't. A number is
+  moved by a number and an `Instant` by a `Time`, so an interval of either can be counted through in
+  steps. A type gets one by attaching the three members, `def Day.offset = ...`,
+  `def Day.scale = ...` and `def Day.stepsWithin = ...`.
+export context Offset(a) = (
+  delta: type
+  offset: (a, delta) -> a
+  scale: (delta, int) -> delta
+  stepsWithin: (a, delta, a) -> int
+)
 
 --| The numbers of type `a`: [`Add`]'s, [`Sub`]'s and [`Negate`]'s members, and `x * y`, `x / y`,
   `x // y` and `x % y`. In a function whose type requires it, any other integer literal beside a
@@ -132,6 +141,23 @@ export def int.offset: int, int -> int = { n, d ->
 --| `d` taken `times` times: `d * times`.
 export def int.scale: int, int -> int = { d, times ->
   d * times
+}
+
+--| How many whole steps of `d`, above 0, from `x` stay at or before `limit`: `(limit - x) // d`,
+  or -1 when `limit` is before `x`. It is worked out in two parts when `x` is negative and `limit`
+  isn't, so that it doesn't overflow however far apart they are, and it is `int.maxValue` when the
+  steps are more than that. `int`'s [`Offset`].
+export def int.stepsWithin: int, int, int -> int = { x, d, limit ->
+  if limit < x
+    then -1
+    else if x >= 0 or limit < 0 then (limit - x) // d else
+      -- `limit - x` is `limit + below + 1`, and neither `limit` nor `below` overflows.
+      def below = -1 - x
+      def carry = if limit % d >= d - 1 - below % d then 1 else 0
+      def whole = limit // d
+      def rest = below // d
+
+      if whole > int.maxValue - rest - carry then int.maxValue else whole + rest + carry
 }
 
 --| `x` times `y`.
@@ -233,6 +259,20 @@ export def float.offset: float, float -> float = { x, d ->
 --| `d` taken `times` times: `d * times`, so a step taken ten times is ten steps, with one rounding.
 export def float.scale: float, int -> float = { d, times ->
   d * int.toFloat(times)
+}
+
+--| How many whole steps of `d`, above 0, from `x` stay at or before `limit`, the `n`th step at
+  `x + d * n`, as [`float.offset`] and [`float.scale`] work it out; -1 when `limit` is before `x`,
+  and `int.maxValue` when the steps are more than that. `float`'s [`Offset`].
+export def float.stepsWithin: float, float, float -> int = { x, d, limit ->
+  if limit < x then -1 else
+    match float.tryToInt((limit - x) / d, #floor)
+      | #outOfRange -> int.maxValue
+      | #some(n) ->
+        -- The quotient is rounded, so the step it gives, or the one after, may be on the other side.
+        if n > 0 and x + d * int.toFloat(n) > limit
+          then n - 1
+          else if n < int.maxValue and x + d * int.toFloat(n + 1) <= limit then n + 1 else n
 }
 
 --| `x` times `y`.
