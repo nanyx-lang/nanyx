@@ -841,10 +841,7 @@
     i32.const 12
     call $__nanyx_record_set_i64
     local.set $p
-    i32.const 1
-    (if (result i32)
-      (then
-        local.get $p
+    local.get $p
       i32.load offset=8
         local.set $__field_name_15
     local.get $p
@@ -971,11 +968,6 @@
     local.get $__owned_7
     call $__nanyx_drop_string
     i32.const 0
-      )
-      (else
-        unreachable
-      )
-    )
   )
   (export "main" (func $main))
 

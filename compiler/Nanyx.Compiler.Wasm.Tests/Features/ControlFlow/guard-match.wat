@@ -11,15 +11,7 @@
         i64.const 1
       )
       (else
-        i32.const 1
-    (if (result i64)
-      (then
         i64.const 0
-      )
-      (else
-        unreachable
-      )
-    )
       )
     )
   )
@@ -34,15 +26,7 @@
         i64.const 1
       )
       (else
-        i32.const 1
-    (if (result i64)
-      (then
         i64.const 0
-      )
-      (else
-        unreachable
-      )
-    )
       )
     )
   )

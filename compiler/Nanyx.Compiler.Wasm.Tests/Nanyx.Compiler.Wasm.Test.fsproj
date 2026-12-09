@@ -231,6 +231,7 @@
     <Compile Include="Features\Matching\RunRangePatternTests.fs" />
     <Compile Include="Features\Matching\RunIsExpressionTests.fs" />
     <Compile Include="Features\Matching\TagArmTests.fs" />
+    <Compile Include="Features\Matching\MatchArmTests.fs" />
     <Compile Include="Features\Memory\DropFunctionTests.fs" />
     <Compile Include="Features\Memory\ArrayLoopTests.fs" />
     <Compile Include="Features\Memory\ReferenceCountingTests.fs" />
