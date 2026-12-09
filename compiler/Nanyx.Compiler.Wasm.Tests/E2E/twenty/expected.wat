@@ -727,7 +727,8 @@
   (data (i32.const 268) "\00\00\00\00\04\00\00\00[9] \00\00\00\00")
   (data (i32.const 284) "\00\00\00\00\09\00\00\00xString: \00\00\00")
   (data (i32.const 304) "\00\00\00\00\0b\00\00\00, yString: \00")
-  (data (i32.const 324) "\00\00\00\00\04\00\00\00fake\00\00\00\00")
+  (data (i32.const 324) "\00\00\00\00\1c\00\00\00xString: fake, yString: fake\00\00\00\00")
+  (data (i32.const 364) "\00\00\00\00\04\00\00\00fake\00\00\00\00")
 
   (func $compareStrings__int__string (param $x_i64 i64) (param $y i32) (param $__ctx_Describe_a_describe i32) (param $__ctx_Describe_b_describe i32) (result i32) (local $xString i32) (local $yString i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32)
     local.get $__ctx_Describe_a_describe
@@ -775,47 +776,24 @@
     call $__nanyx_drop_string
   )
 
-  (func $main (result i32) (local $y__in1 i32) (local $xString__in1 i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32)
-    i32.const 332
-    local.set $y__in1
-    i32.const 332
-    local.set $xString__in1
+  (func $main (result i32) (local $__owned_0 i32)
     i32.const 276
-    i32.const 292
-    local.get $xString__in1
-    i32.const 312
-    local.get $y__in1
-    call $__nanyx_string_concat
-    local.tee $__owned_3
-    call $__nanyx_string_concat
-    local.get $__owned_3
-    call $__nanyx_drop_string
-    local.tee $__owned_2
-    call $__nanyx_string_concat
-    local.get $__owned_2
-    call $__nanyx_drop_string
-    local.tee $__owned_1
+    i32.const 332
     call $__nanyx_string_quote
-    local.get $__owned_1
-    call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
     i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
     drop
-    local.get $xString__in1
-    local.get $y__in1
+    i32.const 372
+    i32.const 372
     call $__nanyx_string_equals
-    local.get $xString__in1
-    call $__nanyx_drop_string
-    local.get $y__in1
-    call $__nanyx_drop_string
   )
   (export "main" (func $main))
 
   (func $__lambda_1 (param $__env i32) (param $i_i64 i64) (result i32)
-    i32.const 332
+    i32.const 372
   )
   (export "__lambda_1" (func $__lambda_1))
 

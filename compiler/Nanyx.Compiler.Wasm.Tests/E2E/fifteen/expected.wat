@@ -237,12 +237,8 @@
     local.get $r
   )
 
-  (func $main (result i64) (local $__inlined5_i64 i64)
-    i64.const 42
-    local.set $__inlined5_i64
-    local.get $__inlined5_i64
-    i64.const 8
-    call $__nanyx_int_add
+  (func $main (result i64)
+    i64.const 50
   )
   (export "main" (func $main))
 

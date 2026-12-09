@@ -36,12 +36,15 @@ let ``A parameter given a literal is read as the literal, and its local goes`` (
     let source =
         normalized """def twice: int -> int = { n -> n * 2 }
 
-def show: int -> unit = { n -> println(n) }
+def show: [Console] int -> () = { n -> println(n) }
 
 show(twice(21))
 """
     let body = start source
-    Assert.Equal(0, countOccurrences "local.set" body)
+    // No local for `n`, nor for the literals the console's `write` gives its helpers (`fd`, `offset`).
+    Assert.Equal(0, countOccurrences "local.set $n_" body)
+    Assert.Equal(0, countOccurrences "local.set $fd_" body)
+    Assert.Equal(0, countOccurrences "local.set $offset_" body)
     Assert.Equal(0, countOccurrences "call $__nanyx_int_mul" body)
     runSource source |> assertRan "42\n"
 
@@ -158,7 +161,7 @@ println({expression})
 [<Fact>]
 let ``A call whose result is compared with a literal still runs, in its place`` () =
     let source =
-        normalized """def noisy: int -> int = { n ->
+        normalized """def noisy: [Console] int -> int = { n ->
   println("called")
   n
 }

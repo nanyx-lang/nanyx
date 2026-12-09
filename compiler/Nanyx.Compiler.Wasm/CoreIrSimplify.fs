@@ -323,6 +323,9 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
     let assigned = HashSet<int>()
     // The variables read other than as the record a field is read from or a match takes apart.
     let usedWhole = HashSet<int>()
+    // The variables a debug build's probes write (see `CoreIrProbes`), which are not read as the literals they are bound
+    // to: a probe reads none of its locals, so a local whose reads were all literals would go, and the debugger with it.
+    let probed = HashSet<int>()
     let mutable changed = false
     // Whether the code after a branch is being tried in each branch, inside which it is not tried again.
     let mutable trying = false
@@ -343,6 +346,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
             | ForEach loop -> ForLoop.locals loop |> List.iter bind
             | Assign(v, _)
             | SetField(v, _, _) -> assigned.Add v.Id |> ignore
+            | Probe(_, locals) -> locals |> List.iter (fun local -> probed.Add local.Var.Id |> ignore)
             | _ -> ()
             match e.Kind with
             | Field _ -> ()
@@ -415,6 +419,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
     /// `facts` with what is known about `var` added, unless something assigns it.
     let learn (var: Var) (fact: Fact option) (facts: Map<int, Fact>) =
         match fact with
+        | Some(Constant _) when probed.Contains var.Id -> facts
         | Some fact when not (assigned.Contains var.Id) -> facts.Add(var.Id, fact)
         | _ -> facts
 
