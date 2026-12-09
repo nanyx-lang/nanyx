@@ -21,25 +21,25 @@ import (
 )
 
 @extern("wasi_snapshot_preview1", "fd_write")
-def fdWrite: [HostRuntime] I32, I32, I32, I32 -> I32
+def fdWrite: [HostRuntime] Int32, Int32, Int32, Int32 -> Int32
 
 @extern("wasi_snapshot_preview1", "fd_read")
-def fdRead: [HostRuntime] I32, I32, I32, I32 -> I32
+def fdRead: [HostRuntime] Int32, Int32, Int32, Int32 -> Int32
 
 @extern("wasi_snapshot_preview1", "args_sizes_get")
-def argsSizesGet: [HostRuntime] I32, I32 -> I32
+def argsSizesGet: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi_snapshot_preview1", "args_get")
-def argsGet: [HostRuntime] I32, I32 -> I32
+def argsGet: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi_snapshot_preview1", "environ_sizes_get")
-def environSizesGet: [HostRuntime] I32, I32 -> I32
+def environSizesGet: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi_snapshot_preview1", "environ_get")
-def environGet: [HostRuntime] I32, I32 -> I32
+def environGet: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 
 -- The host keeps its state in the block the module sets aside for it (see `hostState`): at 4 and 8,
 -- where what is left of the standard input it has read starts and ends in its buffer; at 12, an
@@ -47,7 +47,7 @@ def procExit: [HostRuntime] I32 -> ()
 -- read; and from 64 to the end of the block, the buffer standard input is read into (see `cli.stdin`).
 
 --| Writes `text` to the file descriptor `fd`, as it is.
-export def writeTo: [HostRuntime] I32, string -> () = { fd, text ->
+export def writeTo: [HostRuntime] Int32, string -> () = { fd, text ->
   writeI32(stateAt(12), addressOf(text))
   writeI32(stateAt(16), byteLength(text))
   ignore(fdWrite(fd, stateAt(12), 1, stateAt(20)))
@@ -56,7 +56,7 @@ export def writeTo: [HostRuntime] I32, string -> () = { fd, text ->
 
 --| How many bytes of standard input are left in the buffer, read into it when none are; 0 when the
   input has ended, or cannot be read.
-export def fill: [HostRuntime] () -> I32 = { _ ->
+export def fill: [HostRuntime] () -> Int32 = { _ ->
   def start = readI32(stateAt(4))
   def end = readI32(stateAt(8))
 
@@ -70,17 +70,19 @@ export def fill: [HostRuntime] () -> I32 = { _ ->
 }
 
 --| How many bytes the string ending in a zero byte at `address` has before it, after `count`.
-def lengthFrom: [HostRuntime] I32, I32 -> I32 = { address, count ->
+def lengthFrom: [HostRuntime] Int32, Int32 -> Int32 = { address, count ->
   if readByte(address + count) == 0 then count else lengthFrom(address, count + 1)
 }
 
 --| The first `count` of the strings ending in a zero byte that `pointers` holds the addresses of, in
   front of `acc`.
-def entriesBefore: [HostRuntime] I32, I32, list(string) -> list(string) = { pointers, count, acc ->
-  if count == 0 then acc else
-    def address = readI32(pointers + (count - 1) * 4)
-    entriesBefore(pointers, count - 1, [stringAt(address, lengthFrom(address, 0)), ...acc])
-}
+def entriesBefore
+  : [HostRuntime] Int32, Int32, list(string) -> list(string)
+  = { pointers, count, acc ->
+    if count == 0 then acc else
+      def address = readI32(pointers + (count - 1) * 4)
+      entriesBefore(pointers, count - 1, [stringAt(address, lengthFrom(address, 0)), ...acc])
+  }
 
 --| The program's arguments, its own name first, or its environment variables, each `NAME=value`:
   the list that `sizesGet` writes the count and byte length of at its two addresses, and `get` writes,
@@ -88,7 +90,8 @@ def entriesBefore: [HostRuntime] I32, I32, list(string) -> list(string) = { poin
   WASI functions are passed in rather than chosen by a tag, so a program that reads only one list
   imports only that list's functions.
 def entriesOf
-  : [HostRuntime] ([HostRuntime] I32, I32 -> I32), ([HostRuntime] I32, I32 -> I32) -> list(string)
+  : [HostRuntime]
+    ([HostRuntime] Int32, Int32 -> Int32), ([HostRuntime] Int32, Int32 -> Int32) -> list(string)
   = { sizesGet, get ->
     def sizes = allocate(8)
     ignore(sizesGet(sizes, sizes + 4))
@@ -124,10 +127,10 @@ export def environmentVariable: [HostRuntime] string -> #some(string) | #notSet 
   variableIn(entriesOf(environSizesGet, environGet), name ++ "=")
 }
 
---| Ends the program with the exit code `code`, or 1 for a code that doesn't fit an `I32`. WASI's
+--| Ends the program with the exit code `code`, or 1 for a code that doesn't fit an `Int32`. WASI's
   `proc_exit` never returns: the call after it only gives the function its type.
 export def exitProcess: [HostRuntime] int -> undefined = { code ->
-  def exitCode = match int.toI32(code)
+  def exitCode = match int.toInt32(code)
     | #some(fits) -> fits
     | #outOfRange -> 1
 

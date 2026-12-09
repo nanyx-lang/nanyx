@@ -25,6 +25,6 @@ let negativePower (name: string) (argTys: IrType list) (ty: IrType) : Expr optio
     | _ -> None
 
 /// Whether the call of the intrinsic `name` with `atoms`, which gives a value of `ty`, is `__pow`'s conversion of a
-/// `fraction` that is the type itself, as on `float` and `F32`: the value as it is.
+/// `fraction` that is the type itself, as on `float` and `Float32`: the value as it is.
 let isSameType (name: string) (atoms: Atom list) (ty: IrType) : bool =
     name = Intrinsics.toFloat && (match atoms with [ atom ] -> atomType atom = ty | _ -> false)

@@ -11,8 +11,8 @@ let private timeUnits = [ "d"; "hr"; "min"; "s"; "ms"; "us"; "ns" ]
 
 let private formattedOf (typeName: string) =
     match typeName with
-    | "int" | "I8" | "I16" | "I32" | "U8" | "U16" | "U32" | "U64" -> FormatSpecs.Formatted.Integer
-    | "float" | "F32" -> FormatSpecs.Formatted.Float
+    | "int" | "Int8" | "Int16" | "Int32" | "UInt8" | "UInt16" | "UInt32" | "UInt64" -> FormatSpecs.Formatted.Integer
+    | "float" | "Float32" -> FormatSpecs.Formatted.Float
     | "string" | "char" | "bool" -> FormatSpecs.Formatted.Text
     | "Instant" -> FormatSpecs.Formatted.Instant
     | "Time" -> FormatSpecs.Formatted.Measured("Time", timeUnits, timeUnits |> List.map (fun name -> name, 0), [ 1 ], [ "Time" ])
@@ -49,7 +49,7 @@ let ``A spec its value's type rejects is NYX0307 at the character it stops at`` 
 [<Fact>]
 let ``Each type the prelude formats has its spec checked, and a spec that ends too soon is reported on the whole spec`` () =
     let source =
-        withFinalNewline "def s = \"{42:,x} {\"ab\":+} {true:=5} {Instant.epoch:%Q} {1.5:.} {I8.fromInt(1):z} {F32.fromInt(1):d}\""
+        withFinalNewline "def s = \"{42:,x} {\"ab\":+} {true:=5} {Instant.epoch:%Q} {1.5:.} {Int8.fromInt(1):z} {Float32.fromInt(1):d}\""
     Assert.Equal<(string * string) list>(
         [ for at in [ ","; "+"; "="; "Q"; "."; "z"; "d" ] -> DiagnosticCodes.BadFormatSpec.Code, at ],
         reportedAt source)

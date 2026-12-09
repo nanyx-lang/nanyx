@@ -11,7 +11,7 @@ module internal FormatSpecs =
     type Formatted =
         /// An `int` or a sized integer.
         | Integer
-        /// A `float` or an `F32`.
+        /// A `float` or a `Float32`.
         | Float
         /// A `string`, a `char` or a `bool`.
         | Text

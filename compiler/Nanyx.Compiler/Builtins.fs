@@ -19,7 +19,7 @@ module Intrinsics =
     let private intTy = TyPrimitive "int"
     let private floatTy = TyPrimitive "float"
     let private unitTy = TyPrimitive "unit"
-    let private i32Ty = SizedInteger.ty SizedInteger.I32
+    let private i32Ty = SizedInteger.ty SizedInteger.Int32
 
     /// The input type of a function taking several arguments: a positional record, as inference builds it.
     let private tuple (items: Ty list) =
@@ -39,7 +39,7 @@ module Intrinsics =
     let stringSlice = prefix + "string_slice"
     /// A new one-byte string.
     let stringFromByte = prefix + "string_from_byte"
-    /// A new string holding the bytes of an `Array(U8)`, which keeps them a byte each in order as a string does: one copy.
+    /// A new string holding the bytes of an `Array(UInt8)`, which keeps them a byte each in order as a string does: one copy.
     let stringFromBytes = prefix + "string_from_bytes"
     /// A new string holding a list's strings with a separator between each pair, each copied once.
     let stringJoin = prefix + "string_join"
@@ -75,7 +75,7 @@ module Intrinsics =
     /// An int as a float: the nearest one, which is exact up to 2^53. It never fails.
     let intToFloat = prefix + "int_to_float"
     /// An int as a value of the sized integer type it is taken as (see `SizedInteger`), which stops the program when it
-    /// does not fit that type, or as the nearest `F32`.
+    /// does not fit that type, or as the nearest `Float32`.
     let fromInt = prefix + "from_int"
     /// `+`, `-` and `*` on two integers of the type they are taken at that keep the low bits of the result: they wrap
     /// around past the type's range rather than stop the program.
@@ -94,7 +94,7 @@ module Intrinsics =
     /// An integer as one of the integer type it is taken as: its bits, sign- or zero-extended or cut to the target's.
     /// The prelude's conversions check first that the value fits.
     let intCast = prefix + "int_cast"
-    /// A number as the floating-point type it is taken as, `float` or `F32`: the nearest one.
+    /// A number as the floating-point type it is taken as, `float` or `Float32`: the nearest one.
     let toFloat = prefix + "to_float"
     /// Two values of a type the compiler orders (see `WellKnownContexts.ordering`) put in order by their structure:
     /// negative when the first comes first, 0 when they are equal, positive when it comes after. Floats are in a
@@ -205,18 +205,18 @@ module Intrinsics =
     /// message, which the runtime reads as data. It never returns, so its result is `undefined`.
     let crashed = prefix + "crashed"
 
-    /// A host's access to linear memory (see `nanyx/host.memory`), at addresses that are `I32`s. A new block of a number
+    /// A host's access to linear memory (see `nanyx/host.memory`), at addresses that are `Int32`s. A new block of a number
     /// of bytes, from the allocator every object comes from, and the block given back.
     let memoryAllocate = prefix + "memory_allocate"
     let memoryFree = prefix + "memory_free"
-    /// The byte (as an `I32`, 0 to 255), the `I32` and the `I64` at an address, and each written there.
+    /// The byte (as an `Int32`, 0 to 255), the `Int32` and the `Int64` at an address, and each written there.
     let memoryReadByte = prefix + "memory_read_byte"
     let memoryWriteByte = prefix + "memory_write_byte"
     let memoryReadI32 = prefix + "memory_read_i32"
     let memoryWriteI32 = prefix + "memory_write_i32"
     let memoryReadI64 = prefix + "memory_read_i64"
     let memoryWriteI64 = prefix + "memory_write_i64"
-    /// Where a string's bytes are, and how many there are, as `I32`s.
+    /// Where a string's bytes are, and how many there are, as `Int32`s.
     let stringAddress = prefix + "string_address"
     let stringByteLength = prefix + "string_byte_length"
     /// A new string holding a copy of the bytes at an address, as many as a length.
@@ -296,7 +296,7 @@ module Intrinsics =
           stringByteAt, TypeEnv.mono (TyFunc(tuple [ stringTy; intTy ], intTy, []))
           stringSlice, TypeEnv.mono (TyFunc(tuple [ stringTy; intTy; intTy ], stringTy, []))
           stringFromByte, TypeEnv.mono (TyFunc(intTy, stringTy, []))
-          stringFromBytes, TypeEnv.mono (TyFunc(Arrays.ofType (SizedInteger.ty SizedInteger.U8), stringTy, []))
+          stringFromBytes, TypeEnv.mono (TyFunc(Arrays.ofType (SizedInteger.ty SizedInteger.UInt8), stringTy, []))
           stringJoin, TypeEnv.mono (TyFunc(tuple [ listOf stringTy; stringTy ], stringTy, []))
           stringShiftBytes, TypeEnv.mono (TyFunc(tuple [ stringTy; intTy; intTy; intTy ], stringTy, []))
           stringIndexBetween, TypeEnv.mono (TyFunc(tuple [ stringTy; stringTy; intTy; intTy ], intTy, []))

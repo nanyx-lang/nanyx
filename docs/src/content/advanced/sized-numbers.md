@@ -10,16 +10,21 @@ types:
 
 | Type | Values |
 |------|--------|
-| `I8`, `I16`, `I32`, `I64` | signed integers of 8, 16, 32 and 64 bits |
-| `U8`, `U16`, `U32`, `U64` | unsigned integers of 8, 16, 32 and 64 bits |
-| `F32`, `F64` | IEEE 754 floating-point numbers of 32 and 64 bits |
+| `Int8`, `Int16`, `Int32`, `Int64` | signed integers of 8, 16, 32 and 64 bits |
+| `UInt8`, `UInt16`, `UInt32`, `UInt64` | unsigned integers of 8, 16, 32 and 64 bits |
+| `Float32`, `Float64` | IEEE 754 floating-point numbers of 32 and 64 bits |
 
-`int` is another name for `I64`, and `float` for `F64`. They are the same types, not conversions of them:
+`int` is another name for `Int64`, and `float` for `Float64`. They are the same types, not conversions of them:
 
 ```nanyx
 def total: int = 42
-def same: I64 = total -- no conversion needed
+def same: Int64 = total -- no conversion needed
 ```
+
+The types were once written `I8` to `U64`, `F32` and `F64`, and the conversions to them named after those names,
+`int.toI8`. Those names still compile, with the warning
+[`NYX0338`](../standard-tools/errors#nyx0338-sized-number-type-written-by-its-former-name) and a fix that writes the
+type's name, and will be an error in a later release.
 
 # The same width everywhere
 
@@ -42,13 +47,13 @@ operand of an operator, a pattern's scrutinee), and is `int` (or `float`, with a
 otherwise:
 
 ```nanyx
-def small: U8 = 200 -- a U8
+def small: UInt8 = 200 -- a UInt8
 def big = 3_000_000_000 -- an int
-def ratio: F32 = 0.5 -- an F32
+def ratio: Float32 = 0.5 -- a Float32
 ```
 
-A literal that does not fit its type is a compile error: `def small: U8 = 300` is rejected, with
-`'300' does not fit in U8 (0 to 255)`. So is an integer literal past the largest `int` where nothing says otherwise.
+A literal that does not fit its type is a compile error: `def small: UInt8 = 300` is rejected, with
+`'300' does not fit in UInt8 (0 to 255)`. So is an integer literal past the largest `int` where nothing says otherwise.
 
 An integer literal is only ever of an integer type, and a literal with a decimal point only of a floating-point type:
 `def x: float = 1` is a type error, as in Rust, and the error says to write `1.0`.
@@ -59,23 +64,23 @@ with `n`.
 # Arithmetic
 
 Arithmetic and comparison work on two values of the same type, through the [`Add(a)`, `Sub(a)` and
-`Num(a)`](./contexts) contexts, which every numeric type has. Nothing is converted implicitly, so adding an `I32` to an
+`Num(a)`](./contexts) contexts, which every numeric type has. Nothing is converted implicitly, so adding an `Int32` to an
 `int` is a type error until one side is [converted](#conversions).
 
 ## Division
 
-`/` divides with a fraction, so on every integer type it gives a `float`, and on `F32` an `F32`: each type's
+`/` divides with a fraction, so on every integer type it gives a `float`, and on `Float32` a `Float32`: each type's
 `fraction` ([Num(a)](./contexts#numa)). `//` divides to a whole number of the same type, rounding down, and `%` is what
 is left, with the sign of the right operand. On an unsigned type the two never round, and are what they are on any
 other; on a signed one, `-7 // 2` is `-4` and `-7 % 2` is `1`:
 
 ```nanyx
-def a: I8 = -7
-def b: I8 = 2
+def a: Int8 = -7
+def b: Int8 = 2
 println("{a / b} {a // b} {a % b}") -- -3.5 -4 1
 ```
 
-An `I64` or `U64` past 2<sup>53</sup> is rounded to the nearest `float` before `/` divides it. `//` on a signed type
+An `Int64` or `UInt64` past 2<sup>53</sup> is rounded to the nearest `float` before `/` divides it. `//` on a signed type
 overflows when it divides the smallest value by -1, whose quotient does not fit, and stops the program as the overflow
 below does. `x // 0` and `x % 0` stop the program on every integer type.
 
@@ -85,36 +90,36 @@ Integer arithmetic whose result does not fit its type stops the program with a r
 does. It never wraps around silently:
 
 ```nanyx
-def big: I32 = 2_000_000_000
-def bigger = big + big -- runtime error: the sum does not fit in an I32
+def big: Int32 = 2_000_000_000
+def bigger = big + big -- runtime error: the sum does not fit in an Int32
 ```
 
-`nanyx run` says what went wrong, `Runtime error: integer overflow: the result is out of the range of I32`, and the
+`nanyx run` says what went wrong, `Runtime error: integer overflow: the result is out of the range of Int32`, and the
 stack trace under it names the function the overflow was in, such as `grow`.
 
-This holds for every integer type, unsigned ones included: subtracting a larger `U32` from a smaller one is an
+This holds for every integer type, unsigned ones included: subtracting a larger `UInt32` from a smaller one is an
 overflow like any other, not a wrap to 4 billion. A program that needs a negative difference converts to a signed type
 first.
 
-Each integer type names its bounds, `maxValue` and `minValue`, beside its `zero`: `I32.maxValue` is `2147483647`,
-`int.minValue` is `-9223372036854775808` and `U8.minValue` is `0`. A program can check against them before it adds,
+Each integer type names its bounds, `maxValue` and `minValue`, beside its `zero`: `Int32.maxValue` is `2147483647`,
+`int.minValue` is `-9223372036854775808` and `UInt8.minValue` is `0`. A program can check against them before it adds,
 or start a running minimum at `int.maxValue`:
 
 ```nanyx
-def fits: I32, I32 -> bool = { a, b ->
-  I32.toInt(a) + I32.toInt(b) <= I32.toInt(I32.maxValue)
+def fits: Int32, Int32 -> bool = { a, b ->
+  Int32.toInt(a) + Int32.toInt(b) <= Int32.toInt(Int32.maxValue)
 }
 
 println(fits(2_000_000_000, 2_000_000_000))
 -- false
 ```
 
-Code that wants arithmetic that wraps on purpose, such as a hash function, asks for it by name: `I32.wrappingAdd`,
-`I32.wrappingSub` and `I32.wrappingMul`, on each integer type. That is the only way to get it, so a wrap is always
+Code that wants arithmetic that wraps on purpose, such as a hash function, asks for it by name: `Int32.wrappingAdd`,
+`Int32.wrappingSub` and `Int32.wrappingMul`, on each integer type. That is the only way to get it, so a wrap is always
 visible in the code:
 
 ```nanyx
-def wrapped = I32.wrappingAdd(2_000_000_000, 2_000_000_000) -- -294967296
+def wrapped = Int32.wrappingAdd(2_000_000_000, 2_000_000_000) -- -294967296
 ```
 
 Swift checks every operation in the same way; Rust checks in debug builds and wraps in release builds. Nanyx checks
@@ -127,13 +132,13 @@ Floating-point arithmetic does not stop: it follows IEEE 754, giving infinities 
 # Conversions
 
 Conversions are [attached definitions](./attached-definitions) on the type being converted, named after the type
-converted to: `I32.toInt`, `U8.toI32`, `I64.toFloat`, `F64.toF32`. The target is named by its short name where it has
-one (`toInt` and `toFloat`, not `toI64` and `toF64`). Like any attached definition, a conversion can be called by its
+converted to: `Int32.toInt`, `UInt8.toInt32`, `Int64.toFloat`, `Float64.toFloat32`. The target is named by its short name where it has
+one (`toInt` and `toFloat`, not `toInt64` and `toFloat64`). Like any attached definition, a conversion can be called by its
 qualified name or piped into:
 
 ```nanyx
-def count: I32 = 7
-def wide = I32.toInt(count)
+def count: Int32 = 7
+def wide = Int32.toInt(count)
 def same = count \toInt
 ```
 
@@ -141,29 +146,29 @@ What a conversion takes and gives depends on what it can lose:
 
 | Conversion | Example | Signature |
 |------------|---------|-----------|
-| Lossless: every value fits | `I32` to `int`, `U8` to `I32`, `F32` to `float` | `I32.toInt: I32 -> int` |
-| Integer to a narrower integer, or between signed and unsigned | `int` to `I32`, `I32` to `U32` | `I64.toI32: I64 -> #some(I32) \| #outOfRange` |
-| Integer to floating point | `int` to `float` | `I64.toFloat: I64 -> float` |
-| Floating point to integer | `float` to `int` | `F64.toInt: F64, #truncate \| #round \| #floor \| #ceil -> I64` |
-| Floating point to integer, checked | `float` to `int` | `F64.tryToInt: F64, #truncate \| #round \| #floor \| #ceil -> #some(I64) \| #outOfRange` |
-| Floating point to a narrower floating point | `float` to `F32` | `F64.toF32: F64 -> F32` |
+| Lossless: every value fits | `Int32` to `int`, `UInt8` to `Int32`, `Float32` to `float` | `Int32.toInt: Int32 -> int` |
+| Integer to a narrower integer, or between signed and unsigned | `int` to `Int32`, `Int32` to `UInt32` | `Int64.toInt32: Int64 -> #some(Int32) \| #outOfRange` |
+| Integer to floating point | `int` to `float` | `Int64.toFloat: Int64 -> float` |
+| Floating point to integer | `float` to `int` | `Float64.toInt: Float64, #truncate \| #round \| #floor \| #ceil -> Int64` |
+| Floating point to integer, checked | `float` to `int` | `Float64.tryToInt: Float64, #truncate \| #round \| #floor \| #ceil -> #some(Int64) \| #outOfRange` |
+| Floating point to a narrower floating point | `float` to `Float32` | `Float64.toFloat32: Float64 -> Float32` |
 
 - **A narrowing integer conversion** is the one that can fail outright, so it returns a tag union and the caller
-  decides what to do when the value doesn't fit: `int.toU8(300)` is `#outOfRange`, and `int.toU8(30)` is
+  decides what to do when the value doesn't fit: `int.toUInt8(300)` is `#outOfRange`, and `int.toUInt8(30)` is
   `#some(30)`.
 - **Integer to floating point** rounds to the nearest representable value. A `float` holds integers exactly up to
   2<sup>53</sup>; past that it rounds, as in every language with IEEE 754 floats.
 - **Floating point to integer** takes a tag saying how to drop the fraction: `x \toInt(#round)`. A value that is
   NaN, infinite or out of the integer type's range is an overflow, and stops the program. For input that might be
   any of those, `tryToInt` takes the same tag and returns `#outOfRange` instead of stopping.
-- **Floating point to a narrower floating point** rounds to the nearest `F32`, and gives infinity past its range.
+- **Floating point to a narrower floating point** rounds to the nearest `Float32`, and gives infinity past its range.
 
-`int` is `I64`, so `int` values have the conversions attached to `I64`: `I64.toFloat` is the same definition
+`int` is `Int64`, so `int` values have the conversions attached to `Int64`: `Int64.toFloat` is the same definition
 whichever name the value's type was written with.
 
 **Which conversions there are.** Every integer type, `int` among them, converts to every other: as the value where the
-target holds every value of the source (`U8.toI16`), and as `#some(T) | #outOfRange` where it may not (`int.toU8`,
-`I8.toU64`). Each also has `toFloat` and `toF32`. `float` and `F32` convert to each other, and to `int` with `toInt`
+target holds every value of the source (`UInt8.toInt16`), and as `#some(T) | #outOfRange` where it may not (`int.toUInt8`,
+`Int8.toUInt64`). Each also has `toFloat` and `toFloat32`. `float` and `Float32` convert to each other, and to `int` with `toInt`
 and `tryToInt`; to reach a narrower integer type from a floating-point number, go through `int`. `nanyx/math`'s
 `floor`, `ceil`, `round` and `truncate` are `float.toInt` with each mode.
 
@@ -176,20 +181,20 @@ Each sized type has an attached `fromString`, the mirror of its `toString`, with
 as `int.fromString` has ([Reading from text](../stdlib/prelude-contexts#reading-from-text)):
 
 ```nanyx fragment
-I8.fromString: string -> #some(I8) | #invalidI8
-I16.fromString: string -> #some(I16) | #invalidI16
-I32.fromString: string -> #some(I32) | #invalidI32
-U8.fromString: string -> #some(U8) | #invalidU8
-U16.fromString: string -> #some(U16) | #invalidU16
-U32.fromString: string -> #some(U32) | #invalidU32
-U64.fromString: string -> #some(U64) | #invalidU64
-F32.fromString: string -> #some(F32) | #invalidF32
+Int8.fromString: string -> #some(Int8) | #invalidInt8
+Int16.fromString: string -> #some(Int16) | #invalidInt16
+Int32.fromString: string -> #some(Int32) | #invalidInt32
+UInt8.fromString: string -> #some(UInt8) | #invalidUInt8
+UInt16.fromString: string -> #some(UInt16) | #invalidUInt16
+UInt32.fromString: string -> #some(UInt32) | #invalidUInt32
+UInt64.fromString: string -> #some(UInt64) | #invalidUInt64
+Float32.fromString: string -> #some(Float32) | #invalidFloat32
 ```
 
 The integer types read what `int.fromString` reads, and a number past the type's range is the type's tag:
-`U8.fromString("256")` is `#invalidU8`. An unsigned type does not read a leading `-`, so `U32.fromString("-0")` is
-`#invalidU32` too. `U64.fromString` reads up to `18446744073709551615`, past the range of `int`. `F32.fromString`
-reads what `float.fromString` reads and gives the nearest `F32`, or infinity past its range. Each gives its type a
+`UInt8.fromString("256")` is `#invalidUInt8`. An unsigned type does not read a leading `-`, so `UInt32.fromString("-0")` is
+`#invalidUInt32` too. `UInt64.fromString` reads up to `18446744073709551615`, past the range of `int`. `Float32.fromString`
+reads what `float.fromString` reads and gives the nearest `Float32`, or infinity past its range. Each gives its type a
 `FromString`, so a function that requires one works at the sized types.
 
 How each of these types is held in memory is described in

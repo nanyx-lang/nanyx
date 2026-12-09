@@ -92,16 +92,17 @@ module TypeValues =
     /// A value of the description type `name` applied to `args`, as the record it is, its packaged type `packaged`.
     let descriptionRecord (name: string) (args: Ty list) (packaged: Ty) : Ty = recordOf (descriptionMembers name args packaged)
 
-    /// The tags of a type's description that stand for a built-in type with no parts, each with that type.
+    /// The tags of a type's description that stand for a built-in type with no parts, each with that type. A sized
+    /// number's tag is still its former name's, `#i32` for `Int32`, which nanyx.json matches on until it is republished.
     let builtInDescriptions =
         [ "int", TyPrimitive "int"
           "float", TyPrimitive "float"
           "bool", TyPrimitive "bool"
           "string", TyPrimitive "string"
           "unit", TyPrimitive "unit"
-          "f32", F32.ty
+          Float32.formerName.ToLowerInvariant(), Float32.ty
           Chars.name, Chars.ty ]
-        @ (SizedInteger.all |> List.map (fun integer -> (SizedInteger.name integer).ToLowerInvariant(), SizedInteger.ty integer))
+        @ (SizedInteger.all |> List.map (fun integer -> (SizedInteger.formerName integer).ToLowerInvariant(), SizedInteger.ty integer))
 
     /// The tags of a collection's description, each with how many element types it has and the collection of them.
     let collectionDescriptions =

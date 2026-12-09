@@ -18,7 +18,7 @@ let private source =
 export def area: float, float -> float = { width, height -> width * height }
 
 @component
-export def twice: I32 -> I32 = { n -> n * 2 }
+export def twice: Int32 -> Int32 = { n -> n * 2 }
 
 @component
 export def isEven: int -> bool = { n -> n % 2 == 0 }
@@ -30,7 +30,7 @@ export def tick: () -> () = { -> () }
 export def greet: string -> string = { name -> "Hello, " ++ name ++ "!" }
 
 @component
-export def measure: string, U8 -> int = { text, extra -> string.length(text) + U8.toInt(extra) }
+export def measure: string, UInt8 -> int = { text, extra -> string.length(text) + UInt8.toInt(extra) }
 
 @component
 export def title: () -> string = { -> "shapes" }
@@ -130,7 +130,7 @@ export def move: Point, int -> Point = { p, dx -> (x = p.x + dx, y = p.y * 2.0) 
 export def area: Shape -> float = { s ->
   match s
     | #circle(r) -> r * r
-    | #rect(p) -> I64.toFloat(p.x) * p.y
+    | #rect(p) -> Int64.toFloat(p.x) * p.y
     | #empty -> 0.0
 }
 

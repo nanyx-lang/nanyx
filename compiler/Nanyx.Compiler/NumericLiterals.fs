@@ -4,7 +4,7 @@ open Parser.Program
 open NyxCompiler.InferState
 
 /// Number literals of the type the code around them expects (see "Sized numbers" in the docs' work in progress):
-/// `def small: U8 = 200`. A literal's type is a variable of its own (`typeOf`), which the code around it settles. One
+/// `def small: UInt8 = 200`. A literal's type is a variable of its own (`typeOf`), which the code around it settles. One
 /// that nothing settles is `int`, or `float` with a decimal point, once the def it is in is generalised (`settle`); a
 /// number with a unit is `int` when it is a whole number of its dimension's default storage unit that fits one.
 /// Once every type is known, each literal is checked (`check`): an integer literal must be of an integer type, and fit
@@ -280,7 +280,7 @@ module internal NumericLiterals =
         | TyVar v ->
             match openLiterals state |> Seq.tryFind (fun (_, other) -> other.Id = v.Id), Unifier.unalias target with
             | Some ({ Value = IntLit _ }, _), (TyPrimitive "int" | SizedIntegerType _)
-            | Some ({ Value = FloatLit _ }, _), TyPrimitive ("float" | "F32") -> true
+            | Some ({ Value = FloatLit _ }, _), FloatingType -> true
             | Some _, _ -> false
             | None, _ -> TyVar v = target
         | resolved -> resolved = target
@@ -314,9 +314,9 @@ module internal NumericLiterals =
         | IntLit value, TyPrimitive "int" -> range value "int" (bigint System.Int64.MinValue) (bigint System.Int64.MaxValue)
         | IntLit value, SizedIntegerType integer ->
             range value (SizedInteger.name integer) (SizedInteger.minValue integer) (SizedInteger.maxValue integer)
-        | FloatLit value, TyPrimitive "F32" when System.Single.IsInfinity(float32 value) && not (System.Double.IsInfinity value) ->
+        | FloatLit value, Float32Type when System.Single.IsInfinity(float32 value) && not (System.Double.IsInfinity value) ->
             let written = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
-            Some $"'{written}' does not fit in F32: it is past the largest F32, about 3.4e38"
+            Some $"'{written}' does not fit in {Float32.name}: it is past the largest {Float32.name}, about 3.4e38"
         | _ -> None
 
     /// Whether `ty` can be a literal of `literal`'s kind: an integer type for an integer literal, and a floating-point
@@ -324,7 +324,7 @@ module internal NumericLiterals =
     let private ofItsKind (literal: NumericLiteral) (ty: Ty) =
         match literal.Value, Unifier.unalias ty with
         | IntLit _, (TyPrimitive "int" | SizedIntegerType _)
-        | FloatLit _, TyPrimitive ("float" | "F32") -> true
+        | FloatLit _, FloatingType -> true
         | _, ty -> Unifier.isError ty
 
     /// The error for an integer literal `value`, at `span`, where the floating-point type `ty` is expected: it is not a
@@ -413,7 +413,7 @@ module internal NumericLiterals =
             // Its storage is the literal's kind, so that what the measured value requires of it is found, and not reported too.
             | (IntLit _ | FloatLit _), TyMeasure(dimension, storage), _ ->
                 report literal (withoutUnit current literal.At literal.Value dimension) (addConstraintAt literal.At storage (defaultType current literal.Value) current, errors)
-            | IntLit value, TyPrimitive ("float" | "F32"), _ -> report literal (integerAsFloat literal.At value ty) (current, errors)
+            | IntLit value, FloatingType, _ -> report literal (integerAsFloat literal.At value ty) (current, errors)
             | _ when not (ofItsKind literal ty) -> addConstraintAt literal.At literal.Type (defaultType current literal.Value) current, errors
             | _, _, None -> current, errors
             | _, _, Some message -> report literal (Diagnostics.at DiagnosticCodes.LiteralOutOfRange literal.At message) (current, errors)) (settled, [])

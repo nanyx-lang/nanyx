@@ -1,5 +1,5 @@
 /// The operators on the sized integers other than `int` (see "Sized numbers" in the docs' work in progress), and the
-/// helpers they call. A `U64` is held in an `i64`, and any other in an `i32`, sign-extended or zero-extended from its
+/// helpers they call. A `UInt64` is held in an `i64`, and any other in an `i32`, sign-extended or zero-extended from its
 /// width (see `CoreIrLayout`). `+`, `-` and `*` stop the program when the result does not fit the type, as they do on an
 /// int, and so does `//` on a signed type, whose smallest value divided by -1 does not fit. `//` and `%` are floored (see
 /// `DivisionCode`), which on an unsigned type is what its instructions do. `/` divides with a fraction, as floats (see
@@ -15,7 +15,7 @@ type Operation =
     | CallHelper of string
 
 /// The WebAssembly type a value of `integer` is held in.
-let private valueType (integer: SizedInteger) = if integer = SizedInteger.U64 then "i64" else "i32"
+let private valueType (integer: SizedInteger) = if integer = SizedInteger.UInt64 then "i64" else "i32"
 
 /// The suffix of an instruction that reads its operands as `integer` is signed or not.
 let private signedness (integer: SizedInteger) = if SizedInteger.isSigned integer then "s" else "u"
@@ -51,13 +51,13 @@ let binary (integer: SizedInteger) (op: string) : Operation option =
 /// from them for a signed type, zero-extended for an unsigned one.
 let private narrowed (integer: SizedInteger) =
     match integer with
-    | SizedInteger.I8 -> [ "i32.extend8_s" ]
-    | SizedInteger.I16 -> [ "i32.extend16_s" ]
-    | SizedInteger.U8 -> [ "i32.const 255"; "i32.and" ]
-    | SizedInteger.U16 -> [ "i32.const 65535"; "i32.and" ]
-    | SizedInteger.I32
-    | SizedInteger.U32
-    | SizedInteger.U64 -> []
+    | SizedInteger.Int8 -> [ "i32.extend8_s" ]
+    | SizedInteger.Int16 -> [ "i32.extend16_s" ]
+    | SizedInteger.UInt8 -> [ "i32.const 255"; "i32.and" ]
+    | SizedInteger.UInt16 -> [ "i32.const 65535"; "i32.and" ]
+    | SizedInteger.Int32
+    | SizedInteger.UInt32
+    | SizedInteger.UInt64 -> []
 
 /// The operation `operation` (`add`, `sub` or `mul`) on two values of `integer` on the stack that keeps the low bits of
 /// the result, as the type holds them: wrapping around past its range rather than stopping the program.
@@ -124,7 +124,7 @@ let private narrowHelper (integer: SizedInteger) (name: string) (instruction: st
           yield "  i32.wrap_i64"
           yield ")" ]
 
-/// The helper `name` for a `U64`: `instruction` on the two, and `overflowed` leaves 1 when its result `$r` did not
+/// The helper `name` for a `UInt64`: `instruction` on the two, and `overflowed` leaves 1 when its result `$r` did not
 /// fit.
 let private u64Helper (name: string) (instruction: string) (overflowed: string list) =
     lines
@@ -144,7 +144,7 @@ let private u64Helper (name: string) (instruction: string) (overflowed: string l
 /// The helper that gives the int `$r` as a value of `integer`.
 let private fromInt (integer: SizedInteger) =
     let name = fromIntHelper integer
-    let check = if integer = SizedInteger.U64 then [ "local.get $r"; "i64.const 0"; "i64.lt_s" ] else outOfRange integer
+    let check = if integer = SizedInteger.UInt64 then [ "local.get $r"; "i64.const 0"; "i64.lt_s" ] else outOfRange integer
     lines
         [ yield $"(func ${name} (param $r i64) (result {valueType integer})"
           yield! check |> List.map (fun line -> "  " + line)
@@ -152,7 +152,7 @@ let private fromInt (integer: SizedInteger) =
           yield! overflow |> List.map (fun line -> "    " + line)
           yield "  end"
           yield "  local.get $r"
-          if integer <> SizedInteger.U64 then yield "  i32.wrap_i64"
+          if integer <> SizedInteger.UInt64 then yield "  i32.wrap_i64"
           yield ")" ]
 
 /// The helpers of every sized integer, keyed by name.
@@ -161,7 +161,7 @@ let helpers : (string * string) list =
     |> List.collect (fun integer ->
         let name = helperName integer
         let arithmetic =
-            if integer = SizedInteger.U64 then
+            if integer = SizedInteger.UInt64 then
                 // A sum below either operand wrapped; so did a difference above the first. A product overflowed when
                 // dividing it by `$a` does not give `$b` back.
                 [ name "add", u64Helper (name "add") "i64.add" [ "local.get $r"; "local.get $a"; "i64.lt_u" ]

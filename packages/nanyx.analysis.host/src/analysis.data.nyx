@@ -23,21 +23,21 @@ export type Data =
   | #tag(string, Data)
 
 --| `address` moved on by `bytes`.
-def offset: I32, int -> I32 = { address, bytes ->
-  I32.wrappingAdd(address, I32.fromInt(bytes))
+def offset: Int32, int -> Int32 = { address, bytes ->
+  Int32.wrappingAdd(address, Int32.fromInt(bytes))
 }
 
 --| The text at `address`, its length in 4 bytes then its UTF-8, with the address after it.
-def textAt: [HostRuntime] I32 -> (string, I32) = { address ->
+def textAt: [HostRuntime] Int32 -> (string, Int32) = { address ->
   def length = readI32(address)
-  (stringAt(offset(address, 4), length), offset(address, 4 + I32.toInt(length)))
+  (stringAt(offset(address, 4), length), offset(address, 4 + Int32.toInt(length)))
 }
 
 --| The data at `address`, in the binary form the compiler writes, with the address after it.
-export def readAt: [HostRuntime] I32 -> (Data, I32) = { address ->
+export def readAt: [HostRuntime] Int32 -> (Data, Int32) = { address ->
   def next = offset(address, 1)
 
-  match I32.toInt(readByte(address))
+  match Int32.toInt(readByte(address))
     | 0 -> (#int(readI64(next)), offset(next, 8))
     | 1 ->
       def (text, after) = textAt(next)
@@ -48,13 +48,13 @@ export def readAt: [HostRuntime] I32 -> (Data, I32) = { address ->
     | 2 ->
       def (text, after) = textAt(next)
       (#text(text), after)
-    | 3 -> (#bool(I32.toInt(readByte(next)) != 0), offset(next, 1))
+    | 3 -> (#bool(Int32.toInt(readByte(next)) != 0), offset(next, 1))
     | 4 -> (#unit, next)
     | 5 ->
-      def (items, after) = readItems(I32.toInt(readI32(next)), offset(next, 4), [])
+      def (items, after) = readItems(Int32.toInt(readI32(next)), offset(next, 4), [])
       (#list(items), after)
     | 6 ->
-      def (fields, after) = readFields(I32.toInt(readI32(next)), offset(next, 4), [])
+      def (fields, after) = readFields(Int32.toInt(readI32(next)), offset(next, 4), [])
       (#record(fields), after)
     | 7 ->
       def (name, payloadAt) = textAt(next)
@@ -64,17 +64,19 @@ export def readAt: [HostRuntime] I32 -> (Data, I32) = { address ->
 }
 
 --| The `count` values at `address`, after those in `read`, with the address after them.
-def readItems: [HostRuntime] int, I32, list(Data) -> (list(Data), I32) = { count, address, read ->
-  if count == 0 then
-    (list.reverse(read), address)
-  else
-    def (item, after) = readAt(address)
-    readItems(count - 1, after, [item, ...read])
-}
+def readItems
+  : [HostRuntime] int, Int32, list(Data) -> (list(Data), Int32)
+  = { count, address, read ->
+    if count == 0 then
+      (list.reverse(read), address)
+    else
+      def (item, after) = readAt(address)
+      readItems(count - 1, after, [item, ...read])
+  }
 
 --| The `count` named values at `address`, after those in `read`, with the address after them.
 def readFields
-  : [HostRuntime] int, I32, list((string, Data)) -> (list((string, Data)), I32)
+  : [HostRuntime] int, Int32, list((string, Data)) -> (list((string, Data)), Int32)
   = { count, address, read ->
     if count == 0 then
       (list.reverse(read), address)
@@ -99,16 +101,16 @@ export def sizeOf: Data -> int = {
 }
 
 --| Copies the `count` bytes at `from` to `to`.
-def copyBytes: [HostRuntime] I32, I32, int -> () = { from, to, count ->
+def copyBytes: [HostRuntime] Int32, Int32, int -> () = { from, to, count ->
   if count > 0 then
     writeByte(to, readByte(from))
     copyBytes(offset(from, 1), offset(to, 1), count - 1)
 }
 
 --| Writes `text`, its length in 4 bytes then its UTF-8, at `address`, and gives the address after it.
-def writeText: [HostRuntime] I32, string -> I32 = { address, text ->
+def writeText: [HostRuntime] Int32, string -> Int32 = { address, text ->
   def length = string.length(text)
-  writeI32(address, I32.fromInt(length))
+  writeI32(address, Int32.fromInt(length))
   copyBytes(addressOf(text), offset(address, 4), length)
   keepAlive(text)
   offset(address, 4 + length)
@@ -116,7 +118,7 @@ def writeText: [HostRuntime] I32, string -> I32 = { address, text ->
 
 --| Writes `data` in its binary form at `address`, which has room for [`sizeOf`] it, and gives the
   address after it.
-export def writeAt: [HostRuntime] I32, Data -> I32 = { address, data ->
+export def writeAt: [HostRuntime] Int32, Data -> Int32 = { address, data ->
   def next = offset(address, 1)
 
   match data
@@ -139,11 +141,11 @@ export def writeAt: [HostRuntime] I32, Data -> I32 = { address, data ->
       next
     | #list(items) ->
       writeByte(address, 5)
-      writeI32(next, I32.fromInt(list.length(items)))
+      writeI32(next, Int32.fromInt(list.length(items)))
       list.fold(items, offset(next, 4), { at, item -> writeAt(at, item) })
     | #record(fields) ->
       writeByte(address, 6)
-      writeI32(next, I32.fromInt(list.length(fields)))
+      writeI32(next, Int32.fromInt(list.length(fields)))
       list.fold(fields, offset(next, 4), { at, field -> writeAt(writeText(at, field.0), field.1) })
     | #tag(name, payload) ->
       writeByte(address, 7)
