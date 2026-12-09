@@ -439,7 +439,7 @@ let ``A program nanyx build writes never traces: its start isn't exported, and t
     let wasm = Directory.GetFiles(Path.Combine(directory.Path, "out"), "*.wasm") |> Array.exactlyOne
     use engine = new Wasmtime.Engine()
     use built = Wasmtime.Module.FromBytes(engine, "built", File.ReadAllBytes wasm)
-    Assert.DoesNotContain(Transpiler.Wasm.CodeGen.CheckedExports.start, built.Exports |> Seq.map _.Name)
+    Assert.DoesNotContain(Transpiler.Wasm.Backend.CheckedExports.start, built.Exports |> Seq.map _.Name)
     Assert.False(Directory.Exists(Nanyx.Runtime.Recording.TraceStore.directoryIn directory.Path))
 
 /// A handler that answers with `prefix`, the path and the time in milliseconds, with `extra` before it answers.

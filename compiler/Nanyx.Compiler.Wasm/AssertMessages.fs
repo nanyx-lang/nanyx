@@ -1,6 +1,6 @@
 /// What the message of a failed `assert(a == b)` needs from the WebAssembly runtime (see `CoreIrLower`'s `Assert`): the
 /// line with a caret under the first character in which what came back differs from what was expected, and the call
-/// that gives the runtime both values as data, as a crash's message is given it (see `CodeGen.CrashReport`).
+/// that gives the runtime both values as data, as a crash's message is given it (see `Backend.CrashReport`).
 module internal Transpiler.Wasm.AssertMessages
 
 open NyxCompiler

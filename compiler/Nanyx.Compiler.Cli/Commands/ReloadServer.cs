@@ -56,7 +56,7 @@ internal static partial class CliCommands
                 }
 
                 var request = (TraceStart.Request)trace.Header.Start;
-                var replayed = WasmServer.replay(quiet, ListModule.OfSeq([program]), Program.NewBinary(replayable), CodeGen.CheckedExports.start, read.ResultValue.Entries);
+                var replayed = WasmServer.replay(quiet, ListModule.OfSeq([program]), Program.NewBinary(replayable), Backend.CheckedExports.start, read.ResultValue.Entries);
                 if (replayed is { IsOk: true } && replayed.ResultValue.Outcome is { IsError: true } outcome && outcome.ErrorValue is RunError.ReplayDiverged diverged)
                 {
                     errors.WriteLine($"The pinned trace of {request.method} {request.path} now diverges: {diverged.message}{WasmRunner.stackText(diverged.stack)}");

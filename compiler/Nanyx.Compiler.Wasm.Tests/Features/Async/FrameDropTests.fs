@@ -7,6 +7,7 @@ module TranspilerWasmTests.Features.Async.FrameDrop
 
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// The functions the programs wait through: `call` calls the function it is given, which can wait.
