@@ -50,9 +50,9 @@ println("{flags} {mixed}")
 [<Fact>]
 let ``Sized integers and negative ints are laid out as their arrays hold them`` () =
     let source =
-        normalized """def bytes: array(U8) = Array[200, 255, 0]
+        normalized """def bytes: array(UInt8) = Array[200, 255, 0]
 
-def shorts: array(I16) = Array[-1, 300, -32768]
+def shorts: array(Int16) = Array[-1, 300, -32768]
 
 def ints: array(int) = Array[-1, 9_223_372_036_854_775_807, -9_223_372_036_854_775_807 - 1]
 
