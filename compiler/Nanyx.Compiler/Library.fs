@@ -816,13 +816,22 @@ module Compiler =
                 // attached to each dimension, which it writes a value of that dimension with. A module checked for an import
                 // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
                 let measured = if not asImport && (merged.HoldsMeasured || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters merged.InlinedTypes) else []
+                // A member access the type checker read as a field of a record, `r.last`, rather than a call of a
+                // definition attached to its type (see `ModuleLinking.reachedItems`).
+                let readsField (access: Expression) =
+                    match access.Kind with
+                    | MemberAccess(inner, memberName, _) ->
+                        match state.ExprTypes |> Map.tryFind inner.Id |> Option.map (Unifier.apply subst >> Unifier.unalias) with
+                        | Some (TyRecord(fields, _)) -> fields.ContainsKey memberName
+                        | _ -> false
+                    | _ -> false
                 let inlined =
                     merged.Inlined @ merged.PreludeInlined
                     |> List.filter (function
                         | Kind (Def (ValueDef(_, name, _, _))) -> not (ownNames.Contains name)
                         | _ -> true)
                     |> ModuleLinking.distinctDefinitions
-                    |> ModuleLinking.reachedItems instances backendOwn (merged.ComponentExports |> List.map _.Definition) measured
+                    |> ModuleLinking.reachedItems instances readsField backendOwn (merged.ComponentExports |> List.map _.Definition) measured
                 // The names the imports and the prelude bring in, as written (`foo`, or `m.foo` under an
                 // alias), each meaning the definition the environment settled on (an explicit import's over
                 // the prelude's), less the names the module declares at the top level itself.
