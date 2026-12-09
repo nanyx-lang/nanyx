@@ -6,6 +6,7 @@ module TranspilerWasmTests.Features.Types.IrTypeConversions
 open Xunit
 open Transpiler.Wasm
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// Six types that name each other, as a syntax tree's do, and a function over each that takes it apart.

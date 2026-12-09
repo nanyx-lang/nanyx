@@ -7,6 +7,7 @@ module TranspilerWasmTests.Features.Memory.UnprobedMemoryBlock
 
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// What `source` prints, compiled with the default options, which have no probes.

@@ -210,9 +210,9 @@ let ``A build without coverage has none of its block, and a build with it calls 
     use directory = new TempDirectory()
     directory.Write "loop.nyx" loop
     let file = Path.Combine(directory.Path, "loop.nyx")
-    let plain = transpileWatFileWith Transpiler.Wasm.CodeGen.WasmOptions.Default file
+    let plain = transpileWatFileWith Transpiler.Wasm.Backend.WasmOptions.Default file
     Assert.DoesNotContain(Transpiler.Wasm.CoverageMarks.block, plain)
-    let covered = transpileWatFileWith { Transpiler.Wasm.CodeGen.WasmOptions.Default with CoverageIn = [ file ] } file
+    let covered = transpileWatFileWith { Transpiler.Wasm.Backend.WasmOptions.Default with CoverageIn = [ file ] } file
     Assert.Contains($"""(export "{Transpiler.Wasm.CoverageMarks.Exports.block}" """, covered)
     Assert.DoesNotContain("(import", covered.Replace("(import \"wasi_snapshot_preview1\"", ""))
     // The runner reads the exports by the names the backend gives them.
@@ -225,7 +225,7 @@ let ``Recording coverage adds a store at each point a loop runs, and leaves the 
     use directory = new TempDirectory()
     directory.Write "loop.nyx" loop
     let file = Path.Combine(directory.Path, "loop.nyx")
-    let work (options: Transpiler.Wasm.CodeGen.WasmOptions) =
+    let work (options: Transpiler.Wasm.Backend.WasmOptions) =
         use program = instantiateWat (transpileWatFileWith options file) []
         program.Work("classify", 3000)
     let plain = work checkedOptions
@@ -240,7 +240,7 @@ let ``A module whose points are all it keeps in memory has a memory for them`` (
     use directory = new TempDirectory()
     directory.Write "double.nyx" "def double: int -> int = { x -> x * 2 }\n"
     let file = Path.Combine(directory.Path, "double.nyx")
-    use program = instantiateWat (transpileWatFileWith { Transpiler.Wasm.CodeGen.WasmOptions.Default with CoverageIn = [ file ] } file) []
+    use program = instantiateWat (transpileWatFileWith { Transpiler.Wasm.Backend.WasmOptions.Default with CoverageIn = [ file ] } file) []
     Assert.Equal(8, program.Call("double", 4))
 
 [<Fact>]
