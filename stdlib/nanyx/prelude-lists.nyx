@@ -467,21 +467,21 @@ def distinctOnto: [Eq(a)] list(a), list(a) -> list(a) = {
 
 --| The elements of `xs` whose key is not in `seen`, each the first with its key, last first, in front
   of `acc`.
-def distinctByReversed: [Eq(b), Hash(b), c] list(a), ([c] a -> b), set(b), list(a) -> list(a) = {
+def distinctByReversed: [Eq(b), Hash(b), c] list(a), ([c] a -> b), Set(b), list(a) -> list(a) = {
   | [], _, _, acc -> acc
   | [x, ...rest], key, seen, acc ->
     def k = key(x)
 
-    if set.contains(seen, k)
+    if Set.contains(seen, k)
       then distinctByReversed(rest, key, seen, acc)
-      else distinctByReversed(rest, key, set.insert(seen, k), [x, ...acc])
+      else distinctByReversed(rest, key, Set.insert(seen, k), [x, ...acc])
 }
 
 --| The elements without two of the same `key`, each kept where the first with its key appears:
   `list.distinctBy(people, { p -> p.name })` keeps one person of each name. Stack-safe: it works on a
   list of any length.
 export def list.distinctBy: [Eq(b), Hash(b), c] list(a), ([c] a -> b) -> list(a) = { xs, key ->
-  reverseOnto(distinctByReversed(xs, key, set.empty, []), [])
+  reverseOnto(distinctByReversed(xs, key, Set.empty, []), [])
 }
 
 --| `xs` and `ys`, each already in the order `order` gives, merged into one list in that order, after

@@ -10,12 +10,12 @@ let ``Run - a literal builds the array, set or map a def is declared as`` () =
     runSource
         """
 def a: Array(int) = [1, 2, 3]
-def s: set(int) = [1, 2, 2, 3]
-def m: map(string, int) = ["a" => 1, "b" => 2]
+def s: Set(int) = [1, 2, 2, 3]
+def m: Map(string, int) = ["a" => 1, "b" => 2]
 
 println("{a}")
-println(set.length(s))
-println(map.at(m, "b"))
+println(Set.length(s))
+println(Map.at(m, "b"))
 """
     |> assertRan "[1, 2, 3]\n3\n#some(2)\n"
 
@@ -24,13 +24,13 @@ let ``Run - a type's name before the brackets builds that type`` () =
     runSource
         """
 def a = Array[4, 5]
-def s = set[1, 2, 2, 3]
-def m = map["x" => 10]
+def s = Set[1, 2, 2, 3]
+def m = Map["x" => 10]
 def l = List[7, 8]
 
 println("{a}")
-println(set.length(s))
-println(map.at(m, "x"))
+println(Set.length(s))
+println(Map.at(m, "x"))
 println("{l}")
 """
     |> assertRan "[4, 5]\n3\n#some(10)\n[7, 8]\n"
@@ -42,7 +42,7 @@ let ``Run - a literal passed where a function takes an array builds one`` () =
 import nanyx/collections
 
 def total: Array(int) -> int = { xs -> array.fold(xs, 0) { acc, x -> acc + x } }
-def both: Array(int), set(int) -> int = { xs, s -> total(xs) + set.length(s) }
+def both: Array(int), Set(int) -> int = { xs, s -> total(xs) + Set.length(s) }
 
 println(total([7, 8, 9]))
 println(both([1], [5, 5, 6]))
@@ -56,14 +56,14 @@ let ``Run - an empty literal is the expected type's empty value, and a list with
 import nanyx/collections
 
 def a: Array(int) = []
-def s: set(string) = []
-def m: map(string, int) = []
+def s: Set(string) = []
+def m: Map(string, int) = []
 def e = Array[]
 def l = []
 
 println(array.length(a))
-println(set.length(s))
-println(map.length(m))
+println(Set.length(s))
+println(Map.length(m))
 println(array.length(e))
 println(list.length(l))
 """
@@ -140,7 +140,7 @@ def shown: Array(int) -> string = { a -> "{a}" }
 println([1..5])
 println([3..1])
 println(Array[2..4])
-println(set[1..3] \set.length)
+println(Set[1..3] \Set.length)
 println(seq[1..3] \seq.map { * 2 } \seq.toList)
 println(shown([1..4]))
 for [1..3] | n -> println(n)

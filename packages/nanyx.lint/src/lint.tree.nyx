@@ -302,7 +302,7 @@ export def exprTypes: Expr -> list(TypeExpr) = { e ->
 }
 
 --| Where each expression and type written in the module is, by its node.
-export def writtenSpans: Module -> map(NodeId, Span) = { m ->
+export def writtenSpans: Module -> Map(NodeId, Span) = { m ->
   def exprs = moduleExprs(m)
 
   def types = list.flatMap(
@@ -310,7 +310,7 @@ export def writtenSpans: Module -> map(NodeId, Span) = { m ->
     typesWithin
   )
 
-  map.fromList(
+  Map.fromList(
     list.flatten(
       [list.map(exprs, { e -> (e.id, e.span) }), list.map(types, { t -> (t.id, t.span) })]
     )

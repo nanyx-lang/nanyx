@@ -97,7 +97,7 @@ let private countedInterval (expr: Expression) (iterable: Expression) (lambdaExp
                     Statement.from expr (ExprStatement loop) ] }
 
 /// `for xs, ys | arms`, at `expr`: the parser passes the iterables and a lambda of one element of each. Each iterable
-/// is anything `Iterable`, and the loop is unit. A `list(a)`, an `Array(a)`, a `seq(a)`, a `map(k, v)` and a `set(a)` are walked as
+/// is anything `Iterable`, and the loop is unit. A `list(a)`, an `Array(a)`, a `seq(a)`, a `Map(k, v)` and a `Set(a)` are walked as
 /// they are. A loop over one of anything else, whose elements' type has no variables, is read as the prelude's
 /// `__forEach(__iterating(xs), { x -> ... })`, which calls the loop's lambda on each element through `Iterable`'s `loop`,
 /// so that nothing is made for each element (#3521, see `runsThroughLoop`); any other reads it as `__toSeq(xs)`, its

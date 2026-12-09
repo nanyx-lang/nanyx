@@ -13,7 +13,7 @@ type Bag = protected (items: list(int))
 
 def Bag.loop: [k] Bag, ([k] int -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
 
-def s = set[1, 2]
+def s = Set[1, 2]
 def xs = [...s, 3]
 def ys = [0, ...(1..3), ...Bag(items = [9])]
 
@@ -27,7 +27,7 @@ let ``Run - a list literal that is only a spread is a list of the elements`` () 
     runSource
         """
 def xs = [1, 2]
-def s = set[3, 4]
+def s = Set[3, 4]
 
 println([...xs] == xs)
 println([...s])
@@ -41,10 +41,10 @@ let ``Run - a literal of another type spreads a set, a slice and a sequence`` ()
         """
 import nanyx/collections
 
-def s = set[1, 2]
+def s = Set[1, 2]
 
 println(Array[...s, ...Array.slice(Array[7, 8, 9], 1..<3)])
-println(set[...(5..7), 5])
+println(Set[...(5..7), 5])
 """
     |> assertRan "[1, 2, 8, 9]\n[5, 6, 7]\n"
 

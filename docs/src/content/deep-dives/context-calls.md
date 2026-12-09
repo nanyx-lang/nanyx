@@ -345,7 +345,7 @@ it (`CoreIrLowerCallee.withAssociatedArguments`), so `countAll` at a `Bag` of in
 the `elem` its `loop` passes on, and a member known at the call, such as the generic `list.loop` for `Iterable(list(int))`, is called
 at the type the call fixes. A body need have no value of an associated type it passes on: `{ b, e -> b ** e }` on
 `[Num(a)]` passes its `fraction` on to `__pow`, which divides with it. A context member's type that names an
-associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGen.fs`).
+associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGenContextParameters.fs`).
 One the signature leaves out, `item` in `[Each(c)] c -> int`, is the variable of that name in the body's types, the
 lambdas lifted out of it included, as a member called in a `memory` block is in one, so each call binds it
 ([#3603](https://github.com/nanyx-lang/nanyx/issues/3603)).

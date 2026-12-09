@@ -39,7 +39,7 @@ def main = {
 let ``Run - a for loop in a seq block walks a set`` () =
     """@entry
 def main = {
-  def xs = set[3, 1, 2, 3]
+  def xs = Set[3, 1, 2, 3]
   println(seq { for xs | x -> yield x } \list.fromSeq \list.sort)
 }
 """
@@ -80,7 +80,7 @@ let ``Run - a for loop in a seq block walks anything a signature says is Iterabl
 
 @entry
 def main = {
-  println(plusOne(set[1, 2]))
+  println(plusOne(Set[1, 2]))
   println(plusOne(Array[5]))
 }
 """

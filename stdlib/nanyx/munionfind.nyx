@@ -120,21 +120,21 @@ export def MUnionFind.groupSize: [Memory] MUnionFind, int -> int = { uf, element
 --| The groups of `uf` now, each a list of its elements, smallest first, and the groups in the order
   of their smallest elements: `[[0, 2], [1], [3, 4]]`.
 export def MUnionFind.groups: [Memory] MUnionFind -> list(list(int)) = { uf ->
-  def byRoot = gatherFrom(uf, __nanyx_marray_length(uf.parent) - 1, map.empty)
+  def byRoot = gatherFrom(uf, __nanyx_marray_length(uf.parent) - 1, Map.empty)
 
-  list.sortBy(map.values(byRoot), smallestOf)
+  list.sortBy(Map.values(byRoot), smallestOf)
 }
 
 --| The elements from `element` down to 0 put on the front of the lists in `byRoot`, each under its
   root, so that each list ends up smallest first.
 def gatherFrom
-  : [Memory] MUnionFind, int, map(int, list(int)) -> map(int, list(int))
+  : [Memory] MUnionFind, int, Map(int, list(int)) -> Map(int, list(int))
   = { uf, element, byRoot ->
     if element < 0 then byRoot else
       def root = rootOf(uf.parent, element)
-      def before = map.at(byRoot, root) ?? []
+      def before = Map.at(byRoot, root) ?? []
 
-      gatherFrom(uf, element - 1, map.insert(byRoot, root, [element, ...before]))
+      gatherFrom(uf, element - 1, Map.insert(byRoot, root, [element, ...before]))
   }
 
 def smallestOf: list(int) -> int = {

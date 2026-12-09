@@ -10,7 +10,7 @@ let private walks =
     normalized
         """def entries = seq[0..9999] \seq.map { i -> (i, 1) } \seq.toList
 
-def m = map.fromList(entries)
+def m = Map.fromList(entries)
 
 def walkMap: int -> int = { passes ->
   memory {

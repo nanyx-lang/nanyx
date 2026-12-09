@@ -9,7 +9,7 @@ type Event = (
   event: string
   time: #some(int) | #none
   content: #some(string) | #none
-  metadata: #some(map(string, string)) | #none
+  metadata: #some(Map(string, string)) | #none
 )
 
 type Options = (token: string, baseUrl: #some(string) | #none)
@@ -20,7 +20,7 @@ type Response = (status: int, body: string)
 
 context Transport = (
   -- The URL, the headers and the body
-  post: (string, map(string, string), string) -> Response
+  post: (string, Map(string, string), string) -> Response
 )
 
 type Client = (

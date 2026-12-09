@@ -16,8 +16,8 @@ let ``A literal's type is the expected type, the type named before it, or a list
         """
 def a: Array(int) = [1, 2]
 def b = Array[1, 2]
-def s = set[1, 2]
-def m = map["a" => 1]
+def s = Set[1, 2]
+def m = Map["a" => 1]
 def l = [1, 2]
 def e = []
 def n = ["a" => 1]
@@ -26,11 +26,11 @@ def n = ["a" => 1]
     let typeOf = asciiTypeIn typed
     Assert.Equal("array(int)", typeOf "a")
     Assert.Equal("array(int)", typeOf "b")
-    Assert.Equal("set(int)", typeOf "s")
-    Assert.Equal("map(string, int)", typeOf "m")
+    Assert.Equal("Set(int)", typeOf "s")
+    Assert.Equal("Map(string, int)", typeOf "m")
     Assert.Equal("list(int)", typeOf "l")
     Assert.Equal("list(undefined)", typeOf "e")
-    Assert.Equal("map(string, int)", typeOf "n")
+    Assert.Equal("Map(string, int)", typeOf "n")
 
 [<Fact>]
 let ``A literal written under a typed def's = takes the declared type`` () =
@@ -55,8 +55,8 @@ def stocks: Array(Stock) =
     let typed = compileClean (normalized source)
     let typeOf = asciiTypeIn typed
     Assert.Equal("array(int)", typeOf "a")
-    Assert.Equal("map(string, int)", typeOf "m")
-    Assert.Equal("set(int)", typeOf "s")
+    Assert.Equal("Map(string, int)", typeOf "m")
+    Assert.Equal("Set(int)", typeOf "s")
     Assert.Equal("array(Stock)", typeOf "stocks")
 
 [<Fact>]
@@ -126,7 +126,7 @@ def a = [0, ...Point(x = 1, y = 2)]
 
 [<Fact>]
 let ``A list literal that spreads a set is a list of its elements`` () =
-    let types = (Compiler.compile (normalized "def s = set[1, 2]\ndef xs = [...s, 3]\n")).Typed.Value.Types
+    let types = (Compiler.compile (normalized "def s = Set[1, 2]\ndef xs = [...s, 3]\n")).Typed.Value.Types
     Assert.Equal("list(int)", Unifier.tyToString types.["xs"])
 
 [<Fact>]
@@ -173,12 +173,12 @@ let ``A range alone in a literal is its values, of the type the literal builds``
     let source =
         normalized """def xs = [1..5]
 def a = Array[1..3]
-def s = set[1..3]
+def s = Set[1..3]
 def built: Array(int) = [1..3]
 def counted = seq[1..3]
 """
     Assert.Equal<string list>(
-        [ "list(int)"; "array(int)"; "set(int)"; "array(int)"; "seq(int)" ],
+        [ "list(int)"; "array(int)"; "Set(int)"; "array(int)"; "seq(int)" ],
         typesOf source [ "xs"; "a"; "s"; "built"; "counted" ])
 
 [<Fact>]
@@ -197,16 +197,16 @@ let ``A set and an array of tags with a spread take the union expected`` () =
     // The runs of items around the spread are lists of the union, not of their own tags (#3551).
     let source =
         """
-def flags: list(#read | #write) -> set(#read | #write) = { more -> [#read, ...more, #read] }
+def flags: list(#read | #write) -> Set(#read | #write) = { more -> [#read, ...more, #read] }
 def modes: list(#read | #write) -> Array(#read | #write) = { more -> [#read, ...more, #write] }
 """
     let typeOf = asciiTypeIn (compileClean (normalized source))
-    Assert.Equal("list(#read | #write) -> set(#read | #write)", typeOf "flags")
+    Assert.Equal("list(#read | #write) -> Set(#read | #write)", typeOf "flags")
     Assert.Equal("list(#read | #write) -> array(#read | #write)", typeOf "modes")
 
 [<Fact>]
 let ``A tag the union doesn't have beside a spread in a set is a type mismatch at the tag`` () =
-    let source = "def flags: list(#read | #write) -> set(#read | #write) = { more -> [#read, ...more, #exec] }\n"
+    let source = "def flags: list(#read | #write) -> Set(#read | #write) = { more -> [#read, ...more, #exec] }\n"
     let code, _, text = onlyDiagnostic (normalized source)
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
     Assert.Equal("#exec", text)

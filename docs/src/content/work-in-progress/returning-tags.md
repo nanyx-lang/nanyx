@@ -27,7 +27,7 @@ and after them:
 | `Iterable`'s `loop` over an interval, as a `for` calls it | 405 | 166 | 1 | 0 |
 | `for` over `Interval.of(1, n)` writing a `mut` | 2,128 | 335 | 6 | 0 |
 | `for 1..n` (counts in place) | 48 | 48 | 0 | 0 |
-| `map.get` that finds its key | 1,513 | 1,315 | 1 | 0 |
+| `Map.get` that finds its key | 1,513 | 1,315 | 1 | 0 |
 | `Deque.popFront` until empty | 709 | 709 | 2 | 2 |
 | `list.find` in a list of 10 | 1,380 | 663 | 2 | 1 |
 | `list.toSeq` folded | 1,271 | 1,271 | 4 | 4 |

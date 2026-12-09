@@ -43,14 +43,14 @@ let ``Run - set, map and seq reduce from the first element`` () =
     let source =
         reduced
             ""
-            """  println(set.fromList([1, 2, 3, 4, 5]) \set.reduce { * })
-  println(set.fromList(["a", "b"]) \set.reduce { ++ })
-  def noElements: set(int) = set.fromList([])
-  println(noElements \set.reduce { * })
-  def noKeys: map(string, int) = []
-  println(["a" => 4, "b" => 5] \map.reduce { * })
-  println(noKeys \map.reduce { * })
-  println(["x" => "a", "y" => "b"] \map.reduce { ++ })
+            """  println(Set.fromList([1, 2, 3, 4, 5]) \Set.reduce { * })
+  println(Set.fromList(["a", "b"]) \Set.reduce { ++ })
+  def noElements: Set(int) = Set.fromList([])
+  println(noElements \Set.reduce { * })
+  def noKeys: Map(string, int) = []
+  println(["a" => 4, "b" => 5] \Map.reduce { * })
+  println(noKeys \Map.reduce { * })
+  println(["x" => "a", "y" => "b"] \Map.reduce { ++ })
   println(seq[1..5] \seq.reduce { * })
   println(seq[1..0] \seq.reduce { * })
   println(list.toSeq(["a", "b"]) \seq.reduce { ++ })"""

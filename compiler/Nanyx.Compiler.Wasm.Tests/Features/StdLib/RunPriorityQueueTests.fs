@@ -94,7 +94,7 @@ let ``Run - a priority queue finds shortest paths, as Dijkstra's algorithm uses 
         """
 import nanyx/collections
 
-def edges: map(string, list((string, int))) = [
+def edges: Map(string, list((string, int))) = [
   "a" => [("b", 7), ("c", 2)]
   "b" => [("d", 1)]
   "c" => [("b", 3), ("d", 8)]
@@ -102,23 +102,23 @@ def edges: map(string, list((string, int))) = [
 ]
 
 def settle
-  : PriorityQueue(int, string), map(string, int) -> map(string, int)
+  : PriorityQueue(int, string), Map(string, int) -> Map(string, int)
   = { frontier, done ->
     match PriorityQueue.pop(frontier)
       | #empty -> done
-      | #some(distance, place, rest) -> if map.containsKey(done, place)
+      | #some(distance, place, rest) -> if Map.containsKey(done, place)
         then settle(rest, done)
         else
           def next = list.fold(
-            map.at(edges, place) ?? []
+            Map.at(edges, place) ?? []
             rest
             { q, edge -> q \push(distance + edge.1, edge.0) }
           )
 
-          settle(next, map.insert(done, place, distance))
+          settle(next, Map.insert(done, place, distance))
   }
 
-def distances = settle(PriorityQueue[0 => "a"], map.empty)
+def distances = settle(PriorityQueue[0 => "a"], Map.empty)
 
 println("{distances("b")} {distances("c")} {distances("d")}")
 """
