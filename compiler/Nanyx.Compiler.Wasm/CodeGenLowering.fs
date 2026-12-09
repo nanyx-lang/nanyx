@@ -244,6 +244,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 |> withLocalContexts
               CalleeTypes = typed.InlinedCalleeTypes |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes
               AssociatedArguments = typed.AssociatedArguments
+              AssociatedContextVariables = functionContextTypes |> Map.map (fun _ contexts -> CodeGenContexts.associatedContextVariables typeDefs contexts)
               DefinitionTypes = typed.Types
               ContextParameters =
                 functionContextRequirements

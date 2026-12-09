@@ -592,6 +592,59 @@ def describe: [Named(a)] Type(a) -> string = { t -> nameOf(t) }
 def describeElements: [Iterable(c), Named(elem)] c -> string = { xs -> describe(type Iterable(c).elem) }
 ```
 
+## Associated contexts
+
+A member of kind `context` is an associated context: the contexts an instance's members require, which the instance fixes, as it fixes an associated type. The members write it where they write their contexts, `[effect]`:
+
+```nanyx
+context Walk(c) = (
+  effect: context
+  first: [effect] c -> int
+  second: [effect] c -> int
+)
+
+type Quiet = (n: int)
+
+type Loud = (n: int)
+
+def Quiet.first: Quiet -> int = { q ->
+  q.n
+}
+
+def Quiet.second: Quiet -> int = { q ->
+  q.n * 2
+}
+
+def Loud.first: Loud -> int = { l ->
+  l.n
+}
+
+def Loud.second: [Console] Loud -> int = { l ->
+  println("second of {l.n}")
+  l.n * 2
+}
+
+def total: [Walk(c)] c -> int = { xs ->
+  first(xs) + second(xs)
+}
+
+def quiet: Quiet -> int = { q ->
+  total(q)
+}
+
+def main: [Console] () -> () = {
+  println(quiet(Quiet(n = 1))) -- 3
+  println(total(Loud(n = 2))) -- second of 2, then 6
+}
+```
+
+- **The instance fixes it as what its definitions require together.** Each member may require less than the others: `Loud.first` requires nothing and `Loud.second` requires `Console`, so the `effect` of `Walk(Loud)` is `[Console]`. An instance whose definitions require nothing has `[]`, which is why an associated context has no default (NYX0265). A definition of a type generic in contexts can require the value's own, as `Stream.first: [k] ([k] Stream) -> int` does, and the instance for a `[Console] Stream` then has `[Console]`. An instance a `use` loads has what its lambdas require.
+- **A function that names it nowhere requires it where it is called.** `total`'s type doesn't write `effect`, so it accepts any instance, and a call requires what that instance requires: `total(Loud(n = 2))` needs `Console`, and `quiet` needs nothing. `nanyx check` shows `total` as `[Walk(c, effect = [a]), a] c -> int`, the variable written in the list the instance fixes. A def that writes no type is inferred to require it in the same way.
+- **Named, it is a context variable.** It is written `effect`, or `Walk(c).effect` where two contexts have one, as an associated type is. `[Walk(c), effect] c -> int` writes out what `total`'s type leaves out. Written only in the result, it goes there, as any context variable written only in a result does ([Types generic in contexts](#types-generic-in-contexts)): `def later: [Walk(c)] c -> [effect] () -> int` doesn't require `Console` where it is called, and the function it gives does.
+- **Fixed, it restricts.** It is fixed with a list of contexts in brackets, `[Walk(c, effect = [Console])]`, or `effect = []` for none. An instance that requires a context the list has no room for is NYX0269, and fixing it with a type, `effect = int`, is NYX0265.
+
+An associated context costs what a context variable does: a function is specialised on the members of what it stands for, and passed them where it is called, and an instance that requires nothing passes nothing.
+
 ## Bounded types
 
 A generic type can say which contexts its parameters must have. It writes them between `type` and its name, its

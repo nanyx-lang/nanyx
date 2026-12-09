@@ -67,7 +67,7 @@ selects, each where it is written, and where the import is written.
 ## `TypeModifier`
 
 ```nanyx fragment
-type TypeModifier = #export | #context | #private | #protected | #scoped(Span) | #inScopeOf(list((string, Span))) | #kindAt(Span) | #associatedTypes(list(string)) | #bound(list((string, list(string), Span)))
+type TypeModifier = #export | #context | #private | #protected | #scoped(Span) | #inScopeOf(list((string, Span))) | #kindAt(Span) | #associatedTypes(list(string)) | #associatedContexts(list(string)) | #bound(list((string, list(string), Span)))
 ```
 
 What a type definition's declaration says beside its body: that it is exported, a context,
@@ -196,7 +196,7 @@ A type as written.
 ## `TypeExprKind`
 
 ```nanyx fragment
-type TypeExprKind = #name(string) | #variable(string) | #hole | #unit | #tuple(list(member13)) | #record(list(member11)) | #openRecord(fields: list(member11), rest: #some(string) | #none) | #apply(name: string, arguments: list(member13)) | #function(input: member13, output: member13) | #tag(name: string, payload: #some(member13) | #none) | #union(list(member13)) | #intersection(list(member13)) | #contexts(list(member13)) | #withContexts(contexts: list(member13), inner: member13) | #constraint(name: string, inner: member13, predicate: member10) | #where(inner: member13, predicate: member10) | #typeOf(member10) | #typeKeyword | #namedArgument(name: string, value: member13) | #associated(context: member13, name: string) | #typeArgument(member13) | #product(member13, member13) | #quotient(member13, member13)
+type TypeExprKind = #name(string) | #variable(string) | #hole | #unit | #tuple(list(member13)) | #record(list(member11)) | #openRecord(fields: list(member11), rest: #some(string) | #none) | #apply(name: string, arguments: list(member13)) | #function(input: member13, output: member13) | #tag(name: string, payload: #some(member13) | #none) | #union(list(member13)) | #intersection(list(member13)) | #contexts(list(member13)) | #withContexts(contexts: list(member13), inner: member13) | #constraint(name: string, inner: member13, predicate: member10) | #where(inner: member13, predicate: member10) | #typeOf(member10) | #typeKeyword | #contextKeyword | #namedArgument(name: string, value: member13) | #associated(context: member13, name: string) | #typeArgument(member13) | #product(member13, member13) | #quotient(member13, member13)
 ```
 
 What a written type is.
