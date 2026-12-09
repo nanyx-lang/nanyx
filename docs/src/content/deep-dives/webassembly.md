@@ -49,10 +49,10 @@ Every value is a WebAssembly number, at its own width, and nothing is boxed behi
 
 | Nanyx | WebAssembly |
 |-------|-------------|
-| `int`, `U64` | `i64` |
+| `int`, `UInt64` | `i64` |
 | `float` | `f64` |
-| `F32` | `f32` |
-| `I8` to `I32`, `U8` to `U32` | `i32`, sign- or zero-extended |
+| `Float32` | `f32` |
+| `Int8` to `Int32`, `UInt8` to `UInt32` | `i32`, sign- or zero-extended |
 | everything else | `i32`: a pointer into linear memory, or a tag's code |
 
 A tag without a payload is its own code, an odd number, so it is never on the heap. Everything else on the heap

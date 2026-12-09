@@ -628,6 +628,19 @@ type ContextInstance =
     /// The compiler's own `ToString` of a built-in type, at an interpolation hole (see `InterpolationHoles`): the
     /// backend writes the value itself.
     | InstanceBuiltIn
+    /// The instance of `context`, a parameterised context one of the callee's context variables stands for at the call,
+    /// as `ToString(int)` for `c` in `show: [c] ([c] int -> string), int -> string` called with `ToString(int).toString`.
+    /// A call's list has one after the contexts the callee writes for each such context it finds one for, which the
+    /// backend passes the variable's members from (#4007).
+    | InstanceForVariable of context: Ty * instance: ContextInstance
+
+module ContextInstance =
+    /// The instance `instance` is, with the context a variable stands for that it is found for left out (see
+    /// `InstanceForVariable`): what a call is passed, whichever context it is for.
+    let rec unwrapped (instance: ContextInstance) : ContextInstance =
+        match instance with
+        | InstanceForVariable(_, inner) -> unwrapped inner
+        | other -> other
 
 /// A context a call requires, as a type (`Console` is `TyApply("Console", [])`), and what provides it there.
 type ProvidedContext = { Context: Ty; Provider: ContextProvider }

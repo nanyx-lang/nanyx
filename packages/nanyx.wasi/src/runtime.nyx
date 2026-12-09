@@ -16,21 +16,21 @@ import (
 )
 
 @extern("nanyx:http", "start")
-def httpStart: [HostRuntime] I32, I32 -> I32
+def httpStart: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("nanyx:http", "poll")
-def httpPoll: [HostRuntime] I32, I32 -> I32
+def httpPoll: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("nanyx:http", "forget")
-def httpForget: [HostRuntime] I32 -> ()
+def httpForget: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:http", "receive")
-def httpReceive: [HostRuntime] I32 -> ()
+def httpReceive: [HostRuntime] Int32 -> ()
 
 --| Blocks until something the program started through the runtime may have finished, or for the
   milliseconds it is given, or for good with -1: the wait `waitOnHost` is given.
 @extern("nanyx:async", "wait")
-export def runtimeWait: [HostRuntime] I32 -> ()
+export def runtimeWait: [HostRuntime] Int32 -> ()
 
 -- A request is passed to `nanyx:http` written as `nanyx.http/wire` writes it, and its response comes
 -- back written the same way. `start` starts it and gives a handle to it, and `poll` gives -1 while it is
@@ -40,7 +40,7 @@ export def runtimeWait: [HostRuntime] I32 -> ()
 --| Waits until the runtime has answered the request of `handle`, while the program's other tasks run,
   and gives the answer's length, with its kind at `kind`; or -1, without waiting for the answer,
   once the task is cancelled.
-def answerOf: [Async, HostRuntime] I32, I32 -> I32 = { handle, kind ->
+def answerOf: [Async, HostRuntime] Int32, Int32 -> Int32 = { handle, kind ->
   def length = httpPoll(handle, kind)
 
   if length >= 0 or cancelled() then length else
@@ -70,7 +70,7 @@ export def sendThroughRuntime
   }
 
 --| The answer `nanyx:http` kept, `length` bytes long, of the kind written at `kind`, which it frees.
-def answered: [HostRuntime] I32, I32 -> #some(Response) | HttpError = { kind, length ->
+def answered: [HostRuntime] Int32, Int32 -> #some(Response) | HttpError = { kind, length ->
   def buffer = allocate(length + 1)
   httpReceive(buffer)
   def answer = stringAt(buffer, length)
@@ -101,7 +101,7 @@ def sleepUntil: [Async, HostRuntime] Time(int) -> () = { deadline ->
   def left = deadline - timeOn(1)
 
   if left <= 0ns or cancelled() then () else
-    match int.toI32(wholeMilliseconds(left))
+    match int.toInt32(wholeMilliseconds(left))
       | #some(timeout) -> waitOnHost(runtimeWait, timeout)
       | #outOfRange -> waitOnHost(runtimeWait, 2_000_000_000)
 

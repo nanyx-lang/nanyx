@@ -63,9 +63,9 @@ export def Request.segments: Request -> list(string) = { request ->
   bytes, decoded, aren't UTF-8.
 def percentDecoded: string -> string = { segment ->
   if not string.contains(segment, "%") then segment else
-    def bytes = list.map(array.toList(string.toUtf8(segment)), U8.toInt)
+    def bytes = list.map(array.toList(string.toUtf8(segment)), UInt8.toInt)
 
-    match string.fromUtf8(array.fromList(list.map(decodedBytes(bytes, []), U8.fromInt)))
+    match string.fromUtf8(array.fromList(list.map(decodedBytes(bytes, []), UInt8.fromInt)))
       | #some(text) -> text
       | #invalidUtf8 -> segment
 }

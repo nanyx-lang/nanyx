@@ -45,9 +45,9 @@ let ``A context member's attribute is printed on the line above the member`` () 
 
 [<Fact>]
 let ``A foreign function's declaration, a def with no value, is printed with its type alone`` () =
-    let source = lines [ "@extern(\"wasi_snapshot_preview1\", \"args_sizes_get\")"; "def argsSizesGet: [HostRuntime] I32, I32 -> I32" ]
+    let source = lines [ "@extern(\"wasi_snapshot_preview1\", \"args_sizes_get\")"; "def argsSizesGet: [HostRuntime] Int32, Int32 -> Int32" ]
     unchanged source
-    Assert.Equal(source, format (lines [ "@extern( \"wasi_snapshot_preview1\",\"args_sizes_get\" )"; "def  argsSizesGet :[HostRuntime]  (I32,I32)->I32" ]))
+    Assert.Equal(source, format (lines [ "@extern( \"wasi_snapshot_preview1\",\"args_sizes_get\" )"; "def  argsSizesGet :[HostRuntime]  (Int32,Int32)->Int32" ]))
     unchanged (lines [ "@extern(\"env\", \"tick\")"; "export def tick: [HostRuntime] () -> () -- every frame" ])
 
 [<Fact>]

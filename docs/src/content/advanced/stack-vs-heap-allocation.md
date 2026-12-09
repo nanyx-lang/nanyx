@@ -10,7 +10,7 @@ the WebAssembly backend compiles.
 # What lives where
 
 - **Numbers, booleans and tags without a payload**, such as `#none`, are never on the heap. They are WebAssembly
-  locals and values: an `int` or a `U64` is an `i64`, a `float` an `f64`, and a tag without a payload is its code in an
+  locals and values: an `int` or a `UInt64` is an `i64`, a `float` an `f64`, and a tag without a payload is its code in an
   `i32`.
 - **Every compound value is on the heap**: a string, a list cell, a record, a tuple, a closure, and a tag with a
   payload. So is the `#some` that a lookup gives back, and a small tuple a function returns.

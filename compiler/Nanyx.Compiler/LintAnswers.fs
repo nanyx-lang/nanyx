@@ -212,10 +212,13 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
              |> Map.values
              |> Seq.collect id
              |> Seq.collect (function
-                 | Some (InstanceSynthesized members) -> members |> List.map snd
-                 | Some (InstanceDerived(_, definition, _)) -> [ definition ]
-                 | Some (InstanceInScope _)
-                 | Some InstanceBuiltIn
+                 | Some instance ->
+                     match ContextInstance.unwrapped instance with
+                     | InstanceSynthesized members -> members |> List.map snd
+                     | InstanceDerived(_, definition, _) -> [ definition ]
+                     | InstanceForVariable _
+                     | InstanceInScope _
+                     | InstanceBuiltIn -> []
                  | None -> [])
              |> Seq.distinct
              |> List.ofSeq)

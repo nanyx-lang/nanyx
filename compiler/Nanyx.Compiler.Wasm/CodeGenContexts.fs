@@ -164,7 +164,7 @@ let contextMemberKeys (defs: (string * TypeExpr option * Expression) list) (layo
 /// Where a call finds the member `memberName` of a parameterised context that the type checker found as `instance`
 /// (see `TypedModule.ContextInstances`), given the keys of the members in scope there (`scopeKeys`), and the key of the
 /// member in scope it is, if it is one: none for an instance found any other way.
-let foundMember
+let rec foundMember
     (functionWrappers: Map<string, string>)
     (scopeKeys: Set<ContextMemberKey>)
     (memberName: string)
@@ -191,6 +191,7 @@ let foundMember
         | Some wrapper -> Some (Choice2Of2 (CoreIrLowerInput.DerivedClosure(wrapper, at)))
         | None -> CoreIr.internalError $"the derived definition '{definition}' has no wrapper"
     | InstanceBuiltIn -> None
+    | InstanceForVariable(_, instance) -> foundMember functionWrappers scopeKeys memberName instance
 
 /// Where a call to `name`, the call at node `callId`, finds each member of the contexts the callee requires, in the
 /// order it requires them, given the keys of the members in scope there (`scopeKeys`). Each is found where the type

@@ -11,13 +11,13 @@ import (
 )
 
 @extern("wasi:clocks/system-clock@0.3.0", "now")
-def systemClockNow: [HostRuntime] I32 -> ()
+def systemClockNow: [HostRuntime] Int32 -> ()
 
 @extern("wasi:clocks/monotonic-clock@0.3.0", "now")
-def monotonicClockNow: [HostRuntime] () -> I64
+def monotonicClockNow: [HostRuntime] () -> Int64
 
 @extern("wasi:clocks/monotonic-clock@0.3.0", "[async-lower]wait-for")
-def monotonicWaitFor: [HostRuntime] I64 -> I32
+def monotonicWaitFor: [HostRuntime] Int64 -> Int32
 
 --| The time of day, as the time since the start of 1970: `wasi:clocks/system-clock`'s `now`
   writes it as seconds, then nanoseconds at 8.
@@ -25,7 +25,7 @@ export def timeOfDay: [HostRuntime] () -> Time(int) = { _ ->
   def block = allocate(24)
   def instant = aligned8(block)
   systemClockNow(instant)
-  def time = readI64(instant) * 1s + I32.toInt(readI32(instant + 8)) * 1ns
+  def time = readI64(instant) * 1s + Int32.toInt(readI32(instant + 8)) * 1ns
   free(block)
   time
 }

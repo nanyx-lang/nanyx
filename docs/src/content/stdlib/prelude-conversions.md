@@ -10,447 +10,447 @@ Conversions between `int`, `float` and the [sized number types](../advanced/size
 
 <!-- The reference below is generated from the doc comments in stdlib/ and packages/ by `nanyx stdlib-docs`: edit those, not this. -->
 
-## `int.toI8`
+## `int.toInt8`
 
 ```nanyx fragment
-def int.toI8: int -> #some(I8) | #outOfRange
+def int.toInt8: int -> #some(Int8) | #outOfRange
 ```
 
-## `int.toI16`
+## `int.toInt16`
 
 ```nanyx fragment
-def int.toI16: int -> #some(I16) | #outOfRange
+def int.toInt16: int -> #some(Int16) | #outOfRange
 ```
 
-## `int.toI32`
+## `int.toInt32`
 
 ```nanyx fragment
-def int.toI32: int -> #some(I32) | #outOfRange
+def int.toInt32: int -> #some(Int32) | #outOfRange
 ```
 
-## `int.toU8`
+## `int.toUInt8`
 
 ```nanyx fragment
-def int.toU8: int -> #some(U8) | #outOfRange
+def int.toUInt8: int -> #some(UInt8) | #outOfRange
 ```
 
-## `int.toU16`
+## `int.toUInt16`
 
 ```nanyx fragment
-def int.toU16: int -> #some(U16) | #outOfRange
+def int.toUInt16: int -> #some(UInt16) | #outOfRange
 ```
 
-## `int.toU32`
+## `int.toUInt32`
 
 ```nanyx fragment
-def int.toU32: int -> #some(U32) | #outOfRange
+def int.toUInt32: int -> #some(UInt32) | #outOfRange
 ```
 
-## `int.toU64`
+## `int.toUInt64`
 
 ```nanyx fragment
-def int.toU64: int -> #some(U64) | #outOfRange
+def int.toUInt64: int -> #some(UInt64) | #outOfRange
 ```
 
-## `int.toF32`
+## `int.toFloat32`
 
 ```nanyx fragment
-def int.toF32: int -> F32
+def int.toFloat32: int -> Float32
 ```
 
-## `I8.toInt`
+## `Int8.toInt`
 
 ```nanyx fragment
-def I8.toInt: I8 -> int
+def Int8.toInt: Int8 -> int
 ```
 
-## `I8.toI16`
+## `Int8.toInt16`
 
 ```nanyx fragment
-def I8.toI16: I8 -> I16
+def Int8.toInt16: Int8 -> Int16
 ```
 
-## `I8.toI32`
+## `Int8.toInt32`
 
 ```nanyx fragment
-def I8.toI32: I8 -> I32
+def Int8.toInt32: Int8 -> Int32
 ```
 
-## `I8.toU8`
+## `Int8.toUInt8`
 
 ```nanyx fragment
-def I8.toU8: I8 -> #some(U8) | #outOfRange
+def Int8.toUInt8: Int8 -> #some(UInt8) | #outOfRange
 ```
 
-## `I8.toU16`
+## `Int8.toUInt16`
 
 ```nanyx fragment
-def I8.toU16: I8 -> #some(U16) | #outOfRange
+def Int8.toUInt16: Int8 -> #some(UInt16) | #outOfRange
 ```
 
-## `I8.toU32`
+## `Int8.toUInt32`
 
 ```nanyx fragment
-def I8.toU32: I8 -> #some(U32) | #outOfRange
+def Int8.toUInt32: Int8 -> #some(UInt32) | #outOfRange
 ```
 
-## `I8.toU64`
+## `Int8.toUInt64`
 
 ```nanyx fragment
-def I8.toU64: I8 -> #some(U64) | #outOfRange
+def Int8.toUInt64: Int8 -> #some(UInt64) | #outOfRange
 ```
 
-## `I8.toFloat`
+## `Int8.toFloat`
 
 ```nanyx fragment
-def I8.toFloat: I8 -> float
+def Int8.toFloat: Int8 -> float
 ```
 
-## `I8.toF32`
+## `Int8.toFloat32`
 
 ```nanyx fragment
-def I8.toF32: I8 -> F32
+def Int8.toFloat32: Int8 -> Float32
 ```
 
-## `I16.toInt`
+## `Int16.toInt`
 
 ```nanyx fragment
-def I16.toInt: I16 -> int
+def Int16.toInt: Int16 -> int
 ```
 
-## `I16.toI8`
+## `Int16.toInt8`
 
 ```nanyx fragment
-def I16.toI8: I16 -> #some(I8) | #outOfRange
+def Int16.toInt8: Int16 -> #some(Int8) | #outOfRange
 ```
 
-## `I16.toI32`
+## `Int16.toInt32`
 
 ```nanyx fragment
-def I16.toI32: I16 -> I32
+def Int16.toInt32: Int16 -> Int32
 ```
 
-## `I16.toU8`
+## `Int16.toUInt8`
 
 ```nanyx fragment
-def I16.toU8: I16 -> #some(U8) | #outOfRange
+def Int16.toUInt8: Int16 -> #some(UInt8) | #outOfRange
 ```
 
-## `I16.toU16`
+## `Int16.toUInt16`
 
 ```nanyx fragment
-def I16.toU16: I16 -> #some(U16) | #outOfRange
+def Int16.toUInt16: Int16 -> #some(UInt16) | #outOfRange
 ```
 
-## `I16.toU32`
+## `Int16.toUInt32`
 
 ```nanyx fragment
-def I16.toU32: I16 -> #some(U32) | #outOfRange
+def Int16.toUInt32: Int16 -> #some(UInt32) | #outOfRange
 ```
 
-## `I16.toU64`
+## `Int16.toUInt64`
 
 ```nanyx fragment
-def I16.toU64: I16 -> #some(U64) | #outOfRange
+def Int16.toUInt64: Int16 -> #some(UInt64) | #outOfRange
 ```
 
-## `I16.toFloat`
+## `Int16.toFloat`
 
 ```nanyx fragment
-def I16.toFloat: I16 -> float
+def Int16.toFloat: Int16 -> float
 ```
 
-## `I16.toF32`
+## `Int16.toFloat32`
 
 ```nanyx fragment
-def I16.toF32: I16 -> F32
+def Int16.toFloat32: Int16 -> Float32
 ```
 
-## `I32.toInt`
+## `Int32.toInt`
 
 ```nanyx fragment
-def I32.toInt: I32 -> int
+def Int32.toInt: Int32 -> int
 ```
 
-## `I32.toI8`
+## `Int32.toInt8`
 
 ```nanyx fragment
-def I32.toI8: I32 -> #some(I8) | #outOfRange
+def Int32.toInt8: Int32 -> #some(Int8) | #outOfRange
 ```
 
-## `I32.toI16`
+## `Int32.toInt16`
 
 ```nanyx fragment
-def I32.toI16: I32 -> #some(I16) | #outOfRange
+def Int32.toInt16: Int32 -> #some(Int16) | #outOfRange
 ```
 
-## `I32.toU8`
+## `Int32.toUInt8`
 
 ```nanyx fragment
-def I32.toU8: I32 -> #some(U8) | #outOfRange
+def Int32.toUInt8: Int32 -> #some(UInt8) | #outOfRange
 ```
 
-## `I32.toU16`
+## `Int32.toUInt16`
 
 ```nanyx fragment
-def I32.toU16: I32 -> #some(U16) | #outOfRange
+def Int32.toUInt16: Int32 -> #some(UInt16) | #outOfRange
 ```
 
-## `I32.toU32`
+## `Int32.toUInt32`
 
 ```nanyx fragment
-def I32.toU32: I32 -> #some(U32) | #outOfRange
+def Int32.toUInt32: Int32 -> #some(UInt32) | #outOfRange
 ```
 
-## `I32.toU64`
+## `Int32.toUInt64`
 
 ```nanyx fragment
-def I32.toU64: I32 -> #some(U64) | #outOfRange
+def Int32.toUInt64: Int32 -> #some(UInt64) | #outOfRange
 ```
 
-## `I32.toFloat`
+## `Int32.toFloat`
 
 ```nanyx fragment
-def I32.toFloat: I32 -> float
+def Int32.toFloat: Int32 -> float
 ```
 
-## `I32.toF32`
+## `Int32.toFloat32`
 
 ```nanyx fragment
-def I32.toF32: I32 -> F32
+def Int32.toFloat32: Int32 -> Float32
 ```
 
-## `U8.toInt`
+## `UInt8.toInt`
 
 ```nanyx fragment
-def U8.toInt: U8 -> int
+def UInt8.toInt: UInt8 -> int
 ```
 
-## `U8.toI8`
+## `UInt8.toInt8`
 
 ```nanyx fragment
-def U8.toI8: U8 -> #some(I8) | #outOfRange
+def UInt8.toInt8: UInt8 -> #some(Int8) | #outOfRange
 ```
 
-## `U8.toI16`
+## `UInt8.toInt16`
 
 ```nanyx fragment
-def U8.toI16: U8 -> I16
+def UInt8.toInt16: UInt8 -> Int16
 ```
 
-## `U8.toI32`
+## `UInt8.toInt32`
 
 ```nanyx fragment
-def U8.toI32: U8 -> I32
+def UInt8.toInt32: UInt8 -> Int32
 ```
 
-## `U8.toU16`
+## `UInt8.toUInt16`
 
 ```nanyx fragment
-def U8.toU16: U8 -> U16
+def UInt8.toUInt16: UInt8 -> UInt16
 ```
 
-## `U8.toU32`
+## `UInt8.toUInt32`
 
 ```nanyx fragment
-def U8.toU32: U8 -> U32
+def UInt8.toUInt32: UInt8 -> UInt32
 ```
 
-## `U8.toU64`
+## `UInt8.toUInt64`
 
 ```nanyx fragment
-def U8.toU64: U8 -> U64
+def UInt8.toUInt64: UInt8 -> UInt64
 ```
 
-## `U8.toFloat`
+## `UInt8.toFloat`
 
 ```nanyx fragment
-def U8.toFloat: U8 -> float
+def UInt8.toFloat: UInt8 -> float
 ```
 
-## `U8.toF32`
+## `UInt8.toFloat32`
 
 ```nanyx fragment
-def U8.toF32: U8 -> F32
+def UInt8.toFloat32: UInt8 -> Float32
 ```
 
-## `U16.toInt`
+## `UInt16.toInt`
 
 ```nanyx fragment
-def U16.toInt: U16 -> int
+def UInt16.toInt: UInt16 -> int
 ```
 
-## `U16.toI8`
+## `UInt16.toInt8`
 
 ```nanyx fragment
-def U16.toI8: U16 -> #some(I8) | #outOfRange
+def UInt16.toInt8: UInt16 -> #some(Int8) | #outOfRange
 ```
 
-## `U16.toI16`
+## `UInt16.toInt16`
 
 ```nanyx fragment
-def U16.toI16: U16 -> #some(I16) | #outOfRange
+def UInt16.toInt16: UInt16 -> #some(Int16) | #outOfRange
 ```
 
-## `U16.toI32`
+## `UInt16.toInt32`
 
 ```nanyx fragment
-def U16.toI32: U16 -> I32
+def UInt16.toInt32: UInt16 -> Int32
 ```
 
-## `U16.toU8`
+## `UInt16.toUInt8`
 
 ```nanyx fragment
-def U16.toU8: U16 -> #some(U8) | #outOfRange
+def UInt16.toUInt8: UInt16 -> #some(UInt8) | #outOfRange
 ```
 
-## `U16.toU32`
+## `UInt16.toUInt32`
 
 ```nanyx fragment
-def U16.toU32: U16 -> U32
+def UInt16.toUInt32: UInt16 -> UInt32
 ```
 
-## `U16.toU64`
+## `UInt16.toUInt64`
 
 ```nanyx fragment
-def U16.toU64: U16 -> U64
+def UInt16.toUInt64: UInt16 -> UInt64
 ```
 
-## `U16.toFloat`
+## `UInt16.toFloat`
 
 ```nanyx fragment
-def U16.toFloat: U16 -> float
+def UInt16.toFloat: UInt16 -> float
 ```
 
-## `U16.toF32`
+## `UInt16.toFloat32`
 
 ```nanyx fragment
-def U16.toF32: U16 -> F32
+def UInt16.toFloat32: UInt16 -> Float32
 ```
 
-## `U32.toInt`
+## `UInt32.toInt`
 
 ```nanyx fragment
-def U32.toInt: U32 -> int
+def UInt32.toInt: UInt32 -> int
 ```
 
-## `U32.toI8`
+## `UInt32.toInt8`
 
 ```nanyx fragment
-def U32.toI8: U32 -> #some(I8) | #outOfRange
+def UInt32.toInt8: UInt32 -> #some(Int8) | #outOfRange
 ```
 
-## `U32.toI16`
+## `UInt32.toInt16`
 
 ```nanyx fragment
-def U32.toI16: U32 -> #some(I16) | #outOfRange
+def UInt32.toInt16: UInt32 -> #some(Int16) | #outOfRange
 ```
 
-## `U32.toI32`
+## `UInt32.toInt32`
 
 ```nanyx fragment
-def U32.toI32: U32 -> #some(I32) | #outOfRange
+def UInt32.toInt32: UInt32 -> #some(Int32) | #outOfRange
 ```
 
-## `U32.toU8`
+## `UInt32.toUInt8`
 
 ```nanyx fragment
-def U32.toU8: U32 -> #some(U8) | #outOfRange
+def UInt32.toUInt8: UInt32 -> #some(UInt8) | #outOfRange
 ```
 
-## `U32.toU16`
+## `UInt32.toUInt16`
 
 ```nanyx fragment
-def U32.toU16: U32 -> #some(U16) | #outOfRange
+def UInt32.toUInt16: UInt32 -> #some(UInt16) | #outOfRange
 ```
 
-## `U32.toU64`
+## `UInt32.toUInt64`
 
 ```nanyx fragment
-def U32.toU64: U32 -> U64
+def UInt32.toUInt64: UInt32 -> UInt64
 ```
 
-## `U32.toFloat`
+## `UInt32.toFloat`
 
 ```nanyx fragment
-def U32.toFloat: U32 -> float
+def UInt32.toFloat: UInt32 -> float
 ```
 
-## `U32.toF32`
+## `UInt32.toFloat32`
 
 ```nanyx fragment
-def U32.toF32: U32 -> F32
+def UInt32.toFloat32: UInt32 -> Float32
 ```
 
-## `U64.toInt`
+## `UInt64.toInt`
 
 ```nanyx fragment
-def U64.toInt: U64 -> #some(int) | #outOfRange
+def UInt64.toInt: UInt64 -> #some(int) | #outOfRange
 ```
 
-## `U64.toI8`
+## `UInt64.toInt8`
 
 ```nanyx fragment
-def U64.toI8: U64 -> #some(I8) | #outOfRange
+def UInt64.toInt8: UInt64 -> #some(Int8) | #outOfRange
 ```
 
-## `U64.toI16`
+## `UInt64.toInt16`
 
 ```nanyx fragment
-def U64.toI16: U64 -> #some(I16) | #outOfRange
+def UInt64.toInt16: UInt64 -> #some(Int16) | #outOfRange
 ```
 
-## `U64.toI32`
+## `UInt64.toInt32`
 
 ```nanyx fragment
-def U64.toI32: U64 -> #some(I32) | #outOfRange
+def UInt64.toInt32: UInt64 -> #some(Int32) | #outOfRange
 ```
 
-## `U64.toU8`
+## `UInt64.toUInt8`
 
 ```nanyx fragment
-def U64.toU8: U64 -> #some(U8) | #outOfRange
+def UInt64.toUInt8: UInt64 -> #some(UInt8) | #outOfRange
 ```
 
-## `U64.toU16`
+## `UInt64.toUInt16`
 
 ```nanyx fragment
-def U64.toU16: U64 -> #some(U16) | #outOfRange
+def UInt64.toUInt16: UInt64 -> #some(UInt16) | #outOfRange
 ```
 
-## `U64.toU32`
+## `UInt64.toUInt32`
 
 ```nanyx fragment
-def U64.toU32: U64 -> #some(U32) | #outOfRange
+def UInt64.toUInt32: UInt64 -> #some(UInt32) | #outOfRange
 ```
 
-## `U64.toFloat`
+## `UInt64.toFloat`
 
 ```nanyx fragment
-def U64.toFloat: U64 -> float
+def UInt64.toFloat: UInt64 -> float
 ```
 
-## `U64.toF32`
+## `UInt64.toFloat32`
 
 ```nanyx fragment
-def U64.toF32: U64 -> F32
+def UInt64.toFloat32: UInt64 -> Float32
 ```
 
-## `float.toF32`
+## `float.toFloat32`
 
 ```nanyx fragment
-def float.toF32: float -> F32
+def float.toFloat32: float -> Float32
 ```
 
-`x` as the nearest `F32`, or an infinity past the largest `F32`.
+`x` as the nearest `Float32`, or an infinity past the largest `Float32`.
 
-## `F32.toFloat`
+## `Float32.toFloat`
 
 ```nanyx fragment
-def F32.toFloat: F32 -> float
+def Float32.toFloat: Float32 -> float
 ```
 
-`x` as a `float`, which holds every `F32` exactly.
+`x` as a `float`, which holds every `Float32` exactly.
 
 ## `float.toInt`
 
@@ -470,18 +470,18 @@ def float.tryToInt: float, #truncate | #round | #floor | #ceil -> #some(int) | #
 `x` as an `int`, made whole as `mode` says, or `#outOfRange` when it is NaN, infinite or past
 the range of `int`.
 
-## `F32.toInt`
+## `Float32.toInt`
 
 ```nanyx fragment
-def F32.toInt: F32, #truncate | #round | #floor | #ceil -> int
+def Float32.toInt: Float32, #truncate | #round | #floor | #ceil -> int
 ```
 
 `x` as an `int`, as [`float.toInt`](#floattoint) makes it one.
 
-## `F32.tryToInt`
+## `Float32.tryToInt`
 
 ```nanyx fragment
-def F32.tryToInt: F32, #truncate | #round | #floor | #ceil -> #some(int) | #outOfRange
+def Float32.tryToInt: Float32, #truncate | #round | #floor | #ceil -> #some(int) | #outOfRange
 ```
 
 `x` as an `int`, or `#outOfRange`, as [`float.tryToInt`](#floattrytoint) makes it one.
@@ -504,77 +504,77 @@ significant one are written as zeros. A value that rounds to zero has no sign: `
 decimals is `"0.00"`. With `decimals` of 0 or less there is no point. NaN and the infinities are
 written as [`float.toString`](prelude-contexts#floattostring) writes them.
 
-## `I8.fromString`
+## `Int8.fromString`
 
 ```nanyx fragment
-def I8.fromString: string -> #some(I8) | #invalidI8
+def Int8.fromString: string -> #some(Int8) | #invalidInt8
 ```
 
-The `I8` `s` writes in decimal, or `#invalidI8` for anything else, a number past the range of
-`I8` included.
+The `Int8` `s` writes in decimal, or `#invalidInt8` for anything else, a number past the range of
+`Int8` included.
 
-## `I16.fromString`
+## `Int16.fromString`
 
 ```nanyx fragment
-def I16.fromString: string -> #some(I16) | #invalidI16
+def Int16.fromString: string -> #some(Int16) | #invalidInt16
 ```
 
-The `I16` `s` writes in decimal, or `#invalidI16` for anything else, a number past the range of
-`I16` included.
+The `Int16` `s` writes in decimal, or `#invalidInt16` for anything else, a number past the range of
+`Int16` included.
 
-## `I32.fromString`
+## `Int32.fromString`
 
 ```nanyx fragment
-def I32.fromString: string -> #some(I32) | #invalidI32
+def Int32.fromString: string -> #some(Int32) | #invalidInt32
 ```
 
-The `I32` `s` writes in decimal, or `#invalidI32` for anything else, a number past the range of
-`I32` included.
+The `Int32` `s` writes in decimal, or `#invalidInt32` for anything else, a number past the range of
+`Int32` included.
 
-## `U8.fromString`
+## `UInt8.fromString`
 
 ```nanyx fragment
-def U8.fromString: string -> #some(U8) | #invalidU8
+def UInt8.fromString: string -> #some(UInt8) | #invalidUInt8
 ```
 
-The `U8` `s` writes in decimal, or `#invalidU8` for anything else, a leading `-` or a number
-past the range of `U8` included.
+The `UInt8` `s` writes in decimal, or `#invalidUInt8` for anything else, a leading `-` or a number
+past the range of `UInt8` included.
 
-## `U16.fromString`
+## `UInt16.fromString`
 
 ```nanyx fragment
-def U16.fromString: string -> #some(U16) | #invalidU16
+def UInt16.fromString: string -> #some(UInt16) | #invalidUInt16
 ```
 
-The `U16` `s` writes in decimal, or `#invalidU16` for anything else, a leading `-` or a number
-past the range of `U16` included.
+The `UInt16` `s` writes in decimal, or `#invalidUInt16` for anything else, a leading `-` or a number
+past the range of `UInt16` included.
 
-## `U32.fromString`
+## `UInt32.fromString`
 
 ```nanyx fragment
-def U32.fromString: string -> #some(U32) | #invalidU32
+def UInt32.fromString: string -> #some(UInt32) | #invalidUInt32
 ```
 
-The `U32` `s` writes in decimal, or `#invalidU32` for anything else, a leading `-` or a number
-past the range of `U32` included.
+The `UInt32` `s` writes in decimal, or `#invalidUInt32` for anything else, a leading `-` or a number
+past the range of `UInt32` included.
 
-## `U64.fromString`
+## `UInt64.fromString`
 
 ```nanyx fragment
-def U64.fromString: string -> #some(U64) | #invalidU64
+def UInt64.fromString: string -> #some(UInt64) | #invalidUInt64
 ```
 
-The `U64` `s` writes in decimal, with an optional leading `+`, or `#invalidU64` for anything
+The `UInt64` `s` writes in decimal, with an optional leading `+`, or `#invalidUInt64` for anything
 else, a leading `-` or a number past 18446744073709551615 included. It reads its digits itself,
-as the largest `U64`s are past the range of `int`.
+as the largest `UInt64`s are past the range of `int`.
 
-## `F32.fromString`
+## `Float32.fromString`
 
 ```nanyx fragment
-def F32.fromString: string -> #some(F32) | #invalidF32
+def Float32.fromString: string -> #some(Float32) | #invalidFloat32
 ```
 
-The `F32` nearest the float `s` writes, as `float.fromString` reads it, or `#invalidF32` for
-anything else. A number too large for an `F32` is infinity.
+The `Float32` nearest the float `s` writes, as `float.fromString` reads it, or `#invalidFloat32` for
+anything else. A number too large for a `Float32` is infinity.
 
 <!-- End of the generated reference. -->

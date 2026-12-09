@@ -52,24 +52,24 @@ let ``Run - an int is written by fill, align, sign, base, grouping and width`` (
           "7", "%", "700%" ]
 
 [<Fact>]
-let ``Run - the widest ints, and a U64 past them, are written in each base`` () =
+let ``Run - the widest ints, and a UInt64 past them, are written in each base`` () =
     formats
         [ "int.maxValue", ",", "9,223,372,036,854,775,807"
           "int.minValue", "d", "-9223372036854775808"
           "int.minValue", "x", "-8000000000000000"
           "int.minValue", "b", "-1000000000000000000000000000000000000000000000000000000000000000"
-          "U64.maxValue", "", "18446744073709551615"
-          "U64.maxValue", ",", "18,446,744,073,709,551,615"
-          "U64.maxValue", "x", "ffffffffffffffff"
-          "U64.maxValue", "#X", "0XFFFFFFFFFFFFFFFF"
-          "U64.maxValue", "o", "1777777777777777777777"
-          "U64.maxValue", "b", String.replicate 64 "1"
-          "I8.fromInt(-5)", "03", "-05"
-          "U8.fromInt(200)", "x", "c8"
-          "I16.fromInt(-300)", "+,", "-300"
-          "I32.fromInt(70000)", ",", "70,000"
-          "U16.fromInt(65535)", "#x", "0xffff"
-          "U32.fromInt(10)", "b", "1010" ]
+          "UInt64.maxValue", "", "18446744073709551615"
+          "UInt64.maxValue", ",", "18,446,744,073,709,551,615"
+          "UInt64.maxValue", "x", "ffffffffffffffff"
+          "UInt64.maxValue", "#X", "0XFFFFFFFFFFFFFFFF"
+          "UInt64.maxValue", "o", "1777777777777777777777"
+          "UInt64.maxValue", "b", String.replicate 64 "1"
+          "Int8.fromInt(-5)", "03", "-05"
+          "UInt8.fromInt(200)", "x", "c8"
+          "Int16.fromInt(-300)", "+,", "-300"
+          "Int32.fromInt(70000)", ",", "70,000"
+          "UInt16.fromInt(65535)", "#x", "0xffff"
+          "UInt32.fromInt(10)", "b", "1010" ]
 
 [<Fact>]
 let ``Run - a float is written fixed, with an exponent, the shorter of those, or as a percentage`` () =
@@ -114,7 +114,7 @@ let ``Run - a float is written fixed, with an exponent, the shorter of those, or
           "5.5", "f", "5.5"
           "0.1 + 0.2", "f", "0.30000000000000004"
           "1.0e-7", "f", "0.0000001"
-          "F32.fromInt(3)", ".3f", "3.000" ]
+          "Float32.fromInt(3)", ".3f", "3.000" ]
 
 [<Fact>]
 let ``Run - a negative zero, not a number and the infinities are written as Python writes them`` () =
@@ -309,12 +309,12 @@ let ``Run - a derived dimension is written in its own units or its parts' displa
 unit km: Length = 1000m
 dimension Speed = Length / Time
 unit kmh: Speed = 1km / 1hr
-dimension Count(I16)
+dimension Count(Int16)
 unit things: Count
 
 println(format(36.0km / 1hr, ".1f"))
 println(format(36.0km / 1hr, ".1f kmh"))
-println(format(I16.fromInt(12) * 1things, "03.0f things"))
+println(format(Int16.fromInt(12) * 1things, "03.0f things"))
 """
     |> assertRan "10.0m/s\n36.0kmh\n012things\n"
 

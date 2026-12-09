@@ -278,6 +278,16 @@ let internal settledUseContexts (state: InferState) (subst: Subst) : Map<NodeId,
         | Some settled when (TypeEnv.freeTyVars settled).IsEmpty -> ContextInference.typeExprOf Map.empty settled |> Option.defaultValue written
         | _ -> written)
 
+/// `state`'s instances, with the context each `InstanceForVariable` is for as the module's constraints, `subst`, settle
+/// it: written with the variables of the def around the call, which its specialisations bind (see
+/// `resolveVariableInstances`).
+let internal settledVariableInstances (state: InferState) (subst: Subst) : Map<NodeId, ContextInstance option list> =
+    let rec settled (instance: ContextInstance) =
+        match instance with
+        | InstanceForVariable(context, inner) -> InstanceForVariable(Unifier.apply subst context, settled inner)
+        | other -> other
+    state.ContextInstances |> Map.map (fun _ found -> found |> List.map (Option.map settled))
+
 /// Where a call that requires `ctxName` at `argTys` finds it when no instance is in scope, if the context is a
 /// well-known one (see `WellKnownContexts.atCall`). `hasInstance` says whether an instance of a type is in scope: a part
 /// with one, or with the member attached, is compared through it. A type that holds one that attaches `==` and no
@@ -764,6 +774,14 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
     | Some scheme, Some calleeTy when contexts |> List.exists (isParameterizedContext state) ->
         // The variables the call's contexts are read with, one variable for each name across them.
         let shared = ref Map.empty
+        // A call in a lambda requires, where the lambda is called, the instance it finds in scope, unless a `use` inside
+        // the lambda loads it, as it does a plain context (see `LambdaContexts`). A function named as a value finds it
+        // where it is named.
+        let usedInLambda (found: InferState) (ctxName: Identifier) (argTys: Ty list) (next: InferState) =
+            match nearestOf env found ctxName argTys with
+            | Some (binding, _) when not reference ->
+                LambdaContexts.recordUnsupplied env [ resolveSoFar next binding.Context ] next
+            | _ -> next
         contexts
         |> List.fold (fun result ctx ->
             result
@@ -807,7 +825,8 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                             let argTys = argTysAsRead |> List.map (resolveSoFar next)
                             instanceInScope env next ctxName argTys
                             |> Option.map (fun inScope ->
-                                found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env next calleeSpan ctxName argTys argTysAsRead))
+                                found @ [ Some (InstanceInScope inScope) ],
+                                withAssociatedOfInstance env next calleeSpan ctxName argTys argTysAsRead |> usedInLambda next ctxName argTys))
                     let wellKnown =
                         if reference && not settled && not ofDeclared then None
                         else
@@ -827,7 +846,7 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                         else None
                     match instanceInScope env current ctxName argTys, wellKnown |> Option.orElseWith derived with
                     | Some inScope, _ ->
-                        Ok (found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env current calleeSpan ctxName argTys argTysAsRead)
+                        Ok (found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env current calleeSpan ctxName argTys argTysAsRead |> usedInLambda current ctxName argTys)
                     // A function named as a value at a type not settled yet, whose context is not in scope by its
                     // members' names, finds its instance once something settles the type, as a call does: in an
                     // unannotated def once the def is inferred, and anywhere else once the module is, such as where
@@ -945,6 +964,19 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                             let pending =
                                 { Def = InterpolationHoles.moduleEnd; Call = call.Id; Callee = name; Index = found.Length; Count = contexts.Length
                                   Context = ctxName; ArgTys = argTysAsRead; Span = calleeSpan; Errors = errors; ChecksOnly = false }
+                            // A call in a lambda whose types settle later, as a lambda's parameter's do, finds an instance of
+                            // the context in scope then: the lambda requires it, at the types the call settles (#4007).
+                            // One the lambda loads itself, or is given by the parameter it is passed as, is not one it
+                            // requires.
+                            let current =
+                                let ofContext (binding: InstanceBinding) =
+                                    match resolveSoFar current binding.Context with
+                                    | TyApply(other, _) -> other = ctxName
+                                    | _ -> false
+                                let candidates = env.Instances |> List.filter ofContext
+                                if candidates |> List.exists (fun binding -> not (LambdaContexts.suppliedWithin env current binding.Context)) then
+                                    LambdaContexts.recordUnsupplied env [ TyApply(ctxName, argTysAsRead) ] current
+                                else current
                             Ok (found @ [ None ],
                                 { current with
                                     PendingContextInstances = pending :: current.PendingContextInstances
@@ -1065,6 +1097,43 @@ let internal withoutRepeatedPending (before: PendingContextInstance list) (first
 /// `resolveInstancesAt` for `call`, a call to `name` that inference has just typed.
 let internal resolveCallInstances (env: TypeEnv) (state: InferState) (call: Expression) (name: Identifier) (calleeSpan: SourceSpan) : Result<InferState, Diagnostic list> =
     resolveInstancesAt false env state call name (state.CalleeTypes |> Map.tryFind call.Id) calleeSpan
+
+/// `state` with the instance `call`, a call to `name` that inference has just typed, finds for each parameterised
+/// context the callee's context variables stand for there, as `ToString(int)` for `c` in
+/// `show: [c] ([c] int -> string), int -> string` called with `ToString(int).toString`: one in scope, or one built from
+/// the type's attached definitions or derived from its parts, as for a context the callee writes. Each is added to the
+/// call's list after those the callee writes, as an `InstanceForVariable`, and the backend passes the variable's members
+/// from it. A context nothing is found for here is left to be found by its members' keys, as before (#4007).
+let internal resolveVariableInstances (env: TypeEnv) (state: InferState) (call: Expression) (name: Identifier) (calleeSpan: SourceSpan) : InferState =
+    match TypeEnv.tryFind name env, state.CalleeTypes |> Map.tryFind call.Id, contextRequirementsOf env state name with
+    | Some scheme, Some calleeTy, Some written when not (ContextVariables.names written).IsEmpty ->
+        let bound = ContextVariables.boundAt (resolveSoFar state) (ContextVariables.names written) scheme.Type calleeTy
+        let found, state =
+            bound
+            |> List.fold (fun (found, current) context ->
+                match resolveSoFar current context with
+                | TyApply(ctxName, (_ :: _ as argTys)) as context when (current.TypeDefs |> Map.tryFind ctxName |> Option.exists _.IsContext) ->
+                    match instanceInScope env current ctxName argTys with
+                    | Some inScope -> found @ [ InstanceForVariable(context, InstanceInScope inScope) ], current
+                    | None when argTys |> List.forall (TypeEnv.freeTyVars >> Set.isEmpty) ->
+                        let derived =
+                            derivedInstance env current Set.empty (fun _ -> None) None name call.Id calleeSpan ctxName argTys
+                            |> Option.bind Result.toOption
+                        let synthesized () =
+                            if canSynthesize env ctxName argTys then synthesizeInstance false env current name ctxName argTys calleeSpan |> Result.toOption
+                            else None
+                        match derived |> Option.orElseWith synthesized with
+                        | Some (instance, next) -> found @ [ InstanceForVariable(context, instance) ], next
+                        | None -> found, current
+                    | None -> found, current
+                | _ -> found, current) ([], state)
+        if found.IsEmpty then state
+        else
+            // After one entry, found or not, for each context the callee writes.
+            let own = state.ContextInstances |> Map.tryFind call.Id |> Option.defaultValue []
+            let own = List.truncate written.Length own @ List.replicate (max 0 (written.Length - own.Length)) None
+            { state with ContextInstances = state.ContextInstances |> Map.add call.Id (own @ (found |> List.map Some)) }
+    | _ -> state
 
 /// `resolveInstancesAt` for `value` when it names a function as a value, once something has settled its type, and
 /// for each such function a record or tuple literal holds: `use Log(log = println)` gives `println` as a member at

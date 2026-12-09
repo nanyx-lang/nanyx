@@ -340,7 +340,7 @@ and contextMembers (tools: MemberTools) (scope: Scope) (name: string) (node: Nod
                 | Some ty -> coerce tools scope atom (tools.ToIrType ty) (fun atom -> pass rest ((key, atom) :: acc))
                 | None -> pass rest ((key, atom) :: acc)
             match remaining with
-            | [] -> memberAtoms tools scope None variables (fun atoms -> k (List.rev acc @ List.zip (List.map fst variables) atoms))
+            | [] -> variableAtoms tools scope node variables (fun atoms -> k (List.rev acc @ List.zip (List.map fst variables) atoms))
             | (_, PassedByCaller, _) :: rest -> pass rest acc
             | (key, _, _) :: rest when knownMembers |> List.exists (fun (known, knownMember) -> known = key && not (KnownMember.isPassed knownMember)) ->
                 pass rest acc
@@ -357,6 +357,22 @@ and contextMembers (tools: MemberTools) (scope: Scope) (name: string) (node: Nod
         if arguments.Length <> memberTys.Length then
             internalError $"{arguments.Length} context members found for the {memberTys.Length} '{name}' requires"
         pass (List.zip3 (contextParameters |> List.map _.Key) arguments memberTys) []
+
+/// The members of the contexts a callee's context variables stand for at the call at `node`, of `members`, each at its
+/// type: from the instance the type checker found for its context there, where it found one (see
+/// `LowerInput.VariableArguments`), and otherwise found in scope by its key (see `memberAtoms`). An instance built from
+/// attached definitions has no key in scope, and two in scope may share one at the call's types, as `ToString(k)` and
+/// `ToString(v)` at `int` do (#4007).
+and private variableAtoms (tools: MemberTools) (scope: Scope) (node: NodeId) (members: (ContextMemberKey * IrType) list) (k: Atom list -> Expr) : Expr =
+    let found = tools.Input.VariableArguments node (substitute (tools.Subst ())) (scope.Members |> Map.keys |> Set.ofSeq)
+    let rec go (remaining: (ContextMemberKey * IrType) list) (acc: Atom list) =
+        match remaining with
+        | [] -> k (List.rev acc)
+        | (key, ty) :: rest ->
+            match found |> Map.tryFind key with
+            | Some argument -> argumentAtom tools scope node argument None (fun atom -> coerce tools scope atom ty (fun atom -> go rest (atom :: acc)))
+            | None -> memberAtoms tools scope None [ key, ty ] (fun atoms -> go rest (List.rev atoms @ acc))
+    go members []
 
 /// Whether making a value of `given` a value of `expected` (see `coerce`) stores to a local: converting it to or from
 /// boxes does (see `CoreIrLowerBoxes`), and so does making a record or a tag again around its adapted parts.

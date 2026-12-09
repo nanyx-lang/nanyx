@@ -23,25 +23,26 @@ module Externs =
     /// The attribute that declares a foreign function: `@extern("wasi_snapshot_preview1", "args_sizes_get")`.
     let attribute = "extern"
 
-    /// The value type a type named `name` is, as it is written (`I32`) or after the built-in names are replaced (`int`
-    /// for `I64`, `float` for `F64`).
-    let private valueOfName (name: string) =
-        match name with
-        | "I32" -> Some ExternValue.I32
-        | "I64"
-        | "int" -> Some ExternValue.I64
-        | "F32" -> Some ExternValue.F32
-        | "F64"
-        | "float" -> Some ExternValue.F64
-        | _ -> None
-
-    /// The value type as it is written.
+    /// The value type as it is written: `Int32`, `Int64`, `Float32` or `Float64`.
     let valueName (value: ExternValue) =
         match value with
-        | ExternValue.I32 -> "I32"
-        | ExternValue.I64 -> "I64"
-        | ExternValue.F32 -> "F32"
-        | ExternValue.F64 -> "F64"
+        | ExternValue.I32 -> SizedInteger.name SizedInteger.Int32
+        | ExternValue.I64 -> WideNumberNames.int64
+        | ExternValue.F32 -> Float32.name
+        | ExternValue.F64 -> WideNumberNames.float64
+
+    let private values = [ ExternValue.I32; ExternValue.I64; ExternValue.F32; ExternValue.F64 ]
+
+    /// The value type a type named `name` is, as it is written (`Int32`) or after the built-in names are replaced (`int`
+    /// for `Int64`, `float` for `Float64`).
+    let private valueOfName (name: string) =
+        match name with
+        | "int" -> Some ExternValue.I64
+        | "float" -> Some ExternValue.F64
+        | _ -> values |> List.tryFind (fun value -> valueName value = name)
+
+    /// The value types as a message lists them: "Int32, Int64, Float32 and Float64".
+    let private valueNames = (values |> List.take 3 |> List.map valueName |> String.concat ", ") + " and " + valueName ExternValue.F64
 
     let private isRuntimeName (name: string) = name = Hosts.runtimeContext || name.EndsWith("." + Hosts.runtimeContext)
 
@@ -56,8 +57,8 @@ module Externs =
             | TypeName name ->
                 match valueOfName name with
                 | Some value -> Ok value
-                | None -> Error [ invalid part.Span $"A foreign function takes and returns only WebAssembly's value types, I32, I64, F32 and F64, not '{name}'" ]
-            | _ -> Error [ invalid part.Span "A foreign function takes and returns only WebAssembly's value types, I32, I64, F32 and F64" ]
+                | None -> Error [ invalid part.Span $"A foreign function takes and returns only WebAssembly's value types, {valueNames}, not '{name}'" ]
+            | _ -> Error [ invalid part.Span $"A foreign function takes and returns only WebAssembly's value types, {valueNames}" ]
         let contexts, func =
             match typeExpr.Kind with
             | TypeWithContext(contexts, func) -> contexts, func
@@ -94,7 +95,7 @@ module Externs =
             match parameters, result, contextErrors with
             | Ok parameters, Ok result, [] -> Ok (parameters, result)
             | _ -> Error ((match parameters with Error errors -> errors | Ok _ -> []) @ (match result with Error errors -> errors | Ok _ -> []) @ contextErrors)
-        | _ -> Error (invalid func.Span "A foreign function's type is a function's, as `[HostRuntime] (I32, I32) -> I32`" :: contextErrors)
+        | _ -> Error (invalid func.Span "A foreign function's type is a function's, as `[HostRuntime] (Int32, Int32) -> Int32`" :: contextErrors)
 
     /// The foreign function `@extern` with `argument`, at `attributeSpan`, declares of the def `name` written at
     /// `defSpan` with `typeOpt` and `value`, or the errors in it: an argument that is not the import's module and name, a
@@ -111,7 +112,7 @@ module Externs =
         let signature =
             match typeOpt with
             | Some typeExpr -> signatureOf typeExpr
-            | None -> Error [ invalid defSpan $"The foreign function '{name}' needs its type written, as `def {name}: [HostRuntime] (I32, I32) -> I32`" ]
+            | None -> Error [ invalid defSpan $"The foreign function '{name}' needs its type written, as `def {name}: [HostRuntime] (Int32, Int32) -> Int32`" ]
         match import, bodiless, signature with
         | Ok (importModule, importName), Ok (), Ok (parameters, result) ->
             Ok { Module = importModule; Name = importName; Parameters = parameters; Result = result }
@@ -144,7 +145,7 @@ module Externs =
             | _ -> None
         | _ -> None
 
-    /// A foreign function's type as a message shows it: `(I32, I32) -> I32`.
+    /// A foreign function's type as a message shows it: `(Int32, Int32) -> Int32`.
     let private shown (declared: Extern) =
         let parameters = declared.Parameters |> List.map valueName |> String.concat ", "
         let result = declared.Result |> Option.map valueName |> Option.defaultValue "()"

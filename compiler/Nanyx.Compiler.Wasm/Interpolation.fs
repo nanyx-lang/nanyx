@@ -21,7 +21,7 @@ type PayloadKind =
 type HoleKind =
     | StringHole
     | IntHole
-    /// A `U64`, written as an int is but read unsigned, so it never has a sign.
+    /// A `UInt64`, written as an int is but read unsigned, so it never has a sign.
     | UnsignedHole
     | BoolHole
     /// A float, formatted to a string when the hole is evaluated (formatting allocates, which the length and write
@@ -52,7 +52,7 @@ let private staticBytes (bytes: byte array) =
     |> String.concat "\n    "
 
 /// The code that adds the length of the int `exprCode` leaves to `$__interp_len`: read signed, with a `-` before a
-/// negative one, or unsigned (a `U64`). The smallest int is its own negation: read unsigned, its magnitude is right.
+/// negative one, or unsigned (a `UInt64`). The smallest int is its own negation: read unsigned, its magnitude is right.
 let private numberLength (signed: bool) exprCode =
     $"{exprCode}\n    i32.const {(if signed then 1 else 0)}\n    call ${Helpers.intTextLength}\n    local.get $__interp_len\n    i32.add\n    local.set $__interp_len"
 

@@ -215,7 +215,7 @@ flowchart TD
   `write`, `read` and `close`, written on them. Each host writes them on the runtime's own import `nanyx:tcp`
   (`nanyx.wasi/tcp`), not on WASI (see [Foreign functions](./foreign-functions#whats-built)): a connect, a write and a
   read wait on the runtime as a request does, through `nanyx.wasi/runtime`'s `runtimeWait`. A connection carries
-  `Array(U8)`, a byte to an element in one block, and an array literal with spreads joins two in one copy, so a client
+  `Array(UInt8)`, a byte to an element in one block, and an array literal with spreads joins two in one copy, so a client
   keeps its own buffer with no type of bytes beside the array. `tcp.fake` is the library's own `Tcp`, connections
   answered by a function, for a test. Neither host's component root provides it yet, so a component build of a program
   that requires it is `NYX0237` ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).

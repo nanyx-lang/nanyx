@@ -1,763 +1,763 @@
 ---
 title: "prelude: sized numbers"
-description: Arithmetic, comparison, hashing and text for I8 to U64 and F32
+description: Arithmetic, comparison, hashing and text for Int8 to UInt64 and Float32
 order: 5
 ---
 
-The definitions attached to the [sized number types](../advanced/sized-numbers), `I8`, `I16`, `I32`, `U8`, `U16`, `U32`, `U64` and `F32`, that give each the operators and contexts `int` and `float` have, and the wrapping arithmetic of `int` and the sized integers. They are in the [prelude](prelude), so no import is needed. Converting between them is on the [conversions](prelude-conversions) page.
+The definitions attached to the [sized number types](../advanced/sized-numbers), `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`, that give each the operators and contexts `int` and `float` have, and the wrapping arithmetic of `int` and the sized integers. They are in the [prelude](prelude), so no import is needed. Converting between them is on the [conversions](prelude-conversions) page.
 
 # Reference
 
 <!-- The reference below is generated from the doc comments in stdlib/ and packages/ by `nanyx stdlib-docs`: edit those, not this. -->
 
-## `I8.zero`
+## `Int8.zero`
 
 ```nanyx fragment
-def I8.zero: I8
+def Int8.zero: Int8
 ```
 
-## `I8.maxValue`
+## `Int8.maxValue`
 
 ```nanyx fragment
-def I8.maxValue: I8
+def Int8.maxValue: Int8
 ```
 
-The largest `I8`, `127` (`2 ** 7 - 1`). Arithmetic that goes past it stops the
-program, and `int.toI8` of a number past it gives `#outOfRange`.
+The largest `Int8`, `127` (`2 ** 7 - 1`). Arithmetic that goes past it stops the
+program, and `int.toInt8` of a number past it gives `#outOfRange`.
 
-## `I8.minValue`
+## `Int8.minValue`
 
 ```nanyx fragment
-def I8.minValue: I8
+def Int8.minValue: Int8
 ```
 
-The smallest `I8`, `-128` (`-(2 ** 7)`). Arithmetic that goes below it stops the
-program, and `int.toI8` of a number below it gives `#outOfRange`.
+The smallest `Int8`, `-128` (`-(2 ** 7)`). Arithmetic that goes below it stops the
+program, and `int.toInt8` of a number below it gives `#outOfRange`.
 
-## `` I8.`+` ``
+## `` Int8.`+` ``
 
 ```nanyx fragment
-def I8.`+`: I8, I8 -> I8
+def Int8.`+`: Int8, Int8 -> Int8
 ```
 
-## `` I8.`-` ``
+## `` Int8.`-` ``
 
 ```nanyx fragment
-def I8.`-`: I8, I8 -> I8
+def Int8.`-`: Int8, Int8 -> Int8
 ```
 
-## `I8.negate`
+## `Int8.negate`
 
 ```nanyx fragment
-def I8.negate: I8 -> I8
+def Int8.negate: Int8 -> Int8
 ```
 
-## `` I8.`*` ``
+## `` Int8.`*` ``
 
 ```nanyx fragment
-def I8.`*`: I8, I8 -> I8
+def Int8.`*`: Int8, Int8 -> Int8
 ```
 
-## `` I8.`/` ``
+## `` Int8.`/` ``
 
 ```nanyx fragment
-def I8.`/`: I8, I8 -> float
+def Int8.`/`: Int8, Int8 -> float
 ```
 
-## `` I8.`//` ``
+## `` Int8.`//` ``
 
 ```nanyx fragment
-def I8.`//`: I8, I8 -> I8
+def Int8.`//`: Int8, Int8 -> Int8
 ```
 
-## `` I8.`%` ``
+## `` Int8.`%` ``
 
 ```nanyx fragment
-def I8.`%`: I8, I8 -> I8
+def Int8.`%`: Int8, Int8 -> Int8
 ```
 
-## `I8.fromInt`
+## `Int8.fromInt`
 
 ```nanyx fragment
-def I8.fromInt: int -> I8
+def Int8.fromInt: int -> Int8
 ```
 
-## `I8.isInteger`
+## `Int8.isInteger`
 
 ```nanyx fragment
-def I8.isInteger: bool
+def Int8.isInteger: bool
 ```
 
-## `I8.compare`
+## `Int8.compare`
 
 ```nanyx fragment
-def I8.compare: I8, I8 -> #less | #equal | #greater
+def Int8.compare: Int8, Int8 -> #less | #equal | #greater
 ```
 
-## `I8.hash`
+## `Int8.hash`
 
 ```nanyx fragment
-def I8.hash: I8 -> int
+def Int8.hash: Int8 -> int
 ```
 
-## `I8.toString`
+## `Int8.toString`
 
 ```nanyx fragment
-def I8.toString: I8 -> string
+def Int8.toString: Int8 -> string
 ```
 
-## `I16.zero`
+## `Int16.zero`
 
 ```nanyx fragment
-def I16.zero: I16
+def Int16.zero: Int16
 ```
 
-## `I16.maxValue`
+## `Int16.maxValue`
 
 ```nanyx fragment
-def I16.maxValue: I16
+def Int16.maxValue: Int16
 ```
 
-The largest `I16`, `32767` (`2 ** 15 - 1`). Arithmetic that goes past it stops the
-program, and `int.toI16` of a number past it gives `#outOfRange`.
+The largest `Int16`, `32767` (`2 ** 15 - 1`). Arithmetic that goes past it stops the
+program, and `int.toInt16` of a number past it gives `#outOfRange`.
 
-## `I16.minValue`
+## `Int16.minValue`
 
 ```nanyx fragment
-def I16.minValue: I16
+def Int16.minValue: Int16
 ```
 
-The smallest `I16`, `-32768` (`-(2 ** 15)`). Arithmetic that goes below it stops the
-program, and `int.toI16` of a number below it gives `#outOfRange`.
+The smallest `Int16`, `-32768` (`-(2 ** 15)`). Arithmetic that goes below it stops the
+program, and `int.toInt16` of a number below it gives `#outOfRange`.
 
-## `` I16.`+` ``
+## `` Int16.`+` ``
 
 ```nanyx fragment
-def I16.`+`: I16, I16 -> I16
+def Int16.`+`: Int16, Int16 -> Int16
 ```
 
-## `` I16.`-` ``
+## `` Int16.`-` ``
 
 ```nanyx fragment
-def I16.`-`: I16, I16 -> I16
+def Int16.`-`: Int16, Int16 -> Int16
 ```
 
-## `I16.negate`
+## `Int16.negate`
 
 ```nanyx fragment
-def I16.negate: I16 -> I16
+def Int16.negate: Int16 -> Int16
 ```
 
-## `` I16.`*` ``
+## `` Int16.`*` ``
 
 ```nanyx fragment
-def I16.`*`: I16, I16 -> I16
+def Int16.`*`: Int16, Int16 -> Int16
 ```
 
-## `` I16.`/` ``
+## `` Int16.`/` ``
 
 ```nanyx fragment
-def I16.`/`: I16, I16 -> float
+def Int16.`/`: Int16, Int16 -> float
 ```
 
-## `` I16.`//` ``
+## `` Int16.`//` ``
 
 ```nanyx fragment
-def I16.`//`: I16, I16 -> I16
+def Int16.`//`: Int16, Int16 -> Int16
 ```
 
-## `` I16.`%` ``
+## `` Int16.`%` ``
 
 ```nanyx fragment
-def I16.`%`: I16, I16 -> I16
+def Int16.`%`: Int16, Int16 -> Int16
 ```
 
-## `I16.fromInt`
+## `Int16.fromInt`
 
 ```nanyx fragment
-def I16.fromInt: int -> I16
+def Int16.fromInt: int -> Int16
 ```
 
-## `I16.isInteger`
+## `Int16.isInteger`
 
 ```nanyx fragment
-def I16.isInteger: bool
+def Int16.isInteger: bool
 ```
 
-## `I16.compare`
+## `Int16.compare`
 
 ```nanyx fragment
-def I16.compare: I16, I16 -> #less | #equal | #greater
+def Int16.compare: Int16, Int16 -> #less | #equal | #greater
 ```
 
-## `I16.hash`
+## `Int16.hash`
 
 ```nanyx fragment
-def I16.hash: I16 -> int
+def Int16.hash: Int16 -> int
 ```
 
-## `I16.toString`
+## `Int16.toString`
 
 ```nanyx fragment
-def I16.toString: I16 -> string
+def Int16.toString: Int16 -> string
 ```
 
-## `I32.zero`
+## `Int32.zero`
 
 ```nanyx fragment
-def I32.zero: I32
+def Int32.zero: Int32
 ```
 
-## `I32.maxValue`
+## `Int32.maxValue`
 
 ```nanyx fragment
-def I32.maxValue: I32
+def Int32.maxValue: Int32
 ```
 
-The largest `I32`, `2147483647` (`2 ** 31 - 1`). Arithmetic that goes past it stops the
-program, and `int.toI32` of a number past it gives `#outOfRange`.
+The largest `Int32`, `2147483647` (`2 ** 31 - 1`). Arithmetic that goes past it stops the
+program, and `int.toInt32` of a number past it gives `#outOfRange`.
 
-## `I32.minValue`
+## `Int32.minValue`
 
 ```nanyx fragment
-def I32.minValue: I32
+def Int32.minValue: Int32
 ```
 
-The smallest `I32`, `-2147483648` (`-(2 ** 31)`). Arithmetic that goes below it stops the
-program, and `int.toI32` of a number below it gives `#outOfRange`.
+The smallest `Int32`, `-2147483648` (`-(2 ** 31)`). Arithmetic that goes below it stops the
+program, and `int.toInt32` of a number below it gives `#outOfRange`.
 
-## `` I32.`+` ``
+## `` Int32.`+` ``
 
 ```nanyx fragment
-def I32.`+`: I32, I32 -> I32
+def Int32.`+`: Int32, Int32 -> Int32
 ```
 
-## `` I32.`-` ``
+## `` Int32.`-` ``
 
 ```nanyx fragment
-def I32.`-`: I32, I32 -> I32
+def Int32.`-`: Int32, Int32 -> Int32
 ```
 
-## `I32.negate`
+## `Int32.negate`
 
 ```nanyx fragment
-def I32.negate: I32 -> I32
+def Int32.negate: Int32 -> Int32
 ```
 
-## `` I32.`*` ``
+## `` Int32.`*` ``
 
 ```nanyx fragment
-def I32.`*`: I32, I32 -> I32
+def Int32.`*`: Int32, Int32 -> Int32
 ```
 
-## `` I32.`/` ``
+## `` Int32.`/` ``
 
 ```nanyx fragment
-def I32.`/`: I32, I32 -> float
+def Int32.`/`: Int32, Int32 -> float
 ```
 
-## `` I32.`//` ``
+## `` Int32.`//` ``
 
 ```nanyx fragment
-def I32.`//`: I32, I32 -> I32
+def Int32.`//`: Int32, Int32 -> Int32
 ```
 
-## `` I32.`%` ``
+## `` Int32.`%` ``
 
 ```nanyx fragment
-def I32.`%`: I32, I32 -> I32
+def Int32.`%`: Int32, Int32 -> Int32
 ```
 
-## `I32.fromInt`
+## `Int32.fromInt`
 
 ```nanyx fragment
-def I32.fromInt: int -> I32
+def Int32.fromInt: int -> Int32
 ```
 
-## `I32.isInteger`
+## `Int32.isInteger`
 
 ```nanyx fragment
-def I32.isInteger: bool
+def Int32.isInteger: bool
 ```
 
-## `I32.compare`
+## `Int32.compare`
 
 ```nanyx fragment
-def I32.compare: I32, I32 -> #less | #equal | #greater
+def Int32.compare: Int32, Int32 -> #less | #equal | #greater
 ```
 
-## `I32.hash`
+## `Int32.hash`
 
 ```nanyx fragment
-def I32.hash: I32 -> int
+def Int32.hash: Int32 -> int
 ```
 
-## `I32.toString`
+## `Int32.toString`
 
 ```nanyx fragment
-def I32.toString: I32 -> string
+def Int32.toString: Int32 -> string
 ```
 
-## `U8.zero`
+## `UInt8.zero`
 
 ```nanyx fragment
-def U8.zero: U8
+def UInt8.zero: UInt8
 ```
 
-## `U8.maxValue`
+## `UInt8.maxValue`
 
 ```nanyx fragment
-def U8.maxValue: U8
+def UInt8.maxValue: UInt8
 ```
 
-The largest `U8`, `255` (`2 ** 8 - 1`). Arithmetic that goes past it stops the
-program, and `int.toU8` of a number past it gives `#outOfRange`.
+The largest `UInt8`, `255` (`2 ** 8 - 1`). Arithmetic that goes past it stops the
+program, and `int.toUInt8` of a number past it gives `#outOfRange`.
 
-## `U8.minValue`
+## `UInt8.minValue`
 
 ```nanyx fragment
-def U8.minValue: U8
+def UInt8.minValue: UInt8
 ```
 
-The smallest `U8`, `0`: it has no sign. Arithmetic that goes below it stops the program, and
-`int.toU8` of a negative number gives `#outOfRange`.
+The smallest `UInt8`, `0`: it has no sign. Arithmetic that goes below it stops the program, and
+`int.toUInt8` of a negative number gives `#outOfRange`.
 
-## `` U8.`+` ``
+## `` UInt8.`+` ``
 
 ```nanyx fragment
-def U8.`+`: U8, U8 -> U8
+def UInt8.`+`: UInt8, UInt8 -> UInt8
 ```
 
-## `` U8.`-` ``
+## `` UInt8.`-` ``
 
 ```nanyx fragment
-def U8.`-`: U8, U8 -> U8
+def UInt8.`-`: UInt8, UInt8 -> UInt8
 ```
 
-## `U8.negate`
+## `UInt8.negate`
 
 ```nanyx fragment
-def U8.negate: U8 -> U8
+def UInt8.negate: UInt8 -> UInt8
 ```
 
-## `` U8.`*` ``
+## `` UInt8.`*` ``
 
 ```nanyx fragment
-def U8.`*`: U8, U8 -> U8
+def UInt8.`*`: UInt8, UInt8 -> UInt8
 ```
 
-## `` U8.`/` ``
+## `` UInt8.`/` ``
 
 ```nanyx fragment
-def U8.`/`: U8, U8 -> float
+def UInt8.`/`: UInt8, UInt8 -> float
 ```
 
-## `` U8.`//` ``
+## `` UInt8.`//` ``
 
 ```nanyx fragment
-def U8.`//`: U8, U8 -> U8
+def UInt8.`//`: UInt8, UInt8 -> UInt8
 ```
 
-## `` U8.`%` ``
+## `` UInt8.`%` ``
 
 ```nanyx fragment
-def U8.`%`: U8, U8 -> U8
+def UInt8.`%`: UInt8, UInt8 -> UInt8
 ```
 
-## `U8.fromInt`
+## `UInt8.fromInt`
 
 ```nanyx fragment
-def U8.fromInt: int -> U8
+def UInt8.fromInt: int -> UInt8
 ```
 
-## `U8.isInteger`
+## `UInt8.isInteger`
 
 ```nanyx fragment
-def U8.isInteger: bool
+def UInt8.isInteger: bool
 ```
 
-## `U8.compare`
+## `UInt8.compare`
 
 ```nanyx fragment
-def U8.compare: U8, U8 -> #less | #equal | #greater
+def UInt8.compare: UInt8, UInt8 -> #less | #equal | #greater
 ```
 
-## `U8.hash`
+## `UInt8.hash`
 
 ```nanyx fragment
-def U8.hash: U8 -> int
+def UInt8.hash: UInt8 -> int
 ```
 
-## `U8.toString`
+## `UInt8.toString`
 
 ```nanyx fragment
-def U8.toString: U8 -> string
+def UInt8.toString: UInt8 -> string
 ```
 
-## `U16.zero`
+## `UInt16.zero`
 
 ```nanyx fragment
-def U16.zero: U16
+def UInt16.zero: UInt16
 ```
 
-## `U16.maxValue`
+## `UInt16.maxValue`
 
 ```nanyx fragment
-def U16.maxValue: U16
+def UInt16.maxValue: UInt16
 ```
 
-The largest `U16`, `65535` (`2 ** 16 - 1`). Arithmetic that goes past it stops the
-program, and `int.toU16` of a number past it gives `#outOfRange`.
+The largest `UInt16`, `65535` (`2 ** 16 - 1`). Arithmetic that goes past it stops the
+program, and `int.toUInt16` of a number past it gives `#outOfRange`.
 
-## `U16.minValue`
+## `UInt16.minValue`
 
 ```nanyx fragment
-def U16.minValue: U16
+def UInt16.minValue: UInt16
 ```
 
-The smallest `U16`, `0`: it has no sign. Arithmetic that goes below it stops the program, and
-`int.toU16` of a negative number gives `#outOfRange`.
+The smallest `UInt16`, `0`: it has no sign. Arithmetic that goes below it stops the program, and
+`int.toUInt16` of a negative number gives `#outOfRange`.
 
-## `` U16.`+` ``
+## `` UInt16.`+` ``
 
 ```nanyx fragment
-def U16.`+`: U16, U16 -> U16
+def UInt16.`+`: UInt16, UInt16 -> UInt16
 ```
 
-## `` U16.`-` ``
+## `` UInt16.`-` ``
 
 ```nanyx fragment
-def U16.`-`: U16, U16 -> U16
+def UInt16.`-`: UInt16, UInt16 -> UInt16
 ```
 
-## `U16.negate`
+## `UInt16.negate`
 
 ```nanyx fragment
-def U16.negate: U16 -> U16
+def UInt16.negate: UInt16 -> UInt16
 ```
 
-## `` U16.`*` ``
+## `` UInt16.`*` ``
 
 ```nanyx fragment
-def U16.`*`: U16, U16 -> U16
+def UInt16.`*`: UInt16, UInt16 -> UInt16
 ```
 
-## `` U16.`/` ``
+## `` UInt16.`/` ``
 
 ```nanyx fragment
-def U16.`/`: U16, U16 -> float
+def UInt16.`/`: UInt16, UInt16 -> float
 ```
 
-## `` U16.`//` ``
+## `` UInt16.`//` ``
 
 ```nanyx fragment
-def U16.`//`: U16, U16 -> U16
+def UInt16.`//`: UInt16, UInt16 -> UInt16
 ```
 
-## `` U16.`%` ``
+## `` UInt16.`%` ``
 
 ```nanyx fragment
-def U16.`%`: U16, U16 -> U16
+def UInt16.`%`: UInt16, UInt16 -> UInt16
 ```
 
-## `U16.fromInt`
+## `UInt16.fromInt`
 
 ```nanyx fragment
-def U16.fromInt: int -> U16
+def UInt16.fromInt: int -> UInt16
 ```
 
-## `U16.isInteger`
+## `UInt16.isInteger`
 
 ```nanyx fragment
-def U16.isInteger: bool
+def UInt16.isInteger: bool
 ```
 
-## `U16.compare`
+## `UInt16.compare`
 
 ```nanyx fragment
-def U16.compare: U16, U16 -> #less | #equal | #greater
+def UInt16.compare: UInt16, UInt16 -> #less | #equal | #greater
 ```
 
-## `U16.hash`
+## `UInt16.hash`
 
 ```nanyx fragment
-def U16.hash: U16 -> int
+def UInt16.hash: UInt16 -> int
 ```
 
-## `U16.toString`
+## `UInt16.toString`
 
 ```nanyx fragment
-def U16.toString: U16 -> string
+def UInt16.toString: UInt16 -> string
 ```
 
-## `U32.zero`
+## `UInt32.zero`
 
 ```nanyx fragment
-def U32.zero: U32
+def UInt32.zero: UInt32
 ```
 
-## `U32.maxValue`
+## `UInt32.maxValue`
 
 ```nanyx fragment
-def U32.maxValue: U32
+def UInt32.maxValue: UInt32
 ```
 
-The largest `U32`, `4294967295` (`2 ** 32 - 1`). Arithmetic that goes past it stops the
-program, and `int.toU32` of a number past it gives `#outOfRange`.
+The largest `UInt32`, `4294967295` (`2 ** 32 - 1`). Arithmetic that goes past it stops the
+program, and `int.toUInt32` of a number past it gives `#outOfRange`.
 
-## `U32.minValue`
+## `UInt32.minValue`
 
 ```nanyx fragment
-def U32.minValue: U32
+def UInt32.minValue: UInt32
 ```
 
-The smallest `U32`, `0`: it has no sign. Arithmetic that goes below it stops the program, and
-`int.toU32` of a negative number gives `#outOfRange`.
+The smallest `UInt32`, `0`: it has no sign. Arithmetic that goes below it stops the program, and
+`int.toUInt32` of a negative number gives `#outOfRange`.
 
-## `` U32.`+` ``
+## `` UInt32.`+` ``
 
 ```nanyx fragment
-def U32.`+`: U32, U32 -> U32
+def UInt32.`+`: UInt32, UInt32 -> UInt32
 ```
 
-## `` U32.`-` ``
+## `` UInt32.`-` ``
 
 ```nanyx fragment
-def U32.`-`: U32, U32 -> U32
+def UInt32.`-`: UInt32, UInt32 -> UInt32
 ```
 
-## `U32.negate`
+## `UInt32.negate`
 
 ```nanyx fragment
-def U32.negate: U32 -> U32
+def UInt32.negate: UInt32 -> UInt32
 ```
 
-## `` U32.`*` ``
+## `` UInt32.`*` ``
 
 ```nanyx fragment
-def U32.`*`: U32, U32 -> U32
+def UInt32.`*`: UInt32, UInt32 -> UInt32
 ```
 
-## `` U32.`/` ``
+## `` UInt32.`/` ``
 
 ```nanyx fragment
-def U32.`/`: U32, U32 -> float
+def UInt32.`/`: UInt32, UInt32 -> float
 ```
 
-## `` U32.`//` ``
+## `` UInt32.`//` ``
 
 ```nanyx fragment
-def U32.`//`: U32, U32 -> U32
+def UInt32.`//`: UInt32, UInt32 -> UInt32
 ```
 
-## `` U32.`%` ``
+## `` UInt32.`%` ``
 
 ```nanyx fragment
-def U32.`%`: U32, U32 -> U32
+def UInt32.`%`: UInt32, UInt32 -> UInt32
 ```
 
-## `U32.fromInt`
+## `UInt32.fromInt`
 
 ```nanyx fragment
-def U32.fromInt: int -> U32
+def UInt32.fromInt: int -> UInt32
 ```
 
-## `U32.isInteger`
+## `UInt32.isInteger`
 
 ```nanyx fragment
-def U32.isInteger: bool
+def UInt32.isInteger: bool
 ```
 
-## `U32.compare`
+## `UInt32.compare`
 
 ```nanyx fragment
-def U32.compare: U32, U32 -> #less | #equal | #greater
+def UInt32.compare: UInt32, UInt32 -> #less | #equal | #greater
 ```
 
-## `U32.hash`
+## `UInt32.hash`
 
 ```nanyx fragment
-def U32.hash: U32 -> int
+def UInt32.hash: UInt32 -> int
 ```
 
-## `U32.toString`
+## `UInt32.toString`
 
 ```nanyx fragment
-def U32.toString: U32 -> string
+def UInt32.toString: UInt32 -> string
 ```
 
-## `U64.zero`
+## `UInt64.zero`
 
 ```nanyx fragment
-def U64.zero: U64
+def UInt64.zero: UInt64
 ```
 
-## `U64.maxValue`
+## `UInt64.maxValue`
 
 ```nanyx fragment
-def U64.maxValue: U64
+def UInt64.maxValue: UInt64
 ```
 
-The largest `U64`, `18446744073709551615` (`2 ** 64 - 1`). Arithmetic that goes past it stops the
+The largest `UInt64`, `18446744073709551615` (`2 ** 64 - 1`). Arithmetic that goes past it stops the
 program. Every `int` of zero or more is below it.
 
-## `U64.minValue`
+## `UInt64.minValue`
 
 ```nanyx fragment
-def U64.minValue: U64
+def UInt64.minValue: UInt64
 ```
 
-The smallest `U64`, `0`: it has no sign. Arithmetic that goes below it stops the program, and
-`int.toU64` of a negative number gives `#outOfRange`.
+The smallest `UInt64`, `0`: it has no sign. Arithmetic that goes below it stops the program, and
+`int.toUInt64` of a negative number gives `#outOfRange`.
 
-## `` U64.`+` ``
+## `` UInt64.`+` ``
 
 ```nanyx fragment
-def U64.`+`: U64, U64 -> U64
+def UInt64.`+`: UInt64, UInt64 -> UInt64
 ```
 
-## `` U64.`-` ``
+## `` UInt64.`-` ``
 
 ```nanyx fragment
-def U64.`-`: U64, U64 -> U64
+def UInt64.`-`: UInt64, UInt64 -> UInt64
 ```
 
-## `U64.negate`
+## `UInt64.negate`
 
 ```nanyx fragment
-def U64.negate: U64 -> U64
+def UInt64.negate: UInt64 -> UInt64
 ```
 
-## `` U64.`*` ``
+## `` UInt64.`*` ``
 
 ```nanyx fragment
-def U64.`*`: U64, U64 -> U64
+def UInt64.`*`: UInt64, UInt64 -> UInt64
 ```
 
-## `` U64.`/` ``
+## `` UInt64.`/` ``
 
 ```nanyx fragment
-def U64.`/`: U64, U64 -> float
+def UInt64.`/`: UInt64, UInt64 -> float
 ```
 
-## `` U64.`//` ``
+## `` UInt64.`//` ``
 
 ```nanyx fragment
-def U64.`//`: U64, U64 -> U64
+def UInt64.`//`: UInt64, UInt64 -> UInt64
 ```
 
-## `` U64.`%` ``
+## `` UInt64.`%` ``
 
 ```nanyx fragment
-def U64.`%`: U64, U64 -> U64
+def UInt64.`%`: UInt64, UInt64 -> UInt64
 ```
 
-## `U64.fromInt`
+## `UInt64.fromInt`
 
 ```nanyx fragment
-def U64.fromInt: int -> U64
+def UInt64.fromInt: int -> UInt64
 ```
 
-## `U64.isInteger`
+## `UInt64.isInteger`
 
 ```nanyx fragment
-def U64.isInteger: bool
+def UInt64.isInteger: bool
 ```
 
-## `U64.compare`
+## `UInt64.compare`
 
 ```nanyx fragment
-def U64.compare: U64, U64 -> #less | #equal | #greater
+def UInt64.compare: UInt64, UInt64 -> #less | #equal | #greater
 ```
 
-## `U64.hash`
+## `UInt64.hash`
 
 ```nanyx fragment
-def U64.hash: U64 -> int
+def UInt64.hash: UInt64 -> int
 ```
 
-## `U64.toString`
+## `UInt64.toString`
 
 ```nanyx fragment
-def U64.toString: U64 -> string
+def UInt64.toString: UInt64 -> string
 ```
 
-## `F32.zero`
+## `Float32.zero`
 
 ```nanyx fragment
-def F32.zero: F32
+def Float32.zero: Float32
 ```
 
-## `` F32.`+` ``
+## `` Float32.`+` ``
 
 ```nanyx fragment
-def F32.`+`: F32, F32 -> F32
+def Float32.`+`: Float32, Float32 -> Float32
 ```
 
-## `` F32.`-` ``
+## `` Float32.`-` ``
 
 ```nanyx fragment
-def F32.`-`: F32, F32 -> F32
+def Float32.`-`: Float32, Float32 -> Float32
 ```
 
-## `F32.negate`
+## `Float32.negate`
 
 ```nanyx fragment
-def F32.negate: F32 -> F32
+def Float32.negate: Float32 -> Float32
 ```
 
-## `` F32.`*` ``
+## `` Float32.`*` ``
 
 ```nanyx fragment
-def F32.`*`: F32, F32 -> F32
+def Float32.`*`: Float32, Float32 -> Float32
 ```
 
-## `` F32.`/` ``
+## `` Float32.`/` ``
 
 ```nanyx fragment
-def F32.`/`: F32, F32 -> F32
+def Float32.`/`: Float32, Float32 -> Float32
 ```
 
-## `` F32.`//` ``
+## `` Float32.`//` ``
 
 ```nanyx fragment
-def F32.`//`: F32, F32 -> F32
+def Float32.`//`: Float32, Float32 -> Float32
 ```
 
-## `` F32.`%` ``
+## `` Float32.`%` ``
 
 ```nanyx fragment
-def F32.`%`: F32, F32 -> F32
+def Float32.`%`: Float32, Float32 -> Float32
 ```
 
-## `F32.fromInt`
+## `Float32.fromInt`
 
 ```nanyx fragment
-def F32.fromInt: int -> F32
+def Float32.fromInt: int -> Float32
 ```
 
-## `F32.isInteger`
+## `Float32.isInteger`
 
 ```nanyx fragment
-def F32.isInteger: bool
+def Float32.isInteger: bool
 ```
 
-## `F32.compare`
+## `Float32.compare`
 
 ```nanyx fragment
-def F32.compare: F32, F32 -> #less | #equal | #greater
+def Float32.compare: Float32, Float32 -> #less | #equal | #greater
 ```
 
-## `F32.hash`
+## `Float32.hash`
 
 ```nanyx fragment
-def F32.hash: F32 -> int
+def Float32.hash: Float32 -> int
 ```
 
-## `F32.toString`
+## `Float32.toString`
 
 ```nanyx fragment
-def F32.toString: F32 -> string
+def Float32.toString: Float32 -> string
 ```
 
 ## `int.wrappingAdd`
@@ -767,7 +767,7 @@ def int.wrappingAdd: int, int -> int
 ```
 
 `x` plus `y`, wrapping around past the largest or smallest `int`: `int.wrappingAdd(9_223_372_036_854_775_807, 1)`
-is the smallest `int`. Each integer type has its own, `I32.wrappingAdd` and the rest.
+is the smallest `int`. Each integer type has its own, `Int32.wrappingAdd` and the rest.
 
 ## `int.wrappingSub`
 
@@ -785,130 +785,130 @@ def int.wrappingMul: int, int -> int
 
 `x` times `y`, wrapping around as [`int.wrappingAdd`](#intwrappingadd) does.
 
-## `I8.wrappingAdd`
+## `Int8.wrappingAdd`
 
 ```nanyx fragment
-def I8.wrappingAdd: I8, I8 -> I8
+def Int8.wrappingAdd: Int8, Int8 -> Int8
 ```
 
-## `I8.wrappingSub`
+## `Int8.wrappingSub`
 
 ```nanyx fragment
-def I8.wrappingSub: I8, I8 -> I8
+def Int8.wrappingSub: Int8, Int8 -> Int8
 ```
 
-## `I8.wrappingMul`
+## `Int8.wrappingMul`
 
 ```nanyx fragment
-def I8.wrappingMul: I8, I8 -> I8
+def Int8.wrappingMul: Int8, Int8 -> Int8
 ```
 
-## `I16.wrappingAdd`
+## `Int16.wrappingAdd`
 
 ```nanyx fragment
-def I16.wrappingAdd: I16, I16 -> I16
+def Int16.wrappingAdd: Int16, Int16 -> Int16
 ```
 
-## `I16.wrappingSub`
+## `Int16.wrappingSub`
 
 ```nanyx fragment
-def I16.wrappingSub: I16, I16 -> I16
+def Int16.wrappingSub: Int16, Int16 -> Int16
 ```
 
-## `I16.wrappingMul`
+## `Int16.wrappingMul`
 
 ```nanyx fragment
-def I16.wrappingMul: I16, I16 -> I16
+def Int16.wrappingMul: Int16, Int16 -> Int16
 ```
 
-## `I32.wrappingAdd`
+## `Int32.wrappingAdd`
 
 ```nanyx fragment
-def I32.wrappingAdd: I32, I32 -> I32
+def Int32.wrappingAdd: Int32, Int32 -> Int32
 ```
 
-## `I32.wrappingSub`
+## `Int32.wrappingSub`
 
 ```nanyx fragment
-def I32.wrappingSub: I32, I32 -> I32
+def Int32.wrappingSub: Int32, Int32 -> Int32
 ```
 
-## `I32.wrappingMul`
+## `Int32.wrappingMul`
 
 ```nanyx fragment
-def I32.wrappingMul: I32, I32 -> I32
+def Int32.wrappingMul: Int32, Int32 -> Int32
 ```
 
-## `U8.wrappingAdd`
+## `UInt8.wrappingAdd`
 
 ```nanyx fragment
-def U8.wrappingAdd: U8, U8 -> U8
+def UInt8.wrappingAdd: UInt8, UInt8 -> UInt8
 ```
 
-## `U8.wrappingSub`
+## `UInt8.wrappingSub`
 
 ```nanyx fragment
-def U8.wrappingSub: U8, U8 -> U8
+def UInt8.wrappingSub: UInt8, UInt8 -> UInt8
 ```
 
-## `U8.wrappingMul`
+## `UInt8.wrappingMul`
 
 ```nanyx fragment
-def U8.wrappingMul: U8, U8 -> U8
+def UInt8.wrappingMul: UInt8, UInt8 -> UInt8
 ```
 
-## `U16.wrappingAdd`
+## `UInt16.wrappingAdd`
 
 ```nanyx fragment
-def U16.wrappingAdd: U16, U16 -> U16
+def UInt16.wrappingAdd: UInt16, UInt16 -> UInt16
 ```
 
-## `U16.wrappingSub`
+## `UInt16.wrappingSub`
 
 ```nanyx fragment
-def U16.wrappingSub: U16, U16 -> U16
+def UInt16.wrappingSub: UInt16, UInt16 -> UInt16
 ```
 
-## `U16.wrappingMul`
+## `UInt16.wrappingMul`
 
 ```nanyx fragment
-def U16.wrappingMul: U16, U16 -> U16
+def UInt16.wrappingMul: UInt16, UInt16 -> UInt16
 ```
 
-## `U32.wrappingAdd`
+## `UInt32.wrappingAdd`
 
 ```nanyx fragment
-def U32.wrappingAdd: U32, U32 -> U32
+def UInt32.wrappingAdd: UInt32, UInt32 -> UInt32
 ```
 
-## `U32.wrappingSub`
+## `UInt32.wrappingSub`
 
 ```nanyx fragment
-def U32.wrappingSub: U32, U32 -> U32
+def UInt32.wrappingSub: UInt32, UInt32 -> UInt32
 ```
 
-## `U32.wrappingMul`
+## `UInt32.wrappingMul`
 
 ```nanyx fragment
-def U32.wrappingMul: U32, U32 -> U32
+def UInt32.wrappingMul: UInt32, UInt32 -> UInt32
 ```
 
-## `U64.wrappingAdd`
+## `UInt64.wrappingAdd`
 
 ```nanyx fragment
-def U64.wrappingAdd: U64, U64 -> U64
+def UInt64.wrappingAdd: UInt64, UInt64 -> UInt64
 ```
 
-## `U64.wrappingSub`
+## `UInt64.wrappingSub`
 
 ```nanyx fragment
-def U64.wrappingSub: U64, U64 -> U64
+def UInt64.wrappingSub: UInt64, UInt64 -> UInt64
 ```
 
-## `U64.wrappingMul`
+## `UInt64.wrappingMul`
 
 ```nanyx fragment
-def U64.wrappingMul: U64, U64 -> U64
+def UInt64.wrappingMul: UInt64, UInt64 -> UInt64
 ```
 
 <!-- End of the generated reference. -->

@@ -18,7 +18,7 @@ export def read: [Async, FileSystem] Path -> #some(string) | FsError = { at ->
 }
 
 --| The bytes of the file at `at`.
-export def readBytes: [Async, FileSystem] Path -> #some(Array(U8)) | FsError = { at ->
+export def readBytes: [Async, FileSystem] Path -> #some(Array(UInt8)) | FsError = { at ->
   readFileBytes(at)
 }
 
