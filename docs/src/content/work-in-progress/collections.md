@@ -107,7 +107,6 @@ and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues
 | Issue | What | Stage |
 |---|---|---|
 | [#2193](https://github.com/nanyx-lang/nanyx/issues/2193) | Which core functions `Stack`, `Queue` and the tries get | Planning |
-| [#3994](https://github.com/nanyx-lang/nanyx/issues/3994) | The sorted map's `map`, `filter` and `range` built from entries in order | Ready |
 
 # More data structures
 
@@ -123,13 +122,6 @@ on it (a finger tree's own type waits on [Nested types](nested-types)), an inter
 more they get is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`. `SortedMap` and
 `SortedSet` have what `map` and `set` have of it but `filterMap`, `select` and `selectOne`, and `SortedSet` has `at`,
 by position.
-
-What is open on the sorted map and set:
-
-- **`map`, `filter` and `range` build their result by inserting,** which takes time that grows with its size times
-  its log. Building a balanced tree straight from entries already in order takes time in proportion to their number;
-  without recursion outside tail position, which the library doesn't use, that needs a builder that keeps a stack of
-  part-built trees ([#3994](https://github.com/nanyx-lang/nanyx/issues/3994)).
 
 # Open questions
 

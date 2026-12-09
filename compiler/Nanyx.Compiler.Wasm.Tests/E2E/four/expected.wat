@@ -27,15 +27,7 @@
         i64.const 20
       )
       (else
-        i32.const 1
-    (if (result i64)
-      (then
         i64.const 99
-      )
-      (else
-        unreachable
-      )
-    )
       )
     )
       )

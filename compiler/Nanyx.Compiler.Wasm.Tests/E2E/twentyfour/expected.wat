@@ -17,22 +17,14 @@
     i32.const 280
     i32.const 12
     i32.add
-    local.set $__inlined12__in1__in4
-    local.get $__inlined12__in1__in4
     i32.const 264
     i32.store
-    i32.const 0
-    drop
     i32.const 280
     i32.const 16
     i32.add
-    local.set $__inlined16__in1__in4
-    local.get $__inlined16__in1__in4
     i32.const 264
     call $__nanyx_string_length
     i32.store
-    i32.const 0
-    drop
     i32.const 280
     i32.const 12
     i32.add
@@ -44,12 +36,6 @@
     i32.const 20
     i32.add
     call $fd_write
-    local.set $__inlined24__in1__in4
-    i32.const 264
-    drop
-    i32.const 0
-    local.set $__inlined29__in1
-    i32.const 0
     drop
   )
 

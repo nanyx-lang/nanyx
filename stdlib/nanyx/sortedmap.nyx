@@ -437,6 +437,43 @@ def treeOfList: [Ord(k)] list((k, v)) -> Tree(k, v) = { entries ->
   list.fold(entries, tip, { tree, entry -> insertIn(tree, entry.0, entry.1, []) })
 }
 
+-- A part of building a tree from entries in order (see `treeOfOrdered`): a tree of so many entries
+-- to build next, the root to take after the tree built last, with the size of the tree to its right,
+-- or a node to finish, with the tree built last as its right.
+type Building(k, v) = #size(int) | #root(int) | #node(k, v, Tree(k, v))
+
+--| The tree of `entries`, whose keys are in order, smallest first, built in one pass without
+  inserting any: each node has half of the entries below it on each side, so the tree is balanced.
+def treeOfOrdered: list((k, v)) -> Tree(k, v) = { entries ->
+  buildOrdered([#size(list.length(entries))], entries, tip)
+}
+
+--| The tree `parts` build from `entries`, taking them in order, where `built` is the tree finished
+  last. It keeps the parts still to build on a list, so it calls itself only in tail position.
+def buildOrdered
+  : list(Building(k, v)), list((k, v)), Tree(k, v) -> Tree(k, v)
+  = { parts, entries, built ->
+    match parts
+      | [] -> built
+      | [#size(n), ...rest] ->
+        if n == 0 then buildOrdered(rest, entries, tip) else
+          def left = (n - 1) // 2
+          buildOrdered([#size(left), #root(n - 1 - left), ...rest], entries, built)
+      | [#root(rightSize), ...rest] ->
+        match entries
+          | [(key, value), ...more] -> buildOrdered(
+            [#size(rightSize), #node(key, value, built), ...rest]
+            more
+            built
+          )
+          | [] -> built
+      | [#node(key, value, left), ...rest] -> buildOrdered(
+        rest
+        entries
+        bin(key, value, left, built)
+      )
+  }
+
 -- SortedMap -------------------------------------------------------------------------------------
 
 --| The map with no keys.
@@ -544,11 +581,11 @@ export def SortedMap.ceiling
 --| The entries of `m` whose keys are in `within`, as a map: `m \range(10..20)` includes both 10
   and 20, `m \range(10..<20)` leaves 20 out, and `m \range(10..)` has no end.
   Finding them takes time that grows with the log of the size of `m`; building the map, with the
-  number found times its log.
+  number found.
 export def SortedMap.range
   : [Ord(k)] SortedMap(k, v), Interval(k) -> SortedMap(k, v)
   = { SortedMap(tree), within ->
-    SortedMap(treeOfList(collectIn(tree, within, [], [])))
+    SortedMap(treeOfOrdered(collectIn(tree, within, [], [])))
   }
 
 --| How many keys in `m` are smaller than `key`, whether `m` has `key` or not: the position `key`
@@ -600,16 +637,17 @@ export def SortedMap.fold: [c] SortedMap(k, v), b, ([c] b, k, v -> b) -> b = { m
   list.fold(SortedMap.toList(m), initial, { acc, entry -> f(acc, entry.0, entry.1) })
 }
 
---| `m` with `f` applied to each value.
+--| `m` with `f` applied to each value. It keeps the keys in their order, so it takes time that
+  grows with the size of `m`.
 export def SortedMap.map: [Ord(k), c] SortedMap(k, v), ([c] v -> w) -> SortedMap(k, w) = { m, f ->
-  SortedMap.fromList(list.map(SortedMap.toList(m), { entry -> (entry.0, f(entry.1)) }))
+  SortedMap(treeOfOrdered(list.map(SortedMap.toList(m), { entry -> (entry.0, f(entry.1)) })))
 }
 
---| The entries of `m` whose key and value pass `keep`.
+--| The entries of `m` whose key and value pass `keep`, in time that grows with the size of `m`.
 export def SortedMap.filter
   : [Ord(k), c] SortedMap(k, v), ([c] k, v -> bool) -> SortedMap(k, v)
   = { m, keep ->
-    SortedMap.fromList(list.filter(SortedMap.toList(m), { entry -> keep(entry.0, entry.1) }))
+    SortedMap(treeOfOrdered(list.filter(SortedMap.toList(m), { entry -> keep(entry.0, entry.1) })))
   }
 
 --| The first entry of `m`, by key, whose key and value pass `test`, or `#notFound`.
@@ -750,7 +788,7 @@ export def SortedSet.ceiling
 export def SortedSet.range
   : [Ord(a)] SortedSet(a), Interval(a) -> SortedSet(a)
   = { SortedSet(tree), within ->
-    SortedSet(treeOfList(collectIn(tree, within, [], [])))
+    SortedSet(treeOfOrdered(collectIn(tree, within, [], [])))
   }
 
 --| How many elements of `s` are smaller than `x`, whether `x` is in `s` or not.
@@ -795,11 +833,11 @@ export def SortedSet.map: [Ord(b), c] SortedSet(a), ([c] a -> b) -> SortedSet(b)
   SortedSet.fromList(list.map(SortedSet.toList(s), f))
 }
 
---| The elements of `s` that pass `keep`.
+--| The elements of `s` that pass `keep`, in time that grows with the size of `s`.
 export def SortedSet.filter
   : [Ord(a), c] SortedSet(a), ([c] a -> bool) -> SortedSet(a)
-  = { s, keep ->
-    SortedSet.fromList(list.filter(SortedSet.toList(s), keep))
+  = { SortedSet(tree), keep ->
+    SortedSet(treeOfOrdered(list.filter(collect(tree, [], []), { entry -> keep(entry.0) })))
   }
 
 --| The smallest element of `s` that passes `test`, or `#notFound`.

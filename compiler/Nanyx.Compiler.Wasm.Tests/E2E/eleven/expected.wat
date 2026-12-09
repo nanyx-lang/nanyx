@@ -473,8 +473,7 @@
     i64.const 100
     i32.const 16
     call $__nanyx_record_set_i64
-    local.set $person
-    local.get $person
+    local.tee $person
     i64.load offset=8
     i64.const 30
     call $__nanyx_int_add

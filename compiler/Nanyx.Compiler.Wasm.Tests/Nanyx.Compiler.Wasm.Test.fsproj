@@ -31,6 +31,7 @@
     <Compile Include="Features\Core\CoreIrTests.fs" />
     <Compile Include="Features\Core\InliningTests.fs" />
     <Compile Include="Features\Core\ConstantFoldingTests.fs" />
+    <Compile Include="Features\Core\PeepholeTests.fs" />
     <Compile Include="Features\Core\RunLexicalTests.fs" />
     <Compile Include="Features\Core\ReachTests.fs" />
     <Compile Include="Features\Core\TopLevelValueTests.fs" />
@@ -213,6 +214,7 @@
     <Compile Include="Features\Maps\RunMapEqualityTests.fs" />
     <Compile Include="Features\Maps\RunMapMatchTests.fs" />
     <Compile Include="Features\Maps\RunMapBuilderLoopTests.fs" />
+    <Compile Include="Features\Maps\MapSetLoopTests.fs" />
     <Compile Include="Features\Maps\MapWalkCostTests.fs" />
     <Compile Include="Features\Loops\RunLoopTests.fs" />
     <Compile Include="Features\Loops\RunSeqLoopTests.fs" />
@@ -229,6 +231,7 @@
     <Compile Include="Features\Matching\RunRangePatternTests.fs" />
     <Compile Include="Features\Matching\RunIsExpressionTests.fs" />
     <Compile Include="Features\Matching\TagArmTests.fs" />
+    <Compile Include="Features\Matching\MatchArmTests.fs" />
     <Compile Include="Features\Memory\DropFunctionTests.fs" />
     <Compile Include="Features\Memory\ArrayLoopTests.fs" />
     <Compile Include="Features\Memory\ReferenceCountingTests.fs" />
