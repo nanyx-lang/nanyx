@@ -349,6 +349,18 @@ Passing a function as a value needs its contexts where it runs, not where it is 
 
 A function's type says which contexts it requires, and a lambda's type says which ones it uses: `{ s -> bar(s) }` is a `[Foo] string -> string`. Calling it requires `Foo`, as calling a function that declares `[Foo]` does, and it can't be given where a pure function is expected (`NYX0227`). A higher-order function takes such a lambda with a context variable, as `list.map` does (see [Parametric contexts](../tour/lambdas-and-higher-order-functions#parametric-contexts)). A function named as a value, such as `useFoo` above, has its contexts in its type too. So does a plain context's member named as a value: with `context Holder = (get: () -> int)`, `get` written without a call is a `[Holder] () -> int`, which calls the `get` of the `Holder` where it is called, not the one where it was named. A function that gives back a member as a value says so in its type, `def wrap: [Holder] () -> ([Holder] () -> int) = { get }`, and nothing of an instance outlives its `use` through it. A parameterised context's member is the same: `ToText(int).textlen` written without a call is a `[ToText(int)] int -> int`, so a function it is passed to takes it with a context variable, as `apply: [c] ([c] int -> int), int -> int` does. So does one that doesn't write its type, for the contexts the host provides that it was inferred to require: with `def shout = { s -> println(s) }`, the composition `def greet = { n -> "hi " ++ n } >> shout` is a `[Console] string -> ()`, which takes the `Console` in scope wherever it is called.
 
+A lambda that calls a parameterised context's member, or a function that requires one, carries the instance it uses in its type too, as it does a plain context: `{ x -> hook(x) }`, in a def given `Hook(int)`, is a `[Hook(int)] int -> int`, and it is given the instance where it is called. So it can't be given back where a pure function is expected (`NYX0227`), and an instance a `use` loads, perhaps over a `memory` block's cells, can't leave the `use` inside a lambda:
+
+```nanyx
+context Hook(a) = (hook: a -> a)
+
+def capture: [Hook(int)] () -> [Hook(int)] int -> int = {
+  { x -> hook(x) }
+}
+```
+
+A lambda that is to hold the instance it was made with, as a lazy sequence's `next` holds the `Ord(a)` its def was given, names the instance and loads it with `use`, which the lambda then doesn't require: `seq.range` is written `{ context o: Ord(a), ... -> Sequence(next = { use o ... }) }`.
+
 A function that requires a parameterised context finds it where it is named, as a call finds it, but for one the host provides that nothing where it is named does: that one is in its type, and it is given the host's where the host calls it. A host can give its entry's functions a context at the program's own types that way, as a browser app's `def update: [Later(Msg)] Model, Msg -> Model`, named in its entry's record, is given the `Later(Msg)` the host's `run` loads.
 
 Branches that give functions requiring different contexts join as a function that may require any of them, as the
@@ -862,7 +874,7 @@ context Num(a) = (
 )
 ```
 
-`x / y` divides with a fraction. Its type is `fraction`, an [associated type](#associated-types) of `Num`: `float` for `int`, the sized integers and `float`, and `F32` for `F32`. So `7 / 2` is `3.5`, and `1 / 0` is infinity, as `1.0 / 0.0` is. An `I64` or `U64` past 2^53 is rounded to the nearest `float` first, as any conversion to `float` rounds it.
+`x / y` divides with a fraction. Its type is `fraction`, an [associated type](#associated-types) of `Num`: `float` for `int`, the sized integers and `float`, and `Float32` for `Float32`. So `7 / 2` is `3.5`, and `1 / 0` is infinity, as `1.0 / 0.0` is. An `Int64` or `UInt64` past 2^53 is rounded to the nearest `float` first, as any conversion to `float` rounds it.
 
 `x // y` divides and rounds down, toward negative infinity, and `x % y` is what is left, with the sign of `y`, so that `x == (x // y) * y + x % y` always:
 
@@ -872,9 +884,9 @@ println("{-7 // 2} {-7 % 2}") -- -4 1
 println("{-7.5 // 2.0} {-7.5 % 2.0}") -- -4.0 0.5
 ```
 
-A negative number still splits into a whole part and a remainder that is not negative, so `i % length` wraps an index into a range, `-1` to the last. On `float` and `F32`, `//` is the floor of the quotient, as a float, and `%` follows it, as Python's do. On an integer type, `x // 0` and `x % 0` stop the program.
+A negative number still splits into a whole part and a remainder that is not negative, so `i % length` wraps an index into a range, `-1` to the last. On `float` and `Float32`, `//` is the floor of the quotient, as a float, and `%` follows it, as Python's do. On an integer type, `x // 0` and `x % 0` stop the program.
 
-`isInteger` is `true` for an integer type and `false` for `float` and `F32`: `x ** -n` asks it, since a negative power of an integer isn't one. It stops the program on an integer type, and says to write `1 / x ** n`, which gives the fraction. A type of your own whose `fraction` is another type, as when its `/` gives a `float`, has no negative power: `x ** -1` on one is an error ([NYX0292](../standard-tools/errors#nyx0292)), or stops the program where the exponent isn't a literal.
+`isInteger` is `true` for an integer type and `false` for `float` and `Float32`: `x ** -n` asks it, since a negative power of an integer isn't one. It stops the program on an integer type, and says to write `1 / x ** n`, which gives the fraction. A type of your own whose `fraction` is another type, as when its `/` gives a `float`, has no negative power: `x ** -1` on one is an error ([NYX0292](../standard-tools/errors#nyx0292)), or stops the program where the exponent isn't a literal.
 
 In a function that requires `Num(a)`, an integer literal beside a value of type `a` is `fromInt` of it, so `2` in `x * 2` is an `a`. A decimal literal there is an error, since `a` may be an integer type.
 
@@ -888,7 +900,7 @@ def mean: [Num(a)] list(a) -> fraction = { xs ->
 }
 ```
 
-`mean` calls `list.sum`, which requires `Add(a)`: contexts are structural, and a `Num` has every member an `Add` has, so the `Num` it is given serves, as it would for a function that requires `Sub(a)` or `Negate(a)`. Its division gives `fraction`, so `mean([1, 2, 4])` is the `float` `2.333...`, and `mean` of a list of `F32`s an `F32`. A function that doesn't write its type and divides values of a type variable with `/` is inferred to return that variable's `fraction`, and one that divides ints with `/` to return a `float`. A measured type, such as a time, has an `Add`, a `Sub`, a `Negate` and an `Offset` but no `Num`, because multiplying two times gives no time ([Units of measure](./units-of-measure#arithmetic)).
+`mean` calls `list.sum`, which requires `Add(a)`: contexts are structural, and a `Num` has every member an `Add` has, so the `Num` it is given serves, as it would for a function that requires `Sub(a)` or `Negate(a)`. Its division gives `fraction`, so `mean([1, 2, 4])` is the `float` `2.333...`, and `mean` of a list of `Float32`s a `Float32`. A function that doesn't write its type and divides values of a type variable with `/` is inferred to return that variable's `fraction`, and one that divides ints with `/` to return a `float`. A measured type, such as a time, has an `Add`, a `Sub`, a `Negate` and an `Offset` but no `Num`, because multiplying two times gives no time ([Units of measure](./units-of-measure#arithmetic)).
 
 ## Append(a)
 

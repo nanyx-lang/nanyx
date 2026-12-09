@@ -360,7 +360,7 @@ A measured value prints in a unit chosen by its storage:
 
 - **An `int`** prints in the largest unit it is a whole number of, the only units it is exact in, and in the default
   storage unit when it is a whole number of no other: `1500ms`, `2min`.
-- **A `float` or `F32`** prints in the largest unit its magnitude is at least 1 of, `1.5s`, `16.5ms`, `-1.5s`, and in
+- **A `float` or `Float32`** prints in the largest unit its magnitude is at least 1 of, `1.5s`, `16.5ms`, `-1.5s`, and in
   the smallest unit when it is under 1 of every unit: `0.25ns`. It is written as a `float` is, so a whole number keeps
   its decimal point, as `println(2.0)` writes `2.0`: a `Time(float)` of `120s` prints `2.0min`. It has the fewest
   digits that read back as the same value in that unit, as a `float` does, so `0.30000000000000004s` prints

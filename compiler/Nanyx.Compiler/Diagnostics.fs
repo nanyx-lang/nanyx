@@ -311,6 +311,9 @@ module DiagnosticCodes =
     /// A lazy value whose function can reach the lazy value itself, which would hold the cell that holds it (see
     /// `LazyCycles`).
     let LazySelfReference = code 337 "Lazy value that refers to itself" Severity.Error
+    /// A sized number type written by the name it had before #3894, as `I32` for `Int32`: a warning for now, to be
+    /// `NotABuiltInType` once the published packages that write the former names are republished.
+    let FormerSizedNumberName = code 338 "Sized number type written by its former name" Severity.Warning
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -351,7 +354,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; FormerSizedNumberName
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

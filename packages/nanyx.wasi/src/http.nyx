@@ -16,7 +16,7 @@ import (
 )
 
 --| How many bytes of a body are read at a time.
-export def chunkSize: I32 = 4096
+export def chunkSize: Int32 = 4096
 
 -- `Http` is written on `wasi:http/client`'s `send`. A request is a `wasi:http/types` `request`: its
 -- headers a `fields`, its body a `stream<u8>`, its trailers a future, always `ok(none)`, and its
@@ -28,96 +28,96 @@ export def chunkSize: I32 = 4096
 -- read it.
 
 @extern("wasi:http/types@0.3.0", "[constructor]fields")
-def newFields: [HostRuntime] () -> I32
+def newFields: [HostRuntime] () -> Int32
 
 @extern("wasi:http/types@0.3.0", "[method]fields.append")
-def appendField: [HostRuntime] I32, I32, I32, I32, I32, I32 -> ()
+def appendField: [HostRuntime] Int32, Int32, Int32, Int32, Int32, Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[method]fields.copy-all")
-def copyAllFields: [HostRuntime] I32, I32 -> ()
+def copyAllFields: [HostRuntime] Int32, Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[resource-drop]fields")
-def dropFields: [HostRuntime] I32 -> ()
+def dropFields: [HostRuntime] Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[constructor]request-options")
-def newRequestOptions: [HostRuntime] () -> I32
+def newRequestOptions: [HostRuntime] () -> Int32
 
 @extern("wasi:http/types@0.3.0", "[method]request-options.set-connect-timeout")
-def setConnectTimeout: [HostRuntime] I32, I32, I64, I32 -> ()
+def setConnectTimeout: [HostRuntime] Int32, Int32, Int64, Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[method]request-options.set-first-byte-timeout")
-def setFirstByteTimeout: [HostRuntime] I32, I32, I64, I32 -> ()
+def setFirstByteTimeout: [HostRuntime] Int32, Int32, Int64, Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[static]request.new")
-def newRequest: [HostRuntime] I32, I32, I32, I32, I32, I32, I32 -> ()
+def newRequest: [HostRuntime] Int32, Int32, Int32, Int32, Int32, Int32, Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[method]request.set-method")
-def setMethod: [HostRuntime] I32, I32, I32, I32 -> I32
+def setMethod: [HostRuntime] Int32, Int32, Int32, Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[method]request.set-scheme")
-def setScheme: [HostRuntime] I32, I32, I32, I32, I32 -> I32
+def setScheme: [HostRuntime] Int32, Int32, Int32, Int32, Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[method]request.set-authority")
-def setAuthority: [HostRuntime] I32, I32, I32, I32 -> I32
+def setAuthority: [HostRuntime] Int32, Int32, Int32, Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[method]request.set-path-with-query")
-def setPathWithQuery: [HostRuntime] I32, I32, I32, I32 -> I32
+def setPathWithQuery: [HostRuntime] Int32, Int32, Int32, Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[stream-new-0][static]request.new")
-def bodyStreamNew: [HostRuntime] () -> I64
+def bodyStreamNew: [HostRuntime] () -> Int64
 
 @extern("wasi:http/types@0.3.0", "[async-lower][stream-write-0][static]request.new")
-def bodyStreamWrite: [HostRuntime] I32, I32, I32 -> I32
+def bodyStreamWrite: [HostRuntime] Int32, Int32, Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[stream-drop-writable-0][static]request.new")
-def bodyStreamDropWritable: [HostRuntime] I32 -> ()
+def bodyStreamDropWritable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[future-new-1][static]request.new")
-def trailersFutureNew: [HostRuntime] () -> I64
+def trailersFutureNew: [HostRuntime] () -> Int64
 
 @extern("wasi:http/types@0.3.0", "[async-lower][future-write-1][static]request.new")
-def trailersFutureWrite: [HostRuntime] I32, I32 -> I32
+def trailersFutureWrite: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[future-drop-writable-1][static]request.new")
-def trailersFutureDropWritable: [HostRuntime] I32 -> ()
+def trailersFutureDropWritable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[future-drop-readable-2][static]request.new")
-def sentFutureDropReadable: [HostRuntime] I32 -> ()
+def sentFutureDropReadable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[method]response.get-status-code")
-def statusCode: [HostRuntime] I32 -> I32
+def statusCode: [HostRuntime] Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[method]response.get-headers")
-def responseHeaders: [HostRuntime] I32 -> I32
+def responseHeaders: [HostRuntime] Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[static]response.consume-body")
-def consumeBody: [HostRuntime] I32, I32, I32 -> ()
+def consumeBody: [HostRuntime] Int32, Int32, Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[future-new-0][static]response.consume-body")
-def consumedFutureNew: [HostRuntime] () -> I64
+def consumedFutureNew: [HostRuntime] () -> Int64
 
 @extern("wasi:http/types@0.3.0", "[async-lower][future-write-0][static]response.consume-body")
-def consumedFutureWrite: [HostRuntime] I32, I32 -> I32
+def consumedFutureWrite: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[future-drop-writable-0][static]response.consume-body")
-def consumedFutureDropWritable: [HostRuntime] I32 -> ()
+def consumedFutureDropWritable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[async-lower][stream-read-1][static]response.consume-body")
-def responseStreamRead: [HostRuntime] I32, I32, I32 -> I32
+def responseStreamRead: [HostRuntime] Int32, Int32, Int32 -> Int32
 
 @extern("wasi:http/types@0.3.0", "[stream-drop-readable-1][static]response.consume-body")
-def responseStreamDropReadable: [HostRuntime] I32 -> ()
+def responseStreamDropReadable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:http/types@0.3.0", "[future-drop-readable-2][static]response.consume-body")
-def trailersFutureDropReadable: [HostRuntime] I32 -> ()
+def trailersFutureDropReadable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:http/client@0.3.0", "[async-lower]send")
-def sendAsync: [HostRuntime] I32, I32 -> I32
+def sendAsync: [HostRuntime] Int32, Int32 -> Int32
 
 --| The scheme, the authority and the path with its query of `url`, or `#invalidUrl` when it isn't
   an `http` or `https` URL: `http://localhost:3000/hello?name=ada` is `0`, `localhost:3000` and
   `/hello?name=ada`, its fragment left out. `wasi:http`'s `scheme` is `HTTP`, 0, or `HTTPS`, 1.
-def urlParts: string -> #some(I32, string, string) | #invalidUrl = { url ->
+def urlParts: string -> #some(Int32, string, string) | #invalidUrl = { url ->
   def withoutFragment = match string.splitOnce(url, on = "#")
     | #some(before, _) -> before
     | #notFound -> url
@@ -141,11 +141,11 @@ def urlParts: string -> #some(I32, string, string) | #invalidUrl = { url ->
 
         if string.isEmpty(authority)
           then #invalidUrl
-          else #some(I32.fromInt(schemeCase), authority, pathWithQuery)
+          else #some(Int32.fromInt(schemeCase), authority, pathWithQuery)
 }
 
 --| `wasi:http`'s `method` case for `method`, by its place in the variant.
-def methodCase: Method -> I32 = {
+def methodCase: Method -> Int32 = {
   | #get -> 0
   | #head -> 1
   | #post -> 2
@@ -157,7 +157,7 @@ def methodCase: Method -> I32 = {
 
 --| The `HttpError` the `wasi:http` `error-code` at `at` stands for: its case, by its place in the
   variant. Only `internal-error`'s message is kept, and freed.
-def httpErrorAt: [HostRuntime] I32 -> HttpError = { at ->
+def httpErrorAt: [HostRuntime] Int32 -> HttpError = { at ->
   def code = readByte(at)
 
   if code == 0 or code == 8 or code == 9 or code == 10 or code == 33
@@ -173,7 +173,7 @@ def httpErrorAt: [HostRuntime] I32 -> HttpError = { at ->
 
 --| Why a connection failed, for the `error-code` cases from `DNS-error`, 1, to
   `connection-terminated`, 7.
-def connectionFailure: I32 -> string = {
+def connectionFailure: Int32 -> string = {
   | 1 -> "the host's name can't be found"
   | 2 -> "the destination can't be found"
   | 3 -> "the destination is unavailable"
@@ -191,11 +191,11 @@ def withContentLength: [HostRuntime] Request -> list((string, string)) = { reque
 
   if named or string.isEmpty(request.body)
     then request.headers
-    else request.headers ++ [("Content-Length", I32.toString(byteLength(request.body)))]
+    else request.headers ++ [("Content-Length", Int32.toString(byteLength(request.body)))]
 }
 
 --| A new `fields` with `headers`, each a name and a value, or the first that can't be set.
-export def fieldsOf: [HostRuntime] list((string, string)) -> #some(I32) | HttpError = { headers ->
+export def fieldsOf: [HostRuntime] list((string, string)) -> #some(Int32) | HttpError = { headers ->
   def fields = newFields()
 
   match appendAll(fields, headers)
@@ -206,7 +206,7 @@ export def fieldsOf: [HostRuntime] list((string, string)) -> #some(I32) | HttpEr
 }
 
 --| Appends each of `headers` to `fields`.
-def appendAll: [HostRuntime] I32, list((string, string)) -> #ok | HttpError = {
+def appendAll: [HostRuntime] Int32, list((string, string)) -> #ok | HttpError = {
   | _, [] -> #ok
   | fields, [(name, value), ...rest] ->
     def block = allocate(24)
@@ -231,7 +231,7 @@ def appendAll: [HostRuntime] I32, list((string, string)) -> #ok | HttpError = {
 
 --| `request-options` that wait `timeout` to connect and for the first byte of the response, in
   nanoseconds, as WASI takes it. A host that doesn't support a timeout leaves it out.
-def optionsOf: [HostRuntime] Time(int) -> I32 = { timeout ->
+def optionsOf: [HostRuntime] Time(int) -> Int32 = { timeout ->
   def options = newRequestOptions()
   def block = allocate(24)
   setConnectTimeout(options, 1, timeout // 1ns, block)
@@ -254,7 +254,7 @@ def bodyOutput: Output = (
 
 --| Writes `text`, the request's body, to the stream's writable end `writer`, and drops it, while
   the program's other tasks run.
-def writeBody: [Async, HostRuntime] I32, string -> () = { writer, text ->
+def writeBody: [Async, HostRuntime] Int32, string -> () = { writer, text ->
   writeAllAsync(bodyOutput, writer, addressOf(text), byteLength(text))
   keepAlive(text)
   bodyStreamDropWritable(writer)
@@ -263,7 +263,7 @@ def writeBody: [Async, HostRuntime] I32, string -> () = { writer, text ->
 --| Writes `ok(none)` to the trailers' future `writer`, and drops it: the request has no trailers. A
   `result<option<trailers>, error-code>` is its case at 0 and, for `ok`, the option's at 8. The
   program's other tasks run until the host reads it.
-def writeNoTrailers: [Async, HostRuntime] I32 -> () = { writer ->
+def writeNoTrailers: [Async, HostRuntime] Int32 -> () = { writer ->
   def block = allocate(56)
   def value = aligned8(block)
   writeI64(value, 0)
@@ -278,7 +278,7 @@ def writeNoTrailers: [Async, HostRuntime] I32 -> () = { writer ->
   run.
 def blocksFrom
   : [Async, HostRuntime]
-    ([HostRuntime] I32, I32, I32 -> I32), I32, I32, list(string) -> list(string)
+    ([HostRuntime] Int32, Int32, Int32 -> Int32), Int32, Int32, list(string) -> list(string)
   = { read, reader, buffer, blocks ->
     def status = settledAsync(reader, read(reader, buffer, chunkSize))
     def count = status // 16
@@ -289,7 +289,7 @@ def blocksFrom
 --| The body the stream `reader` holds, read with `read`, its stream's `stream-read`, to the end,
   while the program's other tasks run.
 export def bodyFrom
-  : [Async, HostRuntime] ([HostRuntime] I32, I32, I32 -> I32), I32 -> string
+  : [Async, HostRuntime] ([HostRuntime] Int32, Int32, Int32 -> Int32), Int32 -> string
   = { read, reader ->
     def buffer = allocate(chunkSize)
     def body = string.concat(list.reverse(blocksFrom(read, reader, buffer, [])))
@@ -298,7 +298,7 @@ export def bodyFrom
   }
 
 --| The headers in `fields`, which it drops.
-export def headersOf: [HostRuntime] I32 -> list((string, string)) = { fields ->
+export def headersOf: [HostRuntime] Int32 -> list((string, string)) = { fields ->
   def headers = listFrom(
     { at -> copyAllFields(fields, at) }
     16
@@ -310,8 +310,8 @@ export def headersOf: [HostRuntime] I32 -> list((string, string)) = { fields ->
 }
 
 --| The `response` the host gave: its status, its headers and its body, which it reads to the end.
-def responseOf: [Async, HostRuntime] I32 -> Response = { response ->
-  def status = I32.toInt(statusCode(response))
+def responseOf: [Async, HostRuntime] Int32 -> Response = { response ->
+  def status = Int32.toInt(statusCode(response))
   def headers = headersOf(responseHeaders(response))
   def consumed = consumedFutureNew()
   def ends = allocate(8)
@@ -329,7 +329,7 @@ def responseOf: [Async, HostRuntime] I32 -> Response = { response ->
 --| Writes `ok` to the future `writer` that `consume-body` was given, once the body is read, and
   drops it: a `result<_, error-code>`, its case at 0. The program's other tasks run until the host
   reads it.
-def writeConsumed: [Async, HostRuntime] I32 -> () = { writer ->
+def writeConsumed: [Async, HostRuntime] Int32 -> () = { writer ->
   def block = allocate(48)
   def value = aligned8(block)
   writeI64(value, 0)
@@ -361,12 +361,12 @@ def sendTo: [Async, HostRuntime] Request -> #some(Response) | HttpError = { requ
 --| Sends `request`, its headers in `fields`, to the URL of `scheme`, `authority` and
   `pathWithQuery`.
 def sendWith
-  : [Async, HostRuntime] Request, I32, I32, string, string -> #some(Response) | HttpError
+  : [Async, HostRuntime] Request, Int32, Int32, string, string -> #some(Response) | HttpError
   = { request, fields, scheme, authority, pathWithQuery ->
     def hasBody = not string.isEmpty(request.body)
     def body = if hasBody then bodyStreamNew() else 0
     def trailers = trailersFutureNew()
-    def contents: I32 = if hasBody then 1 else 0
+    def contents: Int32 = if hasBody then 1 else 0
     def made = allocate(8)
 
     newRequest(

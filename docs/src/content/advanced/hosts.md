@@ -271,7 +271,7 @@ protocol, such as Redis's or Postgres's, is an ordinary package written in Nanyx
 in. A client requires `[Tcp]`, and so does everything that calls it, up to the entry point: a host that doesn't provide
 `Tcp` keeps every such client out.
 
-A connection reads and writes bytes, `Array(U8)`, through `nanyx/tcp`'s functions: `tcp.connect(host, port)`,
+A connection reads and writes bytes, `Array(UInt8)`, through `nanyx/tcp`'s functions: `tcp.connect(host, port)`,
 `tcp.write(connection, bytes)`, `tcp.read(connection, max)`, which gives up to `max` bytes of what has arrived, and none
 once the other end has closed the connection, and `tcp.close(connection)`. A connect, a write and a read each wait while
 the program's other tasks run, so they require `Async`:
@@ -714,7 +714,7 @@ import (
 )
 
 @extern("wasi_snapshot_preview1", "fd_write")
-def fdWrite: [HostRuntime] I32, I32, I32, I32 -> I32
+def fdWrite: [HostRuntime] Int32, Int32, Int32, Int32 -> Int32
 
 def writeLine: [HostRuntime] string -> () = { text ->
   def loud = string.uppercase(text) ++ "!\n"
@@ -755,10 +755,10 @@ A **foreign function** is a function the WebAssembly module imports from its emb
 
 ```nanyx fragment
 @extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 ```
 
-- **Its type** takes and returns only WebAssembly's value types, written as the sized numbers `I32`, `I64`, `F32` and `F64`, or `()` for no result. Strings, records and lists don't cross the boundary: a host passes their addresses and lengths, in [host memory](#host-memory). Any other type, a value after the type, or arguments other than two strings is an error (`NYX0241`).
+- **Its type** takes and returns only WebAssembly's value types, written as the sized numbers `Int32`, `Int64`, `Float32` and `Float64`, or `()` for no result. Strings, records and lists don't cross the boundary: a host passes their addresses and lengths, in [host memory](#host-memory). Any other type, a value after the type, or arguments other than two strings is an error (`NYX0241`).
 - **It requires `HostRuntime`**, and a type without it is an error (`NYX0242`). Any module may declare a foreign function, but only a host can call one.
 - **Each import is declared once.** Two foreign functions that name the same import with different types are an error (`NYX0243`).
 - **The embedder provides it.** `nanyx run` provides WASI preview 1's functions. An import it doesn't provide fails when the module is loaded, with an error that names the import.
@@ -788,9 +788,9 @@ The console host's requests work this way, on the runtime's `nanyx:http` and its
 
 ```nanyx fragment
 @extern("nanyx:async", "wait")
-def runtimeWait: [HostRuntime] I32 -> ()
+def runtimeWait: [HostRuntime] Int32 -> ()
 
-def answerOf: [Async, HostRuntime] I32, I32 -> I32 = { handle, kind ->
+def answerOf: [Async, HostRuntime] Int32, Int32 -> Int32 = { handle, kind ->
   def length = httpPoll(handle, kind)
 
   if length >= 0 then length else

@@ -6,19 +6,19 @@ export module keyvalue
 import nanyx/host
 
 @extern("nanyx:keyvalue", "get")
-def storeGet: [HostRuntime] I32, I32 -> I32
+def storeGet: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("nanyx:keyvalue", "keys")
-def storeKeys: [HostRuntime] () -> I32
+def storeKeys: [HostRuntime] () -> Int32
 
 @extern("nanyx:keyvalue", "receive")
-def storeReceive: [HostRuntime] I32 -> ()
+def storeReceive: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:keyvalue", "set")
-def storeSet: [HostRuntime] I32, I32, I32, I32 -> ()
+def storeSet: [HostRuntime] Int32, Int32, Int32, Int32 -> ()
 
 @extern("nanyx:keyvalue", "delete")
-def storeDelete: [HostRuntime] I32, I32 -> ()
+def storeDelete: [HostRuntime] Int32, Int32 -> ()
 
 -- Keys and values are passed as UTF-8. `get` and `keys` keep what they give, and give its length,
 -- which `receive` then copies to where the program has made room for it: `get` gives -1 when nothing
@@ -55,7 +55,7 @@ export def keysOnRuntime: [HostRuntime] () -> list(string) = { _ ->
 }
 
 --| The `length` bytes the store kept, as text.
-def received: [HostRuntime] I32 -> string = { length ->
+def received: [HostRuntime] Int32 -> string = { length ->
   def buffer = allocate(length + 1)
   storeReceive(buffer)
   def text = stringAt(buffer, length)
@@ -64,7 +64,7 @@ def received: [HostRuntime] I32 -> string = { length ->
 }
 
 --| The keys written from `address` up to `end`, after `keys`, the ones before them, last first.
-def keysAt: [HostRuntime] I32, I32, list(string) -> list(string) = { address, end, keys ->
+def keysAt: [HostRuntime] Int32, Int32, list(string) -> list(string) = { address, end, keys ->
   if address >= end then list.reverse(keys) else
     def length = readI32(address)
     keysAt(address + 4 + length, end, [stringAt(address + 4, length), ...keys])

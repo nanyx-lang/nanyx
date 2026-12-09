@@ -610,6 +610,15 @@ type InferState =
             /// The names lambdas give the instances of contexts they are given, `context l`, by each name's symbol (see
             /// `ContextNames`).
             ContextNames: Map<SymbolId, ContextName>;
+            /// The `use`s of a name a lambda gives an instance, `use l`, that change nothing where they are: no other
+            /// instance of its context, and no other binding of its members, has come in scope since the lambda's body
+            /// began, so what they load is what is in scope already (see `ContextNames.unchanged`). The backend leaves them
+            /// out, and the members are the lambda's own there, which it may know (see `ExpressionRewrites.writeContextNames`).
+            UnchangedLoads: Set<NodeId>;
+            /// The `use`s of a name a lambda gives an instance of a parameterised context, `use o` of `context o: Ord(a)`:
+            /// an instance held on purpose, which a lambda inside its scope, such as one a `yield` makes of what follows
+            /// it, uses without requiring (see `LambdaContexts.suppliedWithin`, #4007).
+            HeldLoads: Set<NodeId>;
             /// The type each name that stands for a field, a case or a type argument of a description opened its
             /// packaged type at, by the name's symbol (see `TypeDescriptions.memberType`).
             OpenedPackages: Map<SymbolId, Ty> }
@@ -753,6 +762,8 @@ let emptyState =
             UseDepths = Map.empty;
             SelfTypes = Map.empty;
             InferredContextVars = Map.empty;
+            UnchangedLoads = Set.empty;
+            HeldLoads = Set.empty;
             ContextNames = Map.empty;
             OpenedPackages = Map.empty }
 

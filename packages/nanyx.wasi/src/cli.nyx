@@ -7,40 +7,40 @@ import (
 )
 
 @extern("wasi:cli/stdout@0.3.0", "[stream-new-0]write-via-stream")
-def stdoutStreamNew: [HostRuntime] () -> I64
+def stdoutStreamNew: [HostRuntime] () -> Int64
 
 @extern("wasi:cli/stdout@0.3.0", "write-via-stream")
-def stdoutWriteViaStream: [HostRuntime] I32 -> I32
+def stdoutWriteViaStream: [HostRuntime] Int32 -> Int32
 
 @extern("wasi:cli/stdout@0.3.0", "[async-lower][stream-write-0]write-via-stream")
-def stdoutStreamWrite: [HostRuntime] I32, I32, I32 -> I32
+def stdoutStreamWrite: [HostRuntime] Int32, Int32, Int32 -> Int32
 
 @extern("wasi:cli/stdout@0.3.0", "[stream-drop-writable-0]write-via-stream")
-def stdoutStreamDropWritable: [HostRuntime] I32 -> ()
+def stdoutStreamDropWritable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:cli/stdout@0.3.0", "[async-lower][future-read-1]write-via-stream")
-def stdoutFutureRead: [HostRuntime] I32, I32 -> I32
+def stdoutFutureRead: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi:cli/stdout@0.3.0", "[future-drop-readable-1]write-via-stream")
-def stdoutFutureDropReadable: [HostRuntime] I32 -> ()
+def stdoutFutureDropReadable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:cli/stderr@0.3.0", "[stream-new-0]write-via-stream")
-def stderrStreamNew: [HostRuntime] () -> I64
+def stderrStreamNew: [HostRuntime] () -> Int64
 
 @extern("wasi:cli/stderr@0.3.0", "write-via-stream")
-def stderrWriteViaStream: [HostRuntime] I32 -> I32
+def stderrWriteViaStream: [HostRuntime] Int32 -> Int32
 
 @extern("wasi:cli/stderr@0.3.0", "[async-lower][stream-write-0]write-via-stream")
-def stderrStreamWrite: [HostRuntime] I32, I32, I32 -> I32
+def stderrStreamWrite: [HostRuntime] Int32, Int32, Int32 -> Int32
 
 @extern("wasi:cli/stderr@0.3.0", "[stream-drop-writable-0]write-via-stream")
-def stderrStreamDropWritable: [HostRuntime] I32 -> ()
+def stderrStreamDropWritable: [HostRuntime] Int32 -> ()
 
 @extern("wasi:cli/stderr@0.3.0", "[async-lower][future-read-1]write-via-stream")
-def stderrFutureRead: [HostRuntime] I32, I32 -> I32
+def stderrFutureRead: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi:cli/stderr@0.3.0", "[future-drop-readable-1]write-via-stream")
-def stderrFutureDropReadable: [HostRuntime] I32 -> ()
+def stderrFutureDropReadable: [HostRuntime] Int32 -> ()
 
 --| Standard output, as an `Output`.
 export def stdout: Output = (

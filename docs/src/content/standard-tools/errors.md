@@ -1941,10 +1941,10 @@ To fix it, put the recursion inside a tag, as in `type List = #empty | #cons(int
 
 # NYX0229: Literal out of range
 
-A number literal does not fit in its type, such as `300` for a `U8` ([Sized numbers](../advanced/sized-numbers)).
+A number literal does not fit in its type, such as `300` for a `UInt8` ([Sized numbers](../advanced/sized-numbers)).
 
 ```nanyx
-def small: U8 = 300  -- error NYX0229: '300' does not fit in U8 (0 to 255)
+def small: UInt8 = 300  -- error NYX0229: '300' does not fit in UInt8 (0 to 255)
 ```
 
 To fix it, use a value in the type's range, or a larger type.
@@ -2151,20 +2151,20 @@ To fix it, write the function type with its contexts, `def greet: [Console] stri
 
 A def marked `@extern("module", "name")` declares a foreign function: a function the embedder provides, which the
 compiled module imports. It has a written type and no value, and the type takes and returns only WebAssembly's value
-types, written `I32`, `I64`, `F32` and `F64`, or `()` for no result. Strings, records and lists don't cross the
+types, written `Int32`, `Int64`, `Float32` and `Float64`, or `()` for no result. Strings, records and lists don't cross the
 boundary: a host passes addresses and lengths in the module's memory instead.
 
 ```nanyx
 import nanyx/host
 
 @extern("env", "log")
-def log: [HostRuntime] string -> ()  -- error NYX0241: A foreign function takes and returns only WebAssembly's value types, I32, I64, F32 and F64, not 'string'
+def log: [HostRuntime] string -> ()  -- error NYX0241: A foreign function takes and returns only WebAssembly's value types, Int32, Int64, Float32 and Float64, not 'string'
 ```
 
 The same code is reported for a foreign function written with a value, one without a type, and an `@extern` that
 doesn't give the import's module and name as two strings.
 
-To fix it, write the type in value types, `def log: [HostRuntime] I32, I32 -> ()`, passing the string's address and
+To fix it, write the type in value types, `def log: [HostRuntime] Int32, Int32 -> ()`, passing the string's address and
 length.
 
 # NYX0242: Foreign function without HostRuntime
@@ -2174,11 +2174,11 @@ call a foreign function, and a library reaches the outside world only through th
 
 ```nanyx
 @extern("wasi_snapshot_preview1", "sched_yield")
-def schedYield: () -> I32  -- error NYX0242: A foreign function's type must require 'HostRuntime', so that only a host can call it: write [HostRuntime] before it
+def schedYield: () -> Int32  -- error NYX0242: A foreign function's type must require 'HostRuntime', so that only a host can call it: write [HostRuntime] before it
 ```
 
 To fix it, import `nanyx/host` and write `[HostRuntime]` before the type:
-`def schedYield: [HostRuntime] () -> I32`.
+`def schedYield: [HostRuntime] () -> Int32`.
 
 # NYX0243: Import declared with different types
 
@@ -2189,10 +2189,10 @@ each function once, at one type.
 import nanyx/host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def exitWith: [HostRuntime] I64 -> ()  -- error NYX0243: 'exitWith' imports "proc_exit" from "wasi_snapshot_preview1" as (I64) -> (), but 'procExit' imports it as (I32) -> ()
+def exitWith: [HostRuntime] Int64 -> ()  -- error NYX0243: 'exitWith' imports "proc_exit" from "wasi_snapshot_preview1" as (Int64) -> (), but 'procExit' imports it as (Int32) -> ()
 ```
 
 To fix it, declare the import once, with the type the embedder gives it, and call that one.
@@ -2714,7 +2714,7 @@ import nanyx/host
 
 -- error NYX0276: 'argument' imports from "nanyx:component", which is the compiler's own, for a host's component root: ...
 @extern("nanyx:component", "argument")
-def argument: [HostRuntime] () -> I32
+def argument: [HostRuntime] () -> Int32
 ```
 
 To fix it, import from another module: the one whose function you mean.
@@ -2956,7 +2956,7 @@ To fix it, correct the unit's name, declare it with `unit`, or import the module
 
 `x ** -n` is written on a value of a type whose `/` gives another type, its `fraction`
 ([Num(a)](../advanced/contexts#numa)). A negative power is `1 / x ** n`, which is a `fraction`, while `**` gives a value
-of the type itself, as it does on `float` and `F32`, whose fraction is themselves.
+of the type itself, as it does on `float` and `Float32`, whose fraction is themselves.
 
 ```nanyx
 type Count = protected (n: int)
@@ -3441,6 +3441,19 @@ def ones = {
 
 To fix it, make the recursion go through a function, as a function that makes the next lazy value, or use a
 [`seq`](../deep-dives/lazy-sequences), whose tails are functions. A lazy value that reads another lazy value is fine.
+
+# NYX0338: Sized number type written by its former name
+
+A warning, not an error: the build goes on. A [sized number](../advanced/sized-numbers) type is written by the name it
+had before it was spelled out, `I8` to `U64`, `F32` or `F64`, rather than `Int8` to `UInt64`, `Float32` or `Float64`,
+or a conversion to one is called by its former name, `int.toI8` rather than `int.toInt8`. The former names will be
+errors in a later release.
+
+```nanyx
+def small: U8 = 200 -- warning NYX0338: 'U8' is the former name of 'UInt8', and will be an error: write 'UInt8'
+```
+
+To fix it, write the type's name, which the warning's fix does.
 
 # NYX0301: Not supported by the WebAssembly backend
 

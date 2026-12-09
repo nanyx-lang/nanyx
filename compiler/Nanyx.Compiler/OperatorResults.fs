@@ -5,7 +5,7 @@ open NyxCompiler.InferState
 
 /// The types the operators whose result is an associated type give: `x / y` its operands' `fraction`, `Num`'s, and
 /// `x - y` their `delta`, `Sub`'s (see "Num(a)" and "Sub(a)" on the docs' Contexts page). On a built-in number type
-/// `fraction` is `float` on `int`, the sized integers and `float`, and `F32` on `F32`, and `delta` is the type itself, as
+/// `fraction` is `float` on `int`, the sized integers and `float`, and `Float32` on `Float32`, and `delta` is the type itself, as
 /// it is on a measured value. An operator whose operands' type is still a variable where it is read gives a variable of
 /// its own, pending until that type settles (`settle`), or, in an unannotated top-level def generic in it, until the def
 /// requires the context of it, whose associated type the variable then is (see `ArithmeticInference.require`).
@@ -29,7 +29,7 @@ module internal OperatorResults =
     /// What `/` gives on the number type `ty`, if `ty` is one.
     let ofNumber (ty: Ty) : Ty option =
         match Unifier.unalias ty with
-        | TyPrimitive "F32" as f32 -> Some f32
+        | Float32Type as f32 -> Some f32
         | TyPrimitive("int" | "float")
         | SizedNumberType _ -> Some (TyPrimitive "float")
         | _ -> None
@@ -44,7 +44,7 @@ module internal OperatorResults =
             | known -> Some known
 
     /// The type the operator of `result` at `at` gives on operands of the type `operandTy`, and `state` with it pending
-    /// where that is not known yet. A decimal literal's own variable is known enough: it is a `float` or an `F32`, each
+    /// where that is not known yet. A decimal literal's own variable is known enough: it is a `float` or a `Float32`, each
     /// its own fraction. An integer literal's is not, for `/`: it may be an integer type, whose fraction is `float`, or
     /// a type variable of the def that `fromInt` gives it as. Either is its own `delta`.
     let resultOf (result: AssociatedResult) (state: InferState) (at: SourceSpan) (operandTy: Ty) : Ty * InferState =

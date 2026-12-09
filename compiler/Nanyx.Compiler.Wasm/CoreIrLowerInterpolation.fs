@@ -127,7 +127,7 @@ let lowerInterpolation (tools: InterpolationTools) (scope: Scope) (expr: Express
                 tools.Complex insideHole hole (fun value -> Expr.make (Do(value, body)) body.Type)
             | hole :: rest ->
                 let holeType = holeType tools scope hole
-                // A float or an `F32` is formatted to a string as its hole is evaluated, since that allocates.
+                // A float or a `Float32` is formatted to a string as its hole is evaluated, since that allocates.
                 let local = tools.NewVar (Interpolation.holeLocalName depth index) (InterpolationHole(depth, index)) (if holeType = HoleFloat then IrString else tools.TypeOf hole)
                 let store (value: Expr) =
                     let body = evaluateHoles (index + 1) rest (Some (local, holeType) :: evaluated)

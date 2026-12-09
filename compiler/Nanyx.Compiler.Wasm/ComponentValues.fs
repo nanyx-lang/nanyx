@@ -170,14 +170,14 @@ let private convert (from: string) (into: string) =
 let rec irTypeOf (ty: WitType) : IrType =
     match ty with
     | WitType.Bool -> IrBool
-    | WitType.S8 -> IrSized SizedInteger.I8
-    | WitType.S16 -> IrSized SizedInteger.I16
-    | WitType.S32 -> IrSized SizedInteger.I32
+    | WitType.S8 -> IrSized SizedInteger.Int8
+    | WitType.S16 -> IrSized SizedInteger.Int16
+    | WitType.S32 -> IrSized SizedInteger.Int32
     | WitType.S64 -> IrInt
-    | WitType.U8 -> IrSized SizedInteger.U8
-    | WitType.U16 -> IrSized SizedInteger.U16
-    | WitType.U32 -> IrSized SizedInteger.U32
-    | WitType.U64 -> IrSized SizedInteger.U64
+    | WitType.U8 -> IrSized SizedInteger.UInt8
+    | WitType.U16 -> IrSized SizedInteger.UInt16
+    | WitType.U32 -> IrSized SizedInteger.UInt32
+    | WitType.U64 -> IrSized SizedInteger.UInt64
     | WitType.F32 -> IrF32
     | WitType.F64 -> IrFloat
     | WitType.String -> IrString

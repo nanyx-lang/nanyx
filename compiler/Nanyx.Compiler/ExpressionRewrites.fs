@@ -259,7 +259,8 @@ module internal ExpressionRewrites =
     /// those locals as a `use` of a record written out does, `use (log = <the local>)`, or, for an instance of a
     /// parameterised context, as `use Show(show = <the local>)` does. A `use` of a name for a context without members,
     /// such as a `memory` block's `Memory`, loads nothing, so it goes: the type checker has settled whose cells a `mut`
-    /// after it makes.
+    /// after it makes. So does one that changes nothing (see `InferState.UnchangedLoads`), so that a lambda that loads the
+    /// instance its def was given calls the def's members as one that captures them does, known where they are known.
     let writeContextNames (state: InferState.InferState) (module': Module) : Module =
         if state.ContextNames.IsEmpty then
             module'
@@ -308,6 +309,7 @@ module internal ExpressionRewrites =
                         statements
                         |> List.choose (fun statement ->
                             match statement.Kind with
+                            | UseStatement value when state.UnchangedLoads.Contains value.Id -> None
                             | UseStatement value ->
                                 match loaded value with
                                 | Some (Some record) -> Some { statement with Kind = UseStatement record }
@@ -315,6 +317,7 @@ module internal ExpressionRewrites =
                                 | None -> Some statement
                             | _ -> Some statement)
                         |> Block
+                    | UseIn(value, body) when state.UnchangedLoads.Contains value.Id -> body.Kind
                     | UseIn(value, body) ->
                         match loaded value with
                         | Some (Some record) -> UseIn(record, body)

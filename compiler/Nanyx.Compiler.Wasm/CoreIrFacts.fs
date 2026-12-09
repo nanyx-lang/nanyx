@@ -25,7 +25,7 @@ type ModuleFacts =
       UsesEnteredFunctions: bool
       /// Whether some function reads the address of the block the module sets aside for its host.
       UsesHostState: bool
-      /// Whether some function writes a float or an `F32` as text, which needs the scratch block the module sets aside
+      /// Whether some function writes a float or a `Float32` as text, which needs the scratch block the module sets aside
       /// for it (see `FloatText.scratchBytes`).
       UsesFloatText: bool
       /// Whether a function reads the table of powers of five, so that the module needs it in its data (see

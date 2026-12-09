@@ -47,7 +47,7 @@ def active: bool = true
 
 There is no separate `number` type. Generic code over numbers requires a [context](../advanced/contexts): `Add(a)` to add, `Sub(a)` to subtract, or `Num(a)` to multiply and divide as well. `int` and `float` are the built-in types that have all three.
 
-`int` is a 64-bit integer and `float` a 64-bit floating-point number, on every platform. Numbers of other fixed widths are types of their own: `I8`, `I16`, `I32`, `U8`, `U16`, `U32`, `U64` and `F32`. A literal takes the type the code around it expects, `def small: U8 = 200`, their arithmetic stops the program when the result does not fit, and each converts to the others with a definition named after the target, `I32.toInt` or `int.toU8`, which gives `#outOfRange` when the value may not fit; see [Sized numbers](../advanced/sized-numbers).
+`int` is a 64-bit integer and `float` a 64-bit floating-point number, on every platform. Numbers of other fixed widths are types of their own: `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`. A literal takes the type the code around it expects, `def small: UInt8 = 200`, their arithmetic stops the program when the result does not fit, and each converts to the others with a definition named after the target, `Int32.toInt` or `int.toUInt8`, which gives `#outOfRange` when the value may not fit; see [Sized numbers](../advanced/sized-numbers).
 
 # Characters
 
@@ -55,8 +55,8 @@ There is no separate `number` type. Generic code over numbers requires a [contex
 is not a UTF-16 code unit, and not what a reader sees as one character, which may be several scalar values. A string
 is UTF-8 bytes, as before; a `char` is one of the scalar values it holds.
 
-There is no literal of its own: a string literal is a `char` where a `char` is expected, as `200` is a `U8` where a
-`U8` is expected. Anywhere else it is a `string`, so `def c = "A"` is a string.
+There is no literal of its own: a string literal is a `char` where a `char` is expected, as `200` is a `UInt8` where a
+`UInt8` is expected. Anywhere else it is a `string`, so `def c = "A"` is a string.
 
 ```nanyx
 def initial: char = "A"
@@ -97,8 +97,8 @@ Each built-in type has a capitalised name, which is the type, and a lowercase al
 | `seq` | `Sequence` |
 | `map` | `Map` |
 | `set` | `Set` |
-| `int` | `I64` |
-| `float` | `F64` |
+| `int` | `Int64` |
+| `float` | `Float64` |
 | `bool` | `Boolean` |
 
 The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def Utf8String.trim` and `def string.trim` (see [Attached definitions](../advanced/attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`.
