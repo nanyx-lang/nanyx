@@ -116,17 +116,10 @@ let private subjectAt (scope: Scope) (file: string) (source: string) (result: Co
             else Ok (ModuleBlock(block, file), block.NameSpan))
     let memberNamed () =
         FieldSites.members result |> List.tryFind (fun site -> touches offset site.Span) |> Option.map (fun site -> Ok (Named site.Member, site.Span))
-    // A name an import lists is what it names (see `Hover.importedNameAt`), but rename doesn't write the lists of names
-    // imports bring in, so it would leave this one naming nothing.
-    let listedByImport (span: SourceSpan) =
-        match result.Syntax, result.Typed with
-        | Some syntax, Some typed -> Hover.importedNameAt file syntax typed span.Start |> Option.exists (snd >> (=) span)
-        | _ -> false
     let symbolNamed () =
         Definition.symbolAndNameNear file result offset
         |> Option.map (fun (symbol, span) ->
             match refusal scope file source symbol, ownPart source symbol.Name span with
-            | _ when listedByImport span -> Error "It is a name an import lists, which rename can't change yet: rename it where it is declared"
             | Some reason, _ -> Error reason
             | None, Some own -> Ok (Named symbol, own)
             | None, None -> Error "It isn't written by its name here")
@@ -207,8 +200,8 @@ let private resolutions (path: string) (move: string -> int -> int) (result: Com
 /// The spans in `file` that renaming `symbol` rewrites, each with its new text: its own part at its declaration and
 /// at each use; for a type, the type's part of the name of each of its attached definitions (`Point` in
 /// `Point.show`), at their declarations and qualified uses; for a context's member, its name where an instance of the
-/// context is written; and for an import, its alias before each type written under it. A symbol of another compile is
-/// found by `sameSymbol`.
+/// context is written; for an import, its alias before each type written under it; and its name where an import lists
+/// it, `area` in `import shapes as (area)` (#3978). A symbol of another compile is found by `sameSymbol`.
 let private symbolEdits (symbol: Symbol) (newName: string) (file: ModuleFile) =
     match file.Result.Typed with
     | None -> []
@@ -239,7 +232,15 @@ let private symbolEdits (symbol: Symbol) (newName: string) (file: ModuleFile) =
                 |> List.choose Definition.typeNameSpan
                 |> List.choose (typePart file.Source symbol.Name)
             | _ -> []
-        own @ attached @ instances @ aliasInTypes |> List.map (fun span -> { Span = span; NewText = newName })
+        let listed =
+            match file.Result.Syntax with
+            | Some syntax ->
+                Hover.selectedNames syntax
+                |> List.choose (fun (_, span) -> Hover.importedNameAt file.Path syntax typed span.Start)
+                |> List.filter (fst >> Definition.sameSymbol symbol)
+                |> List.map snd
+            | None -> []
+        own @ attached @ instances @ aliasInTypes @ listed |> List.map (fun span -> { Span = span; NewText = newName })
 
 /// Where `file` writes the field `name` of `record`, each with its new text, or, where a field of that name is read from
 /// a record whose type is not known, why rename can't tell whether it is the one renamed. A tuple pattern that takes the

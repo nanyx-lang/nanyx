@@ -218,3 +218,48 @@ let ``A module block's new name must be a name`` () =
     match blockRenamed "coins" 0 0 "two.parts" [ "money.nyx", money; "till.nyx", till ] with
     | Error reason -> Assert.Equal("`two.parts` is not a name", reason)
     | Ok after -> failwithf "expected a refusal, got\n%A" after
+
+// A name an import lists to bring in unqualified is renamed with what it names, keeping the rest of the list (#3978).
+
+let private listing =
+    withFinalNewline """module listing
+
+import app/shapes as (Point, origin)
+import app/logging as l & (Log, hello)
+
+def here: Point = origin
+def run = use Log(log = { m -> () }) in hello()"""
+
+let private listedIn file text occurrence within newName =
+    match renamedIn [ "shapes.nyx", shapes; "logging.nyx", logging; "listing.nyx", listing ] file text occurrence within newName with
+    | Ok (after, _) -> after
+    | Error reason -> failwithf "expected the rename, got: %s" reason
+
+[<Fact>]
+let ``Renaming a def renames it where an import lists it`` () =
+    let after = listedIn "shapes.nyx" "def origin" 0 4 "start"
+    Assert.Equal(shapes.Replace("origin", "start"), after.["shapes.nyx"])
+    Assert.Equal(listing.Replace("origin", "start"), after.["listing.nyx"])
+
+[<Fact>]
+let ``Renaming a type renames it where an import lists it`` () =
+    let after = listedIn "shapes.nyx" "Point" 0 0 "Spot"
+    Assert.Equal(listing.Replace("Point", "Spot"), after.["listing.nyx"])
+
+[<Fact>]
+let ``Renaming a context renames it where an import lists it beside an alias`` () =
+    let after = listedIn "logging.nyx" "Log" 0 0 "Journal"
+    Assert.Equal(logging.Replace("Log =", "Journal =").Replace("[Log]", "[Journal]"), after.["logging.nyx"])
+    Assert.Equal(listing.Replace("(Log,", "(Journal,").Replace("use Log(", "use Journal("), after.["listing.nyx"])
+
+[<Fact>]
+let ``Renaming a def listed beside an alias renames it in the list and at its uses`` () =
+    let after = listedIn "listing.nyx" "hello()" 0 0 "greet"
+    Assert.Equal(logging.Replace("hello", "greet"), after.["logging.nyx"])
+    Assert.Equal(listing.Replace("hello", "greet"), after.["listing.nyx"])
+
+[<Fact>]
+let ``A rename started on a name an import lists renames what it names`` () =
+    let after = listedIn "listing.nyx" "origin)" 0 0 "start"
+    Assert.Equal(shapes.Replace("origin", "start"), after.["shapes.nyx"])
+    Assert.Equal(listing.Replace("origin", "start"), after.["listing.nyx"])
