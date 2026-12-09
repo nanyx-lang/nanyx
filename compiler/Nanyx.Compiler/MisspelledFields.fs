@@ -38,15 +38,45 @@ let private writtenWith (state: InferState) (module': Module) (span: SourceSpan)
         |> Map.tryFind (node, NamedFieldValue)
         |> Option.bind (List.tryFind (fun (declared, _) -> declared = name)))
 
+/// What a call passes its arguments to, which the errors for them name (#3564): a type, whose constructor's input is
+/// its fields, or a def, whose input is its parameters.
+type private Callee =
+    | Constructor of Identifier
+    | Def of Identifier
+
+/// The call in `module'` whose arguments, written as a record because one is named, are the record at `span` or the
+/// call is at `span`: what it calls, and the names of the arguments it writes by name.
+let private callAt (state: InferState) (module': Module) (span: SourceSpan) : (Callee * string list) option =
+    module'
+    |> List.collect SyntaxTree.ofItem
+    |> List.collect SyntaxTree.expressionsWithin
+    |> List.tryPick (fun expr ->
+        match expr.Kind with
+        | FunctionCall(callee, _, [ { Kind = RecordExpr fields } as arg ]) when expr.Span = span || arg.Span = span ->
+            let named = fields |> List.choose (function NamedField(name, _) -> Some name | PositionalField _ -> None)
+            let callee = if state.TypeDefs.ContainsKey callee then Constructor callee else Def callee
+            Some (callee, named)
+        | _ -> None)
+
+/// What a call's argument named `name` is not, for `callee`: a field of a type, or a parameter of a def.
+let private notOf (callee: Callee) (name: string) =
+    match callee with
+    | Constructor typeName -> $"'{name}' is not a field of {typeName}"
+    | Def defName -> $"'{name}' is not a parameter of {defName}"
+
 /// The error for the mismatch at `span` between two records that differ in one field each, `onlyLeft` and `onlyRight`
 /// (see `MisspelledField`), at the field of a record value or a record pattern in `module'` within `span` that is
-/// written with one of them, if there is one.
+/// written with one of them, if there is one. A call's arguments are named as the type's fields or the def's parameters
+/// they are given for.
 let diagnose (state: InferState) (module': Module) (span: SourceSpan) (onlyLeft: string, rightRecord: string, onlyRight: string, leftRecord: string) : Diagnostic option =
     writtenWith state module' span [ onlyLeft; onlyRight ]
     |> Option.map (fun (written, nameSpan) ->
         let record, meant = if written = onlyLeft then rightRecord, onlyRight else leftRecord, onlyLeft
-        let diagnostic =
-            Diagnostics.at (MemoryCells.mismatchCode state span) nameSpan $"'{written}' is not a field of {record}: did you mean '{meant}'?"
+        let notThere =
+            match callAt state module' span with
+            | Some (callee, named) when List.contains written named -> notOf callee written
+            | _ -> $"'{written}' is not a field of {record}"
+        let diagnostic = Diagnostics.at (MemoryCells.mismatchCode state span) nameSpan $"{notThere}: did you mean '{meant}'?"
         { diagnostic with Fixes = [ { Title = $"Write `{meant}`"; Edits = [ { Span = nameSpan; NewText = meant } ] } ] })
 
 /// Where the mismatch at `span` between two records whose fields differ otherwise is reported (see `FieldsDiffer`): at
@@ -54,6 +84,27 @@ let diagnose (state: InferState) (module': Module) (span: SourceSpan) (onlyLeft:
 /// `onlyRight`, as the field the other has no place for; at `span` if none is, as when a field is left out (#2718).
 let writtenField (state: InferState) (module': Module) (span: SourceSpan) (onlyLeft: string list, onlyRight: string list) : SourceSpan =
     writtenWith state module' span (onlyLeft @ onlyRight) |> Option.map snd |> Option.defaultValue span
+
+/// The error for the mismatch at `span` between a call's arguments, written as a record, and the input of the type or
+/// def it calls, whose fields differ otherwise (see `FieldsDiffer`): at an argument it writes by a name the input
+/// doesn't have, else at the call, for a field or parameter it leaves out. `None` for any other mismatch.
+let callFieldsDiffer (state: InferState) (module': Module) (span: SourceSpan) (onlyLeft: string list, onlyRight: string list) : Diagnostic option =
+    match callAt state module' span with
+    | Some (callee, named) ->
+        let differ = onlyLeft @ onlyRight |> List.filter (fun name -> not (name |> Seq.forall System.Char.IsDigit))
+        let code = MemoryCells.mismatchCode state span
+        match differ |> List.filter (fun name -> List.contains name named), differ with
+        | extra :: _, _ ->
+            let message =
+                match callee with
+                | Constructor _ -> notOf callee extra
+                | Def defName -> $"{defName} has no parameter '{extra}'"
+            Some (Diagnostics.at code (writtenField state module' span (onlyLeft, onlyRight)) message)
+        | [], left :: _ ->
+            let calleeName = match callee with Constructor name | Def name -> name
+            Some (Diagnostics.at code span $"{calleeName}(...) leaves out '{left}', which has no default")
+        | [], [] -> None
+    | None -> None
 
 /// Each record value in `module'`, with its fields written with a name.
 let private recordValues (module': Module) : (Expression * (string * Expression) list) list =

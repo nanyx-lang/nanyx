@@ -623,7 +623,9 @@ module Compiler =
                                 { Diagnostics.at (MemoryCells.mismatchCode state span) span message with Suggestions = [ note ] }
                             | ContextsNotAllowed -> Diagnostics.at DiagnosticCodes.ContextsNotAllowed span message
                             | MisspelledField(onlyLeft, rightRecord, onlyRight, leftRecord) -> MisspelledFields.diagnose state desugared span (onlyLeft, rightRecord, onlyRight, leftRecord) |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
-                            | FieldsDiffer(onlyLeft, onlyRight) -> Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message
+                            | FieldsDiffer(onlyLeft, onlyRight) ->
+                                MisspelledFields.callFieldsDiffer state desugared span (onlyLeft, onlyRight)
+                                |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message)
                             | SharedVariable(firstAt, first, second, named) -> MisspelledFields.sharedVariable state desugared span (firstAt, first, second, named) (Unifier.messageText state.TypeDefs) message
                             | MeasureMismatch(path, given, expected) -> measured (path, given, expected)
                             | TypesDiffer | NominalExpected _ | CharAndString | NominalShape _ -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
