@@ -107,7 +107,7 @@ multiple of another.
    storage of a dimension needs a context of its own. Until then `sleep` takes a `Time(int)`, which every literal of a
    whole number of nanoseconds, `0.5s` included, is when it is passed to it.
 2. **Constraining a dimension to a context.** `dimension Bytes(int)` names one type. An angle (`deg` is `pi / 180` of a
-   `rad`) has no unit that the others are whole multiples of, so it wants any type with fractions, `F32` or `float`,
+   `rad`) has no unit that the others are whole multiples of, so it wants any type with fractions, `Float32` or `float`,
    which would need a constraint by context. Until then it is `dimension Angle(float)`. The spelling of an
    irrational scale, as in `unit deg: Angle = (pi / 180)rad`, is open too.
 3. **Currencies.** A currency is not a fixed multiple of another, so `usd` and `eur` are not units of one `Money`

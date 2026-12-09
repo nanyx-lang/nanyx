@@ -80,45 +80,57 @@ export def bool.next: bool -> #some(bool) | #last = { b ->
 --| The values from `first` up to `last`, both included, each the `next` of the one before, as
   `seq[first..last]` gives them. Empty when `last` is less than `first`. It takes no `next` of
   `last`, so a range that ends at the last value of its type asks for nothing past it.
-export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
-  Sequence(
-    next = {
-      match compare(first, last)
-        | #greater -> #done
-        | #equal -> #next(first, seq.empty())
-        | #less ->
-          #next(
-            first
-            match next(first)
-              | #some(x) -> seq.range(x, last)
-              | #last -> seq.empty()
-          )
-    }
-  )
-}
+export def seq.range
+  : [Enumerable(a), Ord(a)] a, a -> seq(a)
+  = { context e: Enumerable(a), context o: Ord(a), first, last ->
+    Sequence(
+      next = {
+        use e
+        use o
+
+        match compare(first, last)
+          | #greater -> #done
+          | #equal -> #next(first, seq.empty())
+          | #less ->
+            #next(
+              first
+              match next(first)
+                | #some(x) -> seq.range(x, last)
+                | #last -> seq.empty()
+            )
+      }
+    )
+  }
 
 --| The values from `first` up to `last`, which it leaves out, each the `next` of the one before, as
   `seq[first..<last]` gives them. Empty when `last` is not more than `first`.
-export def seq.until: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
-  Sequence(
-    next = {
-      if first < last
-        then #next(
-          first
-          match next(first)
-            | #some(x) -> seq.until(x, last)
-            | #last -> seq.empty()
-        )
-        else #done
-    }
-  )
-}
+export def seq.until
+  : [Enumerable(a), Ord(a)] a, a -> seq(a)
+  = { context e: Enumerable(a), context o: Ord(a), first, last ->
+    Sequence(
+      next = {
+        use e
+        use o
+
+        if first < last
+          then #next(
+            first
+            match next(first)
+              | #some(x) -> seq.until(x, last)
+              | #last -> seq.empty()
+          )
+          else #done
+      }
+    )
+  }
 
 --| The values from `first` up, each the `next` of the one before, until the last value of their
   type, as `seq[first..]` gives them.
-export def seq.from: [Enumerable(a)] a -> seq(a) = { first ->
+export def seq.from: [Enumerable(a)] a -> seq(a) = { context e: Enumerable(a), first ->
   Sequence(
     next = {
+      use e
+
       #next(
         first
         match next(first)
@@ -527,9 +539,11 @@ export def seq.windows: ([c] seq(a)), int -> [c] seq(list(a)) = { s, size ->
 }
 
 --| The elements of `s` not in `seen`, each the first of its kind, adding each to `seen`.
-def seq.distinctAfter: [Eq(a)] ([c] seq(a)), list(a) -> [c] seq(a) = { s, seen ->
+def seq.distinctAfter: [Eq(a)] ([c] seq(a)), list(a) -> [c] seq(a) = { context q: Eq(a), s, seen ->
   Sequence(
     next = {
+      use q
+
       match s.next()
         | #next(x, rest) ->
           if list.contains(seen, x) then
@@ -551,9 +565,12 @@ export def seq.distinct: [Eq(a)] ([c] seq(a)) -> [c] seq(a) = { s ->
 --| The elements of `s` whose key is not in `seen`, each the first with its key.
 def seq.distinctByAfter
   : [Eq(b), Hash(b)] ([c] seq(a)), ([d] a -> b), set(b) -> [c, d] seq(a)
-  = { s, key, seen ->
+  = { context q: Eq(b), context h: Hash(b), s, key, seen ->
     Sequence(
       next = {
+        use q
+        use h
+
         match s.next()
           | #next(x, rest) ->
             def k = key(x)

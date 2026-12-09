@@ -340,7 +340,7 @@ def fmtIntDigits: int, int, bool -> string = { n, base, upper ->
   if n == 0 then "0" else fmtNegativeDigits((if n > 0 then 0 - n else n), base, upper, "")
 }
 
---| The digits of the `U64` whose bits are `bits`, an `int`, in `base`, a power of 2: its bits
+--| The digits of the `UInt64` whose bits are `bits`, an `int`, in `base`, a power of 2: its bits
   `shift` at a time, after `acc`.
 def fmtUnsignedDigits: int, int, int, bool, string -> string = { bits, base, shift, upper, acc ->
   if bits == 0 then acc else
@@ -452,40 +452,40 @@ export def int.tryFormat: int, string -> #some(string) | #badFormat(BadFormat) =
 }
 
 --| `n` written by `spec`, as an `int` is (see [`int.tryFormat`]).
-export def I8.tryFormat: I8, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
-  fmtSized(I8.toInt(n), spec, "I8")
+export def Int8.tryFormat: Int8, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
+  fmtSized(Int8.toInt(n), spec, "Int8")
 }
 
 --| `n` written by `spec`, as an `int` is (see [`int.tryFormat`]).
-export def I16.tryFormat: I16, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
-  fmtSized(I16.toInt(n), spec, "I16")
+export def Int16.tryFormat: Int16, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
+  fmtSized(Int16.toInt(n), spec, "Int16")
 }
 
 --| `n` written by `spec`, as an `int` is (see [`int.tryFormat`]).
-export def I32.tryFormat: I32, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
-  fmtSized(I32.toInt(n), spec, "I32")
+export def Int32.tryFormat: Int32, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
+  fmtSized(Int32.toInt(n), spec, "Int32")
 }
 
 --| `n` written by `spec`, as an `int` is (see [`int.tryFormat`]).
-export def U8.tryFormat: U8, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
-  fmtSized(U8.toInt(n), spec, "U8")
+export def UInt8.tryFormat: UInt8, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
+  fmtSized(UInt8.toInt(n), spec, "UInt8")
 }
 
 --| `n` written by `spec`, as an `int` is (see [`int.tryFormat`]).
-export def U16.tryFormat: U16, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
-  fmtSized(U16.toInt(n), spec, "U16")
+export def UInt16.tryFormat: UInt16, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
+  fmtSized(UInt16.toInt(n), spec, "UInt16")
 }
 
 --| `n` written by `spec`, as an `int` is (see [`int.tryFormat`]).
-export def U32.tryFormat: U32, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
-  fmtSized(U32.toInt(n), spec, "U32")
+export def UInt32.tryFormat: UInt32, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
+  fmtSized(UInt32.toInt(n), spec, "UInt32")
 }
 
 --| `n` written by `spec`, as an `int` is (see [`int.tryFormat`]), and past the largest `int` too:
-  `format(U64.maxValue, "x")` is `"ffffffffffffffff"`.
-export def U64.tryFormat: U64, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
-  match U64.toInt(n)
-    | #some(small) -> fmtSized(small, spec, "U64")
+  `format(UInt64.maxValue, "x")` is `"ffffffffffffffff"`.
+export def UInt64.tryFormat: UInt64, string -> #some(string) | #badFormat(BadFormat) = { n, spec ->
+  match UInt64.toInt(n)
+    | #some(small) -> fmtSized(small, spec, "UInt64")
     | #outOfRange ->
       def bits: int = __nanyx_int_cast(n)
 
@@ -499,10 +499,10 @@ export def U64.tryFormat: U64, string -> #some(string) | #badFormat(BadFormat) =
 
       if spec == ""
         then #some("{n}")
-        else fmtInteger(false, digitsIn, { U64.toFloat(n) }, spec, "U64")
+        else fmtInteger(false, digitsIn, { UInt64.toFloat(n) }, spec, "UInt64")
 }
 
---| The octal digits of the `U64` whose bits are `bits`: its top bit, then each three below it.
+--| The octal digits of the `UInt64` whose bits are `bits`: its top bit, then each three below it.
 def fmtOctal: int -> string = { bits ->
   "1" ++ fmtUnsignedDigits(int.bitAnd(bits, 9_223_372_036_854_775_807), 8, 3, false, "")
 }
@@ -779,12 +779,14 @@ export def float.tryFormat: float, string -> #some(string) | #badFormat(BadForma
 }
 
 --| `x` written by `spec`, as a `float` is (see [`float.tryFormat`]).
-export def F32.tryFormat: F32, string -> #some(string) | #badFormat(BadFormat) = { x, spec ->
-  if spec == "" then #some(F32.toString(x)) else
-    match fmtSpec(spec, "F32")
-      | #some(parsed) -> fmtFloatParsed(F32.toFloat(x), spec, "F32", parsed)
-      | #badFormat(bad) -> #badFormat(bad)
-}
+export def Float32.tryFormat
+  : Float32, string -> #some(string) | #badFormat(BadFormat)
+  = { x, spec ->
+    if spec == "" then #some(Float32.toString(x)) else
+      match fmtSpec(spec, "Float32")
+        | #some(parsed) -> fmtFloatParsed(Float32.toFloat(x), spec, "Float32", parsed)
+        | #badFormat(bad) -> #badFormat(bad)
+  }
 
 -- Unit quantities
 

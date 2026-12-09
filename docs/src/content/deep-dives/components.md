@@ -356,9 +356,9 @@ module `geo.shapes` the interface `geo-shapes`), escaping a WIT keyword with `%`
 | Nanyx | WIT |
 |---|---|
 | `bool` | `bool` |
-| `I8`, `I16`, `I32`, `int` | `s8`, `s16`, `s32`, `s64` |
-| `U8`, `U16`, `U32`, `U64` | `u8`, `u16`, `u32`, `u64` |
-| `F32`, `float` | `f32`, `f64` |
+| `Int8`, `Int16`, `Int32`, `int` | `s8`, `s16`, `s32`, `s64` |
+| `UInt8`, `UInt16`, `UInt32`, `UInt64` | `u8`, `u16`, `u32`, `u64` |
+| `Float32`, `float` | `f32`, `f64` |
 | `string` | `string` |
 | `list(a)` | `list<a>` |
 | a tuple, `(int, string)` | `tuple<s64, string>` |

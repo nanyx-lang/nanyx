@@ -33,13 +33,13 @@ import (
 )
 
 @extern("nanyx:serve", "requestLength")
-def requestLength: [HostRuntime] () -> I32
+def requestLength: [HostRuntime] () -> Int32
 
 @extern("nanyx:serve", "request")
-def requestInto: [HostRuntime] I32 -> ()
+def requestInto: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:serve", "respond")
-def respond: [HostRuntime] I32, I32 -> ()
+def respond: [HostRuntime] Int32, Int32 -> ()
 
 --| The request this instance answers, from the runtime.
 def incoming: [HostRuntime] () -> #some(Request) | #malformed = { _ ->

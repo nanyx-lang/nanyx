@@ -7,9 +7,9 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - each spec of the shared table reads back what it writes`` () =
     let literal (text: string) = "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("{", "\\{") + "\""
-    // An `Instant`'s and a unit quantity's `Scan` are not written yet, and a `U64` reads up to the largest `int`.
+    // An `Instant`'s and a unit quantity's `Scan` are not written yet, and a `UInt64` reads up to the largest `int`.
     let read (typeName, value: string, _, outcome) =
-        outcome = FormatSpecTable.Takes && not (List.contains typeName [ "Instant"; "Time"; "Time * Time" ]) && value <> "U64.maxValue"
+        outcome = FormatSpecTable.Takes && not (List.contains typeName [ "Instant"; "Time"; "Time * Time" ]) && value <> "UInt64.maxValue"
     let rows = FormatSpecTable.rows |> List.filter read
     let source =
         "def same: a, a -> a = { x, _ -> x }\n\n"
@@ -67,7 +67,7 @@ println(int.tryScan("0xff", "#x"))
 println(int.tryScan("ff", "#x"))
 println(int.tryScan("17", "+d"))
 println(int.tryScan("+17", "+d"))
-println(I8.tryScan("300", "d"))
+println(Int8.tryScan("300", "d"))
 println(float.tryScan("3.14", ".2f"))
 println(float.tryScan("3.1", ".2f"))
 println(float.tryScan("25%", ".0%"))
@@ -86,7 +86,7 @@ println(bool.tryScan("yes", ""))
 #badScan((at = 0, expected = a value of `int` written by `#x`, text = ff))
 #badScan((at = 0, expected = a value of `int` written by `+d`, text = 17))
 #some(17)
-#badScan((at = 0, expected = a value of `I8` written by `d`, text = 300))
+#badScan((at = 0, expected = a value of `Int8` written by `d`, text = 300))
 #some(3.14)
 #badScan((at = 3, expected = a value of `float` written by `.2f`, text = 3.1))
 #some(0.25)
@@ -107,8 +107,8 @@ println(int.tryScan("-9223372036854775808", "d"))
 println(int.tryScan("-9223372036854775809", "d"))
 println(int.tryScan("ffffffffffffffff", "x"))
 println(int.tryScan("-8000000000000000", "x"))
-println(I8.tryScan("99999999999999999999", "d"))
-println(U64.tryScan("99999999999999999999", "d"))
+println(Int8.tryScan("99999999999999999999", "d"))
+println(UInt64.tryScan("99999999999999999999", "d"))
 println(int.tryScan("1e300", "e"))
 """
     |> assertRan
@@ -118,7 +118,7 @@ println(int.tryScan("1e300", "e"))
 #badScan((at = 0, expected = a value of `int` written by `d`, text = -9223372036854775809))
 #badScan((at = 0, expected = a value of `int` written by `x`, text = ffffffffffffffff))
 #some(-9223372036854775808)
-#badScan((at = 0, expected = a value of `I8` written by `d`, text = 99999999999999999999))
-#badScan((at = 0, expected = a value of `U64` written by `d`, text = 99999999999999999999))
+#badScan((at = 0, expected = a value of `Int8` written by `d`, text = 99999999999999999999))
+#badScan((at = 0, expected = a value of `UInt64` written by `d`, text = 99999999999999999999))
 #badScan((at = 0, expected = a value of `int` written by `e`, text = 1e300))
 """

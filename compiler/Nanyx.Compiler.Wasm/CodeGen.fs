@@ -1273,7 +1273,7 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
             for helper in WasmScheduler.dependencies do
                 usedHelpers.Add helper |> ignore
             context.IndirectCall(TaskLowering.resumeTypeOf "i32")
-            // The host's wait is a function value of an `I32`: its closure and the timeout.
+            // The host's wait is a function value of an `Int32`: its closure and the timeout.
             context.IndirectCall([ "i32"; "i32" ], "i32")
             let scheduler =
                 WasmScheduler.helpers

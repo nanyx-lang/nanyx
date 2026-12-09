@@ -81,7 +81,7 @@ let ``A dimension stored in a type with no Num is NYX0290 at the storage`` () =
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.DimensionStorageNotNumber.Code, "bool" ],
         reportedAt "dimension Flags(bool)\n@baseUnit unit f: Flags")
-    Assert.Empty(reportedAt "dimension Small(I32)\n@baseUnit unit u: Small")
+    Assert.Empty(reportedAt "dimension Small(Int32)\n@baseUnit unit u: Small")
 
 [<Fact>]
 let ``An unknown unit is NYX0291, in a literal or in a unit's definition`` () =

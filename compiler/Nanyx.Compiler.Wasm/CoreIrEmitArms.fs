@@ -44,11 +44,11 @@ let literalSet (alternatives: Arm list) : (int * int64 list) option =
     | _ -> None
 
 /// The WebAssembly type a scrutinee of `ty` is held in, when a set of its literals can be tested as a range or in a
-/// mask: an int, or a sized integer or `char` but `U64`, whose order is not an `i64`'s.
+/// mask: an int, or a sized integer or `char` but `UInt64`, whose order is not an `i64`'s.
 let private heldForSets (ty: IrType) =
     match ty with
     | IrInt -> Some "i64"
-    | IrSized SizedInteger.U64 -> None
+    | IrSized SizedInteger.UInt64 -> None
     | IrSized _ -> Some(CoreIrLayout.valueType ty)
     | _ -> None
 

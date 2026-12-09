@@ -522,9 +522,9 @@ and private toIrTypeExpanding (layouts: ContextLayouts) (expanding: Set<string>)
     | TyPrimitive "unit" -> IrUnit
     | TyPrimitive "string" -> IrString
     | TyPrimitive "float" -> IrFloat
-    | TyPrimitive "F32" -> IrF32
+    | Float32Type -> IrF32
     // A `char` is its code point, which fits in 32 bits and is never negative.
-    | Chars.CharType -> IrSized SizedInteger.U32
+    | Chars.CharType -> IrSized SizedInteger.UInt32
     | TyPrimitive "?error" -> IrError
     | BoxedType -> IrBox
     // A scoped context's scope means nothing at run time: a value of the context's type is unit.

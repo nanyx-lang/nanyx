@@ -103,7 +103,8 @@ let printable (toIrType: Ty -> IrType) (ty: Ty) =
         | RecursiveNominals.Nominal(_, _, shape, _) -> part shape
         | _ ->
         match Unifier.unalias ty with
-        | TyPrimitive("int" | "bool" | "float" | "F32" | "string")
+        | TyPrimitive("int" | "bool" | "float" | "string")
+        | Float32Type
         | Chars.CharType
         | SizedIntegerType _ -> true
         | TyTag _
@@ -215,7 +216,7 @@ let printerFunction (tools: PrinterTools) (callee: string -> Ty -> string) (name
                 | SizedIntegerType integer when SizedInteger.bits integer < 64 ->
                     Some (bind "__dbg_number" IrInt (call (MeasuredText.toIntFunction integer) [ value ] IrInt)), MeasuredText.StoredInt
                 | TyPrimitive "float" -> Some (fun k -> k value), MeasuredText.StoredFloat
-                | TyPrimitive "F32" -> Some (bind "__dbg_number" IrFloat (call MeasuredText.f32ToFloatFunction [ value ] IrFloat)), MeasuredText.StoredFloat
+                | Float32Type -> Some (bind "__dbg_number" IrFloat (call MeasuredText.f32ToFloatFunction [ value ] IrFloat)), MeasuredText.StoredFloat
                 | _ -> None, MeasuredText.StoredOther
             let withNumber (k: Atom -> Expr) = number.Value k
             match MeasuredText.plan dimension stored (MeasuredText.unitsFor (MeasuredText.largestFirst units) dimension) with
@@ -364,7 +365,7 @@ let printerFunction (tools: PrinterTools) (callee: string -> Ty -> string) (name
             | SizedIntegerType integer -> takenFromBudget (text [ Hole(value, HoleSized integer) ])
             | TyPrimitive "bool" -> takenFromBudget (text [ Hole(value, HoleBool) ])
             | TyPrimitive "float" -> takenFromBudget (Expr.make (CallRuntime(Helpers.floatToString, [ AVar value ], true)) IrString)
-            | TyPrimitive "F32" -> takenFromBudget (Expr.make (CallRuntime(Helpers.f32ToString, [ AVar value ], true)) IrString)
+            | Float32Type -> takenFromBudget (Expr.make (CallRuntime(Helpers.f32ToString, [ AVar value ], true)) IrString)
             | TyPrimitive "string" -> takenFromBudget (Expr.make (CallRuntime(Helpers.stringQuote, [ AVar value ], true)) IrString)
             // A char is written as a string literal of it.
             | Chars.CharType ->
