@@ -70,6 +70,7 @@ let directAtoms (e: Expr) : Atom list =
     | MakeClosure(_, _, atoms)
     | CallClosure(_, atoms, _) -> atoms
     | CopyArrayInto(target, at, source) -> [ target; at; source ]
+    | WriteArrayData(target, at, values) -> target :: at :: values
     | MakeRecord fields -> List.map snd fields
     | UpdateRecord(record, updates) -> record :: List.map snd updates
     | ForEach loop -> ForLoop.sourceAtoms loop
@@ -142,6 +143,7 @@ let rec mapVarsAndPlaces (var: Var -> Var) (depth: int -> int) (place: Place opt
         | MakeList items -> MakeList(atoms items)
         | CallRuntime(name, args, returnsValue) -> CallRuntime(name, atoms args, returnsValue)
         | CopyArrayInto(target, at, source) -> CopyArrayInto(atom target, atom at, atom source)
+        | WriteArrayData(target, at, values) -> WriteArrayData(atom target, atom at, atoms values)
         | CallImport(declared, args) -> CallImport(declared, atoms args)
         | MakeClosure(name, arity, captured) -> MakeClosure(name, arity, atoms captured)
         | CallClosure(closure, args, entry) -> CallClosure(var closure, atoms args, entry)

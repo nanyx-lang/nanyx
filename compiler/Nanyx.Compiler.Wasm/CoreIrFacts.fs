@@ -35,7 +35,10 @@ type ModuleFacts =
       UsesProbes: bool
       /// One more than the highest number of a coverage point some function records (see `ProbeKind.Covered`), the
       /// size of the module's coverage block; 0 for none.
-      CoveragePoints: int }
+      CoveragePoints: int
+      /// The constant items of array literals the module lays out as data (see `ArrayData`), by the array's element
+      /// type, in the order the functions' IR first names them.
+      ArrayData: (IrType * Atom list) list }
 
 /// The facts of a module made of `functions`.
 let collect (functions: Function list) : ModuleFacts =
@@ -51,6 +54,7 @@ let collect (functions: Function list) : ModuleFacts =
     let usesFloatText = ref false
     let usesPowersOfFive = ref false
     let usesProbes = ref false
+    let arrayData = ResizeArray<IrType * Atom list>()
 
     // A temporary's value is emitted where the temporary is used, not where it is bound, so it is looked at there too:
     // the strings are then in the order the code uses them.
@@ -109,6 +113,11 @@ let collect (functions: Function list) : ModuleFacts =
         | MakeClosure(_, _, atoms)
         | CallClosure(_, atoms, _) -> atoms |> List.iter atom
         | CopyArrayInto(target, at, source) -> [ target; at; source ] |> List.iter atom
+        | WriteArrayData(target, at, values) ->
+            [ target; at ] |> List.iter atom
+            match atomType target with
+            | IrArray element -> arrayData.Add((element, values))
+            | other -> internalError $"data written into '{IrType.show other}', which is not an array"
         | CallImport(declared, atoms) ->
             imports.Add declared
             atoms |> List.iter atom
@@ -191,4 +200,5 @@ let collect (functions: Function list) : ModuleFacts =
       UsesFloatText = usesFloatText.Value
       UsesPowersOfFive = usesPowersOfFive.Value
       UsesProbes = usesProbes.Value
-      CoveragePoints = coveragePoints.Value }
+      CoveragePoints = coveragePoints.Value
+      ArrayData = arrayData |> Seq.distinct |> List.ofSeq }

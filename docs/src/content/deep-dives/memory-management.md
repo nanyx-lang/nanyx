@@ -152,6 +152,12 @@ Static data (string literals, and closures that capture nothing) gets a header t
 as immortal: `release` leaves it alone, so it is never freed. A literal in the data segment is laid out as a string
 on the heap is (the count, the length, the bytes and a 0 byte), padded to 4 bytes so that the next one is aligned.
 
+The constant items of a collection literal, ints, sized integers, `char`s and `bool`s next to each other, are data too
+(`ArrayData`): their bytes, as the array holds them, go in the data segment after the rest of the static data, and the
+array the literal is built in is given them with one `memory.copy` (`WriteArrayData` in the core IR), rather than code
+for each item. They have no header, since nothing points at them: each array made from the literal has its own copy.
+An item that isn't a constant is written as before, between the runs of those that are (#4001).
+
 A closure that captures nothing is the same block every time it is made: a closure over a top-level function passed
 as a value (`list.map(xs, double)`), over a context member's function passed at a call (the six that `println`
 takes), or over a lambda that captures nothing. So it is static data ([#743](https://github.com/nanyx-lang/nanyx/issues/743)):

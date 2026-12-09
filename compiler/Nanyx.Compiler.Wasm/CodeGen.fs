@@ -211,16 +211,6 @@ let private functionValueSlot (table: FunctionTable) (owningEntries: Map<string,
         slot
 
 
-let private escapeWasmData (bytes: byte array) =
-    let sb = StringBuilder()
-    for b in bytes do
-        let c = char b
-        if b >= 0x20uy && b <= 0x7Euy && c <> '"' && c <> '\\' then
-            sb.Append c |> ignore
-        else
-            sb.Append(sprintf "\\%02x" b) |> ignore
-    sb.ToString()
-
 /// Where each string literal is in the data segment, and the segment's bytes. A literal is laid out as a string on the
 /// heap is (see `WasmRuntime.runtimeHelpers`), with a count of 0 so that it is never freed, and padded so that the
 /// next one is 4-byte aligned. The heap starts after them (see `stringDataEnd`).
@@ -259,12 +249,12 @@ let private staticClosureOffsets (closures: (string * int) list) (start: int) =
 /// info word of 0, since nothing ever drops it.
 let private staticClosureData (offset: int) (slot: int) =
     let bytes = Array.concat [ BitConverter.GetBytes 0; BitConverter.GetBytes 0; BitConverter.GetBytes slot ]
-    $"""  (data (i32.const {offset - 8}) "{escapeWasmData bytes}")"""
+    $"""  (data (i32.const {offset - 8}) "{WatText.escapeWasmData bytes}")"""
 
 /// The data segments that lay out `entries` (see `buildStringLiteralMap`).
 let private renderDataSegments (entries: (string * int * byte array) list) =
     entries
-    |> List.map (fun (_, offset, bytes) -> $"""  (data (i32.const {offset}) "{escapeWasmData bytes}")""")
+    |> List.map (fun (_, offset, bytes) -> $"""  (data (i32.const {offset}) "{WatText.escapeWasmData bytes}")""")
     |> String.concat "\n"
 
 /// A module of just the allocator, exporting `alloc`, `free` and the memory, so that tests can drive it directly. With
@@ -729,6 +719,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     let probeContext: CoreIrEmit.EmitContext =
         { TagId = (fun _ -> 0)
           StringOffset = (fun _ -> 0)
+          ArrayDataOffset = (fun _ -> 0)
           StaticClosure = (fun _ _ -> 0)
           RecordLayoutId = (fun _ -> 0)
           FunctionSlot = (fun _ _ -> 0)
@@ -1114,6 +1105,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let staticEnd = if facts.UsesPowersOfFive then powersOfFiveAddress + PowersOfFive.bytes else hostStateEnd
     // The coverage block, a byte for each point, after them (see `CoverageMarks`).
     let coverageAddress, staticEnd = staticEnd, staticEnd + facts.CoveragePoints
+    // The constant items of array literals after it, each 8-byte aligned (see `ArrayData`).
+    let arrayDataOffsets, arrayDataSegments, staticEnd = ArrayData.layout staticEnd facts.ArrayData
     // The scratch block that writing a float uses goes just below the heap, where the helpers find it (see `FloatText`).
     let heapBase = heapBaseAfter (if facts.UsesFloatText then staticEnd + FloatText.scratchBytes else staticEnd)
     let memoryDirective = $"  (memory {initialMemoryPages (heapStartOffset heapBase)})"
@@ -1162,6 +1155,11 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
                 match stringLiteralMap |> Map.tryFind value with
                 | Some offset -> offset
                 | None -> CoreIr.internalError $"missing string literal offset for {value}"
+          ArrayDataOffset =
+            fun data ->
+                match arrayDataOffsets |> Map.tryFind data with
+                | Some offset -> offset
+                | None -> CoreIr.internalError "missing the data of an array literal"
           StaticClosure =
             fun name arity ->
                 functionValueSlot functionTable withOwningEntry name arity |> ignore
@@ -1443,7 +1441,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
               |> List.map (fun (name, arity) -> staticClosureData staticClosureMap.[name] (functionValueSlot functionTable withOwningEntry name arity))
           if facts.UsesPowersOfFive then
               $"""  (global {PowersOfFive.addressGlobal} i32 (i32.const {powersOfFiveAddress}))"""
-              $"""  (data (i32.const {powersOfFiveAddress}) "{escapeWasmData (PowersOfFive.data ())}")""" ]
+              $"""  (data (i32.const {powersOfFiveAddress}) "{WatText.escapeWasmData (PowersOfFive.data ())}")"""
+          yield! arrayDataSegments ]
         |> List.filter (fun segment -> segment <> "")
         |> String.concat "\n"
 

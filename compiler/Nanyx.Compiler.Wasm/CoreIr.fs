@@ -210,6 +210,10 @@ and ExprKind =
     /// of its own, as a collection literal's spread is (see `CoreIrLowerArrayLiterals`), and is unit. It is written out
     /// where it is used, a loop over the two blocks in step.
     | CopyArrayInto of target: Atom * at: Atom * source: Atom
+    /// Writes `values`, constants of the element type of the array in `target` (see `ArrayData.isData`), into it from the
+    /// index `at`, copied with one `memory.copy` from where the module's data segment holds them (see `ArrayData`), and
+    /// is unit: the constant items of a collection literal (#4001).
+    | WriteArrayData of target: Atom * at: Atom * values: Atom list
     /// A call to a foreign function (see `ExternSyntax`): the module's import of it, with the atoms as its arguments,
     /// each a number of the value type it takes. One that returns nothing leaves unit.
     | CallImport of Extern * Atom list
@@ -831,6 +835,7 @@ module Expr =
         | MakeList _
         | CallRuntime _
         | CopyArrayInto _
+        | WriteArrayData _
         | CallImport _
         | MakeClosure _
         | CallClosure _
@@ -881,6 +886,7 @@ module Expr =
         | MakeList _
         | CallRuntime _
         | CopyArrayInto _
+        | WriteArrayData _
         | CallImport _
         | MakeClosure _
         | CallClosure _
@@ -922,6 +928,7 @@ module Expr =
             | MakeList _
             | CallRuntime _
             | CopyArrayInto _
+            | WriteArrayData _
             | CallImport _
             | MakeClosure _
             | CallClosure _
@@ -1068,6 +1075,7 @@ module Print =
         | MakeList items -> $"[{atoms items}]"
         | CallRuntime(name, args, _) -> $"{name}({atoms args})"
         | CopyArrayInto(target, at, source) -> $"copyInto({atoms [ target; at; source ]})"
+        | WriteArrayData(target, at, values) -> $"writeData({atoms [ target; at ]}, [{atoms values}])"
         | CallImport(declared, args) -> $"import {declared.Module}.{declared.Name}({atoms args})"
         | MakeClosure(name, _, captured) -> $"closure {name}({atoms captured})"
         | CallClosure(v, args, Borrowing) -> $"{v.Name}({atoms args})"
