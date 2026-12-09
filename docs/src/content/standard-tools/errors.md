@@ -1266,10 +1266,8 @@ To fix it, rename or remove one of the definitions.
 
 # NYX0114: Not a built-in type
 
-A type is written `Int`, `Float`, `Bool`, `Char` or `String`, or `unit` or `Unit`, or a sized number is written by its
-former name, `I8` to `U64`, `F32` or `F64`. Those are not types: the built-in types are `int`, `float`, `bool`, `char`
-and `string` (or `Utf8String`), the type of `()` is written `()`, and the sized numbers are `Int8` to `UInt64`,
-`Float32` and `Float64`. An editor offers to write the right name.
+A type is written `Int`, `Float`, `Bool`, `Char` or `String`, or `unit` or `Unit`. Those are not types: the built-in types
+are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), and the type of `()` is written `()`. An editor offers to write the right name.
 
 ```nanyx
 def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: write 'int'
@@ -1279,11 +1277,7 @@ def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: w
 def nothing: unit -> int = { _ -> 0 }  -- error NYX0114: The type of `()` is written '()', not 'unit'
 ```
 
-```nanyx
-def small: U8 = 200  -- error NYX0114: The sized number types' names are spelled out: write 'UInt8'
-```
-
-To fix it, write the type in lower case, write `()`, or write the sized number's name.
+To fix it, write the type in lower case, or write `()`.
 
 # NYX0115: Initialisation cycle
 
@@ -3447,6 +3441,18 @@ def ones = {
 
 To fix it, make the recursion go through a function, as a function that makes the next lazy value, or use a
 [`seq`](../deep-dives/lazy-sequences), whose tails are functions. A lazy value that reads another lazy value is fine.
+
+# NYX0338: Sized number type written by its former name
+
+A warning, not an error: the build goes on. A [sized number](../advanced/sized-numbers) type is written by the name it
+had before it was spelled out, `I8` to `U64`, `F32` or `F64`, rather than `Int8` to `UInt64`, `Float32` or `Float64`.
+The former names will be the error [`NYX0114`](#nyx0114-not-a-built-in-type) in a later release.
+
+```nanyx
+def small: U8 = 200  -- warning NYX0338: 'U8' is the former name of 'UInt8', and will be an error: write 'UInt8'
+```
+
+To fix it, write the type's name, which the warning's fix does.
 
 # NYX0301: Not supported by the WebAssembly backend
 

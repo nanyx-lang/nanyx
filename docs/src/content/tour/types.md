@@ -103,7 +103,7 @@ Each built-in type has a capitalised name, which is the type, and a lowercase al
 
 The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def Utf8String.trim` and `def string.trim` (see [Attached definitions](../advanced/attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`.
 
-`Int`, `Float`, `Bool`, `Char` and `String` are not types at all: writing one is the error `NYX0114`, with a fix that writes `int`, `float`, `bool`, `char` or `string`. So are the [sized numbers](../advanced/sized-numbers)' former names, `I32`, `U8`, `F32` and the rest, with a fix that writes `Int32`, `UInt8` or `Float32`.
+`Int`, `Float`, `Bool`, `Char` and `String` are not types at all: writing one is the error `NYX0114`, with a fix that writes `int`, `float`, `bool`, `char` or `string`.
 
 The type of `()` is written `()`, as in `() -> int`, and has no other name: `unit` and `Unit` are `NYX0114` too, with a fix that writes `()`.
 

@@ -14,6 +14,14 @@ let private notTypes (source: string) =
         let span = diagnostic.Span.Value
         source.Substring(span.Start, span.End - span.Start), applyFix source (List.exactlyOne diagnostic.Fixes))
 
+/// The `NYX0338` warnings `source` has, each as the text it is reported at and the source its fix makes.
+let private formerNames (source: string) =
+    (Compiler.compile source).Diagnostics
+    |> List.filter (fun diagnostic -> diagnostic.Code = DiagnosticCodes.FormerSizedNumberName.Code)
+    |> List.map (fun diagnostic ->
+        let span = diagnostic.Span.Value
+        source.Substring(span.Start, span.End - span.Start), applyFix source (List.exactlyOne diagnostic.Fixes))
+
 [<Fact>]
 let ``A definition attached to a built-in type is called by the type's alias`` () =
     let typed = compileClean (normalized """def n = int.fromString("42")
@@ -136,17 +144,18 @@ def a = String.trim(" hi ")""".ReplaceLineEndings "\n"
 [<InlineData("U64", "UInt64")>]
 [<InlineData("F32", "Float32")>]
 [<InlineData("F64", "Float64")>]
-let ``A sized number type's former name is an error whose fix writes its name`` (former: string, name: string) =
+let ``A sized number type's former name is a warning whose fix writes its name`` (former: string, name: string) =
     let source = $"def same = {{ (x: {former}) -> x }}"
     let diagnostic = Assert.Single((Compiler.compile source).Diagnostics)
-    Assert.Equal(DiagnosticCodes.NotABuiltInType.Code, diagnostic.Code)
-    Assert.Equal($"The sized number types' names are spelled out: write '{name}'", diagnostic.Message)
+    Assert.Equal(DiagnosticCodes.FormerSizedNumberName.Code, diagnostic.Code)
+    Assert.Equal(Severity.Warning, diagnostic.Severity)
+    Assert.Equal($"'{former}' is the former name of '{name}', and will be an error: write '{name}'", diagnostic.Message)
     let fix = Assert.Single(diagnostic.Fixes)
     Assert.Equal($"Write `{name}`", fix.Title)
     Assert.Equal($"def same = {{ (x: {name}) -> x }}", applyFix source fix)
 
 [<Fact>]
-let ``A sized number type's former name is an error before a dot and named on its own`` () =
+let ``A sized number type's former name is a warning before a dot and named on its own`` () =
     let source =
         """def I32.twice = { (n: Int32) -> n + n }
 def a = U8.toInt
@@ -157,12 +166,13 @@ def c = I8""".ReplaceLineEndings "\n"
           "U8", source.Replace("U8.toInt", "UInt8.toInt")
           "F32", source.Replace("list(F32)", "list(Float32)")
           "I8", source.Replace("def c = I8", "def c = Int8") ],
-        notTypes source)
+        formerNames source)
 
 [<Fact>]
-let ``An error for a sized number type's former name is the only one when the name would check`` () =
-    let diagnostic = Assert.Single((Compiler.compile "def n: U8 = 200\ndef m = I32.toInt").Diagnostics)
-    Assert.Equal(DiagnosticCodes.NotABuiltInType.Code, diagnostic.Code)
+let ``A program that writes a sized number type's former name compiles, with only the warnings`` () =
+    let result = Compiler.compile "def n: U8 = 200\ndef m = I32.toInt"
+    Assert.Equal<string list>([ DiagnosticCodes.FormerSizedNumberName.Code; DiagnosticCodes.FormerSizedNumberName.Code ], result.Diagnostics |> List.map _.Code)
+    Assert.Equal(TyPrimitive "UInt8", result.Typed.Value.Types.["n"])
 
 [<Fact>]
 let ``The sized number types' names are their types, and errors print them`` () =

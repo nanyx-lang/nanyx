@@ -9,8 +9,8 @@ open NyxCompiler.ExpressionRewrites
 /// type (`List(Int64)` is `list(int)`). The compiler works with the alias, so it prints `list(string)`: this pass writes
 /// each type's name as its alias before inference (#692). `Int`, `Float`, `Bool` and `String` are not types, and are an
 /// error with a fix that writes `int`, `float`, `bool` and `string`. The type of `()` is written `()`: `unit` and `Unit` in a type are an
-/// error with a fix that writes it (#2630). The sized numbers' former names, `Int32` and `Float64`, are an error with a fix
-/// that writes their names, `Int32` and `Float64` (#3894).
+/// error with a fix that writes it (#2630). The sized numbers' former names, `I32` and `F64`, are a warning with a fix that
+/// writes their names, `Int32` and `Float64` (#3894).
 module internal BuiltinTypeNames =
     /// Each built-in type's name and the alias the compiler works with.
     let private aliases =
@@ -43,12 +43,13 @@ module internal BuiltinTypeNames =
     /// Each former name of a sized number type and its name now (see `SizedNumber.formerNames`).
     let private formerNames = Map.ofList SizedNumber.formerNames
 
-    /// The error for `written`, a sized number type's former name, at `span`, with the fix that writes `name`.
+    /// The warning for `written`, a sized number type's former name, at `span`, with the fix that writes `name`.
     let private formerNameError (span: SourceSpan) (written: string) (name: string) : Diagnostic =
-        { (Diagnostics.at DiagnosticCodes.NotABuiltInType span $"The sized number types' names are spelled out: write '{name}'" |> Diagnostics.about written) with
+        { (Diagnostics.at DiagnosticCodes.FormerSizedNumberName span $"'{written}' is the former name of '{name}', and will be an error: write '{name}'" |> Diagnostics.about written) with
             Fixes = [ { Title = $"Write `{name}`"; Edits = [ { Span = span; NewText = name } ] } ] }
 
-    /// The error for `written` at `span`, if it is not a type, and what it is read as: the alias of the type it should be.
+    /// The error for `written` at `span`, if it is not a type, or the warning if it is a sized number's former name, and
+    /// what it is read as: the alias of the type it should be.
     let private notAType (span: SourceSpan) (written: string) : (Diagnostic * string) option =
         match notTypes |> Map.tryFind written, formerNames |> Map.tryFind written with
         | Some alias, _ -> Some (error span written alias, alias)
@@ -69,7 +70,7 @@ module internal BuiltinTypeNames =
         else { span with Start = span.Start + offset; End = span.Start + offset + length; StartColumn = span.StartColumn + offset }
 
     /// `module'` with each built-in type's name written as its alias, and an error for each `Int`, `Float`, `Bool` and `String`,
-    /// and each sized number's former name, which is written as its alias or its name too, so that it is reported once: the type a definition is attached to or a
+    /// and a warning for each sized number's former name, which is written as its alias or its name too, so that it is reported once: the type a definition is attached to or a
     /// qualified name reaches through (`Utf8String.trim`, `t.List.map`), a type written in an annotation (`List(int)`),
     /// and `Int`, `Float`, `Bool` or `String` named on its own as a value. A name the module defines as a type of its own, as
     /// `type Set(a) = ...`, is that type and is left as it is. `declared` gives where each definition's name is written.
