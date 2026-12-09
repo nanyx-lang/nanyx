@@ -24,6 +24,13 @@ let private pushedThenDropped (text: string) =
 
 let private hello = normalized "println(\"hi\")\n"
 
+/// The text of each function in `wat` emitted from the program's core IR: the start function and the program's own,
+/// not the runtime's helpers, which are written as they are.
+let private emitted (wat: string) =
+    Regex.Split(wat, @"(?=\n  \(func )")
+    |> Array.filter (fun part -> part.StartsWith "\n  (func " && (part.StartsWith "\n  (func $__nanyx_start" || not (part.StartsWith "\n  (func $__nanyx_")))
+    |> String.concat ""
+
 [<Fact>]
 let ``Hello world's start function drops no unit and reads back no local it just set`` () =
     let start = functionText "__nanyx_start" (transpileWat hello)
@@ -33,7 +40,7 @@ let ``Hello world's start function drops no unit and reads back no local it just
     runSource hello |> assertRan "hi\n"
 
 [<Fact>]
-let ``No function of a program drops a unit it pushed or reads back a local it just set`` () =
+let ``No function emitted from a program drops a unit it pushed or reads back a local it just set`` () =
     let source =
         normalized """import nanyx/collections.mutable
 
@@ -48,7 +55,8 @@ def total: int -> int = { n ->
 
 println(total(5))
 """
-    let wat = transpileWat source
+    let wat = emitted (transpileWat source)
+    Assert.Contains("(func $__nanyx_start", wat)
     Assert.Equal(0, pushedThenDropped wat)
     Assert.Equal(0, setThenGet wat)
     runSource source |> assertRan "12\n"
@@ -67,4 +75,6 @@ println(run(2))
 """
     let body = functionText "run" (transpileWat source)
     Assert.Equal(0, setThenGet body)
+    Assert.Equal(1, countOccurrences "local.tee $m__in1_i64" body)
+    Assert.Equal(1, countOccurrences "local.get $m__in1_i64" body)
     runSource source |> assertRan "6\n"

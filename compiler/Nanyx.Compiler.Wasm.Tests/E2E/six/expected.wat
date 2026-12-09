@@ -118,8 +118,7 @@
 
   (func $main (result i64) (local $n__in1_i64 i64) (local $mod3__in1_i64 i64) (local $mod5__in1_i64 i64) (local $a_i64 i64) (local $n__in2_i64 i64) (local $mod3__in2_i64 i64) (local $mod5__in2_i64 i64) (local $b_i64 i64) (local $n__in3_i64 i64) (local $mod3__in3_i64 i64) (local $mod5__in3_i64 i64) (local $c_i64 i64) (local $n__in4_i64 i64) (local $mod3__in4_i64 i64) (local $mod5__in4_i64 i64) (local $d_i64 i64)
     i64.const 15
-    local.set $n__in1_i64
-    local.get $n__in1_i64
+    local.tee $n__in1_i64
     i64.const 3
     call $__nanyx_int_mod
     local.set $mod3__in1_i64
@@ -178,8 +177,7 @@
     )
     local.set $a_i64
     i64.const 9
-    local.set $n__in2_i64
-    local.get $n__in2_i64
+    local.tee $n__in2_i64
     i64.const 3
     call $__nanyx_int_mod
     local.set $mod3__in2_i64
@@ -238,8 +236,7 @@
     )
     local.set $b_i64
     i64.const 10
-    local.set $n__in3_i64
-    local.get $n__in3_i64
+    local.tee $n__in3_i64
     i64.const 3
     call $__nanyx_int_mod
     local.set $mod3__in3_i64
@@ -298,8 +295,7 @@
     )
     local.set $c_i64
     i64.const 7
-    local.set $n__in4_i64
-    local.get $n__in4_i64
+    local.tee $n__in4_i64
     i64.const 3
     call $__nanyx_int_mod
     local.set $mod3__in4_i64

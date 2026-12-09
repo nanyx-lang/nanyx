@@ -33,9 +33,8 @@ let private readsIn (lines: string[]) =
 let private onlyPushes (instruction: string) =
     instruction.StartsWith "i32.const " || instruction.StartsWith "i64.const " || instruction.StartsWith "local.get "
 
-/// The body `code` of a function (its lines, without the `(func` line and the closing parenthesis), with the pairs
-/// above taken out.
-let tidy (code: string) : string =
+/// `code` with the pairs above taken out, in one pass over it.
+let private tidyOnce (code: string) : string =
     let lines = code.Split '\n'
     let reads = readsIn lines
     let kept = Array.copy lines |> Array.map Some
@@ -88,3 +87,14 @@ let tidy (code: string) : string =
             else index <- index + 1
         | _ -> index <- index + 1
     kept |> Array.choose id |> String.concat "\n"
+
+/// The body `code` of a function (its lines, without the `(func` line and the closing parenthesis), with the pairs
+/// above taken out, again until none is left: taking one out can make another, as a `local.set` of a local nothing
+/// reads, which becomes `drop`, does of the unit before it.
+let tidy (code: string) : string =
+    let mutable current = code
+    let mutable next = tidyOnce code
+    while next <> current do
+        current <- next
+        next <- tidyOnce current
+    next

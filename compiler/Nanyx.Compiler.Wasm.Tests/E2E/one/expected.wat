@@ -671,12 +671,8 @@
     call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
-    i32.const 0
-    drop
   )
 
   (start $__nanyx_start)

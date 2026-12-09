@@ -47,8 +47,7 @@
 
   (func $main__build (result i64) (local $x__in1_i64 i64)
     i64.const 2
-    local.set $x__in1_i64
-    local.get $x__in1_i64
+    local.tee $x__in1_i64
       i64.const 0
       i64.eq
     (if (result i64)

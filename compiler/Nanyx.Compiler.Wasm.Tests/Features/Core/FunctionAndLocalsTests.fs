@@ -93,13 +93,14 @@ let ``Transpile block local variable`` () =
 
 def incTwice = { x ->
   def y = x + 1
-  y + 1
+  y + y
 }"""
 
     let wat = transpileWatNotInlined source
 
     Assert.Contains("(func $incTwice (param $x_i64 i64) (result i64) (local $y_i64 i64)", wat)
-    Assert.Contains("local.set $y_i64", wat)
+    // Set and read at once, and read again after (see `WatPeephole`).
+    Assert.Contains("local.tee $y_i64", wat)
     Assert.Contains("local.get $y_i64", wat)
 
 [<Fact>]

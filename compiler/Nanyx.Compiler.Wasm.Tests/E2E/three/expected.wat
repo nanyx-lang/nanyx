@@ -10,8 +10,6 @@
     i64.const 5
     i64.const 0
     i64.gt_s
-    local.set $positive
-    local.get $positive
     (if (result i64)
       (then
         i64.const 1

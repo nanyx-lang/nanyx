@@ -762,10 +762,8 @@
     call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
     local.get $xString
     local.get $yString
     call $__nanyx_string_equals
@@ -800,10 +798,8 @@
     call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
     local.get $xString__in1
     local.get $y__in1
     call $__nanyx_string_equals

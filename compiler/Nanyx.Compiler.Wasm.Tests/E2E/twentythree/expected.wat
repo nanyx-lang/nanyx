@@ -543,24 +543,16 @@
     i32.const 296
     local.get $offset__in1__in1__in4
     i32.add
-    local.set $__inlined12__in1__in4
-    local.get $__inlined12__in1__in4
     local.get $__inlined36
     i32.store
-    i32.const 0
-    drop
     i32.const 16
     local.set $offset__in4__in1__in4
     i32.const 296
     local.get $offset__in4__in1__in4
     i32.add
-    local.set $__inlined16__in1__in4
-    local.get $__inlined16__in1__in4
     local.get $__inlined36
     call $__nanyx_string_length
     i32.store
-    i32.const 0
-    drop
     i32.const 12
     local.set $offset__in7__in1__in4
     i32.const 296
@@ -576,15 +568,9 @@
     local.get $offset__in8__in1__in4
     i32.add
     call $fd_write
-    local.set $__inlined24__in1__in4
-    local.get $__inlined36
     drop
-    i32.const 0
     local.get $__inlined36
     call $__nanyx_drop_string
-    drop
-    i32.const 0
-    drop
   )
 
   (start $__nanyx_start)

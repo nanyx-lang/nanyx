@@ -469,8 +469,6 @@
 
   (func $main (result i64) (local $x__in1_i64 i64) (local $r1_i64 i64) (local $args i32) (local $__inlined8_i64 i64)
     i64.const 3
-    local.set $x__in1_i64
-    local.get $x__in1_i64
     i64.const 4
     call $__nanyx_int_add
     local.set $r1_i64

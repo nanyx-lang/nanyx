@@ -65,8 +65,6 @@
     i64.const 5
     i64.const 10
     i64.lt_s
-    local.set $__inlined46
-    local.get $__inlined46
     (if (result i64)
       (then
         i64.const 1
@@ -79,8 +77,6 @@
     i64.const 10
     i64.const 5
     i64.lt_s
-    local.set $__inlined47
-    local.get $__inlined47
     (if (result i64)
       (then
         i64.const 1
@@ -93,8 +89,6 @@
     i64.const 5
     i64.const 10
     i64.gt_s
-    local.set $__inlined48
-    local.get $__inlined48
     (if (result i64)
       (then
         i64.const 1
@@ -107,8 +101,6 @@
     i64.const 10
     i64.const 5
     i64.gt_s
-    local.set $__inlined49
-    local.get $__inlined49
     (if (result i64)
       (then
         i64.const 1
@@ -121,8 +113,6 @@
     i64.const 5
     i64.const 5
     i64.le_s
-    local.set $__inlined50
-    local.get $__inlined50
     (if (result i64)
       (then
         i64.const 1
@@ -135,8 +125,6 @@
     i64.const 5
     i64.const 4
     i64.le_s
-    local.set $__inlined51
-    local.get $__inlined51
     (if (result i64)
       (then
         i64.const 1
@@ -149,8 +137,6 @@
     i64.const 5
     i64.const 5
     i64.ge_s
-    local.set $__inlined52
-    local.get $__inlined52
     (if (result i64)
       (then
         i64.const 1
@@ -163,8 +149,6 @@
     i64.const 4
     i64.const 5
     i64.ge_s
-    local.set $__inlined53
-    local.get $__inlined53
     (if (result i64)
       (then
         i64.const 1
@@ -177,8 +161,6 @@
     i64.const 5
     i64.const 5
     i64.eq
-    local.set $__inlined54
-    local.get $__inlined54
     (if (result i64)
       (then
         i64.const 1
@@ -191,8 +173,6 @@
     i64.const 5
     i64.const 6
     i64.eq
-    local.set $__inlined55
-    local.get $__inlined55
     (if (result i64)
       (then
         i64.const 1
@@ -205,8 +185,6 @@
     i64.const 5
     i64.const 6
     i64.ne
-    local.set $__inlined56
-    local.get $__inlined56
     (if (result i64)
       (then
         i64.const 1
@@ -219,8 +197,6 @@
     i64.const 5
     i64.const 5
     i64.ne
-    local.set $__inlined57
-    local.get $__inlined57
     (if (result i64)
       (then
         i64.const 1

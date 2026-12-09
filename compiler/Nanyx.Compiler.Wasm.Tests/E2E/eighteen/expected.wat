@@ -670,10 +670,8 @@
     call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
     local.get $x_i64
     local.get $y_i64
     call $__nanyx_int_add
@@ -692,10 +690,8 @@
     call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
     local.get $x__in1_i64
     local.get $y__in1_i64
     call $__nanyx_int_add
@@ -711,10 +707,8 @@
     call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
-    i32.const 0
     local.get $__owned_0
     call $__nanyx_drop_string
-    drop
     i32.const 0
   )
   (export "__lambda_1" (func $__lambda_1))
