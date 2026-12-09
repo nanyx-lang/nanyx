@@ -85,10 +85,11 @@ is required at the types the value is called with, and its members are keyed by 
 `show` of `Show(Point)`): each call passes the instance the type checker found for it there, as a call to a top-level
 function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
 
-- A lifted lambda takes the members of the contexts its type requires as parameters. It still captures the members of
-  the others its scope supplies, those of a parameterised context found where it is made: those of the def around it
-  that it may call, by their parameters, and those each `use` in scope loads that it may call, by the locals lambda
-  lifting evaluates the `use`'s bindings into, which it loads again with a `use` of its own
+- A lifted lambda takes the members of the contexts its type requires as parameters, a parameterised context's
+  instance among them where the lambda uses it ([#4007](https://github.com/nanyx-lang/nanyx/issues/4007)). It still
+  captures the members of the others its scope supplies, those of an instance it loads itself with `use`: those of the
+  def around it that it may call, by their parameters, and those each `use` in scope loads that it may call, by the
+  locals lambda lifting evaluates the `use`'s bindings into, which it loads again with a `use` of its own
   ([#778](https://github.com/nanyx-lang/nanyx/issues/778)). It may call a member it names, by its key or its own name,
   in its body or a lambda inside it, and every member when it names a function that requires contexts
   ([#934](https://github.com/nanyx-lang/nanyx/issues/934)).

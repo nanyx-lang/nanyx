@@ -157,9 +157,11 @@ let recordLoad (value: Expression) (scheme: TypeScheme) (instance: ContextName) 
 
 /// `env` with the members of `instance` bound again as they were where its lambda's body starts, and a `memory`
 /// block's scope the one a `mut` takes, a parameterised context's instance the nearest, and a context with no members
-/// supplied: what `use l` does.
-let load (env: TypeEnv) (instance: ContextName) : TypeEnv =
+/// supplied: what `use l` does, as `value` writes it. A parameterised context's instance and its members are then the
+/// `use`'s, so a lambda that loads the instance it captured doesn't require it where it is called (#4007).
+let load (env: TypeEnv) (value: Expression) (instance: ContextName) : TypeEnv =
     let env = instance.Scope |> Option.fold (fun acc scope -> MemoryCells.withBlockScope scope acc) env
-    let env = instance.Instance |> Option.fold (fun acc binding -> TypeEnv.withInstance binding acc) env
+    let env = instance.Instance |> Option.fold (fun acc binding -> TypeEnv.withInstance { binding with Provider = FromUse value.Id } acc) env
     let env = instance.Supplied |> Option.fold (fun (acc: TypeEnv) (id, provider) -> { acc with Supplied = acc.Supplied.Add(id, provider) }) env
-    instance.Members |> List.fold (fun acc (memberName, scheme) -> TypeEnv.extend memberName scheme acc) env
+    let provided (scheme: TypeScheme) = if instance.Instance.IsSome then { scheme with ProvidedBy = Some (FromUse value.Id) } else scheme
+    instance.Members |> List.fold (fun acc (memberName, scheme) -> TypeEnv.extend memberName (provided scheme) acc) env

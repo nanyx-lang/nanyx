@@ -764,6 +764,14 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
     | Some scheme, Some calleeTy when contexts |> List.exists (isParameterizedContext state) ->
         // The variables the call's contexts are read with, one variable for each name across them.
         let shared = ref Map.empty
+        // A call in a lambda requires, where the lambda is called, the instance it finds in scope, unless a `use` inside
+        // the lambda loads it, as it does a plain context (see `LambdaContexts`). A function named as a value finds it
+        // where it is named.
+        let usedInLambda (found: InferState) (ctxName: Identifier) (argTys: Ty list) (next: InferState) =
+            match nearestOf env found ctxName argTys with
+            | Some (binding, _) when not reference ->
+                LambdaContexts.recordUnsupplied env [ resolveSoFar next binding.Context ] next
+            | _ -> next
         contexts
         |> List.fold (fun result ctx ->
             result
@@ -807,7 +815,8 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                             let argTys = argTysAsRead |> List.map (resolveSoFar next)
                             instanceInScope env next ctxName argTys
                             |> Option.map (fun inScope ->
-                                found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env next calleeSpan ctxName argTys argTysAsRead))
+                                found @ [ Some (InstanceInScope inScope) ],
+                                withAssociatedOfInstance env next calleeSpan ctxName argTys argTysAsRead |> usedInLambda next ctxName argTys))
                     let wellKnown =
                         if reference && not settled && not ofDeclared then None
                         else
@@ -827,7 +836,7 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                         else None
                     match instanceInScope env current ctxName argTys, wellKnown |> Option.orElseWith derived with
                     | Some inScope, _ ->
-                        Ok (found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env current calleeSpan ctxName argTys argTysAsRead)
+                        Ok (found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env current calleeSpan ctxName argTys argTysAsRead |> usedInLambda current ctxName argTys)
                     // A function named as a value at a type not settled yet, whose context is not in scope by its
                     // members' names, finds its instance once something settles the type, as a call does: in an
                     // unannotated def once the def is inferred, and anywhere else once the module is, such as where

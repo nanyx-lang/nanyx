@@ -80,9 +80,11 @@ export def bool.next: bool -> #some(bool) | #last = { b ->
 --| The values from `first` up to `last`, both included, each the `next` of the one before, as
   `seq[first..last]` gives them. Empty when `last` is less than `first`. It takes no `next` of
   `last`, so a range that ends at the last value of its type asks for nothing past it.
-export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
+export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { context e: Enumerable(a), context o: Ord(a), first, last ->
   Sequence(
     next = {
+      use e
+      use o
       match compare(first, last)
         | #greater -> #done
         | #equal -> #next(first, seq.empty())
@@ -99,9 +101,11 @@ export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
 
 --| The values from `first` up to `last`, which it leaves out, each the `next` of the one before, as
   `seq[first..<last]` gives them. Empty when `last` is not more than `first`.
-export def seq.until: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
+export def seq.until: [Enumerable(a), Ord(a)] a, a -> seq(a) = { context e: Enumerable(a), context o: Ord(a), first, last ->
   Sequence(
     next = {
+      use e
+      use o
       if first < last
         then #next(
           first
@@ -116,9 +120,10 @@ export def seq.until: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
 
 --| The values from `first` up, each the `next` of the one before, until the last value of their
   type, as `seq[first..]` gives them.
-export def seq.from: [Enumerable(a)] a -> seq(a) = { first ->
+export def seq.from: [Enumerable(a)] a -> seq(a) = { context e: Enumerable(a), first ->
   Sequence(
     next = {
+      use e
       #next(
         first
         match next(first)

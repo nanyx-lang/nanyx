@@ -250,9 +250,11 @@ def firstCounted: [Enumerable(a)] Bound(a) -> #some(a) | #last = { start ->
 
 -- The values from `x` on up to `end`, each the `next` of the one before, until the last value of
 -- their type. It matches `next(x)` at once, so that, inlined, no `#some` is made.
-def countedFrom: [Enumerable(a), Ord(a)] a, Bound(a) -> seq(a) = { x, end ->
+def countedFrom: [Enumerable(a), Ord(a)] a, Bound(a) -> seq(a) = { context e: Enumerable(a), context o: Ord(a), x, end ->
   Sequence(
     next = {
+      use e
+      use o
       if atOrBeforeEnd(end, x)
         then #next(
           x
@@ -300,11 +302,15 @@ export def Interval.loop
   }
 
 -- The values `offset(first, scale(step, n))` from `n` on, up to `end`.
-def stepsUpTo: [Offset(a), Ord(a)] a, delta, int, Bound(a) -> seq(a) = { first, step, n, end ->
+def stepsUpTo: [Offset(a), Ord(a)] a, delta, int, Bound(a) -> seq(a) = { context f: Offset(a), context o: Ord(a), first, step, n, end ->
   def x = offset(first, scale(step, n))
 
   Sequence(
-    next = { if atOrBeforeEnd(end, x) then #next(x, stepsUpTo(first, step, n + 1, end)) else #done }
+    next = {
+      use f
+      use o
+      if atOrBeforeEnd(end, x) then #next(x, stepsUpTo(first, step, n + 1, end)) else #done
+    }
   )
 }
 

@@ -7,9 +7,11 @@
 /// function value whose type requires it, and what a call's context variables stand for. A lambda made inside another
 /// is not run by it, so what it uses is its own. A context a `use` inside the lambda supplies is not one it uses: it
 /// runs with that instance. A def's own body is not such a lambda: what it uses are the def's
-/// contexts, checked as they always are. A parameterised context is found where the lambda is made, as a call finds it,
-/// and the lambda's type does not carry it, unless the parameter the lambda is passed as gives it the instance (see
-/// `Contexts.instancesSuppliedToLambda`).
+/// contexts, checked as they always are. A parameterised context's instance is found where the lambda is made, as a call
+/// finds it, and the lambda's type carries it as it does a plain context, so the instance is given where the lambda is
+/// called (#4007): `{ x -> hook(x) }` is a `[Hook(int)] int -> int`. An instance a `use` inside the lambda loads is not
+/// one it uses, which is how a lambda holds the instance its def was given: `{ use o ... }`, with `context o: Ord(a)`
+/// named by the def's lambda (see `ContextNames.load`).
 ///
 /// The lambda is still checked where it is made, against the contexts there.
 ///
@@ -277,6 +279,22 @@ let contextOfMember (env: TypeEnv) (state: InferState) (name: Identifier) : Iden
                 if info.IsContext && info.Parameters.IsEmpty && info.Members |> Map.exists (fun _ id -> id = symbol) then Some ctxName
                 else None)
             |> Option.map (WrittenContexts.canonical state)
+
+/// The instance of a parameterised context whose member `name`, as `env` binds it, is: the nearest instance in scope
+/// that the same signature or `use` put there, of a context that has the member. A lambda that calls it requires the
+/// instance, as it does a plain context whose member it calls (#4007). `None` for any other name.
+let instanceOfMember (env: TypeEnv) (state: InferState) (name: Identifier) : Ty option =
+    match TypeEnv.tryFind name env with
+    | Some { Symbol = Some symbol; ProvidedBy = Some provider } ->
+        env.Instances
+        |> List.tryFind (fun binding ->
+            binding.Provider = provider
+            && (match resolveSoFar state binding.Context with
+                | TyApply(ctxName, _ :: _) ->
+                    state.TypeDefs |> Map.tryFind ctxName |> Option.exists (fun info -> info.Members |> Map.exists (fun _ id -> id = symbol))
+                | _ -> false))
+        |> Option.map (fun binding -> resolveSoFar state binding.Context)
+    | _ -> None
 
 /// The scoped contexts whose scope `ty` holds: each one a function type in it requires, each one a value of a scoped
 /// type in it belongs to, and `Memory` of each cell's.
