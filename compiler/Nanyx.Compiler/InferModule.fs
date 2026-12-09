@@ -593,7 +593,13 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
     while settling do
         match resolvePendingInstances env state InterpolationHoles.moduleEnd None (TypeEnv.mono (TyPrimitive "unit")) with
         | Ok (_, resolved) -> state <- resolved
-        | Error err -> errors <- errors @ err
+        | Error err ->
+            // A call whose types a failure around it left open, as a lambda that can't be given where it is (NYX0227)
+            // leaves its calls', is that failure, not one of its own.
+            let failures = snd (Solving.solve state.Constraints) |> List.map snd
+            let ownError (diagnostic: Diagnostic) =
+                diagnostic.Span |> Option.forall (fun span -> not (failures |> List.exists (fun failed -> SourceSpan.contains failed span)))
+            errors <- errors @ List.filter ownError err
         let derived, next = StructuralInstances.takeDefinitions state
         state <- next
         for item in derived do

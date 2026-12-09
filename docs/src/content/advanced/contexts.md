@@ -349,6 +349,18 @@ Passing a function as a value needs its contexts where it runs, not where it is 
 
 A function's type says which contexts it requires, and a lambda's type says which ones it uses: `{ s -> bar(s) }` is a `[Foo] string -> string`. Calling it requires `Foo`, as calling a function that declares `[Foo]` does, and it can't be given where a pure function is expected (`NYX0227`). A higher-order function takes such a lambda with a context variable, as `list.map` does (see [Parametric contexts](../tour/lambdas-and-higher-order-functions#parametric-contexts)). A function named as a value, such as `useFoo` above, has its contexts in its type too. So does a plain context's member named as a value: with `context Holder = (get: () -> int)`, `get` written without a call is a `[Holder] () -> int`, which calls the `get` of the `Holder` where it is called, not the one where it was named. A function that gives back a member as a value says so in its type, `def wrap: [Holder] () -> ([Holder] () -> int) = { get }`, and nothing of an instance outlives its `use` through it. A parameterised context's member is the same: `ToText(int).textlen` written without a call is a `[ToText(int)] int -> int`, so a function it is passed to takes it with a context variable, as `apply: [c] ([c] int -> int), int -> int` does. So does one that doesn't write its type, for the contexts the host provides that it was inferred to require: with `def shout = { s -> println(s) }`, the composition `def greet = { n -> "hi " ++ n } >> shout` is a `[Console] string -> ()`, which takes the `Console` in scope wherever it is called.
 
+A lambda that calls a parameterised context's member, or a function that requires one, carries the instance it uses in its type too, as it does a plain context: `{ x -> hook(x) }`, in a def given `Hook(int)`, is a `[Hook(int)] int -> int`, and it is given the instance where it is called. So it can't be given back where a pure function is expected (`NYX0227`), and an instance a `use` loads, perhaps over a `memory` block's cells, can't leave the `use` inside a lambda:
+
+```nanyx
+context Hook(a) = (hook: a -> a)
+
+def capture: [Hook(int)] () -> [Hook(int)] int -> int = {
+  { x -> hook(x) }
+}
+```
+
+A lambda that is to hold the instance it was made with, as a lazy sequence's `next` holds the `Ord(a)` its def was given, names the instance and loads it with `use`, which the lambda then doesn't require: `seq.range` is written `{ context o: Ord(a), ... -> Sequence(next = { use o ... }) }`.
+
 A function that requires a parameterised context finds it where it is named, as a call finds it, but for one the host provides that nothing where it is named does: that one is in its type, and it is given the host's where the host calls it. A host can give its entry's functions a context at the program's own types that way, as a browser app's `def update: [Later(Msg)] Model, Msg -> Model`, named in its entry's record, is given the `Later(Msg)` the host's `run` loads.
 
 Branches that give functions requiring different contexts join as a function that may require any of them, as the
