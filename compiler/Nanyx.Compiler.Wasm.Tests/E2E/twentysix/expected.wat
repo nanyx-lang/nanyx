@@ -952,40 +952,6 @@
     call $__nanyx_free
   )
 
-  (func $__nanyx_dup_fn_int_to_bool (param $p i32) (result i32)
-    block $shared
-      local.get $p
-      i32.const 8
-      i32.sub
-      call $__nanyx_retain
-    end
-    local.get $p
-  )
-
-  (func $__nanyx_drop_rec_0_word (param $p i32)
-    ;; (0: word)
-    local.get $p
-    i32.const 8
-    i32.sub
-    call $__nanyx_release
-    if
-      local.get $p
-      i32.const 8
-      i32.sub
-      call $__nanyx_free
-    end
-  )
-
-  (func $__nanyx_dup_rec_0_word (param $p i32) (result i32)
-    block $shared
-      local.get $p
-      i32.const 8
-      i32.sub
-      call $__nanyx_retain
-    end
-    local.get $p
-  )
-
   (func $__nanyx_drop_string (param $p i32)
     ;; string
     local.get $p
@@ -998,16 +964,6 @@
       i32.sub
       call $__nanyx_free
     end
-  )
-
-  (func $__nanyx_dup_string (param $p i32) (result i32)
-    block $shared
-      local.get $p
-      i32.const 8
-      i32.sub
-      call $__nanyx_retain
-    end
-    local.get $p
   )
 
   (global $__nanyx_dropping (mut i32) (i32.const 0))
