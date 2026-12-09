@@ -4,7 +4,7 @@ open System
 open Wasmtime
 
 /// What a module the runtime runs reports a crash through before the trap that ends it (see
-/// `Transpiler.Wasm.CodeGen.CrashReport`): `nanyx:crash` `report`, given the address and the length of the message's
+/// `Transpiler.Wasm.Backend.CrashReport`): `nanyx:crash` `report`, given the address and the length of the message's
 /// bytes, so that the runtime has the message as data, not only as the text the program wrote to stderr; `deferred`,
 /// which an error the compiler deferred to run time calls first, to say the crash is one; and `compared`, which a failed
 /// `assert(a == b)` calls first with what was expected and what came back, each as `dbg` prints it (see the backend's
