@@ -312,7 +312,7 @@ shape. A body is an expression with a type on every node:
 | `floatConstant(value)` | a float constant: an `f64`, or an `f32` for an `F32` |
 | `forEach(loop)` | a `for` loop over lists and ranges of `int`s in step, its body run for each step until one of them ends |
 | `crash(messages)` | an error deferred to run time: writes the messages to stderr and ends the program |
-| `interpolate(parts)` | builds an interpolated string from its text and its holes, each already stored in its hole local |
+| `interpolate(parts)` | builds an interpolated string from its text and its holes, each already stored in its hole local, with one allocation. A chain of `++` on strings is lowered to one, its literals the text and its other operands holes, evaluated once each, left to right (`CoreIrLowerOperators`), and one whose string is read only in a hole of another is built as part of it (see [Inlining](inlining.md)), so `"a" ++ s ++ "b"` and `println(s)` allocate once |
 | `dbg(location, text)` | prints the string `text`, the text of a value its type's printer wrote, after the string `location`, where the `dbg` was called (`[main.nyx:12] `); a release build has none |
 | `let x = value in body` | names a value; the value is never a `let` itself |
 | `do value; rest` | evaluates a value for its effects and drops it |
