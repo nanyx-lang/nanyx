@@ -173,7 +173,7 @@ Reads an array, each element by `decoder`: `json.list(json.int)` reads `[1, 2, 3
 ## `dict`
 
 ```nanyx fragment
-def dict: Decoder(a) -> Decoder(map(string, a))
+def dict: Decoder(a) -> Decoder(Map(string, a))
 ```
 
 Reads an object as a map, each member's value by `decoder`, in the order the object has them:

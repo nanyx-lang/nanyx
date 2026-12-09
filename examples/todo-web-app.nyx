@@ -127,7 +127,7 @@ def serve: [TodoStore, Clock, Console] () -> () = {
 @entry
 def main = {
   memory {
-    mut todos: map(TodoId, Todo) = map.empty
+    mut todos: Map(TodoId, Todo) = Map.empty
     mut nextId = 1
 
     use TodoStore(
@@ -144,7 +144,7 @@ def main = {
         #some(todo)
       }
       delete = { id ->
-        todos := todos \map.remove(id)
+        todos := todos \Map.remove(id)
         #some()
       }
     ) in serve()

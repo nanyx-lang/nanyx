@@ -54,8 +54,8 @@ let ``Run - values of types that name each other are compared, written and used 
 println(tree == tree)
 println(tree == x)
 println(x)
-def keyed = map.fromList([(x, "x"), (tree, "tree")])
-println(map.at(keyed, tree))
+def keyed = Map.fromList([(x, "x"), (tree, "tree")])
+println(Map.at(keyed, tree))
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "true\nfalse\n(id = 1, kind = #name(x))\n#some(tree)\n"
 

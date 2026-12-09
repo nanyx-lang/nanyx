@@ -153,17 +153,17 @@ let ``A model holding a map is replayed rather than carried`` () =
 
 type Msg = #add(string)
 
-def update: map(string, int), Msg -> map(string, int) = { counts, msg ->
+def update: Map(string, int), Msg -> Map(string, int) = { counts, msg ->
   match msg
-    | #add(name) -> map.insert(counts, name, 1)
+    | #add(name) -> Map.insert(counts, name, 1)
 }
 
-def view: map(string, int) -> Html(Msg) = { counts ->
-  div([], [button([onClick(#add("a"))], [text("a")]), text("{map.length(counts)}")])
+def view: Map(string, int) -> Html(Msg) = { counts ->
+  div([], [button([onClick(#add("a"))], [text("a")]), text("{Map.length(counts)}")])
 }
 
 @entry
-def main = (init = map.empty, update = update, view = view)
+def main = (init = Map.empty, update = update, view = view)
 """
     let saved = savedAfter main (clicks [ 0 ]) noAnswers
     let run = reloaded main "same" saved [] noAnswers

@@ -14,7 +14,7 @@ open NyxCompiler.Contexts
 open NyxCompiler.ContextInstances
 
 /// The function a call of a value of the type `ty` is read as, when the value is a map or an array, as far as `state`
-/// knows yet: `m(k)` is `map.at(m, k)` and `xs(i)` is `array.at(xs, i)`.
+/// knows yet: `m(k)` is `Map.at(m, k)` and `xs(i)` is `array.at(xs, i)`.
 let private lookupOf (state: InferState) (ty: Ty) =
     match Unifier.unalias (resolveSoFar state ty) with
     | Maps.MapType _ -> Some Maps.lookup
@@ -22,7 +22,7 @@ let private lookupOf (state: InferState) (ty: Ty) =
     | _ -> None
 
 /// `expr`, a call of the map or array `collection` with `args`: a lookup, read as the call of `lookupName`,
-/// `map.at(m, args...)` or `array.at(xs, args...)` (see `lookupOf`), and recorded in `ReadAs` to be written as it. The
+/// `Map.at(m, args...)` or `array.at(xs, args...)` (see `lookupOf`), and recorded in `ReadAs` to be written as it. The
 /// call keeps the node of `expr`, which is what its types and the instances it finds are recorded by.
 let private inferLookup
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)

@@ -29,13 +29,13 @@ export context KeyValue = (
   forgets them when `body` returns: a test gives the code it tests a store with no host and no file.
 export def inMemory: [c] list((string, string)), ([c, KeyValue] () -> a) -> a = { entries, body ->
   memory {
-    mut kept = map.fromList(entries)
+    mut kept = Map.fromList(entries)
 
     use KeyValue(
-      get = { key -> map.at(kept, key) }
-      set = { key, value -> kept := map.insert(kept, key, value) }
-      delete = { key -> kept := map.remove(kept, key) }
-      keys = { _ -> list.sort(map.keys(kept)) }
+      get = { key -> Map.at(kept, key) }
+      set = { key, value -> kept := Map.insert(kept, key, value) }
+      delete = { key -> kept := Map.remove(kept, key) }
+      keys = { _ -> list.sort(Map.keys(kept)) }
     )
 
     body()

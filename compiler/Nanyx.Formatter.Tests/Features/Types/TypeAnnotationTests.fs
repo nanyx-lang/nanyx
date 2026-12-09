@@ -29,7 +29,7 @@ let ``A record that is a type's only argument is written in the application's ow
     unchanged "type Orders = list(price: int, quantity: int)\n"
     unchanged "type MList(a) = private MRef(reversed: list(a), count: int)\n"
     // A record among several arguments keeps its brackets, and so does one that a field's default or `mut` sets apart.
-    unchanged "def prices: map(string, (price: int)) = map.empty\n"
+    unchanged "def prices: Map(string, (price: int)) = Map.empty\n"
     unchanged "type Cells = list((mut count: int))\n"
 
 [<Fact>]
@@ -37,7 +37,7 @@ let ``A hole in a type is printed as written`` () =
     unchanged "def xs: list(_) = [1, 2]\n"
     unchanged (lines [ "def f: int, _ -> _ = { a, b ->"; "  a + b"; "}" ])
     unchanged "def g = { (x: _), y -> x + y }\n"
-    Assert.Equal("def m: map(string, _) = m\n", format "def m:map(string,_)=m")
+    Assert.Equal("def m: Map(string, _) = m\n", format "def m:Map(string,_)=m")
 
 [<Fact>]
 let ``An empty context list is kept, as it says on purpose that a function requires no contexts`` () =

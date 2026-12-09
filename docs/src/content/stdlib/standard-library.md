@@ -120,8 +120,8 @@ These exist today:
 
 - `list(a)` for indexed lists ([lists](./prelude-lists))
 - `seq(a)` for lazy sequences, ranges among them ([sequences](./prelude-sequences))
-- `set(a)` for membership checks ([maps and sets](./prelude-maps))
-- `map(k, v)` for key/value lookup ([maps and sets](./prelude-maps))
+- `Set(a)` for membership checks ([maps and sets](./prelude-maps))
+- `Map(k, v)` for key/value lookup ([maps and sets](./prelude-maps))
 - `Array(a)` for fixed-length sequences read by index in constant time ([array](./array))
 - `Stack(a)` and `Queue(a)` for an immutable stack and queue ([stack](./stack), [queue](./queue))
 - `Deque(a)` for an immutable queue with both ends open ([deque](./deque))

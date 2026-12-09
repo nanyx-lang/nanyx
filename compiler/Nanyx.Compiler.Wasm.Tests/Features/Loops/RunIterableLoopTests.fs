@@ -62,7 +62,7 @@ let ``Run - a function whose signature names elem walks what it is called with``
 def shown: [Iterable(c, elem = a), ToString(a), Console] c -> () = { xs -> for xs | x -> println("shown {x}") }
 
 each([1, 2], { x -> println("each {x}") })
-each(set.fromList([3]), { x -> println("each {x}") })
+each(Set.fromList([3]), { x -> println("each {x}") })
 shown(["a"])
 """
     runSource source |> assertRan "each 1\neach 2\neach 3\nshown a\n"
@@ -81,7 +81,7 @@ def iter = { xs, f -> for xs | x -> f(x) }
 walk([1, 2])
 walk(seq.fromList([3]))
 walk(["k" => 4])
-walk(set.fromList([5]))
+walk(Set.fromList([5]))
 walk(Bag(items = ["bag"]))
 iter([6], { x -> println("iter {x}") })
 iter(Bag(items = [7]), { x -> println("iter {x + 1}") })
@@ -209,11 +209,11 @@ def total: [Iterable(c, elem = int)] c -> int = { xs ->
 println(firstOver([1, 5, 9], 3))
 println(firstOver(Array[1, 7], 3))
 println(firstOver(seq.fromList([4]), 3))
-println(firstOver(set.fromList([1, 2]), 3))
+println(firstOver(Set.fromList([1, 2]), 3))
 println(firstOver(Stack[9, 1], 3))
 println(firstOver(Queue[1, 6], 3))
 println(firstOver(Array.slice(Array[9, 1, 8], 1..<3), 3))
-println(total([1, 2]) + total(Array[3]) + total(set.fromList([4])) + total(seq.fromList([5])))
+println(total([1, 2]) + total(Array[3]) + total(Set.fromList([4])) + total(seq.fromList([5])))
 memory {
   println(total(MArray[6, 7]))
 }

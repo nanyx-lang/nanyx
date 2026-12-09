@@ -19,7 +19,7 @@ The prelude, `nanyx/prelude`, is imported into every module, so what it defines 
 - [sequences](prelude-sequences): lazy sequences, `seq(a)`, and ranges
 - [intervals](prelude-intervals): `Interval(a)`, the values of an ordered type between two ends
 - [lazy values](prelude-lazy): `Lazy(a)`, a pure value worked out the first time it is read, and kept
-- [maps and sets](prelude-maps): functions on `map(k, v)` and `set(a)`
+- [maps and sets](prelude-maps): functions on `Map(k, v)` and `Set(a)`
 - [arrays](prelude-arrays): `array.at`, which calling an array is
 - [results and options](prelude-results): `proc`, and the helpers for option-like unions
 

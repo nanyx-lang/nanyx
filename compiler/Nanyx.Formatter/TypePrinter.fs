@@ -141,7 +141,7 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
         | TypeQuotient _
         | TypeWithContext _ -> parenType t
 
-    /// Type arguments are a list of types, so one function argument needs no brackets: `map(a -> b)`, and nor does one
+    /// Type arguments are a list of types, so one function argument needs no brackets: `Map(a -> b)`, and nor does one
     /// record: `list(price: int)`.
     and typeArguments (args: TypeExpr list) : Doc =
         match args with

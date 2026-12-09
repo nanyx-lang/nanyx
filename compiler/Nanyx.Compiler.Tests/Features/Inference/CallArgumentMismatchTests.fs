@@ -10,8 +10,8 @@ open Nanyx.Compiler.Tests.TestSupport
 [<Fact>]
 let ``An argument that fixes the type a later lambda's result must have is where the lambda's result does not fit`` () =
     let source =
-        normalized """def f: map(string, int) -> #some(int) | #none = { m ->
-  map.fold(m, #none, { first, key, w -> if w > 0 then #some(w) else first })
+        normalized """def f: Map(string, int) -> #some(int) | #none = { m ->
+  Map.fold(m, #none, { first, key, w -> if w > 0 then #some(w) else first })
 }
 """
     Assert.Equal((DiagnosticCodes.TypeMismatch.Code, "in item 1 of the input: '#some(int) | #none' vs '#none'", "#none"), onlyDiagnostic source)

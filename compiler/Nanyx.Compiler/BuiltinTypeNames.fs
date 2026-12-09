@@ -10,7 +10,10 @@ open NyxCompiler.ExpressionRewrites
 /// each type's name as its alias before inference (#692). `Int`, `Float`, `Bool` and `String` are not types, and are an
 /// error with a fix that writes `int`, `float`, `bool` and `string`. The type of `()` is written `()`: `unit` and `Unit` in a type are an
 /// error with a fix that writes it (#2630). The sized numbers' former names, `I32` and `F64`, are a warning with a fix that
-/// writes their names, `Int32` and `Float64` (#3894).
+/// writes their names, `Int32` and `Float64` (#3894). `Map` and `Set` are printed so too (`TypePrinting.writtenName`),
+/// though the compiler works with `map` and `set`, as it does `list` for `List`; `map` and `set` written in a type or
+/// before a dot are their former names, a warning with a fix that writes `Map` or `Set`, and still mean the types, so
+/// that packages published with them keep compiling (#3920).
 module internal BuiltinTypeNames =
     /// Each built-in type's name and the alias the compiler works with.
     let private aliases =
@@ -63,6 +66,15 @@ module internal BuiltinTypeNames =
         | None, Some name -> Some (formerNameError span written name, aliases |> Map.tryFind name |> Option.defaultValue name)
         | None, None -> None
 
+    /// The former names of `Map` and `Set`, the names the compiler works with, each with the type's name. Only a type, or
+    /// the type before a dot, is reported: `map` and `set` on their own are values' names, as `list.map` is.
+    let private formerCollectionNames = Map.ofList [ Maps.typeName, "Map"; Sets.typeName, "Set" ]
+
+    /// The warning for `written`, a former name of `Map` or `Set`, at `span`, with the fix that writes `name`.
+    let private formerCollectionName (span: SourceSpan) (written: string) (name: string) : Diagnostic =
+        { (Diagnostics.at DiagnosticCodes.FormerCollectionName span $"'{written}' is the former name of '{name}', and will be an error: write '{name}'" |> Diagnostics.about written) with
+            Fixes = [ { Title = $"Write `{name}`"; Edits = [ { Span = span; NewText = name } ] } ] }
+
     /// The names `()`'s type is not written by, though the compiler calls it `unit`.
     let private unitNames = set [ "unit"; "Unit" ]
 
@@ -90,9 +102,29 @@ module internal BuiltinTypeNames =
                 | Kind (ModuleBlock(_, inner)) -> ownTypeNames inner
                 | _ -> [])
         let own = Set.ofList (ownTypeNames module')
-        // The alias `written` at `span` stands for, reporting it if it is not a type.
-        let tryAlias (span: SourceSpan) (written: string) =
-            if own.Contains written then
+        // `map` and `set` where the module declares a value of that name, which before a dot in an expression may be
+        // that value, as `set` is in `{ set -> set.length }`: there they are not reported (#3920).
+        let boundFormer =
+            declared
+            |> Map.toSeq
+            |> Seq.filter (fun ((_, declarer), _) ->
+                match declarer with
+                | DefValue
+                | LambdaParameters
+                | ArmBody -> true
+                | _ -> false)
+            |> Seq.collect snd
+            |> Seq.map fst
+            |> Seq.filter formerCollectionNames.ContainsKey
+            |> Set.ofSeq
+        // The alias `written` at `span` stands for, reporting it if it is not a type; `inExpression` when it is written
+        // before a dot in an expression.
+        let tryAliasIn (inExpression: bool) (span: SourceSpan) (written: string) =
+            if own.Contains written || (inExpression && boundFormer.Contains written) then
+                None
+            else if formerCollectionNames.ContainsKey written then
+                // Reported, and left as it is, since it is the name the compiler works with.
+                errors.Add(formerCollectionName span written formerCollectionNames.[written])
                 None
             else
                 match aliases |> Map.tryFind written |> Option.orElse (libraryAliases |> Map.tryFind written), notAType span written with
@@ -101,6 +133,7 @@ module internal BuiltinTypeNames =
                     errors.Add diagnostic
                     Some alias
                 | None, None -> None
+        let tryAlias = tryAliasIn false
 
         // `name` with the type its last part is attached to written as its alias; `span` is where `name` is written. A use of
         // a conversion by its former name, `int.toI8`, is reported and read as the conversion, `int.toInt8`; a definition
@@ -113,7 +146,7 @@ module internal BuiltinTypeNames =
                 let typeIndex = parts.Length - 2
                 let offset = parts |> Array.take typeIndex |> Array.sumBy (fun part -> part.Length + 1)
                 let written = parts.[typeIndex]
-                let alias = tryAlias (partOf span offset written.Length) written
+                let alias = tryAliasIn isUse (partOf span offset written.Length) written
                 alias |> Option.iter (fun alias -> parts.[typeIndex] <- alias)
                 let memberName = parts.[typeIndex + 1]
                 match formerConversions |> Map.tryFind memberName with

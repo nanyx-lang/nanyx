@@ -64,7 +64,7 @@ export context FileSystem = (
 export def inMemory: [c] list((string, string)), ([c, FileSystem] () -> a) -> a = { files, body ->
   memory {
     mut store = files \fold(
-      map.empty
+      Map.empty
       { held, file ->
         match file
           | (at, text) -> stored(held, path.of(at), #file(text))
@@ -111,7 +111,7 @@ export def inMemory: [c] list((string, string)), ([c, FileSystem] () -> a) -> a 
       deleteFile = { at ->
         match entryIn(store, at)
           | #file(_) ->
-            store := map.remove(store, Path.toString(at))
+            store := Map.remove(store, Path.toString(at))
             #ok
           | #directory -> #isDirectory
           | e -> e
@@ -129,7 +129,7 @@ export def inMemory: [c] list((string, string)), ([c, FileSystem] () -> a) -> a 
           | #notFound ->
             match directoryAbove(store, at)
               | #ok ->
-                store := map.insert(store, Path.toString(at), #directory)
+                store := Map.insert(store, Path.toString(at), #directory)
                 #ok
               | e -> e
           | e -> e
@@ -144,14 +144,14 @@ export def inMemory: [c] list((string, string)), ([c, FileSystem] () -> a) -> a 
 type Held = #file(string) | #directory
 
 --| `held` with `entry` at `at`, and a directory at each directory above it that has nothing.
-def stored: map(string, Held), Path, Held -> map(string, Held) = { held, at, entry ->
+def stored: Map(string, Held), Path, Held -> Map(string, Held) = { held, at, entry ->
   def above = match path.parent(at)
-    | #some(up) -> (if map.containsKey(held, Path.toString(up))
+    | #some(up) -> (if Map.containsKey(held, Path.toString(up))
       then held
       else stored(held, up, #directory))
     | #none -> held
 
-  map.insert(above, Path.toString(at), entry)
+  Map.insert(above, Path.toString(at), entry)
 }
 
 --| Whether `at` is a directory that is always there: `.`, a root, or a path that ends in `..`, which
@@ -162,9 +162,9 @@ def implicitDirectory: Path -> bool = { at ->
 
 --| What `held` has at `at`: a file, a directory, `#notFound`, or `#notDirectory` when a directory it
   would be in is a file.
-def entryIn: map(string, Held), Path -> #file(string) | #directory | FsError = { held, at ->
+def entryIn: Map(string, Held), Path -> #file(string) | #directory | FsError = { held, at ->
   if implicitDirectory(at) then #directory else
-    match map.at(held, Path.toString(at))
+    match Map.at(held, Path.toString(at))
       | #some(#file(text)) -> #file(text)
       | #some(#directory) -> #directory
       | #notFound ->
@@ -175,7 +175,7 @@ def entryIn: map(string, Held), Path -> #file(string) | #directory | FsError = {
 
 --| Whether the directory `at` is in is there in `held`: `#ok`, or `#notFound`, or `#notDirectory`
   when it is a file.
-def directoryAbove: map(string, Held), Path -> #ok | FsError = { held, at ->
+def directoryAbove: Map(string, Held), Path -> #ok | FsError = { held, at ->
   match path.parent(at)
     | #some(up) ->
       match entryIn(held, up)
@@ -186,7 +186,7 @@ def directoryAbove: map(string, Held), Path -> #ok | FsError = { held, at ->
 }
 
 --| The text of the file at `at` in `held`.
-def textIn: map(string, Held), Path -> #some(string) | FsError = { held, at ->
+def textIn: Map(string, Held), Path -> #some(string) | FsError = { held, at ->
   match entryIn(held, at)
     | #file(text) -> #some(text)
     | #directory -> #isDirectory
@@ -196,21 +196,21 @@ def textIn: map(string, Held), Path -> #some(string) | FsError = { held, at ->
 --| `held` with the file at `at` holding what `change` makes of the text it held, `""` when there was
   none, or why it can't be written.
 def written
-  : map(string, Held), Path, (string -> string) -> #some(map(string, Held)) | FsError
+  : Map(string, Held), Path, (string -> string) -> #some(Map(string, Held)) | FsError
   = { held, at, change ->
     match entryIn(held, at)
-      | #file(text) -> #some(map.insert(held, Path.toString(at), #file(change(text))))
+      | #file(text) -> #some(Map.insert(held, Path.toString(at), #file(change(text))))
       | #directory -> #isDirectory
       | #notFound ->
         match directoryAbove(held, at)
-          | #ok -> #some(map.insert(held, Path.toString(at), #file(change(""))))
+          | #ok -> #some(Map.insert(held, Path.toString(at), #file(change(""))))
           | e -> e
       | e -> e
   }
 
 --| The names of what the directory `at` holds in `held`.
-def namesIn: map(string, Held), Path -> list(string) = { held, at ->
-  map.keys(held) \filterMap(
+def namesIn: Map(string, Held), Path -> list(string) = { held, at ->
+  Map.keys(held) \filterMap(
     { key ->
       def inner = path.of(key)
 
@@ -232,7 +232,7 @@ def namesIn: map(string, Held), Path -> list(string) = { held, at ->
   `FsError` the one in scope does for the same thing, as a file `body` deleted is `#notFound`.
 export def overlay: [c, FileSystem] ([c, FileSystem] () -> a) -> a = { body ->
   memory {
-    mut layers = map.empty
+    mut layers = Map.empty
 
     use FileSystem(
       readFile = { at ->
@@ -277,7 +277,7 @@ export def overlay: [c, FileSystem] ([c, FileSystem] () -> a) -> a = { body ->
       deleteFile = { at ->
         match kindOf(layers, at)
           | #file ->
-            layers := map.insert(layers, Path.toString(at), #deleted)
+            layers := Map.insert(layers, Path.toString(at), #deleted)
             #ok
           | #directory -> #isDirectory
           | #missing -> missingError(layers, at)
@@ -295,7 +295,7 @@ export def overlay: [c, FileSystem] ([c, FileSystem] () -> a) -> a = { body ->
           | #missing ->
             match parentKind(layers, at)
               | #directory ->
-                layers := map.insert(layers, Path.toString(at), #directory)
+                layers := Map.insert(layers, Path.toString(at), #directory)
                 #ok
               | #file -> #notDirectory
               | #missing -> #notFound
@@ -316,9 +316,9 @@ type Layer = #file(string) | #directory | #deleted
 --| What `layers` says of `at`: a file's text, a directory (as `#isDirectory`), a file deleted or
   under one (as `#notFound`), or `#real` when it keeps nothing of it, and the one in scope says.
 def layered
-  : map(string, Layer), Path -> #file(string) | #isDirectory | #notFound | #real
+  : Map(string, Layer), Path -> #file(string) | #isDirectory | #notFound | #real
   = { layers, at ->
-    match map.at(layers, Path.toString(at))
+    match Map.at(layers, Path.toString(at))
       | #some(#file(text)) -> #file(text)
       | #some(#directory) -> #isDirectory
       | #some(#deleted) -> #notFound
@@ -326,10 +326,10 @@ def layered
   }
 
 --| Whether a directory `at` is in is a file `layers` deleted.
-def deletedAbove: map(string, Layer), Path -> bool = { layers, at ->
+def deletedAbove: Map(string, Layer), Path -> bool = { layers, at ->
   match path.parent(at)
     | #some(up) ->
-      match map.at(layers, Path.toString(up))
+      match Map.at(layers, Path.toString(up))
         | #some(#deleted) -> true
         | _ -> deletedAbove(layers, up)
     | #none -> false
@@ -347,7 +347,7 @@ def chunkOf: string, int, int -> #some(string) | FsError = { text, offset, lengt
 --| What is at `at`, as an overlay over the one in scope sees it: a file, a directory, nothing, or
   why the one in scope can't say.
 def kindOf
-  : [Async, FileSystem] map(string, Layer), Path -> #file | #directory | #missing | FsError
+  : [Async, FileSystem] Map(string, Layer), Path -> #file | #directory | #missing | FsError
   = { layers, at ->
     if implicitDirectory(at) then #directory else
       match layered(layers, at)
@@ -365,7 +365,7 @@ def kindOf
 
 --| What is at the directory `at` is in, as `kindOf` sees it: a root and `.` are directories.
 def parentKind
-  : [Async, FileSystem] map(string, Layer), Path -> #file | #directory | #missing | FsError
+  : [Async, FileSystem] Map(string, Layer), Path -> #file | #directory | #missing | FsError
   = { layers, at ->
     match path.parent(at)
       | #some(up) -> kindOf(layers, up)
@@ -374,7 +374,7 @@ def parentKind
 
 --| The error for `at`, which there is nothing at: `#notDirectory` when a directory it would be in is a
   file, and `#notFound` otherwise.
-def missingError: [Async, FileSystem] map(string, Layer), Path -> FsError = { layers, at ->
+def missingError: [Async, FileSystem] Map(string, Layer), Path -> FsError = { layers, at ->
   match path.parent(at)
     | #some(up) ->
       match kindOf(layers, up)
@@ -388,9 +388,9 @@ def missingError: [Async, FileSystem] map(string, Layer), Path -> FsError = { la
   then, or `""` for a new file; or why it can't be written.
 def overwritten
   : [Async, FileSystem]
-    map(string, Layer), Path, (string -> string) -> #some(map(string, Layer)) | FsError
+    Map(string, Layer), Path, (string -> string) -> #some(Map(string, Layer)) | FsError
   = { layers, at, change ->
-    def stored = { text -> #some(map.insert(layers, Path.toString(at), #file(change(text)))) }
+    def stored = { text -> #some(Map.insert(layers, Path.toString(at), #file(change(text)))) }
 
     match kindOf(layers, at)
       | #directory -> #isDirectory
@@ -413,7 +413,7 @@ def overwritten
 --| The names in the directory `at`: the real directory's, if there is one, without the files
   `layers` deleted, and with what it made there.
 def listingOf
-  : [Async, FileSystem] map(string, Layer), Path -> #some(list(string)) | FsError
+  : [Async, FileSystem] Map(string, Layer), Path -> #some(list(string)) | FsError
   = { layers, at ->
     def real = match layered(layers, at)
       | #real -> listDirectory(at)
@@ -422,10 +422,10 @@ def listingOf
     match real
       | #some(names) ->
         def kept = names \filter(
-          { name -> map.at(layers, Path.toString(path.join(at, name))) != #some(#deleted) }
+          { name -> Map.at(layers, Path.toString(path.join(at, name))) != #some(#deleted) }
         )
 
-        def made = layers \map.toList \filterMap(
+        def made = layers \Map.toList \filterMap(
           { entry ->
             match entry
               | (key, #deleted) -> #skip
