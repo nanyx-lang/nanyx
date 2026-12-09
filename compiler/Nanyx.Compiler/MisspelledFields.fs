@@ -44,6 +44,18 @@ type private Callee =
     | Constructor of Identifier
     | Def of Identifier
 
+/// Whether `arg`, the record of a call's arguments, is written in the call's own brackets, `f(x = 1)`, rather than as a
+/// record in brackets of its own, `f((x = 1))`, which is one argument, a record: its first field starts where it does.
+let private writtenInCall (state: InferState) (arg: Expression) (fields: RecordField list) =
+    match fields with
+    | PositionalField value :: _ -> value.Span.Start = arg.Span.Start
+    | NamedField(name, value) :: _ ->
+        state.Declared
+        |> Map.tryFind (value.Id, NamedFieldValue)
+        |> Option.bind (List.tryFind (fst >> (=) name))
+        |> Option.exists (fun (_, nameSpan) -> nameSpan.Start = arg.Span.Start)
+    | [] -> false
+
 /// The call in `module'` whose arguments, written as a record because one is named, are the record at `span` or the
 /// call is at `span`: what it calls, and the names of the arguments it writes by name.
 let private callAt (state: InferState) (module': Module) (span: SourceSpan) : (Callee * string list) option =
@@ -52,7 +64,7 @@ let private callAt (state: InferState) (module': Module) (span: SourceSpan) : (C
     |> List.collect SyntaxTree.expressionsWithin
     |> List.tryPick (fun expr ->
         match expr.Kind with
-        | FunctionCall(callee, _, [ { Kind = RecordExpr fields } as arg ]) when expr.Span = span || arg.Span = span ->
+        | FunctionCall(callee, _, [ { Kind = RecordExpr fields } as arg ]) when (expr.Span = span || arg.Span = span) && writtenInCall state arg fields ->
             let named = fields |> List.choose (function NamedField(name, _) -> Some name | PositionalField _ -> None)
             let callee = if state.TypeDefs.ContainsKey callee then Constructor callee else Def callee
             Some (callee, named)
