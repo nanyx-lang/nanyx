@@ -224,7 +224,10 @@ requires contexts on its context members too (`CoreIrLowerKnown.fs`):
   captures nothing is a static closure over its lifted function (`KnownLambda`), and one that captures values is known
   as a function only (`KnownLambdaOver`), since its closure differs from call to call
   ([#1877](https://github.com/nanyx-lang/nanyx/issues/1877)). A `use` of a generic function, of a cell's value or of
-  any other expression leaves the member unknown.
+  any other expression leaves the member unknown. A `use l` of a name a lambda gives an instance, where nothing loaded
+  since the lambda's body began has shadowed it, changes nothing and is left out (`InferState.UnchangedLoads`), so a
+  lambda inside it calls the def's members as one that captures them does, known where they are
+  ([#4007](https://github.com/nanyx-lang/nanyx/issues/4007)).
 - A member that is a closure over a definition derived from the parts of a type, which requires contexts of its own,
   is known when every member of those contexts is known where the type checker found them, and the definition has no
   context variables (`KnownDerived`, `CoreIrLowerMembers.knownDerived`). `Iterable`'s `loop` for `Interval(int)` is
