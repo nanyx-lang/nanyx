@@ -104,7 +104,7 @@ temporaries (`CoreIrSimplify.withTemporaries`).
 ## Simplifying
 
 `CoreIrSimplify.simplify` walks a function's body with what is known about each variable at each point: the closure or
-tag its binding makes, or another variable's value it is given, and, inside a `match` arm, the tag the arm's pattern
+tag its binding makes, the literal it is bound to, or another variable's value it is given, and, inside a `match` arm, the tag the arm's pattern
 tests and the tags the arms before it tested and failed. From that:
 
 - **A call through a known closure** is a direct call of the lambda, with the closure as its environment, which the
@@ -117,6 +117,16 @@ tests and the tags the arms before it tested and failed. From that:
   lone parameter is a tuple takes the tuple's elements and makes the tuple of them, so `{ p -> p.0 }` and
   `{ (a, _) -> a }` allocate nothing (#1884). A record that is passed or read whole is left alone, since what it is
   passed to may write it, as a cell's or an `MList`'s helpers do.
+- **Constants.** A variable bound to a literal (an int, a sized integer or `char`, a `bool` or a string) is read as
+  that literal, so a parameter given one by the call it was inlined at needs no local. Then an operator whose operands
+  are literals is worked out (`CoreIrConstants.operator`): `not`, `and` and `or`, the comparisons, and `+`, `-`, `*`,
+  `//` and `%` on ints. One that would stop the program, an int that overflows or `//` and `%` by zero, is left to stop
+  it when it runs, and so is arithmetic on sized integers; floats are not literals in the core IR, so nothing is worked
+  out on them. An `if` on a known `bool` is the branch it takes. Two string literals joined by `++` are one literal,
+  already when `++` is lowered, so that a top-level value made of them is a literal and not built once (see
+  [memory management](memory-management.md)), and an interpolation whose holes are all known strings, `bool`s or ints
+  is a literal too, so `println(isVowel("A"))` writes the literal `"false\n"` and allocates nothing. Only what has no
+  effect is worked out: a call whose result is compared still runs, where it did.
 - **A `match` on known scrutinees** takes the arm they match, binding the names its patterns bind; an arm they cannot
   match is left out, and a scrutinee every arm matches whatever it is is no longer tested.
 - **The code after a branch** (an `if` or a `match`) that gives a tag in one of its branches is copied into each
@@ -127,7 +137,7 @@ tests and the tags the arms before it tested and failed. From that:
   the sizes of a chain's links, and which links read which variables, are worked out once for the chain
   (`ChainShape`), and the rest of the chain is copied only if the links that could change in a copy are big enough
   that the others, copied into every branch, fit the limit. The links that could change are those that read the
-  variable, or a variable such a link binds that something can be known of (not a number, string or `bool`), those
+  variable, or a variable such a link binds that a tag can tell something of (not a number, string or `bool`), those
   whose variable only they read, and those that give a variable another's value. Without this, a function with a long
   run of tags made and matched would take time that grows with the square of its length
   ([#1847](https://github.com/nanyx-lang/nanyx/issues/1847)).

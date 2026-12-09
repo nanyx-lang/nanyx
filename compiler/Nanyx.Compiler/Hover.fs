@@ -211,8 +211,9 @@ let fieldAt (result: CompileResult) (offset: int) : (Identifier * Ty option) opt
         read () |> Option.orElseWith declared
     | _ -> None
 
-/// The name an import lists at `offset`, `Shape` in `import shapes as shapes & (Shape, Logger)`, with its span.
-let private selectedNameAt (syntax: Module) (offset: int) : (Identifier * SourceSpan) option =
+/// Each name the imports of `syntax` list to bring in unqualified, `Shape` and `Logger` in
+/// `import shapes as shapes & (Shape, Logger)`, with its span.
+let internal selectedNames (syntax: Module) : (Identifier * SourceSpan) list =
     let rec items (module': Module) =
         module'
         |> List.collect (fun item ->
@@ -221,8 +222,11 @@ let private selectedNameAt (syntax: Module) (offset: int) : (Identifier * Source
             | Import imports -> imports
             | ReExport import -> [ import ]
             | _ -> [])
-    items syntax
-    |> List.tryPick (fun import -> import.Selection |> Option.defaultValue [] |> List.tryFind (fun (_, span) -> contains offset span))
+    items syntax |> List.collect (fun import -> import.Selection |> Option.defaultValue [])
+
+/// The name an import lists at `offset`, `Shape` in `import shapes as shapes & (Shape, Logger)`, with its span.
+let private selectedNameAt (syntax: Module) (offset: int) : (Identifier * SourceSpan) option =
+    selectedNames syntax |> List.tryFind (fun (_, span) -> contains offset span)
 
 /// The name at `offset` that an import of the module compiled as `file` lists to bring in unqualified, `Shape` in
 /// `import shapes as shapes & (Shape, Logger)`, with what it names in the imported module, a type, a context or a def,
@@ -239,8 +243,14 @@ let internal importedNameAt (file: string) (syntax: Module) (typed: TypedModule)
                     typed.ModuleNames |> Map.tryFind $"{symbol.Name}.{name}"
                 else None)
         let typeNamed () = typed.TypeDefs |> Map.tryFind name |> Option.bind _.Symbol
+        // An import with no alias, `import shapes as (area)`, brings the name in only as it is (#3978).
+        let unqualified () =
+            typed.ModuleNames
+            |> Map.tryFind name
+            |> Option.filter (fun id -> typed.Symbols |> Map.tryFind id |> Option.exists (fun symbol -> symbol.Declaration.File <> file))
         qualified
         |> Option.orElseWith typeNamed
+        |> Option.orElseWith unqualified
         |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id)
         |> Option.map (fun symbol -> symbol, span))
 

@@ -464,8 +464,7 @@
     i32.const 3
     i64.const 3
     call $__nanyx_tag_box_i64
-    local.set $__inlined2
-    local.get $__inlined2
+    local.tee $__inlined2
     i32.const 3
     i64.const 3
     call $__nanyx_tag_box_i64

@@ -71,3 +71,14 @@ def a =
 def b = a + 1
 """
     |> ignore
+
+[<Fact>]
+let ``A destructuring def that needs itself names what it binds, not its temporary`` () =
+    let errors =
+        errorsOf """
+module invalid
+
+def (a, b) = (b, 1)
+"""
+    Assert.Equal<(string * string * string) list>([ cycle, "b", "'b' needs its own value to be built" ], errors)
+    Assert.DoesNotContain(errors, fun (_, _, message) -> message.Contains "__tuple_")

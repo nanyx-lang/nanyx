@@ -47,4 +47,4 @@ let ``A parameter written wrong is reported as a defaulted parameter it most lik
 [<Fact>]
 let ``A missing field's error names only the fields without defaults`` () =
     let _, message, _ = onlyDiagnostic "type Options = (url: string, timeout: int = 30)\ndef a = Options(timeout = 5)\n"
-    Assert.Contains("has no 'url: string'", message)
+    Assert.Equal("Options(...) leaves out 'url', which has no default", message)

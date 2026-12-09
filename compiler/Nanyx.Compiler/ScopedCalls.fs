@@ -259,6 +259,46 @@ let private introducer (state: InferState) (resolve: Ty -> Ty) (call: Expression
             | _ -> None)
     cellUse |> Option.orElse (mentioning true) |> Option.orElse (mentioning false)
 
+/// Whether `ty` is the standard library's reference to one value, `MRef(a)`: a nominal type over a box (see `Boxes`),
+/// which its `get` reads.
+let private isReference (ty: Ty) =
+    match ty with
+    | TyNominal({ Home = StandardLibraryModule _ }, _, Boxes.BoxType _, _) -> true
+    | _ -> false
+
+/// The value the `memory` block `call` gives back, its last expression, with its type as `resolve` resolves it, when
+/// that is a value of a type in the block's scope `scope`, a reference or a type declared in `Memory`'s scope: not a
+/// lambda over a cell or a structure that holds one, which what it uses names (see `introducer`).
+let private escapingResult (state: InferState) (resolve: Ty -> Ty) (call: Expression) (scope: Ty) : (Expression * Ty) option =
+    match call.Kind with
+    | FunctionCall(_, _, [ Kind (Lambda(_, body, _)) ]) ->
+        let last =
+            match body.Kind with
+            | Block statements ->
+                match List.tryLast statements with
+                | Some { Kind = ExprStatement result } -> Some result
+                | _ -> None
+            | _ -> Some body
+        last
+        |> Option.bind (fun result -> state.ExprTypes |> Map.tryFind result.Id |> Option.map (fun ty -> result, resolve ty))
+        |> Option.filter (fun (_, ty) -> match ty with TyNominal _ -> mentions scope ty | _ -> false)
+    | _ -> None
+
+/// The error for a `memory` block `call` whose value, `result` of the type `ty`, is what leaves it: at `result`, naming
+/// its type, and saying to give back what it holds, with `MRef.get` for a reference that is named (#2894).
+let private resultEscape (state: InferState) (call: Expression) (result: Expression, ty: Ty) =
+    // A number literal in it is written as its default type, `MRef(int)`, which the rest of the def would make it.
+    let settled = NumericLiterals.settleWithin [ ty ] state
+    let typeText = Unifier.typeText state.TypeDefs (Unifier.applySolved (fst (Solving.solve settled.Constraints)) ty)
+    let what, instead =
+        match result.Kind, ty with
+        | IdentifierExpr name, TyNominal(nominal, _, _, _) when isReference ty -> $"'{name}'", $"return '{nominal.Name}.get({name})' instead"
+        | IdentifierExpr name, _ -> $"'{name}'", "return what it holds instead"
+        | _ -> "The block's value", "return what it holds instead"
+    Diagnostics.at DiagnosticCodes.ScopedContextEscapes result.Span
+        $"{what} has the type '{typeText}', which belongs to this 'memory' block, so it can't be given back from it: {instead}"
+    |> Diagnostics.withRelated call.Span "the block it belongs to"
+
 /// The error for the scoped context `context` of the call `call`, which is the context's escape: reported at what
 /// introduced it, `found`, with the call as a related span, or at the call.
 let private escape (call: Expression) (found: (Expression * string) option) (message: string -> string) =
@@ -300,6 +340,8 @@ let leave (call: Expression) (state: InferState) : InferState =
                     let found = introducer state resolve call scope declaredOutside
                     Some (escape call found (tasks (fun through ->
                         $"'{context}' of this '{callee}' call would reach outside it{through}, which is bound outside the call: only what is made inside the call can require it")))
+                elif mentions scope result && context = MemoryCells.context && (escapingResult state resolve call scope).IsSome then
+                    Some (resultEscape state call (escapingResult state resolve call scope).Value)
                 elif mentions scope result then
                     let found = introducer state resolve call scope (fun _ -> true)
                     let instead = if context = MemoryCells.context then ": return what the cells hold instead" else ""

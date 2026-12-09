@@ -17,7 +17,8 @@ command or group of commands. Consolo lists the commands in the order the compil
 `.csproj` lists the files that declare commands, in the help's order, after every other file; a new one goes in that
 list, and `HelpCommandTests.fs` checks the order. Each command's work is in a method that takes a `Shell` (`RunIn`,
 `CheckIn`, …), the directory and the streams it runs with, so the Wasm tests run commands in their own process. The exit
-codes are `UsageError` in `CliCommands.cs`, which keeps what the commands share, tested by `ExitCodeTests.fs`.
+codes are `UsageError` in `CliCommands.cs`, which keeps what the commands share, tested by `ExitCodeTests.fs`. Finding the
+package a command works on, and bringing its lockfile up to date, is in `CliPackageLookup.cs`, part of the same class.
 
 `run --check-memory` sets `WasmOptions.CheckMemory` (see [Memory management](./memory-management)), and the Wasm tests
 run every program this way, so a leak anywhere fails a test. `run --memory` does too, and then writes the report of
