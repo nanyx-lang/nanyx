@@ -54,6 +54,14 @@ export def Instant.scale: Time(int), int -> Time(int) = { time, times ->
   time * times
 }
 
+--| How many whole steps of `time` from `i` stay at or before `limit`, as [`int.stepsWithin`] counts
+  them in nanoseconds. `Instant`'s [`Offset`].
+export def Instant.stepsWithin
+  : Instant, Time(int), Instant -> int
+  = { Instant(nanos), time, Instant(limit) ->
+    int.stepsWithin(nanos, time // 1ns, limit)
+  }
+
 --| The time from `earlier` to `i`, exactly, as [`Instant.since`] gives it: `now() - start`.
 export def Instant.`-`: Instant, Instant -> Time(int) = { i, earlier ->
   Instant.since(i, earlier)

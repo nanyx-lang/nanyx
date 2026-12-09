@@ -101,6 +101,15 @@ def Instant.scale: Time(int), int -> Time(int)
 
 `time` taken `times` times: `time * times`.
 
+## `Instant.stepsWithin`
+
+```nanyx fragment
+def Instant.stepsWithin: Instant, Time(int), Instant -> int
+```
+
+How many whole steps of `time` from `i` stay at or before `limit`, as [`int.stepsWithin`](prelude-numbers#intstepswithin) counts
+them in nanoseconds. `Instant`'s `Offset`.
+
 ## `` Instant.`-` ``
 
 ```nanyx fragment
