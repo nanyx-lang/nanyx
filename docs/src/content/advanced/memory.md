@@ -117,6 +117,25 @@ def total = memory {
 
 A reference belongs to the `memory` block it was made in, as a cell does. `MRef` is declared `type MRef(a) = [Memory] private box(a)`, a type in `Memory`'s scope ([Types in a scope](./contexts#types-in-a-scope)), so making, reading or changing one requires the block's `Memory`, and neither it nor anything holding it can leave the block (NYX0233). A reference holds values of one type, so a def of one isn't generic, as a def of a function is: after `def r = MRef.new([])`, `MRef.set(r, [5])` makes `r` an `MRef(list(int))`, and reading it as a list of strings is an error. A reference has no `==`, order or hash, since what it holds changes, and no `toString`, since writing what it holds would read it without `Memory`: compare or write what `MRef.get` gives instead.
 
+A record field whose value changes is a reference: give the field the type `MRef(a)`, and make the record in the block, with `MRef.new` for that field. Every holder of the record sees what `MRef.set` changes through it:
+
+```nanyx
+import nanyx/memory
+
+type Account = (owner: string, balance: MRef(int))
+
+def deposit: [Memory] Account, int -> () = { account, amount ->
+  MRef.update(account.balance, { b -> b + amount })
+}
+
+def balance = memory {
+  def account = Account(owner = "Ada", balance = MRef.new(0))
+  deposit(account, 50)
+  deposit(account, 25)
+  MRef.get(account.balance) -- 75
+}
+```
+
 # Values cannot escape memory scope
 
 `Memory` is a _scoped_ context (`scoped context Memory = protected ()`): each `memory` call supplies an instance of its own, and everything that requires it belongs to that call. A cell's `Memory` is that of the block it is declared in, and so is that of every lambda that uses the cell. What the call gives back must not require it: giving back a lambda that uses one of the block's cells, or a structure that holds one, is an error (NYX0233), which names the cell:
@@ -284,12 +303,8 @@ A mutable array or slice has no `==`, order, hash or `toString`, as a reference 
 |---|---|
 | A local variable that changes, in one function | a `mut` cell |
 | A function that changes its caller's variable | a `mut` parameter, passed with `mut x` |
-| A cell held in a record or a list, or shared | `MRef` |
+| A record field that changes, or a cell held in a list or shared | `MRef` |
 | A stack, or a list that grows at the end | `MStack`, `MList` |
 | Elements changed by index | `MArray`, and `MSlice` for part of one |
 
 Each belongs to the `memory` block it was made in, so a function that uses any of them inside a `memory` block can still be pure from the outside: give back an immutable value, a list, an [`Array`](../stdlib/array) or what a cell holds.
-
-# Planned
-
-`mut` record fields are planned ([#1873](https://github.com/nanyx-lang/nanyx/issues/1873)).
