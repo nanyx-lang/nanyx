@@ -1,13 +1,13 @@
 /// How the WebAssembly runtime writes a float as text (`__nanyx_float_to_string`), and the arithmetic on big
 /// unsigned integers it needs to do that exactly.
 ///
-/// A finite float is written as the shortest decimal that reads back as the same `f64` (and an `F32` as the same
+/// A finite float is written as the shortest decimal that reads back as the same `f64` (and a `Float32` as the same
 /// `f32`, `__nanyx_f32_to_string`), found by Burger and
 /// Dybvig's free-format algorithm ("Printing Floating-Point Numbers Quickly and Accurately", 1996) on exact
 /// integers. Those integers are as large as 2^1080, so they are kept as big integers in a scratch block, a static one
 /// the module sets aside below its heap (`scratchBytes`), as wide as the float needs (#2310): a float near 1 takes a few
 /// limbs, and only the largest and smallest take all 40. The helpers are never re-entered, so one block serves them all.
-/// Each digit is estimated from the top limbs, and taken away in one pass. A whole number below 2^53 (2^24 for an `F32`)
+/// Each digit is estimated from the top limbs, and taken away in one pass. A whole number below 2^53 (2^24 for a `Float32`)
 /// is written from its integer, with no big integers: every integer there is a float, so its digits are the shortest.
 module internal Transpiler.Wasm.FloatText
 
@@ -383,7 +383,7 @@ let private f64 =
       MantissaBits = 52
       ExponentOffset = 1075 }
 
-/// An `F32`, an `f32`, whose bits are the low half of `$bits`.
+/// A `Float32`, an `f32`, whose bits are the low half of `$bits`.
 let private f32 =
     { Parameter = "f32"
       Bits = [ "local.get $value"; "i32.reinterpret_f32"; "i64.extend_i32_u" ]
@@ -1009,7 +1009,7 @@ let private floatToStringHelper (format: Format) (floatToString: string) (calls:
       "  i32.add"
       ")" ]
 
-/// The float-to-text helper, named `floatToString`, the `F32`-to-text one, named `f32ToString`, and the big-integer
+/// The float-to-text helper, named `floatToString`, the `Float32`-to-text one, named `f32ToString`, and the big-integer
 /// helpers they call, each as its lines.
 let helpers (floatToString: string) (f32ToString: string) (calls: Calls) =
     [ floatToString, floatToStringHelper f64 floatToString calls

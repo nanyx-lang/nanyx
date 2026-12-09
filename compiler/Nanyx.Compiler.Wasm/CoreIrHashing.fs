@@ -1,6 +1,6 @@
 /// The hash functions of a module: for each type the compiler's own `Hash` hashes (see `WellKnownContexts.hashing`),
 /// one that hashes a value of it by its structure, so that two values `==` finds equal by their structure have the same
-/// hash. Bools, unit and the sized integers narrower than 64 bits are their own hash, and so is an int (or a `U64`)
+/// hash. Bools, unit and the sized integers narrower than 64 bits are their own hash, and so is an int (or a `UInt64`)
 /// that fits 32 bits; a float is hashed by its bits, with `-0.0` as `0.0`; a string by its
 /// bytes (FNV-1a); records and tuples field by field, lists element by element, and tags by their code and then their
 /// payload, each part's hash folded into the whole's. Functions have no hash, and never reach here. A hash function
@@ -44,7 +44,7 @@ let private hashBody (tagId: string -> int option) (ty: IrType) : string list * 
     // The low half, with the high half folded in as far as it is not the low half's sign: an int that fits 32 bits is
     // its own hash.
     | IrInt
-    | IrSized NyxCompiler.SizedInteger.U64 ->
+    | IrSized NyxCompiler.SizedInteger.UInt64 ->
         [],
         [ "local.get $a"
           "i32.wrap_i64"

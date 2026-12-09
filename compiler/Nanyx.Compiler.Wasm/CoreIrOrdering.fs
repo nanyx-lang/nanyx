@@ -63,7 +63,7 @@ let private compareBody (tagId: string -> int option) (ty: IrType) : string list
     | IrUnit -> [], sign (both "i32.gt_s") (both "i32.lt_s")
     | IrFloat
     | IrF32 ->
-        // An `F32` is ordered as a float is, as an `f32`.
+        // A `Float32` is ordered as a float is, as an `f32`.
         let width = CoreIrLayout.valueType ty
         let isNaN var = [ $"local.get ${var}"; $"local.get ${var}"; $"{width}.ne" ]
         let floats instruction = [ "local.get $x"; "local.get $y"; instruction ]

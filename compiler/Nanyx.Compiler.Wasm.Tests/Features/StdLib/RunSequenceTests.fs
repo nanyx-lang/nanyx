@@ -15,11 +15,11 @@ println(seq[1..10] \seq.map { * 2 } \seq.toList)
 [<Fact>]
 let ``Run - a range of a number other than int counts with its next`` () =
     runSource """
-def U8.next: U8 -> #some(U8) | #last = { n -> #some(n + 1) }
+def UInt8.next: UInt8 -> #some(UInt8) | #last = { n -> #some(n + 1) }
 def float.next: float -> #some(float) | #last = { x -> #some(x + 1.0) }
-def bytes = { first: U8, last: U8 -> seq[first..last] }
-def sumBytes: seq(U8) -> U8 = { xs -> seq.fold(xs, 0, { a, b -> a + b }) }
-def countInts = { xs: seq(I64) -> seq.length(xs) }
+def bytes = { first: UInt8, last: UInt8 -> seq[first..last] }
+def sumBytes: seq(UInt8) -> UInt8 = { xs -> seq.fold(xs, 0, { a, b -> a + b }) }
+def countInts = { xs: seq(Int64) -> seq.length(xs) }
 
 println(seq[0.5..2.5] \seq.toList)
 println(bytes(250, 254) \seq.toList)

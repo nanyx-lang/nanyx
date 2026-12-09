@@ -24,7 +24,7 @@ export def run: [HostRuntime] (() -> a) -> () = { entry ->
       """@partial export module quiet.host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 
 def exitWith: [HostRuntime] () -> () = { -> procExit(7) }
 """ ]

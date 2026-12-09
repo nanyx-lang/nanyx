@@ -364,7 +364,7 @@ char itself, which [`char.toString`](prelude-chars#chartostring) makes a string:
 ## `string.toUtf8`
 
 ```nanyx fragment
-def string.toUtf8: string -> array(U8)
+def string.toUtf8: string -> array(UInt8)
 ```
 
 The bytes of `s`, its UTF-8 encoding, in order: `"aé" \toUtf8` is `[97, 195, 169]`. Stack-safe:
@@ -373,7 +373,7 @@ it works on a string of any length.
 ## `string.fromUtf8`
 
 ```nanyx fragment
-def string.fromUtf8: array(U8) -> #some(string) | #invalidUtf8
+def string.fromUtf8: array(UInt8) -> #some(string) | #invalidUtf8
 ```
 
 The string whose UTF-8 encoding is `bytes`: `string.fromUtf8([97, 195, 169])` is `#some("aé")`.

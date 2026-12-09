@@ -8,17 +8,17 @@ open Transpiler.Wasm.WatText
 /// How a value of the program's is written in memory: the WebAssembly value type it is held in, and how many bytes of
 /// it are written (see `CoreIrLayout.storage`).
 type Storage =
-    /// An `i32` in 4 bytes: a pointer, a code, a bool, an `I32` or a `U32`.
+    /// An `i32` in 4 bytes: a pointer, a code, a bool, an `Int32` or a `UInt32`.
     | Word
-    /// An `i64` in 8 bytes: an int or a `U64`.
+    /// An `i64` in 8 bytes: an int or a `UInt64`.
     | Wide
-    /// The low byte of an `i32`: an `I8` or a `U8`.
+    /// The low byte of an `i32`: an `Int8` or a `UInt8`.
     | Byte
-    /// The low 2 bytes of an `i32`: an `I16` or a `U16`.
+    /// The low 2 bytes of an `i32`: an `Int16` or a `UInt16`.
     | Half
     /// An `f64` in 8 bytes: a float.
     | Double
-    /// An `f32` in 4 bytes: an `F32`.
+    /// An `f32` in 4 bytes: a `Float32`.
     | Single
 
     /// The WebAssembly value type the value is held in, in locals and on the stack.
@@ -110,7 +110,7 @@ module Helpers =
     /// Not a helper: the hash intrinsic, which calls the hash function of its operand's type (see `CoreIrHashing`).
     let valueHash = NyxCompiler.Intrinsics.hash
     let floatToString = "__nanyx_float_to_string"
-    /// An `F32` is written as text by a helper of its own.
+    /// A `Float32` is written as text by a helper of its own.
     let f32ToString = "__nanyx_f32_to_string"
     let writeStderr = NyxCompiler.Intrinsics.writeStderr
     let exit = NyxCompiler.Intrinsics.exit
@@ -782,7 +782,7 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "    end"
             "  end"
             ")" ]
-      // A new string holding the bytes of an array of `U8`s, which are one each after its length (see
+      // A new string holding the bytes of an array of `UInt8`s, which are one each after its length (see
       // `CoreIrLayout.arrayElementOffset`), copied at once.
       Helpers.stringFromBytes,
       lines
@@ -990,7 +990,7 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "    i32.load"
             "  end"
             ")" ]
-      // Formats a float, or an `F32`, as the shortest decimal that reads back as the same value (see
+      // Formats a float, or a `Float32`, as the shortest decimal that reads back as the same value (see
       // `FloatText`).
       yield!
           FloatText.helpers
@@ -1346,7 +1346,7 @@ let hostStateSize = 4096
 /// Where the newline byte `dbg` writes after its value lives, below the string literals.
 let dbgStrNewlineOffset = 224
 
-/// What the helpers that write a float or an `F32` as text call.
+/// What the helpers that write a float or a `Float32` as text call.
 let private floatTextDependencies =
     [ Helpers.newObject
       Helpers.copyBytes

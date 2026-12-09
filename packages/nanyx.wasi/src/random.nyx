@@ -4,7 +4,7 @@ export module random
 import nanyx/host
 
 @extern("wasi:random/random@0.3.0", "get-random-u64")
-def getRandomU64: [HostRuntime] () -> I64
+def getRandomU64: [HostRuntime] () -> Int64
 
 --| 64 bits from the host's random source.
 export def bits: [HostRuntime] () -> int = { _ ->
