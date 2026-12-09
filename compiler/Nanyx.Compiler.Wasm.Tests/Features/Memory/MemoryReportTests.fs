@@ -59,17 +59,17 @@ def main = {
 """
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal("ab\n", outcome.StandardOutput.ReplaceLineEndings "\n")
-    // `letter`, which calls itself, is not inlined, so the strings are joined when the program runs (two literals would
-    // be joined when it is compiled). Two strings of two and three bytes, each with a count and a length before it, and
-    // each rounded up to 12 bytes.
+    // `letter`, which calls itself, is not inlined, so the line is built when the program runs (literals alone would be
+    // joined when it is compiled). The join and the newline are one string of three bytes, built at once (#3654), with a
+    // count and a length before it, rounded up to 12 bytes.
     Assert.Equal(
         """Memory
-  allocations        2
-  frees              2
+  allocations        1
+  frees              1
   live at exit       0
   reused in place    0
-  bytes allocated    24
-  peak live bytes    24
+  bytes allocated    12
+  peak live bytes    12
 """,
         outcome.StandardError.ReplaceLineEndings("\n").Substring(0, outcome.StandardError.ReplaceLineEndings("\n").IndexOf "  peak heap"))
     Assert.Matches(@"  peak heap +[\d,]+ bytes \(1 page\)\n$", outcome.StandardError.ReplaceLineEndings "\n")

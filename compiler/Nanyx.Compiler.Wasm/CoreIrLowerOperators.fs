@@ -19,7 +19,23 @@ type OperatorTools =
       /// Lowers an expression in tail position, adapted to the type it is given.
       Branch: Scope -> Expression -> IrType -> Expr
       /// Binds a value to a temporary, and passes it on as an atom.
-      BindTemp: Expr -> (Atom -> Expr) -> Expr }
+      BindTemp: Expr -> (Atom -> Expr) -> Expr
+      /// Lowers an expression to a value that is not a `Let`, and passes that on.
+      Complex: Scope -> Expression -> (Expr -> Expr) -> Expr }
+
+/// The operands of a chain of `++` on strings, `"a" ++ s ++ "b"`, in order, whichever way it groups.
+let rec private joinedStrings (tools: OperatorTools) (expr: Expression) : Expression list =
+    match expr.Kind with
+    | BinaryOp("++", _, left, right) when tools.TypeOf left = IrString -> joinedStrings tools left @ joinedStrings tools right
+    | _ -> [ expr ]
+
+/// Whether lowering `expr`, a `++`, stores its operands in locals: a chain of `++` on strings with an operand that isn't
+/// a literal is an interpolated string, which holds its holes in them.
+let storesHoles (tools: OperatorTools) (expr: Expression) =
+    match expr.Kind with
+    | BinaryOp("++", _, left, _) when tools.TypeOf left = IrString ->
+        joinedStrings tools expr |> List.exists (fun operand -> match operand.Kind with LiteralExpr(StringLit _) -> false | _ -> true)
+    | _ -> false
 
 /// The binary operator `op` on `left` and `right`, at `expr`.
 let binaryOp (tools: OperatorTools) (scope: Scope) (expr: Expression) (op: string) (left: Expression) (right: Expression) (k: Expr -> Expr) : Expr =
@@ -38,20 +54,26 @@ let binaryOp (tools: OperatorTools) (scope: Scope) (expr: Expression) (op: strin
                 | head :: others -> build others (fun inner -> tools.BindTemp inner (fun cell -> k (cons head cell)))
                 | [] -> cannot "an empty list in front of ++"
             build (List.take items.Length atoms) k)
+    | "++", _, _ when tools.TypeOf left = IrString ->
+        // A chain of `++` on strings is the interpolated string of its operands (#3654): the literals its text, the
+        // rest its holes, each evaluated once, left to right, and the string built with one allocation. One of
+        // literals alone is a literal, so that a top-level value made of them is inlined where it is read rather than
+        // built once (see `CoreIrCachedValues.isCached`).
+        let literal (operand: Expression) =
+            match operand.Kind with
+            | LiteralExpr(StringLit value) -> Some value
+            | _ -> None
+        let operands = joinedStrings tools expr
+        match operands |> List.map literal with
+        | texts when texts |> List.forall Option.isSome -> k (Expr.make (Atom(AString(texts |> List.choose id |> String.concat ""))) IrString)
+        | _ ->
+            let parts = operands |> List.map (fun operand -> match literal operand with Some text -> StringText text | None -> StringExpr operand)
+            tools.Complex scope { expr with Kind = InterpolatedString parts } k
     | "++", _, _ ->
-        // Joining strings or lists: a runtime helper for each.
-        let helper =
-            match tools.TypeOf left with
-            | IrString -> Helpers.stringConcat
-            | IrList _ -> Helpers.listConcat
-            | other -> cannot $"the operator `++` on a value of type '{IrType.show other}'"
-        let ty = tools.TypeOf expr
-        // Two string literals are joined here, so that a top-level value made of them is a literal, which is inlined
-        // where it is read rather than built once (see `CoreIrCachedValues.isCached`).
-        tools.Atoms scope [ left; right ] (fun atoms ->
-            match CoreIrConstants.joined helper atoms with
-            | Some joined -> k (Expr.make (Atom joined) ty)
-            | None -> k (Expr.make (CallRuntime(helper, atoms, true)) ty))
+        // Joining lists: a runtime helper.
+        match tools.TypeOf left with
+        | IrList _ -> tools.Atoms scope [ left; right ] (fun atoms -> k (Expr.make (CallRuntime(Helpers.listConcat, atoms, true)) (tools.TypeOf expr)))
+        | other -> cannot $"the operator `++` on a value of type '{IrType.show other}'"
     | ("==" | "!="), _, _ when (match tools.TypeOf left with
                                 | IrString | IrTags _ | IrRecord _ | IrList _ | IrRecursive _ -> true
                                 | _ -> false) ->

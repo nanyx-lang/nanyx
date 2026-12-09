@@ -387,6 +387,7 @@
     <Compile Include="Features\Strings\StringBuildTests.fs" />
     <Compile Include="Features\Strings\StringLayoutTests.fs" />
     <Compile Include="Features\Strings\StaticTextTests.fs" />
+    <Compile Include="Features\Strings\JoinChainTests.fs" />
     <Compile Include="Features\Strings\RunGraphemeBreakTests.fs" />
     <Compile Include="Features\Strings\RunGraphemeTests.fs" />
     <Compile Include="Features\Tags\RunTagTests.fs" />

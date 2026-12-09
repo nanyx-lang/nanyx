@@ -9,7 +9,8 @@ open Parser.Program
 /// so on. Such an operand is lowered whole into one temporary (see `Atoms`). What it finds of each expression it looks
 /// at is kept in `found`, so that asking it of each operand of a long chain in turn looks at each part of the chain
 /// once (#2351). `callStores` says it of a call the syntax alone can't tell of: one through a function value whose
-/// type holds boxes, which holds its arguments in locals (see `CallValue`).
+/// type holds boxes, which holds its arguments in locals (see `CallValue`), and a `++`, which joins strings as an
+/// interpolated string does (see `CoreIrLowerOperators.storesHoles`).
 let rec storesBeforeValue (callStores: Expression -> bool) (found: System.Collections.Generic.Dictionary<Expression, bool>) (expr: Expression) =
     match found.TryGetValue expr with
     | true, stores -> stores
@@ -25,6 +26,7 @@ and private storesBeforeValueOf callStores found (expr: Expression) =
     | Block _
     | ExpressionKind.Match _ -> true
     | IfExpr(cond, _, _) -> storesBeforeValue cond
+    | BinaryOp("++", _, left, right) -> callStores expr || storesBeforeValue left || storesBeforeValue right
     | BinaryOp(_, _, left, right) -> storesBeforeValue left || storesBeforeValue right
     // `dbg` holds its value in a local while it prints it, a `for` loop stores its elements, and a `while` loop's
     // condition and body run again each time round.

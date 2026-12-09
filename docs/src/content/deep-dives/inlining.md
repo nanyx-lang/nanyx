@@ -122,11 +122,16 @@ tests and the tags the arms before it tested and failed. From that:
   are literals is worked out (`CoreIrConstants.operator`): `not`, `and` and `or`, the comparisons, and `+`, `-`, `*`,
   `//` and `%` on ints. One that would stop the program, an int that overflows or `//` and `%` by zero, is left to stop
   it when it runs, and so is arithmetic on sized integers; floats are not literals in the core IR, so nothing is worked
-  out on them. An `if` on a known `bool` is the branch it takes. Two string literals joined by `++` are one literal,
+  out on them. An `if` on a known `bool` is the branch it takes. String literals joined by `++` are one literal,
   already when `++` is lowered, so that a top-level value made of them is a literal and not built once (see
   [memory management](memory-management.md)), and an interpolation whose holes are all known strings, `bool`s or ints
   is a literal too, so `println(isVowel("A"))` writes the literal `"false\n"` and allocates nothing. Only what has no
   effect is worked out: a call whose result is compared still runs, where it did.
+- **Strings built in one.** A string hole of an interpolation that reads a string built by another, read nowhere
+  else, takes that one's parts in its place, so the other is never built (`Built`): `println(n)`, which is
+  `write("{toString(n)}\n")` once `toString` is inlined, builds its line, the number and the newline, with one
+  allocation. The parts' holes read variables that no other shares a local with and that nothing assigns, so they
+  still hold their values where the string is built, and a variable a debug build's probe writes is left as it is.
 - **A `match` on known scrutinees** takes the arm they match, binding the names its patterns bind; an arm they cannot
   match is left out, and a scrutinee every arm matches whatever it is is no longer tested.
 - **The code after a branch** (an `if` or a `match`) that gives a tag in one of its branches is copied into each

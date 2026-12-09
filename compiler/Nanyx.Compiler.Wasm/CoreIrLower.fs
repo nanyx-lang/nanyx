@@ -1009,6 +1009,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                     | IrFunction(input, _, _, _), [ _ ] -> (IrType.tupleElements input).IsSome
                     | _ -> false
                 value |> Option.exists (fun var -> CoreIrLowerBoxes.holdsBox var.Type || tupleNotNamed var)
+            | BinaryOp("++", _, _, _) -> CoreIrLowerOperators.storesHoles this.OperatorTools call
             | _ -> false
         let rec go (acc: Atom list) (remaining: (Expression * IrType option) list) =
             match remaining with
@@ -1231,7 +1232,8 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         { TypeOf = tyOf
           Atoms = this.Atoms
           Branch = this.Branch
-          BindTemp = bindTemp }
+          BindTemp = bindTemp
+          Complex = this.Complex }
 
     /// What lowering a `match` needs from this function's lowering (see `CoreIrLowerMatch`).
     member private this.MatchTools : CoreIrLowerMatch.MatchTools =

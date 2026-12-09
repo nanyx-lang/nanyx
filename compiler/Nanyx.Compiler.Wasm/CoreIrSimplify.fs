@@ -39,6 +39,10 @@ type private Fact =
     | NotTags of Set<string>
     /// A literal (see `CoreIrConstants.isConstant`), which reads of the variable are replaced with.
     | Constant of Atom
+    /// A string an `Interpolate` of these parts builds, read nowhere but in a hole of another, which takes the parts in
+    /// its place (#3654). Each hole of the parts reads a variable that no other shares a local with and nothing assigns,
+    /// so it still holds its value where the other string is built.
+    | Built of InterpolationPart list
 
 /// Whether a value matches a pattern, as far as is known.
 type private Decision =
@@ -326,6 +330,8 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
     // The variables a debug build's probes write (see `CoreIrProbes`), which are not read as the literals they are bound
     // to: a probe reads none of its locals, so a local whose reads were all literals would go, and the debugger with it.
     let probed = HashSet<int>()
+    // How often each variable is read.
+    let readCounts = reads f.Body
     let mutable changed = false
     // Whether the code after a branch is being tried in each branch, inside which it is not tried again.
     let mutable trying = false
@@ -414,12 +420,19 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         | MakeTag(name, payload) -> Some(Tag(name, known payload))
         | MakeRecord fields when not (usedWhole.Contains var.Id) -> Some(Record(fields |> List.map (snd >> known)))
         | Atom atom -> factOf facts atom
+        | Interpolate parts when
+            (match readCounts.TryGetValue var.Id with | true, 1 -> true | _ -> false)
+            && parts |> List.forall (function
+                | Hole(hole, _) -> not (assigned.Contains hole.Id) && (match bound.TryGetValue((hole.Kind, hole.Name)) with | true, 1 -> true | _ -> false)
+                | Text _ -> true)
+            ->
+            Some(Built parts)
         | _ -> None
 
     /// `facts` with what is known about `var` added, unless something assigns it.
     let learn (var: Var) (fact: Fact option) (facts: Map<int, Fact>) =
         match fact with
-        | Some(Constant _) when probed.Contains var.Id -> facts
+        | Some(Constant _ | Built _) when probed.Contains var.Id -> facts
         | Some fact when not (assigned.Contains var.Id) -> facts.Add(var.Id, fact)
         | _ -> facts
 
@@ -765,6 +778,26 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
             | MakeList items -> MakeList(atoms items)
             | MakeClosure(name, arity, captured) -> MakeClosure(name, arity, atoms captured)
             | Interpolate parts ->
+                // A string hole that reads a string built from parts of its own reads them in its place.
+                let parts =
+                    parts
+                    |> List.collect (fun part ->
+                        match part with
+                        | Hole(var, HoleString) ->
+                            match facts.TryFind var.Id with
+                            | Some(Built inner) -> replaced <- true; inner
+                            | _ -> [ part ]
+                        | _ -> [ part ])
+                // Text next to text is one piece.
+                let parts =
+                    parts
+                    |> List.fold
+                        (fun merged part ->
+                            match part, merged with
+                            | Text text, Text before :: rest -> replaced <- true; Text(before + text) :: rest
+                            | _ -> part :: merged)
+                        []
+                    |> List.rev
                 let shown =
                     parts
                     |> List.map (fun part ->
