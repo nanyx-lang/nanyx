@@ -309,7 +309,8 @@ let private copyOut (calls: Calls) (source: string list) (length: string list) =
       "local.set $cursor" ]
 
 // Writes the `width` bytes of the constant `value` at `$cursor` with one store of `store`, and moves the cursor
-// past them. The store may write zeros beyond them, which the terminator or the next byte overwrites.
+// past them. The store may write zeros beyond them, which the next byte overwrites, or which are left past the text's
+// length, inside its block.
 let private putWord (store: string) (value: string) (width: int) =
     [ "local.get $cursor"
       value
@@ -942,7 +943,7 @@ let private floatToStringHelper (format: Format) (floatToString: string) (calls:
           |> List.map (fun local -> $"  (local ${local})")
       yield! indent "  " format.Bits
       "  local.set $bits"
-      "  ;; a string of a sign and up to 24 characters with a terminator; $base is its length"
+      "  ;; a string of a sign and up to 24 characters, with room for a store to write past them; $base is its length"
       "  i32.const 32"
       "  i32.const 0"
       $"  call ${calls.NewObject}"
@@ -1003,9 +1004,6 @@ let private floatToStringHelper (format: Format) (floatToString: string) (calls:
       "  i32.add"
       "  i32.sub"
       "  i32.store"
-      "  local.get $cursor"
-      "  i32.const 0"
-      "  i32.store8"
       "  local.get $base"
       "  i32.const 4"
       "  i32.add"

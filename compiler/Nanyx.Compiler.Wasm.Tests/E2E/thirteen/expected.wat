@@ -481,26 +481,9 @@
     i32.load
   )
   (func $__nanyx_string_alloc (param $len i32) (result i32)
-    (local $s i32)
     local.get $len
-    i32.const -2
-    i32.gt_u
-    if
-      i32.const -1
-      call $__nanyx_alloc
-      drop
-    end
-    local.get $len
-    i32.const 1
-    i32.add
     local.get $len
     call $__nanyx_new_object
-    local.tee $s
-    local.get $len
-    i32.add
-    i32.const 0
-    i32.store8
-    local.get $s
   )
   (func $__nanyx_record_set (param $base i32) (param $value i32) (param $offset i32) (result i32)
     local.get $base
@@ -753,17 +736,17 @@
     local.get $end
   )
 
-  (data (i32.const 256) "\00\00\00\00\00\00\00\00\00\00\00\00")
-  (data (i32.const 268) "\00\00\00\00\04\00\00\00[9] \00\00\00\00")
-  (data (i32.const 284) "\00\00\00\00\05\00\00\00[10] \00\00\00")
-  (data (i32.const 300) "\00\00\00\00\05\00\00\00[11] \00\00\00")
-  (data (i32.const 316) "\00\00\00\00\05\00\00\00Alice\00\00\00")
-  (data (i32.const 332) "\00\00\00\00\02\00\00\0030\00\00")
-  (data (i32.const 344) "\00\00\00\00\03\00\00\00Bob\00")
-  (data (i32.const 356) "\00\00\00\00\02\00\00\0025\00\00")
+  (data (i32.const 256) "\00\00\00\00\00\00\00\00")
+  (data (i32.const 264) "\00\00\00\00\04\00\00\00[9] ")
+  (data (i32.const 276) "\00\00\00\00\05\00\00\00[10] \00\00\00")
+  (data (i32.const 292) "\00\00\00\00\05\00\00\00[11] \00\00\00")
+  (data (i32.const 308) "\00\00\00\00\05\00\00\00Alice\00\00\00")
+  (data (i32.const 324) "\00\00\00\00\02\00\00\0030\00\00")
+  (data (i32.const 336) "\00\00\00\00\03\00\00\00Bob\00")
+  (data (i32.const 348) "\00\00\00\00\02\00\00\0025\00\00")
 
   (func $printPerson (param $p i32) (result i32) (local $__dbg_value_1_i64 i64) (local $__dbg_value_2_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32)
-    i32.const 276
+    i32.const 272
     local.get $p
     i32.load offset=8
     call $__nanyx_dup_string
@@ -778,7 +761,7 @@
     local.get $p
     i64.load
     local.set $__dbg_value_1_i64
-    i32.const 292
+    i32.const 284
     i32.const 0
     local.set $__interp_len
     local.get $__dbg_value_1_i64
@@ -802,7 +785,7 @@
     local.get $p
     i64.load offset=12
     local.set $__dbg_value_2_i64
-    i32.const 308
+    i32.const 300
     i32.const 0
     local.set $__interp_len
     local.get $__dbg_value_2_i64
@@ -834,14 +817,13 @@
     i64.const 30
     i32.const 0
     call $__nanyx_record_set_i64
-    i32.const 324
+    i32.const 316
     i32.const 8
     call $__nanyx_record_set
     i64.const 100
     i32.const 12
     call $__nanyx_record_set_i64
-    local.set $p
-    local.get $p
+    local.tee $p
       i32.load offset=8
         local.set $__field_name_15
     local.get $p
@@ -870,7 +852,7 @@
       i32.const 0
       local.set $__reuse_1
     end
-    i32.const 276
+    i32.const 272
     local.get $__field_name_15
     local.tee $__owned_1
     call $__nanyx_string_quote
@@ -880,15 +862,15 @@
     call $dbg_str
     local.get $__owned_0
     call $__nanyx_drop_string
-    i32.const 292
-    i32.const 340
+    i32.const 284
+    i32.const 332
     local.tee $__owned_2
     call $dbg_str
     local.get $__owned_2
     call $__nanyx_drop_string
     local.get $__field_score_16_i64
     local.set $__dbg_value_2__in1_i64
-    i32.const 308
+    i32.const 300
     i32.const 0
     local.set $__interp_len
     local.get $__dbg_value_2__in1_i64
@@ -916,14 +898,14 @@
     i64.const 25
     i32.const 0
     call $__nanyx_record_set_i64
-    i32.const 352
+    i32.const 344
     i32.const 8
     call $__nanyx_record_set
     i64.const 80
     i32.const 12
     call $__nanyx_record_set_i64
     local.set $p2
-    i32.const 276
+    i32.const 272
     local.get $p2
     i32.load offset=8
     call $__nanyx_dup_string
@@ -935,8 +917,8 @@
     call $dbg_str
     local.get $__owned_4
     call $__nanyx_drop_string
-    i32.const 292
-    i32.const 364
+    i32.const 284
+    i32.const 356
     local.tee $__owned_6
     call $dbg_str
     local.get $__owned_6
@@ -946,7 +928,7 @@
     local.get $p2
     call $__nanyx_drop_rec_age_int_name_string_score_int
     local.set $__dbg_value_2__in2_i64
-    i32.const 308
+    i32.const 300
     i32.const 0
     local.set $__interp_len
     local.get $__dbg_value_2__in2_i64

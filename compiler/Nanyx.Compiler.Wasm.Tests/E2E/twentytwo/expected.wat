@@ -481,26 +481,9 @@
     i32.load
   )
   (func $__nanyx_string_alloc (param $len i32) (result i32)
-    (local $s i32)
     local.get $len
-    i32.const -2
-    i32.gt_u
-    if
-      i32.const -1
-      call $__nanyx_alloc
-      drop
-    end
-    local.get $len
-    i32.const 1
-    i32.add
     local.get $len
     call $__nanyx_new_object
-    local.tee $s
-    local.get $len
-    i32.add
-    i32.const 0
-    i32.store8
-    local.get $s
   )
   (func $__nanyx_escape_byte (param $c i32) (result i32)
     local.get $c
@@ -634,11 +617,11 @@
     local.get $out
   )
 
-  (data (i32.const 256) "\00\00\00\00\00\00\00\00\00\00\00\00")
-  (data (i32.const 268) "\00\00\00\00\04\00\00\00[2] \00\00\00\00")
-  (data (i32.const 284) "\00\00\00\00\02\00\00\0042\00\00")
-  (data (i32.const 296) "\00\00\00\00\04\00\00\00[3] \00\00\00\00")
-  (data (i32.const 312) "\00\00\00\00\0b\00\00\00Hello world\00")
+  (data (i32.const 256) "\00\00\00\00\00\00\00\00")
+  (data (i32.const 264) "\00\00\00\00\04\00\00\00[2] ")
+  (data (i32.const 276) "\00\00\00\00\02\00\00\0042\00\00")
+  (data (i32.const 288) "\00\00\00\00\04\00\00\00[3] ")
+  (data (i32.const 300) "\00\00\00\00\0b\00\00\00Hello world\00")
 
   (func $__nanyx_drop_string (param $p i32)
     ;; string
@@ -665,14 +648,14 @@
   )
 
   (func $__nanyx_start (local $__owned_0 i32) (local $__owned_1 i32)
-    i32.const 276
-    i32.const 292
+    i32.const 272
+    i32.const 284
     local.tee $__owned_0
     call $dbg_str
     local.get $__owned_0
     call $__nanyx_drop_string
-    i32.const 304
-    i32.const 320
+    i32.const 296
+    i32.const 308
     call $__nanyx_string_quote
     local.tee $__owned_1
     call $dbg_str

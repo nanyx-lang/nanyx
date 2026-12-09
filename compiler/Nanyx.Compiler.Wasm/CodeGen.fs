@@ -232,9 +232,9 @@ let private buildStringLiteralMap (literals: string list) =
             let bytes = Encoding.UTF8.GetBytes value
             let countBytes = BitConverter.GetBytes 0
             let lengthBytes = BitConverter.GetBytes bytes.Length
-            let unpadded = countBytes.Length + lengthBytes.Length + bytes.Length + 1
+            let unpadded = countBytes.Length + lengthBytes.Length + bytes.Length
             let padding = Array.zeroCreate ((4 - unpadded % 4) % 4)
-            let dataBytes = Array.concat [ countBytes; lengthBytes; bytes; [| 0uy |]; padding ]
+            let dataBytes = Array.concat [ countBytes; lengthBytes; bytes; padding ]
             let currentOffset = offset
             offset <- offset + dataBytes.Length
             value, currentOffset, dataBytes)
