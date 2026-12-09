@@ -2,7 +2,7 @@
   connects, writes and reads through it, so it can be an ordinary package that runs under any host
   that provides `Tcp`.
 
-  A connection carries bytes, `Array(U8)`, in both directions: [`write`] sends them, and [`read`]
+  A connection carries bytes, `Array(UInt8)`, in both directions: [`write`] sends them, and [`read`]
   gives up to as many as it is asked for of what has arrived, waiting until something has, and no
   bytes once the other end has closed the connection. A text protocol turns its text into bytes with
   `string.toUtf8`, and bytes back into text with `string.fromUtf8`. What arrives comes in pieces of
@@ -38,10 +38,10 @@ export context Tcp = (
   --| Opens a connection to `port` on `host`, waiting until it is open.
   openConnection: [Async] (string, int) -> #some(Connection) | TcpError
   --| Writes `bytes` to `connection`, waiting until they are sent.
-  writeBytes: [Async] (Connection, Array(U8)) -> #ok | TcpError
+  writeBytes: [Async] (Connection, Array(UInt8)) -> #ok | TcpError
   --| Up to `max` bytes of what has arrived on `connection`, waiting until something has: none once
     the other end has closed it.
-  readBytes: [Async] (Connection, int) -> #some(Array(U8)) | TcpError
+  readBytes: [Async] (Connection, int) -> #some(Array(UInt8)) | TcpError
   --| Closes `connection`.
   closeConnection: Connection -> ()
 )
@@ -53,16 +53,18 @@ export def connect: [Async, Tcp] string, int -> #some(Connection) | TcpError = {
 }
 
 --| Writes `bytes` to `connection`, and gives `#ok` once they are sent.
-export def write: [Async, Tcp] Connection, Array(U8) -> #ok | TcpError = { connection, bytes ->
+export def write: [Async, Tcp] Connection, Array(UInt8) -> #ok | TcpError = { connection, bytes ->
   writeBytes(connection, bytes)
 }
 
 --| Up to `max` bytes of what has arrived on `connection`, once something has: no bytes once the
   other end has closed it. What arrives comes in pieces of any size, so a reply may take more than
   one read.
-export def read: [Async, Tcp] Connection, int -> #some(Array(U8)) | TcpError = { connection, max ->
-  readBytes(connection, max)
-}
+export def read
+  : [Async, Tcp] Connection, int -> #some(Array(UInt8)) | TcpError
+  = { connection, max ->
+    readBytes(connection, max)
+  }
 
 --| Closes `connection`. A read or a write on it afterwards fails.
 export def close: [Tcp] Connection -> () = { connection ->
@@ -74,9 +76,9 @@ export def close: [Tcp] Connection -> () = { connection ->
   port, and each write on it is passed to `answer`, whose bytes the reads that follow give, up to as
   many as each read asks for. A read with nothing left to give gives no bytes, as when the other end
   has closed the connection.
-export def fake: [c] ([c] Array(U8) -> Array(U8)), ([c, Tcp] () -> a) -> a = { answer, body ->
+export def fake: [c] ([c] Array(UInt8) -> Array(UInt8)), ([c, Tcp] () -> a) -> a = { answer, body ->
   memory {
-    mut waiting: map(int, Array(U8)) = map.fromList([])
+    mut waiting: map(int, Array(UInt8)) = map.fromList([])
     mut opened = 0
 
     use Tcp(

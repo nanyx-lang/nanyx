@@ -24,14 +24,14 @@ for [0, 9, 10, 99, 100, -1, -9, -10] | n -> println("{n}: {size(n)}")
 [<Fact>]
 let ``Run - a range pattern on an unsigned sized integer compares without its sign`` () =
     let source = """
-def half: U8 -> string = { b ->
+def half: UInt8 -> string = { b ->
   match b
     | 0..<128 -> "low"
     | _ -> "high"
 }
 
-def low: U8 = 127
-def high: U8 = 200
+def low: UInt8 = 127
+def high: UInt8 = 200
 
 println(half(low))
 println(half(high))
@@ -67,13 +67,13 @@ def f: int -> string = { n ->
     | _ -> "other"
 }
 
-def g: U8 -> string = { n ->
+def g: UInt8 -> string = { n ->
   match n
     | 0..<0 -> "empty"
     | _ -> "other"
 }
 
-def three: U8 = 3
+def three: UInt8 = 3
 
 println(f(0))
 println(f(-9223372036854775808))

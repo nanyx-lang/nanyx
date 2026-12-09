@@ -87,7 +87,7 @@ export context Offset(a) = (
   requires `Add(a)`, `Sub(a)` or `Negate(a)`: a `Num` has every member they have.
 
   `x / y` divides with a fraction, and gives a `fraction`, the type's associated type: `float` for
-  `int`, the sized integers and `float`, and `F32` for `F32`, so `7 / 2` is 3.5. `x // y` divides
+  `int`, the sized integers and `float`, and `Float32` for `Float32`, so `7 / 2` is 3.5. `x // y` divides
   and rounds down, toward negative infinity, and `x % y` is what is left, with the sign of `y`, so
   `x == (x // y) * y + x % y`: `-7 // 2` is -4 and `-7 % 2` is 1. `isInteger` says which `a` is:
   `true` for an integer type, so `x ** -1` stops the program on one.

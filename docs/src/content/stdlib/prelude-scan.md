@@ -64,61 +64,61 @@ def int.tryScan: string, string -> #some(int) | #badScan(BadScan)
 `int.tryScan("0xff", "#x")` is `#some(255)`, and `int.tryScan("1,234", ",")` is `#some(1234)`.
 Text `spec` doesn't write that way is `#badScan` (see [`Scan`](#scan)).
 
-## `I8.tryScan`
+## `Int8.tryScan`
 
 ```nanyx fragment
-def I8.tryScan: string, string -> #some(I8) | #badScan(BadScan)
+def Int8.tryScan: string, string -> #some(Int8) | #badScan(BadScan)
 ```
 
-`text` read as the `I8` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
+`text` read as the `Int8` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
 
-## `I16.tryScan`
+## `Int16.tryScan`
 
 ```nanyx fragment
-def I16.tryScan: string, string -> #some(I16) | #badScan(BadScan)
+def Int16.tryScan: string, string -> #some(Int16) | #badScan(BadScan)
 ```
 
-`text` read as the `I16` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
+`text` read as the `Int16` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
 
-## `I32.tryScan`
+## `Int32.tryScan`
 
 ```nanyx fragment
-def I32.tryScan: string, string -> #some(I32) | #badScan(BadScan)
+def Int32.tryScan: string, string -> #some(Int32) | #badScan(BadScan)
 ```
 
-`text` read as the `I32` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
+`text` read as the `Int32` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
 
-## `U8.tryScan`
+## `UInt8.tryScan`
 
 ```nanyx fragment
-def U8.tryScan: string, string -> #some(U8) | #badScan(BadScan)
+def UInt8.tryScan: string, string -> #some(UInt8) | #badScan(BadScan)
 ```
 
-`text` read as the `U8` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
+`text` read as the `UInt8` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
 
-## `U16.tryScan`
+## `UInt16.tryScan`
 
 ```nanyx fragment
-def U16.tryScan: string, string -> #some(U16) | #badScan(BadScan)
+def UInt16.tryScan: string, string -> #some(UInt16) | #badScan(BadScan)
 ```
 
-`text` read as the `U16` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
+`text` read as the `UInt16` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
 
-## `U32.tryScan`
+## `UInt32.tryScan`
 
 ```nanyx fragment
-def U32.tryScan: string, string -> #some(U32) | #badScan(BadScan)
+def UInt32.tryScan: string, string -> #some(UInt32) | #badScan(BadScan)
 ```
 
-`text` read as the `U32` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
+`text` read as the `UInt32` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)).
 
-## `U64.tryScan`
+## `UInt64.tryScan`
 
 ```nanyx fragment
-def U64.tryScan: string, string -> #some(U64) | #badScan(BadScan)
+def UInt64.tryScan: string, string -> #some(UInt64) | #badScan(BadScan)
 ```
 
-`text` read as the `U64` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)), up to the
+`text` read as the `UInt64` `spec` writes it as, as an `int` is (see [`int.tryScan`](#inttryscan)), up to the
 largest `int`.
 
 ## `float.tryScan`
@@ -133,13 +133,13 @@ def float.tryScan: string, string -> #some(float) | #badScan(BadScan)
 was written, since a precision rounds. Text `spec` doesn't write that way is `#badScan` (see
 [`Scan`](#scan)).
 
-## `F32.tryScan`
+## `Float32.tryScan`
 
 ```nanyx fragment
-def F32.tryScan: string, string -> #some(F32) | #badScan(BadScan)
+def Float32.tryScan: string, string -> #some(Float32) | #badScan(BadScan)
 ```
 
-`text` read as the `F32` `spec` writes it as, as a `float` is (see [`float.tryScan`](#floattryscan)).
+`text` read as the `Float32` `spec` writes it as, as a `float` is (see [`float.tryScan`](#floattryscan)).
 
 ## `string.tryScan`
 

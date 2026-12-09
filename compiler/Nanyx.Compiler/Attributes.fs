@@ -43,7 +43,7 @@ module Attributes =
 
     /// The number types a measured value is stored as, which a def marked `@keepsDimension` takes and gives.
     let private numberTypes =
-        set ([ "int"; "float"; F32.name ] @ (SizedInteger.all |> List.map SizedInteger.name))
+        set ([ "int"; "float"; Float32.name ] @ (SizedInteger.all |> List.map SizedInteger.name))
 
     /// The error for `@keepsDimension`, written at `span`, on the def `name` whose written type is `typeOpt`, if that is
     /// not a conversion of a number to another number type, `int -> float`, perhaps with more parameters after the

@@ -15,14 +15,14 @@ let private sayBack (line: string) = Some $"you said: {line}"
 let private talking (port: int) =
     $"""import nanyx/tcp as tcp & (Connection, Tcp)
 
-def textOf: Array(U8) -> string = {{ bytes ->
+def textOf: Array(UInt8) -> string = {{ bytes ->
   match string.fromUtf8(bytes)
     | #some(text) -> text
     | #invalidUtf8 -> "?"
 }}
 
 --| The line `connection` gives, after `kept`, the bytes read before.
-def lineFrom: [Async, Tcp] Connection, Array(U8) -> string = {{ connection, kept ->
+def lineFrom: [Async, Tcp] Connection, Array(UInt8) -> string = {{ connection, kept ->
   if string.contains(textOf(kept), "\n") then textOf(kept) else
     match tcp.read(connection, 3)
       | #some(more) ->

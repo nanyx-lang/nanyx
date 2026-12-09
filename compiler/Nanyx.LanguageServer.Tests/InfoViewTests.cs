@@ -860,7 +860,7 @@ public sealed class InfoViewTests : LanguageServerTestBase
         var onInt = await InfoViewAt(uri, 4, 8);
         Assert.Equal(("type", "type int"), (onInt.Scopes[0].Kind, onInt.Scopes[0].Heading));
         var builtIn = Assert.Single(Section(onInt, "type", "definition"));
-        Assert.Equal("type int = I64", builtIn.Text);
+        Assert.Equal("type int = Int64", builtIn.Text);
         Assert.False(string.IsNullOrEmpty(builtIn.Documentation));
     }
 

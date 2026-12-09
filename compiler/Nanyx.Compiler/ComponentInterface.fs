@@ -185,18 +185,18 @@ module ComponentInterface =
         | TyPrimitive "bool" -> Ok WitType.Bool
         | TyPrimitive "int" -> Ok WitType.S64
         | TyPrimitive "float" -> Ok WitType.F64
-        | TyPrimitive "F32" -> Ok WitType.F32
+        | Float32Type -> Ok WitType.F32
         | TyPrimitive "string" -> Ok WitType.String
         | SizedIntegerType integer ->
             Ok (
                 match integer with
-                | SizedInteger.I8 -> WitType.S8
-                | SizedInteger.I16 -> WitType.S16
-                | SizedInteger.I32 -> WitType.S32
-                | SizedInteger.U8 -> WitType.U8
-                | SizedInteger.U16 -> WitType.U16
-                | SizedInteger.U32 -> WitType.U32
-                | SizedInteger.U64 -> WitType.U64)
+                | SizedInteger.Int8 -> WitType.S8
+                | SizedInteger.Int16 -> WitType.S16
+                | SizedInteger.Int32 -> WitType.S32
+                | SizedInteger.UInt8 -> WitType.U8
+                | SizedInteger.UInt16 -> WitType.U16
+                | SizedInteger.UInt32 -> WitType.U32
+                | SizedInteger.UInt64 -> WitType.U64)
         | TyFunc _ -> Error (Never("a function", "pass the values it would compute instead"))
         | TyContexts _ -> Error (Never("a context", "pass the values it would give instead"))
         | TyRecursive _

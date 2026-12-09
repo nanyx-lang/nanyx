@@ -275,91 +275,91 @@ def scanSized
       | #badScan(bad) -> #badScan(bad)
   }
 
---| `text` read as the `I8` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
-export def I8.tryScan: string, string -> #some(I8) | #badScan(BadScan) = { text, spec ->
-  def low = I8.toInt(I8.minValue)
-  def high = I8.toInt(I8.maxValue)
+--| `text` read as the `Int8` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def Int8.tryScan: string, string -> #some(Int8) | #badScan(BadScan) = { text, spec ->
+  def low = Int8.toInt(Int8.minValue)
+  def high = Int8.toInt(Int8.maxValue)
 
   scanPadded(
-    { trim -> mapSome(scanSized(text, spec, "I8", low, high, trim), I8.fromInt) }
+    { trim -> mapSome(scanSized(text, spec, "Int8", low, high, trim), Int8.fromInt) }
     text
     spec
-    "I8"
+    "Int8"
   )
 }
 
---| `text` read as the `I16` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
-export def I16.tryScan: string, string -> #some(I16) | #badScan(BadScan) = { text, spec ->
-  def low = I16.toInt(I16.minValue)
-  def high = I16.toInt(I16.maxValue)
+--| `text` read as the `Int16` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def Int16.tryScan: string, string -> #some(Int16) | #badScan(BadScan) = { text, spec ->
+  def low = Int16.toInt(Int16.minValue)
+  def high = Int16.toInt(Int16.maxValue)
 
   scanPadded(
-    { trim -> mapSome(scanSized(text, spec, "I16", low, high, trim), I16.fromInt) }
+    { trim -> mapSome(scanSized(text, spec, "Int16", low, high, trim), Int16.fromInt) }
     text
     spec
-    "I16"
+    "Int16"
   )
 }
 
---| `text` read as the `I32` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
-export def I32.tryScan: string, string -> #some(I32) | #badScan(BadScan) = { text, spec ->
-  def low = I32.toInt(I32.minValue)
-  def high = I32.toInt(I32.maxValue)
+--| `text` read as the `Int32` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def Int32.tryScan: string, string -> #some(Int32) | #badScan(BadScan) = { text, spec ->
+  def low = Int32.toInt(Int32.minValue)
+  def high = Int32.toInt(Int32.maxValue)
 
   scanPadded(
-    { trim -> mapSome(scanSized(text, spec, "I32", low, high, trim), I32.fromInt) }
+    { trim -> mapSome(scanSized(text, spec, "Int32", low, high, trim), Int32.fromInt) }
     text
     spec
-    "I32"
+    "Int32"
   )
 }
 
---| `text` read as the `U8` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
-export def U8.tryScan: string, string -> #some(U8) | #badScan(BadScan) = { text, spec ->
-  def high = U8.toInt(U8.maxValue)
+--| `text` read as the `UInt8` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def UInt8.tryScan: string, string -> #some(UInt8) | #badScan(BadScan) = { text, spec ->
+  def high = UInt8.toInt(UInt8.maxValue)
 
   scanPadded(
-    { trim -> mapSome(scanSized(text, spec, "U8", 0, high, trim), U8.fromInt) }
+    { trim -> mapSome(scanSized(text, spec, "UInt8", 0, high, trim), UInt8.fromInt) }
     text
     spec
-    "U8"
+    "UInt8"
   )
 }
 
---| `text` read as the `U16` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
-export def U16.tryScan: string, string -> #some(U16) | #badScan(BadScan) = { text, spec ->
-  def high = U16.toInt(U16.maxValue)
+--| `text` read as the `UInt16` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def UInt16.tryScan: string, string -> #some(UInt16) | #badScan(BadScan) = { text, spec ->
+  def high = UInt16.toInt(UInt16.maxValue)
 
   scanPadded(
-    { trim -> mapSome(scanSized(text, spec, "U16", 0, high, trim), U16.fromInt) }
+    { trim -> mapSome(scanSized(text, spec, "UInt16", 0, high, trim), UInt16.fromInt) }
     text
     spec
-    "U16"
+    "UInt16"
   )
 }
 
---| `text` read as the `U32` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
-export def U32.tryScan: string, string -> #some(U32) | #badScan(BadScan) = { text, spec ->
-  def high = U32.toInt(U32.maxValue)
+--| `text` read as the `UInt32` `spec` writes it as, as an `int` is (see [`int.tryScan`]).
+export def UInt32.tryScan: string, string -> #some(UInt32) | #badScan(BadScan) = { text, spec ->
+  def high = UInt32.toInt(UInt32.maxValue)
 
   scanPadded(
-    { trim -> mapSome(scanSized(text, spec, "U32", 0, high, trim), U32.fromInt) }
+    { trim -> mapSome(scanSized(text, spec, "UInt32", 0, high, trim), UInt32.fromInt) }
     text
     spec
-    "U32"
+    "UInt32"
   )
 }
 
---| `text` read as the `U64` `spec` writes it as, as an `int` is (see [`int.tryScan`]), up to the
+--| `text` read as the `UInt64` `spec` writes it as, as an `int` is (see [`int.tryScan`]), up to the
   largest `int`.
-export def U64.tryScan: string, string -> #some(U64) | #badScan(BadScan) = { text, spec ->
+export def UInt64.tryScan: string, string -> #some(UInt64) | #badScan(BadScan) = { text, spec ->
   def high = 9_223_372_036_854_775_807
 
   scanPadded(
-    { trim -> mapSome(scanSized(text, spec, "U64", 0, high, trim), U64.fromInt) }
+    { trim -> mapSome(scanSized(text, spec, "UInt64", 0, high, trim), UInt64.fromInt) }
     text
     spec
-    "U64"
+    "UInt64"
   )
 }
 
@@ -387,13 +387,13 @@ export def float.tryScan: string, string -> #some(float) | #badScan(BadScan) = {
   scanPadded({ trimDigits -> scanFloat(text, spec, "float", trimDigits) }, text, spec, "float")
 }
 
---| `text` read as the `F32` `spec` writes it as, as a `float` is (see [`float.tryScan`]).
-export def F32.tryScan: string, string -> #some(F32) | #badScan(BadScan) = { text, spec ->
+--| `text` read as the `Float32` `spec` writes it as, as a `float` is (see [`float.tryScan`]).
+export def Float32.tryScan: string, string -> #some(Float32) | #badScan(BadScan) = { text, spec ->
   scanPadded(
-    { trim -> mapSome(scanFloat(text, spec, "F32", trim), float.toF32) }
+    { trim -> mapSome(scanFloat(text, spec, "Float32", trim), float.toFloat32) }
     text
     spec
-    "F32"
+    "Float32"
   )
 }
 
