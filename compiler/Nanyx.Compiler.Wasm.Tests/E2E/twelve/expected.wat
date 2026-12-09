@@ -659,7 +659,7 @@
   )
   (export "main" (func $main))
 
-  (func $__nanyx_drop_tags_last_some_U32 (param $p i32)
+  (func $__nanyx_drop_tags_last_some_UInt32 (param $p i32)
     ;; #last | #some(UInt32)
     local.get $p
     i32.const 1
@@ -679,7 +679,7 @@
     end
   )
 
-  (func $__nanyx_dup_tags_last_some_U32 (param $p i32) (result i32)
+  (func $__nanyx_dup_tags_last_some_UInt32 (param $p i32) (result i32)
     block $shared
       local.get $p
       i32.const 1
@@ -693,7 +693,7 @@
     local.get $p
   )
 
-  (func $__nanyx_drop_tags_some_U32 (param $p i32)
+  (func $__nanyx_drop_tags_some_UInt32 (param $p i32)
     ;; #some(UInt32)
     local.get $p
     i32.const 1
@@ -713,7 +713,7 @@
     end
   )
 
-  (func $__nanyx_dup_tags_some_U32 (param $p i32) (result i32)
+  (func $__nanyx_dup_tags_some_UInt32 (param $p i32) (result i32)
     block $shared
       local.get $p
       i32.const 1

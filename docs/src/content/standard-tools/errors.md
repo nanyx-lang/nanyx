@@ -3449,7 +3449,7 @@ had before it was spelled out, `I8` to `U64`, `F32` or `F64`, rather than `Int8`
 The former names will be the error [`NYX0114`](#nyx0114-not-a-built-in-type) in a later release.
 
 ```nanyx
-def small: U8 = 200  -- warning NYX0338: 'U8' is the former name of 'UInt8', and will be an error: write 'UInt8'
+def small: U8 = 200 -- warning NYX0338: 'U8' is the former name of 'UInt8', and will be an error: write 'UInt8'
 ```
 
 To fix it, write the type's name, which the warning's fix does.
