@@ -104,7 +104,8 @@ To fix it, check the path given to the command, which is read from the directory
 # NYX0003: Import not found
 
 An import names a file or a module that does not exist. For a file-path import, the path is read from the importing
-file's directory, and `.nyx` is added to it.
+file's directory, and `.nyx` is added to it. The error names the whole path of the file it looked for, as
+`/work/app/helpers.nyx`.
 
 ```nanyx
 import "./helpers" as helpers  -- error NYX0003: There is no file at this path, which is read from the importing file's directory
