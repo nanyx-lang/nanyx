@@ -158,6 +158,8 @@ and internal destructuringDefinition (c: Cursor) (start: int) : Statement list =
             | Reported _ -> raise NoMatch)
     match pattern.Kind with
     | IdentifierPattern _ -> raise NoMatch
+    // `def f(a) = …` is a function written as a header, which `nameAndType` reports (#4021).
+    | RecordPattern(typeName, _) when System.Char.IsLower(typeName, typeName.LastIndexOf '.' + 1) -> raise NoMatch
     | _ -> ()
     if not (c.Is Equals) then raise NoMatch
     let value = defValue c
@@ -399,6 +401,10 @@ and internal nameAndType (c: Cursor) : Identifier * SourceSpan * TypeExpr option
         match c.Token with
         | Some token -> c.ReportFound token "Expected a name after `def`"
         | None -> raise NoMatch
+    // `def f(a) = …`, a function written as a name with parameters, as other languages write one: a lowercase name is no
+    // type's, so it can't be a destructuring def's pattern (#4021).
+    if first.IsSome && c.Adjacent && c.Is LeftParen && System.Char.IsLower(parts[parts.Count - 1], 0) then
+        functionHeader c start (String.concat "." parts)
     let nameSpan = c.SpanFrom start
     // A def with nothing after its name on the line is a declaration with no type, which the type checker reports.
     let lineEnds = c.Is EndOfFile || (c.Token.IsNone || not c.OnSameLine) && not (c.Is Colon || c.Is Equals)
@@ -413,6 +419,55 @@ and internal nameAndType (c: Cursor) : Identifier * SourceSpan * TypeExpr option
         let operators = binaryOperators |> List.filter (fun op -> isDefinableOperator op.Text) |> List.map (fun op -> $"`{op.Text}`")
         c.Report operatorAt $"""`{last}` is not one of Nanyx's operators, so it cannot be defined: the operators are {String.concat ", " operators}"""
     String.concat "." parts, nameSpan, defType c
+
+/// The error for `def f(a: int) = a + 1`, from `start`, with the cursor at the `(` after the name `name`: a function is
+/// a lambda a `def` binds, so the error shows it written so, `def f = { a: int -> a + 1 }`, with the value written on the
+/// line, or `...` for one on the lines after it. Nothing is reported when what follows is not parameters and an `=`.
+and private functionHeader (c: Cursor) (start: int) (name: Identifier) : unit =
+    let header =
+        c.Attempt(fun () ->
+            c.Expect LeftParen |> ignore
+            let parameters = ResizeArray<string>()
+            let mutable parameterStart = -1
+            let mutable depth = 0
+            let close finish =
+                if parameterStart >= 0 then parameters.Add(c.Source.Substring(parameterStart, finish - parameterStart).Trim())
+                parameterStart <- -1
+            while depth >= 0 do
+                match c.Token with
+                | None -> raise NoMatch
+                | Some token when token.Kind = EndOfFile -> raise NoMatch
+                | Some token ->
+                    match token.Kind with
+                    | RightParen when depth = 0 ->
+                        close c.LastEnd
+                        depth <- -1
+                    | Comma when depth = 0 ->
+                        close c.LastEnd
+                        c.Take() |> ignore
+                    | _ ->
+                        if parameterStart < 0 then parameterStart <- token.Start
+                        if token.Kind = LeftParen then depth <- depth + 1
+                        elif token.Kind = RightParen then depth <- depth - 1
+                        c.Take() |> ignore
+            c.Expect RightParen |> ignore
+            let headerEnd = c.LastEnd
+            c.Expect Equals |> ignore
+            List.ofSeq parameters, headerEnd, c.LastEnd)
+    match header with
+    | Some (parameters, headerEnd, equalsEnd) ->
+        let lineEnd =
+            match c.Source.IndexOf('\n', equalsEnd) with
+            | -1 -> c.Source.Length
+            | index -> index
+        let written = c.Source.Substring(equalsEnd, lineEnd - equalsEnd).Trim()
+        let body =
+            if written = "" || written.StartsWith "--" then "..."
+            elif written.StartsWith "{" && written.EndsWith "}" then written.Substring(1, written.Length - 2).Trim()
+            else written
+        let arrow = if parameters.IsEmpty then "->" else String.concat ", " parameters + " ->"
+        c.ReportBetween start headerEnd $"A function is a lambda that a `def` binds, not a name with parameters: write `def {name} = {{ {arrow} {body} }}`"
+    | None -> ()
 
 /// `= value` after a def's name and type: on the line, or at the start of a line indented further than the def's. The
 /// value is an indented block on the lines after it, or what is on the line.

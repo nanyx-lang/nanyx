@@ -91,6 +91,13 @@ def x = 10
 x = 20  -- error NYX0001: A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`
 ```
 
+A def written as a function header, as other languages write a function, says how to write it: a function is a lambda
+that a `def` binds.
+
+```nanyx
+def f(a: int) = a + 1  -- error NYX0001: A function is a lambda that a `def` binds, not a name with parameters: write `def f = { a: int -> a + 1 }`
+```
+
 To fix it, write what the message says is expected. When the position is at the end of the file, a bracket or brace
 is usually left open further up. To give a name a new value, bind a new name with `def`, or, inside a `memory` block,
 make it a cell with `mut` and change it with `:=` ([Memory](../advanced/memory)).
