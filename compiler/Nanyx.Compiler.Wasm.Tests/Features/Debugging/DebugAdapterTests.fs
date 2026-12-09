@@ -14,6 +14,7 @@ open Nanyx.Runtime
 open Nanyx.Runtime.Debugging
 open Nanyx.Runtime.Recording
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// A package's program for a session: its build's entry, the package's root, which its files are named from, and how an

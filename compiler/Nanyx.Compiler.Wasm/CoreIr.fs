@@ -9,7 +9,7 @@ open NyxCompiler
 /// A concrete type. There are no type variables: a generic function is only ever lowered at concrete types.
 type IrType =
     | IrInt
-    /// A sized integer other than `int`: a `U64` is held in an `i64`, and any other in an `i32`, sign-extended or
+    /// A sized integer other than `int`: a `UInt64` is held in an `i64`, and any other in an `i32`, sign-extended or
     /// zero-extended from its width as it is signed or not (see `CoreIrLayout`).
     | IrSized of SizedInteger
     | IrBool
@@ -17,7 +17,7 @@ type IrType =
     | IrString
     /// A float: an `f64`, on the heap only as a part of something else.
     | IrFloat
-    /// An `F32`: an `f32`, on the heap only as a part of something else.
+    /// A `Float32`: an `f32`, on the heap only as a part of something else.
     | IrF32
     /// A value of no known type, because of an error deferred to run time (a debug build of a module with errors).
     | IrError
@@ -90,7 +90,7 @@ type Var =
 type Atom =
     | AVar of Var
     | AInt of int64
-    /// A sized integer constant, in its bits: a `U64` past the largest `int` is negative here.
+    /// A sized integer constant, in its bits: a `UInt64` past the largest `int` is negative here.
     | ASized of SizedInteger * int64
     | ABool of bool
     | AUnit
@@ -115,7 +115,7 @@ type ClosureEntry =
 type PrimOp =
     /// An operator on ints or booleans: `+`, `==`, `and`, ...
     | Binary of string
-    /// An operator on floats or on `F32`s, on their values.
+    /// An operator on floats or on `Float32`s, on their values.
     | FloatBinary of string
     | Not
 
@@ -227,7 +227,7 @@ and ExprKind =
     /// written (`[main.nyx:12] `), then a newline, on the program's stderr, or wherever the runtime's `nanyx:debug`
     /// `dbg` puts it (see `CoreIrEmit`). It is unit.
     | Dbg of site: DbgSite * text: Atom
-    /// A float constant: an `f64`, or an `f32` where the expression is an `F32`.
+    /// A float constant: an `f64`, or an `f32` where the expression is a `Float32`.
     | FloatConstant of float
     /// An error deferred to run time, or a crash: writes these messages to stderr and ends the program, with a trap in
     /// `Helpers.crashed`, from which the runtime reports the stack. One that is deferred, an error the compiler found,
@@ -396,7 +396,7 @@ and Pattern =
     /// An integer from the first to the second, both included, in the bits it is held in: a range pattern, `| 1..9 ->`,
     /// or `| 0..<10 ->` with its end less one.
     | PIntRange of int64 * int64
-    /// A float equal to this literal, compared in the width the value is held in: an `f32` for an `F32`.
+    /// A float equal to this literal, compared in the width the value is held in: an `f32` for a `Float32`.
     | PFloat of float
     | PBool of bool
     /// A tag, and the pattern its payload must match if it has one.
@@ -472,10 +472,10 @@ module IrType =
         | IrRecursive(selected, _) -> replaceAt 0 bodies.[selected]
         | _ -> ty
 
-    /// Whether a value of `ty` is a floating-point number: a float or an `F32`.
+    /// Whether a value of `ty` is a floating-point number: a float or a `Float32`.
     let isFloat (ty: IrType) = ty = IrFloat || ty = IrF32
 
-    /// Whether a value of `ty` is a number: an int, a sized integer, a float or an `F32`.
+    /// Whether a value of `ty` is a number: an int, a sized integer, a float or a `Float32`.
     let isNumber (ty: IrType) =
         match ty with
         | IrInt | IrSized _ | IrFloat | IrF32 -> true
@@ -593,7 +593,7 @@ module IrType =
         | IrUnit -> "unit"
         | IrString -> "string"
         | IrFloat -> "float"
-        | IrF32 -> "F32"
+        | IrF32 -> Float32.name
         | IrError -> "?error"
         | IrBox -> "box"
         | IrTags tags ->
@@ -652,7 +652,7 @@ module IrType =
             $"mu{selected}_{hash:x16}"
         | _ -> show ty
 
-/// The bits an integer constant is held in: its low 64, so that a `U64` past the largest `int` is negative.
+/// The bits an integer constant is held in: its low 64, so that a `UInt64` past the largest `int` is negative.
 let intBits (value: bigint) : int64 = int64 (uint64 (value &&& ((1I <<< 64) - 1I)))
 
 /// The integer constant `value` as an atom of the type `ty` it is written at: a sized integer's, or else an int's.

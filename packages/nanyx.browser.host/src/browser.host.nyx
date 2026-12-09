@@ -59,100 +59,100 @@ import (
 )
 
 @extern("nanyx:browser", "render")
-def pageRender: [HostRuntime] I32, I32 -> ()
+def pageRender: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:browser", "wait")
-def pageWait: [HostRuntime] I32 -> ()
+def pageWait: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:browser", "nextEvent")
-def pageNextEvent: [HostRuntime] () -> I32
+def pageNextEvent: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "taskFinished")
-def pageTaskFinished: [HostRuntime] I32 -> ()
+def pageTaskFinished: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:browser", "finishedTask")
-def pageFinishedTask: [HostRuntime] () -> I32
+def pageFinishedTask: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "fetchStart")
-def fetchStart: [HostRuntime] I32, I32 -> I32
+def fetchStart: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("nanyx:browser", "fetchPoll")
-def fetchPoll: [HostRuntime] I32, I32 -> I32
+def fetchPoll: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("nanyx:browser", "fetchForget")
-def fetchForget: [HostRuntime] I32 -> ()
+def fetchForget: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:browser", "fetchReceive")
-def fetchReceive: [HostRuntime] I32 -> ()
+def fetchReceive: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:browser", "eventScope")
-def pageEventScope: [HostRuntime] () -> I32
+def pageEventScope: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "eventTextLength")
-def pageEventTextLength: [HostRuntime] () -> I32
+def pageEventTextLength: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "takeEventText")
-def pageTakeEventText: [HostRuntime] I32 -> ()
+def pageTakeEventText: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:browser", "randomBits")
-def randomBits: [HostRuntime] () -> I64
+def randomBits: [HostRuntime] () -> Int64
 
 @extern("nanyx:browser", "now")
-def pageNow: [HostRuntime] () -> I64
+def pageNow: [HostRuntime] () -> Int64
 
 @extern("nanyx:browser", "development")
-def pageDevelopment: [HostRuntime] () -> I32
+def pageDevelopment: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "nextCommand")
-def pageNextCommand: [HostRuntime] () -> I32
+def pageNextCommand: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "commandStep")
-def pageCommandStep: [HostRuntime] () -> I32
+def pageCommandStep: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "answerCommand")
-def pageAnswerCommand: [HostRuntime] I32, I32 -> ()
+def pageAnswerCommand: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:browser", "note")
-def pageNote: [HostRuntime] I32, I32 -> ()
+def pageNote: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:browser", "paused")
-def pagePaused: [HostRuntime] I32 -> ()
+def pagePaused: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:browser", "answersBegin")
 def pageAnswersBegin: [HostRuntime] () -> ()
 
 @extern("nanyx:browser", "answered")
-def pageAnswered: [HostRuntime] I32, I32 -> ()
+def pageAnswered: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:browser", "answersEnd")
-def pageAnswersEnd: [HostRuntime] () -> I32
+def pageAnswersEnd: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "takeKept")
-def pageTakeKept: [HostRuntime] I32 -> ()
+def pageTakeKept: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:browser", "rawAnswers")
-def pageRawAnswers: [HostRuntime] () -> I32
+def pageRawAnswers: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "carried")
-def pageCarried: [HostRuntime] () -> I32
+def pageCarried: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "replayBegin")
-def pageReplayBegin: [HostRuntime] I32, I32 -> ()
+def pageReplayBegin: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:browser", "replayEnd")
-def pageReplayEnd: [HostRuntime] () -> I32
+def pageReplayEnd: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "replaying")
-def pageReplaying: [HostRuntime] () -> I32
+def pageReplaying: [HostRuntime] () -> Int32
 
 @extern("nanyx:browser", "reloaded")
-def pageReloaded: [HostRuntime] I32, I32 -> ()
+def pageReloaded: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:browser", "clockTicks")
-def pageClockTicks: [HostRuntime] () -> I64
+def pageClockTicks: [HostRuntime] () -> Int64
 
 @extern("nanyx:browser", "ticks")
-def pageTicks: [HostRuntime] () -> I64
+def pageTicks: [HostRuntime] () -> Int64
 
 --| What `update` starts work with, by calling [`later`]: work that runs as a task while the app goes
   on, whose result is a message, which comes to `update` once it is done, as a handler's message
@@ -178,7 +178,7 @@ context Finished(a) = (
 --| Waits until the page has answered the request of `handle`, while the program's other tasks run,
   and gives the answer's length, with its kind at `kind`; or -1, without waiting for the answer,
   once the task is cancelled.
-def answerOf: [Async, HostRuntime] I32, I32 -> I32 = { handle, kind ->
+def answerOf: [Async, HostRuntime] Int32, Int32 -> Int32 = { handle, kind ->
   def length = fetchPoll(handle, kind)
 
   if length >= 0 or cancelled() then length else
@@ -187,7 +187,7 @@ def answerOf: [Async, HostRuntime] I32, I32 -> I32 = { handle, kind ->
 }
 
 --| The answer the page kept, `length` bytes long, of the kind written at `kind`, which it frees.
-def answered: [HostRuntime] I32, I32 -> #some(Response) | HttpError = { kind, length ->
+def answered: [HostRuntime] Int32, Int32 -> #some(Response) | HttpError = { kind, length ->
   def buffer = allocate(length + 1)
   fetchReceive(buffer)
   def answer = stringAt(buffer, length)
@@ -230,7 +230,7 @@ def sleepUntil: [Async, HostRuntime] int -> () = { deadline ->
   def left = deadline - pageTicks()
 
   if left <= 0 or cancelled() then () else
-    match int.toI32(left)
+    match int.toInt32(left)
       | #some(timeout) -> waitOnHost(pageWait, timeout)
       | #outOfRange -> waitOnHost(pageWait, 2_000_000_000)
 
@@ -657,10 +657,10 @@ def nextInput
   : [Async, HostRuntime, Finished(a)]
     bool, bool, list(Handler(a)), map(string, Drawn(a)) -> Input(a)
   = { development, paused, handlers, drawn ->
-    def code = if development then I32.toInt(pageNextCommand()) else -1
+    def code = if development then Int32.toInt(pageNextCommand()) else -1
 
     if code >= 0 then
-      match commandOf(code, I32.toInt(pageCommandStep()))
+      match commandOf(code, Int32.toInt(pageCommandStep()))
         | #some(command) -> #command(command)
         | #unknown ->
           answerPage("There is no command {code}")
@@ -678,9 +678,9 @@ def nextInput
             waitOnHost(pageWait, -1)
             nextInput(development, paused, handlers, drawn)
           else
-            def inScope = handlersIn(I32.toInt(pageEventScope()), handlers, drawn)
+            def inScope = handlersIn(Int32.toInt(pageEventScope()), handlers, drawn)
 
-            match list.at(inScope, I32.toInt(number))
+            match list.at(inScope, Int32.toInt(number))
               | #some(#click(message)) -> #message(message)
               | #some(#pointerDown(message)) -> #message(message)
               | #some(#pointerUp(message)) -> #message(message)
@@ -887,7 +887,7 @@ def tellAnswer: [HostRuntime] string -> () = { text ->
 }
 
 --| The text the worker kept last, `length` bytes long.
-def keptText: [HostRuntime] I32 -> string = { length ->
+def keptText: [HostRuntime] Int32 -> string = { length ->
   def buffer = allocate(length + 1)
   pageTakeKept(buffer)
   def text = stringAt(buffer, length)
@@ -1215,14 +1215,14 @@ export def run
       -- A replay starts no task: the messages the tasks gave are in the timeline, replayed in turn.
       use Later(
         startLater = { work ->
-          if pageReplaying() == I32.fromInt(0) then
+          if pageReplaying() == Int32.fromInt(0) then
             def number = started
             started := started + 1
 
             def task = Async.start(
               {
                 def message = work()
-                pageTaskFinished(I32.fromInt(number))
+                pageTaskFinished(Int32.fromInt(number))
                 message
               }
             )
@@ -1233,7 +1233,7 @@ export def run
 
       use Finished(
         finishedMessage = { _ ->
-          def number = I32.toInt(pageFinishedTask())
+          def number = Int32.toInt(pageFinishedTask())
 
           match list.find(pending, { (each, _) -> each == number })
             | #some(_, task) ->
@@ -1243,7 +1243,7 @@ export def run
         }
       )
 
-      def development = pageDevelopment() != I32.fromInt(0)
+      def development = pageDevelopment() != Int32.fromInt(0)
 
       def types = Types(
         models = typeOfValue(app.init)

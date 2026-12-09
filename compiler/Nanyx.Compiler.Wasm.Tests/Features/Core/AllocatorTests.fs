@@ -4,6 +4,7 @@ open System
 open Wasmtime
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 
 /// The allocator's `alloc` and `free`, instantiated on Wasmtime, together with the block size `alloc` recorded (its size
 /// word without the bits that say whether it and the block before it are free).

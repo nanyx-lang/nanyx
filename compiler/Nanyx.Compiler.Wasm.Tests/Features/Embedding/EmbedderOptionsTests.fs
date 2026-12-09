@@ -8,6 +8,7 @@ open System.IO
 open Xunit
 open NyxCompiler
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 [<Fact>]
@@ -52,10 +53,10 @@ let private builtUnderHostDeclaring (declared: string) =
 import nanyx/host
 
 @extern("acme:page", "show")
-def show: [HostRuntime] I32 -> ()
+def show: [HostRuntime] Int32 -> ()
 
 export def run: [HostRuntime] (() -> int) -> () = { entry ->
-  match int.toI32(entry())
+  match int.toInt32(entry())
     | #some(n) -> show(n)
     | _ -> ()
 }

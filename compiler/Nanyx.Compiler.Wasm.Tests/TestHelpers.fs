@@ -7,6 +7,7 @@ open System.Text.RegularExpressions
 open NyxCompiler
 open Parser.Program
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open Xunit
 
 /// Has the thread pool start a thread as soon as work waits for one, up to many more than it otherwise would, rather
@@ -930,7 +931,7 @@ let instantiateWasm (source: string) (dropped: Transpiler.Wasm.CoreIr.IrType lis
 /// `nanyx/host.memory` for its iovec. The host imports `nanyx/host.memory` and `nanyx/host.runtime`.
 let hostWriteStdout =
     """@extern("wasi_snapshot_preview1", "fd_write")
-def fdWrite: [HostRuntime] I32, I32, I32, I32 -> I32
+def fdWrite: [HostRuntime] Int32, Int32, Int32, Int32 -> Int32
 
 def writeStdout: [HostRuntime] string -> () = { text ->
   def iovec = allocate(12)

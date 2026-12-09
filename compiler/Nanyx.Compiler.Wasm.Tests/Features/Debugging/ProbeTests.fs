@@ -7,6 +7,7 @@ open System.IO
 open Xunit
 open Nanyx.Runtime
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// What a test host saw of a run: each probe it passed in `main.nyx`, as its kind and line, the shadow stack's frames in

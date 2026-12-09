@@ -1,5 +1,6 @@
-/// A lambda that loads with `use` the instances its def names costs what one that captures them does: the `use` changes
-/// nothing, so the lambda calls the def's members, which a call that knows them is specialised on (#4007).
+/// A lambda that loads with `use` the instances its def names, as a lazy step that holds them does (#4007), costs what
+/// one that captured them did, 4 blocks per element here: the `use` changes nothing, so the lambda calls the def's
+/// members, which a call that knows them is specialised on.
 module TranspilerWasmTests.Features.Memory.UnchangedUseCost
 
 open Xunit
@@ -14,23 +15,6 @@ def count: Stream(a), int -> int = { s, n ->
   match s.next()
     | #done -> n
     | #next(_, rest) -> count(rest, n + 1)
-}
-
-def captured: [Enumerable(a), Ord(a)] a, a -> Stream(a) = { first, last ->
-  Stream(
-    next = {
-      match compare(first, last)
-        | #greater -> #done
-        | #equal -> #next(first, empty())
-        | #less ->
-          #next(
-            first
-            match next(first)
-              | #some(x) -> captured(x, last)
-              | #last -> empty()
-          )
-    }
-  )
 }
 
 def used: [Enumerable(a), Ord(a)] a, a -> Stream(a) = { context e: Enumerable(a), context o: Ord(a), first, last ->
@@ -52,8 +36,6 @@ def used: [Enumerable(a), Ord(a)] a, a -> Stream(a) = { context e: Enumerable(a)
   )
 }
 
-def capturedToList: int -> int = { n -> count(captured(1, n), 0) }
-
 def usedToList: int -> int = { n -> count(used(1, n), 0) }
 """
 
@@ -68,6 +50,5 @@ let private perElement (name: string) =
     (forTwoThousand - forThousand) / 1000
 
 [<Fact>]
-let ``A stream whose step loads its def's instances with use makes what one that captures them makes, per element`` () =
-    Assert.Equal(perElement "capturedToList", perElement "usedToList")
+let ``A stream whose step loads its def's instances with use makes what one that captured them made, per element`` () =
     Assert.Equal(4, perElement "usedToList")

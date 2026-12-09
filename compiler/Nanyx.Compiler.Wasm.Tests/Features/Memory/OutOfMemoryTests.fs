@@ -4,6 +4,7 @@ module TranspilerWasmTests.Features.Memory.OutOfMemory
 
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// A host whose start calls `main`, defined in `definitions`, with `nanyx/host.memory` imported.
@@ -40,10 +41,10 @@ let ``A block after one that ends at the last word below 4 GB is out of memory, 
     let source =
         host
             """def main: [HostRuntime] () -> () = { ->
-  def first = allocate(I32.fromInt(4))
+  def first = allocate(Int32.fromInt(4))
   -- Read as unsigned, 4 GB less 12 bytes and less where the first block is.
-  ignore(allocate(I32.fromInt(-12 - I32.toInt(first))))
-  ignore(allocate(I32.fromInt(4)))
+  ignore(allocate(Int32.fromInt(-12 - Int32.toInt(first))))
+  ignore(allocate(Int32.fromInt(4)))
 }
 """
     let errors =

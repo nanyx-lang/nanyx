@@ -6,6 +6,7 @@ open Xunit
 open NyxCompiler
 open Nanyx.Runtime
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// A test host's source: its imports, `writeStdout` (see `hostWriteStdout`), then `body`.
@@ -17,7 +18,7 @@ let private argsSizes =
     host
         """
 @extern("wasi_snapshot_preview1", "args_sizes_get")
-def argsSizesGet: [HostRuntime] (I32, I32) -> I32
+def argsSizesGet: [HostRuntime] (Int32, Int32) -> Int32
 
 def sizes = { -> argsSizesGet(0, 4) }
 
@@ -41,9 +42,9 @@ let ``An extern is passed as a function value, and called through it`` () =
         host
             """
 @extern("wasi_snapshot_preview1", "args_sizes_get")
-def argsSizesGet: [HostRuntime] (I32, I32) -> I32
+def argsSizesGet: [HostRuntime] (Int32, Int32) -> Int32
 
-def call: [HostRuntime] ([HostRuntime] (I32, I32) -> I32) -> I32 = { f -> f(0, 4) }
+def call: [HostRuntime] ([HostRuntime] (Int32, Int32) -> Int32) -> Int32 = { f -> f(0, 4) }
 
 writeStdout("{call(argsSizesGet)}")
 """
@@ -57,7 +58,7 @@ let ``An extern takes and returns each of the value types`` () =
         host
             """
 @extern("test", "numbers")
-def numbers: [HostRuntime] (I32, I64, F32, F64) -> F64
+def numbers: [HostRuntime] (Int32, Int64, Float32, Float64) -> Float64
 
 @extern("test", "nothing")
 def nothing: [HostRuntime] () -> ()
@@ -79,7 +80,7 @@ let ``An extern the runtime doesn't provide fails when the module is instantiate
         host
             """
 @extern("elsewhere", "missing")
-def missing: [HostRuntime] () -> I32
+def missing: [HostRuntime] () -> Int32
 
 writeStdout("{missing()}")
 """
@@ -93,7 +94,7 @@ let ``A runtime function that throws stops the program with the exception's type
         host
             """
 @extern("nanyx:http", "start")
-def start: [HostRuntime] (I32, I32) -> I32
+def start: [HostRuntime] (Int32, Int32) -> Int32
 
 writeStdout("{start(-8, 16)}")
 """
@@ -112,7 +113,7 @@ let ``An extern of a function the runtime imports, with another type, is an erro
 import nanyx/host
 
 @extern("wasi_snapshot_preview1", "fd_write")
-def fdWrite: [HostRuntime] I32 -> I32
+def fdWrite: [HostRuntime] Int32 -> Int32
 
 dbg(fdWrite(1))
 """

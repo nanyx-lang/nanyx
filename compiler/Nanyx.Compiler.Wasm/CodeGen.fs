@@ -9,30 +9,8 @@ open Transpiler.Wasm.WasmAllocator
 open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.Wat
 open Transpiler.Wasm.CodeGenContexts
-
-/// Why the backend stops: what `tryTranspileTypedModuleToWat` reports.
-exception BackendFailure of Diagnostic
-
-/// What a broken invariant of the backend (see `CoreIr.InternalError`) says to the user: the one place it gets its
-/// prefix, and asks for a bug report.
-let private internalErrorMessage (reason: string) =
-    $"The compiler broke one of its own rules ({reason}): report it at https://github.com/nanyx-lang/nanyx/issues"
-
-/// A broken invariant of the backend, at `span` if it is known.
-let private internalErrorDiagnostic (reason: string) (span: SourceSpan option) =
-    match span with
-    | Some span -> Diagnostics.at DiagnosticCodes.BackendInternalError span (internalErrorMessage reason)
-    | None -> Diagnostics.general DiagnosticCodes.BackendInternalError (internalErrorMessage reason)
-
-/// What a function the core IR could not lower or finish is reported as: a feature the backend does not compile yet,
-/// or a broken invariant, at `span` if it is known.
-let lowerFailureDiagnostic (failure: CoreIrLowerInput.LowerFailure) (span: SourceSpan option) : Diagnostic =
-    match failure, span with
-    | CoreIrLowerInput.Internal reason, _ -> internalErrorDiagnostic reason span
-    | CoreIrLowerInput.NotYet reason, Some span ->
-        Diagnostics.at DiagnosticCodes.UnsupportedByBackend span $"It can't compile {reason} yet"
-    | CoreIrLowerInput.NotYet reason, None ->
-        Diagnostics.general DiagnosticCodes.UnsupportedByBackend $"It can't compile {reason} yet"
+open Transpiler.Wasm.DataSegments
+open Transpiler.Wasm.Backend
 
 type private ContextFn = string * int * int
 
@@ -54,142 +32,6 @@ type private RecordTable =
     { /// Field names in storage order -> the layout's number.
       LayoutIds: System.Collections.Generic.Dictionary<string list, int> }
 
-/// How a module is compiled.
-type WasmOptions =
-    { /// Check the heap as the program runs: the allocator counts the blocks it hands out and takes back, and stops
-      /// the program on a block freed twice or an object counted after it was freed, with a message on stderr and
-      /// `CheckedExports.failureExitCode` (see `WasmRuntime.MemoryChecks`). The module exports its start function
-      /// rather than running it when instantiated, and exports the counters and `$heap_ptr`, so that a host can see
-      /// what was left on the heap once the program has run (see `CheckedExports`).
-      CheckMemory: bool
-      /// Inline calls in the core IR (see `CoreIrInline`). Off only for working on the compiler (`--no-inline`): it
-      /// tells whether a misbehaving program is the inliner's doing.
-      Inline: bool
-      /// A release build (`--release`): `dbg(x)` compiles to `x`.
-      Release: bool
-      /// The root of the package the module is in, which a debug build's `dbg` names its file from (see
-      /// `CoreIrLowerInput.DbgBuild`); none for a script, whose `dbg` names its file alone.
-      SourceRoot: string option
-      /// Mark the code with the places in the source it was made from (see `CoreIrEmit.placeMarker`), which `WasmBinary`
-      /// writes into the module's table of places, so a crash's stack names the file and line of each frame. Debug and
-      /// release builds both have it: the command line turns it on for every program it writes or runs. Off in
-      /// `Default`, so that the text a test reads is the code alone.
-      Places: bool
-      /// Put debug probes in the code (see `CoreIrProbes`), which import `nanyx:debug` from the runtime: what the
-      /// debugger is built on, and asks for when it attaches. Only code that listens to them asks for them: no command
-      /// builds with them, since nothing listens to a run (#2225). They need `Places`, to say where each probe is. A
-      /// `dbg` in such a module gives what it prints to the runtime's `nanyx:debug` `dbg` too (see
-      /// `EmitContext.DbgToRuntime`).
-      Probes: bool
-      /// Report a crash's message to the runtime's `nanyx:crash` `report` before the trap that ends the program (see
-      /// `CrashReport`), so that the runtime has it as data: what the command line sets for the programs it runs itself.
-      /// A module written to a file, a component, or a page's has no such import, and writes the message to stderr alone,
-      /// as every module does.
-      CrashToRuntime: bool
-      /// Give what a `dbg` prints to the embedder's `nanyx:debug` `dbg` first, as a module with `Probes` does, but with
-      /// no probes: what the runtime `nanyx run` and `nanyx test` run with gives it, and a page that runs the program,
-      /// so that `dbg` is kept apart from what the program writes to stderr (see `EmitContext.DbgToRuntime`).
-      DbgToEmbedder: bool
-      /// Export the start function, as `CheckedExports.start`, rather than running it when the module is instantiated, so
-      /// that the embedder can reach the module's memory before the program runs, and calls it itself: what a page does,
-      /// whose imports read the text the program writes from the memory the module exports. `CheckMemory` does it too.
-      ExportStart: bool
-      /// Write the core module of a WASI 0.3 component with this entry (see `ComponentAbi`): the program run by the
-      /// entry's export rather than when the module is instantiated, `cabi_realloc` exported, and the runtime's own
-      /// writes and exits on `wasi:cli` rather than WASI preview 1. Not with `CheckMemory`, `Probes` or `DbgToEmbedder`,
-      /// whose imports and exports no WASI world has.
-      Component: ComponentEntry option
-      /// The functions a component's core module exports for the program's definitions marked `@component`, each with
-      /// the name it exports it under (see `ComponentExports`). Only with `Component`.
-      ComponentExports: (string * ComponentFunction) list
-      /// Make each call of a function value that can wait stop once and be resumed before it is made (see
-      /// `TaskLowering`), so that a test runs every state machine's way of stopping and carrying on.
-      YieldAtEveryWait: bool
-      /// Give each state machine a drop entry beside its resume entry, and the module the helper
-      /// `TaskLowering.Names.frameDrop`, which frees a stopped frame and every frame it stopped in, with what each keeps,
-      /// without resuming them (#2426).
-      /// Nothing in the language drops a frame yet, so a program has none; a test turns it on.
-      FrameDrops: bool
-      /// The files, full paths, whose values a debug build shows as it runs, each where it is bound or given, as a `dbg`
-      /// of it would be (see `ShownValues`): what `nanyx run --show-values` gives, the program's own files. None for any
-      /// other build, which has nothing of it.
-      ShowValuesIn: string list
-      /// The files, full paths, whose coverage points a test build records as they run (see `Coverage`): what `nanyx test
-      /// --coverage` gives, the project's own files. None for any other build, which has nothing of it.
-      CoverageIn: string list }
-
-    static member Default =
-        { CheckMemory = false
-          Inline = true
-          Release = false
-          SourceRoot = None
-          Places = false
-          Probes = false
-          CrashToRuntime = false
-          DbgToEmbedder = false
-          ExportStart = false
-          Component = None
-          ComponentExports = []
-          YieldAtEveryWait = false
-          FrameDrops = false
-          ShowValuesIn = []
-          CoverageIn = [] }
-
-/// What a module the runtime runs reports a crash through (see `WasmOptions.CrashToRuntime`): the runtime's `nanyx:crash`
-/// `report`, given the address and the length of the message's bytes, which `Helpers.crashed` calls before it traps; and
-/// `deferred`, which `Helpers.deferredCrash` calls before an error deferred to run time crashes, to say it is one.
-module CrashReport =
-    let report: Extern =
-        { Module = "nanyx:crash"; Name = "report"; Parameters = [ ExternValue.I32; ExternValue.I32 ]; Result = None }
-
-    let deferred: Extern =
-        { Module = "nanyx:crash"; Name = "deferred"; Parameters = []; Result = None }
-
-    /// `Helpers.deferredCrash`, telling the runtime.
-    let deferredCrash =
-        [ $"  (func ${Helpers.deferredCrash}"; $"    call ${CoreIrEmitImports.importName deferred}"; "  )" ] |> String.concat "\n"
-
-    /// `Helpers.crashed`, reporting the message.
-    let crashed =
-        let report = CoreIrEmitImports.importName report
-        [ $"  (func ${Helpers.crashed} (param $message i32)"
-          "    local.get $message"
-          "    local.get $message"
-          $"    call ${Helpers.stringLength}"
-          $"    call ${report}"
-          "    unreachable"
-          "  )" ]
-        |> String.concat "\n"
-
-/// The names a module compiled with `CheckMemory` exports.
-module CheckedExports =
-    /// The start function, which runs the program's top-level code.
-    let start = CoreIrLowerInput.startFunctionName
-    /// How many blocks the program allocated and has not freed.
-    let liveBlocks = MemoryChecks.liveBlocks
-    /// How many blocks the program allocated.
-    let allocations = MemoryChecks.allocations
-    /// How many bytes the blocks the program allocated took, all told: an `i64`.
-    let bytesAllocated = MemoryChecks.bytesAllocated
-    /// The most bytes the program's blocks took at once.
-    let peakLiveBytes = MemoryChecks.peakLiveBytes
-    /// The highest the top of the heap has been, as an address.
-    let peakHeap = MemoryChecks.peakHeap
-    /// How many objects the program built in the block of one it gave up, rather than in a new one.
-    let reusedInPlace = MemoryChecks.reusedInPlace
-    /// The counters a checked module exports, which `memoryCheckExports` declares.
-    let counters = [ liveBlocks; allocations; bytesAllocated; peakLiveBytes; peakHeap; reusedInPlace ]
-    /// The top of the heap now: blocks freed at the top give it back, so it can be lower than `peakHeap`.
-    let heapPointer = "heap_ptr"
-    /// The exit code a program stops with when a memory check fails.
-    let failureExitCode = MemoryChecks.exitCode
-
-/// The exports of the counters a checked module has (see `CheckedExports.counters`), each under its global's name.
-let private memoryCheckExports =
-    CheckedExports.counters
-    |> List.map (fun name -> $"""  (export "{name}" (global ${name}))""")
-    |> String.concat "\n"
-
 let private ctxFnName (name: string, _, _) = name
 let private ctxFnSlot (_, slot: int, _) = slot
 let private ctxFnArity (_, _, arity: int) = arity
@@ -209,63 +51,6 @@ let private functionValueSlot (table: FunctionTable) (owningEntries: Map<string,
             table.Values.[CoreIrClosureEntries.owningName name] <- (sanitizeIdentifier owning, slot + 1, arity)
         | None -> ()
         slot
-
-
-let private escapeWasmData (bytes: byte array) =
-    let sb = StringBuilder()
-    for b in bytes do
-        let c = char b
-        if b >= 0x20uy && b <= 0x7Euy && c <> '"' && c <> '\\' then
-            sb.Append c |> ignore
-        else
-            sb.Append(sprintf "\\%02x" b) |> ignore
-    sb.ToString()
-
-/// Where each string literal is in the data segment, and the segment's bytes. A literal is laid out as a string on the
-/// heap is (see `WasmRuntime.runtimeHelpers`), with a count of 0 so that it is never freed, and padded so that the
-/// next one is 4-byte aligned. The heap starts after them (see `stringDataEnd`).
-let private buildStringLiteralMap (literals: string list) =
-    let mutable offset = stringDataBaseOffset
-    let entries =
-        literals
-        |> List.map (fun value ->
-            let bytes = Encoding.UTF8.GetBytes value
-            let countBytes = BitConverter.GetBytes 0
-            let lengthBytes = BitConverter.GetBytes bytes.Length
-            let unpadded = countBytes.Length + lengthBytes.Length + bytes.Length + 1
-            let padding = Array.zeroCreate ((4 - unpadded % 4) % 4)
-            let dataBytes = Array.concat [ countBytes; lengthBytes; bytes; [| 0uy |]; padding ]
-            let currentOffset = offset
-            offset <- offset + dataBytes.Length
-            value, currentOffset, dataBytes)
-    let map = entries |> List.map (fun (value, baseOffset, _) -> value, baseOffset + Header.withInfo) |> Map.ofList
-    map, entries
-
-/// Where the string literals laid out as `entries` (see `buildStringLiteralMap`) end.
-let private stringDataEnd (entries: (string * int * byte array) list) =
-    entries |> List.fold (fun dataEnd (_, offset, bytes) -> max dataEnd (offset + bytes.Length)) stringDataBaseOffset
-
-/// How many bytes a static closure (see `CoreIr.AStaticClosure`) takes in the data segment: its header, then its
-/// function's table slot.
-let private staticClosureBytes = 8 + CoreIrLayout.closureSize []
-
-/// Where each of `closures` (by its function's name) is in the data segment, laid out from `start`, which is 4-byte
-/// aligned.
-let private staticClosureOffsets (closures: (string * int) list) (start: int) =
-    closures |> List.mapi (fun index (name, _) -> name, start + index * staticClosureBytes + 8) |> Map.ofList
-
-/// The data segment of the static closure at `offset` over the function in the table slot `slot`. It is laid out as a
-/// closure on the heap is (see `CoreIrEmit`'s `MakeClosure`), with a count of 0 so that it is never freed, and an
-/// info word of 0, since nothing ever drops it.
-let private staticClosureData (offset: int) (slot: int) =
-    let bytes = Array.concat [ BitConverter.GetBytes 0; BitConverter.GetBytes 0; BitConverter.GetBytes slot ]
-    $"""  (data (i32.const {offset - 8}) "{escapeWasmData bytes}")"""
-
-/// The data segments that lay out `entries` (see `buildStringLiteralMap`).
-let private renderDataSegments (entries: (string * int * byte array) list) =
-    entries
-    |> List.map (fun (_, offset, bytes) -> $"""  (data (i32.const {offset}) "{escapeWasmData bytes}")""")
-    |> String.concat "\n"
 
 /// A module of just the allocator, exporting `alloc`, `free` and the memory, so that tests can drive it directly. With
 /// `CheckMemory`, it is the checked allocator, and exports `retain`, `release` and the counters too; a failed check
@@ -305,13 +90,6 @@ let private recordLayoutId (table: RecordTable) (fieldNames: string list) =
         let id = layouts.Count + 1
         layouts.[fieldNames] <- id
         id
-
-/// The functions a module was compiled into, from the core IR (see "Core IR" in `docs/src/content/deep-dives/memory-management.md`).
-type BackendReport =
-    { /// The functions, by their names in WebAssembly text, specialisations and the start function included.
-      Functions: string list
-      /// The specialisations among them, each with the definition it specialises.
-      Specialisations: (string * string) list }
 
 /// The foreign functions `typed` declares (see `ExternSyntax`), and its component imports (see `ComponentImports`), by
 /// name, and its items without them: each is an import of the module, not a function it defines, or a function the
@@ -1273,7 +1051,7 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
             for helper in WasmScheduler.dependencies do
                 usedHelpers.Add helper |> ignore
             context.IndirectCall(TaskLowering.resumeTypeOf "i32")
-            // The host's wait is a function value of an `I32`: its closure and the timeout.
+            // The host's wait is a function value of an `Int32`: its closure and the timeout.
             context.IndirectCall([ "i32"; "i32" ], "i32")
             let scheduler =
                 WasmScheduler.helpers
@@ -1539,7 +1317,7 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
               if libraryFiles.Count > 0 then libraryFiles |> Seq.map CoreIrEmit.libraryMarker |> String.concat "\n"
               if not nameMarkers.IsEmpty then String.concat "\n" nameMarkers ]
         let body = String.concat "\n\n" parts
-        $"(module\n{body}\n)", report
+        WatUnreferenced.prune $"(module\n{body}\n)", report
 
 /// `typed` as WebAssembly text, and the functions it was compiled into.
 let transpileTypedModuleWithReport (typed: TypedModule) : string * BackendReport =

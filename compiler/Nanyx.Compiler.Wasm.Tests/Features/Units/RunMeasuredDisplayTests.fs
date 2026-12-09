@@ -58,7 +58,7 @@ let ``Run - a generic storage is written as its number would be, and a part of a
     let source =
         time + """def show: [ToString(a)] Time(a) -> string = { t -> "{t}" }
 
-dimension Bytes(I32)
+dimension Bytes(Int32)
 
 @baseUnit unit B: Bytes
 unit KB: Bytes = 1_000B

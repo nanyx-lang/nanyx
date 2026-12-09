@@ -188,62 +188,62 @@ def int.tryFormat: int, string -> #some(string) | #badFormat(BadFormat)
 `n` written by `spec` (see [`Format`](#format)): `format(42, "05d")` is `"00042"`, `format(255, "#x")`
 is `"0xff"`, `format(1234567, ",")` is `"1,234,567"`, and `format(7, ".2f")` is `"7.00"`.
 
-## `I8.tryFormat`
+## `Int8.tryFormat`
 
 ```nanyx fragment
-def I8.tryFormat: I8, string -> #some(string) | #badFormat(BadFormat)
+def Int8.tryFormat: Int8, string -> #some(string) | #badFormat(BadFormat)
 ```
 
 `n` written by `spec`, as an `int` is (see [`int.tryFormat`](#inttryformat)).
 
-## `I16.tryFormat`
+## `Int16.tryFormat`
 
 ```nanyx fragment
-def I16.tryFormat: I16, string -> #some(string) | #badFormat(BadFormat)
+def Int16.tryFormat: Int16, string -> #some(string) | #badFormat(BadFormat)
 ```
 
 `n` written by `spec`, as an `int` is (see [`int.tryFormat`](#inttryformat)).
 
-## `I32.tryFormat`
+## `Int32.tryFormat`
 
 ```nanyx fragment
-def I32.tryFormat: I32, string -> #some(string) | #badFormat(BadFormat)
+def Int32.tryFormat: Int32, string -> #some(string) | #badFormat(BadFormat)
 ```
 
 `n` written by `spec`, as an `int` is (see [`int.tryFormat`](#inttryformat)).
 
-## `U8.tryFormat`
+## `UInt8.tryFormat`
 
 ```nanyx fragment
-def U8.tryFormat: U8, string -> #some(string) | #badFormat(BadFormat)
+def UInt8.tryFormat: UInt8, string -> #some(string) | #badFormat(BadFormat)
 ```
 
 `n` written by `spec`, as an `int` is (see [`int.tryFormat`](#inttryformat)).
 
-## `U16.tryFormat`
+## `UInt16.tryFormat`
 
 ```nanyx fragment
-def U16.tryFormat: U16, string -> #some(string) | #badFormat(BadFormat)
+def UInt16.tryFormat: UInt16, string -> #some(string) | #badFormat(BadFormat)
 ```
 
 `n` written by `spec`, as an `int` is (see [`int.tryFormat`](#inttryformat)).
 
-## `U32.tryFormat`
+## `UInt32.tryFormat`
 
 ```nanyx fragment
-def U32.tryFormat: U32, string -> #some(string) | #badFormat(BadFormat)
+def UInt32.tryFormat: UInt32, string -> #some(string) | #badFormat(BadFormat)
 ```
 
 `n` written by `spec`, as an `int` is (see [`int.tryFormat`](#inttryformat)).
 
-## `U64.tryFormat`
+## `UInt64.tryFormat`
 
 ```nanyx fragment
-def U64.tryFormat: U64, string -> #some(string) | #badFormat(BadFormat)
+def UInt64.tryFormat: UInt64, string -> #some(string) | #badFormat(BadFormat)
 ```
 
 `n` written by `spec`, as an `int` is (see [`int.tryFormat`](#inttryformat)), and past the largest `int` too:
-`format(U64.maxValue, "x")` is `"ffffffffffffffff"`.
+`format(UInt64.maxValue, "x")` is `"ffffffffffffffff"`.
 
 ## `float.tryFormat`
 
@@ -255,10 +255,10 @@ def float.tryFormat: float, string -> #some(string) | #badFormat(BadFormat)
 ",.1f")` is `"1,234.5"`, `format(0.25, ".0%")` is `"25%"`, `format(12345.678, ".3e")` is
 `"1.235e+04"`, and `format(-0.0, "z.1f")` is `"0.0"`.
 
-## `F32.tryFormat`
+## `Float32.tryFormat`
 
 ```nanyx fragment
-def F32.tryFormat: F32, string -> #some(string) | #badFormat(BadFormat)
+def Float32.tryFormat: Float32, string -> #some(string) | #badFormat(BadFormat)
 ```
 
 `x` written by `spec`, as a `float` is (see [`float.tryFormat`](#floattryformat)).

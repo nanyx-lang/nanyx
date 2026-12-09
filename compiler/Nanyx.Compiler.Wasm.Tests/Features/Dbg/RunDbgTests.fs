@@ -2,6 +2,7 @@ module TranspilerWasmTests.Features.Dbg.Run
 
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// Runs `source` with its memory checked, and asserts its `dbg`s printed `expected`, to stderr, and it printed nothing
