@@ -120,7 +120,7 @@ module Helpers =
     let crashed = NyxCompiler.Intrinsics.crashed
     /// Says that the crash about to happen is an error the compiler found and deferred to run time, not a crash the
     /// program makes: a module the runtime runs tells it, through `nanyx:crash`'s `deferred`, so that a test that expects
-    /// a crash doesn't pass by reaching one (see `CodeGen.CrashReport`, #3078); in any other it does nothing.
+    /// a crash doesn't pass by reaching one (see `Backend.CrashReport`, #3078); in any other it does nothing.
     let deferredCrash = "__nanyx_deferred"
     let stringLength = NyxCompiler.Intrinsics.stringLength
     let stringByteAt = NyxCompiler.Intrinsics.stringByteAt

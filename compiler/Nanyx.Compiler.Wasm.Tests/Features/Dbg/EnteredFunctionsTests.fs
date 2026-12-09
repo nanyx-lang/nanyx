@@ -7,6 +7,7 @@ open System.IO
 open System.Text.Json
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// A function a channel or a replay lists: where it starts and ends, and the def it is the value of, if any.

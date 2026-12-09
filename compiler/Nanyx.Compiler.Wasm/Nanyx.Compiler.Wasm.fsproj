@@ -91,6 +91,7 @@
     <Compile Include="CoreIrEmitArms.fs" />
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
+    <Compile Include="Backend.fs" />
     <Compile Include="CoreIrEmitArraysInPlace.fs" />
     <Compile Include="CoverageMarks.fs" />
     <Compile Include="CoreIrEmit.fs" />

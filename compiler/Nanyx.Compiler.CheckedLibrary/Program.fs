@@ -13,7 +13,7 @@ let private writeLintBuilds (directory: string) : Result<unit, string list> =
     let runner = Transpiler.Wasm.LintBuild.runner (fun _ _ -> Error "the checked library's writer loads no lint build")
     match Package.scriptLinters store Parser.Program.SourceSpan.none [ LintBuilds.officialEntry ] with
     | [ linter ], [] ->
-        let runnerBuild = typeof<Transpiler.Wasm.CodeGen.WasmOptions>.Assembly.ManifestModule.ModuleVersionId.ToString()
+        let runnerBuild = typeof<Transpiler.Wasm.Backend.WasmOptions>.Assembly.ManifestModule.ModuleVersionId.ToString()
         LintBuilds.writeShipped directory store runnerBuild runner linter
         |> Result.mapError (fun reason -> [ $"error: The official linter's lint build can't be written: {reason}" ])
     | _, errors -> Error(errors |> List.map Compiler.checkedLibraryError)

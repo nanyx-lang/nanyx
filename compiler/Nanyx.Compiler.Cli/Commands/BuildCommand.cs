@@ -117,7 +117,7 @@ internal static partial class CliCommands
             ? FSharpList<ComponentFunction>.Empty
             : ComponentInterface.imports(entry.Value.Typed.Value);
         var exports = ListModule.OfSeq(functions.Select(function => Tuple.Create(ComponentInterface.exportName(witPackage, function.Export), function)));
-        if (!TryEmitWat(shell, entry.Value, shell.Out, out var wat, new CodeGen.WasmOptions(false, inlineCalls, release, SourceRoot(package.Manifest.Root), true, false, crashToRuntime: false, dbgToEmbedder: false, exportStart: component is null && package.Host is { } builtUnder && builtUnder.Value.ExportsStart, component: component is null ? null : FSharpOption<ComponentEntry>.Some(library is null ? ComponentEntryModule.ofWorld(component.World) : ComponentEntry.Library), componentExports: exports, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty, coverageIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty), deferred, timings))
+        if (!TryEmitWat(shell, entry.Value, shell.Out, out var wat, new Backend.WasmOptions(false, inlineCalls, release, SourceRoot(package.Manifest.Root), true, false, crashToRuntime: false, dbgToEmbedder: false, exportStart: component is null && package.Host is { } builtUnder && builtUnder.Value.ExportsStart, component: component is null ? null : FSharpOption<ComponentEntry>.Some(library is null ? ComponentEntryModule.ofWorld(component.World) : ComponentEntry.Library), componentExports: exports, yieldAtEveryWait: false, frameDrops: false, showValuesIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty, coverageIn: Microsoft.FSharp.Collections.FSharpList<string>.Empty), deferred, timings))
         {
             return 1;
         }

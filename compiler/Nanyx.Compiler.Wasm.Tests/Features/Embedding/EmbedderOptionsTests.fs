@@ -8,6 +8,7 @@ open System.IO
 open Xunit
 open NyxCompiler
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 [<Fact>]

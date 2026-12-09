@@ -395,7 +395,7 @@ internal static partial class CliCommands
     /// after the modules' times (see <see cref="CompileProgress"/>).
     /// </summary>
     private static bool TryEmitWat(
-        Shell shell, CompileResult result, TextWriter errors, out string wat, CodeGen.WasmOptions options, bool errorsDeferred = false, bool timings = false)
+        Shell shell, CompileResult result, TextWriter errors, out string wat, Backend.WasmOptions options, bool errorsDeferred = false, bool timings = false)
     {
         wat = string.Empty;
 

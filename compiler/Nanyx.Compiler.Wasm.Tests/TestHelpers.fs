@@ -7,6 +7,7 @@ open System.Text.RegularExpressions
 open NyxCompiler
 open Parser.Program
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open Xunit
 
 /// Has the thread pool start a thread as soon as work waits for one, up to many more than it otherwise would, rather
