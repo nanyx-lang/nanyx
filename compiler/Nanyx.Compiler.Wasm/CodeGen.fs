@@ -241,6 +241,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     let probeContext: CoreIrEmit.EmitContext =
         { TagId = (fun _ -> 0)
           StringOffset = (fun _ -> 0)
+          ArrayDataOffset = (fun _ -> 0)
           StaticClosure = (fun _ _ -> 0)
           RecordLayoutId = (fun _ -> 0)
           FunctionSlot = (fun _ _ -> 0)
@@ -589,6 +590,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let staticEnd = if facts.UsesPowersOfFive then powersOfFiveAddress + PowersOfFive.bytes else hostStateEnd
     // The coverage block, a byte for each point, after them (see `CoverageMarks`).
     let coverageAddress, staticEnd = staticEnd, staticEnd + facts.CoveragePoints
+    // The constant items of array literals after it, each 8-byte aligned (see `ArrayData`).
+    let arrayDataOffsets, arrayDataSegments, staticEnd = ArrayData.layout staticEnd facts.ArrayData
     // The scratch block that writing a float uses goes just below the heap, where the helpers find it (see `FloatText`).
     let heapBase = heapBaseAfter (if facts.UsesFloatText then staticEnd + FloatText.scratchBytes else staticEnd)
     let memoryDirective = $"  (memory {initialMemoryPages (heapStartOffset heapBase)})"
@@ -637,6 +640,11 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
                 match stringLiteralMap |> Map.tryFind value with
                 | Some offset -> offset
                 | None -> CoreIr.internalError $"missing string literal offset for {value}"
+          ArrayDataOffset =
+            fun data ->
+                match arrayDataOffsets |> Map.tryFind data with
+                | Some offset -> offset
+                | None -> CoreIr.internalError "missing the data of an array literal"
           StaticClosure =
             fun name arity ->
                 functionValueSlot functionTable withOwningEntry name arity |> ignore
@@ -918,7 +926,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
               |> List.map (fun (name, arity) -> staticClosureData staticClosureMap.[name] (functionValueSlot functionTable withOwningEntry name arity))
           if facts.UsesPowersOfFive then
               $"""  (global {PowersOfFive.addressGlobal} i32 (i32.const {powersOfFiveAddress}))"""
-              $"""  (data (i32.const {powersOfFiveAddress}) "{escapeWasmData (PowersOfFive.data ())}")""" ]
+              $"""  (data (i32.const {powersOfFiveAddress}) "{escapeWasmData (PowersOfFive.data ())}")"""
+          yield! arrayDataSegments ]
         |> List.filter (fun segment -> segment <> "")
         |> String.concat "\n"
 

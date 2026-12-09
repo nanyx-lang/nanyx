@@ -27,6 +27,8 @@ type EmitContext =
       TagId: string -> int
       /// Where a string literal's bytes are in the data segment.
       StringOffset: string -> int
+      /// Where the constant items of an array literal of this element type are in the data segment (see `ArrayData`).
+      ArrayDataOffset: IrType * Atom list -> int
       /// Where the static closure over the function of this name and arity is in the data segment, giving the function
       /// a table slot if it has none.
       StaticClosure: string -> int -> int
@@ -821,6 +823,15 @@ type private FunctionEmitter(context: EmitContext) =
             join "\n    " [ atoms [ text ]; $"call ${helper Helpers.stringLength}" ]
         | CallRuntime(name, args, _) when arrayIntrinsics.Contains name -> this.ArrayIntrinsic atoms expr.Type name args
         | CopyArrayInto(target, at, source) -> this.CopyArrayInto atoms target at source
+        | WriteArrayData(target, at, values) ->
+            let element = arrayElement (atomType target)
+            let size = CoreIrLayout.size element
+            join "\n    " [
+                atoms [ target; at ]
+                $"i32.wrap_i64\n    i32.const {size}\n    i32.mul\n    i32.add\n    i32.const {CoreIrLayout.arrayElementOffset element 0}\n    i32.add"
+                $"i32.const {context.ArrayDataOffset(element, values)}\n    i32.const {size * values.Length}"
+                touching "memory.copy"
+                "i32.const 0" ]
         // A list cell's tail is given up and the list, which the cell takes over, is stored in its place.
         | CallRuntime(name, [ cell; tail ], _) when name = Intrinsics.listSetTail ->
             let listTy = atomType cell

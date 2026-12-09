@@ -18,6 +18,7 @@ let marked (kind: ExprKind) =
     | MakeList _
     | CallRuntime _
     | CopyArrayInto _
+    | WriteArrayData _
     | CallImport _
     | MakeClosure _
     | CallClosure _
@@ -57,6 +58,7 @@ let rec tempsUsedBy (expr: Expr) : Var list =
     | MakeClosure(_, _, atoms)
     | CallClosure(_, atoms, _) -> ofAtoms atoms
     | CopyArrayInto(target, at, source) -> ofAtoms [ target; at; source ]
+    | WriteArrayData(target, at, values) -> ofAtoms (target :: at :: values)
     | MakeRecord fields -> ofAtoms (List.map snd fields)
     | UpdateRecord(record, updates) -> ofAtoms (record :: List.map snd updates)
     | MakeTag(_, atom)
