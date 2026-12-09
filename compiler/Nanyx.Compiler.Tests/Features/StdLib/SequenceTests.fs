@@ -32,8 +32,8 @@ let ``A range nested 20 deep in its own bound is a seq of ints`` () =
     Assert.Equal("int", asciiTypeIn typed "counted")
     Assert.Equal("Interval(int)", asciiTypeIn typed "ranged")
 
-/// `U8` and `float` made `Enumerable`, so that ranges of them can be written.
-let private enumerableNumbers = "def U8.next: U8 -> #some(U8) | #last = { n -> #some(n + 1) }\ndef float.next: float -> #some(float) | #last = { x -> #some(x + 1.0) }\n"
+/// `UInt8` and `float` made `Enumerable`, so that ranges of them can be written.
+let private enumerableNumbers = "def UInt8.next: UInt8 -> #some(UInt8) | #last = { n -> #some(n + 1) }\ndef float.next: float -> #some(float) | #last = { x -> #some(x + 1.0) }\n"
 
 [<Fact>]
 let ``A range's bounds are of their own type, whatever the range is used as`` () =
@@ -41,23 +41,23 @@ let ``A range's bounds are of their own type, whatever the range is used as`` ()
         clean (
             enumerableNumbers
             + """def decimals: Interval(float) = 0.5..2.5
-def ints: seq(I64) = seq[1..3]
-def bytes = { first: U8, last: U8 -> seq[first..last] }
-def countInts = { xs: seq(I64) -> seq.length(xs) }
+def ints: seq(Int64) = seq[1..3]
+def bytes = { first: UInt8, last: UInt8 -> seq[first..last] }
+def countInts = { xs: seq(Int64) -> seq.length(xs) }
 def counted = countInts(seq[1..5])
 """
         )
     Assert.Equal("Interval(float)", asciiTypeIn typed "decimals")
     Assert.Equal("seq(int)", asciiTypeIn typed "ints")
-    Assert.Equal("U8, U8 -> seq(U8)", asciiTypeIn typed "bytes")
+    Assert.Equal("UInt8, UInt8 -> seq(UInt8)", asciiTypeIn typed "bytes")
     Assert.Equal("int", asciiTypeIn typed "counted")
 
 [<Fact>]
 let ``A range of number literals is of ints, not of the numbers it is used as`` () =
     let cases =
-        [ "def small: seq(U8) = seq[1..4]\n", "in argument 1 of 'Sequence': 'int' vs 'U8'", "1..4"
+        [ "def small: seq(UInt8) = seq[1..4]\n", "in argument 1 of 'Sequence': 'int' vs 'UInt8'", "1..4"
           "def floats: seq(float) = seq[1..3]\n", "in argument 1 of 'Sequence': 'int' vs 'float'", "1..3"
-          "def countBytes = { xs: seq(U8) -> seq.length(xs) }\ndef n = countBytes(seq[250..254])\n", "in argument 1 of 'Sequence': 'int' vs 'U8'", "250..254"
+          "def countBytes = { xs: seq(UInt8) -> seq.length(xs) }\ndef n = countBytes(seq[250..254])\n", "in argument 1 of 'Sequence': 'int' vs 'UInt8'", "250..254"
           "def mixed = 1..2.5\n", "'int' vs 'float'", "1" ]
     for source, message, at in cases do
         Assert.Equal((DiagnosticCodes.TypeMismatch.Code, message, at), onlyDiagnostic (enumerableNumbers + source))

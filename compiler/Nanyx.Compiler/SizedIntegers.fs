@@ -1,52 +1,64 @@
 namespace NyxCompiler
 
-/// An integer type of a fixed width other than `int`, which is `I64` (see "Sized numbers" in the docs' work in
-/// progress). Each is a primitive type of its name, `TyPrimitive "I32"`.
+/// An integer type of a fixed width other than `int`, which is `Int64` (see the Sized numbers page of the docs). Each is
+/// a primitive type of its name, `TyPrimitive "Int32"`.
 [<RequireQualifiedAccess>]
 type SizedInteger =
-    | I8
-    | I16
-    | I32
-    | U8
-    | U16
-    | U32
-    | U64
+    | Int8
+    | Int16
+    | Int32
+    | UInt8
+    | UInt16
+    | UInt32
+    | UInt64
 
 module SizedInteger =
-    let all = [ SizedInteger.I8; SizedInteger.I16; SizedInteger.I32; SizedInteger.U8; SizedInteger.U16; SizedInteger.U32; SizedInteger.U64 ]
+    let all =
+        [ SizedInteger.Int8; SizedInteger.Int16; SizedInteger.Int32; SizedInteger.UInt8; SizedInteger.UInt16; SizedInteger.UInt32; SizedInteger.UInt64 ]
 
     /// The type's name, as it is written and printed.
     let name (integer: SizedInteger) =
         match integer with
-        | SizedInteger.I8 -> "I8"
-        | SizedInteger.I16 -> "I16"
-        | SizedInteger.I32 -> "I32"
-        | SizedInteger.U8 -> "U8"
-        | SizedInteger.U16 -> "U16"
-        | SizedInteger.U32 -> "U32"
-        | SizedInteger.U64 -> "U64"
+        | SizedInteger.Int8 -> "Int8"
+        | SizedInteger.Int16 -> "Int16"
+        | SizedInteger.Int32 -> "Int32"
+        | SizedInteger.UInt8 -> "UInt8"
+        | SizedInteger.UInt16 -> "UInt16"
+        | SizedInteger.UInt32 -> "UInt32"
+        | SizedInteger.UInt64 -> "UInt64"
+
+    /// The name the type had before #3894, which is an error with a fix that writes `name` (see `BuiltinTypeNames`).
+    let formerName (integer: SizedInteger) =
+        match integer with
+        | SizedInteger.Int8 -> "I8"
+        | SizedInteger.Int16 -> "I16"
+        | SizedInteger.Int32 -> "I32"
+        | SizedInteger.UInt8 -> "U8"
+        | SizedInteger.UInt16 -> "U16"
+        | SizedInteger.UInt32 -> "U32"
+        | SizedInteger.UInt64 -> "U64"
 
     /// How many bits a value of the type has.
     let bits (integer: SizedInteger) =
         match integer with
-        | SizedInteger.I8
-        | SizedInteger.U8 -> 8
-        | SizedInteger.I16
-        | SizedInteger.U16 -> 16
-        | SizedInteger.I32
-        | SizedInteger.U32 -> 32
-        | SizedInteger.U64 -> 64
+        | SizedInteger.Int8
+        | SizedInteger.UInt8 -> 8
+        | SizedInteger.Int16
+        | SizedInteger.UInt16 -> 16
+        | SizedInteger.Int32
+        | SizedInteger.UInt32 -> 32
+        | SizedInteger.UInt64 -> 64
 
     /// Whether the type has negative values.
     let isSigned (integer: SizedInteger) =
         match integer with
-        | SizedInteger.I8
-        | SizedInteger.I16
-        | SizedInteger.I32 -> true
-        | SizedInteger.U8
-        | SizedInteger.U16
-        | SizedInteger.U32
-        | SizedInteger.U64 -> false
+        | SizedInteger.Int8
+        | SizedInteger.Int16
+        | SizedInteger.Int32 -> true
+        | SizedInteger.UInt8
+        | SizedInteger.UInt16
+        | SizedInteger.UInt32
+        | SizedInteger.UInt64 -> false
 
     /// The smallest value of the type.
     let minValue (integer: SizedInteger) : bigint = if isSigned integer then -(pown 2I (bits integer - 1)) else 0I
@@ -63,9 +75,12 @@ module SizedInteger =
     /// The type as the checker has it.
     let ty (integer: SizedInteger) = TyPrimitive(name integer)
 
-/// `F32`, the floating-point type of 32 bits: a primitive type of its name. `float` is `F64`.
-module F32 =
-    let name = "F32"
+/// `Float32`, the floating-point type of 32 bits: a primitive type of its name. `float` is `Float64`.
+module Float32 =
+    let name = "Float32"
+
+    /// The name the type had before #3894, which is an error with a fix that writes `name` (see `BuiltinTypeNames`).
+    let formerName = "F32"
 
     let ty = TyPrimitive name
 
@@ -88,9 +103,21 @@ module Chars =
         | TyPrimitive typeName when typeName = name -> Some ()
         | _ -> None
 
-/// Whether `typeName` names a sized number type other than `int` and `float`: a sized integer or `F32`.
+/// The names `int` and `float` are written by as the sized numbers they are, `Int64` and `Float64`. The compiler works
+/// with `int` and `float`, and writes each of these as its alias before inference (see `BuiltinTypeNames`).
+module WideNumberNames =
+    let int64 = "Int64"
+    let float64 = "Float64"
+
+/// Whether `typeName` names a sized number type other than `int` and `float`: a sized integer or `Float32`.
 module SizedNumber =
-    let isName (typeName: string) = typeName = F32.name || (SizedInteger.tryOfName typeName).IsSome
+    let isName (typeName: string) = typeName = Float32.name || (SizedInteger.tryOfName typeName).IsSome
+
+    /// Each name a sized number type had before #3894, `Int32` or `Float64`, and the name it has now, `Int32` or `Float64`. A
+    /// former name is an error with a fix that writes the new one (see `BuiltinTypeNames`).
+    let formerNames : (string * string) list =
+        (SizedInteger.all |> List.map (fun integer -> SizedInteger.formerName integer, SizedInteger.name integer))
+        @ [ "I64", WideNumberNames.int64; Float32.formerName, Float32.name; "F64", WideNumberNames.float64 ]
 
 /// Matches the types of the sized numbers.
 [<AutoOpen>]
@@ -101,7 +128,20 @@ module SizedIntegerPatterns =
         | TyPrimitive name -> SizedInteger.tryOfName name
         | _ -> None
 
-    /// The type of a sized number other than `int` and `float`: a sized integer or `F32`.
+    /// The type `Float32`.
+    let (|Float32Type|_|) (ty: Ty) =
+        match ty with
+        | TyPrimitive typeName when typeName = Float32.name -> Some ()
+        | _ -> None
+
+    /// The type of a floating-point number: `float` or `Float32`.
+    let (|FloatingType|_|) (ty: Ty) =
+        match ty with
+        | TyPrimitive "float"
+        | Float32Type -> Some ()
+        | _ -> None
+
+    /// The type of a sized number other than `int` and `float`: a sized integer or `Float32`.
     let (|SizedNumberType|_|) (ty: Ty) =
         match ty with
         | TyPrimitive name when SizedNumber.isName name -> Some ty

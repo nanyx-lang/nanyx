@@ -53,7 +53,7 @@ let ``Each number type is the WIT type of its width and sign, and a function of 
             """module numbers
 
 @component
-export def all: I8, I16, I32, int, U8, U16, U32, U64, F32, float, bool -> int = { a, b, c, d, e, f, g, h, i, j, k -> d }
+export def all: Int8, Int16, Int32, int, UInt8, UInt16, UInt32, UInt64, Float32, float, bool -> int = { a, b, c, d, e, f, g, h, i, j, k -> d }
 
 @component
 export def tick: () -> () = { -> () }

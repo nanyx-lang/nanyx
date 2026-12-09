@@ -20,7 +20,7 @@ def read: string -> #some((name: string, age: int, height: float)) | #badScan(Ba
   line \scan("{name}: {age:d}, {_} {height:.1f}")
 }
 
-def id: string -> #some((n: I8)) | #badScan(BadScan) = { s -> scan(s, "#{(n: I8)}") }
+def id: string -> #some((n: Int8)) | #badScan(BadScan) = { s -> scan(s, "#{(n: Int8)}") }
 
 def none: string -> #some(()) | #badScan(BadScan) = { s -> scan(s, "# {_}") }
 """

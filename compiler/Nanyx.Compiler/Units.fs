@@ -455,7 +455,7 @@ module internal Units =
         match Unifier.unalias ty with
         | TyPrimitive "int" -> Some (bigint System.Int64.MaxValue, "int")
         | SizedIntegerType integer -> Some (SizedInteger.maxValue integer, SizedInteger.name integer)
-        | TyPrimitive "F32" -> Some (bigint System.Single.MaxValue, "F32")
+        | Float32Type -> Some (bigint System.Single.MaxValue, Float32.name)
         | TyPrimitive "float" | TyVar _ | TyParam _ -> Some (bigint System.Double.MaxValue, "float")
         | _ -> None
 

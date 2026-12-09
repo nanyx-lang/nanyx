@@ -64,7 +64,7 @@ What each hole reads decides its type in the pattern's signature, and how its te
 | `{name}` | `string` | nothing: the text is the value |
 | `{(id: TodoId)}` | `TodoId` | `__scanFromString`, through `FromString` |
 | `{n:05d}` | the spec's, from `FormatSpecs.holeType` | `__scanHole`, through `Scan` |
-| `{(n: I8):d}` | `I8` | `__scanHole`, through `Scan` |
+| `{(n: Int8):d}` | `Int8` | `__scanHole`, through `Scan` |
 
 The calls are spanned at the hole, or its spec, so a type with no `FromString` or `Scan` is reported there, and
 `InterpolationHoles.requirer` says that it is a string pattern's hole that requires the context, not the made-up
@@ -124,7 +124,7 @@ the spec's base, or as a float with `float.fromString`, a percentage a hundredth
 can't be told from the number's own digits: `"42000"` written by `0<5` is 42, and by `0>5` 42000. So `scanPadded` reads
 the number with that padding taken off, and, if that doesn't write the text back, with it left on. Text has the padding
 its spec's alignment puts on taken off (`scanText`). A sized number is read as an `int` and kept only within its type's
-range; a `U64` is read up to the largest `int`.
+range; a `UInt64` is read up to the largest `int`.
 
 # Routing on segments
 

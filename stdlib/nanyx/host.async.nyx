@@ -15,7 +15,7 @@ import (
   `timeout` is this task's: how long it can wait before it must look again, or -1 for as long as
   it takes.
 export def waitOnHost
-  : [Async, HostRuntime] ([HostRuntime] I32 -> ()), I32 -> ()
+  : [Async, HostRuntime] ([HostRuntime] Int32 -> ()), Int32 -> ()
   = { wait, timeout ->
     __nanyx_host_wait(wait, timeout)
   }

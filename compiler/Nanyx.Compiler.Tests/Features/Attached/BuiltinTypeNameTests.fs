@@ -69,20 +69,20 @@ def s: Set(int) = set.fromList([1])"""
     Assert.Equal(TyApply("list", [ TyPrimitive "string" ]), typed.Types.["g"])
 
 [<Fact>]
-let ``I64, F64 and Boolean are the types int, float and bool name`` () =
+let ``Int64, Float64 and Boolean are the types int, float and bool name`` () =
     let typed =
         compileClean
-            """def I64.double = { (n: int) -> n * 2 }
-def a = I64.double(3)
+            """def Int64.double = { (n: int) -> n * 2 }
+def a = Int64.double(3)
 def b = int.double(3)
-def c: I64 = 3 \double
-def total: I64, int -> I64 = { x, y -> x + y }
-def half: F64 = 0.5
-def F64.twice = { (x: F64) -> x * 2.0 }
+def c: Int64 = 3 \double
+def total: Int64, int -> Int64 = { x, y -> x + y }
+def half: Float64 = 0.5
+def Float64.twice = { (x: Float64) -> x * 2.0 }
 def d = float.twice(half)
 def yes: Boolean = true
 def flags: List(Boolean) = [yes, false]
-def show = I64.toString"""
+def show = Int64.toString"""
     Assert.Equal(TyPrimitive "int", typed.Types.["a"])
     Assert.Equal(TyPrimitive "int", typed.Types.["b"])
     Assert.Equal(TyPrimitive "int", typed.Types.["c"])
@@ -124,6 +124,55 @@ def a = String.trim(" hi ")""".ReplaceLineEndings "\n"
           "String", source.Replace(": String", ": string")
           "String", source.Replace("String.trim", "string.trim") ],
         notTypes source)
+
+[<Theory>]
+[<InlineData("I8", "Int8")>]
+[<InlineData("I16", "Int16")>]
+[<InlineData("I32", "Int32")>]
+[<InlineData("I64", "Int64")>]
+[<InlineData("U8", "UInt8")>]
+[<InlineData("U16", "UInt16")>]
+[<InlineData("U32", "UInt32")>]
+[<InlineData("U64", "UInt64")>]
+[<InlineData("F32", "Float32")>]
+[<InlineData("F64", "Float64")>]
+let ``A sized number type's former name is an error whose fix writes its name`` (former: string, name: string) =
+    let source = $"def same = {{ (x: {former}) -> x }}"
+    let diagnostic = Assert.Single((Compiler.compile source).Diagnostics)
+    Assert.Equal(DiagnosticCodes.NotABuiltInType.Code, diagnostic.Code)
+    Assert.Equal($"The sized number types' names are spelled out: write '{name}'", diagnostic.Message)
+    let fix = Assert.Single(diagnostic.Fixes)
+    Assert.Equal($"Write `{name}`", fix.Title)
+    Assert.Equal($"def same = {{ (x: {name}) -> x }}", applyFix source fix)
+
+[<Fact>]
+let ``A sized number type's former name is an error before a dot and named on its own`` () =
+    let source =
+        """def I32.twice = { (n: Int32) -> n + n }
+def a = U8.toInt
+def b: list(F32) = []
+def c = I8""".ReplaceLineEndings "\n"
+    Assert.Equal<(string * string) list>(
+        [ "I32", source.Replace("def I32.twice", "def Int32.twice")
+          "U8", source.Replace("U8.toInt", "UInt8.toInt")
+          "F32", source.Replace("list(F32)", "list(Float32)")
+          "I8", source.Replace("def c = I8", "def c = Int8") ],
+        notTypes source)
+
+[<Fact>]
+let ``An error for a sized number type's former name is the only one when the name would check`` () =
+    let diagnostic = Assert.Single((Compiler.compile "def n: U8 = 200\ndef m = I32.toInt").Diagnostics)
+    Assert.Equal(DiagnosticCodes.NotABuiltInType.Code, diagnostic.Code)
+
+[<Fact>]
+let ``The sized number types' names are their types, and errors print them`` () =
+    let typed = compileClean "def small: UInt8 = 200\ndef wide: Float64 = 0.5\ndef half: Float32 = 0.5\ndef n = Int32.toInt"
+    Assert.Equal(TyPrimitive "UInt8", typed.Types.["small"])
+    Assert.Equal(TyPrimitive "float", typed.Types.["wide"])
+    Assert.Equal(TyPrimitive "Float32", typed.Types.["half"])
+    Assert.Equal(TyFunc(TyPrimitive "Int32", TyPrimitive "int", []), typed.Types.["n"])
+    let diagnostic = Assert.Single((Compiler.compile "def small: UInt8 = \"a\"").Diagnostics)
+    Assert.Contains("UInt8", diagnostic.Message)
 
 [<Fact>]
 let ``An error for Int is the only one when the alias would check`` () =

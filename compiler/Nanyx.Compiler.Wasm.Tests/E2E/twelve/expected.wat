@@ -504,7 +504,7 @@
     end
     local.get $r
   )
-(func $__nanyx_u32_from_int (param $r i64) (result i32)
+(func $__nanyx_uint32_from_int (param $r i64) (result i32)
   local.get $r
   i64.const 4294967295
   i64.gt_u
@@ -534,7 +534,7 @@
       (then
         i32.const 5
     i64.const 57344
-    call $__nanyx_u32_from_int
+    call $__nanyx_uint32_from_int
     call $__nanyx_tag_box
       )
       (else
@@ -550,7 +550,7 @@
     local.get $n_i64
     i64.const 1
     call $__nanyx_int_add
-    call $__nanyx_u32_from_int
+    call $__nanyx_uint32_from_int
     call $__nanyx_tag_box
       )
     )
@@ -598,40 +598,40 @@
   )
   (export "bool.next" (func $bool_next))
 
-  (func $I8_maxValue (result i32)
+  (func $Int8_maxValue (result i32)
     i32.const 127
   )
-  (export "I8.maxValue" (func $I8_maxValue))
+  (export "Int8.maxValue" (func $Int8_maxValue))
 
-  (func $I16_maxValue (result i32)
+  (func $Int16_maxValue (result i32)
     i32.const 32767
   )
-  (export "I16.maxValue" (func $I16_maxValue))
+  (export "Int16.maxValue" (func $Int16_maxValue))
 
-  (func $I32_maxValue (result i32)
+  (func $Int32_maxValue (result i32)
     i32.const 2147483647
   )
-  (export "I32.maxValue" (func $I32_maxValue))
+  (export "Int32.maxValue" (func $Int32_maxValue))
 
-  (func $U8_maxValue (result i32)
+  (func $UInt8_maxValue (result i32)
     i32.const 255
   )
-  (export "U8.maxValue" (func $U8_maxValue))
+  (export "UInt8.maxValue" (func $UInt8_maxValue))
 
-  (func $U16_maxValue (result i32)
+  (func $UInt16_maxValue (result i32)
     i32.const 65535
   )
-  (export "U16.maxValue" (func $U16_maxValue))
+  (export "UInt16.maxValue" (func $UInt16_maxValue))
 
-  (func $U32_maxValue (result i32)
+  (func $UInt32_maxValue (result i32)
     i32.const 4294967295
   )
-  (export "U32.maxValue" (func $U32_maxValue))
+  (export "UInt32.maxValue" (func $UInt32_maxValue))
 
-  (func $U64_maxValue (result i64)
+  (func $UInt64_maxValue (result i64)
     i64.const -1
   )
-  (export "U64.maxValue" (func $U64_maxValue))
+  (export "UInt64.maxValue" (func $UInt64_maxValue))
 
   (func $main (result i64) (local $r i32)
     i32.const 24
@@ -660,7 +660,7 @@
   (export "main" (func $main))
 
   (func $__nanyx_drop_tags_last_some_U32 (param $p i32)
-    ;; #last | #some(U32)
+    ;; #last | #some(UInt32)
     local.get $p
     i32.const 1
     i32.and
@@ -694,7 +694,7 @@
   )
 
   (func $__nanyx_drop_tags_some_U32 (param $p i32)
-    ;; #some(U32)
+    ;; #some(UInt32)
     local.get $p
     i32.const 1
     i32.and

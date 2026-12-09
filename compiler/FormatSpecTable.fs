@@ -33,9 +33,9 @@ let rows: (string * string * string * Outcome) list =
       "int", "42", "5;", Rejects(1, "a type such as `d`, `f` or `s`, or the end of the spec")
       "int", "42", "é>5", Takes
       "int", "42", "é>5;", Rejects(4, "a type such as `d`, `f` or `s`, or the end of the spec")
-      "I8", "I8.fromInt(-5)", "03", Takes
-      "U64", "U64.maxValue", "#X", Takes
-      "U64", "U64.maxValue", "z", Rejects(0, "no `z`: an integer has no negative zero")
+      "Int8", "Int8.fromInt(-5)", "03", Takes
+      "UInt64", "UInt64.maxValue", "#X", Takes
+      "UInt64", "UInt64.maxValue", "z", Rejects(0, "no `z`: an integer has no negative zero")
       "float", "1.5", "", Takes
       "float", "1.5", "+z#012_.3e", Takes
       "float", "1.5", "=+8.2%", Takes
@@ -48,8 +48,8 @@ let rows: (string * string * string * Outcome) list =
       "float", "1.5", "d", Rejects(0, floatKinds)
       "float", "1.5", ".2q", Rejects(2, floatKinds)
       "float", "1.5", ".", Rejects(1, "a digit after the `.`")
-      "F32", "F32.fromInt(3)", ".3f", Takes
-      "F32", "F32.fromInt(3)", "x", Rejects(0, floatKinds)
+      "Float32", "Float32.fromInt(3)", ".3f", Takes
+      "Float32", "Float32.fromInt(3)", "x", Rejects(0, floatKinds)
       "string", "\"ab\"", "", Takes
       "string", "\"ab\"", "*^6.1s", Takes
       "string", "\"ab\"", "0<5", Takes

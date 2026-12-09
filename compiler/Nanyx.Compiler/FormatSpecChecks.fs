@@ -20,13 +20,13 @@ module internal FormatSpecChecks =
         match Unifier.unalias ty with
         | TyMeasure(dimension, storage) ->
             match Unifier.unalias storage with
-            | TyPrimitive("int" | "float" | "F32") -> Some (measured dimension)
+            | TyPrimitive "int" | FloatingType -> Some (measured dimension)
             | SizedIntegerType integer when SizedInteger.bits integer < 64 ->
                 Some (measured dimension)
             | _ -> None
         | TyPrimitive "int"
         | SizedIntegerType _ -> Some FormatSpecs.Formatted.Integer
-        | TyPrimitive("float" | "F32") -> Some FormatSpecs.Formatted.Float
+        | FloatingType -> Some FormatSpecs.Formatted.Float
         | TyPrimitive("string" | "char" | "bool") -> Some FormatSpecs.Formatted.Text
         | TyNominal({ Home = StandardLibraryModule home; Name = "Instant" }, _, _, _) when home = ModuleOrigin.preludeName ->
             Some FormatSpecs.Formatted.Instant

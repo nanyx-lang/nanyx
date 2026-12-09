@@ -99,7 +99,7 @@ module TypeValues =
           "bool", TyPrimitive "bool"
           "string", TyPrimitive "string"
           "unit", TyPrimitive "unit"
-          "f32", F32.ty
+          (Float32.name).ToLowerInvariant(), Float32.ty
           Chars.name, Chars.ty ]
         @ (SizedInteger.all |> List.map (fun integer -> (SizedInteger.name integer).ToLowerInvariant(), SizedInteger.ty integer))
 

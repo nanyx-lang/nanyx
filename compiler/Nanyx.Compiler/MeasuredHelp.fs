@@ -18,7 +18,7 @@ let unitOf (state: InferState) (dimension: Dimension) : string option =
 /// Whether `ty` is a plain number type, as a dimension may be stored as: `int`, `float` or a sized number.
 let isPlainNumber (ty: Ty) =
     match Unifier.unalias ty with
-    | TyPrimitive ("int" | "float" | "F32")
+    | TyPrimitive "int" | FloatingType
     | SizedNumberType _ -> true
     | _ -> false
 
