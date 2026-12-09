@@ -207,8 +207,8 @@ This is not specific to contexts. Lowering makes every closure that captures not
 passed as a value (`list.map(xs, double)`), and a lambda that captures nothing, which lambda lifting made a top-level
 function. An atom is never a variable, so reference counting gives it no dup or drop, as it gives a string literal
 none. The module lays out one block for each such function after its string literals (`staticClosureData` in
-`CodeGen.fs`): a count of 0, an info word of 0, since nothing ever drops it, and the function's table slot. The tests
-are in `Features/Memory/StaticClosureTests.fs`.
+`DataSegments.fs`): a count of 0, an info word of 0, since nothing ever drops it, and the function's table slot.
+The tests are in `Features/Memory/StaticClosureTests.fs`.
 
 ## Specialising on known members
 

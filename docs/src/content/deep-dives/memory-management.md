@@ -204,8 +204,8 @@ block and the float scratch are there only in a module that uses them.
 block-beta
   columns 1
   scratch["0: scratch words<br/>(fd_write's iovec, dbg's newline)"]
-  literals["256: string literals<br/>(CodeGen.buildStringLiteralMap)"]
-  closures["Static closures<br/>(CodeGen.staticClosureOffsets)"]
+  literals["256: string literals<br/>(DataSegments.buildStringLiteralMap)"]
+  closures["Static closures<br/>(DataSegments.staticClosureOffsets)"]
   host["The host's block<br/>(WasmRuntime.hostStateSize)"]
   powers["Powers of five<br/>(PowersOfFive.bytes)"]
   coverage["The coverage block<br/>(CoverageMarks)"]
