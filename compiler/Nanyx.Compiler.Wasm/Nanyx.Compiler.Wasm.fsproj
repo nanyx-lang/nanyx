@@ -103,6 +103,7 @@
     <Compile Include="ComponentExports.fs" />
     <Compile Include="ComponentImports.fs" />
     <Compile Include="CodeGenContexts.fs" />
+    <Compile Include="CodeGenContextParameters.fs" />
     <Compile Include="ShownValues.fs" />
     <Compile Include="Coverage.fs" />
     <Compile Include="CodeGen.fs" />
