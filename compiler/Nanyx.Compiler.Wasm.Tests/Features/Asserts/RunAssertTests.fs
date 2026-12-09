@@ -5,6 +5,7 @@ module TranspilerWasmTests.Features.Asserts.RunAssert
 open System.IO
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// The crash `outcome` stopped at, from a run up to an `assert` that fails: what it printed before, and its message from

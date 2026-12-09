@@ -481,26 +481,9 @@
     i32.load
   )
   (func $__nanyx_string_alloc (param $len i32) (result i32)
-    (local $s i32)
     local.get $len
-    i32.const -2
-    i32.gt_u
-    if
-      i32.const -1
-      call $__nanyx_alloc
-      drop
-    end
-    local.get $len
-    i32.const 1
-    i32.add
     local.get $len
     call $__nanyx_new_object
-    local.tee $s
-    local.get $len
-    i32.add
-    i32.const 0
-    i32.store8
-    local.get $s
   )
   (func $__nanyx_escape_byte (param $c i32) (result i32)
     local.get $c

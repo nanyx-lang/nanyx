@@ -140,3 +140,38 @@ let ``Run - an interval with no start can't be counted through, and a step must 
         Assert.Contains("An interval with no start can't be counted through", outcome.StandardError)
     let outcome = runSource "println(Interval.of(0, 9) \\Interval.by(0) \\seq.toList)\n"
     Assert.Contains("Interval.by needs a step that moves forward", outcome.StandardError)
+
+[<Fact>]
+let ``Run - an interval of ints counted in steps stops at its last value without overflowing past it`` () =
+    // The value after the last one would be past `int.maxValue` (#4006).
+    let source =
+        normalized """println((0..9) \Interval.by(4) \seq.toList)
+println((0..int.maxValue) \Interval.by(int.maxValue // 2) \seq.toList)
+println((int.maxValue - 10..int.maxValue) \Interval.by(4) \seq.toList \list.length)
+println((0..<8) \Interval.by(4) \seq.toList)
+println((0..<9) \Interval.by(4) \seq.toList)
+println(Interval.between(0, int.maxValue) \Interval.by(int.maxValue) \seq.toList)
+println(Interval.of(0.0, 0.3) \Interval.by(0.1) \seq.toList \list.length)
+println((5..4) \Interval.by(1) \seq.toList)
+"""
+    runSource source
+    |> assertRan "[0, 4, 8]\n[0, 4611686018427387903, 9223372036854775806]\n3\n[0, 4]\n[0, 4, 8]\n[0]\n3\n[]\n"
+
+[<Fact>]
+let ``Run - int.stepsWithin counts the steps however far apart the ends are`` () =
+    let source =
+        normalized """println(int.stepsWithin(-5, 3, 5))
+println(int.stepsWithin(-7, 2, -1))
+println(int.stepsWithin(5, 3, 4))
+println(int.stepsWithin(int.minValue, int.maxValue, int.maxValue))
+println(int.stepsWithin(int.minValue, 1, int.maxValue))
+println(int.stepsWithin(-1, int.maxValue, int.maxValue - 1))
+println(float.stepsWithin(0.0, 0.1, 1.0))
+"""
+    runSource source |> assertRan "3\n3\n-1\n2\n9223372036854775807\n1\n10\n"
+
+[<Fact>]
+let ``Run - a NaN step doesn't move forward, so it crashes`` () =
+    let outcome = runSource "println(Interval.of(0.0, 1.0) \\Interval.by(0.0 / 0.0) \\seq.toList)\n"
+    Assert.NotEqual(0, outcome.ExitCode)
+    Assert.Contains("Interval.by needs a step that moves forward", outcome.StandardError)

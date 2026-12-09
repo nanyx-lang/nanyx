@@ -184,6 +184,150 @@ def removeFrom: [Ord(k)] Tree(k, v), k, list(Step(k, v)) -> Tree(k, v) = { tree,
         | #equal -> rebuild(path, glue(left, right))
 }
 
+--| The tree of `left`, then `key` and `value`, then `right`, every key of `left` smaller than `key`
+  and every key of `right` larger, balanced however their sizes differ: it goes down the larger's
+  side nearest the other until the two are within balance of each other, and rebuilds the path.
+def link: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left, right ->
+  linkDown(key, value, left, right, [])
+}
+
+--| [`link`] of `key`, `value`, `left` and `right`, which replaces the tree at the end of `path`.
+def linkDown
+  : k, v, Tree(k, v), Tree(k, v), list(Step(k, v)) -> Tree(k, v)
+  = { key, value, left, right, path ->
+    if 3 * sizeOf(left) < sizeOf(right) then
+      match right
+        | #bin(_, rightKey, rightValue, inner, outer) -> linkDown(
+          key
+          value
+          left
+          inner
+          [wentLeft(rightKey, rightValue, outer), ...path]
+        )
+        | #tip -> rebuild(path, bin(key, value, left, right))
+    else if 3 * sizeOf(right) < sizeOf(left) then
+      match left
+        | #bin(_, leftKey, leftValue, outer, inner) -> linkDown(
+          key
+          value
+          inner
+          right
+          [wentRight(leftKey, leftValue, outer), ...path]
+        )
+        | #tip -> rebuild(path, bin(key, value, left, right))
+    else rebuild(path, bin(key, value, left, right))
+  }
+
+--| `left` and `right` as one balanced tree, every key of `left` smaller than every key of `right`,
+  however their sizes differ: the smallest key of `right` is linked between them.
+def joinTrees: Tree(k, v), Tree(k, v) -> Tree(k, v) = { left, right ->
+  match takeFirst(right, [])
+    | #some(key, value, rest) -> link(key, value, left, rest)
+    | #empty -> left
+}
+
+--| `tree` split at `key`: the tree of its keys smaller than `key`, the value it holds for `key`, if
+  any, and the tree of its larger keys. It takes time that grows with the log of the size of `tree`.
+def splitAt
+  : [Ord(k)] Tree(k, v), k -> (Tree(k, v), (#some(v) | #notFound), Tree(k, v))
+  = { tree, key ->
+    splitDown(tree, key, [], [])
+  }
+
+--| [`splitAt`], below the nodes in `smaller`, whose keys are smaller than `key`, each with its tree of
+  smaller keys, and those in `larger`, each with its tree of larger keys, the nearest first.
+def splitDown
+  : [Ord(k)]
+    Tree(k, v),
+    k,
+    list((k, v, Tree(k, v))),
+    list((k, v, Tree(k, v)))
+    -> (Tree(k, v), (#some(v) | #notFound), Tree(k, v))
+  = { tree, key, smaller, larger ->
+    match tree
+      | #tip -> (linkedBelow(smaller, tip), #notFound, linkedAbove(larger, tip))
+      | #bin(_, nodeKey, nodeValue, left, right) ->
+        match compare(key, nodeKey)
+          | #less -> splitDown(left, key, smaller, [(nodeKey, nodeValue, right), ...larger])
+          | #greater -> splitDown(right, key, [(nodeKey, nodeValue, left), ...smaller], larger)
+          | #equal -> (linkedBelow(smaller, left), #some(nodeValue), linkedAbove(larger, right))
+  }
+
+--| `tree` with each of `nodes`, the nearest first, linked above it with its tree of smaller keys.
+def linkedBelow: list((k, v, Tree(k, v))), Tree(k, v) -> Tree(k, v) = {
+  | [], tree -> tree
+  | [(key, value, left), ...rest], tree -> linkedBelow(rest, link(key, value, left, tree))
+}
+
+--| `tree` with each of `nodes`, the nearest first, linked above it with its tree of larger keys.
+def linkedAbove: list((k, v, Tree(k, v))), Tree(k, v) -> Tree(k, v) = {
+  | [], tree -> tree
+  | [(key, value, right), ...rest], tree -> linkedAbove(rest, link(key, value, tree, right))
+}
+
+-- A part of combining two trees (see `combined`): the union, intersection or difference of two
+-- trees to work out next, or two trees worked out last to put together, linked with a key and value
+-- between them or joined.
+type Combining(k, v) =
+  | #union(Tree(k, v), Tree(k, v))
+  | #intersection(Tree(k, v), Tree(k, v))
+  | #difference(Tree(k, v), Tree(k, v))
+  | #linked(k, v)
+  | #joined
+
+--| The tree `parts` make, where `done` holds the trees worked out so far, the last first. Each part
+  splits one tree at the other's root and works out the two sides as parts of their own, so the
+  work grows with the smaller tree's size times the log of how many times larger the other is, and
+  the parts still to do are kept on a list, so it calls itself only in tail position (Blelloch,
+  Ferizovic and Sun, "Just Join for Parallel Ordered Sets").
+def combined: [Ord(k)] list(Combining(k, v)), list(Tree(k, v)) -> Tree(k, v) = { parts, done ->
+  match parts
+    | [] ->
+      match done
+        | [tree, ..._] -> tree
+        | [] -> tip
+    | [part, ...rest] ->
+      match part
+        | #union(a, b) -> (match a, b
+          | #tip, _ -> combined(rest, [b, ...done])
+          | _, #tip -> combined(rest, [a, ...done])
+          | #bin(_, key, value, left, right), _ ->
+            def (below, found, above) = splitAt(b, key)
+
+            def kept = match found
+              | #some(other) -> other
+              | #notFound -> value
+
+            combined(
+              [#union(left, below), #union(right, above), #linked(key, kept), ...rest]
+              done
+            ))
+        | #intersection(a, b) -> (match a, b
+          | #tip, _ -> combined(rest, [tip, ...done])
+          | _, #tip -> combined(rest, [tip, ...done])
+          | #bin(_, key, value, left, right), _ ->
+            def (below, found, above) = splitAt(b, key)
+
+            def put = match found
+              | #some(_) -> #linked(key, value)
+              | #notFound -> #joined
+
+            combined([#intersection(left, below), #intersection(right, above), put, ...rest], done))
+        | #difference(a, b) -> (match a, b
+          | #tip, _ -> combined(rest, [tip, ...done])
+          | _, #tip -> combined(rest, [a, ...done])
+          | _, #bin(_, key, _, left, right) ->
+            def (below, _, above) = splitAt(a, key)
+
+            combined([#difference(below, left), #difference(above, right), #joined, ...rest], done))
+        | #linked(key, value) -> (match done
+          | [right, left, ...older] -> combined(rest, [link(key, value, left, right), ...older])
+          | _ -> combined(rest, done))
+        | #joined -> match done
+          | [right, left, ...older] -> combined(rest, [joinTrees(left, right), ...older])
+          | _ -> combined(rest, done)
+}
+
 def lookup: [Ord(k)] Tree(k, v), k -> #some(v) | #notFound = { tree, key ->
   match tree
     | #tip -> #notFound
@@ -524,20 +668,13 @@ export def SortedMap.all: [c] SortedMap(k, v), ([c] k, v -> bool) -> bool = { m,
 }
 
 --| The entries of `m`, then those of `other` whose keys `m` does not have. Where both have a key,
-  the value is `other`'s, as for [`map.union`]. The smaller map's entries are inserted into the
-  larger's.
+  the value is `other`'s, as for [`map.union`]. It splits one map at the other's keys and joins the
+  parts, in time that grows with the smaller's size times the log of how many times larger the
+  other is, and little more when their keys fall in separate stretches.
 export def SortedMap.union
   : [Ord(k)] SortedMap(k, v), SortedMap(k, v) -> SortedMap(k, v)
-  = { m, other ->
-    if SortedMap.length(other) >= SortedMap.length(m) then
-      SortedMap.fold(
-        m
-        other
-        { acc, key, value ->
-          if SortedMap.containsKey(acc, key) then acc else SortedMap.insert(acc, key, value)
-        }
-      )
-    else SortedMap.fold(other, m, SortedMap.insert)
+  = { SortedMap(tree), SortedMap(other) ->
+    SortedMap(combined([#union(tree, other)], []))
   }
 
 --| Whether `a` and `b` hold the same keys with the same values.
@@ -718,31 +855,28 @@ export def SortedSet.all: [c] SortedSet(a), ([c] a -> bool) -> bool = { s, test 
   list.all(SortedSet.toList(s), test)
 }
 
---| The elements of `s` and those of `t`. The smaller set's are inserted into the larger.
-export def SortedSet.union: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a) = { s, t ->
-  if SortedSet.length(s) >= SortedSet.length(t)
-    then SortedSet.fold(t, s, SortedSet.insert)
-    else SortedSet.fold(s, t, SortedSet.insert)
-}
+--| The elements of `s` and those of `t`, in time that grows with the smaller's size times the log
+  of how many times larger the other is, as for [`SortedMap.union`].
+export def SortedSet.union
+  : [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a)
+  = { SortedSet(s), SortedSet(t) ->
+    SortedSet(combined([#union(s, t)], []))
+  }
 
---| The elements of `s` that are also in `t`.
-export def SortedSet.intersection: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a) = { s, t ->
-  def small = if SortedSet.length(s) <= SortedSet.length(t) then s else t
-  def large = if SortedSet.length(s) <= SortedSet.length(t) then t else s
+--| The elements of `s` that are also in `t`, in time that grows as for [`SortedSet.union`].
+export def SortedSet.intersection
+  : [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a)
+  = { SortedSet(s), SortedSet(t) ->
+    SortedSet(combined([#intersection(s, t)], []))
+  }
 
-  SortedSet.fold(
-    small
-    SortedSet.empty
-    { kept, x ->
-      if SortedSet.contains(large, x) then SortedSet.insert(kept, x) else kept
-    }
-  )
-}
-
---| The elements of `s` that are not in `t`.
-export def SortedSet.difference: [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a) = { s, t ->
-  SortedSet.fold(t, s, SortedSet.remove)
-}
+--| The elements of `s` that are not in `t`, in time that grows as for [`SortedSet.union`], so a
+  small `s` costs little however large `t` is.
+export def SortedSet.difference
+  : [Ord(a)] SortedSet(a), SortedSet(a) -> SortedSet(a)
+  = { SortedSet(s), SortedSet(t) ->
+    SortedSet(combined([#difference(s, t)], []))
+  }
 
 --| Whether every element of `s` is in `t`.
 export def SortedSet.isSubset: [Ord(a)] SortedSet(a), SortedSet(a) -> bool = { s, t ->

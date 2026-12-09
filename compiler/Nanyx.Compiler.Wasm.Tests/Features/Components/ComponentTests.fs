@@ -10,6 +10,7 @@ open System.Text.RegularExpressions
 open Xunit
 open Transpiler.Wasm
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 let private componentOptions = { WasmOptions.Default with Component = Some CliRun }

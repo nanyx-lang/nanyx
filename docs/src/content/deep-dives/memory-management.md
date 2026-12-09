@@ -24,7 +24,7 @@ On the heap, after each object's header:
 
 | Value | Layout |
 |-------|--------|
-| String | UTF-8 bytes, the byte length in the 4 bytes before the pointer, a 0 byte after |
+| String | UTF-8 bytes, the byte length in the 4 bytes before the pointer, and no terminator after them |
 | List | 0 for the empty list, else a pointer to a cell of (head, tail) |
 | Record, tuple | the fields one after another in field-name order, the layout's number in the 4 bytes before |
 | Closure | the function's table slot, then the captured values; the table slot of its environment's drop function in the 4 bytes before |
@@ -150,7 +150,7 @@ block-beta
 
 Static data (string literals, and closures that capture nothing) gets a header too, with a count of 0, which marks it
 as immortal: `release` leaves it alone, so it is never freed. A literal in the data segment is laid out as a string
-on the heap is (the count, the length, the bytes and a 0 byte), padded to 4 bytes so that the next one is aligned.
+on the heap is (the count, the length and the bytes), padded to 4 bytes so that the next one is aligned.
 
 The constant items of a collection literal, ints, sized integers, `char`s and `bool`s next to each other, are data too
 (`ArrayData`): their bytes, as the array holds them, go in the data segment after the rest of the static data, and the
@@ -268,8 +268,8 @@ block-beta
   to a multiple of 4, and the last 3 sizes below 4 GB wrap to 0, so where the rounded size is 0 it traps unless 0 was
   asked for. That test runs only when the rounded size is 0, so it costs a block of any other size nothing.
   Each helper that adds to a size first compares it with the largest it can add to (`WasmAllocator.outOfMemoryPast`):
-  `newCell` and `newObject` adding the header, `__nanyx_alloc_aligned8` its 12 bytes, `stringAlloc` the terminating
-  byte, and `stringConcat` the two lengths. A size past it is out of memory: the helper asks `alloc` for 4 GB less a
+  `newCell` and `newObject` adding the header, `__nanyx_alloc_aligned8` its 12 bytes, and `stringConcat` the two
+  lengths. A size past it is out of memory: the helper asks `alloc` for 4 GB less a
   byte (`WasmAllocator.outOfMemory`), which traps, and is reported as any other trap in `alloc` is. An `int` that
   becomes a size is checked as an `int`, before it is cut to 32 bits: `__nanyx_array_new` checks that the array's
   block, its length times the size of an element and its length word, fits in 32 bits, and `__nanyx_string_new`,
@@ -695,4 +695,7 @@ block ends the block's lambda, after which `memory` ends the region as usual.
   the address is passed to. So counting treats a value made from an address (by arithmetic, a copy, or a call of a
   function that returns one made from its arguments, `CoreIrCounting.inferAddressResults`) as a use of the strings it
   is an address in (`addressFlow`): an instruction that reads it reads them last, and they live until it is done. A
-  string made in the argument of `addressOf` is a temporary with no name to follow, and is dropped at once.
+  string made in the argument of `addressOf` is a temporary with no name to follow, and is dropped at once. A string
+  has no 0 byte after its bytes: everything that reads one, hosts and the component ABI included, takes its address
+  and its length. A host that passes one to a C API wanting a zero-terminated string copies it into a buffer of its own
+  with a 0 byte after it.

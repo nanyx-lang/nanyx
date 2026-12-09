@@ -5,6 +5,7 @@ module Transpiler.Wasm.TestBuild
 
 open NyxCompiler
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 
 /// The module, in the binary format, of a test build whose root `typed` is, compiled with `options`, its `dbg`s and
 /// crashes given to the runtime, listing the root's `Tests`, each test's place from 1 and its file named as

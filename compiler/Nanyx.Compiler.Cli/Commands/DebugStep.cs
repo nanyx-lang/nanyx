@@ -40,7 +40,7 @@ internal static partial class CliCommands
 
         var root = package.Manifest.Root;
         // With debug probes, and its start exported, which the runtime calls once it has given the program its imports.
-        var options = new CodeGen.WasmOptions(false, true, false, SourceRoot(root), true, true, crashToRuntime: true, dbgToEmbedder: false, exportStart: true, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: FSharpList<string>.Empty, coverageIn: FSharpList<string>.Empty);
+        var options = new Backend.WasmOptions(false, true, false, SourceRoot(root), true, true, crashToRuntime: true, dbgToEmbedder: false, exportStart: true, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: FSharpList<string>.Empty, coverageIn: FSharpList<string>.Empty);
         if (!TryEmitWat(shell, entry.Value, shell.Error, out var wat, options, deferred, timings) || !TryAssemble(shell.Error, wat, out var wasm))
         {
             return 1;
@@ -48,7 +48,7 @@ internal static partial class CliCommands
 
         var errors = shell.Error;
         var run = FuncConvert.FromFunc<ProgramIo, IProbeListener, FSharpResult<Unit, RunError>>((io, listener) =>
-            BrowserStep.runListening(io, wasm, CodeGen.CheckedExports.start, step, FuncConvert.FromAction<string>(note => errors.WriteLine(note)), listener));
+            BrowserStep.runListening(io, wasm, Backend.CheckedExports.start, step, FuncConvert.FromAction<string>(note => errors.WriteLine(note)), listener));
         return Debug(shell, entry.Value, wasm, wat, ListModule.OfSeq([package.Manifest.Name]), ListModule.OfSeq([shell.Directory]), root, root, mode, errors, null, true, false, step: run);
     }
 }

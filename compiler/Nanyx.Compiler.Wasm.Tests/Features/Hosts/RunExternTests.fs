@@ -6,6 +6,7 @@ open Xunit
 open NyxCompiler
 open Nanyx.Runtime
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// A test host's source: its imports, `writeStdout` (see `hostWriteStdout`), then `body`.

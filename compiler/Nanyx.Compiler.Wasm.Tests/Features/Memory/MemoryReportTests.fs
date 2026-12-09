@@ -4,6 +4,7 @@ open System.IO
 open Wasmtime
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 // The counters the checked allocator keeps for `nanyx run --memory` (#1562), and the report the CLI makes of them.
@@ -59,7 +60,8 @@ def main = {
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal("ab\n", outcome.StandardOutput.ReplaceLineEndings "\n")
     // `letter`, which calls itself, is not inlined, so the strings are joined when the program runs (two literals would
-    // be joined when it is compiled). Two strings of two and three bytes, each with a count and a length before it and a 0 byte after it.
+    // be joined when it is compiled). Two strings of two and three bytes, each with a count and a length before it, and
+    // each rounded up to 12 bytes.
     Assert.Equal(
         """Memory
   allocations        2

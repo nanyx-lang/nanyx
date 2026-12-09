@@ -4,6 +4,7 @@ module TranspilerWasmTests.Features.Memory.OutOfMemory
 
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// A host whose start calls `main`, defined in `definitions`, with `nanyx/host.memory` imported.

@@ -167,9 +167,9 @@ internal static partial class CliCommands
         using (owner)
         {
             outcome = mode.Live && opened is RecordingMode.Replaying replaying
-                ? WasmRunner.runReplayingLive(shell.Io, arguments, directories, wasm, CodeGen.CheckedExports.start, replaying.entries, FuncConvert.FromAction<LiveFrom>(went =>
+                ? WasmRunner.runReplayingLive(shell.Io, arguments, directories, wasm, Backend.CheckedExports.start, replaying.entries, FuncConvert.FromAction<LiveFrom>(went =>
                     errors.WriteLine($"The replay went live at its call {went.Answered + 1}, '{went.Call}', having answered {went.Answered} recorded calls: {went.Reason}{WasmRunner.stackText(went.Stack)}")))
-                : WasmRunner.runRecorded(shell.Io, arguments, directories, wasm, CodeGen.CheckedExports.start, opened!);
+                : WasmRunner.runRecorded(shell.Io, arguments, directories, wasm, Backend.CheckedExports.start, opened!);
         }
 
         return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, errors);
