@@ -51,6 +51,7 @@
     <Compile Include="Features\Calls\BuiltInCallTests.fs" />
     <Compile Include="Features\Calls\ParameterDefaultTests.fs" />
     <Compile Include="Features\Calls\LambdaDefaultTests.fs" />
+    <Compile Include="Features\Calls\CallFieldErrorTests.fs" />
     <Compile Include="Features\Chars\CharLiteralTests.fs" />
     <Compile Include="Features\Units\UnitsFixture.fs" />
     <Compile Include="Features\Units\UnitLiteralTests.fs" />
@@ -161,6 +162,7 @@
     <Compile Include="Features\Hosts\ScriptEntryTests.fs" />
     <Compile Include="Features\Hosts\UnprovidedContextTests.fs" />
     <Compile Include="Features\Imports\ImportTests.fs" />
+    <Compile Include="Features\Imports\MissingImportPathTests.fs" />
     <Compile Include="Features\Imports\ImportFixTests.fs" />
     <Compile Include="Features\Imports\ImportHintTests.fs" />
     <Compile Include="Features\Imports\NameSuggestionTests.fs" />
@@ -194,6 +196,7 @@
     <Compile Include="Features\Lambdas\ResultAnnotationTests.fs" />
     <Compile Include="Features\Lambdas\ReturnedLambdaTests.fs" />
     <Compile Include="Features\Lazy\LazyTests.fs" />
+    <Compile Include="Features\Lazy\LazySelfReferenceTests.fs" />
     <Compile Include="Features\Lists\ListLiteralTests.fs" />
     <Compile Include="Features\Lists\EmptyListPrintTests.fs" />
     <Compile Include="Features\Linters\LinterTests.fs" />
@@ -239,6 +242,7 @@
     <Compile Include="Features\Memory\MutableCollectionTests.fs" />
     <Compile Include="Features\Memory\MArrayTests.fs" />
     <Compile Include="Features\Memory\EscapeTests.fs" />
+    <Compile Include="Features\Memory\ResultEscapeTests.fs" />
     <Compile Include="Features\Matches\ExhaustivenessTests.fs" />
     <Compile Include="Features\Matches\MatchValuesTests.fs" />
     <Compile Include="Features\Matches\MissingArmFixTests.fs" />
@@ -331,6 +335,7 @@
     <Compile Include="Features\Tooling\TypeHintsTests.fs" />
     <Compile Include="Features\Tooling\TimingCategoryTests.fs" />
     <Compile Include="Features\Types\AnnotationsTests.fs" />
+    <Compile Include="Features\Types\AnnotationCauseTests.fs" />
     <Compile Include="Features\Types\BottomTypeTests.fs" />
     <Compile Include="Features\Types\UndefinedUseTests.fs" />
     <Compile Include="Features\Types\TypedHoleTests.fs" />

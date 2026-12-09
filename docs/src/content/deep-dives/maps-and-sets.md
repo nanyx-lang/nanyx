@@ -71,7 +71,11 @@ the official linter's [`duplicateItems`](../standard-tools/official-linter#item-
   walked in step with a sequence is walked as the list `toList` gives (`CoreIrLowerLoops.forEachPulling`). A `for`
   loop in a builder's block whose body uses a keyword is run by the builder's `for` member, which takes a list, so a
   map or a set there is copied to the list `toList` gives (`WorkflowMembers.loopOverStore`,
-  [#2672](https://github.com/nanyx-lang/nanyx/issues/2672)), unlike a plain loop's. A type's
+  [#2672](https://github.com/nanyx-lang/nanyx/issues/2672)), unlike a plain loop's. In the prelude, `Map.loop` and
+  `Set.loop`, which make a map and a set `Iterable`, walk the store where it is too (`loopStore`), making nothing for
+  an element and stopping at the first one whose callback stops, and `Map.toSeq` and `Set.toSeq` walk it as they are
+  pulled (`walkSeq`), in the order `toList` gives
+  ([#3522](https://github.com/nanyx-lang/nanyx/issues/3522)). A type's
   description boxes a map's keys and values in place, and unboxes them again, through the prelude's
   `__mapStoreConverted` (`Maps.convertedStore`), which keeps the store's shape and hashes: nothing hashes or compares
   a boxed key, and a lookup by one is refused when the program compiles, as `==` on a box is.

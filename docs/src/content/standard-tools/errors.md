@@ -91,6 +91,13 @@ def x = 10
 x = 20  -- error NYX0001: A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`
 ```
 
+A def written as a function header, as other languages write a function, says how to write it: a function is a lambda
+that a `def` binds.
+
+```nanyx
+def f(a: int) = a + 1  -- error NYX0001: A function is a lambda that a `def` binds, not a name with parameters: write `def f = { a: int -> a + 1 }`
+```
+
 To fix it, write what the message says is expected. When the position is at the end of the file, a bracket or brace
 is usually left open further up. To give a name a new value, bind a new name with `def`, or, inside a `memory` block,
 make it a cell with `mut` and change it with `:=` ([Memory](../advanced/memory)).
@@ -104,7 +111,8 @@ To fix it, check the path given to the command, which is read from the directory
 # NYX0003: Import not found
 
 An import names a file or a module that does not exist. For a file-path import, the path is read from the importing
-file's directory, and `.nyx` is added to it.
+file's directory, and `.nyx` is added to it. The error names the whole path of the file it looked for, as
+`/work/app/helpers.nyx`.
 
 ```nanyx
 import "./helpers" as helpers  -- error NYX0003: There is no file at this path, which is read from the importing file's directory
@@ -1406,6 +1414,21 @@ def drawn = (origin = (x = 1), name = "s")
 def shape: Shape = drawn  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
 ```
 
+A call that gives an argument by a name its callee doesn't have, or leaves out one that has no default, names the type
+it builds or the def it calls. A def's arguments are its parameters:
+
+```nanyx
+type Opt = (url: string, timeout: int = 3)
+
+def a = Opt(url = "a", timout = 5)  -- error NYX0201: 'timout' is not a field of Opt: did you mean 'timeout'?
+```
+
+```nanyx
+def greet: (string, title: string = "Mr") -> string = { n, title -> "{title} {n}" }
+
+def s = greet("Ann", colour = "red")  -- error NYX0201: greet has no parameter 'colour'
+```
+
 Two fields of one record value can make a type variable two different types. The message then names both fields and
 the type each makes it, rather than blaming the field checked second. It is reported at the field that is likely wrong,
 a value written out against one whose type is written elsewhere, as `init`'s here, and otherwise at the first, with the
@@ -1524,7 +1547,16 @@ needs a particular type, or the same type as another variable.
 def same: a -> b = { x -> x }  -- error NYX0202: The annotation of 'same' is more general than its inferred type, where 'b' would have to be 'a'
 ```
 
-To fix it, write the type the body has (here `a -> a`), or leave the annotation out and let the type be inferred.
+Where the body makes a variable a particular type, the message names the code that does, and points at it:
+
+```nanyx
+def divide: [Num(a, fraction = float)] a, a -> a = { x, y -> x / y }  -- error NYX0202: The annotation of 'divide' is more general than its inferred type, where 'a' would have to be 'float', which 'x / y' makes it
+```
+
+`Num`'s `/` gives a `fraction`, a `float` here, so `divide` can't give back an `a`.
+
+To fix it, write the type the body has (here `a -> a`, or `a, a -> float` for `divide`), or leave the annotation out and
+let the type be inferred.
 
 # NYX0203: Non-exhaustive match
 
@@ -1570,7 +1602,8 @@ To fix it, use values whose type has the context, give a nominal type the defini
 the context to the definition's type, as the message says ([Contexts](../advanced/contexts)).
 
 A call also needs a context that nothing in scope supplies. A plain context is supplied by any context with its
-members, but a `protected` or `private` one only by an instance of itself, which only its own module can make:
+members, but a `protected` or `private` one only by an instance of itself, which only its own module can make. For one
+with parameters, definitions attached to a type elsewhere don't supply it either:
 
 ```nanyx
 context Tx = protected (commit: () -> ())
@@ -1979,6 +2012,18 @@ def leak = memory {
 ```
 
 To fix it, give back what the cells hold, rather than the cells or a function over them.
+
+A block that gives back a value of its own, a reference or a value of a type in `Memory`'s scope, is reported at that
+value, with its type, and for a reference the call that reads it:
+
+```nanyx
+import nanyx/memory
+
+def leak = memory {
+  def r = MRef.new(42)
+  r  -- error NYX0233: 'r' has the type 'MRef(int)', which belongs to this 'memory' block, so it can't be given back from it: return 'MRef.get(r)' instead
+}
+```
 
 A def is the scope of the tasks it starts ([Async](../advanced/async#each-def-is-a-scope)), so a task, or a lambda
 that starts one, can't leave the def either:
@@ -3383,6 +3428,25 @@ def xs = [0, 2..4]  -- error NYX0336: A range in a square-bracket literal is exp
 ```
 
 To fix it, join a literal of the range to the others with `++`, as in `[0] ++ [2..4]`.
+
+# NYX0337: Lazy value that refers to itself
+
+The function of a [lazy value](../stdlib/prelude-lazy) reaches the lazy value itself: a local `rec` def names itself
+in it, or a top-level value is read by its own lazy value's function, directly or through the functions it calls.
+Worked out, the lazy value would hold the cell that holds it, a cycle that reference counting never frees, and reading
+it while it is being worked out would never end.
+
+```nanyx
+type Stream = protected (head: int, tail: Lazy(Stream))
+
+def ones = {
+  rec ones = lazy { Stream(head = 1, tail = ones) }  -- error NYX0337: The function of the lazy value 'ones' refers to 'ones' itself, ...
+  ones
+}
+```
+
+To fix it, make the recursion go through a function, as a function that makes the next lazy value, or use a
+[`seq`](../deep-dives/lazy-sequences), whose tails are functions. A lazy value that reads another lazy value is fine.
 
 # NYX0301: Not supported by the WebAssembly backend
 

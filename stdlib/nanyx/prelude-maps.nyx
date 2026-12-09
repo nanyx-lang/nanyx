@@ -560,6 +560,90 @@ def foldEntries: [c] list((k, v)), b, ([c] b, k, v -> b) -> b = {
   | [(key, value), ...rest], acc, step -> foldEntries(rest, step(acc, key, value), step)
 }
 
+--| `f` called on each key and value of `store` in turn, in the order of its walk, until it gives
+  something other than `#continue`, which is the result; `#continue` when it reaches the end. It
+  walks the store where it is, making nothing.
+def loopStore: [c] __mapStore(k, v), ([c] k, v -> #continue | r) -> #continue | r = { store, f ->
+  match store
+    | #empty -> #continue
+    | #node(leafBits, leaves, nodeBits, nodes) -> loopNode(leafBits, leaves, nodeBits, nodes, 0, f)
+}
+
+--| `f` called on each key and value of a node of `leafBits`, `leaves`, `nodeBits` and `nodes`, of
+  its buckets and nodes for the five-bit values from `chunk` on, as [`loopStore`] calls it.
+def loopNode
+  : [c]
+    int,
+    array(list((k, v))),
+    int,
+    array(__mapStore(k, v)),
+    int,
+    ([c] k, v -> #continue | r)
+    -> #continue | r
+  = { leafBits, leaves, nodeBits, nodes, chunk, f ->
+    if chunk > 31 then #continue else
+      match loopChunk(leafBits, leaves, nodeBits, nodes, int.shiftLeft(1, chunk), f)
+        | #continue -> loopNode(leafBits, leaves, nodeBits, nodes, chunk + 1, f)
+        | result -> result
+  }
+
+--| `f` called on each key and value of the bucket or node a node of `leafBits`, `leaves`, `nodeBits`
+  and `nodes` has for `bit`, if any, as [`loopStore`] calls it.
+def loopChunk
+  : [c]
+    int,
+    array(list((k, v))),
+    int,
+    array(__mapStore(k, v)),
+    int,
+    ([c] k, v -> #continue | r)
+    -> #continue | r
+  = { leafBits, leaves, nodeBits, nodes, bit, f ->
+    if int.bitAnd(leafBits, bit) != 0
+      then loopEntries(__nanyx_array_get(leaves, slotOf(leafBits, bit)), f)
+      else if int.bitAnd(nodeBits, bit) != 0
+        then loopStore(__nanyx_array_get(nodes, slotOf(nodeBits, bit)), f)
+        else #continue
+  }
+
+--| `f` called on each key and value of `entries` in turn, as [`loopStore`] calls it.
+def loopEntries: [c] list((k, v)), ([c] k, v -> #continue | r) -> #continue | r = {
+  | [], _ -> #continue
+  | [(key, value), ...rest], f ->
+    match f(key, value)
+      | #continue -> loopEntries(rest, f)
+      | result -> result
+}
+
+-- What is left of a walk of a store, for a sequence of its entries: each part to give, in order,
+-- the entries of a bucket, or a node's buckets and nodes from a five-bit value on.
+type StoreWalk(k, v) = list(#bucket(list((k, v))) | #node(__mapStore(k, v), int))
+
+--| The entries of `walk`, in order, as a sequence that walks the store as it is pulled.
+def walkSeq: StoreWalk(k, v) -> seq((k, v)) = { walk ->
+  Sequence(next = { walkNext(walk) })
+}
+
+--| The first entry `walk` gives, and the sequence of the rest; `#done` when it gives none.
+def walkNext: StoreWalk(k, v) -> #next((k, v), seq((k, v))) | #done = {
+  | [] -> #done
+  | [#bucket([]), ...rest] -> walkNext(rest)
+  | [#bucket([entry, ...more]), ...rest] -> #next(entry, walkSeq([#bucket(more), ...rest]))
+  | [#node(store, chunk), ...rest] ->
+    match store
+      | #empty -> walkNext(rest)
+      | #node(leafBits, leaves, nodeBits, nodes) ->
+        if chunk > 31 then walkNext(rest) else
+          def bit = int.shiftLeft(1, chunk)
+          def after = [#node(store, chunk + 1), ...rest]
+
+          if int.bitAnd(leafBits, bit) != 0
+            then walkNext([#bucket(__nanyx_array_get(leaves, slotOf(leafBits, bit))), ...after])
+            else if int.bitAnd(nodeBits, bit) != 0
+              then walkNext([#node(__nanyx_array_get(nodes, slotOf(nodeBits, bit)), 0), ...after])
+              else walkNext(after)
+}
+
 --| `store` with `convertKey` of each key and `convertValue` of each value in its place, the shape
   as it is, so nothing is hashed or compared again.
 def convertedStore
@@ -926,14 +1010,16 @@ export def Map.toList: Map(k, v) -> list((k, v)) = { m ->
 
 --| The entries of `m` as a sequence of key-value pairs, in the order [`Map.toList`] gives them.
 export def Map.toSeq: Map(k, v) -> seq((k, v)) = { m ->
-  list.toSeq(Map.toList(m))
+  walkSeq([#node(__nanyx_map_store(m), 0)])
 }
 
 --| `f` called on each entry of `m`, in the order [`Map.toList`] gives them, until it gives something
   other than `#continue`, which is the result; `#done` when it reaches the end. A map is
   [`Iterable`] by it.
 export def Map.loop: [c] Map(k, v), ([c] k, v -> #continue | r) -> #done | r = { m, f ->
-  list.loop(Map.toList(m), f)
+  match loopStore(__nanyx_map_store(m), f)
+    | #continue -> #done
+    | result -> result
 }
 
 --| The value `m` holds for `key`, or `#notFound`. Calling the map, `m(key)`, is the same.
@@ -1219,14 +1305,16 @@ export def Set.toList: Set(a) -> list(a) = { s ->
 
 --| The elements of `s` as a sequence, in the order [`Set.toList`] gives them.
 export def Set.toSeq: Set(a) -> seq(a) = { s ->
-  list.toSeq(Set.toList(s))
+  walkSeq([#node(__nanyx_set_store(s), 0)]) \seq.map { entry -> entry.0 }
 }
 
 --| `f` called on each element of `s`, in the order [`Set.toList`] gives them, until it gives
   something other than `#continue`, which is the result; `#done` when it reaches the end. A set is
   [`Iterable`] by it.
 export def Set.loop: [k] Set(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
-  list.loop(Set.toList(s), f)
+  match loopStore(__nanyx_set_store(s), { element, _ -> f(element) })
+    | #continue -> #done
+    | result -> result
 }
 
 --| Whether `s` holds `x`.

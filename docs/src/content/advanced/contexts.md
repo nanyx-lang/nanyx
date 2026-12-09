@@ -14,7 +14,7 @@ A context definition looks like a record type, but uses the `context` keyword:
 context Console = (write: string -> (), writeError: string -> ())
 ```
 
-A plain context serves for any other whose members it has: a function that requires `Add(a)` is given the `Num(a)` in scope. Declaring it `protected` after its `=`, as the prelude declares `Memory`, makes the context nominal, so that only its home module can create instances; see [Nominal types](./nominal-and-protected-types). A `protected` or `private` context is then supplied only by an instance of itself: a `use` of another context with the same members doesn't serve for it (NYX0205), or any module could forge one. It may still serve for a plain context whose members it has.
+A plain context serves for any other whose members it has: a function that requires `Add(a)` is given the `Num(a)` in scope. Declaring it `protected` after its `=`, as the prelude declares `Memory`, makes the context nominal, so that only its home module can create instances; see [Nominal types](./nominal-and-protected-types). A `protected` or `private` context is then supplied only by an instance of itself: a `use` of another context with the same members doesn't serve for it (NYX0205), nor, for one with parameters, definitions attached to a type outside its module, or any module could forge one. It may still serve for a plain context whose members it has.
 
 ```nanyx
 context Tx = protected (commit: () -> ())

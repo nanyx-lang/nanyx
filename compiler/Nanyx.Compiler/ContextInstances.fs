@@ -668,7 +668,16 @@ let rec private synthesizeInstance (requireBeyond: bool) (env: TypeEnv) (state: 
     let ctxText = WrittenContexts.instanceText state ctxName argTys
     let requirer = InterpolationHoles.requirer calleeName argTys
     let fail message = Error [ Diagnostics.at DiagnosticCodes.MissingContextMembers span message |> Diagnostics.about ctxText ]
+    // A protected or private context is supplied only by an instance its own module makes, not by definitions attached
+    // to a type elsewhere, or any module could forge one (#4008).
+    let foreignNominal =
+        state.TypeDefs
+        |> Map.tryFind ctxName
+        |> Option.filter (fun info -> info.IsNominal && not (Visibility.inNominalHome state (TypeDefInfo.nominalId info) span))
     match argTys, contextMemberTypesFresh state ctxName argTys with
+    | _ when foreignNominal.IsSome ->
+        let kind = if foreignNominal.Value.IsPrivate then "private" else "protected"
+        fail $"{requirer} requires the context '{ctxText}', which is not loaded here: '{ctxName}' is {kind}, so only an instance its own module makes serves for it, not another context with the same members or definitions attached to a type"
     | forType :: _, Some (members, state) ->
         // The name a definition for the type is attached under: `Point`, `Money`, `int`.
         let attachTo = attachedTypeNames forType |> List.tryHead |> Option.defaultValue (Unifier.typeText state.TypeDefs forType)
@@ -1056,6 +1065,43 @@ let internal withoutRepeatedPending (before: PendingContextInstance list) (first
 /// `resolveInstancesAt` for `call`, a call to `name` that inference has just typed.
 let internal resolveCallInstances (env: TypeEnv) (state: InferState) (call: Expression) (name: Identifier) (calleeSpan: SourceSpan) : Result<InferState, Diagnostic list> =
     resolveInstancesAt false env state call name (state.CalleeTypes |> Map.tryFind call.Id) calleeSpan
+
+/// `state` with the instance `call`, a call to `name` that inference has just typed, finds for each parameterised
+/// context the callee's context variables stand for there, as `ToString(int)` for `c` in
+/// `show: [c] ([c] int -> string), int -> string` called with `ToString(int).toString`: one in scope, or one built from
+/// the type's attached definitions or derived from its parts, as for a context the callee writes. Each is added to the
+/// call's list after those the callee writes, as an `InstanceForVariable`, and the backend passes the variable's members
+/// from it. A context nothing is found for here is left to be found by its members' keys, as before (#4007).
+let internal resolveVariableInstances (env: TypeEnv) (state: InferState) (call: Expression) (name: Identifier) (calleeSpan: SourceSpan) : InferState =
+    match TypeEnv.tryFind name env, state.CalleeTypes |> Map.tryFind call.Id, contextRequirementsOf env state name with
+    | Some scheme, Some calleeTy, Some written when not (ContextVariables.names written).IsEmpty ->
+        let bound = ContextVariables.boundAt (resolveSoFar state) (ContextVariables.names written) scheme.Type calleeTy
+        let found, state =
+            bound
+            |> List.fold (fun (found, current) context ->
+                match resolveSoFar current context with
+                | TyApply(ctxName, (_ :: _ as argTys)) as context when (current.TypeDefs |> Map.tryFind ctxName |> Option.exists _.IsContext) ->
+                    match instanceInScope env current ctxName argTys with
+                    | Some inScope -> found @ [ InstanceForVariable(context, InstanceInScope inScope) ], current
+                    | None when argTys |> List.forall (TypeEnv.freeTyVars >> Set.isEmpty) ->
+                        let derived =
+                            derivedInstance env current Set.empty (fun _ -> None) None name call.Id calleeSpan ctxName argTys
+                            |> Option.bind Result.toOption
+                        let synthesized () =
+                            if canSynthesize env ctxName argTys then synthesizeInstance false env current name ctxName argTys calleeSpan |> Result.toOption
+                            else None
+                        match derived |> Option.orElseWith synthesized with
+                        | Some (instance, next) -> found @ [ InstanceForVariable(context, instance) ], next
+                        | None -> found, current
+                    | None -> found, current
+                | _ -> found, current) ([], state)
+        if found.IsEmpty then state
+        else
+            // After one entry, found or not, for each context the callee writes.
+            let own = state.ContextInstances |> Map.tryFind call.Id |> Option.defaultValue []
+            let own = List.truncate written.Length own @ List.replicate (max 0 (written.Length - own.Length)) None
+            { state with ContextInstances = state.ContextInstances |> Map.add call.Id (own @ (found |> List.map Some)) }
+    | _ -> state
 
 /// `resolveInstancesAt` for `value` when it names a function as a value, once something has settled its type, and
 /// for each such function a record or tuple literal holds: `use Log(log = println)` gives `println` as a member at

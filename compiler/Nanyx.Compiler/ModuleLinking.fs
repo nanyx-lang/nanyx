@@ -553,10 +553,11 @@ module internal ModuleLinking =
     let internal inlinedInstancesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<NodeId, ContextInstance option list> =
         let renames = inlinedRenames qualified item checkedModule
         let rename (name: string) = renames |> Map.tryFind name |> Option.defaultValue name
-        let renameInstance instance =
+        let rec renameInstance instance =
             match instance with
             | InstanceSynthesized members -> InstanceSynthesized(members |> List.map (fun (memberName, definition) -> memberName, rename definition))
             | InstanceDerived(memberName, definition, at) -> InstanceDerived(memberName, rename definition, at)
+            | InstanceForVariable(context, inner) -> InstanceForVariable(context, renameInstance inner)
             | InstanceInScope _
             | InstanceBuiltIn -> instance
         checkedModule.Typed.ContextInstances |> Map.map (fun _ found -> found |> List.map (Option.map renameInstance))

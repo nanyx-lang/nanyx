@@ -325,7 +325,7 @@ local the program declares, a scrutinee, a name a pattern binds, or a temporary 
 **Lowering.** `CoreIrLower.fs` lowers each definition from the typed module: its expressions as the backend sees
 them, with each node's type from `ExprTypes` and the type of the function at each call from `CalleeTypes`. Its
 `FunctionLowering` hands parts of the work to files of their own through records of what they need from it, such as
-`CoreIrLowerMatch.fs` for a `match` and its patterns, `CoreIrLowerLocals.fs` for local functions generic in variables of their own, `CoreIrLowerLifted.fs` for lifted lambdas, wrappers and adapters, `CoreIrLowerMembers.fs` for the context members a call passes and adapting a value to a type, and `CoreIrLowerBoxes.fs` for boxed values. What
+`CoreIrLowerMatch.fs` for a `match` and its patterns, `CoreIrLowerOperators.fs` for the binary operators, `CoreIrLowerLocals.fs` for local functions generic in variables of their own, `CoreIrLowerLifted.fs` for lifted lambdas, wrappers and adapters, `CoreIrLowerMembers.fs` for the context members a call passes and adapting a value to a type, and `CoreIrLowerBoxes.fs` for boxed values. What
 the lowering of each function reads of the module as a whole, such as the type variables each definition names, is
 built once for the module and passed to each (`CoreIrLowerCallee.ModuleLowering`). A definition whose type is concrete is lowered as it is. In a module with a start function or a component's exports, it
 is lowered only once a function already lowered names it, as `CoreIrReach.reachedFrom` keeps only what they reach; a

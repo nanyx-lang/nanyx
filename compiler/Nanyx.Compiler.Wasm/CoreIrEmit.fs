@@ -1464,16 +1464,25 @@ type private FunctionEmitter(context: EmitContext) =
                    |> Option.map (fun restPattern -> binds restPattern (listTailCode ty valueCode elements.Length) ty)
                    |> Option.defaultValue [])
             | _ -> []
+        // A state machine resuming in an arm takes it, and what it binds is restored already, so each arm is tested alone.
+        let machine = arms |> List.exists (fun arm -> holds arm.Body)
+        let conditionsOf (arm: Arm) =
+            List.map2 (fun pattern (scrutinee: Var) -> condition pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
+        // An arm and the alternatives of it after it are tested together (see `CoreIrEmitArms`).
         let rec emit (remaining: Arm list) =
             match remaining with
             | [] -> "unreachable"
-            | arm :: rest ->
-                let conditions =
-                    List.map2 (fun pattern (scrutinee: Var) -> condition pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
-                // A state machine resuming in an arm takes it, and what it binds is restored already.
+            | arm :: _ ->
+                let group, rest = if machine then [ arm ], remaining.Tail else CoreIrEmitArms.alternatives remaining
                 let allConditions =
-                    if arms |> List.exists (fun arm -> holds arm.Body) then choosing (conjunction conditions) (rangeOf arm.Body)
-                    else conjunction conditions
+                    if machine then choosing (conjunction (conditionsOf arm)) (rangeOf arm.Body)
+                    else
+                        match CoreIrEmitArms.literalSet group with
+                        | Some(index, values) when group.Length > 1 ->
+                            let scrutinee = scrutinees.[index]
+                            CoreIrEmitArms.setTest $"local.get ${localName scrutinee}" scrutinee.Type values
+                        | _ -> None
+                        |> Option.defaultWith (fun () -> group |> List.map (conditionsOf >> allOf) |> CoreIrEmitArms.anyOf)
                 let bindCode =
                     List.map2 (fun pattern (scrutinee: Var) -> binds pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
                     |> List.concat
@@ -1481,7 +1490,9 @@ type private FunctionEmitter(context: EmitContext) =
                     |> this.Resumed arm.Body
                 let armCode = join "\n    " [ bindCode; this.SequenceAs tail resultTy arm.Body ]
                 let result = CoreIrLayout.valueType resultTy
-                $"{allConditions}\n    (if (result {result})\n      (then\n        {armCode}\n      )\n      (else\n        {pieces.Add(emit rest)}\n      )\n    )"
+                // An arm that always matches is taken without a test, and the arms after it are never reached.
+                if allConditions = CoreIrEmitArms.always then armCode
+                else $"{allConditions}\n    (if (result {result})\n      (then\n        {armCode}\n      )\n      (else\n        {pieces.Add(emit rest)}\n      )\n    )"
         join "\n    " [ yield! readCodes; emit arms ]
 
 /// `code` without each place marker that says what the one before it said (see `placeMarker`).
@@ -1510,7 +1521,11 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
         match func.Place, context.ShownFile with
         | Some place, Some shownFile -> [ definitionMarker shownFile place ]
         | _ -> []
-    let bodyCode = defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ] |> String.concat "\n    " |> withoutRepeatedMarkers
+    let bodyCode =
+        defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ]
+        |> String.concat "\n    "
+        |> withoutRepeatedMarkers
+        |> WatPeephole.tidy
     let header =
         [ func.Params |> List.map (fun p -> $"(param ${localName p} {CoreIrLayout.valueType p.Type})") |> String.concat " "
           $"(result {CoreIrLayout.valueType func.Result})"
@@ -1543,7 +1558,7 @@ let emitStart (context: EmitContext) (func: Function) (before: string list) (aft
     let emitter = FunctionEmitter(context)
     emitter.Declared <- declaredLocals func.Body |> List.map fst |> Set.ofList
     let body = emitter.Expand $"{emitter.Sequence false func.Body}\n    {dropValue func.Body.Type}"
-    let bodyCode = before @ emitter.ProbingCopy @ body :: after |> String.concat "\n    " |> withoutRepeatedMarkers
+    let bodyCode = before @ emitter.ProbingCopy @ body :: after |> String.concat "\n    " |> withoutRepeatedMarkers |> WatPeephole.tidy
     let header =
         match localDeclarations (declaredLocals func.Body @ emitter.ExtraLocals) with
         | "" -> ""

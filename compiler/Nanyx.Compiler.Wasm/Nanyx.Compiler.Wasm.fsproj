@@ -28,6 +28,7 @@
     <Compile Include="Interpolation.fs" />
     <Compile Include="Wat.fs" />
     <Compile Include="CoreIr.fs" />
+    <Compile Include="CoreIrConstants.fs" />
     <Compile Include="CoreIrRegions.fs" />
     <Compile Include="CoreIrLayout.fs" />
     <Compile Include="CoreIrFacts.fs" />
@@ -57,6 +58,7 @@
     <Compile Include="CoreIrLowerTypeMatch.fs" />
     <Compile Include="CoreIrLowerBuild.fs" />
     <Compile Include="CoreIrLowerDivision.fs" />
+    <Compile Include="CoreIrLowerOperators.fs" />
     <Compile Include="CoreIrLower.fs" />
     <Compile Include="CoreIrLowerModule.fs" />
     <Compile Include="CoreIrDrop.fs" />
@@ -77,6 +79,7 @@
     <Compile Include="CoreIrReach.fs" />
     <Compile Include="CoreIrUnusedRegions.fs" />
     <Compile Include="WatPieces.fs" />
+    <Compile Include="WatPeephole.fs" />
     <Compile Include="CoreIrEmitReads.fs" />
     <Compile Include="CoreIrSplitPoints.fs" />
     <Compile Include="TaskLowering.fs" />
@@ -84,6 +87,7 @@
     <Compile Include="ComponentCallback.fs" />
     <Compile Include="CoreIrEmitIntrinsics.fs" />
     <Compile Include="CoreIrEmitLocals.fs" />
+    <Compile Include="CoreIrEmitArms.fs" />
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
     <Compile Include="CoreIrEmitArraysInPlace.fs" />

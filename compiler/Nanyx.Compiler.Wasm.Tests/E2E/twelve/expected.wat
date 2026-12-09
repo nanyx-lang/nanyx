@@ -527,8 +527,7 @@
   (func $char_next (param $c i32) (result i32) (local $n_i64 i64)
     local.get $c
     i64.extend_i32_u
-    local.set $n_i64
-    local.get $n_i64
+    local.tee $n_i64
     i64.const 55295
     i64.eq
     (if (result i32)
@@ -565,11 +564,9 @@
   )
   (export "int.maxValue" (func $int_maxValue))
 
-  (func $int_next (param $n_i64 i64) (result i32) (local $__inlined5_i64 i64)
-    i64.const 9223372036854775807
-    local.set $__inlined5_i64
+  (func $int_next (param $n_i64 i64) (result i32)
     local.get $n_i64
-    local.get $__inlined5_i64
+    i64.const 9223372036854775807
     i64.eq
     (if (result i32)
       (then

@@ -362,7 +362,11 @@ def size: int -> int = { n ->
 """
     let wat, report = compileWithReport source
     Assert.Contains("size", report.Functions)
-    Assert.Contains("local.set $__guard_i64\n      local.get $__guard_i64\n    call $limit\n    i64.const 2\n    call $__nanyx_int_mul\n    i64.ge_s", wat)
+    // The value matched is given to the predicate on the stack, not set in the guard's local and read back (see
+    // `WatPeephole`).
+    let instructions =
+        (functionText "size" wat).Split '\n' |> Array.map _.Trim() |> Array.filter (fun line -> not (line.StartsWith ";;")) |> String.concat "\n"
+    Assert.Matches(@"local\.(get|tee) \$\S+\ncall \$limit\ni64\.const 2\ncall \$__nanyx_int_mul\ni64\.ge_s", instructions)
 
 [<Fact>]
 let ``A function that reads a field of any record is specialised for each layout it is given`` () =
@@ -394,6 +398,7 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       DefinitionTypes = typed.Types
       ContextParameters = Map.empty
       ContextArguments = fun _ _ _ _ -> Ok []
+      VariableArguments = fun _ _ _ -> Map.empty
       FoundMember = fun _ _ _ _ -> None
       LocalCallees = Map.empty
       ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty }

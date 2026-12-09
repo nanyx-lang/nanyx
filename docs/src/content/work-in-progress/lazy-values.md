@@ -10,7 +10,7 @@ order: 42
 >    built ([prelude: lazy values](../stdlib/prelude-lazy), and its representation in
 >    [Memory management](../deep-dives/memory-management)).
 > 2. A lazy value that refers to itself is a compile error, [#3903](https://github.com/nanyx-lang/nanyx/issues/3903):
->    open.
+>    built ([`NYX0337`](../standard-tools/errors#nyx0337)).
 > 3. One block per lazy value, and thunks the compiler sees through,
 >    [#3904](https://github.com/nanyx-lang/nanyx/issues/3904): open.
 >
@@ -72,7 +72,7 @@ export def Lazy.value: Lazy(a) -> a
 
 # What it leaves out
 
-- **A lazy value that refers to itself** is a compile error ([#3903](https://github.com/nanyx-lang/nanyx/issues/3903)).
+- **A lazy value that refers to itself** is a compile error ([`NYX0337`](../standard-tools/errors#nyx0337)).
   `def rec ones = lazy { #cons(1, ones) }` would hold the cell that holds it, a cycle counting never frees, and
   reading it while it is being worked out would never end. Haskell ties such knots and has a tracing collector to free
   them; Nanyx's lazy recursion goes through functions, as a [`seq`](../deep-dives/lazy-sequences)'s tails do.

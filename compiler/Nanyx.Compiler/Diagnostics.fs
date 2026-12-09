@@ -308,6 +308,9 @@ module DiagnosticCodes =
     let DefaultInLambda = code 335 "Default in a lambda that isn't a def's" Severity.Error
     /// A range beside other items in a square-bracket literal, which is expanded only as the literal's one item.
     let RangeBesideItems = code 336 "Range beside other items in a literal" Severity.Error
+    /// A lazy value whose function can reach the lazy value itself, which would hold the cell that holds it (see
+    /// `LazyCycles`).
+    let LazySelfReference = code 337 "Lazy value that refers to itself" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -348,7 +351,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

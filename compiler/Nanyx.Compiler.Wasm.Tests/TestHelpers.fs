@@ -66,7 +66,11 @@ let transpileWatNotInlined (source: string) = transpileWatWith { WasmOptions.Def
 
 /// The text of the function `name` in `wat`, from its `(func` to the line that closes it.
 let functionText (name: string) (wat: string) =
-    let start = wat.IndexOf($"(func ${name} ")
+    // A function with no parameters, result or locals has nothing after its name on its first line.
+    let start =
+        match wat.IndexOf($"(func ${name} ") with
+        | -1 -> wat.IndexOf($"(func ${name}\n")
+        | found -> found
     Assert.True(start >= 0, $"no function {name}")
     wat.Substring(start, wat.IndexOf("\n  )", start) - start)
 

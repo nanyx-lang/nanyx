@@ -770,8 +770,11 @@ and private climb (lines: Lines) (c: Cursor) (minimum: int) (parent: BinaryOpera
             if op.Text <> ".." then
                 let isSpace (ch: char) = ch = ' ' || ch = '\t' || ch = '\r' || ch = '\n'
                 let before = if token.Start > 0 then c.Source[token.Start - 1] else ' '
+                // A closing bracket straight after the operator ends the expression with no right operand, which is
+                // the error to report, not the spacing (#4022).
                 let after = if token.End < c.Source.Length then c.Source[token.End] else ' '
-                if not ((isSpace before || before = '{') && isSpace after) then
+                let isClosing (ch: char) = ch = ')' || ch = ']' || ch = '}'
+                if not ((isSpace before || before = '{') && (isSpace after || isClosing after)) then
                     c.Report token.Start $"`{op.Text}` is not spaced: write an operator with a space on each side, as `x {op.Text} y`, not `x{op.Text}y`"
             match lines with
             | Crossing -> across c (fun c -> c.Token.IsSome) |> ignore
