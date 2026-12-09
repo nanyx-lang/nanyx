@@ -60,6 +60,22 @@ let holeType (tools: InterpolationTools) (scope: Scope) (hole: Expression) : Hol
         |> HoleTag
     | other -> cannot $"interpolating a value of type '{IrType.show other}'"
 
+/// The string of `parts`, when it is only a `bool` or a tag without a payload: picked from the literals of their text,
+/// which are never freed, rather than built (#3653). Nothing else is evaluated after the hole.
+let private picked (parts: InterpolationPart list) : Expr option =
+    let literal (text: string) = Expr.make (Atom(AString text)) IrString
+    match parts with
+    | [ Hole(var, HoleBool) ] -> Some(Expr.make (If(AVar var, literal Interpolation.boolTexts.[0], literal Interpolation.boolTexts.[1])) IrString)
+    | [ Hole(var, HoleTag cases) ] when not cases.IsEmpty && cases |> List.forall (snd >> Option.isNone) ->
+        // Each tag but the last is tested, and the last is what is left.
+        let arms =
+            cases
+            |> List.mapi (fun index (name, _) ->
+                { Patterns = [ (if index = cases.Length - 1 then PWildcard else PTag(name, None)) ]
+                  Body = literal (Interpolation.tagText name) })
+        Some(Expr.make (Match([ var ], arms)) IrString)
+    | _ -> None
+
 /// The interpolated string of `parts`, at `expr`.
 let lowerInterpolation (tools: InterpolationTools) (scope: Scope) (expr: Expression) (parts: StringPart list) (k: Expr -> Expr) : Expr =
     // A hole the compiler writes itself holds its value, not a call to convert it.
@@ -103,7 +119,7 @@ let lowerInterpolation (tools: InterpolationTools) (scope: Scope) (expr: Express
                             match held with
                             | Some (var, holeType) -> Hole(var, holeType)
                             | None -> Text "()")
-                k (Expr.make (Interpolate irParts) IrString)
+                k (picked irParts |> Option.defaultWith (fun () -> Expr.make (Interpolate irParts) IrString))
             // The unit value is written `()`, as a derived `toString` writes it. It is still evaluated, for what it does:
             // the instance passed for the elements of `[]` writes one (see `unconstrainedAsUnit`).
             | hole :: rest when tools.TypeOf hole = IrUnit ->

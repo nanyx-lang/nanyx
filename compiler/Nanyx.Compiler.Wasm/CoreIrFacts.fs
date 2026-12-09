@@ -56,13 +56,19 @@ let collect (functions: Function list) : ModuleFacts =
     // the strings are then in the order the code uses them.
     let deferred = Dictionary<int, Expr>()
 
+    // A hole's tags, and the texts its write pass copies from their literals (see `Interpolation.holeWrite`).
     let holeType (ty: HoleType) =
+        let copied texts = texts |> List.filter Interpolation.copiesText |> List.iter (strings.Add)
         match ty with
-        | HoleTag cases -> cases |> List.iter (fst >> tags.Add >> ignore)
+        | HoleTag cases ->
+            for name, payload in cases do
+                tags.Add name |> ignore
+                copied (if payload.IsSome then [ Interpolation.tagOpening name; Interpolation.tagClosing ] else [ Interpolation.tagText name ])
+                if payload = Some IrBool then copied Interpolation.boolTexts
+        | HoleBool -> copied Interpolation.boolTexts
         | HoleString
         | HoleInt
         | HoleSized _
-        | HoleBool
         | HoleFloat -> ()
 
     let rec atom (a: Atom) =
