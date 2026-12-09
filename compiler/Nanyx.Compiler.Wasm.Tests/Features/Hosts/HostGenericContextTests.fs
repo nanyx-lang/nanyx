@@ -28,7 +28,7 @@ export queue.host (Later, later)
 import nanyx/host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def exitWith: [HostRuntime] I32 -> ()
+def exitWith: [HostRuntime] Int32 -> ()
 
 --| Queues a message for `update`.
 export context Later(a) = (startLater: (() -> a) -> ())
@@ -66,9 +66,9 @@ export def run
 
       def last = drain(app.init, app.update)
 
-      match int.toI32(app.result(last))
+      match int.toInt32(app.result(last))
         | #some(code) -> exitWith(code)
-        | #outOfRange -> exitWith(I32.fromInt(1))
+        | #outOfRange -> exitWith(Int32.fromInt(1))
     }
   }
 """

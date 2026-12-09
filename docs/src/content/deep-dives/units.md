@@ -161,7 +161,7 @@ again from the smallest where the default storage unit is made up, and the text 
 storage units: it writes the number in the first unit it is a whole number of, `2min` for `120s`, zero in the default
 display unit, `0s`, and a number no unit fits in the default storage unit. Where that is made up, a number no unit fits
 is written as an exact decimal of the smallest unit it is one of instead: 13 of 0.2mm is `2.6mm`. A
-`float` or `F32` storage calls `__measuredFloatToString`, which writes the number in the first unit its magnitude is at
+`float` or `Float32` storage calls `__measuredFloatToString`, which writes the number in the first unit its magnitude is at
 least 1 of, `1.5s`, `2.0min` for `120s`, and in the last, the smallest, when it is under 1 of every unit, `0.25ns`,
 as a float is written, and zero as `0.0s`. Its number of the unit has the fewest significant digits that read back as
 the value (`readBack`), as a plain `float`'s text does: the number of the unit, rounded to 1 significant digit, then 2,
@@ -192,7 +192,7 @@ printers call (`MeasuredText.printerFunctions`), whatever the program names, as 
 that writes no measured value doesn't reach them, and its code is as it was.
 
 The prelude's `Format` is derived for a measured value the same way, but only for one whose storage converts to a
-`float` without loss: an `int`, a sized integer narrower than 64 bits, a `float` or an `F32` (`StructuralInstances.formattedShapeOf`).
+`float` without loss: an `int`, a sized integer narrower than 64 bits, a `float` or a `Float32` (`StructuralInstances.formattedShapeOf`).
 The derived `tryFormat` calls the prelude's `__measuredTryFormat` with the number as a `float`, the spec, the names
 and scales of the units a spec may name (the dimension's own, a derived dimension's own declared units among them), the
 units to pick from when the spec names none (the same, or for a derived dimension its parts' display units multiplied

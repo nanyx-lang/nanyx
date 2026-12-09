@@ -17,7 +17,7 @@ Every function requires `HostRuntime`, so only a host can call them.
 ## `waitOnHost`
 
 ```nanyx fragment
-def waitOnHost: [Async, HostRuntime] ([HostRuntime] I32 -> ()), I32 -> ()
+def waitOnHost: [Async, HostRuntime] ([HostRuntime] Int32 -> ()), Int32 -> ()
 ```
 
 Waits until the scheduler has made the host's wait, then gives back: the code that called it

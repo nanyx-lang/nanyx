@@ -147,7 +147,7 @@ module PatternSpace =
         | NamedValue
         | ListValue
 
-    /// Whether `value` is a value an `int` can be, which the ranges of `Ints` are of. A literal past them, of a `U64`,
+    /// Whether `value` is a value an `int` can be, which the ranges of `Ints` are of. A literal past them, of a `UInt64`,
     /// is matched as a literal of its own.
     let private fitsInt (value: bigint) = value >= bigint Int64.MinValue && value <= bigint Int64.MaxValue
 

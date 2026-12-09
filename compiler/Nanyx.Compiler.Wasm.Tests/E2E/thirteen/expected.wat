@@ -840,8 +840,7 @@
     i64.const 100
     i32.const 12
     call $__nanyx_record_set_i64
-    local.set $p
-    local.get $p
+    local.tee $p
       i32.load offset=8
         local.set $__field_name_15
     local.get $p

@@ -52,10 +52,10 @@ let private builtUnderHostDeclaring (declared: string) =
 import nanyx/host
 
 @extern("acme:page", "show")
-def show: [HostRuntime] I32 -> ()
+def show: [HostRuntime] Int32 -> ()
 
 export def run: [HostRuntime] (() -> int) -> () = { entry ->
-  match int.toI32(entry())
+  match int.toInt32(entry())
     | #some(n) -> show(n)
     | _ -> ()
 }

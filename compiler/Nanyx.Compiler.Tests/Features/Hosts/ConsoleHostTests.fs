@@ -64,7 +64,7 @@ let ``A def that writes HostRuntime in its type outside a host is an error`` () 
   nanyx/host
 )
 
-def peek: [HostRuntime] I32 -> I32 = { address -> readByte(address) }
+def peek: [HostRuntime] Int32 -> Int32 = { address -> readByte(address) }
 """
     Assert.Equal((DiagnosticCodes.HostRuntimeOutsideHost.Code, "peek"), singleError source)
 

@@ -15,22 +15,22 @@ import (
 )
 
 @extern("nanyx:test", "index")
-def testIndex: [HostRuntime] () -> I32
+def testIndex: [HostRuntime] () -> Int32
 
 @extern("nanyx:test", "io")
-def testIo: [HostRuntime] () -> I32
+def testIo: [HostRuntime] () -> Int32
 
 @extern("nanyx:test", "seed")
-def testSeed: [HostRuntime] () -> I64
+def testSeed: [HostRuntime] () -> Int64
 
 @extern("nanyx:test", "write")
-def testWrite: [HostRuntime] I32, I32 -> ()
+def testWrite: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:test", "writeError")
-def testWriteError: [HostRuntime] I32, I32 -> ()
+def testWriteError: [HostRuntime] Int32, Int32 -> ()
 
 --| Gives `text` to the runtime through `write`, which reads it from the module's memory.
-def writeWith: [HostRuntime] ([HostRuntime] I32, I32 -> ()), string -> () = { write, text ->
+def writeWith: [HostRuntime] ([HostRuntime] Int32, Int32 -> ()), string -> () = { write, text ->
   write(addressOf(text), byteLength(text))
   keepAlive(text)
 }
@@ -54,7 +54,7 @@ export def seededTest
   : [HostRuntime, Async, Console, Env, FileSystem]
     ([Async, Console, Env, FileSystem, Random] int -> a) -> ()
   = { entry ->
-    def index = I32.toInt(testIndex())
+    def index = Int32.toInt(testIndex())
     random.seeded(testSeed(), { _ -> ignore(entry(index)) })
   }
 

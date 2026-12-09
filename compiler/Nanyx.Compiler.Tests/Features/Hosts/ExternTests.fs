@@ -14,9 +14,9 @@ let ``A host declares and calls a foreign function`` () =
     let source =
         withRuntime
             """@extern("wasi_snapshot_preview1", "args_sizes_get")
-def argsSizesGet: [HostRuntime] (I32, I32) -> I32
+def argsSizesGet: [HostRuntime] (Int32, Int32) -> Int32
 
-def sizes: [HostRuntime] () -> I32 = { -> argsSizesGet(0, 4) }
+def sizes: [HostRuntime] () -> Int32 = { -> argsSizesGet(0, 4) }
 """
     let result = compileAsHost Linters.none source
     Assert.True(result.TypeChecked, $"%A{result.Diagnostics}")
@@ -26,7 +26,7 @@ def sizes: [HostRuntime] () -> I32 = { -> argsSizesGet(0, 4) }
 let ``Any module may declare a foreign function`` () =
     withRuntime
         """@extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 """
     |> compileClean
     |> ignore
@@ -36,7 +36,7 @@ let ``Calling a foreign function outside a host is an error, since the call requ
     let source =
         withRuntime
             """@extern("wasi_snapshot_preview1", "args_sizes_get")
-def argsSizesGet: [HostRuntime] (I32, I32) -> I32
+def argsSizesGet: [HostRuntime] (Int32, Int32) -> Int32
 
 def sizes = { -> argsSizesGet(0, 4) }
 """
@@ -44,17 +44,17 @@ def sizes = { -> argsSizesGet(0, 4) }
 
 [<Fact>]
 let ``A def with no value and no @extern is an error`` () =
-    let code, message, text = onlyDiagnostic "def size: () -> I32\n"
+    let code, message, text = onlyDiagnostic "def size: () -> Int32\n"
     Assert.Equal(DiagnosticCodes.DefinitionWithoutValue.Code, code)
     Assert.StartsWith("'size' has no value", message)
-    Assert.Equal("def size: () -> I32", text)
+    Assert.Equal("def size: () -> Int32", text)
 
 [<Fact>]
 let ``A foreign function with a value is an error, reported at the value`` () =
     let source =
         withRuntime
             """@extern("test", "double")
-def double: [HostRuntime] I32 -> I32 = { x -> x }
+def double: [HostRuntime] Int32 -> Int32 = { x -> x }
 """
     let code, message, text = onlyDiagnostic source
     Assert.Equal(DiagnosticCodes.InvalidExtern.Code, code)
@@ -76,19 +76,19 @@ def print: [HostRuntime] string -> ()
 """
     let code, message, text = onlyDiagnostic source
     Assert.Equal(DiagnosticCodes.InvalidExtern.Code, code)
-    Assert.Equal("A foreign function takes and returns only WebAssembly's value types, I32, I64, F32 and F64, not 'string'", message)
+    Assert.Equal("A foreign function takes and returns only WebAssembly's value types, Int32, Int64, Float32 and Float64, not 'string'", message)
     Assert.Equal("string", text)
 
 [<Fact>]
 let ``A foreign function whose type does not require HostRuntime is an error that says so`` () =
-    let code, message, text = onlyDiagnostic "@extern(\"test\", \"tick\")\ndef tick: () -> I32\n"
+    let code, message, text = onlyDiagnostic "@extern(\"test\", \"tick\")\ndef tick: () -> Int32\n"
     Assert.Equal(DiagnosticCodes.ExternWithoutHostRuntime.Code, code)
     Assert.StartsWith("A foreign function's type must require 'HostRuntime', so that only a host can call it", message)
-    Assert.Equal("() -> I32", text)
+    Assert.Equal("() -> Int32", text)
 
 [<Fact>]
 let ``@extern with other than the import's module and name is an error`` () =
-    let code, message, text = onlyDiagnostic (withRuntime "@extern(\"tick\")\ndef tick: [HostRuntime] () -> I32\n")
+    let code, message, text = onlyDiagnostic (withRuntime "@extern(\"tick\")\ndef tick: [HostRuntime] () -> Int32\n")
     Assert.Equal(DiagnosticCodes.InvalidExtern.Code, code)
     Assert.StartsWith("Attribute '@extern' takes the import's module and name", message)
     Assert.Equal("@extern(\"tick\")", text)
@@ -98,40 +98,40 @@ let ``Two foreign functions that import one function with different types are an
     let source =
         withRuntime
             """@extern("wasi_snapshot_preview1", "args_sizes_get")
-def argsSizesGet: [HostRuntime] (I32, I32) -> I32
+def argsSizesGet: [HostRuntime] (Int32, Int32) -> Int32
 
 @extern("wasi_snapshot_preview1", "args_sizes_get")
-def sizesGet: [HostRuntime] I32 -> I32
+def sizesGet: [HostRuntime] Int32 -> Int32
 """
     let code, message, text = onlyDiagnostic source
     Assert.Equal(DiagnosticCodes.ConflictingExterns.Code, code)
     Assert.Equal(
-        """'sizesGet' imports "args_sizes_get" from "wasi_snapshot_preview1" as (I32) -> I32, but 'argsSizesGet' imports it as (I32, I32) -> I32""",
+        """'sizesGet' imports "args_sizes_get" from "wasi_snapshot_preview1" as (Int32) -> Int32, but 'argsSizesGet' imports it as (Int32, Int32) -> Int32""",
         message)
-    Assert.Equal("def sizesGet: [HostRuntime] I32 -> I32", text)
+    Assert.Equal("def sizesGet: [HostRuntime] Int32 -> Int32", text)
 
 [<Fact>]
 let ``Two foreign functions may import one function with the same type`` () =
     withRuntime
         """@extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def exit: [HostRuntime] I32 -> ()
+def exit: [HostRuntime] Int32 -> ()
 """
     |> compileClean
     |> ignore
 
 [<Fact>]
 let ``A foreign function of the compiler's own module outside a host is an error`` () =
-    let source = withRuntime "@extern(\"nanyx:component\", \"argument\")\ndef argument: [HostRuntime] () -> I32\n"
+    let source = withRuntime "@extern(\"nanyx:component\", \"argument\")\ndef argument: [HostRuntime] () -> Int32\n"
     let code, message, _ = onlyDiagnostic source
     Assert.Equal(DiagnosticCodes.ReservedExternModule.Code, code)
     Assert.StartsWith("'argument' imports from \"nanyx:component\", which is the compiler's own", message)
 
 [<Fact>]
 let ``A host may declare a foreign function of the compiler's own module`` () =
-    let result = compileAsHost Linters.none (withRuntime "@extern(\"nanyx:component\", \"argument\")\ndef argument: [HostRuntime] () -> I32\n")
+    let result = compileAsHost Linters.none (withRuntime "@extern(\"nanyx:component\", \"argument\")\ndef argument: [HostRuntime] () -> Int32\n")
     Assert.Empty(result.Diagnostics)
 
 [<Fact>]
@@ -141,8 +141,8 @@ let ``A foreign function can't take a memory block's reference, so none leaves i
             """import nanyx/memory
 
 @extern("test", "keep")
-def keep: [HostRuntime] MRef(I32) -> ()
+def keep: [HostRuntime] MRef(Int32) -> ()
 """
     let code, _, text = onlyDiagnostic source
     Assert.Equal(DiagnosticCodes.InvalidExtern.Code, code)
-    Assert.Equal("MRef(I32)", text)
+    Assert.Equal("MRef(Int32)", text)

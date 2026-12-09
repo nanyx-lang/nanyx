@@ -615,7 +615,7 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
     let synthesizedMembers =
         contextInstances
         |> Map.values
-        |> Seq.collect (List.choose (function
+        |> Seq.collect (List.map (Option.map ContextInstance.unwrapped) >> List.choose (function
             | Some (InstanceSynthesized members) -> Some (List.map snd members)
             | Some (InstanceDerived(_, definition, _)) -> Some [ definition ]
             | _ -> None) >> List.concat)
@@ -781,6 +781,24 @@ let private lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lower
                                 functionContextRequirements functionContextTypes contextLayouts typeLayouts contextInstances functionWrappers
                                 ambientContextMembers scopeKeys passed name callId)
                     with Failure message -> Error message
+              VariableArguments =
+                fun callId substitute scopeKeys ->
+                    contextInstances
+                    |> Map.tryFind callId
+                    |> Option.defaultValue []
+                    |> List.choose (function Some (InstanceForVariable(context, instance)) -> Some (context, instance) | _ -> None)
+                    |> List.collect (fun (context, instance) ->
+                        CoreIrLowerTypes.contextMembersOf contextLayouts [ substitute context ]
+                        |> List.choose (fun (key, _) ->
+                            match key with
+                            | InstanceMember(_, memberName) ->
+                                match foundMember functionWrappers scopeKeys memberName instance with
+                                | Some (Choice1Of2 inScope) when scopeKeys.Contains inScope -> Some (key, CoreIrLowerInput.MemberInScope inScope)
+                                | Some (Choice2Of2 argument) -> Some (key, argument)
+                                | _ -> None
+                            | _ -> None))
+                    |> List.distinctBy fst
+                    |> Map.ofList
               FoundMember =
                 fun callId index memberName scopeKeys ->
                     contextInstances
@@ -1255,7 +1273,7 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
             for helper in WasmScheduler.dependencies do
                 usedHelpers.Add helper |> ignore
             context.IndirectCall(TaskLowering.resumeTypeOf "i32")
-            // The host's wait is a function value of an `I32`: its closure and the timeout.
+            // The host's wait is a function value of an `Int32`: its closure and the timeout.
             context.IndirectCall([ "i32"; "i32" ], "i32")
             let scheduler =
                 WasmScheduler.helpers
