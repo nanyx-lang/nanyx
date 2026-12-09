@@ -482,19 +482,6 @@
     i32.store
     i32.const 0
   )
-  (func $__nanyx_retain (param $count i32)
-    (local $n i32)
-    local.get $count
-    i32.load
-    local.tee $n
-    if
-      local.get $count
-      local.get $n
-      i32.const 1
-      i32.add
-      i32.store
-    end
-  )
   (func $__nanyx_string_alloc (param $len i32) (result i32)
     local.get $len
     local.get $len
@@ -688,19 +675,6 @@
     end
   )
 
-  (func $__nanyx_dup_list_int (param $p i32) (result i32)
-    block $shared
-      local.get $p
-      i32.eqz
-      br_if $shared
-      local.get $p
-      i32.const 4
-      i32.sub
-      call $__nanyx_retain
-    end
-    local.get $p
-  )
-
   (func $__nanyx_drop_string (param $p i32)
     ;; string
     local.get $p
@@ -713,16 +687,6 @@
       i32.sub
       call $__nanyx_free
     end
-  )
-
-  (func $__nanyx_dup_string (param $p i32) (result i32)
-    block $shared
-      local.get $p
-      i32.const 8
-      i32.sub
-      call $__nanyx_retain
-    end
-    local.get $p
   )
 
   (func $__nanyx_start (local $__dbg_value__in1__in1__in3_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32)

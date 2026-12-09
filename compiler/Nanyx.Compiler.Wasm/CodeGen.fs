@@ -1483,7 +1483,7 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
               if libraryFiles.Count > 0 then libraryFiles |> Seq.map CoreIrEmit.libraryMarker |> String.concat "\n"
               if not nameMarkers.IsEmpty then String.concat "\n" nameMarkers ]
         let body = String.concat "\n\n" parts
-        $"(module\n{body}\n)", report
+        WatUnreferenced.prune $"(module\n{body}\n)", report
 
 /// `typed` as WebAssembly text, and the functions it was compiled into.
 let transpileTypedModuleWithReport (typed: TypedModule) : string * BackendReport =
