@@ -1,5 +1,5 @@
 /// A member that is a closure over a derived definition that requires contexts, as `Iterable`'s `loop` for
-/// `Interval(int)` is `Interval.loop`, which requires `Enumerable(int)`, is known where every member of those contexts is
+/// `Interval(char)` is `Interval.loop`, which requires `Enumerable(char)`, is known where every member of those contexts is
 /// known (#3639, see "Specialising on known members" in docs/src/content/deep-dives/context-calls.md): a call through it
 /// is a direct call of the definition specialised on them, so `next` and `compare` are called directly and inlined.
 module TranspilerWasmTests.Features.Contexts.DerivedKnownMember
@@ -8,22 +8,25 @@ open Xunit
 open TranspilerWasmTestHelpers
 
 [<Fact>]
-let ``A for over an interval of ints counts with next and compare known, and makes no tag for next`` () =
+let ``A for over an interval of chars counts with next and compare known, and makes no tag for next`` () =
+    // Of chars: a `for` over an `Interval(int)` counts with its bounds instead (#3627).
     let source =
-        normalized """def printed: [Console] int -> () = { n ->
-  for Interval.of(1, n) | i -> println(i)
+        normalized """def first: char = "a"
+
+def printed: [Console] char -> () = { last ->
+  for Interval.of(first, last) | c -> println(c)
 }
 
-printed(3)
+printed("c")
 """
     let wat = transpileWat source
-    let loop = functionText "prelude_loopCountedFrom__int__tags___known" wat
+    let loop = functionText "prelude_loopCountedFrom__U32__tags___known" wat
     Assert.DoesNotContain("__ctx_", loop)
     Assert.DoesNotContain("tag_box", loop)
     // The one call through a closure left is the loop's body (#3519).
     Assert.Equal(1, (loop.Split "call_indirect").Length - 1)
-    Assert.DoesNotContain("(func $prelude_loopCountedFrom__int__tags_ ", wat)
-    runSource source |> assertRan "1\n2\n3\n"
+    Assert.DoesNotContain("(func $prelude_loopCountedFrom__U32__tags_ ", wat)
+    runSource source |> assertRan "a\nb\nc\n"
 
 [<Fact>]
 let ``A function generic in Iterable, called with an interval, loops through it with its members known`` () =

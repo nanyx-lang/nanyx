@@ -299,6 +299,20 @@ export def Interval.loop
       | #last -> #done
   }
 
+--| The first and the last value a `for` loop over `i` counts through, the values `Interval.loop`
+  gives, with the last before the first for an interval of none: what such a loop over an
+  `Interval(int)` is read as, counting from one to the other as over a range written in place. One
+  with no start crashes, as it has no first value.
+export def __intervalCounted: Interval(int) -> (int, int) = { i ->
+  match firstCounted(i.start)
+    | #last -> (1, 0)
+    | #some(first) ->
+      match i.end
+        | #including(last) -> (first, last)
+        | #excluding(last) -> (if last == int.minValue then (1, 0) else (first, last - 1))
+        | #open -> (first, int.maxValue)
+}
+
 -- The values `offset(first, scale(step, n))` from `n` on, up to `end`.
 def stepsUpTo: [Offset(a), Ord(a)] a, delta, int, Bound(a) -> seq(a) = { first, step, n, end ->
   def x = offset(first, scale(step, n))

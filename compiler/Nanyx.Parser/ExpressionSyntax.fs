@@ -29,6 +29,13 @@ module ForSyntax =
     /// against the elements' type, as it is against a sequence's.
     let iterating = "__iterating"
 
+    /// The prelude's function that gives the first and the last value a `for` loop over one `Interval(int)` counts
+    /// through, which the loop is read as counting from one to the other, as over a range written in place (#3627).
+    let intervalCounted = "__intervalCounted"
+
+    /// The local that holds what `intervalCounted` gives, in the block such a loop is read as. No code can write it.
+    let counted = "__counted"
+
     /// What a sequence a `for` loop in a sequence's block walks, which is written `__toSeq(xs)`, is read as instead: the
     /// prelude's function that gives the sequence as it is, its steps' contexts and all.
     let sequenceItself = "__seqItself"

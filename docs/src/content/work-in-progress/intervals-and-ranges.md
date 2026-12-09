@@ -109,9 +109,12 @@ floats don't drift, and the end is included or left out as the interval says: `(
 ## Cost
 
 A range written in place in a `for`, `for 0..<n`, is read as a sequence, not an interval, and a range of `int`s there
-stays a counting loop that makes nothing (built in step 4). A `for` over an `Interval(int)` or `Interval(char)` value is
-still walked through `Interval.loop`, its `Iterable`: it is to be lowered to a counting loop too, so that passing a
-range around doesn't make it slower to walk ([#3627](https://github.com/nanyx-lang/nanyx/issues/3627)).
+stays a counting loop that makes nothing (built in step 4). A `for` over an `Interval(int)` value is a counting loop
+too: the type checker reads it as the loop over the range from the interval's first value to its last, which the
+prelude's `__intervalCounted` gives from its bounds, written in place (`Loops.inferFor`,
+[#3627](https://github.com/nanyx-lang/nanyx/issues/3627)). A `for` over an `Interval(char)` value is still walked
+through `Interval.loop`, its `Iterable`, since counting through `char`s has to step over the surrogates
+([#4068](https://github.com/nanyx-lang/nanyx/issues/4068)).
 
 # Collection literals
 
@@ -150,7 +153,8 @@ a list of one number from 1 to 9, not the expanded list.
 4. **`..` and `..<` make intervals.** Done, but for the lowering of an interval value: the parser reads `..<`, a range
    is an `Interval` (`Interval.of`, `between` or `from`), and a range written in a `for` or alone in `seq[...]` is a
    lazy sequence (`seq.range`, `seq.until` or `seq.from`), counted without one in a `for` over `int`s. Range patterns
-   take `..<`, and run. Still to do: a `for` over an `Interval(int)` value lowers to a counting loop ([Cost](#cost)).
+   take `..<`, and run. A `for` over an `Interval(int)` value is a counting loop ([Cost](#cost)); one over an
+   `Interval(char)` value is still to do.
 5. **Slicing by interval.** Done: the standard library's slicing functions, `array.slice`, `Slice.slice`,
    `MArray.slice`, `MSlice.slice`, `string.slice` and `StringSlice.slice`, take an interval of indices,
    `xs \slice(2..<5)`, with an open end for the rest, `xs \slice(2..)`. [`Interval.startIndexIn`](../stdlib/prelude-intervals) and `Interval.endIndexIn` give the start and end a slice reads, each clamped into a length. A list has no slice.
