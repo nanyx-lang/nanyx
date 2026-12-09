@@ -195,6 +195,7 @@
     <Compile Include="Features\Lambdas\ResultAnnotationTests.fs" />
     <Compile Include="Features\Lambdas\ReturnedLambdaTests.fs" />
     <Compile Include="Features\Lazy\LazyTests.fs" />
+    <Compile Include="Features\Lazy\LazySelfReferenceTests.fs" />
     <Compile Include="Features\Lists\ListLiteralTests.fs" />
     <Compile Include="Features\Lists\EmptyListPrintTests.fs" />
     <Compile Include="Features\Linters\LinterTests.fs" />
