@@ -18,12 +18,13 @@ def main = {{
 
 [<Fact>]
 let ``A string whose length is a multiple of 4 takes a block of exactly its length and its header`` () =
-    // The word, then the int's text and its line: each block is 8 bytes of count and length and then the bytes, rounded
-    // up to a multiple of 4. A word of 4 bytes takes 12, as one of 3 does: with a 0 byte after it, it took 16.
+    // The word, then the line, built at once with its newline: each block is 8 bytes of count and length and then the
+    // bytes, rounded up to a multiple of 4. A word of 4 bytes takes 12, as one of 3 does: with a 0 byte after it, it
+    // took 16.
     let three, four = runWithMemoryReport (making "bc"), runWithMemoryReport (making "bcd")
     assertRan "3\n" { three with StandardError = "" }
     assertRan "4\n" { four with StandardError = "" }
-    Assert.Equal(36L, reportedMemory "bytes allocated" four)
+    Assert.Equal(24L, reportedMemory "bytes allocated" four)
     Assert.Equal(reportedMemory "bytes allocated" three, reportedMemory "bytes allocated" four)
 
 [<Fact>]
