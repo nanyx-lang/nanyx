@@ -358,6 +358,7 @@
     <Compile Include="Features\StdLib\RunDequeTests.fs" />
     <Compile Include="Features\StdLib\RunPriorityQueueTests.fs" />
     <Compile Include="Features\StdLib\RunSortedMapTests.fs" />
+    <Compile Include="Features\StdLib\SortedSetOperationTests.fs" />
     <Compile Include="Features\StdLib\RunUnionFindTests.fs" />
     <Compile Include="Features\StdLib\RunClockTests.fs" />
     <Compile Include="Features\StdLib\RunKeyValueTests.fs" />
