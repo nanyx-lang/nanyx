@@ -1564,7 +1564,8 @@ To fix it, use values whose type has the context, give a nominal type the defini
 the context to the definition's type, as the message says ([Contexts](../advanced/contexts)).
 
 A call also needs a context that nothing in scope supplies. A plain context is supplied by any context with its
-members, but a `protected` or `private` one only by an instance of itself, which only its own module can make:
+members, but a `protected` or `private` one only by an instance of itself, which only its own module can make. For one
+with parameters, definitions attached to a type elsewhere don't supply it either:
 
 ```nanyx
 context Tx = protected (commit: () -> ())

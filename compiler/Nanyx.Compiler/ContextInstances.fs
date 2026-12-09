@@ -668,7 +668,16 @@ let rec private synthesizeInstance (requireBeyond: bool) (env: TypeEnv) (state: 
     let ctxText = WrittenContexts.instanceText state ctxName argTys
     let requirer = InterpolationHoles.requirer calleeName argTys
     let fail message = Error [ Diagnostics.at DiagnosticCodes.MissingContextMembers span message |> Diagnostics.about ctxText ]
+    // A protected or private context is supplied only by an instance its own module makes, not by definitions attached
+    // to a type elsewhere, or any module could forge one (#4008).
+    let foreignNominal =
+        state.TypeDefs
+        |> Map.tryFind ctxName
+        |> Option.filter (fun info -> info.IsNominal && not (Visibility.inNominalHome state (TypeDefInfo.nominalId info) span))
     match argTys, contextMemberTypesFresh state ctxName argTys with
+    | _ when foreignNominal.IsSome ->
+        let kind = if foreignNominal.Value.IsPrivate then "private" else "protected"
+        fail $"{requirer} requires the context '{ctxText}', which is not loaded here: '{ctxName}' is {kind}, so only an instance its own module makes serves for it, not another context with the same members or definitions attached to a type"
     | forType :: _, Some (members, state) ->
         // The name a definition for the type is attached under: `Point`, `Money`, `int`.
         let attachTo = attachedTypeNames forType |> List.tryHead |> Option.defaultValue (Unifier.typeText state.TypeDefs forType)
