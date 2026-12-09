@@ -14,12 +14,12 @@ open NyxCompiler.ContextInstances
 open NyxCompiler.Infer
 
 /// Where the module's constraints make the annotation's variable `var` some other type, and the code written there,
-/// if it is on one line (#2835): the constraint that fails once `var` is held to a type of its own, which nothing else
-/// is. `None` where none does, or the code there can't be read.
-let private forcedAt (state: InferState) (var: TyVar) : (SourceSpan * string) option =
+/// if it is on one line of `file`, the module's own file (#2835): the constraint that fails once `var` is held to a type
+/// of its own, which nothing else is. `None` where none does, or the code there can't be read, as in another file.
+let private forcedAt (state: InferState) (file: string) (var: TyVar) : (SourceSpan * string) option =
     let rigid = TyPrimitive $"'{var.Id}"
     match Solving.unifyFresh ((TyVar var, rigid, Equal, SourceSpan.none) :: Solving.agreeing state.Constraints) with
-    | Error (_, at) when not (SourceSpan.isNone at) && at.End <= state.SourceText.Length ->
+    | Error (_, at) when not (SourceSpan.isNone at) && at.File = file && at.End <= state.SourceText.Length ->
         let written = state.SourceText.Substring(at.Start, at.End - at.Start)
         if written = "" || written.Contains '\n' then None else Some (at, written)
     | _ -> None
@@ -65,7 +65,7 @@ let private checkAnnotationIsRigid (state: InferState) (name: Identifier) (span:
                     | concrete when Unifier.holdsError concrete -> None
                     | concrete ->
                         let typeText = Unifier.typeText state.TypeDefs (Unifier.apply displayNames concrete)
-                        match forcedAt state (snd (List.item index vars)) with
+                        match forcedAt state span.File (snd (List.item index vars)) with
                         | Some (at, written) -> Some ($"'{varName}' would have to be '{typeText}', which '{written}' makes it", Some (at, written, varName, typeText))
                         | None -> Some ($"'{varName}' would have to be '{typeText}'", None))
                 |> List.choose id

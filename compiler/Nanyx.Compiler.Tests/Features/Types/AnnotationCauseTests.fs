@@ -2,6 +2,7 @@
 /// points at it (#2835).
 module Nanyx.Compiler.Tests.Features.Types.AnnotationCause
 
+open System.IO
 open Xunit
 open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
@@ -35,3 +36,18 @@ let ``Two variables made the same type name no code`` () =
          "The annotation of 'same' is more general than its inferred type, where 'b' would have to be 'a'",
          []),
         errorOf "def same: a -> b = { x -> x }\n")
+
+[<Fact>]
+let ``A cause written in another module is quoted only where it is in the module's own file`` () =
+    withTempDir (fun dir ->
+        File.WriteAllText(Path.Combine(dir, "shapes.nyx"), "module shapes\n\nexport def twice: int -> int = { n -> n * 2 }\n")
+        let mainPath = Path.Combine(dir, "main.nyx")
+        File.WriteAllText(mainPath, "module main\n\nimport shapes\n\ndef f: a -> a = { x -> twice(x) }\n")
+        let result = Compiler.compileFile mainPath
+        let diagnostic = Assert.Single(result.Diagnostics)
+        Assert.Equal(DiagnosticCodes.AnnotationTooGeneral.Code, diagnostic.Code)
+        // The call is in this file, so it is quoted; nothing from `shapes.nyx` is.
+        Assert.Equal(
+            "The annotation of 'f' is more general than its inferred type, where 'a' would have to be 'int', which 'twice(x)' makes it",
+            diagnostic.Message)
+        Assert.All(diagnostic.Related, fun (span, _) -> Assert.Equal(Path.GetFullPath mainPath, Path.GetFullPath span.File)))
