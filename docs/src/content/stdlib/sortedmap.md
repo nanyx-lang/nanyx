@@ -196,7 +196,7 @@ def SortedMap.range: [Ord(k)] SortedMap(k, v), Interval(k) -> SortedMap(k, v)
 The entries of `m` whose keys are in `within`, as a map: `m \range(10..20)` includes both 10
 and 20, `m \range(10..<20)` leaves 20 out, and `m \range(10..)` has no end.
 Finding them takes time that grows with the log of the size of `m`; building the map, with the
-number found times its log.
+number found.
 
 ## `SortedMap.rank`
 
@@ -273,7 +273,8 @@ the smallest key first.
 def SortedMap.map: [Ord(k), c] SortedMap(k, v), ([c] v -> w) -> SortedMap(k, w)
 ```
 
-`m` with `f` applied to each value.
+`m` with `f` applied to each value. It keeps the keys in their order, so it takes time that
+grows with the size of `m`.
 
 ## `SortedMap.filter`
 
@@ -281,7 +282,7 @@ def SortedMap.map: [Ord(k), c] SortedMap(k, v), ([c] v -> w) -> SortedMap(k, w)
 def SortedMap.filter: [Ord(k), c] SortedMap(k, v), ([c] (k, v) -> bool) -> SortedMap(k, v)
 ```
 
-The entries of `m` whose key and value pass `keep`.
+The entries of `m` whose key and value pass `keep`, in time that grows with the size of `m`.
 
 ## `SortedMap.find`
 
@@ -537,7 +538,7 @@ The set of `f` of each element of `s`.
 def SortedSet.filter: [Ord(a), c] SortedSet(a), ([c] a -> bool) -> SortedSet(a)
 ```
 
-The elements of `s` that pass `keep`.
+The elements of `s` that pass `keep`, in time that grows with the size of `s`.
 
 ## `SortedSet.find`
 
