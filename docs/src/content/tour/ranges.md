@@ -110,19 +110,24 @@ for first.."e" | c -> println(c)
 
 # Implementing ranges
 
-You can implement your own range generator from the same two contexts. A block with `yield` in it is a sequence, and the code after a `yield` runs only when the sequence is pulled that far, so a range can be made of its first element and the range after it:
+You can implement your own range generator from the same two contexts. A block with `yield` in it is a sequence, and the code after a `yield` runs only when the sequence is pulled that far, so a range can be made of its first element and the range after it. The sequence is pulled after `range` has returned, so it holds the instances `range` is given: the def names them, and the block loads them with `use` ([Contexts](../advanced/contexts)), so that the sequence itself requires none:
 
 ```nanyx
-def range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { start, end ->
-  seq {
-    if start <= end then
-      yield start
+def range
+  : [Enumerable(a), Ord(a)] a, a -> seq(a)
+  = { context e: Enumerable(a), context o: Ord(a), start, end ->
+    seq {
+      use e
+      use o
 
-      match next(start)
-        | #some(after) -> (for range(after, end) | x -> yield x)
-        | #last -> ()
+      if start <= end then
+        yield start
+
+        match next(start)
+          | #some(after) -> (for range(after, end) | x -> yield x)
+          | #last -> ()
+    }
   }
-}
 
 println(range(1, 5) \seq.toList)
 ```
