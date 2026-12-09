@@ -683,6 +683,12 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
     // Each call that leaves out a type argument, now that the types say which one to pass (see `TypeArguments`).
     state <- TypeArguments.report state
 
+    // A top-level lazy value that reaches itself is that error, not an initialisation cycle (see `LazyCycles`).
+    let lazyErrors, lazyCycles = LazyCycles.checkTopLevel (fun name -> types |> Map.tryFind name |> Option.map (resolveSoFar state)) module'
+    let isLazyCycle (diagnostic: Diagnostic) =
+        diagnostic.Code = DiagnosticCodes.InitialisationCycle.Code && diagnostic.Subject |> Option.exists lazyCycles.Contains
+    errors <- (errors |> List.filter (isLazyCycle >> not)) @ lazyErrors
+
     // A closed value's type is written closed once every error is known, but for a value with an error in it, whose
     // type says nothing of what it gives: a call's argument is checked after the def is generalised.
     let failures = lazy (snd (Solving.solve state.Constraints) |> List.map snd)

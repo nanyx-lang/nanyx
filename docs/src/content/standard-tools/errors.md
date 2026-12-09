@@ -3379,6 +3379,25 @@ def xs = [0, 2..4]  -- error NYX0336: A range in a square-bracket literal is exp
 
 To fix it, join a literal of the range to the others with `++`, as in `[0] ++ [2..4]`.
 
+# NYX0337: Lazy value that refers to itself
+
+The function of a [lazy value](../stdlib/prelude-lazy) reaches the lazy value itself: a local `rec` def names itself
+in it, or a top-level value is read by its own lazy value's function, directly or through the functions it calls.
+Worked out, the lazy value would hold the cell that holds it, a cycle that reference counting never frees, and reading
+it while it is being worked out would never end.
+
+```nanyx
+type Stream = protected (head: int, tail: Lazy(Stream))
+
+def ones = {
+  rec ones = lazy { Stream(head = 1, tail = ones) }  -- error NYX0337: The function of the lazy value 'ones' refers to 'ones' itself, ...
+  ones
+}
+```
+
+To fix it, make the recursion go through a function, as a function that makes the next lazy value, or use a
+[`seq`](../deep-dives/lazy-sequences), whose tails are functions. A lazy value that reads another lazy value is fine.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

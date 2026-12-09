@@ -1107,6 +1107,7 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                                 finalState
                                 |> recordSymbolType symbol declaredTy
                                 |> recordAnnotated symbol expectedDeclaredOpt.IsSome
+                                |> LazyCycles.checkLocal name expr declaredTy
                             // Each `_` the def's contexts are applied to is the type its value made it, and so is one
                             // elsewhere in its type that the value made a variable the type names.
                             let typeOpt =
