@@ -467,13 +467,9 @@
   )
   (export "f" (func $f))
 
-  (func $main (result i64) (local $x__in1_i64 i64) (local $r1_i64 i64) (local $args i32) (local $__inlined8_i64 i64)
-    i64.const 3
-    local.set $x__in1_i64
-    local.get $x__in1_i64
-    i64.const 4
-    call $__nanyx_int_add
-    local.set $r1_i64
+  (func $main (result i64) (local $__owned_0 i32)
+    i64.const 7
+    i64.const 10
     i32.const 16
     i32.const 1
     call $__nanyx_new_object
@@ -483,14 +479,9 @@
     i64.const 20
     i32.const 8
     call $__nanyx_record_set_i64
-    local.set $args
-    i64.const 10
-    local.set $__inlined8_i64
-    local.get $r1_i64
-    local.get $__inlined8_i64
-    local.get $args
+    local.tee $__owned_0
     i64.load offset=8
-    local.get $args
+    local.get $__owned_0
     call $__nanyx_drop_rec_0_int_1_int
     call $__nanyx_int_add
     call $__nanyx_int_add

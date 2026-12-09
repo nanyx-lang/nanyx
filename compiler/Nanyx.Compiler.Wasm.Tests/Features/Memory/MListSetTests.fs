@@ -13,7 +13,7 @@ def built: int -> int = { n ->
   memory {
     def items = MList.empty()
     for 1..n | i -> items += i
-    MList.length(items)
+    someOr(MList.at(items, n - 1), 0)
   }
 }
 
@@ -69,6 +69,7 @@ let ``MList - set at index 0 allocates nothing per call`` () =
 let ``MList - setting each element allocates nothing`` () =
     use program = instantiateWasm program []
     let liveBefore = program.LiveBlocks
+    // `built` reads the last element as `setEach` does, so that what that read allocates is counted in both.
     let buildAllocations, _ = allocationsOf program "built" 4000
     let setAllocations, last = allocationsOf program "setEach" 4000
     Assert.Equal(8000, last)

@@ -200,8 +200,8 @@ let ``Transpile interpolated dbg string from file`` () =
     File.WriteAllText(childPath, "export def double = { x -> x * 2 }")
     File.WriteAllText(mainPath, (normalized """import "child.nyx" as child
 
-def main = {
-  def result = child.double(21)
+def main: int -> string = { n ->
+  def result = child.double(n)
   dbg("Result: {result}")
 }"""))
 

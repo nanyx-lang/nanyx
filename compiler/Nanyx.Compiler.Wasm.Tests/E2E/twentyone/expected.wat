@@ -643,13 +643,10 @@
   )
   (export "other.message" (func $other_message))
 
-  (func $main (result i32) (local $__owned_0 i32) (local $__owned_1 i32)
+  (func $main (result i32) (local $__owned_0 i32)
     i32.const 316
     i32.const 264
-    local.tee $__owned_1
     call $__nanyx_string_quote
-    local.get $__owned_1
-    call $__nanyx_drop_string
     local.tee $__owned_0
     call $dbg_str
     i32.const 0

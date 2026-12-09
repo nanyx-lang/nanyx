@@ -49,14 +49,17 @@ let private runWithReport (source: string) =
 let ``Report - follows a clean run on stderr`` () =
     let outcome =
         runWithReport
-            """@entry
+            """def letter: int -> string = { n -> if n == 0 then "a" else letter(n - 1) }
+
+@entry
 def main = {
-  println("a" ++ "b")
+  println(letter(1) ++ "b")
 }
 """
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal("ab\n", outcome.StandardOutput.ReplaceLineEndings "\n")
-    // Two strings of two and three bytes, each with a count and a length before it and a 0 byte after it.
+    // `letter`, which calls itself, is not inlined, so the strings are joined when the program runs (two literals would
+    // be joined when it is compiled). Two strings of two and three bytes, each with a count and a length before it and a 0 byte after it.
     Assert.Equal(
         """Memory
   allocations        2

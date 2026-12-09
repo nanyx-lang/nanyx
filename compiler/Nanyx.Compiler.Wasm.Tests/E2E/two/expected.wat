@@ -36,9 +36,7 @@
   (export "double" (func $double))
 
   (func $main__build (result i64)
-    i64.const 5
-    i64.const 2
-    call $__nanyx_int_mul
+    i64.const 10
   )
 
   (func $main (result i64)

@@ -15,7 +15,7 @@ let ``Wasm - --ir writes the core IR of each function the program runs, beside t
     Assert.Contains("Core IR written", outcome.StandardOutput)
     let ir = File.ReadAllText(Path.Combine(directory.Path, "main.ir")).ReplaceLineEndings "\n"
     Assert.StartsWith("fn __nanyx_start(): unit =\n", ir)
-    // `twice` is inlined into the start function: its parameter is a `let` of the argument, which it doubles.
-    Assert.Contains(": int = 21\n", ir)
-    Assert.Contains(" * 2\n", ir)
+    // `twice` is inlined into the start function, where its argument is known, so the line it prints is a literal.
+    Assert.Contains("\"42\n\"", ir)
+    Assert.DoesNotContain(" * 2\n", ir)
     Assert.False(File.Exists(Path.Combine(directory.Path, "main.wasm")))
