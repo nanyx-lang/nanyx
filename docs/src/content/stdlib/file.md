@@ -67,7 +67,7 @@ The text of the file at `at`, read as UTF-8.
 ## `readBytes`
 
 ```nanyx fragment
-def readBytes: [Async, FileSystem] Path -> #some(array(U8)) | FsError
+def readBytes: [Async, FileSystem] Path -> #some(array(UInt8)) | FsError
 ```
 
 The bytes of the file at `at`.

@@ -48,7 +48,7 @@ The first three are [#3345](https://github.com/nanyx-lang/nanyx/issues/3345).
 
 # Open questions
 
-1. **Bounds that aren't contexts.** An angle wants any storage with fractions, `F32` or `float`: a storage whose
+1. **Bounds that aren't contexts.** An angle wants any storage with fractions, `Float32` or `float`: a storage whose
    `Num`'s `fraction` is itself. That is an equality between types, which a context list cannot write, so
    [Units and dimensions](./units-and-dimensions#open-questions) keeps `dimension Angle(float)` until something can.
 2. **Bounds on a context's parameters.** Whether a context, too, can write `context [Ord(k)] Index(k) = (...)`, so

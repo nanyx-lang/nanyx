@@ -85,10 +85,11 @@ is required at the types the value is called with, and its members are keyed by 
 `show` of `Show(Point)`): each call passes the instance the type checker found for it there, as a call to a top-level
 function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
 
-- A lifted lambda takes the members of the contexts its type requires as parameters. It still captures the members of
-  the others its scope supplies, those of a parameterised context found where it is made: those of the def around it
-  that it may call, by their parameters, and those each `use` in scope loads that it may call, by the locals lambda
-  lifting evaluates the `use`'s bindings into, which it loads again with a `use` of its own
+- A lifted lambda takes the members of the contexts its type requires as parameters, a parameterised context's
+  instance among them where the lambda uses it ([#4007](https://github.com/nanyx-lang/nanyx/issues/4007)). It still
+  captures the members of the others its scope supplies, those of an instance it loads itself with `use`: those of the
+  def around it that it may call, by their parameters, and those each `use` in scope loads that it may call, by the
+  locals lambda lifting evaluates the `use`'s bindings into, which it loads again with a `use` of its own
   ([#778](https://github.com/nanyx-lang/nanyx/issues/778)). It may call a member it names, by its key or its own name,
   in its body or a lambda inside it, and every member when it names a function that requires contexts
   ([#934](https://github.com/nanyx-lang/nanyx/issues/934)).
@@ -207,8 +208,8 @@ This is not specific to contexts. Lowering makes every closure that captures not
 passed as a value (`list.map(xs, double)`), and a lambda that captures nothing, which lambda lifting made a top-level
 function. An atom is never a variable, so reference counting gives it no dup or drop, as it gives a string literal
 none. The module lays out one block for each such function after its string literals (`staticClosureData` in
-`CodeGen.fs`): a count of 0, an info word of 0, since nothing ever drops it, and the function's table slot. The tests
-are in `Features/Memory/StaticClosureTests.fs`.
+`DataSegments.fs`): a count of 0, an info word of 0, since nothing ever drops it, and the function's table slot.
+The tests are in `Features/Memory/StaticClosureTests.fs`.
 
 ## Specialising on known members
 

@@ -22,28 +22,28 @@ import (
 )
 
 @extern("nanyx:playground", "write")
-def pageWrite: [HostRuntime] I32, I32 -> ()
+def pageWrite: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:playground", "writeError")
-def pageWriteError: [HostRuntime] I32, I32 -> ()
+def pageWriteError: [HostRuntime] Int32, Int32 -> ()
 
 @extern("nanyx:playground", "readLine")
-def pageReadLine: [HostRuntime] () -> I32
+def pageReadLine: [HostRuntime] () -> Int32
 
 @extern("nanyx:playground", "takeLine")
-def pageTakeLine: [HostRuntime] I32 -> ()
+def pageTakeLine: [HostRuntime] Int32 -> ()
 
 @extern("nanyx:playground", "randomBits")
-def randomBits: [HostRuntime] () -> I64
+def randomBits: [HostRuntime] () -> Int64
 
 @extern("nanyx:playground", "now")
-def pageNow: [HostRuntime] () -> I64
+def pageNow: [HostRuntime] () -> Int64
 
 @extern("nanyx:playground", "ticks")
-def pageTicks: [HostRuntime] () -> I64
+def pageTicks: [HostRuntime] () -> Int64
 
 --| Gives `text` to the page through `write`, which reads it from the module's memory.
-def writeWith: [HostRuntime] ([HostRuntime] I32, I32 -> ()), string -> () = { write, text ->
+def writeWith: [HostRuntime] ([HostRuntime] Int32, Int32 -> ()), string -> () = { write, text ->
   write(addressOf(text), byteLength(text))
   keepAlive(text)
 }
@@ -78,8 +78,8 @@ def spinUntil: [HostRuntime] int -> () = { deadline ->
 --| The scheduler's wait on the page, when every task is waiting: a page has nothing to wait on but
   the time, so it reads the clock until `timeout` milliseconds have passed, and with no timeout,
   which only a wait on something else gives, it returns at once.
-def pageWait: [HostRuntime] I32 -> () = { timeout ->
-  if timeout < 0 then () else spinUntil(pageTicks() + I32.toInt(timeout))
+def pageWait: [HostRuntime] Int32 -> () = { timeout ->
+  if timeout < 0 then () else spinUntil(pageTicks() + Int32.toInt(timeout))
 }
 
 --| Waits until the page's clock reads `deadline`, while the program's other tasks run: until then,
@@ -88,7 +88,7 @@ def sleepUntil: [Async, HostRuntime] int -> () = { deadline ->
   def left = deadline - pageTicks()
 
   if left <= 0 or cancelled() then () else
-    match int.toI32(left)
+    match int.toInt32(left)
       | #some(timeout) -> waitOnHost(pageWait, timeout)
       | #outOfRange -> waitOnHost(pageWait, 2_000_000_000)
 

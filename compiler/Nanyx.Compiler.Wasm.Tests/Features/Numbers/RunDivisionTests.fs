@@ -3,7 +3,7 @@ module TranspilerWasmTests.Features.Numbers.RunDivision
 open Xunit
 open TranspilerWasmTestHelpers
 
-// #2716: `/` divides with a fraction, to a `float` on the integer types and to an `F32` on `F32`; `//` divides and rounds
+// #2716: `/` divides with a fraction, to a `float` on the integer types and to a `Float32` on `Float32`; `//` divides and rounds
 // down, and `%` takes what is left, with the sign of the right operand, so that `x == (x // y) * y + x % y`.
 
 [<Fact>]
@@ -28,14 +28,14 @@ let ``Run - % of x by a positive n is in 0..n-1`` () =
 [<Fact>]
 let ``Run - / on the sized integers gives a float, and // and % are floored`` () =
     let source =
-        """def a: I8 = -7
-def b: I8 = 2
-def c: I32 = -7
-def d: I32 = -2
-def u: U8 = 7
-def v: U8 = 2
-def w: U64 = 18000000000000000000
-def x: U64 = 7
+        """def a: Int8 = -7
+def b: Int8 = 2
+def c: Int32 = -7
+def d: Int32 = -2
+def u: UInt8 = 7
+def v: UInt8 = 2
+def w: UInt64 = 18000000000000000000
+def x: UInt64 = 7
 println("{a / b} {a // b} {a % b} {c / d} {c // d} {c % d}")
 println("{u / v} {u // v} {u % v} {w // x} {w % x}")
 """
@@ -45,8 +45,8 @@ println("{u / v} {u // v} {u % v} {w // x} {w % x}")
 [<Fact>]
 let ``Run - // and % on floats and F32s are Python's`` () =
     let source =
-        """def f: F32 = -7.5
-def g: F32 = 2.0
+        """def f: Float32 = -7.5
+def g: Float32 = 2.0
 println("{-7.5 // 2.0} {-7.5 % 2.0} {7.5 // 2.0} {7.5 % 2.0} {7.5 // -2.0} {7.5 % -2.0}")
 println("{f / g} {f // g} {f % g} {1.0 // 0.0} {-1.0 % 1.0} {1.0 % -1.0}")
 println("{-1.5 % 1.0} {5.5 % -2.0} {-7.5 // 1.0e308} {-7.5 % 1.0e308}")
@@ -61,7 +61,7 @@ let ``Run - a generic function divides to its type's fraction`` () =
         """def mean: [Num(a)] list(a) -> fraction = { xs -> list.sum(xs) / fromInt(xs.length) }
 def ratio = { x, y -> x / y }
 def parts = { x, y -> (x // y, x % y) }
-def xs: list(F32) = [1.0, 2.0]
+def xs: list(Float32) = [1.0, 2.0]
 println("{mean([1, 2, 4])} {mean([1.0, 2.0])} {mean(xs)}")
 println("{ratio(7, 2)} {ratio(-7.5, 2.0)} {parts(-7, 2)} {parts(-7.5, 2.0)}")
 """

@@ -47,7 +47,7 @@ let ``Run - string.fromUtf8 accepts the edges of each sequence length`` () =
         """import nanyx/string
 
 def decode: list(int) -> string = { xs ->
-  match string.fromUtf8(array.fromList(xs \map { x -> U8.fromInt(x) }))
+  match string.fromUtf8(array.fromList(xs \map { x -> UInt8.fromInt(x) }))
     | #some(s) -> "{s \codePoints}"
     | #invalidUtf8 -> "invalid"
 }
@@ -74,7 +74,7 @@ let ``Run - string.fromUtf8 gives #invalidUtf8 for bytes that aren't well-formed
         """import nanyx/string
 
 def decode: list(int) -> string = { xs ->
-  match string.fromUtf8(array.fromList(xs \map { x -> U8.fromInt(x) }))
+  match string.fromUtf8(array.fromList(xs \map { x -> UInt8.fromInt(x) }))
     | #some(s) -> s
     | #invalidUtf8 -> "invalid"
 }

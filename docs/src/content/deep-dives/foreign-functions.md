@@ -16,8 +16,8 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   built-in `__extern` (`ExternSyntax`, `parseDefOrDeclarationWith`), and the formatter prints it as it is written, with
   no `=`. `Attributes.applyAttributes` reads the `@extern` before it (`Externs.declared`) and makes the value
   `__extern("module", "name")`, so the import travels with the def into every module that inlines it. A def with no
-  value and no `@extern` is `NYX0030`. A value, a missing type, a part of the type other than `I32`, `I64`, `F32`,
-  `F64` or `()`, a context other than `HostRuntime`, or an argument other than two strings is `NYX0241`; a type
+  value and no `@extern` is `NYX0030`. A value, a missing type, a part of the type other than `Int32`, `Int64`, `Float32`,
+  `Float64` or `()`, a context other than `HostRuntime`, or an argument other than two strings is `NYX0241`; a type
   without `HostRuntime` is `NYX0242`. Two externs in a module that name one import with different types are
   `NYX0243`.
 - **Checking it.** The type checker takes an extern's value to have the def's written type. `Hosts.runtimeErrors`
@@ -91,7 +91,7 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   number, an `i32`; a write's is empty, since `write` copies the bytes when it starts; a read's is the bytes it read,
   up to `max` and at most 1 MiB, none once the other end has closed the connection; a failure's is the message saying
   why. A store's connections are a `TcpImport.Connections`, which `nanyx run` disposes when the run, or the request,
-  ends, closing any the program left open. `nanyx.wasi/tcp` copies an `Array(U8)` into and out of memory a byte at a
+  ends, closing any the program left open. `nanyx.wasi/tcp` copies an `Array(UInt8)` into and out of memory a byte at a
   time.
 - **Host memory.** `nanyx/host.memory` is written over intrinsics of its own, private to the standard library as the
   others are (`__nanyx_memory_allocate`, `__nanyx_memory_read_i32`, `__nanyx_string_address`, ...): a read or a

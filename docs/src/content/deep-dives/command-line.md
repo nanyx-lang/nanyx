@@ -35,7 +35,7 @@ A program that traps stops with `Runtime error: …` and exit code 1, written by
 out of memory (see [Memory management](./memory-management)), and running out of stack names the function (see
 [Tail calls](./tail-calls#running-out-of-stack)). Arithmetic the program can't finish is a `RunError.ArithmeticError`
 with an `ArithmeticFault`, by the trap's code and the runtime helper it happened in: integer overflow, naming the type
-when the helper is one of the integer helpers `__nanyx_<type>_<op>` (`__nanyx_int_add`, `__nanyx_i8_mul`); division
+when the helper is one of the integer helpers `__nanyx_<type>_<op>` (`__nanyx_int_add`, `__nanyx_int8_mul`); division
 by zero; a float that can't be an int, from `__nanyx_float_to_int` (which traps as an overflow on an infinity and as a
 bad conversion on NaN); and an int out of a sized type's range, from `__nanyx_<type>_from_int`. Each names the innermost
 function on the stack that the source names, as running out of stack does, where inlining left one.

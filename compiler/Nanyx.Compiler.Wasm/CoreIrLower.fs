@@ -227,9 +227,9 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | LiteralExpr(IntLit value) -> k (Expr.make (Atom(intAtom value (tyOf expr))) (tyOf expr))
         | LiteralExpr(BoolLit value) -> k (Expr.make (Atom(ABool value)) IrBool)
         // A string literal where a `char` is expected is one, its code point (see `CharLiterals`).
-        | LiteralExpr(StringLit value) when tyOf expr = IrSized SizedInteger.U32 ->
+        | LiteralExpr(StringLit value) when tyOf expr = IrSized SizedInteger.UInt32 ->
             match Chars.scalarOf value with
-            | Some scalar -> k (Expr.make (Atom(ASized(SizedInteger.U32, int64 scalar))) (tyOf expr))
+            | Some scalar -> k (Expr.make (Atom(ASized(SizedInteger.UInt32, int64 scalar))) (tyOf expr))
             | None -> internalError "a char literal that is not one character, which the checker reports"
         | LiteralExpr(StringLit value) -> k (Expr.make (Atom(AString value)) IrString)
         | LiteralExpr(FloatLit value) -> k (Expr.make (FloatConstant value) (tyOf expr))
@@ -435,7 +435,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 elif name = Intrinsics.taskStart then CoreIrLowerMembers.coerce this.MemberTools scope atoms.Head (IrFunction(IrUnit, IrUnit, [], true)) (fun task -> call [ task ])
                 // The scheduler calls the host's wait with its timeout and nothing else, as it calls a task's function.
                 elif name = Intrinsics.hostWait then
-                    CoreIrLowerMembers.coerce this.MemberTools scope atoms.Head (IrFunction(IrSized SizedInteger.I32, IrUnit, [], false)) (fun wait -> call (wait :: atoms.Tail))
+                    CoreIrLowerMembers.coerce this.MemberTools scope atoms.Head (IrFunction(IrSized SizedInteger.Int32, IrUnit, [], false)) (fun wait -> call (wait :: atoms.Tail))
                 else call atoms)
         | FunctionCall(name, _, args) when input.Externs.ContainsKey name && not (scope.Vars.ContainsKey name) ->
             // A foreign function: a direct call to the module's import of it. It takes no context members: it requires

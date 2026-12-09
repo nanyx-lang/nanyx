@@ -19,7 +19,7 @@ apart a value it holds the only reference to and builds a new one of the same si
 place. Generic code is monomorphised, so every object's layout is known when it is compiled. The host's garbage
 collector (WasmGC) is not used: it would give up reuse and deterministic freeing, and need hosts with GC support.
 
-An `int` and a `U64` are `i64`s, a `float` an `f64`, an `F32` an `f32`, and every other value an `i32` (see [Value representation](#value-representation)).
+An `int` and a `UInt64` are `i64`s, a `float` an `f64`, a `Float32` an `f32`, and every other value an `i32` (see [Value representation](#value-representation)).
 On the heap, after each object's header:
 
 | Value | Layout |
@@ -103,12 +103,12 @@ kind and name share a local. The runtime helpers that store a value (`listCons`,
 have an `_i64` variant, and a call through a closure uses a function type of the values it passes
 (`Wat.indirectTypeName`).
 
-A `U64` is held as an `int` is. `I8`, `I16`, `I32`, `U8`, `U16` and `U32` are
+A `UInt64` is held as an `int` is. `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16` and `UInt32` are
 `i32`s in locals, sign-extended or zero-extended from their width as they are signed or not. In a field, a list
-cell's head, a tag's payload and a closure's captures each takes its own width: an `I8` or a `U8` 1 byte, written
-with `i32.store8` and read with `i32.load8_s` or `i32.load8_u`, an `I16` or a `U16` 2, with `i32.store16` and
-`i32.load16_s` or `i32.load16_u`, and an `I32` or a `U32` 4 (`CoreIrLayout.storage`). Fields are laid one after
-another with no padding, so an `int` after a `U8` is read unaligned, which WebAssembly allows. Each storing helper has
+cell's head, a tag's payload and a closure's captures each takes its own width: an `Int8` or a `UInt8` 1 byte, written
+with `i32.store8` and read with `i32.load8_s` or `i32.load8_u`, an `Int16` or a `UInt16` 2, with `i32.store16` and
+`i32.load16_s` or `i32.load16_u`, and an `Int32` or a `UInt32` 4 (`CoreIrLayout.storage`). Fields are laid one after
+another with no padding, so an `int` after a `UInt8` is read unaligned, which WebAssembly allows. Each storing helper has
 a variant for each width, `_i8`, `_i16` and `_i64` after its name (`WasmRuntime.Storage`).
 
 A `float` is an `f64` in locals, parameters and results, and takes 8 bytes wherever an `int` does, written with
@@ -117,9 +117,9 @@ counts it (`CoreIrDrop.isHeapType`), and arithmetic on floats allocates nothing.
 The float intrinsics and the helper that writes a float as text take and give `f64`s, and an extern passes a float as
 the `f64` it is.
 
-An `F32` is held as a `float` is, as an `f32`: in locals, parameters and results, and in 4 bytes in memory, written
+A `Float32` is held as a `float` is, as an `f32`: in locals, parameters and results, and in 4 bytes in memory, written
 with `f32.store` and read with `f32.load`, with an `_f32` variant of each storing helper. Nothing counts it either, and
-arithmetic on `F32`s allocates nothing. `%` on `F32`s is taken as a float's, which is exact, and narrowed back.
+arithmetic on `Float32`s allocates nothing. `%` on `Float32`s is taken as a float's, which is exact, and narrowed back.
 
 Pointers stay 32-bit: linear memory stays `memory32`. A 64-bit address space (Wasm `memory64`) only matters past
 4 GB of heap, and would double the size of every pointer field.
@@ -204,8 +204,8 @@ block and the float scratch are there only in a module that uses them.
 block-beta
   columns 1
   scratch["0: scratch words<br/>(fd_write's iovec, dbg's newline)"]
-  literals["256: string literals<br/>(CodeGen.buildStringLiteralMap)"]
-  closures["Static closures<br/>(CodeGen.staticClosureOffsets)"]
+  literals["256: string literals<br/>(DataSegments.buildStringLiteralMap)"]
+  closures["Static closures<br/>(DataSegments.staticClosureOffsets)"]
   host["The host's block<br/>(WasmRuntime.hostStateSize)"]
   powers["Powers of five<br/>(PowersOfFive.bytes)"]
   coverage["The coverage block<br/>(CoverageMarks)"]
@@ -309,7 +309,7 @@ shape. A body is an expression with a type on every node:
 | `callRuntime(helper, atoms)` | calls a runtime helper: an intrinsic, or what `++` and `==` on strings, lists and tags need |
 | `makeClosure(f, atoms)` | allocates a closure block: the lifted function's table slot, then what it captures (one or more) |
 | `callClosure(closure, atoms)` | calls through a function value, passing the closure block as the environment, to its borrowing or its owning entry (see Closures have two entries) |
-| `floatConstant(value)` | a float constant: an `f64`, or an `f32` for an `F32` |
+| `floatConstant(value)` | a float constant: an `f64`, or an `f32` for a `Float32` |
 | `forEach(loop)` | a `for` loop over lists and ranges of `int`s in step, its body run for each step until one of them ends |
 | `crash(messages)` | an error deferred to run time: writes the messages to stderr and ends the program |
 | `interpolate(parts)` | builds an interpolated string from its text and its holes, each already stored in its hole local, with one allocation. A chain of `++` on strings is lowered to one, its literals the text and its other operands holes, evaluated once each, left to right (`CoreIrLowerOperators`), and one whose string is read only in a hole of another is built as part of it (see [Inlining](inlining.md)), so `"a" ++ s ++ "b"` and `println(s)` allocate once |

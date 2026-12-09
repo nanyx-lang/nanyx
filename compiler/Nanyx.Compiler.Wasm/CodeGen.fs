@@ -9,6 +9,7 @@ open Transpiler.Wasm.WasmAllocator
 open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.Wat
 open Transpiler.Wasm.CodeGenContexts
+open Transpiler.Wasm.DataSegments
 
 /// Why the backend stops: what `tryTranspileTypedModuleToWat` reports.
 exception BackendFailure of Diagnostic
@@ -209,63 +210,6 @@ let private functionValueSlot (table: FunctionTable) (owningEntries: Map<string,
             table.Values.[CoreIrClosureEntries.owningName name] <- (sanitizeIdentifier owning, slot + 1, arity)
         | None -> ()
         slot
-
-
-let private escapeWasmData (bytes: byte array) =
-    let sb = StringBuilder()
-    for b in bytes do
-        let c = char b
-        if b >= 0x20uy && b <= 0x7Euy && c <> '"' && c <> '\\' then
-            sb.Append c |> ignore
-        else
-            sb.Append(sprintf "\\%02x" b) |> ignore
-    sb.ToString()
-
-/// Where each string literal is in the data segment, and the segment's bytes. A literal is laid out as a string on the
-/// heap is (see `WasmRuntime.runtimeHelpers`), with a count of 0 so that it is never freed, and padded so that the
-/// next one is 4-byte aligned. The heap starts after them (see `stringDataEnd`).
-let private buildStringLiteralMap (literals: string list) =
-    let mutable offset = stringDataBaseOffset
-    let entries =
-        literals
-        |> List.map (fun value ->
-            let bytes = Encoding.UTF8.GetBytes value
-            let countBytes = BitConverter.GetBytes 0
-            let lengthBytes = BitConverter.GetBytes bytes.Length
-            let unpadded = countBytes.Length + lengthBytes.Length + bytes.Length + 1
-            let padding = Array.zeroCreate ((4 - unpadded % 4) % 4)
-            let dataBytes = Array.concat [ countBytes; lengthBytes; bytes; [| 0uy |]; padding ]
-            let currentOffset = offset
-            offset <- offset + dataBytes.Length
-            value, currentOffset, dataBytes)
-    let map = entries |> List.map (fun (value, baseOffset, _) -> value, baseOffset + Header.withInfo) |> Map.ofList
-    map, entries
-
-/// Where the string literals laid out as `entries` (see `buildStringLiteralMap`) end.
-let private stringDataEnd (entries: (string * int * byte array) list) =
-    entries |> List.fold (fun dataEnd (_, offset, bytes) -> max dataEnd (offset + bytes.Length)) stringDataBaseOffset
-
-/// How many bytes a static closure (see `CoreIr.AStaticClosure`) takes in the data segment: its header, then its
-/// function's table slot.
-let private staticClosureBytes = 8 + CoreIrLayout.closureSize []
-
-/// Where each of `closures` (by its function's name) is in the data segment, laid out from `start`, which is 4-byte
-/// aligned.
-let private staticClosureOffsets (closures: (string * int) list) (start: int) =
-    closures |> List.mapi (fun index (name, _) -> name, start + index * staticClosureBytes + 8) |> Map.ofList
-
-/// The data segment of the static closure at `offset` over the function in the table slot `slot`. It is laid out as a
-/// closure on the heap is (see `CoreIrEmit`'s `MakeClosure`), with a count of 0 so that it is never freed, and an
-/// info word of 0, since nothing ever drops it.
-let private staticClosureData (offset: int) (slot: int) =
-    let bytes = Array.concat [ BitConverter.GetBytes 0; BitConverter.GetBytes 0; BitConverter.GetBytes slot ]
-    $"""  (data (i32.const {offset - 8}) "{escapeWasmData bytes}")"""
-
-/// The data segments that lay out `entries` (see `buildStringLiteralMap`).
-let private renderDataSegments (entries: (string * int * byte array) list) =
-    entries
-    |> List.map (fun (_, offset, bytes) -> $"""  (data (i32.const {offset}) "{escapeWasmData bytes}")""")
-    |> String.concat "\n"
 
 /// A module of just the allocator, exporting `alloc`, `free` and the memory, so that tests can drive it directly. With
 /// `CheckMemory`, it is the checked allocator, and exports `retain`, `release` and the counters too; a failed check
@@ -1273,7 +1217,7 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
             for helper in WasmScheduler.dependencies do
                 usedHelpers.Add helper |> ignore
             context.IndirectCall(TaskLowering.resumeTypeOf "i32")
-            // The host's wait is a function value of an `I32`: its closure and the timeout.
+            // The host's wait is a function value of an `Int32`: its closure and the timeout.
             context.IndirectCall([ "i32"; "i32" ], "i32")
             let scheduler =
                 WasmScheduler.helpers

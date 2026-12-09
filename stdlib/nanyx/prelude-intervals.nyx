@@ -250,20 +250,25 @@ def firstCounted: [Enumerable(a)] Bound(a) -> #some(a) | #last = { start ->
 
 -- The values from `x` on up to `end`, each the `next` of the one before, until the last value of
 -- their type. It matches `next(x)` at once, so that, inlined, no `#some` is made.
-def countedFrom: [Enumerable(a), Ord(a)] a, Bound(a) -> seq(a) = { x, end ->
-  Sequence(
-    next = {
-      if atOrBeforeEnd(end, x)
-        then #next(
-          x
-          match next(x)
-            | #some(y) -> countedFrom(y, end)
-            | #last -> seq.empty()
-        )
-        else #done
-    }
-  )
-}
+def countedFrom
+  : [Enumerable(a), Ord(a)] a, Bound(a) -> seq(a)
+  = { context e: Enumerable(a), context o: Ord(a), x, end ->
+    Sequence(
+      next = {
+        use e
+        use o
+
+        if atOrBeforeEnd(end, x)
+          then #next(
+            x
+            match next(x)
+              | #some(y) -> countedFrom(y, end)
+              | #last -> seq.empty()
+          )
+          else #done
+      }
+    )
+  }
 
 --| The values of `i`, from its start, each the `next` of the one before: `(1..5) \toSeq` is 1, 2,
   3, 4 and 5. One with no end goes on to the last value of its type, without end if it has none,
@@ -300,13 +305,19 @@ export def Interval.loop
   }
 
 -- The values `offset(first, scale(step, n))` from `n` on, up to `end`.
-def stepsUpTo: [Offset(a), Ord(a)] a, delta, int, Bound(a) -> seq(a) = { first, step, n, end ->
-  def x = offset(first, scale(step, n))
+def stepsUpTo
+  : [Offset(a), Ord(a)] a, delta, int, Bound(a) -> seq(a)
+  = { context f: Offset(a), context o: Ord(a), first, step, n, end ->
+    def x = offset(first, scale(step, n))
 
-  Sequence(
-    next = { if atOrBeforeEnd(end, x) then #next(x, stepsUpTo(first, step, n + 1, end)) else #done }
-  )
-}
+    Sequence(
+      next = {
+        use f
+        use o
+        if atOrBeforeEnd(end, x) then #next(x, stepsUpTo(first, step, n + 1, end)) else #done
+      }
+    )
+  }
 
 --| The values of `i` in steps of `step` from its start: `day \by(15min)` is every quarter of an
   hour of an interval of instants, `day`, and `(0.0..1.0) \by(0.1)` is eleven
