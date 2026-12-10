@@ -106,10 +106,10 @@ function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
   [#1390](https://github.com/nanyx-lang/nanyx/issues/1390)). The type may be settled as a variable of the def around
   it, which then requires the context, as `apply(f, v)` does at `v`'s type; at a type left open otherwise it is passed
   as it is, as `dbg(f)` does. A lambda that names such a function captures the members of the def around it, as one
-  that names a top-level function that requires contexts does (`requiresContexts` in `CodeGen.fs`,
+  that names a top-level function that requires contexts does (`requiresContexts` in `CodeGenLowering.fs`,
   [#1397](https://github.com/nanyx-lang/nanyx/issues/1397)). The type checker keeps such a context out of the function's type (it records it beside
   it, `TypedModule.ContextTypes`), so the backend puts it into the type of the function's lambda, in the lambda's own
-  type variables (`localContexts` in `CodeGen.fs`). So does one that writes a context variable of the def around it,
+  type variables (`localContexts` in `CodeGenLowering.fs`). So does one that writes a context variable of the def around it,
   as `def go: [c] int -> int` inside a `[c]` def: the type checker records the variable as the def around it's
   (`InferState.LocalContextVariables`), so the members it stands for at each call of that def are passed to the local
   function ([#2465](https://github.com/nanyx-lang/nanyx/issues/2465)). A function generic in variables of its own has a closure for each
@@ -126,7 +126,7 @@ function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
   (`TypedModule.LocalContexts`), which the calls in it find it by. A lambda inside it captures them from it by those
   keys, as a lambda inside a lambda captures the members that one is passed, so that it can call a function that
   requires the context at the function's own variable, as `{ t -> eq(s, t) }` does in
-  `def outer = { s -> { t -> eq(s, t) } }` (`passedMembers` in `CodeGen.fs`,
+  `def outer = { s -> { t -> eq(s, t) } }` (`passedMembers` in `CodeGenLowering.fs`,
   [#2813](https://github.com/nanyx-lang/nanyx/issues/2813)). A lambda whose type requires a context at a variable of the
   function it is written in, as a `list.build` block's `[c, Emit(a)]` does in a function generic in `a`, has the members
   each call passes it by the key of the context at that variable's name too (`Emit_a_emit`,
