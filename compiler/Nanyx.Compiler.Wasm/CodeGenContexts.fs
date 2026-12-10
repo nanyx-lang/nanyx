@@ -427,3 +427,21 @@ let memberContextsOf (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeI
         |> Seq.collect (fun info -> info.Members.Values |> Seq.map (fun symbol -> symbol, info.Name))
         |> Map.ofSeq
     references |> Map.toSeq |> Seq.choose (fun (node, symbol) -> contextOf |> Map.tryFind symbol |> Option.map (fun context -> node, context)) |> Map.ofSeq
+
+/// The names `contexts`, the contexts a definition's signature requires, give the associated contexts of each, `effect`
+/// in `[Walk(c, effect), effect]` (see `LowerInput.AssociatedContextVariables`).
+let associatedContextVariables (typeDefs: Map<string, TypeDefInfo>) (contexts: TypeExpr list) : string list =
+    contexts
+    |> List.collect (fun ctxType ->
+        match ctxType.Kind with
+        | TypeApply(baseName, arguments) ->
+            match typeDefs |> Map.tryFind baseName with
+            | Some info when not info.AssociatedContexts.IsEmpty && info.Parameters.Length = arguments.Length ->
+                List.zip info.AssociatedTypes (List.skip (arguments.Length - info.AssociatedTypes.Length) arguments)
+                |> List.choose (fun (associated, arg) ->
+                    match arg.Kind with
+                    | TypeVar varName when List.contains associated info.AssociatedContexts -> Some varName
+                    | _ -> None)
+            | _ -> []
+        | _ -> [])
+    |> List.distinct

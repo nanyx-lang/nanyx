@@ -336,3 +336,19 @@ println(total([(price = 1), (price = 2)]))
 println(total2([(price = 1.5, name = "a"), (price = 2.0, name = "b")]))
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "3\n3.5\n"
+
+[<Fact>]
+let ``Run - a record's empty list updated by with takes the type of the list it is updated to`` () =
+    // The field stayed a `list(undefined)`, so the backend laid out `[1]` as one and wrote invalid WebAssembly (#4012).
+    let source =
+        normalized """def s = (xs = [], n = 0)
+def ints = s with (xs = [1])
+def floats = s with (xs = [1.5, 2.0])
+def strings = s with (xs = ["a"])
+def made = { -> (xs = [], n = 0) }
+def counted = { n: int -> made() with (xs = [n, n + 1], n = n) }
+def total = list.fold([1, 2, 3], (xs = [], n = 0), { acc, x -> acc with (xs = acc.xs ++ [x], n = acc.n + x) })
+
+println("{ints.n} {ints.xs} {floats.xs} {strings.xs} {s.xs} {counted(4).xs} {total.xs} {total.n}")
+"""
+    runSource source |> assertRan "0 [1] [1.5, 2.0] [a] [] [4, 5] [1, 2, 3] 6\n"

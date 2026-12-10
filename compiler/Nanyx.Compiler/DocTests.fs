@@ -173,16 +173,15 @@ module DocTests =
     let private isImport (text: string) = text.TrimStart().StartsWith "import "
 
     /// The lines that make each block of `blocks` that isn't skipped a test, `definitionOf` its position among them, of
-    /// the normalised text `source`, each with where it comes from: with `lift`, the imports at the top of each block
-    /// come first, as the module's, and otherwise they stay in their blocks.
-    let private testLines (source: string) (blocks: Block list) (lift: bool) : (string * LineOrigin) list =
+    /// the normalised text `source`, each with where it comes from: the imports at the top of each block come first, as
+    /// the module's, since a def's block can't import.
+    let private testLines (source: string) (blocks: Block list) : (string * LineOrigin) list =
         let lines = LineTable source
         let lineText (line: int) = source.Substring(lines.Start line, lines.End line - lines.Start line)
         let run = blocks |> List.filter (fun block -> block.Skip.IsNone)
         // An example's imports are the lines at the top of its block that import, blank lines among them.
         let importsOf (block: Block) =
-            if not lift then []
-            else block.Code |> List.takeWhile (fun line -> String.IsNullOrWhiteSpace(lineText line) || isImport (lineText line))
+            block.Code |> List.takeWhile (fun line -> String.IsNullOrWhiteSpace(lineText line) || isImport (lineText line))
         let imports =
             run
             |> List.collect importsOf
@@ -214,7 +213,7 @@ module DocTests =
             |> Option.map (fun block -> MadeUp(block.Opening, block.OpeningColumn))
             |> Option.defaultValue (MadeUp(0, 0))
         let header = ($"module {madeUpModule}", first) :: (documented.Imports |> List.map (fun line -> line, first))
-        header @ testLines source blocks true
+        header @ testLines source blocks
 
     /// The made-up file at `path` of the doc tests in `source`, the text of the file at `filePath`, of the module
     /// `documented`, declaring `madeUpModule`, whose lines `linesOf` gives from the normalised text and its blocks; none if
@@ -269,12 +268,12 @@ module DocTests =
     /// `scriptPathOf`; none if its doc comments have no ```` ```nanyx test ```` block, or it doesn't parse. A script has
     /// no other module to import it, so its examples see its private definitions, as its other tests do. Its tests are
     /// shown in the group `shown`, the module the script declares or its file's name. Its lines are copied as they
-    /// are, so a place in them is the same place in the script.
+    /// are, so a place in them is the same place in the script, and an example's imports follow them (#4005).
     let ofScript (filePath: string) (shown: string) (source: string) : File option =
         let linesOf (normalized: string) (blocks: Block list) =
             let lines = LineTable normalized
             let script = [ for line in 0 .. lines.Count - 1 -> normalized.Substring(lines.Start line, lines.End line - lines.Start line), Copied(line, 0) ]
-            script @ testLines normalized blocks false
+            script @ testLines normalized blocks
         made filePath (scriptPathOf filePath) { Shown = shown; Imports = [] } "" source linesOf
 
     /// The made-up file of doc tests at `path`, if it is one.

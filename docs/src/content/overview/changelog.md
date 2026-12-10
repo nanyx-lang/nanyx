@@ -8,6 +8,78 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.81.0
+
+*10 December 2026*
+
+The sized number types and the map and set types get their spelled-out names, `Int8` … `UInt64`, `Float32`, `Float64`,
+`Map` and `Set`, with the old names a warning for now. Builder blocks collect the statements written in them, generic
+code can build square-bracket literals, a string can be walked by its graphemes, and programs get smaller and faster:
+strings build with fewer allocations, matches test their arms with less code, and functions nothing calls are left out.
+
+**Language**
+
+- The sized number types are written `Int8`, `Int16`, `Int32`, `Int64`, `UInt8` … `UInt64`, `Float32` and `Float64`, and
+  the compiler prints them so. `int` is still `Int64` and `float` still `Float64`, and the conversions follow the
+  names: `int.toInt8`, `Int32.toInt`, `float.toFloat32`. The former names, `I8` … `U64`, `F32`, `F64` and
+  `int.toI8`, still compile, with the warning
+  [`NYX0338`](../standard-tools/errors#nyx0338-sized-number-type-written-by-its-former-name) and a fix that writes the
+  new name. They will be errors in a later release ([Sized numbers](../advanced/sized-numbers)).
+- The map and set types are written `Map(k, v)` and `Set(a)`, and their functions are `Map.fromList`, `Set.insert` and
+  the rest. `map` and `set` as a type's name still work, with the warning
+  [`NYX0339`](../standard-tools/errors#nyx0339-map-or-set-type-written-by-its-former-name) and a fix that writes `Map`
+  or `Set` ([Built-in type names](../tour/types#built-in-type-names)).
+- A function can build a square-bracket literal of a type variable by requiring the new prelude context
+  `FromArray(c)`, so generic code can build whichever collection it is called at
+  ([FromArray](../advanced/contexts#fromarrayc)).
+- A builder's block can give its items by writing them: `list.build { 1; 2 }` is `[1, 2]`, through the new `#collect`
+  keyword kind that the prelude's `emit` has ([Collecting statements](../advanced/workflows#collecting-statements)).
+- A context can declare a member of kind `context`, a list of contexts its members require, which each instance fixes
+  as it fixes an associated type ([Associated contexts](../advanced/contexts#associated-contexts)).
+- A lambda that uses a parameterised context carries it in its type, as it does a plain context, so it can no longer
+  take a `memory` block's cell or a scoped context out of its scope ([Contexts](../advanced/contexts)).
+- A lazy value that refers to itself is
+  [`NYX0337`](../standard-tools/errors#nyx0337-lazy-value-that-refers-to-itself).
+- A protected or private context with parameters is supplied only by its own instance, not by a wider context's.
+
+**Standard library**
+
+- `nanyx.html`'s elements take a block of their children rather than a list, `div([]) { h1([]) { text("Hi") } }`.
+  **This breaks code** that passes them a list ([html](../stdlib/html)).
+- `Grapheme` and `string.graphemes` walk a string's graphemes once ([string: graphemes](../stdlib/string-graphemes)).
+- `Offset` has a new member, `stepsWithin`, so an interval's steps are counted to its end and never work out a value
+  past it: `(0..int.maxValue) \Interval.by(int.maxValue // 2)` no longer overflows.
+- A sorted map's and a sorted set's `union`, `intersection` and `difference` split and join their trees, and their
+  `map`, `filter` and `range` build the result from entries already in order, in less time.
+- A `for` over a map or a set, and their `toSeq`, walk the store rather than copying it into a list first.
+
+**Tools**
+
+- A call's error about a field names the type or def it calls, and its parameters as parameters.
+- `NYX0202` names the code that makes a variable a particular type, and `NYX0233` points at the value a `memory` block
+  gives back, with its type.
+- `NYX0003` names the whole path of the file an import looked for, `.nyx` included.
+- A `def` written as a function header, `def f(a) = …`, says how a function is written.
+- An operator before a closing bracket, `println(1 +)`, is reported as missing its right operand, not as unspaced.
+- Rename changes a name where an import lists it.
+- The formatter keeps the brackets of a tuple def with a comment among its items.
+
+**Performance**
+
+- A chain of string joins, and `println`'s line, are built with one allocation, and the text of a `bool` or a tag
+  without a payload is picked from a literal rather than built. Strings no longer end with a zero byte.
+- An array literal's constant items are copied from the data segment, a `for` over an `Interval(int)` value counts
+  with its bounds, a match tests its arms with less code, and the core IR simplifier folds constants.
+- A program leaves out the drop and dup functions nothing calls, the prelude definitions a record field read seemed to
+  name, and pushes that are only dropped.
+
+**Fixes**
+
+- A builder's block inside another builder's block no longer emits into the outer builder when its type is smaller
+  than the inner builder's.
+- Calls through a context variable to a parameterised context, and an inner lambda's `use` of an instance its def
+  names, compile rather than failing with `NYX0301`.
+
 # 0.80.0
 
 *8 December 2026*

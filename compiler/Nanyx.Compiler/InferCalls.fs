@@ -113,8 +113,9 @@ let rec internal inferCall
                 Ok (mkTypedExpr expr (TyPrimitive "unit") None None None, { constrained with Asserts = constrained.Asserts.Add expr.Id })
             | Error err -> Error err
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall calleeSpan $"`assert` takes one argument, a `bool`, not {args.Length}" ]
-    elif name = NotSyntax.builtIn then
-        // The `not` keyword: the parser represents `not x` as a call to "not" with one argument.
+    elif name = NotSyntax.builtIn && (TypeEnv.tryFind name env).IsNone then
+        // The `not` keyword: the parser represents `not x` as a call to "not" with one argument. A `` `not` `` in
+        // scope, which a def, a pattern or a parameter can bind (#3925), hides it, as the backend reads it (#4004).
         match args with
         | [single] ->
             match inferExpr env state single with
@@ -158,6 +159,7 @@ let rec internal inferCall
                 | Some fields, _ ->
                     let mutable current = afterBase
                     let mutable errors: Diagnostic list = []
+                    let mutable widened: Map<string, Ty> = Map.empty
                     // A field that isn't the record's is reported at its name, with the record's field closest to it.
                     for update in updates do
                         match update with
@@ -171,10 +173,25 @@ let rec internal inferCall
                                 | Ok (typedValue, next) ->
                                     match FieldDefaults.valueForOptional next typedBase baseExpr fieldName valueExpr typedValue with
                                     | Some error -> errors <- errors @ [ error ]
+                                    | None when Unifier.holdsBottom fieldTy && baseTy.IsTyRecord ->
+                                        // A field of a record that isn't nominal whose type holds `undefined`, as `[]`'s
+                                        // does, is of the value it is updated to, as a list joined with `[]` is: so `xs`
+                                        // updated to `[1]` is a `list(int)`, laid out as one (#4012).
+                                        let joined, next = freshVar next
+                                        current <-
+                                            next
+                                            |> addAssignableConstraintAt valueExpr.Span fieldTy joined
+                                            |> addAssignableConstraintAt valueExpr.Span typedValue.Type joined
+                                        widened <- widened |> Map.add fieldName joined
                                     | None -> current <- addConstraintAt valueExpr.Span typedValue.Type fieldTy next
                                 | Error err -> errors <- errors @ err
                         | PositionalField valueExpr -> errors <- errors @ [ Diagnostics.at DiagnosticCodes.InvalidRecordUpdate valueExpr.Span "This field has no name, and `with` updates fields by name: write `name = value`" ]
-                    if errors.IsEmpty then Ok (mkTypedExpr expr typedBase.Type None None None, current)
+                    let updatedTy =
+                        match baseTy with
+                        | TyRecord(baseFields, order) when not widened.IsEmpty ->
+                            TyRecord(widened |> Map.fold (fun fields name ty -> fields |> Map.add name ty) baseFields, order)
+                        | _ -> typedBase.Type
+                    if errors.IsEmpty then Ok (mkTypedExpr expr updatedTy None None None, current)
                     else Error errors
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "`with` takes a record and the fields to update" ]
     elif RangeSyntax.isBuiltIn name then

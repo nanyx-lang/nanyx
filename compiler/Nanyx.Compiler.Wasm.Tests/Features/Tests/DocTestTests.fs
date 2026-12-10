@@ -186,6 +186,25 @@ let ``A doc test whose block gives back a value is NYX0310 at its fence, saying 
     Assert.DoesNotContain("__doc", errors)
 
 [<Fact>]
+let ``A script's doc test can start with an import, whose names are in scope in its block`` () =
+    // The import stayed in the block, where the backend can't compile one, and nanyx test crashed (#4005).
+    let imports =
+        "--| Adds one.\n\n  ```nanyx test\n  import nanyx/memory\n  assert(addOne(1) == 2)\n  def kept = memory { MRef.new(1) \\MRef.get }\n  assert(kept == 1)\n  ```\ndef addOne = { n: int -> n + 1 }\n"
+    let exitCode, output, errors = testingScript "adder.nyx" imports []
+    Assert.Equal("", errors)
+    Assert.Equal(0, exitCode)
+    Assert.Equal("Running 1 test in adder.nyx\n\nPASS adder.addOne.`example 1`\n\n1 passed\n", output)
+
+[<Fact>]
+let ``A test the backend can't compile is a diagnostic at its place, not a crash`` () =
+    let importing = "@test\ndef `imports` = {\n  import nanyx/memory\n  assert(1 == 1)\n}\n"
+    let exitCode, _, errors = testingScript "importing.nyx" importing []
+    Assert.Equal(1, exitCode)
+    Assert.Contains("error NYX0301", errors)
+    Assert.Contains("importing.nyx:3:3", errors)
+    Assert.DoesNotContain("Unhandled exception", errors)
+
+[<Fact>]
 let ``A doc test can pass a qualified function as a value`` () =
     // It was NYX0301, "a reference to 'list'", from the name the assert's message showed (#4019).
     let lengths =

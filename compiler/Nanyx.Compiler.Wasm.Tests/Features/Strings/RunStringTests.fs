@@ -248,3 +248,16 @@ println("[{empty}]<{word}>{joined}")
     Assert.Contains("memory.copy", wat)
     Assert.DoesNotContain("loop $interp_copy", wat)
     runSource source |> assertRan "nanyx nanyx\nnyx na\n[]<nanyx>nanyx nanyx\n"
+
+[<Fact>]
+let ``Run - padStart and padEnd pad to a width in characters, as a format spec's width does`` () =
+    // They used to count bytes, so a string or a fill with a multi-byte character came out short (#3878).
+    let source =
+        normalized """println("[{string.padStart("£5", width = 4, fill = " ")}]")
+println("[{"£5":>4}]")
+println("[{string.padEnd("£5", width = 4, fill = ".")}]")
+println("[{string.padStart("5", width = 4, fill = "£")}]")
+println("[{string.padEnd("é", width = 4, fill = "€x")}]")
+println("[{string.padStart("héllo", width = 3, fill = "-")}]")
+"""
+    runSource source |> assertRan "[  £5]\n[  £5]\n[£5..]\n[£££5]\n[é€x€]\n[héllo]\n"

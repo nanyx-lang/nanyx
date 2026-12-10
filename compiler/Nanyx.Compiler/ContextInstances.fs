@@ -43,7 +43,7 @@ let private bindInstanceOf (env: TypeEnv) (provider: ContextProvider) (ctxName: 
 let private bindInstance (env: TypeEnv) (state: InferState) (providerOf: TypeExpr -> ContextProvider) (ctx: TypeExpr) : TypeEnv * InferState =
     match ctx.Kind with
     | TypeApply(ctxName, args) when isParameterizedContext state ctx ->
-        let argTys, state = args |> List.mapFold typeExprToTy state
+        let argTys, state = args |> List.mapFold (WrittenContexts.argument typeExprToTy) state
         bindInstanceOf env (providerOf ctx) ctxName argTys ctx, state
     | _ -> env, state
 
@@ -214,15 +214,18 @@ let private contextArgTysAtCall (state: InferState) (shared: Map<TypeVarKey, TyV
     // signature and the arguments. A type the signature names that only an aliased import brings in is written there
     // by its own name (`a -> K` for `m.K`), so it is read as such (#2380).
     let mutable current = { state with TypeVars = shared; HiddenTypeNames = Set.empty }
-    let read (typeExpr: TypeExpr) =
-        let ty, next = typeExprToTy current typeExpr
+    let readWith (reader: InferState -> TypeExpr -> Ty * InferState) (typeExpr: TypeExpr) =
+        let ty, next = reader current typeExpr
         current <- next
         ty
+    let read = readWith typeExprToTy
+    // A context's argument may be a list of contexts, which fixes an associated context (see `WrittenContexts.argument`).
+    let readArgument = readWith (WrittenContexts.argument typeExprToTy)
     let argTys =
         match signature with
         | Some signature ->
             let signatureTy = read signature
-            let argTys = args |> List.map read
+            let argTys = args |> List.map readArgument
             // A function named as a value requires its own contexts, which its signature leaves out (see
             // `ContextVariables.ofNamedValue`). The signature a local def was inferred to have writes those its value
             // runs in, `[Console] a -> ()` for `{ x -> println(describe(x)) }`, which are not what the arguments name.
@@ -234,7 +237,7 @@ let private contextArgTysAtCall (state: InferState) (shared: Map<TypeVarKey, TyV
             argTys
         | None ->
             let names = namedVarsIn generalTy calleeTy
-            args |> List.map (read >> replaceNamedVars names)
+            args |> List.map (readArgument >> replaceNamedVars names)
     let read = current.TypeVars
     let current = { current with TypeVars = state.TypeVars; HiddenTypeNames = state.HiddenTypeNames }
     argTys |> List.map (resolveSoFar current), argTys, read, current
@@ -664,6 +667,49 @@ let private requireBeyondMembers (env: TypeEnv) (calleeName: Identifier) (span: 
                     ContextVariables.require requirePlain requirer span used (LambdaContexts.recordUnsupplied env used next)
             | None -> Ok current)) (Ok state)
 
+/// `state` with each associated context of the instance `ctxText`, at `positions` among `argTys`, fixed as what the
+/// members in `owned` (each with its type, its own variables for the associated contexts, its definition and the
+/// definition's type) require in its place (see `AssociatedContexts.fix`), and what each is fixed as, by position. One
+/// the signature fixes to a list without room for it is an error.
+let private fixAssociatedContexts (env: TypeEnv) (ctxText: string) (span: SourceSpan) (argTys: Ty list) (positions: (string * int) list) (owned: (Identifier * Ty * (int * TyVar) list * Identifier * Ty) list) (state: InferState) : Result<InferState * Map<int, Ty list>, Diagnostic list> =
+    let beyond (memberTy, own, definition, definitionTy) =
+        fst (beyondMember env (AssociatedContexts.withUnions Map.empty own memberTy) definition definitionTy state)
+    let members = owned |> List.map (fun (_, memberTy, own, definition, definitionTy) -> (memberTy, own, definition, definitionTy), own)
+    positions
+    |> List.fold (fun result (name, index) ->
+        result
+        |> Result.bind (fun (current, unions) ->
+            let union = AssociatedContexts.unionAt current index members beyond
+            match AssociatedContexts.fix span argTys.[index] union current with
+            | Ok next -> Ok (next, unions |> Map.add index union)
+            | Error extra ->
+                Error [ Diagnostics.at DiagnosticCodes.AssociatedTypeFixedTwice span
+                            (Unifier.messageText state.TypeDefs (fun write ->
+                                let listed (contexts: Ty list) = "[" + (contexts |> List.map (FunctionContexts.withoutScope >> write) |> String.concat ", ") + "]"
+                                $"The instance '{ctxText}' requires {listed extra} in its associated context '{name}', which the signature fixes as {listed (FunctionContexts.flatten [ resolveSoFar current argTys.[index] ])}")) ])) (Ok (state, Map.empty))
+
+/// The contexts each associated context of `ctxName`, among `unions` by position, is fixed as that `calleeName` requires
+/// itself: its signature writes the associated context's variable in its own contexts, as `[Walk(c, effect), effect]`
+/// does and a signature that leaves it out is read (see `AssociatedTypes`). One written only in its result, as
+/// `[Walk(c)] c -> [Walk(c), effect] () -> int` does, is not, and one it fixes it requires as it writes it.
+let private requiredByCallee (env: TypeEnv) (state: InferState) (calleeName: Identifier) (ctxName: Identifier) (unions: Map<int, Ty list>) : Ty list =
+    match contextRequirementsOf env state calleeName with
+    | Some written when not unions.IsEmpty ->
+        let bare = written |> List.choose (fun ctx -> match ctx.Kind with TypeVar name -> Some name | _ -> None) |> Set.ofList
+        written
+        |> List.collect (fun ctx ->
+            match ctx.Kind with
+            | TypeApply(name, args) when name = ctxName ->
+                unions
+                |> Map.toList
+                |> List.collect (fun (index, union) ->
+                    match args |> List.tryItem index |> Option.map _.Kind with
+                    | Some (TypeVar variable) when bare.Contains variable -> union
+                    | _ -> [])
+            | _ -> [])
+        |> List.distinct
+    | _ -> []
+
 /// The instance of `ctxName` applied to `argTys` built from the definitions attached to the type it is for, its first
 /// argument, as `Point.0` and `Point.+` make a `Sum(Point)`, or from the prelude's for the `Default` of
 /// `#some(a) | #none`: each member's name and the definition it is. The definitions' types must be the members' types,
@@ -671,9 +717,10 @@ let private requireBeyondMembers (env: TypeEnv) (calleeName: Identifier) (span: 
 /// whose definition requires parameterised contexts of its own, as `Queue.==` requires `Eq(a)`, is that definition
 /// passed the instances a call to it at the member's type finds (`InstanceDerived`), as an instance derived from a
 /// type's parts is. The context's associated types are what the definitions' types fix them as, and what an alias
-/// attached to the type, `type Bag.elem = int`, says; one they leave open is an error, as is one they fix two ways. The
-/// contexts a definition requires beyond what its member's type declares are required where the instance is found,
-/// when `requireBeyond` (see `requireBeyondMembers`).
+/// attached to the type, `type Bag.elem = int`, says; one they leave open is an error, as is one they fix two ways. An
+/// associated context is what the definitions require in its place, together (see `AssociatedContexts`). The contexts a
+/// definition requires beyond what its member's type declares are required where the instance is found, when
+/// `requireBeyond` (see `requireBeyondMembers`).
 let rec private synthesizeInstance (requireBeyond: bool) (env: TypeEnv) (state: InferState) (calleeName: Identifier) (ctxName: Identifier) (argTys: Ty list) (span: SourceSpan) : Result<ContextInstance * InferState, Diagnostic list> =
     let ctxText = WrittenContexts.instanceText state ctxName argTys
     let requirer = InterpolationHoles.requirer calleeName argTys
@@ -684,7 +731,11 @@ let rec private synthesizeInstance (requireBeyond: bool) (env: TypeEnv) (state: 
         state.TypeDefs
         |> Map.tryFind ctxName
         |> Option.filter (fun info -> info.IsNominal && not (Visibility.inNominalHome state (TypeDefInfo.nominalId info) span))
-    match argTys, contextMemberTypesFresh state ctxName argTys with
+    // The members are read with a variable of their own at each associated context, which each member then makes its
+    // own (see `AssociatedContexts.ownEffects`).
+    let associatedContexts = AssociatedContexts.positions state ctxName argTys
+    let readAt, placeholders, state = AssociatedContexts.placeholders associatedContexts argTys state
+    match argTys, contextMemberTypesFresh state ctxName readAt with
     | _ when foreignNominal.IsSome ->
         let kind = if foreignNominal.Value.IsPrivate then "private" else "protected"
         fail $"{requirer} requires the context '{ctxText}', which is not loaded here: '{ctxName}' is {kind}, so only an instance its own module makes serves for it, not another context with the same members or definitions attached to a type"
@@ -703,14 +754,16 @@ let rec private synthesizeInstance (requireBeyond: bool) (env: TypeEnv) (state: 
             found
             |> List.fold (fun result (memberName, memberTy, definition) ->
                 result
-                |> Result.bind (fun (bound, current: InferState) ->
+                |> Result.bind (fun (bound, owned, current: InferState) ->
                     let definition = definition.Value
+                    let memberTy, own, current = AssociatedContexts.ownEffects placeholders memberTy current
                     let definitionTy, next = instantiate current (TypeEnv.tryFind definition env).Value
+                    let owned = owned @ [ memberName, memberTy, own, definition, definitionTy ]
                     // An error earlier in the module is set aside (see `Solving.agreeing`). Asked for each instance made from a
                     // type's definitions, this is solved on top of what was solved lately, not afresh as `Solving.unifyFresh`
                     // would, which costs a fifth of checking the library: its answer may depend on what was (#3705).
                     match Solving.unify ((memberTy, definitionTy, Equal, span) :: Solving.agreeing next.Constraints) with
-                    | Ok _ -> Ok (bound @ [ memberName, definition, definitionTy ], addConstraintAt span memberTy definitionTy next)
+                    | Ok _ -> Ok (bound @ [ memberName, definition, definitionTy ], owned, addConstraintAt span memberTy definitionTy next)
                     | Error _ ->
                         match fixedTwoWays next ctxName argTys opened memberName definitionTy span with
                         | Some (name, earlier, own) ->
@@ -720,15 +773,31 @@ let rec private synthesizeInstance (requireBeyond: bool) (env: TypeEnv) (state: 
                         | None ->
                             fail (Unifier.messageText state.TypeDefs (fun write ->
                                 $"{requirer} requires the context '{ctxText}', but '{definition}' has the type '{write (resolveSoFar next definitionTy)}', where '{memberName}' must be '{write (resolveSoFar next memberTy)}'"))))
-                (Ok ([], withAttachedAssociated state attachTo ctxName argTys span))
-            |> Result.bind (fun (bound, next) ->
+                (Ok ([], [], withAttachedAssociated state attachTo ctxName argTys span))
+            |> Result.bind (fun (bound, owned, next) ->
+                fixAssociatedContexts env ctxText span argTys associatedContexts owned next
+                |> Result.map (fun (next, unions) -> bound, (owned, unions), next))
+            |> Result.bind (fun (bound, owned, next) ->
                 match unfixedAssociated env next false ctxName argTys |> List.filter opened.Contains with
-                | [] -> Ok (bound, next)
+                | [] -> Ok (bound, owned, next)
                 | unfixed -> Error [ unfixedError state false ctxName argTys attachTo unfixed span ])
-            |> Result.bind (fun (bound, next) ->
+            |> Result.bind (fun (bound, (owned, unions), next) ->
                 let synthesized = InstanceSynthesized (bound |> List.map (fun (memberName, definition, _) -> memberName, definition))
+                // Each member as the instance has it, declaring what its definition requires in an associated context's
+                // place, which is then not beyond it.
+                let members = owned |> List.map (fun (memberName, memberTy, own, _, _) -> memberName, AssociatedContexts.withUnions unions own memberTy)
+                // What the callee requires of the instance's associated contexts is required here, as what the
+                // instance's members require beyond their types is: the callee's own requirement of the variable was
+                // checked at the call, before the instance fixed it.
+                let requireAssociated (current: InferState) =
+                    match requiredByCallee env current calleeName ctxName unions with
+                    | [] -> Ok current
+                    | used ->
+                        let requirer = if MadeUpNames.isMadeUp calleeName then ctxName else calleeName
+                        let requirePlain current ctx = ensureContextAvailable None true env current requirer [ ctx ] None span
+                        ContextVariables.require requirePlain requirer span used (LambdaContexts.recordUnsupplied env used current)
                 let required =
-                    if requireBeyond then requireBeyondMembers env calleeName span members bound
+                    if requireBeyond then requireBeyondMembers env calleeName span members bound >> Result.bind requireAssociated
                     else Ok
                 match bound with
                 | [ memberName, definition, definitionTy ] ->
@@ -874,7 +943,9 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                     // A value that failed to check, or one made of such a value (a list of them), has every context, so
                     // that the call is not an error too, and so does one that never gives a value (of type `undefined`). It has the compiler's own `ToString`, so the backend still has
                     // a member to pass. A hole of one is written by the backend, which reports the error where the hole is.
-                    | None, _ when not (InterpolationHoles.isHole name) && argTys |> List.exists (fun ty -> Unifier.holdsError ty || Unifier.isBottom ty) ->
+                    // An associated context's argument is a list of contexts, which is `undefined` when it is none (see
+                    // `AssociatedContexts.positions`), so it is left out.
+                    | None, _ when not (InterpolationHoles.isHole name) && AssociatedContexts.typeArguments current ctxName argTys |> List.exists (fun ty -> Unifier.holdsError ty || Unifier.isBottom ty) ->
                         if ctxName = InterpolationHoles.context && (TypeEnv.tryFind InterpolationHoles.builtInFunction env).IsSome then
                             Ok (found @ [ Some (InstanceSynthesized InterpolationHoles.builtInMembers) ], current)
                         else Ok (found @ [ None ], current)
@@ -1377,7 +1448,7 @@ let internal recordInstanceProviders (state: InferState) : InferState =
                 | Some (InstanceInScope({ Kind = TypeApply(ctxName, args) }, provider)) -> Some (ctxName, args, provider)
                 | _ -> None)
             |> List.mapFold (fun (reading: InferState) (ctxName, args, provider) ->
-                let argTys, read = args |> List.mapFold typeExprToTy { reading with TypeVars = Map.empty }
+                let argTys, read = args |> List.mapFold (WrittenContexts.argument typeExprToTy) { reading with TypeVars = Map.empty }
                 { Context = TyApply(ctxName, argTys); Provider = provider }, { reading with NextId = read.NextId }) current
         if provided.IsEmpty then current
         else

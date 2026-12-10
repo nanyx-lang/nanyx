@@ -269,7 +269,24 @@ internal static partial class CliCommands
         // what a test ran from its instance however the test ended (see `WasmTester`).
         var coveredFiles = ListModule.OfSeq(coverage ? OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!)) : []);
         var options = new Backend.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null || coverage, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles), coverageIn: coveredFiles);
-        var wasm = TestBuild.assemble(options, root.Value.Typed.Value);
+        var assembled = TestBuild.assemble(options, root.Value.Typed.Value);
+        if (assembled.IsError)
+        {
+            var notCompiled = ListModule.OfSeq(new[] { assembled.ErrorValue });
+            if (json)
+            {
+                WriteJsonDiagnostics(shell.Out, notCompiled, false, packageRoot);
+                WriteJsonSummary(shell.Out, false, 0, 0, null);
+            }
+            else
+            {
+                PrintDiagnostics(shell, notCompiled, shell.Error);
+            }
+
+            return 1;
+        }
+
+        var wasm = assembled.ResultValue;
         var chosenSeed = givenSeed ?? Random.Shared.NextInt64();
         var tests = TestTable.read(wasm);
         // What the project keeps of its tests' last runs, under its root, as traces are, but for CI's and the standard
