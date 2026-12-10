@@ -51,3 +51,13 @@ let ``A list of undefined value is still given to a list(int) parameter, joined 
     Assert.Equal<string list>(
         [ "int"; "list(string)"; "list(int)"; "list(int)"; "list(string)"; "(list(int), list(string))" ],
         typesIn source [ "a"; "b"; "c"; "ints"; "strings"; "typed" ])
+
+[<Fact>]
+let ``A record's empty list updated by with has the elements of the list it is updated to`` () =
+    // It stayed a `list(undefined)`, though it held the numbers it was updated to (#4012).
+    let source =
+        "def s = (xs = [], n = 0)\ndef ints = s with (xs = [1])\ndef floats = s with (xs = [1.5])\n"
+        + "def words = s with (xs = [\"a\"])\n"
+    Assert.Equal<string list>(
+        [ "(xs: list(undefined), n: int)"; "(xs: list(int), n: int)"; "(xs: list(float), n: int)"; "(xs: list(string), n: int)" ],
+        typesIn source [ "s"; "ints"; "floats"; "words" ])
