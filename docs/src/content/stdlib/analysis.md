@@ -124,6 +124,7 @@ context Analysis = (
   instanceDefinitions: () -> list(string)
   preludeNames: () -> list(string)
   isPure: NodeId -> bool
+  isCollected: NodeId -> bool
   taskResultOf: NodeId -> #some(Ty) | #none
 )
 ```
@@ -177,6 +178,9 @@ What type checking found out about the module a linter checks, asked by node or 
   nor any call in it requires a context. A call requires one when something provides a context
   to it, when it finds an instance of one, or when the function it calls requires one. A context
   variable counts, since it may stand for any context.
+- `isCollected`: Whether a statement is collected: a lambda given a context with a `#collect` member, as
+  `list.build`'s block is given `Emit`, reads each statement whose value isn't `()` as a call of
+  that member, so `1` in `list.build { 1 }` is `emit(1)`, and its value isn't thrown away.
 - `taskResultOf`: What an expression gives back if it is a task of `nanyx/async`, with the alias it is, if it is
   one, unfolded as `expandedTypeOf` unfolds it.
 

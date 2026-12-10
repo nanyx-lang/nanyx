@@ -17,7 +17,7 @@ let ``A lambda that yields given to list.select is NYX0201 at the yield`` () =
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
     Assert.Equal("yield x", text)
     Assert.StartsWith(advice, message)
-    Assert.EndsWith("write `emit(x)` for `yield x`", message)
+    Assert.EndsWith("write `x`, or `emit(x)`, for `yield x`", message)
 
 [<Fact>]
 let ``A builder's block that yields is NYX0201 at its first yield, once`` () =

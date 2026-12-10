@@ -125,7 +125,8 @@ linter gets, rather than written again in Nanyx, where it would drift from the c
 before a match arm that between them match every value it does, from the pattern space exhaustiveness checking uses
 (`PatternSpace.fs`); `redundantTypeName`, whether a pipe names a type its value's type finds anyway
 (`InferState.RedundantTypeNames`); `docComments`, each doc comment with what it documents; `isPure`, whether an
-expression can do nothing but give its value (`ExpressionPurity`); `taskResultOf`, what a task gives back; and
+expression can do nothing but give its value (`ExpressionPurity`); `isCollected`, whether a block collects a statement
+through a `#collect` member (`InferState.Collected`); `taskResultOf`, what a task gives back; and
 `preludeNames`, the names the prelude brings into scope. A rule that needs another such answer adds a query in the same
 way, answered in `LintAnswers.fs`. A purely syntactic walk, such as which calls are in tail position, is the linter's
 own.

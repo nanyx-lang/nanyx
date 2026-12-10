@@ -132,4 +132,5 @@ expression's value or the expression as a function, and whether it also gets the
 
 So `#bindF` is `#delay` with the rest of the block, as `#bind` is a call with the rest of the block. `#bindDelayed`
 would say that. A name for what such a keyword does with the rest, such as `#around`, would fit `defer` and the
-resource handling it is used for. A query's `orderBy!` would be a fifth kind, outside this table.
+resource handling it is used for. `#collect`, which is never written and takes each statement of a block that isn't
+`()`, is outside this table too, and a query's `orderBy!` would be another kind outside it.

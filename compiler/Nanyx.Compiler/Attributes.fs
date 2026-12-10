@@ -210,7 +210,7 @@ module Attributes =
 
     /// The attribute that says how a workflow keyword, a member of a builder's context, takes its arguments:
     /// `@customKeywordType(#bind)` (see the workflows page).
-    let customKeywordTypeAttribute = "customKeywordType"
+    let customKeywordTypeAttribute = WorkflowSyntax.kindAttribute
 
     /// The attribute that lets a def break linter rules: `@allow(default/unusedBindings)` before a def, a local one too,
     /// or a top-level type, suppresses that rule's diagnostics inside it (see `Allows`).
@@ -373,23 +373,39 @@ module Attributes =
         | TypeFunc(parameter, _) -> Some [ parameter ]
         | _ -> None
 
+    /// The result of the function type `typeExpr`, its contexts and constraints aside, if it is one.
+    let rec private resultType (typeExpr: TypeExpr) =
+        match typeExpr.Kind with
+        | TypeWithContext(_, inner)
+        | TypeConstraint(_, inner, _)
+        | TypeWhere(inner, _) -> resultType inner
+        | TypeFunc(_, result) -> Some result
+        | _ -> None
+
     /// The error for a member of kind `kind` whose type, `typeOpt`, does not take what the kind passes it: a `#delay`
     /// member takes only a function of no parameters, the expression after the keyword, and a `#bindF` member takes one
-    /// and then the rest of the block.
+    /// and then the rest of the block. A `#collect` member takes one value, a statement it collects, and gives `()`,
+    /// which the statement then is.
     let private keywordTypeError (span: SourceSpan) (memberName: Identifier) (kind: KeywordKind) (typeOpt: TypeExpr option) =
         let takesThunk (parameter: TypeExpr) = match parameterTypes parameter with Some [ Kind TypeUnit ] -> true | _ -> false
-        let fits, expected =
+        let thunk = "passes the expression after it as a function of no parameters"
+        let fits, passes, expected =
             match kind, typeOpt |> Option.bind parameterTypes with
             | KeywordKind.Bind, _
-            | KeywordKind.Yield, _ -> true, ""
-            | KeywordKind.Delay, parameters -> (match parameters with Some [ thunk ] -> takesThunk thunk | _ -> false), "`(() -> a) -> r`"
-            | KeywordKind.BindF, parameters -> (match parameters with Some [ thunk; _ ] -> takesThunk thunk | _ -> false), "`(() -> a, a -> r) -> r`"
+            | KeywordKind.Yield, _ -> true, "", ""
+            | KeywordKind.Delay, parameters -> (match parameters with Some [ thunk ] -> takesThunk thunk | _ -> false), thunk, "`(() -> a) -> r`"
+            | KeywordKind.BindF, parameters -> (match parameters with Some [ thunk; _ ] -> takesThunk thunk | _ -> false), thunk, "`(() -> a, a -> r) -> r`"
+            | KeywordKind.Collect, parameters ->
+                let givesUnit = match typeOpt |> Option.bind resultType with Some (Kind TypeUnit) -> true | _ -> false
+                (match parameters with Some [ parameter ] -> parameter.Kind <> TypeUnit && givesUnit | _ -> false),
+                "is given each statement it collects and gives `()` in its place",
+                "`a -> ()`"
         if fits then None
         else
             let tag = WorkflowSyntax.keywordKinds |> List.find (snd >> (=) kind) |> fst
             Some (
                 Diagnostics.at DiagnosticCodes.KeywordMemberType span
-                    $"'{memberName}' is a `#{tag}` keyword, which passes the expression after it as a function of no parameters, so its type must be of the form {expected}"
+                    $"'{memberName}' is a `#{tag}` keyword, which {passes}, so its type must be of the form {expected}"
                 |> Diagnostics.about memberName)
 
     /// The error for a `@customKeywordType` attribute, `name` at `span`, whose argument, `argument`, names no kind.
