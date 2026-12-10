@@ -66,7 +66,7 @@ let ``an associated context written only in the result goes there, and the call 
     definedTypes (
         walk
         + """
-def later: [Walk(c)] c -> [effect] () -> int = { xs -> { second(xs) } }
+def later: [Walk(c)] c -> [Walk(c), effect] () -> int = { xs -> { second(xs) } }
 
 def made: Loud -> int = { l ->
   def thunk = later(l)

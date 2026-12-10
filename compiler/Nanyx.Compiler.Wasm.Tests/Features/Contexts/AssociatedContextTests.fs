@@ -40,7 +40,7 @@ def Loud.first: [Console] Loud -> int = { l ->
 
 def total: [Walk(c)] c -> int = { xs -> first(xs) + 1 }
 
-def later: [Walk(c)] c -> [effect] () -> int = { xs -> { first(xs) * 10 } }
+def later: [Walk(c)] c -> [Walk(c), effect] () -> int = { xs -> { first(xs) * 10 } }
 
 def loud: [Console] () -> [Console] Stream = {
   Stream(

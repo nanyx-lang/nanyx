@@ -691,7 +691,7 @@ let private fixAssociatedContexts (env: TypeEnv) (ctxText: string) (span: Source
 /// The contexts each associated context of `ctxName`, among `unions` by position, is fixed as that `calleeName` requires
 /// itself: its signature writes the associated context's variable in its own contexts, as `[Walk(c, effect), effect]`
 /// does and a signature that leaves it out is read (see `AssociatedTypes`). One written only in its result, as
-/// `[Walk(c)] c -> [effect] () -> int` does, is not, and one it fixes it requires as it writes it.
+/// `[Walk(c)] c -> [Walk(c), effect] () -> int` does, is not, and one it fixes it requires as it writes it.
 let private requiredByCallee (env: TypeEnv) (state: InferState) (calleeName: Identifier) (ctxName: Identifier) (unions: Map<int, Ty list>) : Ty list =
     match contextRequirementsOf env state calleeName with
     | Some written when not unions.IsEmpty ->
