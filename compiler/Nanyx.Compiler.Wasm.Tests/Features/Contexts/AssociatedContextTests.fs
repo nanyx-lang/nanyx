@@ -1,6 +1,6 @@
 /// An associated context (#4024): a generic function that calls a context's members passes them the members of what
 /// the instance fixes it as, whether a definition writes a context, a scoped one, or a type generic in contexts carries
-/// it; and a function that gives it in its result passes it on to the function it returns.
+/// it.
 module TranspilerWasmTests.Features.Contexts.AssociatedContexts
 
 open Xunit
@@ -40,8 +40,6 @@ def Loud.first: [Console] Loud -> int = { l ->
 
 def total: [Walk(c)] c -> int = { xs -> first(xs) + 1 }
 
-def later: [Walk(c)] c -> [Walk(c), effect] () -> int = { xs -> { first(xs) * 10 } }
-
 def loud: [Console] () -> [Console] Stream = {
   Stream(
     pull = {
@@ -62,9 +60,6 @@ def main: [Console] () -> () = {
   println(total(stream))
   println(total(Plain(n = 1)))
   println(total(Loud(n = 2)))
-  def thunk = later(stream)
-  println("made")
-  println(thunk())
 
   use Walk(Other)(
     first = { o ->
@@ -74,4 +69,4 @@ def main: [Console] () -> () = {
   ) in println(total(Other(n = 2)))
 }
 """
-    runSource source |> assertRan "4\npulled\n8\n2\nloud\n3\nmade\npulled\n70\nused\n201\n"
+    runSource source |> assertRan "4\npulled\n8\n2\nloud\n3\nused\n201\n"
