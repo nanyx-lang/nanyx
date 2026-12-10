@@ -85,8 +85,7 @@ def faceView: Face -> Html(Msg) = { face ->
         )}) rotateY({degrees(placed.2)})"
       )
     ]
-    []
-  )
+  ) { }
 }
 
 --| A flat plane of the plan's size, at `y` below the eye, turned to lie flat: the floor or the
@@ -102,18 +101,15 @@ def plane: Level, string, Distance -> Html(Msg) = { level, kind, y ->
       style("height", pixels(depth))
       style("transform", "translate3d(0px, {pixels(y)}, 0px) rotateX(90deg)")
     ]
-    []
-  )
+  ) { }
 }
 
 --| The returns desk, a box of four sides and a top, in the middle of its cell.
 def deskView: Level -> Html(Msg) = { level ->
   def centre = centreOf(level.desk)
 
-  def side = { turn -> div(
-      [class("desk-side"), style("transform", "rotateY({degrees(turn)}) translateZ(30px)")]
-      []
-    )
+  def side = { turn ->
+    div([class("desk-side"), style("transform", "rotateY({degrees(turn)}) translateZ(30px)")]) { }
   }
 
   div(
@@ -124,22 +120,24 @@ def deskView: Level -> Html(Msg) = { level ->
         "translate3d({pixels(centre.0)}, {pixels(halfHeight - 20px)}, {pixels(centre.1)})"
       )
     ]
-    [side(0deg), side(90deg), side(180deg), side(270deg), div([class("desk-top")], [])]
-  )
+  ) {
+    side(0deg)
+    side(90deg)
+    side(180deg)
+    side(270deg)
+    div([class("desk-top")]) { }
+  }
 }
 
 --| The parts of the library that never change while the plan is the same: its shelves, floor,
   ceiling and desk, drawn as one lazy part keyed by the plan's name.
 def levelView: Level -> Html(Msg) = { level ->
-  div(
-    [class("level")]
-    [
-      plane(level, "floor", halfHeight)
-      plane(level, "ceiling", -halfHeight)
-      deskView(level)
-      ...Level.faces(level) \map(faceView)
-    ]
-  )
+  div([class("level")]) {
+    plane(level, "floor", halfHeight)
+    plane(level, "ceiling", -halfHeight)
+    deskView(level)
+    for Level.faces(level) | face -> faceView(face)
+  }
 }
 
 --| A book still lying about, standing at the middle of its cell, turned by `--turn`, which the
@@ -158,13 +156,16 @@ def bookView: Spot -> Html(Msg) = { spot ->
         )}) rotateY(var(--turn))"
       )
     ]
-    [div([class("cover")], [])]
-  )
+  ) {
+    div([class("cover")]) { }
+  }
 }
 
 --| The books still lying about, which change only when one is picked up.
 def booksView: list(Spot) -> Html(Msg) = { books ->
-  div([class("books")], books \map(bookView))
+  div([class("books")]) {
+    for books | spot -> bookView(spot)
+  }
 }
 
 --| The camera: the world moved and turned so that the player's eye is at the screen's, looking the
@@ -179,22 +180,19 @@ def camera: Player -> string = { player ->
 def padButton: Control, string, string -> Html(Msg) = { control, name, label ->
   def held: Msg = #press(control)
   def letGo: Msg = #release(control)
-  button([class("pad-{name}"), onPointerDown(held), onPointerUp(letGo)], [text(label)])
+  button([class("pad-{name}"), onPointerDown(held), onPointerUp(letGo)]) { text(label) }
 }
 
 --| The on-screen pad, for a phone, which never changes: hold a button to walk, step or turn.
 def padView: () -> Html(Msg) = { _ ->
-  div(
-    [class("pad")]
-    [
-      padButton(#turnLeft, "turn-left", "⟲")
-      padButton(#forward, "forward", "▲")
-      padButton(#turnRight, "turn-right", "⟳")
-      padButton(#stepLeft, "step-left", "◀")
-      padButton(#back, "back", "▼")
-      padButton(#stepRight, "step-right", "▶")
-    ]
-  )
+  div([class("pad")]) {
+    padButton(#turnLeft, "turn-left", "⟲")
+    padButton(#forward, "forward", "▲")
+    padButton(#turnRight, "turn-right", "⟳")
+    padButton(#stepLeft, "step-left", "◀")
+    padButton(#back, "back", "▼")
+    padButton(#stepRight, "step-right", "▶")
+  }
 }
 
 --| `count` books, in words: "1 book", "3 books".
@@ -221,55 +219,49 @@ export def lockedIn: Game -> string = { game ->
     | left -> "{books(left)} still lying about. Try again tomorrow."
 }
 
---| The words over the library: how to play, that the game is paused, or how it ended.
-def banner: Game -> list(Html(Msg)) = { game ->
+--| The words over the library: how to play, that the game is paused, or how it ended, if it has.
+def banner: Game -> #some(Html(Msg)) | #none = { game ->
   def again: Msg = #restart
 
   match game.phase
     | #ready ->
-      [
-        div(
-          [class("banner")]
-          [
-            h1([], [text("Overdue")])
-            p(
-              []
-              [
-                text(
-                  "The library is closing. Find the {game.books.length} stray books and bring them back to the returns desk before the doors lock."
-                )
-              ]
+      #some(
+        div([class("banner")]) {
+          h1([]) { text("Overdue") }
+
+          p([]) {
+            text(
+              "The library is closing. Find the {game.books.length} stray books and bring them back to the returns desk before the doors lock."
             )
-            p([class("hint")], [text("W A S D or ↑ ↓ to walk · ← → to turn · P to pause")])
-          ]
-        )
-      ]
-    | #paused -> [
-      div([class("banner")], [h1([], [text("Paused")]), p([class("hint")], [text("P to go on")])])
-    ]
+          }
+
+          p([class("hint")]) { text("W A S D or ↑ ↓ to walk · ← → to turn · P to pause") }
+        }
+      )
+    | #paused ->
+      #some(
+        div([class("banner")]) {
+          h1([]) { text("Paused") }
+          p([class("hint")]) { text("P to go on") }
+        }
+      )
     | #won ->
-      [
-        div(
-          [class("banner")]
-          [
-            h1([], [text("All returned")])
-            p([], [text("Every book is back, with {game.left:.0t} to spare.")])
-            button([class("again"), onClick(again)], [text("Again")])
-          ]
-        )
-      ]
+      #some(
+        div([class("banner")]) {
+          h1([]) { text("All returned") }
+          p([]) { text("Every book is back, with {game.left:.0t} to spare.") }
+          button([class("again"), onClick(again)]) { text("Again") }
+        }
+      )
     | #lost ->
-      [
-        div(
-          [class("banner")]
-          [
-            h1([], [text("Locked in")])
-            p([], [text(lockedIn(game))])
-            button([class("again"), onClick(again)], [text("Again")])
-          ]
-        )
-      ]
-    | #playing -> []
+      #some(
+        div([class("banner")]) {
+          h1([]) { text("Locked in") }
+          p([]) { text(lockedIn(game)) }
+          button([class("again"), onClick(again)]) { text("Again") }
+        }
+      )
+    | #playing -> #none
 }
 
 --| The game, drawn: the clock and the books left, the library through the player's eyes, the lights
@@ -277,35 +269,31 @@ def banner: Game -> list(Html(Msg)) = { game ->
 export def view: Game -> Html(Msg) = { game ->
   def dimming = 0.65 * (1.0 - game.left / closingTime)
 
-  div(
-    [class("overdue"), onKeyDown(pressed), onKeyUp(released)]
-    [
+  div([class("overdue"), onKeyDown(pressed), onKeyUp(released)]) {
+    div([class("hud")]) {
+      span([]) { text(errand(game)) }
+      span([]) { text("Closes in {game.left:.0t}") }
+    }
+
+    div([class("stage")]) {
       div(
-        [class("hud")]
-        [span([], [text(errand(game))]), span([], [text("Closes in {game.left:.0t}")])]
-      )
-      div(
-        [class("stage")]
         [
-          div(
-            [
-              class("world")
-              style("transform", camera(game.player))
-              style("--turn", degrees(-game.player.facing))
-            ]
-            [
-              lazy(key = "level-{game.level.name}", render = { levelView(game.level) })
-              -- Within a run the books only go, so how many have gone names which are left.
-              lazy(key = "books-{game.run}-{game.carried}", render = { booksView(game.books) })
-            ]
-          )
-          div([class("dim"), style("opacity", "{dimming:.3f}")], [])
-          ...banner(game)
+          class("world")
+          style("transform", camera(game.player))
+          style("--turn", degrees(-game.player.facing))
         ]
-      )
-      lazy(key = "pad", render = { padView() })
-    ]
-  )
+      ) {
+        lazy(key = "level-{game.level.name}", render = { levelView(game.level) })
+        -- Within a run the books only go, so how many have gone names which are left.
+        lazy(key = "books-{game.run}-{game.carried}", render = { booksView(game.books) })
+      }
+
+      div([class("dim"), style("opacity", "{dimming:.3f}")]) { }
+      if banner(game) is #some(words) then words
+    }
+
+    lazy(key = "pad", render = { padView() })
+  }
 }
 
 --| A plan for the tests: a hall with three books and the desk.
