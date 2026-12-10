@@ -176,7 +176,9 @@ let rec internal inferExpr (env: TypeEnv) (state: InferState) (expr: Expression)
             // A call to a function that requires a parameterised context finds its instance once its arguments are typed.
             // Arguments that do not fit the callee leave its type variables open, so no instance is found: the mismatch
             // is the error, which its constraints report, not the context (#1045).
-            | FunctionCall(name, spanOpt, _) ->
+            // A map literal read as a call through `FromArray` (see `CollectionLiterals.targeted`) found that call's
+            // instances as it was inferred, and calls nothing else.
+            | FunctionCall(name, spanOpt, _) when not (CollectionLiterals.isThroughFromArray next expr) ->
                 match resolveCallInstances env next expr name (SyntaxTree.nameSpan spanOpt expr) with
                 | Error _ when snd (Solving.solve next.Constraints) |> List.exists (snd >> SourceSpan.contains expr.Span) -> Ok next
                 // A call read as a call to another function (see `PipeTargets`), such as `__toSeq(xs)` read as

@@ -113,3 +113,17 @@ export def __spreadSeq: [c] ([c] seq(a)) -> list(a) = { s ->
 export def __spreadIterable: [Iterable(c)] c -> list(elem) = { xs ->
   list.fromIterable(xs)
 }
+
+--| What can be built from an array of `item`s: a value of type `c` that a square-bracket literal
+  can be. A function generic in its collection requires it to build one, so its literals build
+  whichever type it is called at: `def pair: [FromArray(c)] item, item -> c = { x, y -> [x, y] }`.
+  A type gets it by attaching `fromArray`, whose type fixes `item`: `Set.fromArray: [Eq(a),
+  Hash(a)] array(a) -> Set(a)` makes the `item` of a `Set(int)` an `int`, and a map's `item` is
+  its entries, `(k, v)`. A literal of a type that is not a variable calls its `fromArray` itself.
+export context FromArray(c) = (item: type, fromArray: array(item) -> c)
+
+--| The `c` built from `items` by its [`FromArray`]: what a square-bracket literal is read as where
+  a value of a type variable with a `FromArray` is expected.
+export def __fromArray: [FromArray(c)] array(item) -> c = { items ->
+  fromArray(items)
+}

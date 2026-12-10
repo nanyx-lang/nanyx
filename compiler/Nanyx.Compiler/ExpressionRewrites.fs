@@ -103,9 +103,9 @@ module internal ExpressionRewrites =
                 | CollectionSyntax.Construct(_, _, { Kind = ListExpr [ range ] }), Some { Kind = FunctionCall(callee, span, [ _ ]) } when
                     callee = ForSyntax.sequenceItself ->
                     FunctionCall(callee, span, [ range ])
-                // A literal read as the call that builds the type expected of it (see `CollectionLiterals.targeted`) takes
-                // its items as they are rewritten, in the list of them the call is given, whose spreads are read too.
-                | _, Some { Kind = CollectionSyntax.Construct _ & FunctionCall(callee, span, [ { Kind = FunctionCall(arrayOf, arraySpan, [ items ]) } as array ]) }
+                // A literal read as the call that builds the type expected of it, or a type variable's through `FromArray`
+                // (see `CollectionLiterals.targeted`), takes its items as they are rewritten, in the list of them the call is given, whose spreads are read too.
+                | _, Some { Kind = (CollectionSyntax.Construct _ | CollectionSyntax.ThroughFromArray _) & FunctionCall(callee, span, [ { Kind = FunctionCall(arrayOf, arraySpan, [ items ]) } as array ]) }
                     when (segmentsOf current kind).IsSome ->
                     let written = CollectionSyntax.withSegments items (segmentsOf current kind).Value |> spreadsAsRead
                     FunctionCall(callee, span, [ { array with Kind = FunctionCall(arrayOf, arraySpan, [ written ]) } ])
