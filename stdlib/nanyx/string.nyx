@@ -7,8 +7,8 @@
   Strings are UTF-8. Most of these functions work byte by byte: `length` counts bytes (not
   characters or grapheme clusters), indices and widths are byte offsets, `uppercase` and `lowercase`
   only change ASCII letters, and the trimming and `words` functions only treat ASCII whitespace as
-  whitespace. Multi-byte characters pass through unchanged: `padStart` and `padEnd` never cut a
-  multi-byte `fill` mid-character, so they can fall short of their width. `chars`, `reverse` and
+  whitespace. Multi-byte characters pass through unchanged. `padStart` and `padEnd` pad to a width in
+  characters, so that padded text lines up in columns. `chars`, `reverse` and
   `codePoints` work by character, where a character is one Unicode scalar value, a `char`: they read
   each UTF-8 sequence's lead byte, so they never cut a character in half. `fromChars` and
   `fromCodePoint` turn characters back into a string. `toUtf8` gives a string's bytes as an array, and `fromUtf8` turns bytes
@@ -243,24 +243,49 @@ export def string.repeat: string, int -> string = { s, times ->
       else fillFrom(__nanyx_string_new(length * times), 0, s, length * times)
 }
 
---| How many bytes of repeats of `fill`, which isn't empty, to pad with to make up `missing` bytes:
-  `missing`, or fewer where that would end partway through a character of `fill`.
-def wholeFill: string, int -> int = { fill, missing ->
-  def cut = missing % string.length(fill)
-  missing - cut + charStart(fill, cut)
+--| The number of characters of `s` from byte `i` on, plus `found`.
+def charCountFrom: string, int, int -> int = { s, i, found ->
+  if i >= string.length(s)
+    then found
+    else charCountFrom(
+      s
+      i + 1
+      if isContinuationByte(__nanyx_string_byte_at(s, i)) then found else found + 1
+    )
 }
 
---| `s` with `fill` repeated in front of it until it is `width` bytes long. Longer strings are
-  unchanged. A multi-byte character of `fill` that would go past `width` is left out, so that the
-  result is well-formed UTF-8, and may be shorter than `width`:
-  `"5" \padStart(width = 4, fill = "£")` is `"£5"`, 3 bytes.
+--| The byte at which character `n` of `s` starts, counting from character 0 at byte `i`, or the
+  length of `s`.
+def charOffsetFrom: string, int, int -> int = { s, i, n ->
+  if n <= 0 or i >= string.length(s) then i else charOffsetFrom(s, nextCharStart(s, i + 1), n - 1)
+}
+
+--| How many bytes of repeats of `fill`, which isn't empty, make up `missing` characters.
+def fillBytes: string, int -> int = { fill, missing ->
+  def perFill = charCountFrom(fill, 0, 0)
+  missing // perFill * string.length(fill) + charOffsetFrom(fill, 0, missing % perFill)
+}
+
+--| How many bytes of `fill` to pad `s` with to make it `width` characters long: none when `fill` is
+  empty or `s` is that long already.
+def padBytes: string, int, string -> int = { s, width, fill ->
+  def missing = width - charCountFrom(s, 0, 0)
+  if string.length(fill) == 0 or missing <= 0 then 0 else fillBytes(fill, missing)
+}
+
+--| `s` with `fill` repeated in front of it until it is `width` characters long, where a character
+  is one Unicode scalar value, as [`string.chars`] counts them, so that padded strings line up in
+  columns. Longer strings are unchanged. The last repeat of `fill` is cut short where a whole one
+  would go past `width`.
 
   ```nanyx test
   assert("7" \padStart(width = 3, fill = "0") == "007")
-  assert("5" \padStart(width = 4, fill = "£") == "£5")
+  assert("£5" \padStart(width = 4, fill = " ") == "  £5")
+  assert("5" \padStart(width = 4, fill = "£") == "£££5")
+  assert("5" \padStart(width = 4, fill = "é-") == "é-é5")
   ```
 export def string.padStart: (string, width: int, fill: string) -> string = { s, width, fill ->
-  def missing = if string.length(fill) == 0 then 0 else wholeFill(fill, width - string.length(s))
+  def missing = padBytes(s, width, fill)
 
   if missing <= 0 then s else
     def made = fillFrom(__nanyx_string_new(missing + string.length(s)), 0, fill, missing)
@@ -268,16 +293,17 @@ export def string.padStart: (string, width: int, fill: string) -> string = { s, 
     made
 }
 
---| `s` with `fill` repeated after it until it is `width` bytes long. Longer strings are unchanged.
-  A multi-byte character of `fill` that would go past `width` is left out, as [`string.padStart`]
-  leaves it out.
+--| `s` with `fill` repeated after it until it is `width` characters long, counted as
+  [`string.padStart`] counts them. Longer strings are unchanged. The last repeat of `fill` is cut
+  short where a whole one would go past `width`.
 
   ```nanyx test
   assert("ab" \padEnd(width = 5, fill = "xy") == "abxyx")
-  assert("5" \padEnd(width = 4, fill = "£") == "5£")
+  assert("£5" \padEnd(width = 4, fill = ".") == "£5..")
+  assert("5" \padEnd(width = 4, fill = "£") == "5£££")
   ```
 export def string.padEnd: (string, width: int, fill: string) -> string = { s, width, fill ->
-  def missing = if string.length(fill) == 0 then 0 else wholeFill(fill, width - string.length(s))
+  def missing = padBytes(s, width, fill)
 
   if missing <= 0 then s else
     def made = __nanyx_string_new(string.length(s) + missing)
