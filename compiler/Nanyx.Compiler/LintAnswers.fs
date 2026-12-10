@@ -319,6 +319,7 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
         | DTag("preludeNames", _) -> Ok (DList(preludeNames.Value |> List.map DText))
         | DTag("isPure", DInt node) ->
             Ok (DBool(expressions.Value |> Map.tryFind node |> Option.exists (ExpressionPurity.isPure model)))
+        | DTag("isCollected", DInt node) -> Ok (DBool(model.Collected.Contains node))
         | DTag("taskResultOf", DInt node) ->
             Ok (model.Types |> Map.tryFind node |> Option.bind TaskScopes.resultOf |> Option.map (Unifier.unalias >> tyData) |> option "none")
         | DTag(name, _) -> Error $"It asked '{name}', which isn't a question a linter can ask"

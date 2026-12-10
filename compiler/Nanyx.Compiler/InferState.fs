@@ -386,6 +386,12 @@ type InferState =
             /// as: `0` in `x + 0`, where `x` is of a type variable `a` of a function that requires `Add(a)`, is `zero`,
             /// and `x ** n` is `__pow(x, n)` (see `ArithmeticOperators`).
             ReadAs: Map<NodeId, Expression>;
+            /// The statements of a lambda given a context with a `#collect` member that are yet to be checked, each with
+            /// that member's name: one whose value is not `()` is read as a call of the member (see `CollectStatements`).
+            CollectPositions: Map<NodeId, Identifier>;
+            /// The statements read as a call of a `#collect` member, by the statement's node, each with the call, which
+            /// has a node of its own and takes the statement (see `CollectStatements.writeCollected`).
+            Collected: Map<NodeId, Expression>;
             /// The fields a literal or a constructor call leaves out that its type's defaults fill in, by the node of the literal
             /// or call, each with the call of the function that gives its default (see `FieldDefaults`).
             FilledDefaults: Map<NodeId, (Identifier * Expression) list>;
@@ -694,6 +700,8 @@ let emptyState =
             OperatorCalls = Map.empty;
             OperatorInstances = Map.empty;
             ReadAs = Map.empty;
+            CollectPositions = Map.empty;
+            Collected = Map.empty;
             FilledDefaults = Map.empty;
             OptionalArguments = Map.empty;
             DeclaredParameterDefaults = Map.empty;

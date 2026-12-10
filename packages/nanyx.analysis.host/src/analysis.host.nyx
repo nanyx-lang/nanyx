@@ -96,6 +96,7 @@ export def run: [HostRuntime] ([Analysis] Module -> list(Report)) -> () = { lint
       instanceDefinitions = { () -> ask(type list(string), #tag("instanceDefinitions", #unit)) }
       preludeNames = { () -> ask(type list(string), #tag("preludeNames", #unit)) }
       isPure = { node -> ask(type bool, about("isPure", node)) }
+      isCollected = { node -> ask(type bool, about("isCollected", node)) }
       taskResultOf = { node -> ask(type MaybeResult, about("taskResultOf", node)) }
     ) in lint(ask(type Module, #tag("module", #unit)))
 

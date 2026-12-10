@@ -354,7 +354,7 @@ attached to no context, or names a kind other than `#delay` before a def attache
 
 ```nanyx
 context Lazy = (
-  @customKeywordType(#later)  -- error NYX0019: The kinds are `#bind`, `#bindF`, `#delay`, `#yield`
+  @customKeywordType(#later)  -- error NYX0019: The kinds are `#bind`, `#bindF`, `#delay`, `#yield`, `#collect`
   force: [c] (int, ([c] int -> int)) -> int
 )
 ```
@@ -821,7 +821,8 @@ as `host = (package = "nanyx.cli.host", from = #version("..."))`. Run a test pac
 
 A `#delay` or `#bindF` keyword passes the expression after it to its member as a function of no parameters (see
 [Keyword kinds](../advanced/workflows#keyword-kinds)), but the member's type doesn't take one: a `#delay` member's type
-must be of the form `(() -> a) -> r`, and a `#bindF` member's `(() -> a, a -> r) -> r`.
+must be of the form `(() -> a) -> r`, and a `#bindF` member's `(() -> a, a -> r) -> r`. A `#collect` member is given
+each statement it collects and gives `()` in its place, so its type must be of the form `a -> ()`.
 
 ```nanyx
 context Lazy = (
@@ -831,7 +832,7 @@ context Lazy = (
 ```
 
 To fix it, make the member take a function of no parameters, as `later: (() -> int) -> int`, or give it the kind that
-takes a value, `#bind`.
+takes a value, `#bind`. For a `#collect` member, make it take one value and give `()`, as `add: int -> ()`.
 
 # NYX0047: Version conflict
 
@@ -1513,7 +1514,7 @@ that calls `emit` for each value instead ([Building a collection](../advanced/se
 Giving it a lambda that yields is reported at the first `yield`:
 
 ```nanyx
-def positives = [1, -2, 3] \list.select { x -> if x > 0 then yield x }  -- error NYX0201: This `yield` makes the lambda a lazy sequence, but it is given where a function that calls `emit` is expected, as a builder such as `list.select` or `list.build` takes: write `emit(x)` for `yield x`
+def positives = [1, -2, 3] \list.select { x -> if x > 0 then yield x }  -- error NYX0201: This `yield` makes the lambda a lazy sequence, but it is given where a function that calls `emit` is expected, as a builder such as `list.select` or `list.build` takes: write `x`, or `emit(x)`, for `yield x`
 ```
 
 A keyword call such as `start! e` is a call of the def named by the keyword, `start({ e })`, so a local, a parameter or a
@@ -3467,6 +3468,26 @@ def seen: set(int) = [] -- warning NYX0339: 'set' is the former name of 'Set', a
 
 To fix it, write `Map` or `Set`, which the warning's fix does. A value named `map` or `set`, as a parameter can be, is
 the value, and isn't reported.
+
+# NYX0340: Statement whose type isn't known where a block collects it
+
+A lambda given a context with a `#collect` member, as `list.build`'s block is given `Emit`, collects each statement
+whose value isn't `()` (see [Collecting statements](../advanced/workflows#collecting-statements)). Whether a statement
+is `()` isn't known while its type is still a variable that nothing has settled, so the block can't tell whether to
+collect it, and it doesn't guess:
+
+```nanyx
+def results = { f ->
+  list.build {
+    1
+    f()  -- error NYX0340: This block collects each statement whose value is not `()` with 'emit', but nothing says yet what this one's type is: ...
+  }
+}
+```
+
+To fix it, write the member's call to collect the value, as `emit(f())`, or give the statement a type, as a signature
+that says what `f` gives back does: `def results: (() -> int) -> list(int)`. A value of a type variable a signature
+writes, such as the `a` of `(() -> a) -> list(a)`, is collected.
 
 # NYX0301: Not supported by the WebAssembly backend
 

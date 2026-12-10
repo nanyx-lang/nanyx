@@ -96,7 +96,7 @@ let ``An unknown keyword kind is an error, reported at the attribute`` () =
     let diagnostic = (Compiler.compile source).Diagnostics |> List.exactlyOne
     Assert.Equal(DiagnosticCodes.UnknownKeywordKind.Code, diagnostic.Code)
     Assert.Equal("Unknown keyword kind '#later'", Diagnostics.headline diagnostic)
-    Assert.Equal("The kinds are `#bind`, `#bindF`, `#delay`, `#yield`", diagnostic.Message)
+    Assert.Equal("The kinds are `#bind`, `#bindF`, `#delay`, `#yield`, `#collect`", diagnostic.Message)
     Assert.Equal((16, 42), (diagnostic.Span.Value.Start, diagnostic.Span.Value.End))
 
 [<Theory>]

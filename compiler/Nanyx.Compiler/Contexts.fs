@@ -341,7 +341,9 @@ let internal withSuppliedInstances (instances: Ty list) (lambda: Expression) (ty
 /// lambda is checked against, at the lambda. A script's statements (`InferState.ScriptEntry`) are not given them: they
 /// are the top level, whose names they see, as the module's own defs, and whose ambient contexts they run in. A context
 /// variable and a scoped context are not bound: a scoped context is the call's (see `ScopedCalls`). The contexts are
-/// not written in the source, so nothing refers to them: `state` keeps only the variables reading their members made.
+/// not written in the source, so nothing refers to them: `state` keeps only the variables reading their members made,
+/// and the lambda's statements marked to be collected, if one of the contexts has a `#collect` member (see
+/// `CollectStatements`).
 let internal extendEnvForLambdaArgument (env: TypeEnv) (state: InferState) (lambda: Expression) (paramTy: Ty option) : TypeEnv * InferState =
     let contexts = suppliedToLambda state paramTy
     match contexts with
@@ -358,7 +360,7 @@ let internal extendEnvForLambdaArgument (env: TypeEnv) (state: InferState) (lamb
                 match args, ContextInference.typeExprOf (ContextInference.varNames context) context with
                 | _ :: _, Some written -> extendEnvWithInstance provider env name info args written
                 | _ -> env) env
-        env, { state with NextId = next.NextId }
+        env, { state with NextId = next.NextId } |> CollectStatements.mark (contexts |> List.map (fun (_, info, _) -> info)) lambda
 
 /// The contexts `ctxExpr` names that do not exist, each with where its name is written, if the parser recorded it.
 let rec private unknownContextNames (state: InferState) (ctxExpr: TypeExpr) : (Identifier * SourceSpan option) list =

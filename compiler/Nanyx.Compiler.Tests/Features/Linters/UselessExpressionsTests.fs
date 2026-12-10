@@ -188,3 +188,21 @@ let ``A pure value a for loop's body ends with is reported, with a fix only wher
         Assert.DoesNotContain("x + 1", fixedSource)
         Assert.Equal<string list>([ "x * 2" ], reported fixedSource |> List.map snd)
     | other -> failwith $"Expected two reports, got %A{other}"
+
+[<Fact>]
+let ``A pure statement a builder's block collects is not reported, but one in a lambda in the block is`` () =
+    let source =
+        """def xs: int -> list(int) = { n ->
+  list.build {
+    def f = { () ->
+      n + 2
+      n
+    }
+    n + 1
+    f()
+  }
+}
+"""
+    match reported source with
+    | [ _, text ] -> Assert.Equal("n + 2", text)
+    | other -> failwith $"Expected one report, got %A{other}"

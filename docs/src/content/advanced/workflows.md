@@ -169,8 +169,9 @@ def retrying: [c] int, ([Retry, c] () -> Attempt(a)) -> Attempt(a) = { times, bl
 | `#bindF` | `kw({ e }, { rest of the block })` | `defer`, which runs `e` after the rest of the block |
 | `#delay` | `kw({ e })` | anything that takes "this computation, not its value": `start!`, a `retry!`, a `timeout!` |
 | `#yield` | `seq.cons(e, { rest of the block })` | `yield`: the lambda it is in is a lazy sequence, and no member is called |
+| `#collect` | no `kw!` is written: a statement `e` whose value isn't `()` becomes `kw(e)` | `emit`: a builder's block gives its items by writing them (see [Collecting statements](#collecting-statements)) |
 
-A member without the attribute is a `#bind` keyword. A `#bindF` member's first parameter is a function of no parameters, `[c] () -> a`, and its second the continuation. A `#delay` member takes only the function: its type is of the form `(() -> a) -> r`, with the lambda's contexts as usual (`[c] () -> a` where the member is generic in them). A member whose type doesn't take a function of no parameters where its kind passes one is a compile error at the attribute ([NYX0046](../standard-tools/errors#nyx0046)).
+A member without the attribute is a `#bind` keyword. A `#bindF` member's first parameter is a function of no parameters, `[c] () -> a`, and its second the continuation. A `#delay` member takes only the function: its type is of the form `(() -> a) -> r`, with the lambda's contexts as usual (`[c] () -> a` where the member is generic in them). A `#collect` member takes the statement and gives `()`: its type is of the form `a -> ()`. A member whose type doesn't take a function of no parameters where its kind passes one, or a `#collect` member of another type, is a compile error at the attribute ([NYX0046](../standard-tools/errors#nyx0046)).
 
 A `#delay` keyword rewrites nothing but itself: `kw! e` is a call of the keyword's function with `{ e }`, wherever it's written. So it needs no builder, and a def [attached to a context](./attached-definitions#attached-to-a-context) can be one, marked with the attribute as a member is. A keyword belongs to a context either way: an attached def is in scope by its bare name wherever its context is, as a member is, so the keyword is too, a lambda included. `nanyx/async`'s `Async.start` is one, so `start!` is wherever `Async` is:
 
@@ -186,6 +187,65 @@ Like `try`, every keyword takes the whole expression after it. For a `#delay` ke
 A keyword's kind is the one its member's or attached def's declaration gives it, in the module or in a module it imports.
 
 A `#yield` keyword makes the lambda it is in a lazy sequence, as [above](#yield-and-sequences). The language's `yield` is one, declared by the prelude's `Yield` context, and a context of your own can declare another, used as `emit! x`. Any other kind is a compile error at the attribute ([NYX0019](../standard-tools/errors#nyx0019)), as is a kind other than `#delay` before an attached def, which needs a builder, and any kind before a def attached to no context. The attribute anywhere but before a member of a `context` declaration or a def attached to a context is an error too.
+
+## Collecting statements
+
+A `#collect` keyword is never written. In a lambda whose type requires the keyword's context, as `list.build`'s block
+requires the prelude's `Emit`, each statement whose value isn't `()` is passed to the member, and the lambda's value is
+`()`. `emit` is one, so a builder's block gives its items by writing them:
+
+```nanyx
+def show = true
+
+def items = list.build {
+  "header"
+  for ["a", "b"] | x -> x
+  if show then "shown"
+  println("building")
+  emit("footer")
+}
+
+println(items) -- [header, a, b, shown, footer]
+```
+
+Each statement is checked against the lambda's type, by the checker, so which statements are collected is decided where
+their types are known:
+
+- A statement of type `()`, as `println(...)` and an `emit(...)` written out are, runs as it is. So does one that never
+  gives a value, such as a `crash`.
+- The statements of a `for` or `while` loop's body and of an `if`'s or a `match`'s branches are collected, as the
+  block's own are, wherever they are in it. An `if` without `else` collects its value only when its condition holds.
+- A lambda written in the block is a function of its own: its statements are collected only if its own type requires a
+  context with a `#collect` member, as a nested `list.build`'s block does.
+- A statement whose type nothing has settled where it is checked, such as the result of calling a function parameter
+  whose type isn't written, is an error ([NYX0340](../standard-tools/errors#nyx0340)), not a guess: write the member's
+  call, `emit(f())`, or give it a type. A number is collected at whatever type the block emits.
+
+Which member collects is the one the context's declaration marks, so another context's member of the same name doesn't
+collect. A context of your own can mark one:
+
+```nanyx
+context Lines = (
+  @customKeywordType(#collect)
+  line: string -> ()
+)
+
+def lines: [c] ([c, Lines] () -> ()) -> list(string) = { block ->
+  list.build {
+    use Lines(line = { l -> emit(l) }) in block()
+  }
+}
+
+println(
+  lines({
+    "one"
+    "two"
+  })
+) -- [one, two]
+```
+
+The official linter's `unusedResults` and `uselessExpressions` rules leave a collected statement alone: its value isn't
+thrown away.
 
 # Workflow keywords
 

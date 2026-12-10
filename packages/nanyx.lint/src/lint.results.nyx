@@ -43,7 +43,8 @@ def givesValue: Ty -> bool = {
 }
 
 --| The type of an expression if it is a value a statement throws away: known, and neither `()`
-  nor `undefined`. A workflow keyword's value is the workflow's, and `dbg`'s is printed.
+  nor `undefined`. A workflow keyword's value is the workflow's, `dbg`'s is printed, and a
+  statement a builder's block collects, as `1` in `list.build { 1; 2 }` is, is the builder's.
 def discardedType: [Analysis] Expr -> #some(Ty) | #none = { e ->
   def typed = { () ->
     match (typeOf(e.id), expandedTypeOf(e.id))
@@ -54,7 +55,7 @@ def discardedType: [Analysis] Expr -> #some(Ty) | #none = { e ->
   match e.kind
     | #bind(_) -> #none
     | #return(_) -> #none
-    | _ -> if callsBuiltInDbg(e) then #none else typed()
+    | _ -> if callsBuiltInDbg(e) or isCollected(e.id) then #none else typed()
 }
 
 --| Whether the arguments of `__spread` are those of a record with a spread.
