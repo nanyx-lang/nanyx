@@ -220,11 +220,15 @@ and private typeField (c: Cursor) (declared: ResizeArray<Identifier * SourceSpan
     if isMut then c.NoteDocumentable fieldStart nameSpan.Start
     if not c.OnSameLine || not (c.Is Colon || c.Is DoubleColon) then raise NoMatch
     c.Take() |> ignore
-    // `type` alone is the type of a context's associated type (see `TypeKeyword`).
+    // `type` alone is the type of a context's associated type (see `TypeKeyword`), and `context` alone of its associated
+    // context (see `TypeContextKeyword`).
     let value =
         if c.IsKeyword "type" then
             let token = c.Take()
             TypeExpr.at (c.SpanOf token) TypeKeyword
+        elif c.IsKeyword "context" then
+            let token = c.Take()
+            TypeExpr.at (c.SpanOf token) TypeContextKeyword
         else typeExpr c
     let defaultStart = c.Start
     let defaultValue = fieldDefault c

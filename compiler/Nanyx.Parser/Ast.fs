@@ -146,6 +146,10 @@ type TypeDefModifier =
     /// them: `elem` in `context Iter(c) = (elem: type, ...)`, which it reads as `Iter(c, elem)`. A signature doesn't
     /// write them (see `NyxCompiler.AssociatedTypes`).
     | AssociatedTypes of Identifier list
+    /// Which of a context's associated types are associated contexts, `effect` in
+    /// `context Walk(c) = (effect: context, ...)`: parameters as the others are, each a context variable, which the
+    /// instance fixes (see `NyxCompiler.AssociatedTypes`).
+    | AssociatedContexts of Identifier list
     /// `type [Num(a)] Length(a) = (base: a)`: the contexts the type's parameters must have, its bound. A bound is only
     /// a requirement on the type's arguments: it is never in scope in the type's body, and a value of the type carries
     /// no instance.
@@ -162,6 +166,7 @@ module TypeDefModifier =
         | InScopeOf _
         | KindAt _
         | AssociatedTypes _
+        | AssociatedContexts _
         | Bound _ -> false
 
     /// The contexts of the bound the declaration with `modifiers` writes (see `Bound`): empty when it writes none.
@@ -171,6 +176,11 @@ module TypeDefModifier =
     /// The associated types the modifiers of a context's declaration name (see `AssociatedTypes`): none for any other.
     let associatedTypes (modifiers: TypeDefModifier list) =
         modifiers |> List.collect (function AssociatedTypes names -> names | _ -> [])
+
+    /// The associated contexts the modifiers of a context's declaration name (see `AssociatedContexts`): none for any
+    /// other.
+    let associatedContexts (modifiers: TypeDefModifier list) =
+        modifiers |> List.collect (function AssociatedContexts names -> names | _ -> [])
 
     /// Where the declaration with `modifiers` writes `private` or `protected`, if it does.
     let kindSpan (modifiers: TypeDefModifier list) =
@@ -253,6 +263,9 @@ and TypeExprKind =
     /// `context Iter(c) = (elem: type, ...)`. As a function's named parameter, `into: type`, it is the old form of
     /// `into: Type(into)`, which still compiles, with a warning.
     | TypeKeyword
+    /// `context`, written as a context member's type: the member is an associated context, the contexts an instance's
+    /// members need, fixed by the instance, as `effect` is in `context Walk(c) = (effect: context, first: [effect] c -> int)`.
+    | TypeContextKeyword
     /// `elem = string`, an argument of a context that fixes its associated type `elem`: `Iter(c, elem = string)`.
     | TypeNamedArgument of Identifier * TypeExpr
     /// `Iter(c).elem`: the associated type `elem` of the context `Iter(c)` a signature requires.
@@ -545,6 +558,7 @@ module TypeExpr =
         | TypeHole
         | TypeUnit
         | TypeKeyword
+        | TypeContextKeyword
         | TypeOf _ -> []
         | TypeNamedArgument(_, inner)
         | TypeAssociated(inner, _)
@@ -579,6 +593,7 @@ module TypeExpr =
             | TypeHole
             | TypeUnit
             | TypeKeyword
+            | TypeContextKeyword
             | TypeOf _ -> typeExpr.Kind
             | TypeNamedArgument(name, inner) -> TypeNamedArgument(name, f inner)
             | TypeAssociated(context, name) -> TypeAssociated(f context, name)

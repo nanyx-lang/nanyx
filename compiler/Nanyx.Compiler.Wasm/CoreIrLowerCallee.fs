@@ -58,9 +58,18 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
     /// The members of the contexts in `contexts`, in the order a function value takes them.
     let membersOf = contextMembersOf input.ContextLayouts
 
-    /// The context variables of the definition `name`'s type (`[c]` in `[c] ([c] a -> b), a -> b`), by id.
+    /// The context variables of the definition `name`'s type (`[c]` in `[c] ([c] a -> b), a -> b`), by id, and those of
+    /// the associated contexts of the contexts it requires (`effect` in `[Walk(c)] c -> int`), which its type need not
+    /// write: by the ids the types of its members and its body name them by (see `LowerInput.AssociatedContextVariables`).
     let contextVariables (name: string) =
-        input.DefinitionTypes |> Map.tryFind name |> Option.map (FunctionContexts.variablesIn >> Map.keys >> List.ofSeq) |> Option.defaultValue []
+        let ofType = input.DefinitionTypes |> Map.tryFind name |> Option.map (FunctionContexts.variablesIn >> Map.keys >> List.ofSeq) |> Option.defaultValue []
+        let ofAssociated =
+            match input.AssociatedContextVariables |> Map.tryFind name with
+            | Some (_ :: _ as names) when definitions.ContainsKey name ->
+                let named = moduleLowering.NamedVariables name
+                names |> List.collect (fun varName -> named |> Map.tryFind varName |> Option.defaultValue [])
+            | _ -> []
+        ofType @ ofAssociated |> List.distinct
 
     /// The context variables of the definition `name`'s type that only the function it returns requires (`[c]` in
     /// `([c] a -> b), ([c] b -> d) -> [c] a -> d`): that function takes their members when it is called, so a call to
@@ -86,6 +95,9 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
         contextVariables name
         |> List.filter (returned.Contains >> not)
         |> List.collect (fun id -> bindings |> Map.tryFind id |> Option.map List.singleton |> Option.defaultValue [])
+        // A variable an associated context binds is the list of contexts the instance fixes it as (see
+        // `AssociatedContexts`).
+        |> FunctionContexts.flatten
         |> membersOf
         |> List.filter (fst >> declared.Contains >> not)
 

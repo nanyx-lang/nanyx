@@ -114,7 +114,8 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | TypeVar _
             | TypeHole
             | TypeUnit
-            | TypeKeyword -> t.Kind
+            | TypeKeyword
+            | TypeContextKeyword -> t.Kind
             | TypeNamedArgument(n, value) -> TypeNamedArgument(n, typeExpr value)
             | TypeAssociated(context, n) -> TypeAssociated(typeExpr context, n)
             | TypeArgument operand -> TypeArgument(typeExpr operand)
@@ -147,7 +148,7 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | Scoped _ -> Scoped SourceSpan.none
             | InScopeOf contexts -> InScopeOf (contexts |> List.map (fun (context, _) -> context, SourceSpan.none))
             | Bound contexts -> Bound (contexts |> List.map (fun context -> { context with Span = SourceSpan.none }))
-            | Export | Context | Private | Protected | AssociatedTypes _ -> m
+            | Export | Context | Private | Protected | AssociatedTypes _ | AssociatedContexts _ -> m
         n, List.map modifier modifiers, parameters |> List.map (fun (p, t) -> p, Option.map typeExpr t), typeExpr body
 
     and statement (s: Statement) : Statement =

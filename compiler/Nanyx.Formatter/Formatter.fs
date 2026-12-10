@@ -532,6 +532,7 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
             | InScopeOf _
             | KindAt _
             | AssociatedTypes _
+            | AssociatedContexts _
             | Bound _ -> false
             | Export
             | Context -> true
@@ -560,6 +561,7 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
                     | InScopeOf _
                     | KindAt _
                     | AssociatedTypes _
+                    | AssociatedContexts _
                     | Bound _ -> Doc.empty
                 cat [ cat (List.map modifier others); text $"type {bound}{name}" ]
         let parameter (p, typeOpt) =
