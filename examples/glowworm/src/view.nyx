@@ -57,22 +57,26 @@ def wormView: Game -> Html(Msg) = { game ->
     if i == 0
       then div(
         [key("s{game.moves}"), class("segment head facing-{named(game.heading)}"), at(cell)]
-        [div([class("eye")], []), div([class("eye")], [])]
-      )
-      else div([key("s{game.moves - i}"), class("segment"), at(cell)], [])
+      ) {
+        div([class("eye")]) { }
+        div([class("eye")]) { }
+      }
+      else div([key("s{game.moves - i}"), class("segment"), at(cell)]) { }
   }
 
-  div([class("worm{state}")], game.worm \mapIndexed(segment))
+  div([class("worm{state}")]) {
+    for game.worm, 0.. | cell, i -> segment(i, cell)
+  }
 }
 
 --| The words over the cave: how to start, that the game is paused, or that it is over.
 def banner: Game -> list(Html(Msg)) = { game ->
   def shown = { title, lines ->
     [
-      div(
-        [class("banner")]
-        [h1([], [text(title)]), ...lines \list.map { line -> p([], [text(line)]) }]
-      )
+      div([class("banner")]) {
+        h1([]) { text(title) }
+        for lines | line -> p([]) { text(line) }
+      }
     ]
   }
 
@@ -108,35 +112,30 @@ def pause: Msg = #pause
 
 --| A button of the pad, for phones.
 def padButton: string, string, Msg -> Html(Msg) = { name, label, msg ->
-  button([class("pad-{name}"), onClick(msg)], [text(label)])
+  button([class("pad-{name}"), onClick(msg)]) { text(label) }
 }
 
 --| The game, drawn: the scores; the cave, with the firefly, the worm and any banner; and a pad of
   buttons for phones. Keys play it wherever the focus is, and a tap on the cave starts it.
 export def view: Game -> Html(Msg) = { game ->
-  def firefly = if game.phase is #ready then [] else [div([class("firefly"), at(game.firefly)], [])]
+  div([class("glowworm"), onKeyDown(pressed)]) {
+    div([class("hud")]) {
+      span([class("title")]) { text("GLOWWORM") }
+      span([class("scores")]) { text("HI {digits(game.best)}  {digits(game.score)}") }
+    }
 
-  div(
-    [class("glowworm"), onKeyDown(pressed)]
-    [
-      div(
-        [class("hud")]
-        [
-          span([class("title")], [text("GLOWWORM")])
-          span([class("scores")], [text("HI {digits(game.best)}  {digits(game.score)}")])
-        ]
-      )
-      div([class("cave"), onClick(tap)], [...firefly, wormView(game), ...banner(game)])
-      div(
-        [class("pad")]
-        [
-          padButton("up", "▲", turnUp)
-          padButton("left", "◀", turnLeft)
-          padButton("pause", "❚❚", pause)
-          padButton("right", "▶", turnRight)
-          padButton("down", "▼", turnDown)
-        ]
-      )
-    ]
-  )
+    div([class("cave"), onClick(tap)]) {
+      if not (game.phase is #ready) then div([class("firefly"), at(game.firefly)]) { }
+      wormView(game)
+      for banner(game) | card -> card
+    }
+
+    div([class("pad")]) {
+      padButton("up", "▲", turnUp)
+      padButton("left", "◀", turnLeft)
+      padButton("pause", "❚❚", pause)
+      padButton("right", "▶", turnRight)
+      padButton("down", "▼", turnDown)
+    }
+  }
 }
