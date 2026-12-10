@@ -55,4 +55,20 @@ def array.loop: [k] array(a), ([k] a -> #continue | r) -> #done | r
 which is the result; `#done` when it reaches the end. An array is `Iterable` by it, so a `for`
 loop walks one.
 
+## `FromArray`
+
+```nanyx fragment
+context FromArray(c) = (
+  item: type
+  fromArray: array(item) -> c
+)
+```
+
+What can be built from an array of `item`s: a value of type `c` that a square-bracket literal
+can be. A function generic in its collection requires it to build one, so its literals build
+whichever type it is called at: `def pair: [FromArray(c)] item, item -> c = { x, y -> [x, y] }`.
+A type gets it by attaching `fromArray`, whose type fixes `item`: `Set.fromArray: [Eq(a),
+Hash(a)] array(a) -> Set(a)` makes the `item` of a `Set(int)` an `int`, and a map's `item` is
+its entries, `(k, v)`. A literal of a type that is not a variable calls its `fromArray` itself.
+
 <!-- End of the generated reference. -->

@@ -1,7 +1,8 @@
 /// Square-bracket literals of any type that says how to be built from one (see `CollectionSyntax` and the collections
 /// page of the docs): `Array[1, 2]`, which the parser writes as the call to `Array.fromArray` that builds it, and
 /// `[1, 2]` where an `Array(int)` is expected, which is read as that call. A literal with no expected type, or one of a
-/// type variable, stays a list, or a map if its items are entries.
+/// type variable, stays a list, or a map if its items are entries, unless the variable has the prelude's `FromArray`,
+/// which it is then built through.
 module internal NyxCompiler.CollectionLiterals
 
 open Parser.Program
@@ -116,21 +117,44 @@ let private expectItems (env: TypeEnv) (state: InferState) (fromArray: Identifie
         | _ -> state
     | None -> state
 
+/// Whether `env` has an instance of the prelude's `FromArray` in scope for the type variable `var`, as a def that requires
+/// `FromArray(c)` has in its body for its `c`.
+let private hasFromArray (env: TypeEnv) (state: InferState) (var: TyVar) =
+    state.PreludeContexts.Contains CollectionSyntax.fromArrayContext
+    && env.Instances
+       |> List.exists (fun instance ->
+           match resolveSoFar state instance.Context with
+           | TyApply(name, TyVar forVar :: _) -> name = CollectionSyntax.fromArrayContext && forVar.Id = var.Id
+           | _ -> false)
+
+/// Whether `literal` is read as a call through the prelude's `FromArray` (see `targeted`).
+let isThroughFromArray (state: InferState) (literal: Expression) =
+    match state.ReadAs |> Map.tryFind literal.Id with
+    | Some { Kind = CollectionSyntax.ThroughFromArray _ } -> true
+    | _ -> false
+
 /// `literal`, a square-bracket literal written where a value of `expected` is, inferred as the call of the type's
-/// `fromArray` that builds it, which is recorded in `ReadAs` to be written as it. None when the literal stays a list
-/// or a map (see `builds`).
+/// `fromArray` that builds it, which is recorded in `ReadAs` to be written as it: for a type variable with a `FromArray`
+/// in scope, the prelude's `__fromArray`, which calls the instance's. None when the literal stays a list or a map (see
+/// `builds`), as one of any other type variable does.
 let targeted (infer: Infer) (env: TypeEnv) (state: InferState) (literal: Expression) (expected: Ty) : Result<TypedExpr * InferState, Diagnostic list> option =
     match CollectionSyntax.segments literal with
     | None -> None
     | Some segments ->
         let ty = Unifier.unalias (resolveSoFar state expected)
-        if not (builds literal ty) then
-            None
-        else
+        // The array of the items, which the call is given, and the list of them it is made from.
+        let arrayOfItems () =
+            let items = CollectionSyntax.listOf literal.Span segments
+            items, Expression.from literal (FunctionCall(CollectionSyntax.arrayOf, None, [ items ]))
+        match ty with
+        | TyVar var when hasFromArray env state var ->
+            let _, array = arrayOfItems ()
+            Some (inferAsCall (infer env) state literal CollectionSyntax.throughFromArray [ array ])
+        | _ when not (builds literal ty) -> None
+        | _ ->
             match tryResolveAttachedFunction env ty CollectionSyntax.fromArray with
             | Some fromArray ->
-                let items = CollectionSyntax.listOf literal.Span segments
-                let array = Expression.from literal (FunctionCall(CollectionSyntax.arrayOf, None, [ items ]))
+                let items, array = arrayOfItems ()
                 Some (inferAsCall (infer env) (expectItems env state fromArray ty items) literal fromArray [ array ])
             | None ->
                 let typeName = attachedTypeNames ty |> List.tryHead |> Option.defaultValue (Unifier.typeText state.TypeDefs ty)
