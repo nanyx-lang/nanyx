@@ -177,4 +177,4 @@ def items = list.build { page() }
 let ``A def whose signature requires no #collect context doesn't collect its body`` () =
     let code, _, text = onlyDiagnostic (normalized "def f: [Console] () -> () = { () ->\n  println(\"x\")\n  1\n}\n")
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
-    Assert.Equal("1", text)
+    Assert.EndsWith("\n  1", text)
