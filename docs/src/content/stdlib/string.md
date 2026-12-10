@@ -32,8 +32,8 @@ Each is attached to `string`, so it is in scope wherever strings are, without an
 Strings are UTF-8. Most of these functions work byte by byte: `length` counts bytes (not
 characters or grapheme clusters), indices and widths are byte offsets, `uppercase` and `lowercase`
 only change ASCII letters, and the trimming and `words` functions only treat ASCII whitespace as
-whitespace. Multi-byte characters pass through unchanged: `padStart` and `padEnd` never cut a
-multi-byte `fill` mid-character, so they can fall short of their width. `chars`, `reverse` and
+whitespace. Multi-byte characters pass through unchanged. `padStart` and `padEnd` pad to a width in
+characters, so that padded text lines up in columns. `chars`, `reverse` and
 `codePoints` work by character, where a character is one Unicode scalar value, a `char`: they read
 each UTF-8 sequence's lead byte, so they never cut a character in half. `fromChars` and
 `fromCodePoint` turn characters back into a string. `toUtf8` gives a string's bytes as an array, and `fromUtf8` turns bytes
@@ -211,14 +211,16 @@ for any `times`.
 def string.padStart: (string, width: int, fill: string) -> string
 ```
 
-`s` with `fill` repeated in front of it until it is `width` bytes long. Longer strings are
-unchanged. A multi-byte character of `fill` that would go past `width` is left out, so that the
-result is well-formed UTF-8, and may be shorter than `width`:
-`"5" \padStart(width = 4, fill = "£")` is `"£5"`, 3 bytes.
+`s` with `fill` repeated in front of it until it is `width` characters long, where a character
+is one Unicode scalar value, as [`string.chars`](#stringchars) counts them, so that padded strings line up in
+columns. Longer strings are unchanged. The last repeat of `fill` is cut short where a whole one
+would go past `width`.
 
 ```nanyx test
 assert("7" \padStart(width = 3, fill = "0") == "007")
-assert("5" \padStart(width = 4, fill = "£") == "£5")
+assert("£5" \padStart(width = 4, fill = " ") == "  £5")
+assert("5" \padStart(width = 4, fill = "£") == "£££5")
+assert("5" \padStart(width = 4, fill = "é-") == "é-é5")
 ```
 
 ## `string.padEnd`
@@ -227,13 +229,14 @@ assert("5" \padStart(width = 4, fill = "£") == "£5")
 def string.padEnd: (string, width: int, fill: string) -> string
 ```
 
-`s` with `fill` repeated after it until it is `width` bytes long. Longer strings are unchanged.
-A multi-byte character of `fill` that would go past `width` is left out, as [`string.padStart`](#stringpadstart)
-leaves it out.
+`s` with `fill` repeated after it until it is `width` characters long, counted as
+[`string.padStart`](#stringpadstart) counts them. Longer strings are unchanged. The last repeat of `fill` is cut
+short where a whole one would go past `width`.
 
 ```nanyx test
 assert("ab" \padEnd(width = 5, fill = "xy") == "abxyx")
-assert("5" \padEnd(width = 4, fill = "£") == "5£")
+assert("£5" \padEnd(width = 4, fill = ".") == "£5..")
+assert("5" \padEnd(width = 4, fill = "£") == "5£££")
 ```
 
 ## `string.split`
