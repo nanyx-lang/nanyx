@@ -155,3 +155,26 @@ let ``A #collect member whose type isn't a -> () is NYX0046 at the attribute`` (
         diagnostic.Message
     )
     Assert.Equal(16, diagnostic.Span.Value.Start)
+
+[<Fact>]
+let ``A def whose signature requires Emit collects its body, and so does one that calls it`` () =
+    let source =
+        normalized """def banner: [Emit(string)] () -> () = { () ->
+  "title"
+  "hint"
+}
+
+def page: [Emit(string)] () -> () = { () ->
+  banner()
+  "footer"
+}
+
+def items = list.build { page() }
+"""
+    Assert.Equal("list(string)", typeIn (compileClean source) "items")
+
+[<Fact>]
+let ``A def whose signature requires no #collect context doesn't collect its body`` () =
+    let code, _, text = onlyDiagnostic (normalized "def f: [Console] () -> () = { () ->\n  println(\"x\")\n  1\n}\n")
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
+    Assert.Equal("1", text)

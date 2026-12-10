@@ -4,14 +4,16 @@ open Parser.Program
 open NyxCompiler.InferState
 
 /// A context's member marked `@customKeywordType(#collect)`, of type `a -> ()`, as the prelude's `Emit`'s `emit` is,
-/// collects the statements of a lambda given the context: each one whose value is not `()` is read as a call of the
-/// member with it, so `list.build { 1; 2 }` is `list.build { emit(1); emit(2) }`. The last statement is collected too,
-/// and the lambda's value is `()`. A statement of type `()`, a `println` or an `emit` written out, is left as it is. The
+/// collects the statements of a lambda that gives back `()` and is given the context, or is the value of a def whose
+/// signature requires it: each one whose value is not `()` is read as a call of the member with it, so
+/// `list.build { 1; 2 }` is `list.build { emit(1); emit(2) }`. The last statement is collected too, and the lambda's
+/// value is `()`. A lambda that gives back something else, as one that emits and returns a value does, collects nothing. A statement of type `()`, a `println` or an `emit` written out, is left as it is. The
 /// statements of a `for` or `while` loop's body and of an `if`'s or a `match`'s branches in the lambda are collected,
 /// but not those of a lambda written in it, which is a function of its own unless its type requires the context too.
 ///
 /// The lambda's type, which the function it is passed to or the type it is checked against gives it, says which
-/// context it is given (see `Contexts.extendEnvForLambdaArgument`), so the statements are marked before its body is
+/// context it is given (see `Contexts.extendEnvForLambdaArgument`), as a def's signature does for the lambda that is its
+/// value (`markDef`, see `Infer.inferDefValue`), so the statements are marked before its body is
 /// inferred (`mark`) and each is checked as it is inferred (`infer`). A collected statement keeps its node, and the call
 /// has one of its own, which the backend's tree takes in its place (`writeCollected`).
 module internal CollectStatements =
@@ -47,14 +49,27 @@ module internal CollectStatements =
         | _ -> expr :: within
 
     /// `state` with the statements of `lambda` marked to be collected through the `#collect` member of one of
-    /// `contexts`, those it is given, if one has such a member.
-    let mark (contexts: TypeDefInfo list) (lambda: Expression) (state: InferState) : InferState =
+    /// `contexts`, those it is given, if one has such a member and `result`, what the lambda gives back as far as `state`
+    /// says, is `()`, the value of a block that collects.
+    let mark (contexts: TypeDefInfo list) (result: Ty) (lambda: Expression) (state: InferState) : InferState =
         match contexts |> List.tryPick collectMember, lambda.Kind with
-        | Some memberName, Lambda(_, body, _) ->
+        | Some memberName, Lambda(_, body, _) when Unifier.unalias (resolveSoFar state result) = TyPrimitive "unit" ->
             let body = match body.Kind with ContextNames(_, inner) -> inner | _ -> body
             { state with
                 CollectPositions = positions body |> List.fold (fun marked statement -> marked |> Map.add statement.Id memberName) state.CollectPositions }
         | _ -> state
+
+    /// `state` with the statements of `lambda`, the value of a def whose signature requires `contexts`, marked to be
+    /// collected, as a lambda given them is (see `mark`): `def banner: [Emit(Html)] () -> () = { h1(...) }` collects.
+    let markDef (contexts: TypeExpr list) (result: Ty) (lambda: Expression) (state: InferState) : InferState =
+        let infos =
+            contexts
+            |> List.choose (fun context ->
+                match context.Kind with
+                | TypeName name
+                | TypeApply(name, _) -> TypeResolution.tryFindTypeDef name state
+                | _ -> None)
+        mark infos result lambda state
 
     /// The error for `statement`, which a block would collect through `memberName`, whose type is a variable nothing has
     /// settled.

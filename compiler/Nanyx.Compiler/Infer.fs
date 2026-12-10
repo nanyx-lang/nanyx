@@ -910,6 +910,11 @@ and internal inferDefValue (env: TypeEnv) (state: InferState) (expr: Expression)
             match annotation.ExpectedReturn, DefAnnotations.writtenReturn annotation with
             | Some expectedReturn, Some written -> noteAnnotation body.Span written expectedReturn state
             | _ -> state
+        // A signature that requires a context with a `#collect` member collects the lambda's statements.
+        let state =
+            match annotation.Contexts, annotation.ExpectedReturn with
+            | Some contexts, Some result -> CollectStatements.markDef contexts result expr state
+            | _ -> state
         inferLambdaWithExpected env state expr args body annotation.ExpectedInput annotation.ExpectedReturn
     | _ ->
     // A square-bracket literal builds the type the def is declared at, if it is one with a `fromArray`.

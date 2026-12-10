@@ -75,3 +75,22 @@ def main = {
 }
 """
     |> ran "[[1, 2], [3]]\n"
+
+[<Fact>]
+let ``Run - a def whose signature requires Emit collects its body, through the defs it calls`` () =
+    """def banner: [Emit(string)] string -> () = { title ->
+  title
+  "hint"
+}
+
+def page: [Emit(string)] () -> () = { () ->
+  banner("No connection")
+  "footer"
+}
+
+@entry
+def main = {
+  println(list.build { page() })
+}
+"""
+    |> ran "[No connection, hint, footer]\n"

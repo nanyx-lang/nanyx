@@ -360,7 +360,11 @@ let internal extendEnvForLambdaArgument (env: TypeEnv) (state: InferState) (lamb
                 match args, ContextInference.typeExprOf (ContextInference.varNames context) context with
                 | _ :: _, Some written -> extendEnvWithInstance provider env name info args written
                 | _ -> env) env
-        env, { state with NextId = next.NextId } |> CollectStatements.mark (contexts |> List.map (fun (_, info, _) -> info)) lambda
+        let collects =
+            match paramTy |> Option.map (resolveSoFar state >> Unifier.unalias) with
+            | Some (TyFunc(_, result, _)) -> CollectStatements.mark (contexts |> List.map (fun (_, info, _) -> info)) result lambda
+            | _ -> id
+        env, collects { state with NextId = next.NextId }
 
 /// The contexts `ctxExpr` names that do not exist, each with where its name is written, if the parser recorded it.
 let rec private unknownContextNames (state: InferState) (ctxExpr: TypeExpr) : (Identifier * SourceSpan option) list =
