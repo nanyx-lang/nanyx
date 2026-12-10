@@ -144,7 +144,7 @@ def lock: Board -> Html(Msg) = { board ->
   def unmade = pickLimit - board.picks.length
 
   div([class("lock")]) {
-    for [0..<board.picks.length] \zip(board.picks) | (row, pick) -> pickRow(row, pick)
+    children(board.picks \mapIndexed(pickRow))
     if typing then typingRow(board)
     emptyRows(if typing then unmade - 1 else unmade)
   }
@@ -185,7 +185,7 @@ def keyboard: Board -> Html(Msg) = { board ->
       }
 
       div([class("keyboard")]) {
-        for [0..<keyRows.length] \zip(keyRows) | (i, letters) -> row(i, letters)
+        children(keyRows \mapIndexed(row))
       }
     }
   )
@@ -246,7 +246,7 @@ def statsView: Stats -> Html(Msg) = { stats ->
     }
 
     div([class("spread")]) {
-      for [0..<stats.spread.length] \zip(stats.spread) | (i, n) -> bar(i, n)
+      children(stats.spread \mapIndexed(bar))
     }
 
     p([class("hint")]) { text("Kept for this visit only.") }

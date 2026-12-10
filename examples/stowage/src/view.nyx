@@ -111,7 +111,7 @@ def banner: Game -> list(Html(Msg)) = { game ->
     [
       div([class("banner")]) {
         h2([]) { text(title) }
-        for lines | line -> line
+        children(lines)
       }
     ]
   }
@@ -157,11 +157,11 @@ def hold: Game -> Html(Msg) = { game ->
     for game.stack | c -> crateAt(c.piece, Cell(col = c.col, row = c.row), "settled")
 
     if live then
-      for fallingView(Game.landing(game), "shadow") | crate -> crate
-      for fallingView(game.falling, "falling") | crate -> crate
+      children(fallingView(Game.landing(game), "shadow"))
+      children(fallingView(game.falling, "falling"))
 
     if not (game.stowings == 0 or game.phase is #ready) then shipped(game)
-    for banner(game) | card -> card
+    children(banner(game))
   }
 }
 

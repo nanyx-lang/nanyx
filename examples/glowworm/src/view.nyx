@@ -127,7 +127,7 @@ export def view: Game -> Html(Msg) = { game ->
     div([class("cave"), onClick(tap)]) {
       if not (game.phase is #ready) then div([class("firefly"), at(game.firefly)]) { }
       wormView(game)
-      for banner(game) | card -> card
+      children(banner(game))
     }
 
     div([class("pad")]) {

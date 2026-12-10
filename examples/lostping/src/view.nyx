@@ -153,7 +153,7 @@ export def view: Game -> Html(Msg) = { game ->
       div([class("floor"), scroll(1.0)]) { }
       for game.obstacles | obstacle -> obstacleView(obstacle)
       robotView(game)
-      for banner(game) | words -> words
+      children(banner(game))
     }
   }
 }
