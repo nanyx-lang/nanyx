@@ -113,8 +113,9 @@ let rec internal inferCall
                 Ok (mkTypedExpr expr (TyPrimitive "unit") None None None, { constrained with Asserts = constrained.Asserts.Add expr.Id })
             | Error err -> Error err
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall calleeSpan $"`assert` takes one argument, a `bool`, not {args.Length}" ]
-    elif name = NotSyntax.builtIn then
-        // The `not` keyword: the parser represents `not x` as a call to "not" with one argument.
+    elif name = NotSyntax.builtIn && (TypeEnv.tryFind name env).IsNone then
+        // The `not` keyword: the parser represents `not x` as a call to "not" with one argument. A `` `not` `` in
+        // scope, which a def, a pattern or a parameter can bind (#3925), hides it, as the backend reads it (#4004).
         match args with
         | [single] ->
             match inferExpr env state single with

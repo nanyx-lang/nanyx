@@ -74,3 +74,26 @@ def main = {
 }
 """
     runSource source |> assertRan "2\n11\n"
+
+[<Fact>]
+let ``Run - a not or dbg bound by a pattern or a parameter hides the built-in one`` () =
+    // The checker read `not x` as the built-in `not` whatever was in scope, but the backend calls a `not` in scope,
+    // so one a destructuring def bound was never typed, and the backend failed with NYX0301 (#4004).
+    let source =
+        normalized """def (f, `not`) = (1, { b: bool -> true })
+def (g, `dbg`) = (2, { n: int -> n + 1 })
+def flip = { `not`: (bool -> bool), b: bool -> not b }
+def same = { x: int ->
+  def (_, `not`) = (0, { b: bool -> b })
+  not true
+}
+
+println("{not true} {dbg(1)} {flip({ b -> b }, false)} {same(1)} {1 != 2}")
+"""
+    runSource source |> assertRan "true 2 false true true\n"
+
+[<Fact>]
+let ``Run - not is the built-in one where no not is in scope`` () =
+    let source = normalized """println("{not true} {not (1 == 2)} {1 != 1}")
+"""
+    runSource source |> assertRan "false true false\n"
