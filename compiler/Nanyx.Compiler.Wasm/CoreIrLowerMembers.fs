@@ -185,7 +185,8 @@ let neverGivesWhereWanted (given: IrType) (wanted: IrType) : bool =
 /// `atom` as a value of type `expected`. A function value where it requires other contexts' members where it is
 /// called, takes or returns values boxed where `expected` does not or the other way round, takes or returns values
 /// that need adapting, or never returns where `expected` gives a value (see `neverGivesWhereWanted`), is a closure over an adapter that holds it and calls it with the members it requires, those
-/// `expected` requires passed on, and the others captured here, converting its arguments and its result. Any other
+/// `expected` requires passed on, as is the same member of another instance of the same context that `expected` requires
+/// instead (see `ContextMemberKey.passedFor`), and the others captured here, converting its arguments and its result. Any other
 /// value with values boxed where `expected` does not, or the other way round, is converted (see `CoreIrLowerBoxes`).
 /// A value with a function in it that needs adapting (see `differInContexts`) is made again around its parts, each
 /// adapted (see `adaptParts`): one of a recursive type through a function of its own (`ValueAdapting`), which calls
@@ -193,7 +194,7 @@ let neverGivesWhereWanted (given: IrType) (wanted: IrType) : bool =
 let rec coerce (tools: MemberTools) (scope: Scope) (atom: Atom) (expected: IrType) (k: Atom -> Expr) : Expr =
     match atomType atom, expected with
     | IrFunction(_, _, given, _) as givenTy, IrFunction(_, _, wanted, _) when differInContexts givenTy expected || CoreIrLowerBoxes.needsConversion givenTy expected || neverGivesWhereWanted givenTy expected ->
-        let missing = given |> List.filter (fun (key, _) -> not (wanted |> List.exists (fst >> (=) key)))
+        let missing = given |> List.filter (fun (key, _) -> (ContextMemberKey.passedFor given wanted key).IsNone)
         memberAtoms tools scope None missing (fun captured ->
             let name = tools.Request (SpecKey.plain $"__adapt_{IrType.mangle givenTy}_to_{IrType.mangle expected}" []) (tools.Subst ()) (Adapting(givenTy, expected))
             let arity = 1 + (adaptedValueTypes givenTy expected).Length + wanted.Length

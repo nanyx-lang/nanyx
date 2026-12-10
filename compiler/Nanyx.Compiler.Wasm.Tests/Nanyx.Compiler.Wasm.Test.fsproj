@@ -82,6 +82,7 @@
     <Compile Include="Features\Contexts\RunKnownMemberTests.fs" />
     <Compile Include="Features\Contexts\ContextDefinitionLoweringTests.fs" />
     <Compile Include="Features\Contexts\RunLambdaSuppliedContextTests.fs" />
+    <Compile Include="Features\Contexts\RunAdaptedInstanceTests.fs" />
     <Compile Include="Features\Contexts\RunFilledArgumentInstanceTests.fs" />
     <Compile Include="Features\Contexts\RunExpectedFunctionContextTests.fs" />
     <Compile Include="Features\Contexts\RunContextGenericTypeTests.fs" />

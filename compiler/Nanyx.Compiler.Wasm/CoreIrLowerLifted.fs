@@ -183,7 +183,7 @@ let private adapting (tools: LiftedTools) (functionName: string) (fromMember: Co
         match givenTy, expectedTy with
         | IrFunction(givenInput, givenOutput, given, _), IrFunction(_, result, wanted, _) -> givenInput, givenOutput, given, result, wanted
         | _ -> internalError $"an adapter from '{IrType.show givenTy}' to '{IrType.show expectedTy}'"
-    let missing = given |> List.filter (fun (key, _) -> not (wanted |> List.exists (fst >> (=) key)))
+    let missing = given |> List.filter (fun (key, _) -> (ContextMemberKey.passedFor given wanted key).IsNone)
     let held = if fromMember.IsSome then [] else [ "1", givenTy ]
     let environment = tools.NewVar ClosureSyntax.envParameter Param (IrRecord(("0", IrWord) :: held @ (missing |> List.mapi (fun index (_, ty) -> string (index + 2), ty))))
     let valueTys = adaptedValueTypes givenTy expectedTy
@@ -229,7 +229,7 @@ let private adapting (tools: LiftedTools) (functionName: string) (fromMember: Co
                 else call rest (atom :: members)
             match missing |> List.tryFindIndex (fst >> (=) key) with
             | Some index -> (if boxing then tools.BindLocal "__member" else tools.BindTemp) (Expr.make (Field(AVar environment, index + 2)) ty) next
-            | None -> tools.Coerce scope (AVar scope.Members.[key]) ty next
+            | None -> tools.Coerce scope (AVar scope.Members.[(ContextMemberKey.passedFor given wanted key).Value]) ty next
     let value =
         match fromMember with
         | Some key -> Expr.make (Atom(AVar scope.Members.[key])) givenTy
