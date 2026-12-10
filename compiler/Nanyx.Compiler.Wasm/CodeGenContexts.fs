@@ -125,8 +125,9 @@ let rec matchAnnotation (annotation: TypeExpr) (ty: Ty) : (TypeExpr * Ty) list =
 
 /// The type `argument`, written in an annotation as a context's argument, stands for: a primitive, a type variable by
 /// its name (in `named`, or where the annotation writes it, in `annotated`, see `matchAnnotation`), or another type
-/// where the annotation writes it in place of one (`[ToText(Word)] Word -> int`).
-let writtenArgumentType (named: (string * Ty) list) (annotated: (TypeExpr * Ty) list) (argument: TypeExpr) : Ty option =
+/// where the annotation writes it in place of one (`[ToText(Word)] Word -> int`), or a list, tuple or record of those,
+/// `list(p)` in `[Show(list(p))] p -> string` (#4009).
+let rec writtenArgumentType (named: (string * Ty) list) (annotated: (TypeExpr * Ty) list) (argument: TypeExpr) : Ty option =
     let annotatedVars =
         annotated
         |> List.choose (fun (written, ty) ->
@@ -149,7 +150,21 @@ let writtenArgumentType (named: (string * Ty) list) (annotated: (TypeExpr * Ty) 
     | TypeUnion items ->
         let tags = items |> List.choose (fun item -> match item.Kind with TypeTag(tag, None) -> Some (TyTag(tag, None)) | _ -> None)
         if tags.Length = items.Length then Some (TyUnion tags) else writtenTy argument
-    | _ -> writtenTy argument
+    | _ when (writtenTy argument).IsSome -> writtenTy argument
+    | TypeApply(name, [ element ]) when Lists.isTypeName name ->
+        writtenArgumentType named annotated element |> Option.map Lists.ofType
+    | TypeTuple items ->
+        let tys = items |> List.choose (writtenArgumentType named annotated)
+        if tys.Length = items.Length then Some (TyRecord(tys |> List.mapi (fun index ty -> string index, ty) |> Map.ofList, FieldOrder.none))
+        else None
+    | TypeRecord fields ->
+        let tys =
+            fields
+            |> List.choose (function
+                | TypeField(fieldName, _, Some fieldType, _) -> writtenArgumentType named annotated fieldType |> Option.map (fun ty -> fieldName, ty)
+                | _ -> None)
+        if tys.Length = fields.Length then Some (TyRecord(Map.ofList tys, FieldOrder.ofList tys)) else None
+    | _ -> None
 
 /// Whether `context` is a parameterised context, at some types.
 let isInstance (context: Ty) =
