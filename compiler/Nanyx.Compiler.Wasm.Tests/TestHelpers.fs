@@ -1490,7 +1490,7 @@ let testBuildOf (directory: TempDirectory) : byte array * Diagnostic list =
         let root = (Package.testResult build).Value
         let typed = root.Typed |> Option.defaultWith (fun () -> failwith $"%A{build.Diagnostics @ root.Diagnostics}")
         let options = { WasmOptions.Default with Places = true; SourceRoot = Some directory.Path }
-        Transpiler.Wasm.TestBuild.assemble options typed,
+        Transpiler.Wasm.TestBuild.assemble options typed |> Result.defaultWith (fun error -> failwith $"%A{error}"),
         build.Diagnostics @ root.Diagnostics |> List.filter NyxCompiler.Diagnostics.isError |> List.distinct
     | Error problems -> failwith $"%A{problems}"
 
