@@ -103,3 +103,27 @@ def collect: ([Pushed(Item)] () -> ()) -> list(Item) = { block ->
 println(collect { note(1); note(2) })
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "[#item(1), #item(2)]\n"
+
+[<Fact>]
+let ``Run - a function that requires a context at a list, tuple or record of its type variable`` () =
+    // The member's type wasn't worked out from `list(p)`, which the annotation writes only in its contexts, so the
+    // backend failed with NYX0301 (#4009).
+    let source =
+        normalized """context Show(a) = (show: a -> string)
+
+def one: [Show(list(p))] p -> string = { x -> show([x]) }
+def qualified: [Show(list(p))] p -> string = { x -> Show(list(p)).show([x, x]) }
+def pair: [Show((p, p))] p -> string = { x -> show((x, x)) }
+def boxed: [Show((value: p))] p -> string = { x -> show((value = x)) }
+def nested: [Show(list((p, int)))] p -> string = { x -> show([(x, 1)]) }
+
+@entry
+def main = {
+  use Show(list(int))(show = { ns -> "list of {list.length(ns)}" })
+  use Show((int, int))(show = { (a, b) -> "pair {a + b}" })
+  use Show((value: string))(show = { r -> "boxed {r.value}" })
+  use Show(list((bool, int)))(show = { xs -> "nested {list.length(xs)}" })
+  println("{one(5)}, {qualified(5)}, {pair(2)}, {boxed("s")}, {nested(true)}")
+}
+"""
+    runSource source |> assertRan "list of 1, list of 2, pair 4, boxed s, nested 1\n"
