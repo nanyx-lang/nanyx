@@ -30,3 +30,21 @@ println(made.timeout)
 println(show(made))
 """
     runFile (Path.Combine(directory.Path, "main.nyx")) |> assertRan "3s\n1500ms\n1s\na 1s\n"
+
+[<Fact>]
+let ``Run - an inferred function generic in a measured storage, or a type's, prints the value`` () =
+    // The backend found no type for the ToString member such a function is passed: it didn't read the storage, `a` in
+    // `Time(a)` or `W(a)`, of the function's inferred type (#3986).
+    let source =
+        normalized """type W = (url: string, timeout: Time)
+
+def show = { t: Time -> "{t}" }
+def twice = { t: Time -> "{t} {t + t}" }
+def showW = { w: W -> "{w.url} {w.timeout}" }
+
+println(show(3s))
+println(twice(2.5ms))
+println(showW(W(url = "x", timeout = 3s)))
+println(showW(W(url = "y", timeout = 1.5s)))
+"""
+    runSource source |> assertRan "3s\n2500us 5ms\nx 3s\ny 1500ms\n"

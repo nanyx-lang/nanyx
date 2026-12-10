@@ -181,8 +181,16 @@ println(describe(Request(url = "a", timeout = 3s)))
 
 A measured value is written the same in such a function as at the storage it is given: `3s`, not a count of its
 storage unit. Hover and messages write the storage the same way, only where a context names it. A function that prints
-the field with its type left out is inferred to be one of these, but can't yet be compiled
-([#3986](https://github.com/nanyx-lang/nanyx/issues/3986)).
+the field with its type left out is inferred to be one of these:
+
+```nanyx
+type Request = (url: string, timeout: Time)
+
+def describe = { (r: Request) -> "{r.url} times out after {r.timeout}" }
+
+println(describe(Request(url = "a", timeout = 3s)))
+-- a times out after 3s
+```
 
 # Arithmetic
 
