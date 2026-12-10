@@ -181,7 +181,7 @@ let rec private collectContextMembers (state: InferState) (ctxExpr: TypeExpr) : 
             | TyRecord(fields, _) ->
                 let argTys, state =
                     match ctxExpr.Kind with
-                    | TypeApply(_, args) when args.Length = fresh.Parameters.Length -> args |> List.mapFold typeExprToTy freshState
+                    | TypeApply(_, args) when args.Length = fresh.Parameters.Length -> args |> List.mapFold (WrittenContexts.argument typeExprToTy) freshState
                     | _ -> [], freshState
                 let members = fields |> Map.toList |> List.map (fun (memberName, ty) -> memberName, Unifier.applyToParameters fresh.Parameters argTys ty, None)
                 Some (withSymbols members, state)
@@ -215,7 +215,7 @@ let internal memberType (state: InferState) (ctxExpr: TypeExpr) (memberName: Ide
                 fields
                 |> Map.tryFind memberName
                 |> Option.map (fun ty ->
-                    let argTys, next = args |> List.mapFold typeExprToTy state
+                    let argTys, next = args |> List.mapFold (WrittenContexts.argument typeExprToTy) state
                     Unifier.applyToParameters info.Parameters argTys ty, next)
             | _ -> None
         | _ -> None
@@ -227,7 +227,7 @@ let internal contextTypeOf (state: InferState) (ctxExpr: TypeExpr) : (Ty * Infer
     | TypeApply(name, args) ->
         match tryFindTypeDef name state with
         | Some info when info.IsContext && args.Length = info.Parameters.Length ->
-            let argTys, next = args |> List.mapFold typeExprToTy state
+            let argTys, next = args |> List.mapFold (WrittenContexts.argument typeExprToTy) state
             Some (TyApply(WrittenContexts.canonical state name, argTys), next)
         | _ -> None
     | _ -> None
@@ -237,7 +237,7 @@ let internal contextTypeOf (state: InferState) (ctxExpr: TypeExpr) : (Ty * Infer
 /// its arguments.
 let private instanceFixedVars (state: InferState) (ctx: TypeExpr) : Set<int> option =
     match ctx.Kind with
-    | TypeApply(_, args) -> args |> List.mapFold typeExprToTy state |> fst |> List.map TypeEnv.freeTyVars |> Set.unionMany |> Some
+    | TypeApply(_, args) -> args |> List.mapFold (WrittenContexts.argument typeExprToTy) state |> fst |> List.map TypeEnv.freeTyVars |> Set.unionMany |> Some
     | TypeName name ->
         match tryFindTypeDef name state with
         | Some info when not info.Parameters.IsEmpty -> None

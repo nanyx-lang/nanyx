@@ -131,6 +131,7 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
         | TypeWhere(baseType, predicate) -> cat [ typeExpr baseType; text " where "; expression predicate ]
         | TypeOf value -> cat [ text "typeof "; expression value ]
         | TypeKeyword -> text "type"
+        | TypeContextKeyword -> text "context"
         | TypeNamedArgument(n, value) -> cat [ text n; text " = "; unionType value ]
         | TypeAssociated(context, n) -> cat [ atomType context; text ("." + n) ]
         | TypeArgument operand -> cat [ text "type "; typeExpr operand ]

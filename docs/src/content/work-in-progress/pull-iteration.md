@@ -4,9 +4,18 @@ description: "Iterable as a cursor that is stepped, with the contexts a collecti
 order: 43
 ---
 
-> **Status: decided in outline; nothing built.** The maintainer chose the shape on this page: a pull-based
+> **Status: decided in outline; associated contexts built.** The maintainer chose the shape on this page: a pull-based
 > `Iterable` with a member named `step`, and the contexts a collection needs as an associated context named `effect`,
-> with no default. What is still open is listed [at the end](#open-questions). The code is proposed syntax, which the
+> with no default. The stages:
+>
+> 1. Associated contexts, [#4024](https://github.com/nanyx-lang/nanyx/issues/4024): built
+>    ([Associated contexts](../advanced/contexts#associated-contexts)).
+> 2. `Iterable` gives a cursor, `start` and `step` in place of `loop`, [#4025](https://github.com/nanyx-lang/nanyx/issues/4025).
+> 3. A `for` loop steps a cursor for each collection, [#4026](https://github.com/nanyx-lang/nanyx/issues/4026).
+> 4. `seq.fromIterable` is lazy, and two `Iterable`s can be zipped, [#4027](https://github.com/nanyx-lang/nanyx/issues/4027).
+> 5. Whether the `seq` functions take any `Iterable`, [#4028](https://github.com/nanyx-lang/nanyx/issues/4028): to decide.
+>
+> What else is open is listed [at the end](#open-questions). The code for `Iterable` is proposed syntax, which the
 > compiler does not read.
 
 Today a collection is [`Iterable`](../deep-dives/lazy-sequences#taking-anything-that-can-be-iterated) by attaching a
@@ -194,12 +203,10 @@ as a `seq` has none ([Lazy sequences](../deep-dives/lazy-sequences#representatio
 
 # What changes
 
-- `Iterable`'s members, and each instance: `start` and `step` in place of `loop` on about twenty types in `stdlib/`,
-  and on users' types. **This breaks code** that attaches a `loop` for `Iterable`.
-- `loop` stays a function, written once in the prelude over `start` and `step`, for code that wants to stop at the
-  first element that passes.
-- `seq.fromIterable` is lazy, and `__toSeq`, `__iterating` and `__forEach` go.
-- Instance synthesis gives an associated context the union of what the definitions require.
+Each stage above is an issue with what it changes and when it is done. In short: every instance attaches `start` and
+`step` in place of `loop`, which **breaks code** that attaches a `loop` for `Iterable` (#4025); `loop` stays a function,
+written once in the prelude over them; `for` loops step cursors, and `__toSeq`, `__iterating` and `__forEach` go
+(#4026); and `seq.fromIterable` is lazy (#4027).
 
 # Open questions
 
@@ -210,7 +217,8 @@ as a `seq` has none ([Lazy sequences](../deep-dives/lazy-sequences#representatio
   specialised instances match it.
 - **A shorter way to write a parameter any `Iterable` can be passed to**
   ([#2775](https://github.com/nanyx-lang/nanyx/issues/2775)) now applies to the new form.
-- **How hover and errors show an effect.** An inferred type would show as `[Iterable(c, elem = a, effect = [k]), k]`
-  where a signature can leave both out.
+- **How hover and errors show an effect.** A type shows its associated context in brackets, and the variable in its
+  list, as `[Walk(c, effect = [a]), a] c -> int` for a signature that writes `[Walk(c)] c -> int`. Leaving both out
+  where the signature may, as an associated type is left out, is not done yet.
 - **Is a pushing context wanted for resources?** Only if a collection that must be closed is made `Iterable`; none is
   now.

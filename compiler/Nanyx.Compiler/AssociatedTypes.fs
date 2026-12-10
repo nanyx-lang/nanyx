@@ -17,20 +17,30 @@ open NyxCompiler.ExpressionRewrites
 ///
 /// Inference then needs nothing new: an instance's associated type is an argument of the context that the members'
 /// types settle, as `int.fromString` settles the failure of a `FromString(int)` (see `ContextInstances`).
+///
+/// An associated context, a member of kind `context`, as `effect` is in
+/// `context Walk(c) = (effect: context, first: [effect] c -> int)`, is a parameter as an associated type is, and a
+/// context variable where the members write it. It is fixed with a list of contexts, `Walk(c, effect = [Console])`, and
+/// named in a context list, `[Walk(c), effect]`. A function type that requires the context and names its associated
+/// context nowhere else requires it too, so a call requires what the instance's members do (see `withUnwritten`).
 module internal AssociatedTypes =
     /// A context with associated types: how many parameters a signature writes for it, its associated types' names in
-    /// order, and the names of its other members.
+    /// order, which of them are associated contexts, and the names of its other members.
     type private Shape =
         { Written: int
           Associated: string list
+          Contexts: Set<string>
           Members: Set<string> }
 
     /// A context a signature requires, where its associated types can be named: its name, the arguments it is written
-    /// with, and what each of its associated types stands for.
+    /// with, what each of its associated types stands for, which of those are associated contexts, and which of them
+    /// the signature fixes by name.
     type private InScope =
         { Context: Identifier
           Arguments: TypeExpr list
-          Types: (string * TypeExpr) list }
+          Types: (string * TypeExpr) list
+          Contexts: Set<string>
+          Fixed: Set<string> }
 
     /// The context `ctx` names and the arguments it is written with.
     let private contextOf (ctx: TypeExpr) =
@@ -48,21 +58,38 @@ module internal AssociatedTypes =
     let private written (context: Identifier) (args: TypeExpr list) =
         if args.IsEmpty then context else SyntaxTree.typeText (TypeExpr.synthetic (TypeApply(context, args)))
 
-    /// The associated types of the context declared with `fields`, each with its default if it is written with one.
+    /// Whether `t`, a member's type, makes the member an associated type or an associated context.
+    let private isAssociatedKind (t: TypeExpr) =
+        match t.Kind with
+        | TypeKeyword
+        | TypeContextKeyword -> true
+        | _ -> false
+
+    /// The associated types of the context declared with `fields`, each with its default if it is written with one, and
+    /// the keyword it is declared with, `type` or `context`.
     let private declaredIn (fields: TypeRecordField list) =
         fields
         |> List.choose (function
-            | TypeField(name, _, Some { Kind = TypeKeyword }, defaultOpt) -> Some (name, defaultOpt)
+            | TypeField(name, _, Some keyword, defaultOpt) when isAssociatedKind keyword -> Some (name, defaultOpt, keyword)
             | _ -> None)
+
+    /// The names of the associated contexts among `declared` (see `declaredIn`).
+    let private contextsIn declared =
+        declared |> List.choose (fun (name, _, keyword: TypeExpr) -> if keyword.Kind = TypeContextKeyword then Some name else None) |> Set.ofList
 
     /// The names of the members of the context declared with `fields` that are not associated types.
     let private valueMembersIn (fields: TypeRecordField list) =
         fields
         |> List.choose (function
-            | TypeField(_, _, Some { Kind = TypeKeyword }, _) -> None
+            | TypeField(_, _, Some keyword, _) when isAssociatedKind keyword -> None
             | TypeField(name, _, _, _) -> Some name
             | _ -> None)
         |> Set.ofList
+
+    /// The names of the type variables `t` writes, at any depth.
+    let rec private variablesIn (t: TypeExpr) : Set<string> =
+        let own = match t.Kind with TypeVar name -> Set.singleton name | _ -> Set.empty
+        TypeExpr.children t |> List.fold (fun acc child -> Set.union acc (variablesIn child)) own
 
     /// The contexts with associated types the module declares, at the top level and in its blocks, each by its name.
     let rec private declaredShapes (items: TopLevelItem list) : (Identifier * Shape) list =
@@ -72,7 +99,12 @@ module internal AssociatedTypes =
             | Def (TypeDef(name, modifiers, parameters, { Kind = TypeRecord fields })) when List.contains Context modifiers ->
                 match declaredIn fields with
                 | [] -> []
-                | associated -> [ name, { Written = parameters.Length; Associated = List.map fst associated; Members = valueMembersIn fields } ]
+                | associated ->
+                    [ name,
+                      { Written = parameters.Length
+                        Associated = associated |> List.map (fun (n, _, _) -> n)
+                        Contexts = contextsIn associated
+                        Members = valueMembersIn fields } ]
             | ModuleBlock(_, inner) -> declaredShapes inner
             | _ -> [])
 
@@ -86,7 +118,13 @@ module internal AssociatedTypes =
                     match Unifier.unalias info.Underlying with
                     | TyRecord(fields, _) -> fields.Keys |> Set.ofSeq
                     | _ -> Set.empty
-                Some (name, { Written = info.Parameters.Length - info.AssociatedTypes.Length; Associated = info.AssociatedTypes; Members = members })
+                Some (
+                    name,
+                    { Written = info.Parameters.Length - info.AssociatedTypes.Length
+                      Associated = info.AssociatedTypes
+                      Contexts = Set.ofList info.AssociatedContexts
+                      Members = members }
+                )
             else None)
 
     /// `module'` with its associated types written as the contexts' parameters (see the module's comment), and the
@@ -146,7 +184,8 @@ module internal AssociatedTypes =
             match t.Kind with
             | TypeWithContext(contexts, inner) ->
                 let contexts, entries = contextList scope contexts
-                { t with Kind = TypeWithContext(contexts, typeExpr (scope @ entries) inner) }
+                let inner = typeExpr (scope @ entries) inner
+                { t with Kind = TypeWithContext(withUnwritten entries contexts inner, inner) }
             | TypeContext contexts -> { t with Kind = TypeContext(fst (contextList scope contexts)) }
             | TypeName name when not (name.Contains '.') -> bare scope t name
             | TypeAssociated(ctx, name) -> qualified scope t ctx name
@@ -155,6 +194,10 @@ module internal AssociatedTypes =
             | TypeKeyword ->
                 report DiagnosticCodes.InvalidAssociatedType t.Span
                     "`type` is only the type of a context's associated type, as in `context Iter(c) = (elem: type, ...)`"
+                { t with Kind = TypeUnit }
+            | TypeContextKeyword ->
+                report DiagnosticCodes.InvalidAssociatedType t.Span
+                    "`context` is only the type of a context's associated context, as in `context Walk(c) = (effect: context, ...)`"
                 { t with Kind = TypeUnit }
             | TypeNamedArgument(name, value) ->
                 report DiagnosticCodes.UnknownAssociatedType t.Span $"Only a context's associated type is given by name, and '{name}' isn't one"
@@ -177,7 +220,7 @@ module internal AssociatedTypes =
                     shape.Associated
                     |> List.map (fun associated ->
                         match given |> List.tryFind (fst >> (=) associated), inScope |> Option.bind (fun entry -> entry.Types |> List.tryFind (fst >> (=) associated)) with
-                        | Some (_, value), _ -> typeExpr scope value
+                        | Some (_, value), _ -> fixedTo scope shape associated value
                         | None, Some (_, ty) -> ty
                         | None, None -> TypeExpr.at ctx.Span TypeHole)
                 { ctx with Kind = TypeApply(name, positional @ associated) }
@@ -213,11 +256,19 @@ module internal AssociatedTypes =
                             shape.Associated
                             |> List.map (fun associated ->
                                 match named |> List.tryPick (fun arg -> match arg.Kind with TypeNamedArgument(n, value) when n = associated -> Some value | _ -> None) with
-                                | Some value -> associated, typeExpr scope value
+                                | Some value -> associated, fixedTo scope shape associated value
                                 | None ->
                                     let variable = if shared associated then $"{written name positional}.{associated}" else associated
                                     associated, TypeExpr.synthetic (TypeVar variable))
-                    Some ({ Context = name; Arguments = List.truncate shape.Written positional; Types = types }, full)
+                    let fixedByName =
+                        named |> List.choose (fun arg -> match arg.Kind with TypeNamedArgument(n, _) -> Some n | _ -> None) |> Set.ofList
+                    let entry =
+                        { Context = name
+                          Arguments = List.truncate shape.Written positional
+                          Types = types
+                          Contexts = shape.Contexts
+                          Fixed = if full then Set.ofList shape.Associated else fixedByName }
+                    Some (entry, full)
                 | _ -> None
             let withEntries = read |> List.map (fun (ctx, reading) -> ctx, reading, entryOf reading)
             let entries = withEntries |> List.choose (fun (_, _, entry) -> entry |> Option.map fst)
@@ -237,10 +288,56 @@ module internal AssociatedTypes =
                         match entry, ctx.Kind with
                         | Some (_, true), _ -> { ctx with Kind = TypeApply(name, positional) }
                         | Some (entry, false), _ -> { ctx with Kind = TypeApply(name, positional @ (entry.Types |> List.map snd)) }
+                        // An associated context named in the list, as `effect` is in `[Walk(c), effect]`, is its
+                        // variable.
+                        | None, TypeName bareName when isAssociatedContext inList bareName -> bare inList ctx bareName
                         | None, TypeName _ -> ctx
                         | None, _ -> { ctx with Kind = TypeApply(name, positional) }
                     | None -> typeExpr inList ctx)
             contexts, entries
+
+        // Whether `name` is an associated context of a context in `scope`.
+        and isAssociatedContext (scope: InScope list) (name: Identifier) =
+            scope |> List.exists (fun entry -> entry.Contexts.Contains name)
+
+        // `value`, what a signature fixes the associated type `associated` of the context of `shape` to. An associated
+        // context is fixed with a list of contexts, `effect = [Console]`, or `effect = []` for none.
+        and fixedTo (scope: InScope list) (shape: Shape) (associated: string) (value: TypeExpr) : TypeExpr =
+            match value.Kind with
+            | TypeContext _ when not (shape.Contexts.Contains associated) ->
+                reportAbout DiagnosticCodes.InvalidAssociatedType value.Span associated
+                    $"'{associated}' is an associated type, fixed with a type, as in `{associated} = int`, not a list of contexts"
+                typeExpr scope value
+            | TypeContext _ -> typeExpr scope value
+            | _ when shape.Contexts.Contains associated ->
+                reportAbout DiagnosticCodes.InvalidAssociatedType value.Span associated
+                    $"'{associated}' is an associated context, fixed with a list of contexts in brackets, as in `{associated} = [Console]`, or `{associated} = []` for none"
+                TypeExpr.at value.Span (TypeContext [])
+            | _ -> typeExpr scope value
+
+        // `contexts`, a function type's, which `entries` are the contexts with associated types of, with the variable of
+        // each associated context that the type names nowhere else: it is not fixed by name, not written in the list
+        // itself, as `[Walk(c), effect]` writes it, and not in `inner`, as `-> [effect] Thunk(int)` writes it. The
+        // function then requires what the instance's members require, where it is called.
+        and withUnwritten (entries: InScope list) (contexts: TypeExpr list) (inner: TypeExpr) : TypeExpr list =
+            match inner.Kind with
+            | TypeFunc _ ->
+                let named =
+                    Set.union
+                        (variablesIn inner)
+                        (contexts |> List.choose (fun ctx -> match ctx.Kind with TypeVar name -> Some name | _ -> None) |> Set.ofList)
+                let unwritten =
+                    entries
+                    |> List.collect (fun entry ->
+                        entry.Types
+                        |> List.choose (fun (associated, value) ->
+                            match value.Kind with
+                            | TypeVar variable when entry.Contexts.Contains associated && not (entry.Fixed.Contains associated) && not (named.Contains variable) ->
+                                Some (TypeExpr.synthetic (TypeVar variable))
+                            | _ -> None))
+                    |> List.distinctBy (fun ctx -> ctx.Kind)
+                contexts @ unwritten
+            | _ -> contexts
 
         // `t`, a def's annotation, rewritten, and the contexts it requires where its value can name their associated
         // types: in the annotations written in it.
@@ -248,7 +345,8 @@ module internal AssociatedTypes =
             match t.Kind with
             | TypeWithContext(contexts, inner) ->
                 let contexts, entries = contextList [] contexts
-                { t with Kind = TypeWithContext(contexts, typeExpr entries inner) }, entries
+                let inner = typeExpr entries inner
+                { t with Kind = TypeWithContext(withUnwritten entries contexts inner, inner) }, entries
             | TypeContext contexts ->
                 let contexts, entries = contextList [] contexts
                 { t with Kind = TypeContext contexts }, entries
@@ -261,6 +359,13 @@ module internal AssociatedTypes =
                 let associated = declaredIn fields
                 for field in fields do
                     match field with
+                    | TypeField(member', _, Some keyword, defaultOpt) when keyword.Kind = TypeContextKeyword ->
+                        if defaultOpt.IsSome then
+                            reportAbout DiagnosticCodes.InvalidAssociatedType keyword.Span member'
+                                $"An associated context can't have a default: each instance fixes it, as what its members require, which is `[]` when they require nothing"
+                        if member'.Length < 2 || not (System.Char.IsLower member'[0]) then
+                            reportAbout DiagnosticCodes.InvalidAssociatedType keyword.Span member'
+                                $"An associated context's name is lowercase and longer than one letter"
                     | TypeField(member', _, Some keyword, defaultOpt) when keyword.Kind = TypeKeyword ->
                         if defaultOpt.IsSome then
                             reportAbout DiagnosticCodes.InvalidAssociatedType keyword.Span member'
@@ -271,15 +376,20 @@ module internal AssociatedTypes =
                             reportAbout DiagnosticCodes.InvalidAssociatedType keyword.Span member'
                                 $"An associated type's name is lowercase and longer than one letter"
                     | _ -> ()
+                let names = associated |> List.map (fun (member', _, _) -> member')
+                let contexts = contextsIn associated
                 let own =
                     { Context = name
                       Arguments = parameters |> List.map (fun (parameter, _) -> TypeExpr.synthetic (TypeVar parameter))
-                      Types = associated |> List.map (fun (member', _) -> member', TypeExpr.synthetic (TypeVar member')) }
+                      Types = names |> List.map (fun member' -> member', TypeExpr.synthetic (TypeVar member'))
+                      Contexts = contexts
+                      Fixed = Set.ofList names }
                 let members =
-                    fields |> List.filter (function TypeField(_, _, Some { Kind = TypeKeyword }, _) -> false | _ -> true)
+                    fields |> List.filter (function TypeField(_, _, Some keyword, _) -> not (isAssociatedKind keyword) | _ -> true)
                 let body = typeExpr [ own ] { body with Kind = TypeRecord members }
-                let parameters = parameters @ (associated |> List.map (fun (member', _) -> member', None))
-                modifiers @ [ AssociatedTypes (List.map fst associated) ], parameters, body
+                let parameters = parameters @ (names |> List.map (fun member' -> member', None))
+                let associatedContexts = if contexts.IsEmpty then [] else [ AssociatedContexts (names |> List.filter contexts.Contains) ]
+                modifiers @ [ AssociatedTypes names ] @ associatedContexts, parameters, body
             | _ -> modifiers, parameters, typeExpr [] body
 
         let typeParameters = List.map (fun (name, constraintOpt) -> name, constraintOpt |> Option.map (typeExpr []))
