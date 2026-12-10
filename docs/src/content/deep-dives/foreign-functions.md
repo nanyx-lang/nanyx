@@ -23,7 +23,7 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
 - **Checking it.** The type checker takes an extern's value to have the def's written type. `Hosts.runtimeErrors`
   doesn't report `NYX0238` at an extern, so any module may declare one, but a def that calls one requires
   `HostRuntime` and is reported as any other def that does.
-- **Compiling it.** `CodeGen` takes the externs out of the module before anything else is compiled from it, with each
+- **Compiling it.** `CodeGenLowering` takes the externs out of the module before anything else is compiled from it, with each
   one's value types read from its type (`Externs.signatureOfType`), and reports two that name one import with
   different types, wherever they came from, as `NYX0243`. A call to one is a `CallImport` in the core IR: its
   arguments, which are the value types the import takes, then a direct `call` of the import, whose result is the value
