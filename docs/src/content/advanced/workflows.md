@@ -190,9 +190,10 @@ A `#yield` keyword makes the lambda it is in a lazy sequence, as [above](#yield-
 
 ## Collecting statements
 
-A `#collect` keyword is never written. In a lambda whose type requires the keyword's context, as `list.build`'s block
-requires the prelude's `Emit`, each statement whose value isn't `()` is passed to the member, and the lambda's value is
-`()`. `emit` is one, so a builder's block gives its items by writing them:
+A `#collect` keyword is never written. In a lambda that gives back `()` and whose type requires the keyword's context,
+as `list.build`'s block requires the prelude's `Emit`, each statement whose value isn't `()` is passed to the member, and
+the lambda's value is `()`. So is the body of a def whose signature requires the context and gives back `()`, as
+`def banner: [Emit(Html)] () -> ()` does, which is how a block's parts are split into functions. `emit` is one, so a builder's block gives its items by writing them:
 
 ```nanyx
 def show = true

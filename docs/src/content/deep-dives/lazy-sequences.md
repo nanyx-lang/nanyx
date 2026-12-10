@@ -304,7 +304,9 @@ called from `InferCalls` before the lambda is inferred against its parameter, #2
 ([Collecting statements](../advanced/workflows#collecting-statements)). The checker does it, in `CollectStatements`,
 because whether a statement is collected depends on its type. `Contexts.extendEnvForLambdaArgument`, which gives a
 lambda the contexts its expected type requires, marks the lambda's statements when one of those contexts has a member
-its declaration marks `#collect` (`TypeDefInfo.FieldAttributes`): the block's expression statements, its last included,
+its declaration marks `#collect` (`TypeDefInfo.FieldAttributes`) and the lambda gives back `()`, and
+`Infer.inferDefValue` does the same for the lambda of a def whose signature requires such a context
+(`CollectStatements.markDef`): the block's expression statements, its last included,
 and those of the `for` and `while` bodies and the `if` and `match` branches within them, but not those of another
 lambda (`InferState.CollectPositions`). `inferExpr` hands a marked statement to `CollectStatements.infer`, which infers
 it, then looks at its type. `()`, the bottom type and the error type leave it as it is; a variable nothing has settled
