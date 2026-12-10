@@ -1,10 +1,28 @@
 --| HTML views as values, for the browser host to draw and for any program to write out as text.
 
   An [`Html`] is a text node or an element, made with [`text`], with a function for a common
-  element, as `div([class("todo")], [text("Milk")])`, or with [`element`] for any other. Its
-  attributes come from `nanyx.html/attribute`. [`lazy`] marks a part the browser host draws again
-  only when its key changes. [`Html.map`] turns a part's messages into its parent's, and
-  [`Html.toString`] writes a view as HTML.
+  element, or with [`element`] for any other. A common element takes its attributes, which come
+  from `nanyx.html/attribute`, and then a block of its children: each statement of the block is a
+  child, in loops and branches too, as `div([class("todo")]) { text("Milk") }`. [`children`] adds
+  a list of children already made. [`lazy`] marks a part the browser host draws again only when its
+  key changes. [`Html.map`] turns a part's messages into its parent's, and [`Html.toString`] writes
+  a view as HTML.
+
+  ```nanyx test
+  import nanyx.html/attribute
+
+  def offline = true
+
+  def banner: Html(()) = div([class("banner")]) {
+    h1([]) { text("No connection") }
+    if offline then p([class("hint")]) { text("Check the cable") }
+  }
+
+  assert(
+    Html.toString(banner) ==
+      "<div class=\"banner\"><h1>No connection</h1><p class=\"hint\">Check the cable</p></div>"
+  )
+  ```
 export module html
 
 import nanyx.html/attribute as (Attribute)
@@ -22,8 +40,9 @@ export def text: string -> Html(a) = { content ->
   #text(content)
 }
 
---| The element `tag`, with `attributes` and `children`: `element("article", [], [text("...")])`,
-  for an element that has no function of its own. A void element, such as `br`, has no children
+--| The element `tag`, with `attributes` and the list `children`: `element("article", [],
+  [text("...")])`, for an element that has no function of its own, which takes its children as a
+  list rather than a block. A void element, such as `br`, has no children
   and no end tag, so `Html.toString` leaves out any it is given.
 export def element
   : string, list(Attribute(a)), list(Html(a)) -> Html(a)
@@ -50,110 +69,173 @@ export def lazy: (key: string, render: () -> Html(a)) -> Html(a) = { key, render
   #lazy(key, render)
 }
 
---| A `div`: a block that groups its children.
-export def div: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("div", attributes, children)
+--| Each of `kids`, a list of children already made, as a child of the element whose block this
+  is: `ul([]) { children(items \map(row)) }`. A `for` loop in the block does the same, one child
+  at a time.
+
+  ```nanyx test
+  def names: list(Html(())) = [text("Ann"), text("Bo")]
+
+  assert(Html.toString(ol([]) { children(names) }) == "<ol>AnnBo</ol>")
+  ```
+export def children: [Emit(Html(a))] list(Html(a)) -> () = { kids ->
+  for kids | kid -> kid
 }
+
+--| A `div`: a block that groups its children, which its block gives, one a statement.
+export def div
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("div", attributes, list.build(children))
+  }
 
 --| A `span`: an inline element that groups its children.
-export def span: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("span", attributes, children)
-}
+export def span
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("span", attributes, list.build(children))
+  }
 
 --| A paragraph, `p`.
-export def p: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("p", attributes, children)
-}
+export def p
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("p", attributes, list.build(children))
+  }
 
 --| A heading of the first level, `h1`.
-export def h1: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("h1", attributes, children)
-}
+export def h1
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("h1", attributes, list.build(children))
+  }
 
 --| A heading of the second level, `h2`.
-export def h2: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("h2", attributes, children)
-}
+export def h2
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("h2", attributes, list.build(children))
+  }
 
 --| A heading of the third level, `h3`.
-export def h3: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("h3", attributes, children)
-}
+export def h3
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("h3", attributes, list.build(children))
+  }
 
 --| A link, `a`, which goes where its `href` says.
-export def a: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("a", attributes, children)
-}
+export def a
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("a", attributes, list.build(children))
+  }
 
 --| A `button`.
-export def button: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("button", attributes, children)
-}
+export def button
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("button", attributes, list.build(children))
+  }
 
 --| A `form`.
-export def form: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("form", attributes, children)
-}
+export def form
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("form", attributes, list.build(children))
+  }
 
 --| A `label` for an input.
-export def label: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("label", attributes, children)
-}
+export def label
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("label", attributes, list.build(children))
+  }
 
---| A list whose items are not numbered, `ul`.
-export def ul: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("ul", attributes, children)
-}
+--| A list whose items are not numbered, `ul`. Its items are usually made in a loop in its block:
+
+  ```nanyx test
+  def groceries: Html(()) = ul([]) {
+    for ["Milk", "Eggs"] | item -> li([]) { text(item) }
+  }
+
+  assert(Html.toString(groceries) == "<ul><li>Milk</li><li>Eggs</li></ul>")
+  ```
+export def ul
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("ul", attributes, list.build(children))
+  }
 
 --| A list whose items are numbered, `ol`.
-export def ol: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("ol", attributes, children)
-}
+export def ol
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("ol", attributes, list.build(children))
+  }
 
 --| An item of a list, `li`.
-export def li: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("li", attributes, children)
-}
+export def li
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("li", attributes, list.build(children))
+  }
 
 --| A `section` of a page.
-export def section: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("section", attributes, children)
-}
+export def section
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("section", attributes, list.build(children))
+  }
 
 --| A `header`, of a page or a section.
-export def header: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("header", attributes, children)
-}
+export def header
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("header", attributes, list.build(children))
+  }
 
 --| A `footer`, of a page or a section.
-export def footer: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("footer", attributes, children)
-}
+export def footer
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("footer", attributes, list.build(children))
+  }
 
 --| A block of links that find the way around, `nav`.
-export def nav: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("nav", attributes, children)
-}
+export def nav
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("nav", attributes, list.build(children))
+  }
 
 --| Text that is important, `strong`.
-export def strong: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("strong", attributes, children)
-}
+export def strong
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("strong", attributes, list.build(children))
+  }
 
 --| Text that is stressed, `em`.
-export def em: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("em", attributes, children)
-}
+export def em
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("em", attributes, list.build(children))
+  }
 
 --| A piece of `code`.
-export def code: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("code", attributes, children)
-}
+export def code
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("code", attributes, list.build(children))
+  }
 
 --| Text whose spaces and line breaks are kept, `pre`.
-export def pre: list(Attribute(a)), list(Html(a)) -> Html(a) = { attributes, children ->
-  #element("pre", attributes, children)
-}
+export def pre
+  : [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
+  = { attributes, children ->
+    #element("pre", attributes, list.build(children))
+  }
 
 --| An `input`, which has no children.
 export def input: list(Attribute(a)) -> Html(a) = { attributes ->

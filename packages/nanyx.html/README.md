@@ -5,7 +5,7 @@ event handlers give messages, which the browser host draws and any program can w
 
 | Module | What it has |
 | --- | --- |
-| `nanyx.html/html` | `Html`, `text`, `element`, `lazy`, the common elements (`div`, `button`, `input`, `ul`, `li`, ...), `Html.map` and `Html.toString`. |
+| `nanyx.html/html` | `Html`, `text`, `element`, `lazy`, the common elements (`div`, `button`, `input`, `ul`, `li`, ...), each of which takes a block of its children, `children`, `Html.map` and `Html.toString`. |
 | `nanyx.html/attribute` | `Attribute`: properties (`class`, `id`, `value`, `href`, ...), flags, styles, `onClick`, `onPointerDown`, `onPointerUp`, `onInput`, `onKeyDown`, `onKeyUp` and `key`. |
 | `nanyx.html/key` | `Key`, the key a key handler is given, and `Key.fromName`. |
 
@@ -30,11 +30,11 @@ import (
 type Msg = #increment | #decrement
 
 def view: int -> Html(Msg) = { count ->
-  div([class("counter")], [
-    button([onClick(#decrement)], [text("-")])
+  div([class("counter")]) {
+    button([onClick(#decrement)]) { text("-") }
     text("{count}")
-    button([onClick(#increment)], [text("+")])
-  ])
+    button([onClick(#increment)]) { text("+") }
+  }
 }
 
 println(Html.toString(view(3)))

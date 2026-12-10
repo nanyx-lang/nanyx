@@ -347,11 +347,11 @@ def update: int, Msg -> int = { count, msg ->
 }
 
 def view: int -> Html(Msg) = { count ->
-  div([], [
-    button([onClick(#decrement)], [text("-")])
+  div([]) {
+    button([onClick(#decrement)]) { text("-") }
     text("{count}")
-    button([onClick(#increment)], [text("+")])
-  ])
+    button([onClick(#increment)]) { text("+") }
+  }
 }
 
 @entry
@@ -359,7 +359,9 @@ def main = (init = 0, update = update, view = view)
 ```
 
 with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brings `nanyx.html`'s elements and
-attributes, and its [`Key`](../stdlib/key), into every module. It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
+attributes, and its [`Key`](../stdlib/key), into every module. An element takes its attributes, then a block whose
+statements are its children, in loops and branches too ([`html`](../stdlib/html),
+[Collecting statements](./workflows#collecting-statements)). It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
 browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and `Later`, below. It provides no
 `Console`, `Env` or `FileSystem`.
 
@@ -392,8 +394,9 @@ def view: Model -> Html(Msg) = { model ->
       )
       onKeyUp({ key -> if key == #arrowDown then #duck(false) else #ignored })
     ]
-    [text("...")]
-  )
+  ) {
+    text("...")
+  }
 }
 ```
 
@@ -419,7 +422,7 @@ button lets it go, and only a pointer pressed on the element lets go of it. A to
 doesn't scroll or zoom the page, nor open its menu when held:
 
 ```nanyx fragment
-button([class("pad"), onPointerDown(#walk(#forward)), onPointerUp(#stop(#forward))], [text("▲")])
+button([class("pad"), onPointerDown(#walk(#forward)), onPointerUp(#stop(#forward))]) { text("▲") }
 ```
 
 ## Large views
@@ -431,13 +434,10 @@ is, so it costs almost nothing a frame. Its handlers go on working.
 
 ```nanyx fragment
 def view: Model -> Html(Msg) = { model ->
-  div(
-    [class("scene"), style("transform", camera(model.player))]
-    [
-      lazy(key = "walls-{model.level.id}", render = { walls(model.level) })
-      ...model.sprites \map(sprite)
-    ]
-  )
+  div([class("scene"), style("transform", camera(model.player))]) {
+    lazy(key = "walls-{model.level.id}", render = { walls(model.level) })
+    for model.sprites | s -> sprite(s)
+  }
 }
 ```
 
