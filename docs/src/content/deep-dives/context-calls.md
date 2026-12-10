@@ -168,7 +168,10 @@ function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
   adapted to a closure over an adapter that
   holds it, drops the members it doesn't take and captures the ones it needs that the expected type doesn't pass, as
   they are where it is given. That is how `use Console(write = { s -> write(...) })` calls the outer `write`, and how a
-  builder's `try`, whose context variable no call binds, takes a continuation that prints.
+  builder's `try`, whose context variable no call binds, takes a continuation that prints. A member of an instance the
+  expected type requires at other types, the same member of the same context, is passed on rather than captured
+  (`ContextMemberKey.passedFor`): a builder's block that requires `Emit(H(#x | #y))`, given to a builder at
+  `Emit(H(Msg))`, emits into that builder, not into the builder whose block it is written in.
 - A member of a context without parameters that is generic in type variables of its own (`ret: a -> #some(a) | r`)
   is made once, at its `use`, and called at many types, so its context's layout has the values of those variables
   boxed (`IrBox`: a closure whose function returns the value), and so does the lambda a `use` binds to it. A call

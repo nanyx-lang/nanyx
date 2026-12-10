@@ -60,6 +60,18 @@ module ContextMemberKey =
             context = context' && memberName = memberName'
         | _ -> false
 
+    /// The member among `wanted`, those a function type requires, that a function value requiring `given` is called with
+    /// for its member `key`, where it is adapted to that type: `key` itself, or else the same member of the one other
+    /// instance of its context that `wanted` requires and `given` doesn't, as a block that requires
+    /// `Emit(Html(#x | #y))` is given the `emit` of `Emit(Html(Msg))` by the builder that calls it. None for a member
+    /// `wanted` has nothing for, which the adapter captures where it is made.
+    let passedFor (given: (ContextMemberKey * 'T) list) (wanted: (ContextMemberKey * 'T) list) (key: ContextMemberKey) =
+        if wanted |> List.exists (fst >> (=) key) then Some key
+        else
+            match wanted |> List.filter (fun (other, _) -> sameMember key other && not (given |> List.exists (fst >> (=) other))) with
+            | [ other, _ ] -> Some other
+            | _ -> None
+
     /// The member `memberName` of `context`, a context without parameters, by the name it declares itself under:
     /// `Console` for `c.Console`, the context an aliased import names.
     let plain (context: string) (memberName: string) =
