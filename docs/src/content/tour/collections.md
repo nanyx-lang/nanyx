@@ -159,6 +159,22 @@ println(list.length(bag.items))
 
 The standard library's `list`, `set`, `map`, `Array`, `Slice`, `seq` (`seq[1, 2, 3]` is a sequence), `Stack`, `Queue`, `Trie` and mutable collections get their literals the same way, with nothing special about them. A `fromArray` that requires a context makes the literal require it: `MStack[1, 2]` needs `Memory`, so it is written inside a `memory` block. A literal of a type with no `fromArray` is an error (NYX0257).
 
+Generic code builds a literal of its type variable by requiring the prelude's `FromArray` context of it, which every type with an attached `fromArray` has. Its associated type `item` is the type of the items, so the function below builds whichever collection it's called at:
+
+```nanyx
+def pair: [FromArray(c)] item, item -> c = { x, y ->
+  [x, y]
+}
+
+def s: Set(int) = pair(1, 2)
+def l: list(string) = pair("a", "b")
+
+println(Set.length(s))
+println(l)
+```
+
+A literal expected as a type variable without `FromArray` stays a list. See [FromArray(c)](../advanced/contexts#fromarrayc).
+
 Anything that can be iterated can be spread into a literal: a list, an array, a set, a map, a slice, a sequence, or a type of your own that attaches `loop`. A sequence is pulled when the literal is built, and spreading one whose steps need a context makes the literal need it:
 
 ```nanyx

@@ -6,6 +6,7 @@ open Nanyx.Compiler.Tests.TestSupport
 
 // Square-bracket literals of any type with a `fromArray` (#1543): `[1, 2]` where an `Array(int)` is expected, and
 // `Array[1, 2]`. NYX0257 for a type with none, NYX0258 for a spread of something that can't be iterated (#1869).
+// A literal of a type variable with `FromArray` is built through it (#1867).
 
 let private codes (source: string) =
     (Compiler.compile (normalized source)).Diagnostics |> List.map _.Code
@@ -210,3 +211,76 @@ let ``A tag the union doesn't have beside a spread in a set is a type mismatch a
     let code, _, text = onlyDiagnostic (normalized source)
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
     Assert.Equal("#exec", text)
+
+[<Fact>]
+let ``A literal of a type variable with FromArray builds whichever type the function is called at`` () =
+    let source =
+        """
+type Bag = (items: list(int))
+
+def Bag.fromArray: array(int) -> Bag = { xs -> Bag(items = list.fromArray(xs)) }
+
+def pair: [FromArray(c)] item, item -> c = { x, y -> [x, y] }
+def entries: [FromArray(c, item = (k, v))] k, v -> c = { k, v -> [k => v] }
+def around: [FromArray(c)] item, list(item) -> c = { x, xs -> [x, ...xs, x] }
+
+def s: Set(int) = pair(1, 2)
+def l: list(string) = pair("a", "b")
+def b: Bag = pair(3, 4)
+def m: Map(string, int) = entries("a", 1)
+def a: Array(int) = around(0, [1, 2])
+"""
+    let typeOf = asciiTypeIn (compileClean (normalized source))
+    Assert.Equal("item, item -> c", typeOf "pair")
+    Assert.Equal("Set(int)", typeOf "s")
+    Assert.Equal("list(string)", typeOf "l")
+    Assert.Equal("Bag", typeOf "b")
+    Assert.Equal("Map(string, int)", typeOf "m")
+    Assert.Equal("array(int)", typeOf "a")
+
+[<Fact>]
+let ``A literal of a type variable without FromArray stays a list`` () =
+    let source =
+        """
+def same: a -> a = { x -> x }
+def l = same([1, 2])
+def m = same(["a" => 1])
+"""
+    let typeOf = asciiTypeIn (compileClean (normalized source))
+    Assert.Equal("list(int)", typeOf "l")
+    Assert.Equal("Map(string, int)", typeOf "m")
+
+[<Fact>]
+let ``Requiring FromArray of a type with no fromArray is NYX0205, naming the fromArray to attach`` () =
+    let source =
+        """
+type Point = (x: int, y: int)
+
+def pair: [FromArray(c)] item, item -> c = { x, y -> [x, y] }
+
+def p: Point = pair(1, 2)
+"""
+    let code, message, text = onlyDiagnostic (normalized source)
+    Assert.Equal(DiagnosticCodes.MissingContextMembers.Code, code)
+    Assert.Contains("'Point.fromArray' is not defined", message)
+    Assert.Equal("pair", text)
+
+[<Fact>]
+let ``Items of another type than the fromArray takes are NYX0205 at the call`` () =
+    let source =
+        """
+def pair: [FromArray(c)] item, item -> c = { x, y -> [x, y] }
+
+def s: Set(int) = pair("a", "b")
+"""
+    let code, message, text = onlyDiagnostic (normalized source)
+    Assert.Equal(DiagnosticCodes.MissingContextMembers.Code, code)
+    Assert.Contains("FromArray(Set(int), item = string)", message)
+    Assert.Equal("pair", text)
+
+[<Fact>]
+let ``An item of another type than the item FromArray fixes is a type mismatch at the item`` () =
+    let source = "def ints: [FromArray(c, item = int)] int -> c = { n -> [n, \"two\"] }\n"
+    let code, _, text = onlyDiagnostic (normalized source)
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
+    Assert.Equal("\"two\"", text)

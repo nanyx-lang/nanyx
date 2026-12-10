@@ -146,3 +146,37 @@ println(shown([1..4]))
 for [1..3] | n -> println(n)
 """
     |> assertRan "[1, 2, 3, 4, 5]\n[]\n[2, 3, 4]\n3\n[2, 4, 6]\n[1, 2, 3, 4]\n1\n2\n3\n"
+
+[<Fact>]
+let ``Run - a literal of a type variable with FromArray builds the type the function is called at`` () =
+    // #1867: a set, a list, a map, a queue and a type of the program's own, from one generic function each.
+    runSource
+        """
+import nanyx/collections
+
+type Bag = (items: list(int))
+
+def Bag.fromArray: array(int) -> Bag = { xs -> Bag(items = list.fromArray(xs)) }
+
+def pair: [FromArray(c)] item, item -> c = { x, y -> [x, y] }
+def entries: [FromArray(c, item = (k, v))] k, v -> c = { k, v -> [k => v] }
+def around: [FromArray(c)] item, list(item) -> c = { x, xs -> [x, ...xs, x] }
+def none: [FromArray(c)] () -> c = { -> [] }
+
+def s: Set(int) = pair(1, 1)
+def l: list(int) = pair(2, 3)
+def b: Bag = pair(4, 5)
+def q: Queue(string) = pair("x", "y")
+def m: Map(string, int) = entries("k", 9)
+def a: Array(int) = around(0, [1, 2])
+def e: Set(string) = none()
+
+println(Set.length(s))
+println(l)
+println(b.items)
+println(Queue.toList(q))
+println(Map.at(m, "k"))
+println(a)
+println(Set.length(e))
+"""
+    |> assertRan "1\n[2, 3]\n[4, 5]\n[x, y]\n#some(9)\n[0, 1, 2, 0]\n0\n"

@@ -322,6 +322,10 @@ module MapSyntax =
 module CollectionSyntax =
     /// The function a type attaches to build a value from an array of a literal's items.
     let fromArray = "fromArray"
+    /// The prelude's context of the types a literal can build, which `fromArray` is the member of, and its function
+    /// that builds a value of a type variable through it.
+    let fromArrayContext = "FromArray"
+    let throughFromArray = "__fromArray"
     let arrayOf = "__arrayOf"
     let spread = "__spreadItems"
     /// What a spread is read as, by its operand's type: the prelude's functions that make a list of an array's elements,
@@ -421,6 +425,13 @@ module CollectionSyntax =
         | FunctionCall(name, nameSpan, [ Kind (FunctionCall(array, None, [ items ])) ]) when
             array = arrayOf && name.EndsWith($".{fromArray}") ->
             Some (name.Substring(0, name.Length - fromArray.Length - 1), nameSpan, items)
+        | _ -> None
+
+    /// A literal of a type variable with a `FromArray`, as it is read: the call of `__fromArray` with the array of its
+    /// items, and the list of them.
+    let (|ThroughFromArray|_|) (kind: ExpressionKind) =
+        match kind with
+        | FunctionCall(name, _, [ Kind (FunctionCall(array, None, [ items ])) ]) when name = throughFromArray && array = arrayOf -> Some items
         | _ -> None
 
 /// `not x`: a call to the built-in "not" with its operand.

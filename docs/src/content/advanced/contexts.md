@@ -1013,6 +1013,40 @@ A [private type](./nominal-and-protected-types#private-opaque-types) such as `Us
 
 A value whose type has no `ToString`, such as a function, a private type without a `toString`, or a structure that holds one, is an error at its hole, or at the call to a function that requires `ToString` of it, such as `println`. So is a union open to tags a caller chooses, `#x(a) | r` in a function's type, since those tags may be any: name every tag in the type, or match on the tags it names.
 
+## FromArray(c)
+
+`FromArray(c)` is the prelude's context of the types a [square-bracket literal](../tour/collections#syntax) can build. Its associated type `item` is the type of the literal's items:
+
+```nanyx fragment
+context FromArray(c) = (item: type, fromArray: array(item) -> c)
+```
+
+No type declares it. A type has one when it has an attached `fromArray`, which is [synthesized](#context-synthesis) into the context, and whose type fixes `item`: `list(int)`'s is `int`, a `Set(string)`'s `string`, and a `Map(k, v)`'s the entry `(k, v)`. A `fromArray` that requires contexts, as `Set.fromArray` requires `Eq` and `Hash` of its elements, makes the instance require them.
+
+A literal whose type is known calls the type's `fromArray` itself. A literal expected as a type variable is built through `FromArray` when the function requires it of that variable, so generic code can build whichever collection it's called at:
+
+```nanyx
+type Bag = (items: list(int))
+
+def Bag.fromArray: array(int) -> Bag = { xs ->
+  Bag(items = list.fromArray(xs))
+}
+
+def pair: [FromArray(c)] item, item -> c = { x, y ->
+  [x, y]
+}
+
+def s: Set(int) = pair(1, 2)
+def l: list(int) = pair(3, 4)
+def b: Bag = pair(5, 6)
+
+println(Set.length(s))
+println(l)
+println(b.items)
+```
+
+A function that needs the items to be of one type fixes `item`, as in `[FromArray(c, item = int)]`. Without `FromArray` of it, a literal expected as a type variable stays a list. Calling `pair` at a type with no `fromArray` is NYX0205, which names the `fromArray` to attach, and so is calling it with items of another type than the `fromArray` takes: `def s: Set(int) = pair("a", "b")`.
+
 ## Typed(a)
 
 `Typed(a)` is the prelude's context for the type `a` as a value: its one member, `typeOf`, is a [type argument](../tour/functions#type-arguments) of type `Type(a)`. Every type has the compiler's own instance, nominal types of other modules too, so a function that is given a value of type `a` can require `Typed(a)` and pass `typeOf` on wherever `type a` is expected, and its callers pass nothing more. A function generic in `a` requires `Typed(a)` to pass it on, as it would any context.
