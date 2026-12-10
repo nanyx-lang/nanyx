@@ -14,6 +14,7 @@ open Transpiler.Wasm.Backend
 open Transpiler.Wasm.FunctionTable
 open Transpiler.Wasm.CodeGenContextParameters
 open Transpiler.Wasm.CodeGenLowering
+open Transpiler.Wasm.CodeGenCoreIr
 
 /// A module of just the allocator, exporting `alloc`, `free` and the memory, so that tests can drive it directly. With
 /// `CheckMemory`, it is the checked allocator, and exports `retain`, `release` and the counters too; a failed check
@@ -55,108 +56,6 @@ let coveragePoints (files: string list) (typed: TypedModule) (parsed: Parser.Pro
     let files = Set.ofList files
     let built = snd (foreignFunctions typed)
     Coverage.pointsIn files (allExprTypesOf typed) built |> Coverage.withSource files built parsed
-
-/// The module's functions inlined, cut down to what the program can run, and reference counted, with the names of the
-/// owning entries kept (see `CoreIrClosureEntries`).
-let private optimised (options: WasmOptions) (cachedNames: Set<string>) (exported: string list) (definitionFunctions: CoreIr.Function list) (startFunction: CoreIr.Function option) =
-    // Inlining, over the whole module at once, since a function is inlined as it is once calls are inlined into it.
-    let definitionFunctions, startFunction =
-        if options.Inline then
-            let inlined = CoreIrInline.inlineCalls (startFunction |> Option.map _.Name) exported cachedNames (definitionFunctions @ Option.toList startFunction)
-            List.take definitionFunctions.Length inlined, startFunction |> Option.map (fun _ -> List.last inlined)
-        else definitionFunctions, startFunction
-
-    // A second version of each function that gives a tag with a payload, for the calls that take it apart at once (see
-    // `CoreIrTagReturns`), but not of a function that can stop, nor of a cached value's.
-    let definitionFunctions, startFunction =
-        if options.Inline then
-            let machines = CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName (definitionFunctions @ Option.toList startFunction)
-            CoreIrTagReturns.split (machines + cachedNames) definitionFunctions startFunction
-        else definitionFunctions, startFunction
-
-    // Only what the program can run (see `CoreIrReach`): a function inlined wherever it is called is not reached.
-    let startFunction = startFunction |> Option.map CoreIrReach.withoutUnreadClosures
-    let definitionFunctions =
-        definitionFunctions |> List.map CoreIrReach.withoutUnreadClosures |> CoreIrReach.reachedFrom startFunction exported
-
-    // The regions of blocks that nothing can put an object on (see `CoreIrUnusedRegions`).
-    let definitionFunctions, startFunction =
-        let all = CoreIrUnusedRegions.withoutUnused (definitionFunctions @ Option.toList startFunction)
-        List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all)
-
-    // Reference counting, inserted over the whole module at once, since which parameters a function owns depends on
-    // the functions it calls; then drop specialisation and reuse. Each function a closure is over gets its owning entry
-    // first, and keeps it only if something can call it (see `CoreIrClosureEntries`).
-    let closureTargets = CoreIrClosureEntries.targets (definitionFunctions @ Option.toList startFunction)
-    let owningEntries = closureTargets |> Set.map CoreIrClosureEntries.owningName
-    // How each function uses its parameters, which a probe reads too (see `CoreIrEmit.EmitContext.TakesOver`).
-    let definitions =
-        CoreIrClosureEntries.withOwningEntries closureTargets (CoreIrClosureEntries.memberCounts (definitionFunctions @ Option.toList startFunction)) definitionFunctions
-    // A record built from the fields of one that dies there takes the one apart, to reuse its block (#2209).
-    let all = CoreIrReuseFields.rewrite (definitions @ Option.toList startFunction)
-    let ownership = CoreIrCounting.inferOwnership all
-    let counted = CoreIrCounting.insert ownership all |> CoreIrReuse.insert
-    let start = startFunction |> Option.map (fun _ -> List.last counted)
-    let definitionFunctions = CoreIrClosureEntries.withoutUncalled owningEntries (Option.toList start) (List.take definitions.Length counted)
-    definitionFunctions, start, owningEntries, ownership
-
-/// The functions the module's own functions need beside the runtime's, as WebAssembly text.
-type private SupportFunctions =
-    { Drops: string
-      Equalities: string
-      Orderings: string
-      Hashes: string
-      Arrays: string
-      /// The types an equality, ordering or hash function is made for.
-      Compared: CoreIr.IrType list }
-
-/// The support functions `functions` need, with the runtime helpers they call added to `usedHelpers`.
-let private supportFunctions
-    (functions: CoreIr.Function list)
-    (tagIdMap: Map<string, int>)
-    (functionTable: FunctionTable)
-    (usedHelpers: System.Collections.Generic.HashSet<string>)
-    : SupportFunctions =
-    // A drop and a dup function for each type on the heap the functions above use, a function for what each of their
-    // closures captures, `++` for each list of elements on the heap, and a promote function for each type a value of is
-    // stored where it may outlive its `memory` block. A tag no function names has no cells to drop.
-    let drops, promoted = CoreIrDrop.collect functions, CoreIrPromotion.collect functions
-    let renderedDrops = CoreIrDrop.render (fun name -> tagIdMap |> Map.tryFind name) drops @ CoreIrPromotion.render (fun name -> tagIdMap |> Map.tryFind name) promoted |> String.concat "\n\n"
-    for helper in CoreIrDrop.helpersUsed drops @ CoreIrPromotion.helpersUsed promoted do
-        usedHelpers.Add helper |> ignore
-    if drops.Types |> List.exists (function CoreIr.IrFunction _ | CoreIr.IrBox -> true | _ -> false) then
-        functionTable.IndirectSignatures.Add([ "i32" ], "i32") |> ignore
-
-    // An equality function for each record, list and union of tags `==` compares, and for each of their parts that
-    // needs one.
-    let equalityTypes = CoreIrEquality.collect functions
-    let renderedEqualities = CoreIrEquality.render (fun name -> tagIdMap |> Map.tryFind name) equalityTypes |> String.concat "\n\n"
-    for helper in CoreIrEquality.helpersUsed equalityTypes do
-        usedHelpers.Add helper |> ignore
-
-    // An ordering function for each type the ordering intrinsic or an operator orders, and for each of its parts.
-    let orderingTypes = CoreIrOrdering.collect functions
-    let renderedOrderings = CoreIrOrdering.render (fun name -> tagIdMap |> Map.tryFind name) orderingTypes |> String.concat "\n\n"
-    for helper in CoreIrOrdering.helpersUsed orderingTypes do
-        usedHelpers.Add helper |> ignore
-
-    // A hash function for each type the hash intrinsic hashes, and for each of its parts.
-    let hashingTypes = CoreIrHashing.collect functions
-    let renderedHashes = CoreIrHashing.render (fun name -> tagIdMap |> Map.tryFind name) hashingTypes |> String.concat "\n\n"
-    for helper in CoreIrHashing.helpersUsed hashingTypes do
-        usedHelpers.Add helper |> ignore
-
-    // A function that makes an array from a list, and one that makes a list from an array, for each type of element.
-    let arrayElements = CoreIrArrays.collect functions
-    let renderedArrays = CoreIrArrays.render arrayElements |> String.concat "\n\n"
-    for helper in CoreIrArrays.helpersUsed arrayElements do
-        usedHelpers.Add helper |> ignore
-    { Drops = renderedDrops
-      Equalities = renderedEqualities
-      Orderings = renderedOrderings
-      Hashes = renderedHashes
-      Arrays = renderedArrays
-      Compared = equalityTypes @ orderingTypes @ hashingTypes }
 
 /// `typed` as WebAssembly text compiled with `options`, and the functions it was compiled into.
 /// The module lowered to the core IR, before it is optimised: its definitions, the functions they lowered to, the start

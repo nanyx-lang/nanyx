@@ -29,7 +29,7 @@ not known is passed as a closure over the wrapper of a function, and called with
 A top-level function that requires contexts can be passed as a value where they are all available, as in
 `[1, 2] \list.map(println)` or `apply(say, "hi")`. Its value's type requires its contexts without parameters, such as
 `Console`, those a def that doesn't write its type was inferred to require among them (`carryPlainContexts` in
-`CodeGen.fs`), and each call passes their members, as it does to any function value whose type requires contexts
+`CodeGenContexts.fs`), and each call passes their members, as it does to any function value whose type requires contexts
 ([#836](https://github.com/nanyx-lang/nanyx/issues/836), see [below](#function-values-that-require-contexts)). It is
 passed as a closure over its wrapper
 that takes those members after its other parameters and captures the members of its parameterised contexts, found
