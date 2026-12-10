@@ -52,7 +52,7 @@ def main = {
     |> assertRan "[] [] []\n[ab] [abab] [abcabcabcabcabcabcabc]\n[é€é€é€]\n500005\n"
 
 [<Fact>]
-let ``Run - string.padStart and padEnd pad to the width, a byte count, and leave a string as wide as it unchanged`` () =
+let ``Run - string.padStart and padEnd pad to the width, a count of characters, and leave a string as wide as it unchanged`` () =
     let source =
         normalized """import nanyx/string
 
@@ -68,16 +68,17 @@ def main = {
 }
 """
     runSource source
-    |> assertRan "[007] [700]\n[xyzxyab] [abxyzxy]\n[long] [long]\n[ab] [---]\n[€€é] [ééé]\n5\n100000\n"
+    |> assertRan "[007] [700]\n[xyzxyab] [abxyzxy]\n[long] [long]\n[ab] [---]\n[€€€€€€€é] [éééééé]\n17\n100000\n"
 
 [<Fact>]
-let ``Run - padding with a multi-byte fill leaves out a character that doesn't fit, so the result is well-formed`` () =
-    // It cut the fill at the width, mid-character, which left a string that isn't UTF-8 (#3893).
+let ``Run - padding with a multi-byte fill counts its characters and cuts it at one, so the result is well-formed`` () =
+    // It cut the fill at the width, mid-character, which left a string that isn't UTF-8 (#3893); then it counted the
+    // width in bytes, so the result came out short (#3878).
     let source =
         normalized """def padded = [
   "5" \padStart(width = 4, fill = "£"),
   "5" \padEnd(width = 4, fill = "£"),
-  "5" \padStart(width = 5, fill = "£"),
+  "5" \padStart(width = 3, fill = "£"),
   "x" \padStart(width = 3, fill = "€"),
   "x" \padEnd(width = 6, fill = "a€")
 ]
@@ -86,7 +87,7 @@ for padded | p -> println("{p \toUtf8} {string.fromUtf8(p \toUtf8)}")
 """
     runSource source
     |> assertRan
-        "[194, 163, 53] #some(£5)\n[53, 194, 163] #some(5£)\n[194, 163, 194, 163, 53] #some(££5)\n[120] #some(x)\n[120, 97, 226, 130, 172, 97] #some(xa€a)\n"
+        "[194, 163, 194, 163, 194, 163, 53] #some(£££5)\n[53, 194, 163, 194, 163, 194, 163] #some(5£££)\n[194, 163, 194, 163, 53] #some(££5)\n[226, 130, 172, 226, 130, 172, 120] #some(€€x)\n[120, 97, 226, 130, 172, 97, 226, 130, 172, 97] #some(xa€a€a)\n"
 
 [<Fact>]
 let ``Run - string.reverse turns characters of one to four bytes around, each whole`` () =
