@@ -241,7 +241,9 @@ name, so that each row keeps as many as any test.
 `TestBuild.assemble` compiles the root, then `WasmBinary.withTests` adds a custom section, `nanyx.tests`, that lists
 each test at its index: its module, its name, and its file, line and column, each from 1, the file named as a crash's
 place names it, its flags, and for a row of a test marked `#cases` (flag 8), its number and values. The runtime reads it
-with `TestTable.read`, to choose tests by name and to say where each is.
+with `TestTable.read`, to choose tests by name and to say where each is. What the backend can't compile is the
+diagnostic `assemble` gives back instead, at its place, a doc test's mapped back to its comment, which `nanyx test`
+reports and stops at.
 
 # Tests in doc comments
 
@@ -283,7 +285,7 @@ a doc test's own frame in a stack as the test.
 
 A script has no package, and nothing imports it, so its examples see all its definitions, as its other tests do.
 `Script.testBuild` compiles it with them, from the text `DocTests.ofScript` makes: the script's lines as they are, then
-its blocks as tests of its own, after it, at a path beside it with `#docs` after its name, `adder#docs.nyx`, which the
+the imports at the top of its blocks, then its blocks as tests of its own, after it, at a path beside it with `#docs` after its name, `adder#docs.nyx`, which the
 root imports by its path. A path import finds a generated file as it finds one on disk (`FileImports.resolvePath`), and
 the root may import a script by its path though it declares a module (`Library`'s check of a test root's imports), so a
 script that declares one runs its tests too. Its lines keep their places, so mapping them back is the identity, and its
