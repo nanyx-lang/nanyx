@@ -156,9 +156,11 @@ let private argTypesFromExpected (state: InferState) (span: SourceSpan) (args: (
 /// inferring it did before it failed is dropped. The smallest expression that fails is the one recorded: one whose
 /// parts check but that does not itself (a call with the wrong number of arguments) is recorded whole.
 let rec internal inferExpr (env: TypeEnv) (state: InferState) (expr: Expression) : Result<TypedExpr * InferState, Diagnostic list> =
-    match state.Inferred |> Map.tryFind expr.Id with
-    | Some typed -> Ok (typed, { state with Inferred = state.Inferred |> Map.remove expr.Id })
-    | None ->
+    match state.Inferred |> Map.tryFind expr.Id, state.CollectPositions |> Map.tryFind expr.Id with
+    | Some typed, _ -> Ok (typed, { state with Inferred = state.Inferred |> Map.remove expr.Id })
+    // A statement of a lambda given a context with a `#collect` member (see `CollectStatements`).
+    | None, Some memberName -> CollectStatements.infer inferExpr env state expr memberName
+    | None, None ->
     let outer = state.Origin
     let origin = if SourceSpan.isNone expr.Span then outer else expr.Span
     // A square-bracket literal checked against a type with a `fromArray` builds it, wherever the type it is checked
@@ -909,6 +911,11 @@ and internal inferDefValue (env: TypeEnv) (state: InferState) (expr: Expression)
         let state =
             match annotation.ExpectedReturn, DefAnnotations.writtenReturn annotation with
             | Some expectedReturn, Some written -> noteAnnotation body.Span written expectedReturn state
+            | _ -> state
+        // A signature that requires a context with a `#collect` member collects the lambda's statements.
+        let state =
+            match annotation.Contexts, annotation.ExpectedReturn with
+            | Some contexts, Some result -> CollectStatements.markDef contexts result expr state
             | _ -> state
         inferLambdaWithExpected env state expr args body annotation.ExpectedInput annotation.ExpectedReturn
     | _ ->

@@ -317,6 +317,9 @@ module DiagnosticCodes =
     /// `map` or `set` written for `Map` or `Set`, in a type or before a dot: a warning for now, to be an error once the
     /// published packages that write them are republished (#3920, #4063).
     let FormerCollectionName = code 339 "Map or set type written by its former name" Severity.Warning
+    /// A statement a builder's block would collect, through a `#collect` member, whose type nothing has settled where it
+    /// is checked, so whether it is `()`, which is not collected, is not known (see `CollectStatements`).
+    let UncollectableStatement = code 340 "Statement whose type isn't known where a block collects it" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -357,7 +360,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; FormerSizedNumberName; FormerCollectionName
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; FormerSizedNumberName; FormerCollectionName; UncollectableStatement
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

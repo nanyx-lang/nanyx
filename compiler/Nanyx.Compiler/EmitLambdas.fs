@@ -50,5 +50,5 @@ module internal EmitLambdas =
             firstYield lambdaBody
             |> Option.map (fun span ->
                 Diagnostics.at DiagnosticCodes.TypeMismatch span
-                    "This `yield` makes the lambda a lazy sequence, but it is given where a function that calls `emit` is expected, as a builder such as `list.select` or `list.build` takes: write `emit(x)` for `yield x`")
+                    "This `yield` makes the lambda a lazy sequence, but it is given where a function that calls `emit` is expected, as a builder such as `list.select` or `list.build` takes: write `x`, or `emit(x)`, for `yield x`")
         else None

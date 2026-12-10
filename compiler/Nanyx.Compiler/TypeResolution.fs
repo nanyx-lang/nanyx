@@ -1052,7 +1052,7 @@ let private finishTypeDef (originalTypeVars: Map<TypeVarKey, TyVar>) (setup: Typ
           Symbol = symbol
           Members = members
           Doc = ""
-          FieldAttributes = if isContextDef modifiers then Map.empty else fieldAttributesOf body
+          FieldAttributes = fieldAttributesOf body
           FieldDefaults = if isContextDef modifiers then Map.empty else fieldDefaultsOf name body
           DefaultTexts = if isContextDef modifiers then Map.empty else defaultTextsOf body next.DefaultTexts
           OptionalFields = if isContextDef modifiers then Set.empty else optionalFieldsOf body

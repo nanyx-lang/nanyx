@@ -382,6 +382,7 @@
     <Compile Include="Features\Workflows\SequenceTests.fs" />
     <Compile Include="Features\Workflows\SequenceForTests.fs" />
     <Compile Include="Features\Workflows\YieldGivenToEmitterTests.fs" />
+    <Compile Include="Features\Workflows\CollectStatementTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

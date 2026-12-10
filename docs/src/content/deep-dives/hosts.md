@@ -89,7 +89,7 @@ flowchart TD
   as an ambient context, because the host's prelude brings `Console`'s names in. A def that infers an ambient context takes its
   members as a def that writes it does: `InferModule` adds the contexts it inferred to the def's annotation for the
   backend (`[Console]` on its own, or after the parameterised contexts it was given), and the backend gives a function
-  named as a value the contexts without parameters it requires (`CodeGen.carryPlainContexts`), so `run(main)` passes
+  named as a value the contexts without parameters it requires (`CodeGenContexts.carryPlainContexts`), so `run(main)` passes
   `main` its members rather than closing it over the module that declares `Console`. Nothing wires `Console` to the entry by name.
 - **Scripts run under the host.** A module without an `@entry` whose top level has statements is a script, and its
   statements are its entry point: `Scripts.asEntry` makes them the body of a lambda, followed by `()`, and appends

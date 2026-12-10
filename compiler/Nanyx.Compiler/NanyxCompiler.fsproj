@@ -98,6 +98,7 @@
     <Compile Include="DimensionSignatures.fs" />
     <Compile Include="BoundSignatures.fs" />
     <Compile Include="EmitLambdas.fs" />
+    <Compile Include="CollectStatements.fs" />
     <Compile Include="ProtectedShapes.fs" />
     <Compile Include="DuplicateFields.fs" />
     <Compile Include="ContextSeparators.fs" />

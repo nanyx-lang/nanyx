@@ -295,8 +295,27 @@ waits to be pulled, `emit` hands the value over and runs on. `seq { ... }` and t
 at the first value, keep taking a sequence. Nothing else about `Emit` is special: a function that requires it can be
 passed around and called through other functions, and a user's own `use Emit(int)(emit = ...) in ...` handles it. A
 lambda that yields given where a builder's function is expected would be a mismatch between a sequence's record and
-`()`; the checker reports it at the lambda's first `yield` instead, saying to write `emit(x)` (`EmitLambdas`, called
-from `InferCalls` before the lambda is inferred against its parameter, #2571).
+`()`; the checker reports it at the lambda's first `yield` instead, saying to write `x` or `emit(x)` (`EmitLambdas`,
+called from `InferCalls` before the lambda is inferred against its parameter, #2571).
+
+## Collected statements
+
+`emit` is a `#collect` keyword (#4081), so a builder's block can write `x` for `emit(x)`
+([Collecting statements](../advanced/workflows#collecting-statements)). The checker does it, in `CollectStatements`,
+because whether a statement is collected depends on its type. `Contexts.extendEnvForLambdaArgument`, which gives a
+lambda the contexts its expected type requires, marks the lambda's statements when one of those contexts has a member
+its declaration marks `#collect` (`TypeDefInfo.FieldAttributes`) and the lambda gives back `()`, and
+`Infer.inferDefValue` does the same for the lambda of a def whose signature requires such a context
+(`CollectStatements.markDef`): the block's expression statements, its last included,
+and those of the `for` and `while` bodies and the `if` and `match` branches within them, but not those of another
+lambda (`InferState.CollectPositions`). `inferExpr` hands a marked statement to `CollectStatements.infer`, which infers
+it, then looks at its type. `()`, the bottom type and the error type leave it as it is; a variable nothing has settled
+is NYX0340, unless a signature writes it or it is a number literal's; anything else makes a call of the member with a
+node of its own, `emit(x)`, which is inferred with the statement's typed result taken from `InferState.Inferred`, so
+the statement is inferred once. The call is recorded by the statement's node (`InferState.Collected`), and
+`CollectStatements.writeCollected` puts it in the statement's place in the tree the backend reads, after
+`ExpressionRewrites.writeAsRead`. The linters ask `isCollected` of a statement, so `unusedResults` and
+`uselessExpressions` leave it alone.
 
 # What a step costs
 

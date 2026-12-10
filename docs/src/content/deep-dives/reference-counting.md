@@ -45,7 +45,7 @@ The compiler does this on its core IR, the program as it is just before it becom
 
 ```mermaid
 flowchart TD
-  lowered(["Each function's core IR, inlined<br/>(CodeGen.optimised)"]) --> entries["An owning entry for each closure<br/>(CoreIrClosureEntries.withOwningEntries)"]
+  lowered(["Each function's core IR, inlined<br/>(CodeGenCoreIr.optimised)"]) --> entries["An owning entry for each closure<br/>(CoreIrClosureEntries.withOwningEntries)"]
   entries --> fields["Records rebuilt from their fields<br/>(CoreIrReuseFields.rewrite)"]
   fields --> ownership["Which parameters each function owns<br/>(CoreIrCounting.inferOwnership)"]
   ownership --> counts["dup and drop at each use<br/>(CoreIrCounting.insert)"]
