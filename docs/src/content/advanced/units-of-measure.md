@@ -186,7 +186,7 @@ the field with its type left out is inferred to be one of these:
 ```nanyx
 type Request = (url: string, timeout: Time)
 
-def describe = { r: Request -> "{r.url} times out after {r.timeout}" }
+def describe = { (r: Request) -> "{r.url} times out after {r.timeout}" }
 
 println(describe(Request(url = "a", timeout = 3s)))
 -- a times out after 3s
