@@ -184,6 +184,13 @@ def numbers: list(int) = items
 def words: list(string) = items
 ```
 
+A record's field that is such a list takes the type of the list `with` updates it to:
+
+```nanyx
+def holder = (xs = [], n = 0) -- (xs: list(undefined), n: int)
+def counted = holder with (xs = [1]) -- (xs: list(int), n: int)
+```
+
 A tag whose payload is `undefined`, such as the `#some` of a `list(undefined)`'s head, has no values, so the type
 leaves it out and a match needs no arm for it. An arm for it still checks, since it is only code that can't run, as code
 after a `crash` is; the [official linter](../standard-tools/official-linter#arm-for-a-tag-that-holds-undefined) points
