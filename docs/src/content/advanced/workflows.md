@@ -236,12 +236,12 @@ def lines: [c] ([c, Lines] () -> ()) -> list(string) = { block ->
   }
 }
 
-println(
-  lines({
-    "one"
-    "two"
-  })
-) -- [one, two]
+def both = lines {
+  "one"
+  "two"
+}
+
+println(both) -- [one, two]
 ```
 
 The official linter's `unusedResults` and `uselessExpressions` rules leave a collected statement alone: its value isn't

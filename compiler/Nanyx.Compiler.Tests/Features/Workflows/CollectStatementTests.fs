@@ -35,7 +35,7 @@ let ``A statement of type () is not collected, and an emit beside collected stat
   }
 }
 """
-    Assert.Equal("[Console] () -> list(string)", asciiTypeIn (compileClean source) "xs")
+    Assert.Equal("() -> list(string)", asciiTypeIn (compileClean source) "xs")
 
 [<Fact>]
 let ``The statements of a loop's body and of an if's and a match's branches are collected`` () =
@@ -50,7 +50,7 @@ let ``The statements of a loop's body and of an if's and a match's branches are 
   }
 }
 """
-    Assert.Equal("(bool, int) -> list(string)", asciiTypeIn (compileClean source) "xs")
+    Assert.Equal("bool, int -> list(string)", asciiTypeIn (compileClean source) "xs")
 
 [<Fact>]
 let ``A lambda given a builder's function collects what it is given for`` () =

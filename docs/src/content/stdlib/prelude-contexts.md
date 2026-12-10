@@ -375,4 +375,8 @@ every value at once, such as [`list.build`](prelude-lists#listbuild) and [`list.
 if x > 0 then emit(x) }` keeps the positive ones. A handler of your own is a `use`: `use Emit(int)(emit
 = { x -> println(x) }) in walk(tree)` prints each value `walk` emits.
 
+`emit` is a `#collect` keyword: in a lambda given `Emit`, each statement whose value is not `()` is
+emitted without writing `emit`, so `list.build { 1; 2 }` is `[1, 2]`, and `xs \list.select { x ->
+if x > 0 then x }` keeps the positive ones.
+
 <!-- End of the generated reference. -->

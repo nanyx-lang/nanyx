@@ -62,6 +62,11 @@ module internal CollectStatements =
         Diagnostics.at DiagnosticCodes.UncollectableStatement statement.Span
             $"This block collects each statement whose value is not `()` with '{memberName}', but nothing says yet what this one's type is: write `{memberName}(...)` to collect it, or give it a type"
 
+    /// Whether `var` is, so far, a type variable a signature in scope writes, as `a` in `def f: a -> list(a)`, which the
+    /// constraints may have resolved to a variable of their own.
+    let private writes (state: InferState) (var: TyVar) =
+        state.TypeVars |> Map.exists (fun _ written -> resolveSoFar state (TyVar written) = TyVar var)
+
     /// `statement`, marked to be collected through `memberName`, inferred by `inferExpr`: as it is, if its value is `()`,
     /// never comes or failed to check, else as the call of the member with it. A type variable a signature writes is a
     /// type, whose values are collected, and so is a number's whose type the code around it settles later (see
@@ -76,11 +81,10 @@ module internal CollectStatements =
         let state = { state with CollectPositions = state.CollectPositions |> Map.remove statement.Id }
         inferExpr env state statement
         |> Result.bind (fun (typed, next) ->
-            let written = next.TypeVars |> Map.values |> Set.ofSeq
             match Unifier.unalias (resolveSoFar next typed.Type) with
             | TyPrimitive "unit" -> Ok (typed, next)
             | ty when Unifier.isError ty || Unifier.isBottom ty -> Ok (typed, next)
-            | TyVar var when not (written.Contains var || NumericLiterals.isUnsettledVar next var) ->
+            | TyVar ({ Name = None } as var) when not (writes next var || NumericLiterals.isUnsettledVar next var) ->
                 Ok (mkTypedExpr statement Unifier.errorType None None None,
                     { next with FailedExprs = (statement.Id, [ unknownTypeError statement memberName ]) :: next.FailedExprs })
             | _ ->
