@@ -12,10 +12,10 @@ release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/re
 
 *10 December 2026*
 
-The sized number types and the map and set types get their spelled-out names, `Int8` … `UInt64`, `Float32`,
-`Float64`, `Map` and `Set`, with the old names a warning for now. Generic code can build square-bracket literals, a
-string can be walked by its graphemes, and programs get smaller and faster: strings build with fewer allocations,
-matches test their arms with less code, and functions nothing calls are left out.
+The sized number types and the map and set types get their spelled-out names, `Int8` … `UInt64`, `Float32`, `Float64`,
+`Map` and `Set`, with the old names a warning for now. Builder blocks collect the statements written in them, generic
+code can build square-bracket literals, a string can be walked by its graphemes, and programs get smaller and faster:
+strings build with fewer allocations, matches test their arms with less code, and functions nothing calls are left out.
 
 **Language**
 
@@ -32,6 +32,10 @@ matches test their arms with less code, and functions nothing calls are left out
 - A function can build a square-bracket literal of a type variable by requiring the new prelude context
   `FromArray(c)`, so generic code can build whichever collection it is called at
   ([FromArray](../advanced/contexts#fromarrayc)).
+- A builder's block can give its items by writing them: `list.build { 1; 2 }` is `[1, 2]`, through the new `#collect`
+  keyword kind that the prelude's `emit` has ([Collecting statements](../advanced/workflows#collecting-statements)).
+- A context can declare a member of kind `context`, a list of contexts its members require, which each instance fixes
+  as it fixes an associated type ([Associated contexts](../advanced/contexts#associated-contexts)).
 - A lambda that uses a parameterised context carries it in its type, as it does a plain context, so it can no longer
   take a `memory` block's cell or a scoped context out of its scope ([Contexts](../advanced/contexts)).
 - A lazy value that refers to itself is
@@ -40,6 +44,8 @@ matches test their arms with less code, and functions nothing calls are left out
 
 **Standard library**
 
+- `nanyx.html`'s elements take a block of their children rather than a list, `div([]) { h1([]) { text("Hi") } }`.
+  **This breaks code** that passes them a list ([html](../stdlib/html)).
 - `Grapheme` and `string.graphemes` walk a string's graphemes once ([string: graphemes](../stdlib/string-graphemes)).
 - `Offset` has a new member, `stepsWithin`, so an interval's steps are counted to its end and never work out a value
   past it: `(0..int.maxValue) \Interval.by(int.maxValue // 2)` no longer overflows.
@@ -69,6 +75,8 @@ matches test their arms with less code, and functions nothing calls are left out
 
 **Fixes**
 
+- A builder's block inside another builder's block no longer emits into the outer builder when its type is smaller
+  than the inner builder's.
 - Calls through a context variable to a parameterised context, and an inner lambda's `use` of an instance its def
   names, compile rather than failing with `NYX0301`.
 
