@@ -84,16 +84,45 @@ let rec private withoutOpenRests (ty: Ty) =
     | TyRecursive(body, args) -> TyRecursive(body, List.map withoutOpenRests args)
     | _ -> Ty.map withoutOpenRests ty
 
+/// The contexts without parameters `memberTy`, a context member's type where it is passed, requires: those its declared
+/// type writes, and those an associated context it names stands for there (`first: [effect] c -> int`, see
+/// `NyxCompiler.AssociatedContexts`). A member's own context variable, as `loop`'s `k`, is bound by no call, so it adds
+/// none.
+let private plainContextsOf (memberTy: Ty option) : Ty list =
+    match memberTy |> Option.map Unifier.unalias with
+    | Some (TyFunc(_, _, contexts)) -> FunctionContexts.flatten contexts |> List.filter (function FunctionContexts.PlainContext _ -> true | _ -> false)
+    | _ -> []
+
+/// Whether the definition `wrapped` requires contexts: it declares some, or its type has context variables.
+let private requiresContexts (input: LowerInput) (wrapped: string) =
+    input.ContextParameters.ContainsKey wrapped
+    || input.DefinitionTypes |> Map.tryFind wrapped |> Option.exists (FunctionContexts.variablesIn >> Map.isEmpty >> not)
+
+/// Whether a closure over `wrapper` as a context member of type `memberTy` passes its callers' members on to the
+/// definition it wraps: the definition requires contexts that the member's type requires too, so a direct call, which
+/// passes none, would not do (see `wrappedAt`).
+let passesMembersOn (input: LowerInput) (wrapper: string) (memberTy: Ty option) =
+    requiresContexts input (wrappedOf input wrapper) && not (plainContextsOf memberTy).IsEmpty
+
 /// The top-level function that `wrapper` wraps, and the type a closure over the wrapper is at as a context member of
-/// type `memberTy`: the function's own type, or, for a generic function, `memberTy`.
+/// type `memberTy`: the function's own type, or, for a generic function, `memberTy`. A definition that requires
+/// contexts the member's type requires too is passed their members by the member's callers, as a function value is, so
+/// the closure is at a type that requires them; one that declares others would need them found where the instance is.
 let wrappedAt (input: LowerInput) (wrapper: string) (memberTy: Ty option) : string * Ty =
     let wrapped = wrappedOf input wrapper
-
-    // A member that requires contexts of its own would need them found where the instance is.
-    if input.ContextParameters.ContainsKey wrapped then cannot $"a context member '{wrapped}', which requires contexts"
+    let passed = plainContextsOf memberTy
+    let passedNames = passed |> List.choose (function FunctionContexts.PlainContext name -> Some name | _ -> None) |> Set.ofList
+    match input.ContextParameters |> Map.tryFind wrapped with
+    | Some (parameters, _) when not (parameters |> List.forall (fun parameter -> match parameter.Key with PlainMember(context, _) -> passedNames.Contains context | _ -> false)) ->
+        cannot $"a context member '{wrapped}', which requires contexts"
+    | _ -> ()
+    let carrying (ty: Ty) =
+        match Unifier.unalias ty with
+        | TyFunc(input', output, own) when requiresContexts input wrapped && not passed.IsEmpty -> TyFunc(input', output, own @ passed |> List.distinct)
+        | _ -> ty
     match input.DefinitionTypes |> Map.tryFind wrapped, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
-    | Some ty, _ when (freeVars ty).IsEmpty -> wrapped, ty
-    | Some _, Some ty -> wrapped, ty
+    | Some ty, _ when (freeVars ty).IsEmpty -> wrapped, carrying ty
+    | Some _, Some ty -> wrapped, carrying ty
     | _ -> cannot $"passing the generic function '{wrapped}' as a context member"
 
 /// The type arguments of the wrapper a closure over the known function `wrapped` at `at` calls: none when `wrapped` is
@@ -117,6 +146,9 @@ let knownAmong (input: LowerInput) (parameters: ContextParameter list) (argument
     List.zip3 parameters arguments memberTys
     |> List.choose (fun (parameter, argument, memberTy) ->
         match argument with
+        // A definition its callers pass members on to is called through its wrapper (see `wrappedAt`): a direct call
+        // would be given none.
+        | ClosureOverWrapper wrapper when passesMembersOn input wrapper memberTy -> None
         | ClosureOverWrapper wrapper ->
             let wrapped, at = wrappedAt input wrapper memberTy
             Some (parameter.Key, KnownFunction(wrapper, wrapped, at))

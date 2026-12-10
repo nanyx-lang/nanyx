@@ -360,6 +360,32 @@ inference gives it (`ContextInference.annotation`), which writes a nominal type'
 `[Eq(a)] Obj(a), Obj(a) -> bool`: `Obj` alone would be read at the type's own parameters, which an imported type
 numbers by its own module, as the caller numbers its variables ([#2695](https://github.com/nanyx-lang/nanyx/issues/2695)).
 
+### Associated contexts
+
+An [associated context](../advanced/contexts#associated-contexts), a member of kind `context`, is one of those last
+parameters too (`TypeDefModifier.AssociatedContexts`, `TypeDefInfo.AssociatedContexts`), a context variable where the
+members write it. `AssociatedTypes.fs` reads `effect` in a context list as that variable, and a function type that requires
+the context and names the variable nowhere else, in its list, its inner type or by fixing it, has it added to its own
+contexts (`withUnwritten`), so a call requires what the instance requires. A list written as a context's argument,
+`effect = [Console]`, is a union of those contexts, as a context variable is solved to one (`WrittenContexts.argument`);
+`[]` is `undefined`, so a call doesn't read it as an argument that never gives a value
+(`AssociatedContexts.typeArguments`).
+
+An instance built from attached definitions fixes it as everything its definitions require in its place
+(`AssociatedContexts`, called from `ContextInstances.synthesizeInstance`). The members are read with a variable of their
+own at the associated context, and each member that writes it gets one of its own, which matching its definition solves
+to the definition's context variables there; what the definition writes is added, as worked out for an instance's other
+contexts (`beyondMember`, [#3997](https://github.com/nanyx-lang/nanyx/issues/3997)). Their union is the associated context:
+the call's variable is solved to it, and a list the signature fixes must have room for it (NYX0269). The members are then
+taken to declare the union, so none of it is also required where the instance is found.
+
+The backend binds the variable at each call from `TypedModule.AssociatedArguments`, by the name the callee's signature
+gives it, which `LowerInput.AssociatedContextVariables` lists, so the callee is specialised on the members of the contexts
+it stands for (`CoreIrLowerCallee.contextVariables`). A member whose definition requires the contexts its type requires there,
+written as `Loud.second: [Console] Loud -> int` or through a context variable as `Stream.first: [k] ([k] Stream) -> int`, is a
+closure over the definition's wrapper at a type that requires them, so its callers pass their members on to it, as to a
+function value; it is not called as a known member, which would pass none (`CoreIrLowerKnown.wrappedAt`, `passesMembersOn`).
+
 ## Type arguments
 
 A [type argument](../tour/functions#type-arguments) chooses an instance as any argument whose type mentions a type

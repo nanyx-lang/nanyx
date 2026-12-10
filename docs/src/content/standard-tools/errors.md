@@ -2529,7 +2529,9 @@ quick fix does.
 
 A context's [associated type](../advanced/contexts#associated-types) is declared with a default, or with a name that
 can't be one: a built-in type's, such as `list`, or one that isn't lowercase and longer than one letter. Or `type` is
-written as the type of something other than a context's member.
+written as the type of something other than a context's member. The same goes for an
+[associated context](../advanced/contexts#associated-contexts), `effect: context`, which is also fixed with a list of
+contexts in brackets, `effect = [Console]`, never with a type.
 
 ```nanyx
 context Container(c) = (elem: type = int, get: c -> elem)  -- error NYX0265: An associated type can't have a default
@@ -2584,7 +2586,9 @@ fix it by name: `use Sized(Bag, elem = int)(...)`.
 # NYX0269: Instance that fixes an associated type two ways
 
 Two members of an instance fix one of the context's associated types as different types, or a member fixes it as
-another type than the attached alias `type Bag.elem = ...` says.
+another type than the attached alias `type Bag.elem = ...` says. Or an instance requires a context in its
+[associated context](../advanced/contexts#associated-contexts) that the signature, as in `[Walk(c, effect = [])]`, fixes
+it without.
 
 ```nanyx
 context Pair(c) = (elem: type, first: c -> elem, second: c -> elem)
@@ -2600,7 +2604,8 @@ def go: [Pair(c)] c -> () = { xs -> () }
 def ran = go(Bag(items = []))  -- error NYX0269: The instance 'Pair(Bag)' fixes its associated type 'elem' two ways
 ```
 
-To fix it, make the members agree on the associated type.
+To fix it, make the members agree on the associated type, or let the signature's associated context have room for
+what the instance requires.
 
 # NYX0270: Type parameter declared wrongly
 

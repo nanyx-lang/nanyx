@@ -131,6 +131,7 @@
     <Compile Include="MemberCallInstances.fs" />
     <Compile Include="HiddenKeywords.fs" />
     <Compile Include="ScopedTypes.fs" />
+    <Compile Include="AssociatedContexts.fs" />
     <Compile Include="ContextInstances.fs" />
     <Compile Include="TypeBounds.fs" />
     <Compile Include="ContextNames.fs" />
