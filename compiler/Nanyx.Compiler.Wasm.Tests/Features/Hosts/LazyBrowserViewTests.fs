@@ -87,7 +87,7 @@ let ``A part left out of a view is forgotten, and drawn in full when it comes ba
             .Replace("| #next -> model with (level = model.level + 1)", "| #next -> model with (shown = not model.shown)")
             .Replace(
                 """lazy(key = "walls-{model.level}", render = { walls(model.level) })""",
-                """...if model.shown then [lazy(key = "walls-{model.level}", render = { walls(model.level) })] else []"""
+                """if model.shown then lazy(key = "walls-{model.level}", render = { walls(model.level) })"""
             )
             .Replace("init = Model(count = 0, level = 0)", "init = Model(count = 0, level = 0, shown = true)")
     let views = viewsAfter main [ click 0 1; click 0 1 ]
@@ -148,7 +148,7 @@ def wall: int -> Html(Msg) = { i ->
 def view: int -> Html(Msg) = { frame ->
   div([onClick(#tick)]) {
     div([class("camera"), style("transform", "translateZ({frame}px)")]) {
-      lazy(key = "walls", render = { div([class("walls")]) { children(list.init({{count}}, wall)) } })
+      lazy(key = "walls", render = { div([class("walls")]) { for 0..<{{count}} | i -> wall(i) } })
       for 0..<3 | i -> div([class("sprite"), style("transform", "translateX({frame * (i + 1)}px)")]) { }
     }
   }
