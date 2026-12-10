@@ -82,6 +82,7 @@
     <Compile Include="Features\Contexts\RunKnownMemberTests.fs" />
     <Compile Include="Features\Contexts\ContextDefinitionLoweringTests.fs" />
     <Compile Include="Features\Contexts\RunLambdaSuppliedContextTests.fs" />
+    <Compile Include="Features\Contexts\RunAdaptedInstanceTests.fs" />
     <Compile Include="Features\Contexts\RunFilledArgumentInstanceTests.fs" />
     <Compile Include="Features\Contexts\RunExpectedFunctionContextTests.fs" />
     <Compile Include="Features\Contexts\RunContextGenericTypeTests.fs" />
@@ -100,6 +101,7 @@
     <Compile Include="Features\Contexts\LambdaKnownMemberTests.fs" />
     <Compile Include="Features\Contexts\DerivedKnownMemberTests.fs" />
     <Compile Include="Features\Contexts\InstanceMemberCaptureTests.fs" />
+    <Compile Include="Features\Contexts\AssociatedContextTests.fs" />
     <Compile Include="Features\Contexts\UnreadMemberTests.fs" />
     <Compile Include="Features\Contexts\BoundedTypeTests.fs" />
     <Compile Include="Features\Contexts\SettledInstanceTests.fs" />
@@ -352,6 +354,7 @@
     <Compile Include="Features\StdLib\RunListInitReplicateTests.fs" />
     <Compile Include="Features\StdLib\RunListSelectTests.fs" />
     <Compile Include="Features\StdLib\RunEmitTests.fs" />
+    <Compile Include="Features\StdLib\RunCollectTests.fs" />
     <Compile Include="Features\StdLib\RunListSortOrderTests.fs" />
     <Compile Include="Features\StdLib\RunListZipWithChunksTests.fs" />
     <Compile Include="Features\StdLib\RunStringCodePointTests.fs" />

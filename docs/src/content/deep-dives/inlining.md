@@ -31,7 +31,7 @@ A workflow's block desugars to calls of its context's members, each keyword's co
 
 # Where it runs
 
-`CoreIrInline.inlineCalls` runs over every function of the module after lowering and specialising, in `CodeGen.fs`,
+`CoreIrInline.inlineCalls` runs over every function of the module after lowering and specialising, in `CodeGenCoreIr.fs`,
 and before reference counting (`CoreIrCounting.fs`) and reuse, so it never has to cancel the dup and drop pairs it
 would otherwise leave, and reuse sees the simplified code. It is off with `WasmOptions.Inline` (`--no-inline` on
 `nanyx run` and `nanyx build`), which tells at once whether a misbehaving program is the inliner's doing; some tests

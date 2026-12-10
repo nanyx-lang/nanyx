@@ -54,6 +54,7 @@ export type TypeModifier =
   | #inScopeOf(list((string, Span)))
   | #kindAt(Span)
   | #associatedTypes(list(string))
+  | #associatedContexts(list(string))
   | #bound(list((string, list(string), Span)))
 
 --| A node of the module: an item at its top level, a statement of a block, an expression, a
@@ -185,6 +186,7 @@ export type TypeExprKind =
   | #where(inner: TypeExpr, predicate: Expr)
   | #typeOf(Expr)
   | #typeKeyword
+  | #contextKeyword
   | #namedArgument(name: string, value: TypeExpr)
   | #associated(context: TypeExpr, name: string)
   | #typeArgument(TypeExpr)

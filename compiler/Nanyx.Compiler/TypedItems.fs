@@ -75,26 +75,26 @@ module internal TypedItems =
 
     /// The module as the backend will see it: the typed items turned back into syntax, with each pipe to an
     /// attached function, and each hole that calls a derived definition, written with the name it resolved to (`pipeTargets`), each operator that calls a definition as
-    /// that call (`operatorCalls`, through the instance `operatorInstances` gives where it has one), each expression inference read as another as that one (`readAs`), each value an optional field is given as the option it is (`optionalArguments`), each field a default fills in as a call of the function that gives it (`filledDefaults`),
+    /// that call (`operatorCalls`, through the instance `operatorInstances` gives where it has one), each expression inference read as another as that one (`readAs`), each statement a block collects as the call that collects it (`collected`), each value an optional field is given as the option it is (`optionalArguments`), each field a default fills in as a call of the function that gives it (`filledDefaults`),
     /// each read of a built-in property as a call (`properties`), each builder block that uses no keyword as its block
     /// (`workflowBlocks`), and without import statements. `defer` compiles the module's errors to traps first, for a
     /// debug build, and gives the diagnostics it placed, which are returned with the module.
-    let internal moduleFromTypedItems (defer: Expression -> Expression * Diagnostic list) (pipeTargets: Map<NodeId, Identifier>) (operatorCalls: Map<NodeId, Identifier>) (operatorInstances: Map<NodeId, TypeExpr>) (readAs: Map<NodeId, Expression>) (optionalArguments: Map<NodeId, NodeId option>) (filledDefaults: Map<NodeId, (Identifier * Expression) list>) (filledArguments: Map<NodeId, Expression list>) (properties: Map<NodeId, BuiltInProperty>) (workflowBlocks: Set<NodeId>) (items: TypedTopLevelItem list) : Module * Diagnostic list =
+    let internal moduleFromTypedItems (defer: Expression -> Expression * Diagnostic list) (pipeTargets: Map<NodeId, Identifier>) (operatorCalls: Map<NodeId, Identifier>) (operatorInstances: Map<NodeId, TypeExpr>) (readAs: Map<NodeId, Expression>) (collected: Map<NodeId, Expression>) (optionalArguments: Map<NodeId, NodeId option>) (filledDefaults: Map<NodeId, (Identifier * Expression) list>) (filledArguments: Map<NodeId, Expression list>) (properties: Map<NodeId, BuiltInProperty>) (workflowBlocks: Set<NodeId>) (items: TypedTopLevelItem list) : Module * Diagnostic list =
         let lower (expr: Expression) =
             let deferred, placed = defer expr
             // An expression an error made a trap stays one, though inference read it as another, as it does a unit
             // literal (#2966), or found the definition a pipe calls, as a pipe that passes a named argument by position
             // has (#3915). A module without errors is given back as it is, with none.
-            let readAs, pipeTargets =
-                if LanguagePrimitives.PhysicalEquality deferred expr then readAs, pipeTargets
+            let readAs, collected, pipeTargets =
+                if LanguagePrimitives.PhysicalEquality deferred expr then readAs, collected, pipeTargets
                 else
                     let trapped =
                         SyntaxTree.expressionsWithin deferred
                         |> List.choose (fun within -> match within.Kind with CrashSyntax.Call _ -> Some within.Id | _ -> None)
                         |> Set.ofList
                     let untrapped (rewrites: Map<NodeId, 'T>) = rewrites |> Map.filter (fun node _ -> not (trapped.Contains node))
-                    untrapped readAs, untrapped pipeTargets
-            deferred |> FieldDefaults.writeFilled optionalArguments filledDefaults filledArguments |> retargetPipes pipeTargets |> callOperators operatorCalls operatorInstances |> writeAsRead readAs |> callBuiltInProperties properties |> inlineWorkflowBlocks workflowBlocks, placed
+                    untrapped readAs, untrapped collected, untrapped pipeTargets
+            deferred |> FieldDefaults.writeFilled optionalArguments filledDefaults filledArguments |> retargetPipes pipeTargets |> callOperators operatorCalls operatorInstances |> writeAsRead readAs |> CollectStatements.writeCollected collected |> callBuiltInProperties properties |> inlineWorkflowBlocks workflowBlocks, placed
         let lowered =
             items
             |> List.choose (function

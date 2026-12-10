@@ -363,7 +363,7 @@ let rec internal typeExprToTy (state: InferState) (typeExpr: TypeExpr) : Ty * In
         let argTys =
             args
             |> List.map (fun arg ->
-                let ty, next = typeExprToTy current arg
+                let ty, next = WrittenContexts.argument typeExprToTy current arg
                 current <- next
                 ty)
         if Lists.isTypeName name then
@@ -508,6 +508,7 @@ let rec internal typeExprToTy (state: InferState) (typeExpr: TypeExpr) : Ty * In
         let standsFor, next = typeExprToTy state operand
         TypeValues.ofType standsFor, next
     | TypeKeyword
+    | TypeContextKeyword
     | TypeAssociated _ -> freshVar state
 
 /// The types of the fields of a record type, by name. A field written without a type is a fresh variable.
@@ -708,6 +709,7 @@ let private readTypeDefBody (state: InferState) (name: Identifier) (modifiers: T
               Scope = None
               ContextVariable = None
               AssociatedTypes = []
+              AssociatedContexts = []
               Bound = TypeDefModifier.bound modifiers
               Symbol = None
               Members = Map.empty
@@ -958,6 +960,7 @@ let private setUpTypeDef (state: InferState) (name: Identifier) (modifiers: Type
           Scope = scope
           ContextVariable = contextVariable
           AssociatedTypes = []
+          AssociatedContexts = []
           Bound = TypeDefModifier.bound modifiers
           Symbol = None
           Members = Map.empty
@@ -1044,11 +1047,12 @@ let private finishTypeDef (originalTypeVars: Map<TypeVarKey, TyVar>) (setup: Typ
           Scope = scope
           ContextVariable = contextVariable
           AssociatedTypes = TypeDefModifier.associatedTypes modifiers
+          AssociatedContexts = TypeDefModifier.associatedContexts modifiers
           Bound = TypeDefModifier.bound modifiers
           Symbol = symbol
           Members = members
           Doc = ""
-          FieldAttributes = if isContextDef modifiers then Map.empty else fieldAttributesOf body
+          FieldAttributes = fieldAttributesOf body
           FieldDefaults = if isContextDef modifiers then Map.empty else fieldDefaultsOf name body
           DefaultTexts = if isContextDef modifiers then Map.empty else defaultTextsOf body next.DefaultTexts
           OptionalFields = if isContextDef modifiers then Set.empty else optionalFieldsOf body

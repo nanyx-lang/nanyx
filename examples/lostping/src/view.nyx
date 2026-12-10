@@ -51,8 +51,11 @@ def obstacleView: Obstacle -> Html(Msg) = { obstacle ->
           style("height", pixels(height))
           style("transform", "translateX({pixels(obstacle.x)})")
         ]
-        [div([class("loop")], []), div([class("loop")], []), div([class("plug")], [])]
-      )
+      ) {
+        div([class("loop")]) { }
+        div([class("loop")]) { }
+        div([class("plug")]) { }
+      }
     | #packet ->
       def label =
         match obstacle.id % 4
@@ -67,8 +70,9 @@ def obstacleView: Obstacle -> Html(Msg) = { obstacle ->
           class("packet")
           style("transform", "translate({pixels(obstacle.x)}, {pixels(-packetHeight(obstacle.x))})")
         ]
-        [text(label)]
-      )
+      ) {
+        text(label)
+      }
 }
 
 --| The robot, Ping, with its face showing how it is doing.
@@ -84,46 +88,44 @@ def robotView: Game -> Html(Msg) = { game ->
 
   def running = if game.phase is #running then " running" else ""
 
-  div(
-    [class("robot{state}{running}"), style("transform", "translateY({pixels(-game.robot.y)})")]
-    [
-      div([class("antenna")], [])
-      div([class("head")], [div([class("eye")], []), div([class("eye")], [])])
-      div([class("chest")], [div([class("led")], [])])
-      div([class("wheel")], [])
-    ]
-  )
+  div([class("robot{state}{running}"), style("transform", "translateY({pixels(-game.robot.y)})")]) {
+    div([class("antenna")]) { }
+
+    div([class("head")]) {
+      div([class("eye")]) { }
+      div([class("eye")]) { }
+    }
+
+    div([class("chest")]) { div([class("led")]) { } }
+    div([class("wheel")]) { }
+  }
 }
 
 --| The words over the room: how to start, that the game is paused, or that it is over.
 def banner: Game -> list(Html(Msg)) = { game ->
   match game.phase
-    | #ready ->
-      [
-        div(
-          [class("banner")]
-          [
-            h1([], [text("No connection")])
-            p([], [text("Ping went to look for it. Help it through the server room.")])
-            p([class("hint")], [text("Space, ↑ or tap to jump · ↓ to duck · P to pause")])
-          ]
-        )
-      ]
+    | #ready -> [
+      div([class("banner")]) {
+        h1([]) { text("No connection") }
+        p([]) { text("Ping went to look for it. Help it through the server room.") }
+        p([class("hint")]) { text("Space, ↑ or tap to jump · ↓ to duck · P to pause") }
+      }
+    ]
     | #paused -> [
-      div([class("banner")], [h1([], [text("Paused")]), p([class("hint")], [text("P to go on")])])
+      div([class("banner")]) {
+        h1([]) { text("Paused") }
+        p([class("hint")]) { text("P to go on") }
+      }
     ]
     | #over(since) ->
       def again = if since >= restartDelay then "Space or tap to try again" else " "
 
       [
-        div(
-          [class("banner")]
-          [
-            h1([], [text("Connection lost")])
-            p([], [text("Ping got {Game.score(game)} hops further this time.")])
-            p([class("hint")], [text(again)])
-          ]
-        )
+        div([class("banner")]) {
+          h1([]) { text("Connection lost") }
+          p([]) { text("Ping got {Game.score(game)} hops further this time.") }
+          p([class("hint")]) { text(again) }
+        }
       ]
     | #running -> []
 }
@@ -139,27 +141,19 @@ def tap: Msg = #jump
 export def view: Game -> Html(Msg) = { game ->
   def scroll = { rate -> style("background-position-x", pixels(-game.distance * rate)) }
 
-  div(
-    [class("lostping"), onKeyDown(pressed), onKeyUp(released)]
-    [
-      div(
-        [class("hud")]
-        [
-          span([class("title")], [text("LOST PING")])
-          span([class("scores")], [text("HI {digits(game.best)}  {digits(Game.score(game))}")])
-        ]
-      )
-      div(
-        [class("room"), onClick(tap)]
-        [
-          div([class("racks"), scroll(0.25)], [])
-          div([class("ceiling"), scroll(1.0)], [])
-          div([class("floor"), scroll(1.0)], [])
-          ...game.obstacles \map(obstacleView)
-          robotView(game)
-          ...banner(game)
-        ]
-      )
-    ]
-  )
+  div([class("lostping"), onKeyDown(pressed), onKeyUp(released)]) {
+    div([class("hud")]) {
+      span([class("title")]) { text("LOST PING") }
+      span([class("scores")]) { text("HI {digits(game.best)}  {digits(Game.score(game))}") }
+    }
+
+    div([class("room"), onClick(tap)]) {
+      div([class("racks"), scroll(0.25)]) { }
+      div([class("ceiling"), scroll(1.0)]) { }
+      div([class("floor"), scroll(1.0)]) { }
+      for game.obstacles | obstacle -> obstacleView(obstacle)
+      robotView(game)
+      children(banner(game))
+    }
+  }
 }

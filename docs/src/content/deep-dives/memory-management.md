@@ -203,8 +203,8 @@ and, when it was the last, drops the fields that are on the heap and frees the o
 bumping `$heap_ptr` (and growing memory) when a class's list has nothing to give. Most objects are a handful of
 words, so a few small classes cover them; larger objects (long strings, wide records) take a general free list.
 
-Memory is laid out from address 0 up as below (`CodeGen.fs`). The host's block, the powers of five, the coverage
-block and the float scratch are there only in a module that uses them.
+Memory is laid out from address 0 up as below (`CodeGenModule.memoryLayout`). The host's block, the powers of five,
+the coverage block and the float scratch are there only in a module that uses them.
 
 ```mermaid
 block-beta

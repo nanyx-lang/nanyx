@@ -181,7 +181,7 @@ let rec private collectContextMembers (state: InferState) (ctxExpr: TypeExpr) : 
             | TyRecord(fields, _) ->
                 let argTys, state =
                     match ctxExpr.Kind with
-                    | TypeApply(_, args) when args.Length = fresh.Parameters.Length -> args |> List.mapFold typeExprToTy freshState
+                    | TypeApply(_, args) when args.Length = fresh.Parameters.Length -> args |> List.mapFold (WrittenContexts.argument typeExprToTy) freshState
                     | _ -> [], freshState
                 let members = fields |> Map.toList |> List.map (fun (memberName, ty) -> memberName, Unifier.applyToParameters fresh.Parameters argTys ty, None)
                 Some (withSymbols members, state)
@@ -215,7 +215,7 @@ let internal memberType (state: InferState) (ctxExpr: TypeExpr) (memberName: Ide
                 fields
                 |> Map.tryFind memberName
                 |> Option.map (fun ty ->
-                    let argTys, next = args |> List.mapFold typeExprToTy state
+                    let argTys, next = args |> List.mapFold (WrittenContexts.argument typeExprToTy) state
                     Unifier.applyToParameters info.Parameters argTys ty, next)
             | _ -> None
         | _ -> None
@@ -227,7 +227,7 @@ let internal contextTypeOf (state: InferState) (ctxExpr: TypeExpr) : (Ty * Infer
     | TypeApply(name, args) ->
         match tryFindTypeDef name state with
         | Some info when info.IsContext && args.Length = info.Parameters.Length ->
-            let argTys, next = args |> List.mapFold typeExprToTy state
+            let argTys, next = args |> List.mapFold (WrittenContexts.argument typeExprToTy) state
             Some (TyApply(WrittenContexts.canonical state name, argTys), next)
         | _ -> None
     | _ -> None
@@ -237,7 +237,7 @@ let internal contextTypeOf (state: InferState) (ctxExpr: TypeExpr) : (Ty * Infer
 /// its arguments.
 let private instanceFixedVars (state: InferState) (ctx: TypeExpr) : Set<int> option =
     match ctx.Kind with
-    | TypeApply(_, args) -> args |> List.mapFold typeExprToTy state |> fst |> List.map TypeEnv.freeTyVars |> Set.unionMany |> Some
+    | TypeApply(_, args) -> args |> List.mapFold (WrittenContexts.argument typeExprToTy) state |> fst |> List.map TypeEnv.freeTyVars |> Set.unionMany |> Some
     | TypeName name ->
         match tryFindTypeDef name state with
         | Some info when not info.Parameters.IsEmpty -> None
@@ -341,7 +341,9 @@ let internal withSuppliedInstances (instances: Ty list) (lambda: Expression) (ty
 /// lambda is checked against, at the lambda. A script's statements (`InferState.ScriptEntry`) are not given them: they
 /// are the top level, whose names they see, as the module's own defs, and whose ambient contexts they run in. A context
 /// variable and a scoped context are not bound: a scoped context is the call's (see `ScopedCalls`). The contexts are
-/// not written in the source, so nothing refers to them: `state` keeps only the variables reading their members made.
+/// not written in the source, so nothing refers to them: `state` keeps only the variables reading their members made,
+/// and the lambda's statements marked to be collected, if one of the contexts has a `#collect` member (see
+/// `CollectStatements`).
 let internal extendEnvForLambdaArgument (env: TypeEnv) (state: InferState) (lambda: Expression) (paramTy: Ty option) : TypeEnv * InferState =
     let contexts = suppliedToLambda state paramTy
     match contexts with
@@ -358,7 +360,11 @@ let internal extendEnvForLambdaArgument (env: TypeEnv) (state: InferState) (lamb
                 match args, ContextInference.typeExprOf (ContextInference.varNames context) context with
                 | _ :: _, Some written -> extendEnvWithInstance provider env name info args written
                 | _ -> env) env
-        env, { state with NextId = next.NextId }
+        let collects =
+            match paramTy |> Option.map (resolveSoFar state >> Unifier.unalias) with
+            | Some (TyFunc(_, result, _)) -> CollectStatements.mark (contexts |> List.map (fun (_, info, _) -> info)) result lambda
+            | _ -> id
+        env, collects { state with NextId = next.NextId }
 
 /// The contexts `ctxExpr` names that do not exist, each with where its name is written, if the parser recorded it.
 let rec private unknownContextNames (state: InferState) (ctxExpr: TypeExpr) : (Identifier * SourceSpan option) list =

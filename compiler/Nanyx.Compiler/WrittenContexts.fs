@@ -17,10 +17,13 @@ let associatedArguments (state: InferState) (ctxName: Identifier) (argTys: Ty li
 let instanceText (state: InferState) (ctxName: Identifier) (argTys: Ty list) =
     let associated = associatedArguments state ctxName argTys
     let positional = argTys |> List.truncate (argTys.Length - associated.Length) |> List.map (resolveSoFar state)
+    let contexts = state.TypeDefs |> Map.tryFind ctxName |> Option.map _.AssociatedContexts |> Option.defaultValue []
     let named =
         associated
         |> List.map (fun (name, ty) -> name, resolveSoFar state ty)
         |> List.filter (snd >> TypeEnv.freeTyVars >> Set.isEmpty)
+        // An associated context is written as a list of contexts, `effect = [Console]`.
+        |> List.map (fun (name, ty) -> name, (if List.contains name contexts then TyContexts (FunctionContexts.flatten [ ty ]) else ty))
     // Its arguments are named together, as a message's types are.
     Unifier.messageText state.TypeDefs (fun write ->
         match (positional |> List.map write) @ (named |> List.map (fun (name, ty) -> $"{name} = {write ty}")) with
@@ -65,7 +68,7 @@ let declaredScoped (state: InferState) (name: Identifier) : Identifier =
 /// `TyApply("Show", [a])` and a context variable `c` is the type variable of that name. A scoped context is of a scope
 /// that every scoped context of its name written in the same signature shares (see `signatureScope`). `None` for one
 /// written by its members, which only a def's own contexts can be.
-let private read (typeExprToTy: InferState -> TypeExpr -> Ty * InferState) (state: InferState) (context: TypeExpr) =
+let rec private read (typeExprToTy: InferState -> TypeExpr -> Ty * InferState) (state: InferState) (context: TypeExpr) =
     match context.Kind with
     | TypeVar _ ->
         let var, next = typeExprToTy state context
@@ -76,9 +79,19 @@ let private read (typeExprToTy: InferState -> TypeExpr -> Ty * InferState) (stat
         Some (FunctionContexts.scoped (canonical state name) scope), next
     | TypeName name -> Some (TyApply(canonical state name, [])), state
     | TypeApply(name, args) ->
-        let argTys, next = args |> List.mapFold typeExprToTy state
+        let argTys, next = args |> List.mapFold (argument typeExprToTy) state
         Some (TyApply(canonical state name, argTys)), next
     | _ -> None, state
+
+/// `arg`, an argument of a type or a context, as a type: a list of contexts, as `[Console]` fixes an associated context
+/// in `Walk(c, effect = [Console])`, is those contexts as a context variable is solved to them, a union of them, which
+/// a function type's contexts flatten (see `FunctionContexts.flatten`); anything else is read as a type.
+and argument (typeExprToTy: InferState -> TypeExpr -> Ty * InferState) (state: InferState) (arg: TypeExpr) : Ty * InferState =
+    match arg.Kind with
+    | TypeContext contexts ->
+        let read, next = contexts |> List.mapFold (read typeExprToTy) state
+        TyUnion (read |> List.choose id |> FunctionContexts.flatten), next
+    | _ -> typeExprToTy state arg
 
 /// The scope of the scoped context `name` somewhere in `ty`, if `ty` has one: a cell's type has `Memory`'s.
 let rec private scopeIn (name: Identifier) (ty: Ty) : Ty option =

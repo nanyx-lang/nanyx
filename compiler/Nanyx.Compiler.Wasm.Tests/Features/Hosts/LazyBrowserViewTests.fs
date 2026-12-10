@@ -24,15 +24,15 @@ def update: Model, Msg -> Model = { model, msg ->
 }
 
 def walls: int -> Html(Msg) = { level ->
-  div([class("walls")], [button([onClick(#wall(level))], [text("wall {level}")])])
+  div([class("walls")]) { button([onClick(#wall(level))]) { text("wall {level}") } }
 }
 
 def view: Model -> Html(Msg) = { model ->
-  div([], [
-    button([onClick(#add)], [text("{model.count}")])
+  div([]) {
+    button([onClick(#add)]) { text("{model.count}") }
     lazy(key = "walls-{model.level}", render = { walls(model.level) })
-    button([onClick(#next)], [text("next")])
-  ])
+    button([onClick(#next)]) { text("next") }
+  }
 }
 
 @entry
@@ -87,7 +87,7 @@ let ``A part left out of a view is forgotten, and drawn in full when it comes ba
             .Replace("| #next -> model with (level = model.level + 1)", "| #next -> model with (shown = not model.shown)")
             .Replace(
                 """lazy(key = "walls-{model.level}", render = { walls(model.level) })""",
-                """...if model.shown then [lazy(key = "walls-{model.level}", render = { walls(model.level) })] else []"""
+                """if model.shown then lazy(key = "walls-{model.level}", render = { walls(model.level) })"""
             )
             .Replace("init = Model(count = 0, level = 0)", "init = Model(count = 0, level = 0, shown = true)")
     let views = viewsAfter main [ click 0 1; click 0 1 ]
@@ -99,7 +99,7 @@ let ``A lazy part inside one kept is kept with it, and a second part of one key 
     let main =
         walls.Replace(
             """lazy(key = "walls-{model.level}", render = { walls(model.level) })""",
-            """lazy(key = "room", render = { div([], [lazy(key = "walls-0", render = { walls(0) }), lazy(key = "walls-0", render = { walls(0) })]) })"""
+            """lazy(key = "room", render = { div([]) { children([lazy(key = "walls-0", render = { walls(0) }), lazy(key = "walls-0", render = { walls(0) })]) } })"""
         )
     use directory = new TempDirectory()
     let run = build directory main |> runPage [ click 0 0; click 0 0 ] [] (fun url -> failwith $"No answer for {url}")
@@ -142,16 +142,16 @@ let private scene (count: int) =
 type Msg = #tick
 
 def wall: int -> Html(Msg) = { i ->
-  div([class("wall"), style("transform", "translate3d({(i % 40) * 50}px, 0px, {(i // 40) * 50}px)")], [])
+  div([class("wall"), style("transform", "translate3d({(i % 40) * 50}px, 0px, {(i // 40) * 50}px)")]) { }
 }
 
 def view: int -> Html(Msg) = { frame ->
-  div([onClick(#tick)], [
-    div([class("camera"), style("transform", "translateZ({frame}px)")], [
-      lazy(key = "walls", render = { div([class("walls")], list.init({{count}}, wall)) })
-      ...list.init(3, { i -> div([class("sprite"), style("transform", "translateX({frame * (i + 1)}px)")], []) })
-    ])
-  ])
+  div([onClick(#tick)]) {
+    div([class("camera"), style("transform", "translateZ({frame}px)")]) {
+      lazy(key = "walls", render = { div([class("walls")]) { for 0..<{{count}} | i -> wall(i) } })
+      for 0..<3 | i -> div([class("sprite"), style("transform", "translateX({frame * (i + 1)}px)")]) { }
+    }
+  }
 }
 
 @entry

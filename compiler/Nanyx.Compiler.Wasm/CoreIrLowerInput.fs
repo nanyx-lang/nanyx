@@ -79,6 +79,10 @@ type LowerInput =
       /// What the associated types of the contexts each call's callee requires are at the call, by the names the callee's
       /// signature gives them (`TypedModule.AssociatedArguments`): its type need not write them, so they are bound apart.
       AssociatedArguments: Map<NodeId, Map<string, Ty>>
+      /// The names each definition's signature gives the associated contexts of the contexts it requires, `effect` in
+      /// `[Walk(c)] c -> int`: context variables of its own, which its type need not write, bound at each call by
+      /// `AssociatedArguments` (see `NyxCompiler.AssociatedContexts`).
+      AssociatedContextVariables: Map<string, string list>
       /// Each definition's type, generalised (`TypedModule.Types`).
       DefinitionTypes: Map<string, Ty>
       /// The context members each definition that requires contexts takes, in order, and the other names it can call

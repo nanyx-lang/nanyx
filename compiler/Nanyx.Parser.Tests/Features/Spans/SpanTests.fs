@@ -282,7 +282,8 @@ and private expressionsOfType (typeExpr: TypeExpr) =
     | TypeVar _
     | TypeHole
     | TypeUnit
-    | TypeKeyword -> []
+    | TypeKeyword
+    | TypeContextKeyword -> []
     | TypeNamedArgument (_, inner)
     | TypeAssociated (inner, _)
     | TypeArgument inner -> expressionsOfType inner
@@ -399,6 +400,7 @@ let rec private typesWithin (typeExpr: TypeExpr) : TypeExpr list =
         | TypeHole
         | TypeUnit
         | TypeKeyword
+        | TypeContextKeyword
         | TypeOf _ -> []
         | TypeNamedArgument (_, inner)
         | TypeAssociated (inner, _)

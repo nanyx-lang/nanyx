@@ -98,6 +98,7 @@
     <Compile Include="DimensionSignatures.fs" />
     <Compile Include="BoundSignatures.fs" />
     <Compile Include="EmitLambdas.fs" />
+    <Compile Include="CollectStatements.fs" />
     <Compile Include="ProtectedShapes.fs" />
     <Compile Include="DuplicateFields.fs" />
     <Compile Include="ContextSeparators.fs" />
@@ -130,6 +131,7 @@
     <Compile Include="MemberCallInstances.fs" />
     <Compile Include="HiddenKeywords.fs" />
     <Compile Include="ScopedTypes.fs" />
+    <Compile Include="AssociatedContexts.fs" />
     <Compile Include="ContextInstances.fs" />
     <Compile Include="TypeBounds.fs" />
     <Compile Include="ContextNames.fs" />

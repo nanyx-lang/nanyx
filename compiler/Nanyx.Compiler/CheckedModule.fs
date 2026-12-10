@@ -72,6 +72,8 @@ type internal CheckedModule =
       RawExprTypes: Map<NodeId, Ty>
       /// The pipes whose type name says nothing (see `InferState.RedundantTypeNames`), for the linters.
       RedundantTypeNames: Set<NodeId>
+      /// The statements a block collects through a `#collect` member (see `InferState.Collected`), for the linters.
+      Collected: Set<NodeId>
       RawCalleeTypes: Map<NodeId, Ty>
       RawSymbolTypes: Map<SymbolId, Ty>
       /// The symbols of the module's own exported definitions, by name: not those of what it imports.

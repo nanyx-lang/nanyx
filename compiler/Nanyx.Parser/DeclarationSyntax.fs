@@ -68,20 +68,26 @@ module LinterRuleSyntax =
 /// How a workflow keyword takes the expression after it, as `@customKeywordType(#kind)` on its member says (see the
 /// workflows page). `k! e` is `k(e, { rest of the block })` for `Bind`, `k({ e }, { rest of the block })` for `BindF`,
 /// and `k({ e })` for `Delay`, which rewrites nothing else and needs no builder. A lambda with a `Yield` keyword in it
-/// is a lazy sequence, `k! e` with the rest of its block `seq.cons(e, { rest of the block })`, and calls no member.
+/// is a lazy sequence, `k! e` with the rest of its block `seq.cons(e, { rest of the block })`, and calls no member. A
+/// `Collect` member, of type `a -> ()`, is called with each statement of a lambda that is given its context whose value is
+/// not `()`, with no keyword written: `emit` collects a builder's items (see `CollectStatements`).
 [<RequireQualifiedAccess>]
 type KeywordKind =
     | Bind
     | BindF
     | Delay
     | Yield
+    | Collect
 
 /// The workflow keywords the language reserves (see the workflows page): `try x` and `yield x`, `WorkflowBindExpr`s of
 /// `tryKeyword` and `yieldKeyword`, and `return x`, a `WorkflowReturnExpr`. In a builder's block `try` and `return` call
 /// the builder's member of the same name; `yield` is of kind `Yield`.
 module WorkflowSyntax =
+    /// The attribute that gives a context's member a kind: `@customKeywordType(#delay)`.
+    let kindAttribute = "customKeywordType"
+
     /// The kinds `@customKeywordType` takes, each by the tag that names it: `@customKeywordType(#delay)`.
-    let keywordKinds = [ "bind", KeywordKind.Bind; "bindF", KeywordKind.BindF; "delay", KeywordKind.Delay; "yield", KeywordKind.Yield ]
+    let keywordKinds = [ "bind", KeywordKind.Bind; "bindF", KeywordKind.BindF; "delay", KeywordKind.Delay; "yield", KeywordKind.Yield; "collect", KeywordKind.Collect ]
 
     let tryKeyword = "try"
     let yieldKeyword = "yield"

@@ -51,12 +51,12 @@ let ``An input's text comes to its handler, and a view's properties, flags, styl
         """module main
 
 def view: string -> Html(#typed(string)) = { name ->
-  div([], [
+  div([]) {
     input([value(name), onInput({ text -> #typed(text) })])
-    p([key("greeting"), class("big"), style("color", "red"), style("margin", "0"), disabled(true), checked(false)], [
+    p([key("greeting"), class("big"), style("color", "red"), style("margin", "0"), disabled(true), checked(false)]) {
       text("Hello, {name}")
-    ])
-  ])
+    }
+  }
 }
 
 def update: string, #typed(string) -> string = { _, msg ->
@@ -81,7 +81,7 @@ let ``A key pressed or let go comes to its handler as a Key, read from the name 
 def update: list(string), string -> list(string) = { seen, msg -> [...seen, msg] }
 
 def view: list(string) -> Html(string) = { seen ->
-  div([onKeyDown({ key -> "down {key}" }), onKeyUp({ key -> "up {key}" })], [text(string.join(seen, "; "))])
+  div([onKeyDown({ key -> "down {key}" }), onKeyUp({ key -> "up {key}" })]) { text(string.join(seen, "; ")) }
 }
 
 @entry
@@ -104,7 +104,7 @@ let ``A pointer pressed and let go comes to its handlers, which the view gives t
 def update: list(string), string -> list(string) = { seen, msg -> [...seen, msg] }
 
 def view: list(string) -> Html(string) = { seen ->
-  button([onPointerDown("down"), onPointerUp("up")], [text(string.join(seen, " "))])
+  button([onPointerDown("down"), onPointerUp("up")]) { text(string.join(seen, " ")) }
 }
 
 @entry
@@ -151,11 +151,11 @@ def update: [Async, Clock, Http, Later(Msg)] Model, Msg -> Model = { model, msg 
 }
 
 def view: Model -> Html(Msg) = { model ->
-  div([], [
-    button([onClick(#load)], [text("load")])
-    button([onClick(#increment)], [text("+")])
+  div([]) {
+    button([onClick(#load)]) { text("load") }
+    button([onClick(#increment)]) { text("+") }
     text("{model.count}{model.log}")
-  ])
+  }
 }
 
 @entry

@@ -58,25 +58,26 @@ def answered: (#some(Response) | HttpError), Type(a), (a -> Msg) -> Msg = { resp
 
 --| A todo as a line of the list: its title, ticked once it is done, and a button that marks it done until it is.
 def item: Todo -> Html(Msg) = { t ->
-  if t.done
-    then li([], [text("✓ {t.title}")])
-    else li([], [text(t.title), button([onClick(#finish(t.id))], [text("Done")])])
+  if t.done then li([]) { text("✓ {t.title}") } else
+    li([]) {
+      text(t.title)
+      button([onClick(#finish(t.id))]) { text("Done") }
+    }
 }
 
 def view: Model -> Html(Msg) = { model ->
-  div(
-    []
-    [
-      h1([], [text("Todos")])
-      button([onClick(#load)], [text("Show the todos")])
-      ul([], model.todos \list.map(item))
-      input(
-        [value(model.draft), placeholder("Something to do"), onInput { draft -> #typed(draft) }]
-      )
-      button([onClick(#add)], [text("Add")])
-      ...if model.problem is #some(why) then [div([], [text(why)])] else []
-    ]
-  )
+  div([]) {
+    h1([]) { text("Todos") }
+    button([onClick(#load)]) { text("Show the todos") }
+
+    ul([]) {
+      for model.todos | t -> item(t)
+    }
+
+    input([value(model.draft), placeholder("Something to do"), onInput { draft -> #typed(draft) }])
+    button([onClick(#add)]) { text("Add") }
+    if model.problem is #some(why) then div([]) { text(why) }
+  }
 }
 
 @entry

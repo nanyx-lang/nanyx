@@ -456,6 +456,9 @@ type TypeDefInfo =
       /// A context's associated types, by name: the last of its `Parameters`, which a signature does not write (see
       /// `AssociatedTypes`). Empty for any other type.
       AssociatedTypes: string list
+      /// Which of `AssociatedTypes` are associated contexts, each a context variable the instance fixes (see
+      /// `AssociatedTypes`). Empty for any other type.
+      AssociatedContexts: string list
       /// The contexts its parameters must have, as `type [Num(a)] Length(a)` writes them, each applied to some of
       /// `Parameters` by name (see `TypeBounds`). Empty for a type with no bound.
       Bound: BoundContext list
@@ -463,7 +466,8 @@ type TypeDefInfo =
       Members: Map<string, SymbolId>
       /// The doc comment the definition has, as Markdown, or empty: what the type's description says of it.
       Doc: string
-      /// The attributes written before each field of a record type's definition, by the field's name.
+      /// The attributes written before each field of a record type's definition, or each member of a context's, by the
+      /// field's name: `@customKeywordType(#collect)` before `emit` (see `CollectStatements`).
       FieldAttributes: Map<string, FieldAttribute list>
       /// The function that gives the default of each named field of a record type's definition that has one, by the
       /// field's name: its name where this module calls it (see `FieldDefaults`).

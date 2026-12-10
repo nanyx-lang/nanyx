@@ -77,6 +77,7 @@
     <Compile Include="Features\Contexts\AssociatedTypeContextTests.fs" />
     <Compile Include="Features\Contexts\TypedContextTests.fs" />
     <Compile Include="Features\Contexts\InstanceMemberContextTests.fs" />
+    <Compile Include="Features\Contexts\AssociatedContextTests.fs" />
     <Compile Include="Features\Contexts\IterableTests.fs" />
     <Compile Include="Features\Contexts\AddContextFixTests.fs" />
     <Compile Include="Features\Contexts\ContextTests.fs" />
@@ -381,6 +382,7 @@
     <Compile Include="Features\Workflows\SequenceTests.fs" />
     <Compile Include="Features\Workflows\SequenceForTests.fs" />
     <Compile Include="Features\Workflows\YieldGivenToEmitterTests.fs" />
+    <Compile Include="Features\Workflows\CollectStatementTests.fs" />
   </ItemGroup>
 
   <ItemGroup>

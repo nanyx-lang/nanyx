@@ -56,7 +56,7 @@ import shared/greetings as greetings
 
 def update: int, () -> int = { count, _ -> count + 1 }
 
-def view: int -> Html(()) = { _ -> div([], [text(greetings.hello("page"))]) }
+def view: int -> Html(()) = { _ -> div([]) { text(greetings.hello("page")) } }
 
 @entry
 def main = (init = 0, update = update, view = view)

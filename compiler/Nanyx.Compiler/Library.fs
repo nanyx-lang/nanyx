@@ -761,7 +761,7 @@ module Compiler =
                     if moduleErrors.IsEmpty then fun expr -> expr, []
                     else DeferredErrors.deferErrors (DeferredErrors.sitesOf state mismatchErrors sourceRoot)
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
-                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
+                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.Collected state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
                 let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> ModuleLinking.writeMemberCallInstances state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
                 // Each `assert` is written out with its message's source text and values (see `Asserts`).
                 let isFunction (node: NodeId) =
@@ -968,6 +968,7 @@ module Compiler =
                      Subst = subst
                      RawExprTypes = state.ExprTypes
                      RedundantTypeNames = state.RedundantTypeNames
+                     Collected = state.Collected |> Map.keys |> Set.ofSeq
                      RawCalleeTypes = state.CalleeTypes
                      RawSymbolTypes = state.SymbolTypes
                      // Only declarations the module made itself are in `DeclarationSymbols`.
@@ -1454,7 +1455,7 @@ module Compiler =
                 if not syntaxErrors.IsEmpty then syntaxErrors
                 elif checkedModule.Errors.IsEmpty && imported.IsEmpty then
                     checkedModule.Warnings
-                    @ Linters.run options (SemanticModel.ofTyped (checkedModules.FileName origin) source checkedModule.Syntax checkedModule.Lowered checkedModule.DocComments checkedModule.RedundantTypeNames typed)
+                    @ Linters.run options (SemanticModel.ofTyped (checkedModules.FileName origin) source checkedModule.Syntax checkedModule.Lowered checkedModule.DocComments checkedModule.RedundantTypeNames checkedModule.Collected typed)
                 else
                     // A name another module of the package, or of a package it depends on, exports gets its import too.
                     let packageExports =

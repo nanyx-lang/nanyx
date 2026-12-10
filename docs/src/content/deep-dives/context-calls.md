@@ -29,7 +29,7 @@ not known is passed as a closure over the wrapper of a function, and called with
 A top-level function that requires contexts can be passed as a value where they are all available, as in
 `[1, 2] \list.map(println)` or `apply(say, "hi")`. Its value's type requires its contexts without parameters, such as
 `Console`, those a def that doesn't write its type was inferred to require among them (`carryPlainContexts` in
-`CodeGen.fs`), and each call passes their members, as it does to any function value whose type requires contexts
+`CodeGenContexts.fs`), and each call passes their members, as it does to any function value whose type requires contexts
 ([#836](https://github.com/nanyx-lang/nanyx/issues/836), see [below](#function-values-that-require-contexts)). It is
 passed as a closure over its wrapper
 that takes those members after its other parameters and captures the members of its parameterised contexts, found
@@ -168,7 +168,10 @@ function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
   adapted to a closure over an adapter that
   holds it, drops the members it doesn't take and captures the ones it needs that the expected type doesn't pass, as
   they are where it is given. That is how `use Console(write = { s -> write(...) })` calls the outer `write`, and how a
-  builder's `try`, whose context variable no call binds, takes a continuation that prints.
+  builder's `try`, whose context variable no call binds, takes a continuation that prints. A member of an instance the
+  expected type requires at other types, the same member of the same context, is passed on rather than captured
+  (`ContextMemberKey.passedFor`): a builder's block that requires `Emit(H(#x | #y))`, given to a builder at
+  `Emit(H(Msg))`, emits into that builder, not into the builder whose block it is written in.
 - A member of a context without parameters that is generic in type variables of its own (`ret: a -> #some(a) | r`)
   is made once, at its `use`, and called at many types, so its context's layout has the values of those variables
   boxed (`IrBox`: a closure whose function returns the value), and so does the lambda a `use` binds to it. A call
@@ -359,6 +362,32 @@ caller write as `m.K` is still read by its name `K`. For a def that doesn't writ
 inference gives it (`ContextInference.annotation`), which writes a nominal type's arguments,
 `[Eq(a)] Obj(a), Obj(a) -> bool`: `Obj` alone would be read at the type's own parameters, which an imported type
 numbers by its own module, as the caller numbers its variables ([#2695](https://github.com/nanyx-lang/nanyx/issues/2695)).
+
+### Associated contexts
+
+An [associated context](../advanced/contexts#associated-contexts), a member of kind `context`, is one of those last
+parameters too (`TypeDefModifier.AssociatedContexts`, `TypeDefInfo.AssociatedContexts`), a context variable where the
+members write it. `AssociatedTypes.fs` reads `effect` in a context list as that variable, and a function type that requires
+the context and names the variable nowhere else, in its list, its inner type or by fixing it, has it added to its own
+contexts (`withUnwritten`), so a call requires what the instance requires. A list written as a context's argument,
+`effect = [Console]`, is a union of those contexts, as a context variable is solved to one (`WrittenContexts.argument`);
+`[]` is `undefined`, so a call doesn't read it as an argument that never gives a value
+(`AssociatedContexts.typeArguments`).
+
+An instance built from attached definitions fixes it as everything its definitions require in its place
+(`AssociatedContexts`, called from `ContextInstances.synthesizeInstance`). The members are read with a variable of their
+own at the associated context, and each member that writes it gets one of its own, which matching its definition solves
+to the definition's context variables there; what the definition writes is added, as worked out for an instance's other
+contexts (`beyondMember`, [#3997](https://github.com/nanyx-lang/nanyx/issues/3997)). Their union is the associated context:
+the call's variable is solved to it, and a list the signature fixes must have room for it (NYX0269). The members are then
+taken to declare the union, so none of it is also required where the instance is found.
+
+The backend binds the variable at each call from `TypedModule.AssociatedArguments`, by the name the callee's signature
+gives it, which `LowerInput.AssociatedContextVariables` lists, so the callee is specialised on the members of the contexts
+it stands for (`CoreIrLowerCallee.contextVariables`). A member whose definition requires the contexts its type requires there,
+written as `Loud.second: [Console] Loud -> int` or through a context variable as `Stream.first: [k] ([k] Stream) -> int`, is a
+closure over the definition's wrapper at a type that requires them, so its callers pass their members on to it, as to a
+function value; it is not called as a known member, which would pass none (`CoreIrLowerKnown.wrappedAt`, `passesMembersOn`).
 
 ## Type arguments
 

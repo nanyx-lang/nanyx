@@ -23,10 +23,28 @@ Html.toString(ul([], [item("Milk & eggs")]))
 HTML views as values, for the browser host to draw and for any program to write out as text.
 
 An [`Html`](#html) is a text node or an element, made with [`text`](#text), with a function for a common
-element, as `div([class("todo")], [text("Milk")])`, or with [`element`](#element) for any other. Its
-attributes come from `nanyx.html/attribute`. [`lazy`](#lazy) marks a part the browser host draws again
-only when its key changes. [`Html.map`](#htmlmap) turns a part's messages into its parent's, and
-[`Html.toString`](#htmltostring) writes a view as HTML.
+element, or with [`element`](#element) for any other. A common element takes its attributes, which come
+from `nanyx.html/attribute`, and then a block of its children: each statement of the block is a
+child, in loops and branches too, as `div([class("todo")]) { text("Milk") }`. [`children`](#children) adds
+a list of children already made. [`lazy`](#lazy) marks a part the browser host draws again only when its
+key changes. [`Html.map`](#htmlmap) turns a part's messages into its parent's, and [`Html.toString`](#htmltostring) writes
+a view as HTML.
+
+```nanyx test
+import nanyx.html/attribute
+
+def offline = true
+
+def banner: Html(()) = div([class("banner")]) {
+  h1([]) { text("No connection") }
+  if offline then p([class("hint")]) { text("Check the cable") }
+}
+
+assert(
+  Html.toString(banner) ==
+    "<div class=\"banner\"><h1>No connection</h1><p class=\"hint\">Check the cable</p></div>"
+)
+```
 
 ## `Html`
 
@@ -52,8 +70,9 @@ The text node `content`. `Html.toString` escapes it.
 def element: string, list(Attribute(a)), list(Html(a)) -> Html(a)
 ```
 
-The element `tag`, with `attributes` and `children`: `element("article", [], [text("...")])`,
-for an element that has no function of its own. A void element, such as `br`, has no children
+The element `tag`, with `attributes` and the list `children`: `element("article", [],
+[text("...")])`, for an element that has no function of its own, which takes its children as a
+list rather than a block. A void element, such as `br`, has no children
 and no end tag, so `Html.toString` leaves out any it is given.
 
 ## `lazy`
@@ -78,18 +97,34 @@ didn't draw again would have drawn the same, and says on the page's console when
 [`Html.toString`](#htmltostring) writes the part as `render` makes it, and a program other than the browser
 host sees it as any view.
 
+## `children`
+
+```nanyx fragment
+def children: [Emit(Html(a))] list(Html(a)) -> ()
+```
+
+Each of `kids`, a list of children already made, as a child of the element whose block this
+is: `ul([]) { children(items \map(row)) }`. A `for` loop in the block does the same, one child
+at a time.
+
+```nanyx test
+def names: list(Html(())) = [text("Ann"), text("Bo")]
+
+assert(Html.toString(ol([]) { children(names) }) == "<ol>AnnBo</ol>")
+```
+
 ## `div`
 
 ```nanyx fragment
-def div: list(Attribute(a)), list(Html(a)) -> Html(a)
+def div: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
-A `div`: a block that groups its children.
+A `div`: a block that groups its children, which its block gives, one a statement.
 
 ## `span`
 
 ```nanyx fragment
-def span: list(Attribute(a)), list(Html(a)) -> Html(a)
+def span: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A `span`: an inline element that groups its children.
@@ -97,7 +132,7 @@ A `span`: an inline element that groups its children.
 ## `p`
 
 ```nanyx fragment
-def p: list(Attribute(a)), list(Html(a)) -> Html(a)
+def p: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A paragraph, `p`.
@@ -105,7 +140,7 @@ A paragraph, `p`.
 ## `h1`
 
 ```nanyx fragment
-def h1: list(Attribute(a)), list(Html(a)) -> Html(a)
+def h1: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A heading of the first level, `h1`.
@@ -113,7 +148,7 @@ A heading of the first level, `h1`.
 ## `h2`
 
 ```nanyx fragment
-def h2: list(Attribute(a)), list(Html(a)) -> Html(a)
+def h2: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A heading of the second level, `h2`.
@@ -121,7 +156,7 @@ A heading of the second level, `h2`.
 ## `h3`
 
 ```nanyx fragment
-def h3: list(Attribute(a)), list(Html(a)) -> Html(a)
+def h3: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A heading of the third level, `h3`.
@@ -129,7 +164,7 @@ A heading of the third level, `h3`.
 ## `a`
 
 ```nanyx fragment
-def a: list(Attribute(a)), list(Html(a)) -> Html(a)
+def a: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A link, `a`, which goes where its `href` says.
@@ -137,7 +172,7 @@ A link, `a`, which goes where its `href` says.
 ## `button`
 
 ```nanyx fragment
-def button: list(Attribute(a)), list(Html(a)) -> Html(a)
+def button: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A `button`.
@@ -145,7 +180,7 @@ A `button`.
 ## `form`
 
 ```nanyx fragment
-def form: list(Attribute(a)), list(Html(a)) -> Html(a)
+def form: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A `form`.
@@ -153,7 +188,7 @@ A `form`.
 ## `label`
 
 ```nanyx fragment
-def label: list(Attribute(a)), list(Html(a)) -> Html(a)
+def label: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A `label` for an input.
@@ -161,15 +196,23 @@ A `label` for an input.
 ## `ul`
 
 ```nanyx fragment
-def ul: list(Attribute(a)), list(Html(a)) -> Html(a)
+def ul: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
-A list whose items are not numbered, `ul`.
+A list whose items are not numbered, `ul`. Its items are usually made in a loop in its block:
+
+```nanyx test
+def groceries: Html(()) = ul([]) {
+  for ["Milk", "Eggs"] | item -> li([]) { text(item) }
+}
+
+assert(Html.toString(groceries) == "<ul><li>Milk</li><li>Eggs</li></ul>")
+```
 
 ## `ol`
 
 ```nanyx fragment
-def ol: list(Attribute(a)), list(Html(a)) -> Html(a)
+def ol: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A list whose items are numbered, `ol`.
@@ -177,7 +220,7 @@ A list whose items are numbered, `ol`.
 ## `li`
 
 ```nanyx fragment
-def li: list(Attribute(a)), list(Html(a)) -> Html(a)
+def li: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 An item of a list, `li`.
@@ -185,7 +228,7 @@ An item of a list, `li`.
 ## `section`
 
 ```nanyx fragment
-def section: list(Attribute(a)), list(Html(a)) -> Html(a)
+def section: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A `section` of a page.
@@ -193,7 +236,7 @@ A `section` of a page.
 ## `header`
 
 ```nanyx fragment
-def header: list(Attribute(a)), list(Html(a)) -> Html(a)
+def header: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A `header`, of a page or a section.
@@ -201,7 +244,7 @@ A `header`, of a page or a section.
 ## `footer`
 
 ```nanyx fragment
-def footer: list(Attribute(a)), list(Html(a)) -> Html(a)
+def footer: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A `footer`, of a page or a section.
@@ -209,7 +252,7 @@ A `footer`, of a page or a section.
 ## `nav`
 
 ```nanyx fragment
-def nav: list(Attribute(a)), list(Html(a)) -> Html(a)
+def nav: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A block of links that find the way around, `nav`.
@@ -217,7 +260,7 @@ A block of links that find the way around, `nav`.
 ## `strong`
 
 ```nanyx fragment
-def strong: list(Attribute(a)), list(Html(a)) -> Html(a)
+def strong: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 Text that is important, `strong`.
@@ -225,7 +268,7 @@ Text that is important, `strong`.
 ## `em`
 
 ```nanyx fragment
-def em: list(Attribute(a)), list(Html(a)) -> Html(a)
+def em: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 Text that is stressed, `em`.
@@ -233,7 +276,7 @@ Text that is stressed, `em`.
 ## `code`
 
 ```nanyx fragment
-def code: list(Attribute(a)), list(Html(a)) -> Html(a)
+def code: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 A piece of `code`.
@@ -241,7 +284,7 @@ A piece of `code`.
 ## `pre`
 
 ```nanyx fragment
-def pre: list(Attribute(a)), list(Html(a)) -> Html(a)
+def pre: [c] list(Attribute(a)), ([c, Emit(Html(a))] () -> ()) -> Html(a)
 ```
 
 Text whose spaces and line breaks are kept, `pre`.

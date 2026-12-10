@@ -107,6 +107,8 @@
     <Compile Include="ShownValues.fs" />
     <Compile Include="Coverage.fs" />
     <Compile Include="CodeGenLowering.fs" />
+    <Compile Include="CodeGenCoreIr.fs" />
+    <Compile Include="CodeGenModule.fs" />
     <Compile Include="CodeGen.fs" />
     <Compile Include="WatSyntax.fs" />
     <Compile Include="WasmBinary.fs" />
