@@ -85,6 +85,12 @@ let carryPlainContexts
 /// the types a context's arguments write that are neither variables nor primitives (`Word`, `list(int)`).
 let rec matchAnnotation (annotation: TypeExpr) (ty: Ty) : (TypeExpr * Ty) list =
     let within =
+        match annotation.Kind, ty with
+        // A type alias's arguments, `a` in `W(a)`, which its definition may not show: a field at a dimension alone,
+        // `timeout: Time`, makes the type generic in its storage (#3986).
+        | TypeApply(applied, items), TyAlias(applied', items', _) when applied = applied' && items.Length = items'.Length ->
+            List.map2 matchAnnotation items items' |> List.concat
+        | _ ->
         match annotation.Kind, Unifier.unalias ty with
         | TypeFunc(input, output), TyFunc(input', output', _) -> matchAnnotation input input' @ matchAnnotation output output'
         // A function type written with the contexts it requires, `[c] a -> b`.
@@ -93,6 +99,8 @@ let rec matchAnnotation (annotation: TypeExpr) (ty: Ty) : (TypeExpr * Ty) list =
             items |> List.mapi (fun index item -> fields |> Map.tryFind (string index) |> Option.map (matchAnnotation item) |> Option.defaultValue []) |> List.concat
         | TypeApply(applied, items), TyApply(applied', items') when applied = applied' && items.Length = items'.Length ->
             List.map2 matchAnnotation items items' |> List.concat
+        // A measured type's storage, `a` in `Time(a)`, which an inferred def's type writes too (#3986).
+        | TypeApply(_, [ storage ]), TyMeasure(_, storage') -> matchAnnotation storage storage'
         // A record's fields, whether either is open: an unannotated def that reads `v.name` is given `(name: a, ..)`.
         | (TypeRecord written | TypeOpenRecord(written, _)), (TyRecord(fields, _) | TyOpenRecord(fields, _)) ->
             written
