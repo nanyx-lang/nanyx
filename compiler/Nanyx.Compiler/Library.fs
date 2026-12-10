@@ -763,12 +763,14 @@ module Compiler =
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
                 let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.Collected state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
                 let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> ModuleLinking.writeMemberCallInstances state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
-                // Each `assert` is written out with its message's source text and values (see `Asserts`).
-                let isFunction (node: NodeId) =
+                // Each `assert` is written out with its message's source text and values (see `Asserts`). A name with no
+                // type, as `list` in `list.length` is, names no value (#3845, #4019).
+                let hasNoValue (node: NodeId) =
                     match state.ExprTypes |> Map.tryFind node |> Option.map (Unifier.apply subst >> Unifier.unalias) with
-                    | Some (TyFunc _) -> true
+                    | Some (TyFunc _)
+                    | None -> true
                     | _ -> false
-                let own = Asserts.writeOut (normalizeSource source) sourceRoot state isFunction own
+                let own = Asserts.writeOut (normalizeSource source) sourceRoot state hasNoValue own
                 // A script's entry point is a def of its own, with the values that need a context in it (see `Scripts`),
                 // which the call of the host's `run` names: typed as the entry point's lambda is.
                 let own, resolvedTypes, state =

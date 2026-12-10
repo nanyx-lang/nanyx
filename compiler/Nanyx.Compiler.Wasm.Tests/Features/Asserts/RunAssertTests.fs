@@ -137,3 +137,22 @@ let ``Run - a failed assert names its file as a crash's place does, by its name 
     Assert.Equal(1, package.ExitCode)
     Assert.StartsWith("src/main.nyx:6:3: assert(n == 4)\n  expected: 4\n  actual:   3\n", package.StandardError.ReplaceLineEndings "\n")
     Assert.Contains("main (src/main.nyx:6)", package.StandardError)
+
+[<Fact>]
+let ``Run - an assert that passes a qualified function as a value shows no value for its module or type`` () =
+    // `list` in `list.length` was shown as a name the condition reads, and the backend can't compile a reference to it
+    // (#4019).
+    let source =
+        normalized """type Box = (n: int)
+
+def Box.size: Box -> int = { b -> b.n }
+
+assert(list.map([[1], [2, 3]], list.length) == [1, 2])
+assert(list.map([Box(n = 4)], Box.size) != [5])
+println("done")
+"""
+    runSource source |> assertRan "done\n"
+    let _, crash = failing "def xs = [[1], [2, 3]]\nassert(list.map(xs, list.length) == [1, 3])\n"
+    Assert.Contains("list.map(xs, list.length) == [1, 3]", crash)
+    Assert.Contains("  xs = [[1], [2, 3]]\n", crash)
+    Assert.DoesNotContain("  list = ", crash)

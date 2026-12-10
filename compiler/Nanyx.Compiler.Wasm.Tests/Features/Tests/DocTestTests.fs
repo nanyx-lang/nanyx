@@ -184,3 +184,13 @@ let ``A doc test whose block gives back a value is NYX0310 at its fence, saying 
         errors
     Assert.DoesNotContain("NYX0201", errors)
     Assert.DoesNotContain("__doc", errors)
+
+[<Fact>]
+let ``A doc test can pass a qualified function as a value`` () =
+    // It was NYX0301, "a reference to 'list'", from the name the assert's message showed (#4019).
+    let lengths =
+        "--| The lengths of `xss`.\n\n  ```nanyx test\n  assert([[1], [2, 3]] \\list.map(list.length) == [1, 2])\n  ```\ndef lengths: list(list(int)) -> list(int) = { xss -> xss \\list.map(list.length) }\n"
+    let exitCode, output, errors = testingScript "lengths.nyx" lengths []
+    Assert.Equal("", errors)
+    Assert.Equal(0, exitCode)
+    Assert.Equal("Running 1 test in lengths.nyx\n\nPASS lengths.lengths.`example 1`\n\n1 passed\n", output)
