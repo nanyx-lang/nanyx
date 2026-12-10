@@ -303,11 +303,11 @@ def update: int, Msg -> int = { count, msg ->
 }
 
 def view: int -> Html(Msg) = { count ->
-  div([], [
-    button([onClick(#decrement)], [text("-")])
+  div([]) {
+    button([onClick(#decrement)]) { text("-") }
     text("{count}")
-    button([onClick(#increment)], [text("+")])
-  ])
+    button([onClick(#increment)]) { text("+") }
+  }
 }
 
 @entry

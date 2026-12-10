@@ -1,12 +1,12 @@
 --| What every module of a program the browser host runs sees without importing it: the views of
-  `nanyx.html`, [`Html`], its elements and `lazy`, [`Attribute`] and its attributes, and [`Key`],
+  `nanyx.html`, [`Html`], its elements, `children` and `lazy`, [`Attribute`] and its attributes, and [`Key`],
   the key a key handler is given; `Random`, the source of random numbers; `Clock`, the time;
   `Async`, which the calls that wait require; outbound HTTP, `Http`, with `Request`, `Method`,
   `Response` and `HttpError`; and [`later`], which starts a task whose result comes back to
   `update` as a message, with its context, `Later`.
 export module browser.prelude
 
-export nanyx.html/html (Html, text, element, lazy, div, span, p, h1, h2, h3, a, button, form, label, ul, ol, li, section, header, footer, nav, strong, em, code, pre, input, img, br, hr)
+export nanyx.html/html (Html, text, element, lazy, children, div, span, p, h1, h2, h3, a, button, form, label, ul, ol, li, section, header, footer, nav, strong, em, code, pre, input, img, br, hr)
 
 export nanyx.html/attribute (Attribute, property, flag, style, class, id, value, placeholder, inputType, name, href, src, alt, title, checked, disabled, onClick, onPointerDown, onPointerUp, onInput, onKeyDown, onKeyUp, key)
 

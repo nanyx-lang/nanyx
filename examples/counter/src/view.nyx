@@ -3,29 +3,19 @@ module view
 import state
 
 export def view: State -> Html(Msg) = { state ->
-  section(
-    [class("counter")]
-    [
-      h1([], [text("Counter")])
-      div(
-        [class("controls")]
-        [
-          button([class("step"), onClick(#decrement)], [text("−")])
-          span([class("count")], [text("{state.count}")])
-          button([class("step"), onClick(#increment)], [text("+")])
-        ]
-      )
-      ...if state.message is #some(msg)
-        then [
-          div(
-            [class("notice")]
-            [
-              span([], [text(msg)])
-              button([class("dismiss"), onClick(#messageDismissed)], [text("Dismiss")])
-            ]
-          )
-        ]
-        else []
-    ]
-  )
+  section([class("counter")]) {
+    h1([]) { text("Counter") }
+
+    div([class("controls")]) {
+      button([class("step"), onClick(#decrement)]) { text("−") }
+      span([class("count")]) { text("{state.count}") }
+      button([class("step"), onClick(#increment)]) { text("+") }
+    }
+
+    if state.message is #some(msg) then
+      div([class("notice")]) {
+        span([]) { text(msg) }
+        button([class("dismiss"), onClick(#messageDismissed)]) { text("Dismiss") }
+      }
+  }
 }

@@ -26,7 +26,7 @@ import (
 let ``Html.toString escapes text and property values`` () =
     let output =
         printed
-            """def view: Html(()) = p([title("say \"hi\" & <go>")], [text("1 < 2 & 3 > 2, \"quoted\"")])
+            """def view: Html(()) = p([title("say \"hi\" & <go>")]) { text("1 < 2 & 3 > 2, \"quoted\"") }
 
 println(Html.toString(view))
 """
@@ -36,10 +36,10 @@ println(Html.toString(view))
 let ``Html.toString writes a flag that is there as its name, and leaves out one that isn't`` () =
     let output =
         printed
-            """def view: Html(()) = div([], [
+            """def view: Html(()) = div([]) {
   input([inputType("checkbox"), checked(true), disabled(false)])
-  button([disabled(true)], [text("Go")])
-])
+  button([disabled(true)]) { text("Go") }
+}
 
 println(Html.toString(view))
 """
@@ -49,7 +49,7 @@ println(Html.toString(view))
 let ``Html.toString writes the styles together, after the other properties, in order`` () =
     let output =
         printed
-            """def view: Html(()) = span([style("color", "red"), class("note"), style("font-family", "\"Fira Code\"")], [])
+            """def view: Html(()) = span([style("color", "red"), class("note"), style("font-family", "\"Fira Code\"")]) { }
 
 println(Html.toString(view))
 """
@@ -59,12 +59,12 @@ println(Html.toString(view))
 let ``Html.toString writes a void element with no end tag and no children`` () =
     let output =
         printed
-            """def view: Html(()) = div([], [
+            """def view: Html(()) = div([]) {
   img([src("a.png"), alt("A")])
   br([])
   element("hr", [], [text("dropped")])
   element("article", [], [text("kept")])
-])
+}
 
 println(Html.toString(view))
 """
@@ -76,10 +76,10 @@ let ``Html.toString leaves out handlers and keys`` () =
         printed
             """type Msg = #add | #typed(string)
 
-def view: Html(Msg) = ul([], [
-  li([key("milk"), onClick(#add)], [text("Milk")])
-  li([key("eggs")], [input([value("x"), onInput({ t -> #typed(t) })])])
-])
+def view: Html(Msg) = ul([]) {
+  li([key("milk"), onClick(#add)]) { text("Milk") }
+  li([key("eggs")]) { input([value("x"), onInput({ t -> #typed(t) })]) }
+}
 
 println(Html.toString(view))
 """
@@ -93,10 +93,10 @@ let ``Html.map turns the messages a view's handlers give, and keeps the rest`` (
 
 type Outer = #todo(int, Msg)
 
-def view: Html(Msg) = div([class("todo")], [
-  button([onClick(#add)], [text("Add")])
+def view: Html(Msg) = div([class("todo")]) {
+  button([onClick(#add)]) { text("Add") }
   input([onInput({ t -> #typed(t) })])
-])
+}
 
 def outer: Html(Outer) = Html.map(view, { msg -> #todo(7, msg) })
 
@@ -127,7 +127,7 @@ let ``Key.fromName reads the name the browser gives a key, and Html.map turns a 
 println([" ", "Enter", "Escape", "Tab", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"] \map(Key.fromName))
 println(["q", "Q", "é", "🙂", "Shift", "F5", "PageDown", ""] \map(Key.fromName))
 
-def view: Html(#pressed(Key) | #released(Key)) = div([onKeyDown({ key -> #pressed(key) }), onKeyUp({ key -> #released(key) })], [])
+def view: Html(#pressed(Key) | #released(Key)) = div([onKeyDown({ key -> #pressed(key) }), onKeyUp({ key -> #released(key) })]) { }
 
 def outer: Html(#game(#pressed(Key) | #released(Key))) = Html.map(view, { msg -> #game(msg) })
 
@@ -155,11 +155,18 @@ let ``Html.toString writes a lazy part as its render makes it, and Html.map turn
         printed
             """type Msg = #add
 
-def part: Html(Msg) = lazy(key = "walls-1", render = { ul([], [li([onClick(#add)], [text("wall")])]) })
+def part: Html(Msg) = lazy(key = "walls-1", render = { ul([]) { li([onClick(#add)]) { text("wall") } } })
 
 def outer: Html(#room(Msg)) = Html.map(part, { msg -> #room(msg) })
 
-println(Html.toString(div([], [part, text("!")])))
+println(
+  Html.toString(
+    div([]) {
+      part
+      text("!")
+    }
+  )
+)
 
 match outer
   | #lazy(key, render) ->
@@ -174,7 +181,7 @@ match outer
 let ``Html.map turns the messages of pointer handlers, and Html.toString leaves them out`` () =
     let output =
         printed
-            """def pad: Html(#walk | #stop) = button([onPointerDown(#walk), onPointerUp(#stop)], [text("go")])
+            """def pad: Html(#walk | #stop) = button([onPointerDown(#walk), onPointerUp(#stop)]) { text("go") }
 
 def outer: Html(#pad(#walk | #stop)) = Html.map(pad, { msg -> #pad(msg) })
 

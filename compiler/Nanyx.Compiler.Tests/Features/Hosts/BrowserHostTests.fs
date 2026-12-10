@@ -26,10 +26,10 @@ def update: (int, string), Msg -> (int, string) = { (count, name), msg ->
 }
 
 def view: (int, string) -> Html(Msg) = { (count, name) ->
-  div([class("app")], [
+  div([class("app")]) {
     input([value(name), onInput({ text -> #typed(text) })])
-    button([onClick(#increment), disabled(count > 9)], [text("{name}: {count}")])
-  ])
+    button([onClick(#increment), disabled(count > 9)]) { text("{name}: {count}") }
+  }
 }
 
 @entry
@@ -49,7 +49,7 @@ def update: [Clock, Random] int, #roll -> int = { _, _ ->
   random.between(1, 6)
 }
 
-def view: int -> Html(#roll) = { n -> button([onClick(#roll)], [text("{n}")]) }
+def view: int -> Html(#roll) = { n -> button([onClick(#roll)]) { text("{n}") } }
 
 @entry
 def main = (init = 1, update = update, view = view)

@@ -53,7 +53,10 @@ def update: Model, Msg -> Model = { model, msg ->
 }
 
 def view: Model -> Html(Msg) = { model ->
-  div([], [button([onClick(#step)], [text("step")]), text("{model.took} {model.at}")])
+  div([]) {
+    button([onClick(#step)]) { text("step") }
+    text("{model.took} {model.at}")
+  }
 }
 
 @entry
@@ -91,10 +94,10 @@ def update: Model, Msg -> Model = { model, msg ->
 }
 
 def view: Model -> Html(Msg) = { model ->
-  div([], [
-    button([onClick(#add)], [text("+")])
+  div([]) {
+    button([onClick(#add)]) { text("+") }
     text(string.join(list.map(model.todos, { todo -> "{todo.title}: {todo.done}" }), ", "))
-  ])
+  }
 }
 
 @entry
@@ -159,7 +162,10 @@ def update: Map(string, int), Msg -> Map(string, int) = { counts, msg ->
 }
 
 def view: Map(string, int) -> Html(Msg) = { counts ->
-  div([], [button([onClick(#add("a"))], [text("a")]), text("{Map.length(counts)}")])
+  div([]) {
+    button([onClick(#add("a"))]) { text("a") }
+    text("{Map.length(counts)}")
+  }
 }
 
 @entry
@@ -189,7 +195,11 @@ def update: [Async, Http, Random] int, Msg -> int = { total, msg ->
 }
 
 def view: int -> Html(Msg) = { total ->
-  div([], [button([onClick(#roll)], [text("roll")]), button([onClick(#fetch)], [text("fetch")]), text("{total}")])
+  div([]) {
+    button([onClick(#roll)]) { text("roll") }
+    button([onClick(#fetch)]) { text("fetch") }
+    text("{total}")
+  }
 }
 
 @entry
