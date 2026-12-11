@@ -166,6 +166,7 @@
     <Compile Include="Features\Functions\RunCallResultTests.fs" />
     <Compile Include="Features\Functions\RunDefinitionOrderTests.fs" />
     <Compile Include="Features\Functions\RunFunctionTests.fs" />
+    <Compile Include="Features\Functions\RunLambdaInValueTests.fs" />
     <Compile Include="Features\Functions\RunLambdaParameterFieldTests.fs" />
     <Compile Include="Features\Functions\RunPolymorphicRecursionTests.fs" />
     <Compile Include="Features\Functions\RunSpecialisationCapTests.fs" />

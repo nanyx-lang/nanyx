@@ -47,6 +47,21 @@ def describe: a, int -> string = { x, n ->
 println(describe(1.5, 2))
 ```
 
+A generic function kept in a local record or tuple, or bound by a local destructuring def, has one type, which its uses settle. Only a local def whose value is itself a lambda is generic, so to use a function at several types, give it a def of its own:
+
+```nanyx fragment
+def main = {
+  def pair = { x -> [x, x] }
+  def r = (f = { x -> [x, x] })
+  println(pair(5))
+  println(pair("s"))
+  println(r.f(5))
+  println(r.f("s")) -- error NYX0201: 'string' vs 'int', since `r.f` is used at `int` already
+}
+```
+
+At the top level, every def is generic, whatever its value holds.
+
 A type variable the compiler made up is named with a Greek letter, `α`, `β`, `γ` and so on, so it is easy to tell from one written in an annotation, which keeps its own name. A [context variable](./lambdas-and-higher-order-functions) it made up is Greek too, from `κ` on: `def apply = { f, x -> f(x) }` is `[κ] ([κ] α -> β), α -> β`. In the source you write type variables in plain letters, as in `def identity: a -> a`. If you would rather see ASCII in the editor too, turn on [`nanyx.asciiTypes`](../standard-tools/vs-code-extension#how-types-are-shown).
 
 ## Inferring tag unions

@@ -8,21 +8,22 @@ open Parser.Program
 // in the parser into a binding of the whole value plus one `def` per element (`def x = __tuple.0`), so the rest of
 // the compiler only ever sees plain defs. This form takes only names, `_` and nested tuples, which cannot fail to
 // match; any other pattern, `(x, ...)` among them, is bound through a match instead (see `matchingBindings`). The whole value is bound to
-// `temp`, a made-up name (see `DestructuringSyntax.temp`).
+// `temp`, a made-up name (see `DestructuringSyntax.temp`). Each def reads `temp` through nodes of its own, since the
+// type checker records a type for each node, and each def is at a type of its own where `temp`'s is generic (#4003).
 let internal destructuringBindings (temp: Identifier) (pattern: Pattern) (value: Expression) : (Identifier * Expression) list option =
-    let rec bind (pattern: Pattern) (source: Expression) =
+    let rec bind (pattern: Pattern) (source: unit -> Expression) =
         match pattern.Kind with
-        | IdentifierPattern name -> Some [ name, source ]
+        | IdentifierPattern name -> Some [ name, source () ]
         | WildcardPattern -> Some []
         | TuplePattern(elements, false) ->
             elements
-            |> List.mapi (fun index element -> bind element (Expression.from value (MemberAccess(source, string index, None))))
+            |> List.mapi (fun index element -> bind element (fun () -> Expression.from value (MemberAccess(source (), string index, None))))
             |> List.fold (fun acc next ->
                 match acc, next with
                 | Some bound, Some more -> Some (bound @ more)
                 | _ -> None) (Some [])
         | _ -> None
-    bind pattern (Expression.from value (IdentifierExpr temp))
+    bind pattern (fun () -> Expression.from value (IdentifierExpr temp))
     |> Option.map (fun bindings -> (temp, value) :: bindings)
 
 // `def pattern = value` with any other pattern (`def Money(pence) = m`, `def [first, ...rest] = xs`,

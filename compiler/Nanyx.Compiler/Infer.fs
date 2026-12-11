@@ -1148,7 +1148,7 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                                 else
                                     let infersContexts = expectedDeclaredOpt.IsNone && contextOpt.IsNone
                                     let generalising = if infersContexts then ArithmeticInference.InferredLocalDef else ArithmeticInference.LocalDef
-                                    let scheme, generalized = ArithmeticInference.generalize (fun state -> generalizeDef env' state declaredTy) generalising current
+                                    let scheme, generalized = ArithmeticInference.generalize (fun state -> generalizeDef env' state declaredTy |> fun (scheme, state) -> FunctionsInValues.restrict value scheme, state) generalising current
                                     let scheme, generalized = if expectedDeclaredOpt.IsNone then EmptyLists.close generalized scheme else scheme, generalized
                                     // The parameterised contexts a local def that writes no type requires are part of
                                     // its type, as if written, and so are those of its arithmetic on its own variables.
