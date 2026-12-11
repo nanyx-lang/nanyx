@@ -1,17 +1,19 @@
 /// A spread in a collection literal takes anything that can be iterated: a list, an array, a sequence, a set, a slice
-/// or a type that attaches `loop` (#1869).
+/// or a type that attaches `begin` and `step` (#1869).
 module TranspilerWasmTests.Features.Collections.Spreads
 
 open Xunit
 open TranspilerWasmTestHelpers
 
 [<Fact>]
-let ``Run - a list literal spreads a set, a range and a type that attaches loop`` () =
+let ``Run - a list literal spreads a set, a range and a type that attaches begin and step`` () =
     runSource
         """
 type Bag = protected (items: list(int))
 
-def Bag.loop: [k] Bag, ([k] int -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
+def Bag.begin: Bag -> list(int) = { b -> b.items }
+
+def Bag.step: Bag, list(int) -> #next(int, list(int)) | #done = { _, cursor -> list.step(cursor, cursor) }
 
 def s = Set[1, 2]
 def xs = [...s, 3]

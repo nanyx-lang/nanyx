@@ -5,13 +5,16 @@ open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
 
 // An instance built from a type's attached definitions may have a definition that requires more contexts than its
-// member's type declares, as a `loop` that requires `Memory` does for `Iterable`'s `loop: [k] ...`. Those contexts are
-// required where the instance is found, as a call to the definition would require them (#3997).
+// member's type declares, as a `step` that requires `Memory` does for `Iterable`'s `step: [effect] ...`, where they are
+// not its `effect`. Those contexts are required where the instance is found, as a call to the definition would require
+// them (#3997).
 
 let private cells =
     """type Cells = protected (items: list(int))
 
-def Cells.loop: [Memory, k] Cells, ([k] int -> #continue | r) -> #done | r = { c, f -> list.loop(c.items, f) }
+def Cells.begin: Cells -> list(int) = { c -> c.items }
+
+def Cells.step: [Memory] Cells, list(int) -> #next(int, list(int)) | #done = { _, cursor -> list.step(cursor, cursor) }
 
 def firstOf: [Iterable(c, elem = int)] c -> int = { xs ->
   match loop(xs, { x -> #found(x) })
@@ -23,14 +26,9 @@ def firstOf: [Iterable(c, elem = int)] c -> int = { xs ->
 let private stream =
     """type Stream(a) = [k] protected (next: [k] () -> #next(a, Stream(a)) | #done)
 
-def Stream.loop: [c, k] ([c] Stream(a)), ([k] a -> #continue | r) -> #done | r = { s, f ->
-  match s.next()
-    | #next(x, rest) ->
-      match f(x)
-        | #continue -> Stream.loop(rest, f)
-        | stopped -> stopped
-    | #done -> #done
-}
+def Stream.begin: ([c] Stream(a)) -> [c] Stream(a) = { s -> s }
+
+def Stream.step: [c] ([c] Stream(a)), ([c] Stream(a)) -> #next(a, ([c] Stream(a))) | #done = { _, cursor -> cursor.next() }
 
 def firstOf: [Iterable(c, elem = int)] c -> int = { xs ->
   match loop(xs, { x -> #found(x) })
@@ -63,11 +61,11 @@ def inBlock: Cells -> int = { c -> memory { firstOf(c) } }
     Assert.Equal("[Memory] Cells -> int", Unifier.tyToString types.["inferred"])
 
 [<Fact>]
-let ``a for loop over a collection whose loop requires a context requires it, naming the loop`` () =
+let ``a for loop over a collection whose step requires a context requires it, naming the step`` () =
     let source = cells + "\ndef walk: Cells -> () = { c ->\n  for c | x -> ()\n}\n"
     let code, message, _ = onlyDiagnostic source
     Assert.Equal(DiagnosticCodes.UndeclaredContext.Code, code)
-    Assert.Contains("'Cells.loop' requires the scoped context 'Memory', which 'walk' does not declare", message)
+    Assert.Contains("'Cells.step' requires the scoped context 'Memory', which 'walk' does not declare", message)
 
 [<Fact>]
 let ``the contexts a type generic in contexts carries are required where its instance is found`` () =

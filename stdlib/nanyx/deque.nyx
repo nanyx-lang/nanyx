@@ -128,9 +128,28 @@ export def Deque.toSeq: Deque(a) -> seq(a) = { deque ->
   list.toSeq(Deque.toList(deque))
 }
 
+--| The front of `deque` and its back, where a walk of it through its [`Iterable`] starts.
+export def Deque.begin: Deque(a) -> (list(a), list(a)) = { deque ->
+  (deque.front, deque.back)
+}
+
+--| The next value of the front in `cursor`, or of the back once the front is walked, and the front
+  and back still to walk, or `#done` when both are. A deque is [`Iterable`] by [`Deque.begin`] and
+  it, so a `for` loop walks one from the front.
+export def Deque.step
+  : Deque(a), (list(a), list(a)) -> #next(a, (list(a), list(a))) | #done
+  = { _, cursor ->
+    match cursor
+      | ([x, ...front], back) -> #next(x, (front, back))
+      | ([], []) -> #done
+      | ([], back) ->
+        match list.reverse(back)
+          | [] -> #done
+          | [x, ...front] -> #next(x, (front, []))
+  }
+
 --| `f` called on each value in `deque`, the front one first, until it gives something other than
-  `#continue`, which is the result; `#done` when it reaches the back. A deque is [`Iterable`] by it,
-  so a `for` loop walks one.
+  `#continue`, which is the result; `#done` when it reaches the back.
 export def Deque.loop: [k] Deque(a), ([k] a -> #continue | r) -> #done | r = { deque, f ->
   match list.loop(deque.front, f)
     | #done -> list.loop(list.reverse(deque.back), f)

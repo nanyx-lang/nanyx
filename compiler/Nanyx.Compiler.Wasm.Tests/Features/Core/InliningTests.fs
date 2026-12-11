@@ -129,19 +129,19 @@ let ``A tail call in inlined code stays a tail call`` () =
     let source =
         normalized """def apply: (int -> int), int -> int = { f, x -> f(x) }
 
-def loop: int, int -> int = { n, acc ->
-  if n == 0 then acc else apply({ m -> loop(m, acc + 1) }, n - 1)
+def spin: int, int -> int = { n, acc ->
+  if n == 0 then acc else apply({ m -> spin(m, acc + 1) }, n - 1)
 }
 
 @entry
 def main = {
-  println("{loop(1000000, 0)}")
+  println("{spin(1000000, 0)}")
 }
 """
-    // `apply` is inlined into `loop`, and its call of the lambda, which calls `loop`, is a direct call and still the last
-    // thing `loop` does: a million of them would overflow the stack if each were an ordinary call. The lambda calls
-    // `loop`, so it is not inlined.
-    let loop = functionText "loop" (transpileWat source)
+    // `apply` is inlined into `spin`, and its call of the lambda, which calls `spin`, is a direct call and still the last
+    // thing `spin` does: a million of them would overflow the stack if each were an ordinary call. The lambda calls
+    // `spin`, so it is not inlined.
+    let loop = functionText "spin" (transpileWat source)
     Assert.DoesNotContain("call $apply", loop)
     Assert.DoesNotContain("call_indirect", loop)
     Assert.Contains("return_call $__lambda", loop)

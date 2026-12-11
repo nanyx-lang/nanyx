@@ -293,9 +293,26 @@ def loopCountedFrom
         | result -> result
   }
 
+--| The first value of `i`, where a walk of it through its [`Iterable`] starts, or `#last` when its
+  start leaves out the last value of its type. One with no start crashes, as it has no first
+  value.
+export def Interval.begin: [Enumerable(a)] Interval(a) -> #some(a) | #last = { i ->
+  firstCounted(i.start)
+}
+
+--| The value in `cursor` and the [`Enumerable`] `next` of it, or `#done` past the end of `i` or
+  the last value of its type. An interval of an [`Enumerable`] type is [`Iterable`] by
+  [`Interval.begin`] and it, so a `for` loop counts through one.
+export def Interval.step
+  : [Enumerable(a)] Interval(a), (#some(a) | #last) -> #next(a, (#some(a) | #last)) | #done
+  = { i, cursor ->
+    match cursor
+      | #some(x) -> (if atOrBeforeEnd(i.end, x) then #next(x, next(x)) else #done)
+      | #last -> #done
+  }
+
 --| `f` called on each value of `i`, as [`Interval.toSeq`] gives them, until it gives something
-  other than `#continue`, which is the result; `#done` when it reaches the end. An interval of an
-  [`Enumerable`] type is [`Iterable`] by it, so a `for` loop counts through one.
+  other than `#continue`, which is the result; `#done` when it reaches the end.
 export def Interval.loop
   : [Enumerable(a), k] Interval(a), ([k] a -> #continue | r) -> #done | r
   = { i, f ->

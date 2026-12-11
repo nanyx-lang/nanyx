@@ -232,17 +232,19 @@ requires contexts on its context members too (`CoreIrLowerKnown.fs`):
   since the lambda's body began has shadowed it, changes nothing and is left out (`InferState.UnchangedLoads`), so a
   lambda inside it calls the def's members as one that captures them does, known where they are
   ([#4007](https://github.com/nanyx-lang/nanyx/issues/4007)).
-- A member that is a closure over a definition derived from the parts of a type, which requires contexts of its own,
-  is known when every member of those contexts is known where the type checker found them, and the definition has no
-  context variables (`KnownDerived`, `CoreIrLowerMembers.knownDerived`). `Iterable`'s `loop` for `Interval(int)` is
-  `Interval.loop`, which requires `Enumerable(int)`, whose `next` is `int.next`: a `for` over an interval of ints calls
-  `Interval.loop` specialised on `int.next` and `int.compare`, which are inlined, rather than passing it closures over
-  them ([#3639](https://github.com/nanyx-lang/nanyx/issues/3639)). Where the member is used as a value, its closure
+- A member that is a closure over a definition that requires contexts of its own, derived from the parts of a type or
+  attached to it, is known when every member of those contexts is known where the type checker found them, and the
+  definition has no context variables (`KnownDerived`, `CoreIrLowerMembers.knownDerived`). `Iterable`'s `step` for
+  `Interval(int)` is `Interval.step`, which requires `Enumerable(int)`, whose `next` is `int.next`: a `for` over an
+  interval of ints calls `Interval.step` specialised on `int.next` and `int.compare`, which are inlined, rather than
+  passing it closures over them ([#3639](https://github.com/nanyx-lang/nanyx/issues/3639)). An instance with such a
+  member among others, as `Iterable(PriorityQueue(p, v))`, whose `step` requires `Ord(p)`, is `InstanceDerived` with a
+  node for each member whose definition finds instances of its own. Where the member is used as a value, its closure
   captures the members' values, as a derived member's closure always did.
 - A member of an instance built from attached definitions whose definition has a context variable that the instance's
-  type fixes is not known: `Stream.loop: [c, k] ([c] Stream(a)), …`, as `Iterable`'s `loop` for a
-  `[Console] Stream(int)`, needs `Console`'s members, which the type checker requires where the instance is found
-  ([#3997](https://github.com/nanyx-lang/nanyx/issues/3997)). Its closure is over the wrapper at the instance's types,
+  type fixes is not known: `seq.step: [k] ([k] seq(a)), …`, as `Iterable`'s `step` for a
+  `[Console] seq(int)`, needs `Console`'s members, which a call that steps it is passed, as the instance's associated
+  context `effect` ([#3997](https://github.com/nanyx-lang/nanyx/issues/3997)). Its closure is over the wrapper at the instance's types,
   contexts and all, and captures those members there, as a function named as a value captures its parameterised
   contexts' (`CoreIrLowerMembers.capturedByMember`, [#3998](https://github.com/nanyx-lang/nanyx/issues/3998)).
 - In a specialisation, a known member is not a parameter. A call to it is a direct `call` or `return_call`. A call that
@@ -250,6 +252,15 @@ requires contexts on its context members too (`CoreIrLowerKnown.fs`):
   values: the specialisation still takes its closure, as the lambda's environment, and a call through it is a direct
   call to the lambda with the closure first (`KnownMember.isPassed`). Inlined, the lambda reads what it captures from
   the closure, which the function borrows.
+- A lambda whose type requires a context, as a `memory` block's does `effect` in a function generic in `Iterable`,
+  is passed its members where it is called. In a specialisation that knows them as definitions, a parameterised
+  context's instance members, which are the same wherever the lambda is called, it is specialised on them as it is on
+  the members it captures. A member a `use` gives is not, since a call under another `use` passes that one's, and nor
+  is a local function generic in variables of its own (`knownPassed` in `CoreIrLower`'s closures, `NoteKnownParameter` in
+  `CoreIrLowerLifted.liftedCapturing`), so that a `for` loop in the block over the function's collection calls the
+  collection's known `step` and makes nothing for an element. The scope names a generic function's members by its own
+  keys, `Iterable_c_…`, where the lambda takes them at the call's types, `Iterable_Countdown_…`: the one member in
+  scope that is the same member at other type arguments is it.
 - A member that is not known stays a closure parameter: a member that a function not specialised on it passes on.
 - A known member that the specialisation never reads is not passed.
 - Specialisations on members count towards the limit on specialisations per definition (`maxSpecialisations`).
@@ -345,13 +356,14 @@ the name the callee's signature gives it (`TypedModule.AssociatedArguments`), or
 are solved (`InferState.AssociatedVariables`). The backend binds the callee's variables of those names, in its body's
 types, in the associated types its own calls pass on and in its context members' types, to them where it specialises
 it (`CoreIrLowerCallee.withAssociatedArguments`), so `countAll` at a `Bag` of ints reads the `int` in
-the `elem` its `loop` passes on, and a member known at the call, such as the generic `list.loop` for `Iterable(list(int))`, is called
+the `elem` its `step` gives, and a member known at the call, such as the generic `list.step` for `Iterable(list(int))`, is called
 at the type the call fixes. A body need have no value of an associated type it passes on: `{ b, e -> b ** e }` on
 `[Num(a)]` passes its `fraction` on to `__pow`, which divides with it. A context member's type that names an
 associated type nothing binds is boxed, as a member's own type variables are (`coreIrContextParameters` in `CodeGenContextParameters.fs`).
 One the signature leaves out, `item` in `[Each(c)] c -> int`, is the variable of that name in the body's types, the
 lambdas lifted out of it included, as a member called in a `memory` block is in one, so each call binds it
-([#3603](https://github.com/nanyx-lang/nanyx/issues/3603)).
+([#3603](https://github.com/nanyx-lang/nanyx/issues/3603)), or in the associated types a call in it passes on, as
+`[Iterable(c)] c -> ()` passes its `cursor` on to `loop`, though it has no value of one.
 
 Another of a function's contexts may name an associated type, as `ToString(elem)` does in
 `[Iterable(c), ToString(elem)] c -> ()`: it is determined, since the instance of `Iterable` fixes it

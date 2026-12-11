@@ -884,7 +884,7 @@ module internal StructuralInstances =
                     if isHole then Ok (InstanceBuiltIn, { next with DerivedCalls = next.DerivedCalls |> Map.add call (name, instances) })
                     else
                         let at = NodeId.next ()
-                        Ok (InstanceDerived(memberOf ctxName, name, at), { next with ContextInstances = next.ContextInstances |> Map.add at instances }))
+                        Ok (InstanceDerived [ memberOf ctxName, name, Some at ], { next with ContextInstances = next.ContextInstances |> Map.add at instances }))
 
     /// The `==` derived for the type `ty`, which the comparison `call`, at `span`, of two values of it calls, and
     /// `state` with the comparison finding the instance `instanceOf` finds for each variable of the type. `None` if

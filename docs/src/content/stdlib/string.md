@@ -262,7 +262,7 @@ contain `on`. An empty `on` is found at the start, so it gives `("", s)`.
 ## `string.join`
 
 ```nanyx fragment
-def string.join: [Iterable(c, elem = string)] c, string -> string
+def string.join: [Iterable(c, elem = string, effect = [a]), a] c, string -> string
 ```
 
 The `pieces` concatenated with `separator` between each pair, from any collection of strings: a
@@ -272,7 +272,7 @@ in proportion to the length of the result.
 ## `string.concat`
 
 ```nanyx fragment
-def string.concat: [Iterable(c, elem = string)] c -> string
+def string.concat: [Iterable(c, elem = string, effect = [a]), a] c -> string
 ```
 
 The `pieces` concatenated end to end, from any collection of strings.

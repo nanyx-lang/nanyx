@@ -242,6 +242,26 @@ The values of `i`, from its start, each the `next` of the one before: `(1..5) \t
 3, 4 and 5. One with no end goes on to the last value of its type, without end if it has none,
 and one with no start crashes, as it has no first value.
 
+## `Interval.begin`
+
+```nanyx fragment
+def Interval.begin: [Enumerable(a), Ord(a)] Interval(a) -> #some(a) | #last
+```
+
+The first value of `i`, where a walk of it through its `Iterable` starts, or `#last` when its
+start leaves out the last value of its type. One with no start crashes, as it has no first
+value.
+
+## `Interval.step`
+
+```nanyx fragment
+def Interval.step: [Enumerable(a), Ord(a)] Interval(a), #some(a) | #last -> #next(a, #some(a) | #last) | #done
+```
+
+The value in `cursor` and the `Enumerable` `next` of it, or `#done` past the end of `i` or
+the last value of its type. An interval of an `Enumerable` type is `Iterable` by
+[`Interval.begin`](#intervalbegin) and it, so a `for` loop counts through one.
+
 ## `Interval.loop`
 
 ```nanyx fragment
@@ -249,8 +269,7 @@ def Interval.loop: [Enumerable(a), k, Ord(a)] Interval(a), ([k] a -> #continue |
 ```
 
 `f` called on each value of `i`, as [`Interval.toSeq`](#intervaltoseq) gives them, until it gives something
-other than `#continue`, which is the result; `#done` when it reaches the end. An interval of an
-`Enumerable` type is `Iterable` by it, so a `for` loop counts through one.
+other than `#continue`, which is the result; `#done` when it reaches the end.
 
 ## `Interval.by`
 

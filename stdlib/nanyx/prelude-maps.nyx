@@ -1013,9 +1013,20 @@ export def Map.toSeq: Map(k, v) -> seq((k, v)) = { m ->
   walkSeq([#node(__nanyx_map_store(m), 0)])
 }
 
---| `f` called on each entry of `m`, in the order [`Map.toList`] gives them, until it gives something
-  other than `#continue`, which is the result; `#done` when it reaches the end. A map is
-  [`Iterable`] by it.
+--| The entries of `m`, as [`Map.toList`] gives them, where a walk of it through its [`Iterable`]
+  starts.
+export def Map.begin: Map(k, v) -> list((k, v)) = { m ->
+  Map.toList(m)
+}
+
+--| The first of the entries in `cursor` and the rest, or `#done` when there are none left. A map
+  is [`Iterable`] by [`Map.begin`] and it, so a `for` loop walks one.
+export def Map.step: Map(k, v), list((k, v)) -> #next((k, v), list((k, v))) | #done = { _, cursor ->
+  list.step(cursor, cursor)
+}
+
+--| `f` called on each entry of `m`, in the order [`Map.toList`] gives them, until it gives
+  something other than `#continue`, which is the result; `#done` when it reaches the end.
 export def Map.loop: [c] Map(k, v), ([c] k, v -> #continue | r) -> #done | r = { m, f ->
   match loopStore(__nanyx_map_store(m), f)
     | #continue -> #done
@@ -1308,9 +1319,20 @@ export def Set.toSeq: Set(a) -> seq(a) = { s ->
   walkSeq([#node(__nanyx_set_store(s), 0)]) \seq.map { entry -> entry.0 }
 }
 
+--| The elements of `s`, as [`Set.toList`] gives them, where a walk of it through its [`Iterable`]
+  starts.
+export def Set.begin: Set(a) -> list(a) = { s ->
+  Set.toList(s)
+}
+
+--| The first of the elements in `cursor` and the rest, or `#done` when there are none left. A set
+  is [`Iterable`] by [`Set.begin`] and it, so a `for` loop walks one.
+export def Set.step: Set(a), list(a) -> #next(a, list(a)) | #done = { _, cursor ->
+  list.step(cursor, cursor)
+}
+
 --| `f` called on each element of `s`, in the order [`Set.toList`] gives them, until it gives
-  something other than `#continue`, which is the result; `#done` when it reaches the end. A set is
-  [`Iterable`] by it.
+  something other than `#continue`, which is the result; `#done` when it reaches the end.
 export def Set.loop: [k] Set(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
   match loopStore(__nanyx_set_store(s), { element, _ -> f(element) })
     | #continue -> #done

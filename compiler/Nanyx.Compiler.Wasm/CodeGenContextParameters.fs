@@ -93,6 +93,7 @@ let internal coreIrContextParameters
     (definitionTypes: Map<string, Ty>)
     (declaredContexts: Map<string, Ty list>)
     (exprTypes: Map<NodeId, Ty>)
+    (associatedArguments: Map<NodeId, Map<string, Ty>>)
     (liftedFrom: string -> Expression list)
     (name: string) =
     // The function's own type variables, by the names its annotation gives them. A context's associated type may be
@@ -123,14 +124,19 @@ let internal coreIrContextParameters
         signature |> Option.map (written >> Set.ofList) |> Option.defaultValue Set.empty
     let argumentTy = writtenArgumentType (definitionTypes |> Map.tryFind name |> Option.map namedVars |> Option.defaultValue []) annotated
     // The variables its body's types name, by name, and those of the lambdas lifted out of it, where a member may be
-    // called, as `each` is in a `memory` block.
+    // called, as `each` is in a `memory` block. The associated types a call in it passes on to its callee are among
+    // them: `cursor` in `[Iterable(c)] c -> ()`, whose body has no value of it but calls `loop`, which steps one.
     let bodyVars =
         lazy (
             match defs |> List.tryFind (fun (defName, _, _) -> defName = name) with
             | Some (_, _, value) ->
-                value :: liftedFrom name
-                |> List.collect SyntaxTree.expressionsWithin
+                let expressions = value :: liftedFrom name |> List.collect SyntaxTree.expressionsWithin
+                let passedOn =
+                    expressions
+                    |> List.collect (fun expr -> associatedArguments |> Map.tryFind expr.Id |> Option.map (Map.values >> List.ofSeq) |> Option.defaultValue [])
+                expressions
                 |> List.choose (fun expr -> exprTypes |> Map.tryFind expr.Id)
+                |> List.append passedOn
                 |> List.collect namedVars
             | None -> [])
     let contextTypes = functionContextTypes |> Map.tryFind name |> Option.defaultValue []
@@ -169,7 +175,7 @@ let internal coreIrContextParameters
                     // the body has neither, as an unannotated def's body names none, and its signature writes it, as the
                     // inferred `[Iterable(a, b)] a -> Sequence(b)` does, it is a variable of the name the context writes,
                     // apart from the def's own, which each call binds by that name too: held boxed, it would not be the
-                    // type a member known at the call has it at (`list.loop`'s `a`). The body's types include those of
+                    // type a member known at the call has it at (`list.step`'s `a`). The body's types include those of
                     // the lambdas lifted out of it, where a member is often called, as `each` is in a `memory` block, so
                     // one the signature leaves out, `item` in `[Each(c, item)] c -> int`, is found there (#3603). One
                     // nothing names, which no call binds, is held boxed, as a member's own type variables are.
@@ -202,7 +208,7 @@ let internal coreIrContextParameters
                             | other -> other
                         // A context without parameters has its own type variables boxed, as in its layout.
                         let laidOut = if info.Parameters.IsEmpty then CoreIrLowerTypes.boxOwnVariables else id
-                        // A member's own variables, `k` and `r` in `Iterable`'s `loop`, are numbered by the module that
+                        // A member's own variables, as `k` in `each: [k] (c, [k] elem -> ()) -> ()`, are numbered by the module that
                         // declares the context, so they are given ids no module numbers a variable with, lest one be
                         // read as a variable of this definition's.
                         let ownApart (memberTy: Ty) =

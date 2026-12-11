@@ -123,7 +123,7 @@ def a = [0, ...Point(x = 1, y = 2)]
     let diagnostic = Assert.Single (Compiler.compile (normalized source)).Diagnostics
     Assert.Equal(DiagnosticCodes.MissingContextMembers.Code, diagnostic.Code)
     Assert.Contains("Spreading a value of type 'Point' into a collection literal", diagnostic.Message)
-    Assert.Contains("'Point.loop' is not defined", diagnostic.Message)
+    Assert.Contains("'Point.begin' and 'Point.step' are not defined", diagnostic.Message)
 
 [<Fact>]
 let ``A list literal that spreads a set is a list of its elements`` () =

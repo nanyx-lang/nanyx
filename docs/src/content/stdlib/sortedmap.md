@@ -248,6 +248,25 @@ def SortedMap.values: SortedMap(k, v) -> list(v)
 
 The values of `m`, in the order of their keys.
 
+## `SortedMap.begin`
+
+```nanyx fragment
+def SortedMap.begin: SortedMap(k, v) -> list((k, v, SortedMap(k, v)))
+```
+
+The entries of `m` still to walk, smallest key first, each with the map of the keys between it
+and the next: where a walk of `m` through its `Iterable` starts.
+
+## `SortedMap.step`
+
+```nanyx fragment
+def SortedMap.step: SortedMap(k, v), list((k, v, SortedMap(k, v))) -> #next((k, v), list((k, v, SortedMap(k, v)))) | #done
+```
+
+The first entry in `cursor`, and the entries after it, or `#done` when there are none left. A
+sorted map is `Iterable` by [`SortedMap.begin`](#sortedmapbegin) and it, so a `for` loop walks one, the
+smallest key first.
+
 ## `SortedMap.loop`
 
 ```nanyx fragment
@@ -255,8 +274,7 @@ def SortedMap.loop: [c] SortedMap(k, v), ([c] (k, v) -> #continue | r) -> #done 
 ```
 
 `f` called on each key of `m` and its value, the smallest key first, until it gives something
-other than `#continue`, which is the result; `#done` when it reaches the end. A sorted map is
-`Iterable` by it, so a `for` loop walks one.
+other than `#continue`, which is the result; `#done` when it reaches the end.
 
 ## `SortedMap.fold`
 
@@ -507,6 +525,25 @@ def SortedSet.toSeq: SortedSet(a) -> seq(a)
 
 The elements of `s`, smallest first, as a sequence.
 
+## `SortedSet.begin`
+
+```nanyx fragment
+def SortedSet.begin: SortedSet(a) -> list((a, (), SortedMap(a, ())))
+```
+
+The elements of `s` still to walk, smallest first, each with the set of the elements between it
+and the next: where a walk of `s` through its `Iterable` starts.
+
+## `SortedSet.step`
+
+```nanyx fragment
+def SortedSet.step: SortedSet(a), list((a, (), SortedMap(a, ()))) -> #next(a, list((a, (), SortedMap(a, ())))) | #done
+```
+
+The first element in `cursor`, and the elements after it, or `#done` when there are none left.
+A sorted set is `Iterable` by [`SortedSet.begin`](#sortedsetbegin) and it, so a `for` loop walks one, the
+smallest first.
+
 ## `SortedSet.loop`
 
 ```nanyx fragment
@@ -514,8 +551,7 @@ def SortedSet.loop: [c] SortedSet(a), ([c] a -> #continue | r) -> #done | r
 ```
 
 `f` called on each element of `s`, smallest first, until it gives something other than
-`#continue`, which is the result; `#done` when it reaches the end. A sorted set is `Iterable`
-by it, so a `for` loop walks one.
+`#continue`, which is the result; `#done` when it reaches the end.
 
 ## `SortedSet.fold`
 

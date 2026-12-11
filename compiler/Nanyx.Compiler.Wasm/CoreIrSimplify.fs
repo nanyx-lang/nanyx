@@ -327,6 +327,8 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
     let assigned = HashSet<int>()
     // The variables read other than as the record a field is read from or a match takes apart.
     let usedWhole = HashSet<int>()
+    // Of those, the variables read whole only as a tag's payload, as `#next(x, rest)` reads its tuple.
+    let onlyTagged = HashSet<int>()
     // The variables a debug build's probes write (see `CoreIrProbes`), which are not read as the literals they are bound
     // to: a probe reads none of its locals, so a local whose reads were all literals would go, and the debugger with it.
     let probed = HashSet<int>()
@@ -364,13 +366,22 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
                         | PFields _
                         | PWildcard -> true
                         | _ -> false
-                    if not (List.forall takesApart arms) then usedWhole.Add scrutinee.Id |> ignore)
+                    if not (List.forall takesApart arms) then
+                        usedWhole.Add scrutinee.Id |> ignore
+                        onlyTagged.Remove scrutinee.Id |> ignore)
+            | MakeTag(_, AVar v) when not (usedWhole.Contains v.Id) ->
+                usedWhole.Add v.Id |> ignore
+                onlyTagged.Add v.Id |> ignore
             | _ ->
                 for atom in directAtoms e do
                     match atom with
-                    | AVar v -> usedWhole.Add v.Id |> ignore
+                    | AVar v ->
+                        usedWhole.Add v.Id |> ignore
+                        onlyTagged.Remove v.Id |> ignore
                     | _ -> ()
-                directVars e |> List.iter (fun v -> usedWhole.Add v.Id |> ignore))
+                directVars e |> List.iter (fun v ->
+                    usedWhole.Add v.Id |> ignore
+                    onlyTagged.Remove v.Id |> ignore))
 
     /// Whether `atom` can be read again where it was not: a constant, or a variable that nothing assigns, whose local
     /// it has to itself, and that is a parameter, a local or a name a pattern binds: not a temporary, which is used once,
@@ -413,12 +424,20 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
             | _ -> atom
         | _ -> atom
 
+    /// Whether `var` is read once, as a tag's payload, as the tuple `#next(x, rest)` is.
+    let taggedOnce (var: Var) =
+        onlyTagged.Contains var.Id && (match readCounts.TryGetValue var.Id with | true, 1 -> true | _ -> false)
+
     /// What is known about the variable `var` bound to `value`.
     let factOfValue (facts: Map<int, Fact>) (var: Var) (value: Expr) : Fact option =
         match value.Kind with
         | MakeClosure(name, _, captured) -> Some(Closure(name, List.map known captured))
         | MakeTag(name, payload) -> Some(Tag(name, known payload))
         | MakeRecord fields when not (usedWhole.Contains var.Id) -> Some(Record(fields |> List.map (snd >> known)))
+        // A record read once, as a tag's payload, is known where the tag is matched, so that case-of-case leaves
+        // `#next(x, rest)` unmade where a match takes it apart at once.
+        | MakeRecord fields when taggedOnce var ->
+            Some(Record(fields |> List.map (snd >> known)))
         | Atom atom -> factOf facts atom
         | Interpolate parts when
             (match readCounts.TryGetValue var.Id with | true, 1 -> true | _ -> false)
@@ -513,7 +532,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         let rec collect (bound: Expr list) (rest: Expr list) =
             match rest with
             | _ when bound.Length > recordTemps -> None
-            | ({ Kind = Let(var, { Kind = MakeRecord fields }, _) } as record) :: _ when var.Kind <> Temp && not (usedWhole.Contains var.Id) ->
+            | ({ Kind = Let(var, { Kind = MakeRecord fields }, _) } as record) :: _ when var.Kind <> Temp && (not (usedWhole.Contains var.Id) || taggedOnce var) ->
                 let temps = bound |> List.rev |> List.map (fun link -> match link.Kind with Let(temp, _, _) -> temp.Id | _ -> -1)
                 let read = fields |> List.choose (function _, AVar v when v.Kind = Temp -> Some v.Id | _ -> None)
                 if read = temps then Some(List.rev bound, record) else None

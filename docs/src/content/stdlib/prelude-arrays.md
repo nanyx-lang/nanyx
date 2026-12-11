@@ -45,6 +45,23 @@ def array.toSeq: array(a) -> seq(a)
 
 The elements of `xs`, in order, each read when the sequence is pulled.
 
+## `array.begin`
+
+```nanyx fragment
+def array.begin: array(a) -> int
+```
+
+`0`, the index where a walk of `xs` through its `Iterable` starts.
+
+## `array.step`
+
+```nanyx fragment
+def array.step: array(a), int -> #next(a, int) | #done
+```
+
+The element of `xs` at the index `at` and the index after it, or `#done` past the end. An array
+is `Iterable` by [`array.begin`](#arraybegin) and it, so a `for` loop walks one.
+
 ## `array.loop`
 
 ```nanyx fragment
@@ -52,8 +69,7 @@ def array.loop: [k] array(a), ([k] a -> #continue | r) -> #done | r
 ```
 
 `f` called on each element of `xs`, in order, until it gives something other than `#continue`,
-which is the result; `#done` when it reaches the end. An array is `Iterable` by it, so a `for`
-loop walks one.
+which is the result; `#done` when it reaches the end.
 
 ## `FromArray`
 

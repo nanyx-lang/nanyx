@@ -614,9 +614,10 @@ module Unifier =
     /// is named from the same alphabet: `[Iterable(α, elem = β), ToString(β)] α -> ()`.
     let private associatedRenamingIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (ty: Ty) : Subst =
         let renaming = associatedRenaming typeDefs ty
+        let leftOut = TypePrinting.associatedLeftOut (associatedArguments typeDefs ty) renaming.ContainsKey
         let othersNamed =
             varOccurrences ty
-            |> List.exists (fun v -> v.Name.IsSome && not (TyVar.isInferredContext v) && not (renaming.ContainsKey v.Id))
+            |> List.exists (fun v -> v.Name.IsSome && not (TyVar.isInferredContext v) && not (renaming.ContainsKey v.Id) && not (leftOut.Contains v.Id))
         if notation = Source || othersNamed then renaming
         else
             renaming

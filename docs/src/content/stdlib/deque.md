@@ -167,6 +167,24 @@ def Deque.toSeq: Deque(a) -> seq(a)
 
 The values in `deque`, the front one first, as a sequence.
 
+## `Deque.begin`
+
+```nanyx fragment
+def Deque.begin: Deque(a) -> (list(a), list(a))
+```
+
+The front of `deque` and its back, where a walk of it through its `Iterable` starts.
+
+## `Deque.step`
+
+```nanyx fragment
+def Deque.step: Deque(a), (list(a), list(a)) -> #next(a, (list(a), list(a))) | #done
+```
+
+The next value of the front in `cursor`, or of the back once the front is walked, and the front
+and back still to walk, or `#done` when both are. A deque is `Iterable` by [`Deque.begin`](#dequebegin) and
+it, so a `for` loop walks one from the front.
+
 ## `Deque.loop`
 
 ```nanyx fragment
@@ -174,8 +192,7 @@ def Deque.loop: [k] Deque(a), ([k] a -> #continue | r) -> #done | r
 ```
 
 `f` called on each value in `deque`, the front one first, until it gives something other than
-`#continue`, which is the result; `#done` when it reaches the back. A deque is `Iterable` by it,
-so a `for` loop walks one.
+`#continue`, which is the result; `#done` when it reaches the back.
 
 ## `Deque.reduce`
 

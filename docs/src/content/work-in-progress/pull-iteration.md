@@ -4,37 +4,33 @@ description: "Iterable as a cursor that is stepped, with the contexts a collecti
 order: 43
 ---
 
-> **Status: decided in outline; associated contexts built.** The maintainer chose the shape on this page: a pull-based
-> `Iterable` with a member named `step`, and the contexts a collection needs as an associated context named `effect`,
-> with no default. The stages:
+> **Status: decided in outline; associated contexts and the cursor built.** The maintainer chose the shape on this
+> page: a pull-based `Iterable` with members named `begin` and `step` (`begin`, not `start`, which is the name a task is
+> started by), and the contexts a collection needs as an associated context named `effect`, with no default. The
+> stages:
 >
 > 1. Associated contexts, [#4024](https://github.com/nanyx-lang/nanyx/issues/4024): built
 >    ([Associated contexts](../advanced/contexts#associated-contexts)).
-> 2. `Iterable` gives a cursor, `start` and `step` in place of `loop`, [#4025](https://github.com/nanyx-lang/nanyx/issues/4025).
+> 2. `Iterable` gives a cursor, `begin` and `step` in place of `loop`, [#4025](https://github.com/nanyx-lang/nanyx/issues/4025):
+>    built ([Lazy sequences](../deep-dives/lazy-sequences#taking-anything-that-can-be-iterated)).
 > 3. A `for` loop steps a cursor for each collection, [#4026](https://github.com/nanyx-lang/nanyx/issues/4026).
 > 4. `seq.fromIterable` is lazy, and two `Iterable`s can be zipped, [#4027](https://github.com/nanyx-lang/nanyx/issues/4027).
 > 5. Whether the `seq` functions take any `Iterable`, [#4028](https://github.com/nanyx-lang/nanyx/issues/4028): to decide.
 >
-> What else is open is listed [at the end](#open-questions). The code for `Iterable` is proposed syntax, which the
-> compiler does not read.
+> What else is open is listed [at the end](#open-questions). How `Iterable` works now is in
+> [Lazy sequences](../deep-dives/lazy-sequences#taking-anything-that-can-be-iterated); this page keeps the design and
+> what is still to build on it.
 
-Today a collection is [`Iterable`](../deep-dives/lazy-sequences#taking-anything-that-can-be-iterated) by attaching a
-`loop`, which calls a function on each element. That causes two problems.
+Before stage 2, a collection was `Iterable` by attaching a `loop`, which calls a function on each element. That caused
+two problems, which stages 3 and 4 finish solving.
 
 - **Two collections can't be walked side by side.** `loop` pushes: the collection drives, and the function it is
   given can't stop to wait for another collection's next element. So a `for` loop over two collections of a type the
   def leaves open, and `seq.fromIterable`, collect each one into a list first (`__toSeq`, `Loops.inferFor`). That
-  reads all of it before the loop starts, runs its effects up front, and never ends for one that is endless. A
-  function can't zip two `Iterable`s lazily at all.
-- **A sequence that needs contexts isn't `Iterable`.** `Iterable` stands for a sequence only when it is pure, through
-  `seq.loop: [k] seq(a), …`. A `[Console] seq(int)` is NYX0205 where `Iterable` is required. So the `seq` functions
-  take a sequence and the rest of the library takes an `Iterable`, and a function has to pick one.
-
-Instances whose members need more contexts than the member declares, as `MArray.loop` needs `Memory`, are
-also unsound today: nothing requires those contexts
-([#3997](https://github.com/nanyx-lang/nanyx/issues/3997)), and the backend crashes on one that needs `Console`
-([#3998](https://github.com/nanyx-lang/nanyx/issues/3998)). The `effect` below is the design for what those instances
-should require; the two issues fix the soundness hole without waiting for it.
+  reads all of it before the loop starts, runs its effects up front, and never ends for one that is endless. They
+  still do, until stages 3 and 4 step cursors instead.
+- **A sequence that needs contexts wasn't `Iterable`.** `Iterable` stood for a sequence only when it was pure, through
+  `seq.loop: [k] seq(a), …`. With `effect`, a `[Console] seq(int)` is `Iterable`, with `effect = [Console]`.
 
 # Pulling instead of pushing
 
@@ -45,8 +41,8 @@ export context Iterable(c) = (
   elem: type
   cursor: type
   effect: context
-  start: [effect] c -> cursor
-  step: [effect] c, cursor -> #next(elem, cursor) | #done
+  begin: [effect] c -> cursor
+  step: [effect] (c, cursor) -> #next(elem, cursor) | #done
 )
 ```
 
@@ -58,7 +54,7 @@ The cursor is apart from the collection, so it can be just a position: `step` is
 `cursor` and `effect` from their definitions' types, as instances fix associated types now:
 
 ```nanyx fragment
-export def list.start: list(a) -> list(a) = { xs -> xs }
+export def list.begin: list(a) -> list(a) = { xs -> xs }
 
 export def list.step: list(a), list(a) -> #next(a, list(a)) | #done = { _, cursor ->
   match cursor
@@ -66,7 +62,7 @@ export def list.step: list(a), list(a) -> #next(a, list(a)) | #done = { _, curso
     | [x, ...rest] -> #next(x, rest)
 }
 
-export def array.start: array(a) -> int = { _ -> 0 }
+export def array.begin: array(a) -> int = { _ -> 0 }
 
 export def array.step: array(a), int -> #next(a, int) | #done = { xs, i ->
   match xs(i)
@@ -79,7 +75,7 @@ A list's cursor is the rest of the list and an array's an index; neither makes a
 instance among the others, its cursor the sequence itself:
 
 ```nanyx fragment
-export def seq.start: ([k] seq(a)) -> [k] seq(a) = { s -> s }
+export def seq.begin: ([k] seq(a)) -> [k] seq(a) = { s -> s }
 
 export def seq.step: [k] ([k] seq(a)), ([k] seq(a)) -> #next(a, [k] seq(a)) | #done = { _, cursor ->
   cursor.next()
@@ -90,7 +86,7 @@ The member is `step`, not `next`, which is `Enumerable`'s member and `Sequence`'
 
 # The contexts a collection needs: `effect`
 
-`effect` is an associated context: what calling the instance's `start` and `step` requires, which the instance fixes,
+`effect` is an associated context: what calling the instance's `begin` and `step` requires, which the instance fixes,
 as it fixes `elem`. It is written in brackets, as a list of contexts is everywhere else.
 
 | Instance | `effect` |
@@ -99,9 +95,9 @@ as it fixes `elem`. It is written in brackets, as a list of contexts is everywhe
 | `MArray`, `MList` and the other mutable collections | `[Memory]` |
 | `[k] seq(a)` | `[k]`, the sequence's own: `Iterable([Console] seq(int), effect = [Console])` |
 
-- **An instance's effect is everything its definitions require.** Each member may require less: `seq.start` pulls
+- **An instance's effect is everything its definitions require.** Each member may require less: `seq.begin` pulls
   nothing and requires nothing, and `seq.step` requires the sequence's contexts. So associated contexts are not fixed
-  by unifying each definition with its member in turn, as associated types are, which would make `start` fix it as
+  by unifying each definition with its member in turn, as associated types are, which would make `begin` fix it as
   `[]` and `step` then disagree.
 - **There is no default.** An instance whose definitions require nothing has the effect `[]` by the rule above, so a
   default would only repeat it. This keeps the rule associated types have (NYX0265): an instance never gets
@@ -112,7 +108,7 @@ as it fixes `elem`. It is written in brackets, as a list of contexts is everywhe
 
   ```nanyx fragment
   def firstOf: [Iterable(c)] c -> #some(elem) | #none = { xs ->
-    match step(xs, start(xs))
+    match step(xs, begin(xs))
       | #next(x, _) -> #some(x)
       | #done -> #none
   }
@@ -135,7 +131,7 @@ as it fixes `elem`. It is written in brackets, as a list of contexts is everywhe
         }
       )
     }
-    from(start(xs))
+    from(begin(xs))
   }
 
   def seq.zip
@@ -174,7 +170,7 @@ type, so the field would have to be written in the type at each use, as a parame
 
 A `for` loop over any `Iterable`, one or several, holds a cursor for each, steps each in turn, and stops when the first
 gives `#done`. It requires the effect of each where it is written, as it runs there. Specialised on a known instance
-([Context calls](../deep-dives/context-calls#specialising-on-known-members)), `start` and `step` are direct calls the
+([Context calls](../deep-dives/context-calls#specialising-on-known-members)), `begin` and `step` are direct calls the
 inliner can fold in, and case-of-case leaves the `#next` they give unmade
 ([Inlining](../deep-dives/inlining#simplifying)): a list's loop should be the match it is now, and an array's
 the loop by index. Whether the backend's own lowering of lists, arrays and ranges written in place
@@ -203,9 +199,9 @@ as a `seq` has none ([Lazy sequences](../deep-dives/lazy-sequences#representatio
 
 # What changes
 
-Each stage above is an issue with what it changes and when it is done. In short: every instance attaches `start` and
-`step` in place of `loop`, which **breaks code** that attaches a `loop` for `Iterable` (#4025); `loop` stays a function,
-written once in the prelude over them; `for` loops step cursors, and `__toSeq`, `__iterating` and `__forEach` go
+Each stage above is an issue with what it changes and when it is done. Built: every instance attaches `begin` and
+`step` in place of `loop`, which **broke code** that attached a `loop` for `Iterable`, and `loop` stays a function,
+written once in the prelude over them (#4025). To come: `for` loops step cursors, and `__toSeq`, `__iterating` and `__forEach` go
 (#4026); and `seq.fromIterable` is lazy (#4027).
 
 # Open questions

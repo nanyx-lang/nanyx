@@ -622,9 +622,40 @@ export def SortedMap.values: SortedMap(k, v) -> list(v) = { m ->
   list.map(SortedMap.toList(m), { entry -> entry.1 })
 }
 
+--| The entries of `m` still to walk, smallest key first, each with the map of the keys between it
+  and the next: where a walk of `m` through its [`Iterable`] starts.
+export def SortedMap.begin: SortedMap(k, v) -> list((k, v, SortedMap(k, v))) = { SortedMap(tree) ->
+  pendingOf(tree, [])
+}
+
+--| The first entry in `cursor`, and the entries after it, or `#done` when there are none left. A
+  sorted map is [`Iterable`] by [`SortedMap.begin`] and it, so a `for` loop walks one, the
+  smallest key first.
+export def SortedMap.step
+  : SortedMap(k, v),
+    list((k, v, SortedMap(k, v)))
+    -> #next((k, v), list((k, v, SortedMap(k, v)))) | #done
+  = { _, cursor ->
+    match cursor
+      | [] -> #done
+      | [(key, value, SortedMap(right)), ...rest] -> #next((key, value), pendingOf(right, rest))
+  }
+
+-- `pending` with the entries of `tree` before it, the smallest key first, each with the tree of
+-- the keys between it and the next: the cursor of a walk of `tree` followed by `pending`.
+def pendingOf
+  : Tree(k, v), list((k, v, SortedMap(k, v))) -> list((k, v, SortedMap(k, v)))
+  = { tree, pending ->
+    match tree
+      | #bin(_, key, value, left, right) -> pendingOf(
+        left
+        [(key, value, SortedMap(right)), ...pending]
+      )
+      | #tip -> pending
+  }
+
 --| `f` called on each key of `m` and its value, the smallest key first, until it gives something
-  other than `#continue`, which is the result; `#done` when it reaches the end. A sorted map is
-  [`Iterable`] by it, so a `for` loop walks one.
+  other than `#continue`, which is the result; `#done` when it reaches the end.
 export def SortedMap.loop
   : [c] SortedMap(k, v), ([c] k, v -> #continue | r) -> #done | r
   = { SortedMap(tree), f ->
@@ -814,9 +845,27 @@ export def SortedSet.toSeq: SortedSet(a) -> seq(a) = { s ->
   list.toSeq(SortedSet.toList(s))
 }
 
+--| The elements of `s` still to walk, smallest first, each with the set of the elements between it
+  and the next: where a walk of `s` through its [`Iterable`] starts.
+export def SortedSet.begin: SortedSet(a) -> list((a, (), SortedMap(a, ()))) = { SortedSet(tree) ->
+  pendingOf(tree, [])
+}
+
+--| The first element in `cursor`, and the elements after it, or `#done` when there are none left.
+  A sorted set is [`Iterable`] by [`SortedSet.begin`] and it, so a `for` loop walks one, the
+  smallest first.
+export def SortedSet.step
+  : SortedSet(a),
+    list((a, (), SortedMap(a, ())))
+    -> #next(a, list((a, (), SortedMap(a, ())))) | #done
+  = { _, cursor ->
+    match cursor
+      | [] -> #done
+      | [(x, _, SortedMap(right)), ...rest] -> #next(x, pendingOf(right, rest))
+  }
+
 --| `f` called on each element of `s`, smallest first, until it gives something other than
-  `#continue`, which is the result; `#done` when it reaches the end. A sorted set is [`Iterable`]
-  by it, so a `for` loop walks one.
+  `#continue`, which is the result; `#done` when it reaches the end.
 export def SortedSet.loop
   : [c] SortedSet(a), ([c] a -> #continue | r) -> #done | r
   = { SortedSet(tree), f ->

@@ -12,10 +12,12 @@ let addToType (state: InferState) (defName: Identifier) (context: string) : Fix 
     let edit =
         match state.WrittenTypes |> Map.tryFind defName with
         | Some _ when (PatternSyntax.shapeOf defName).IsSome -> None
+        // After the last context written: one the type requires without writing it, as `effect` for `[Iterable(c)]`,
+        // has no place in the source (see `AssociatedTypes`).
         | Some { Kind = TypeWithContext(contexts, _) } ->
-            match List.tryLast contexts with
-            | Some last when not (SourceSpan.isNone last.Span) -> Some { Span = { last.Span with Start = last.Span.End }; NewText = $", {context}" }
-            | _ -> None
+            match contexts |> List.filter (fun ctx -> not (SourceSpan.isNone ctx.Span)) |> List.tryLast with
+            | Some last -> Some { Span = { last.Span with Start = last.Span.End }; NewText = $", {context}" }
+            | None -> None
         | Some written when not (SourceSpan.isNone written.Span) ->
             Some { Span = { written.Span with End = written.Span.Start }; NewText = $"[{context}] " }
         | _ -> None

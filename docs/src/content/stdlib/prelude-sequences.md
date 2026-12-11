@@ -145,21 +145,39 @@ The elements `step` gives, starting from `state`: `#some(x, next)` gives `x` and
 ```nanyx fragment
 context Iterable(c) = (
   elem: type
-  loop: [k] c, ([k] elem -> #continue | r) -> #done | r
+  cursor: type
+  effect: context
+  begin: [effect] c -> cursor
+  step: [effect] c, cursor -> #next(elem, cursor) | #done
 )
 ```
 
 What can be iterated: a value of type `c` whose `elem`s can be walked in order. A `for` loop
 walks anything `Iterable`, and a function can take any collection by requiring it. A type gets it
-by attaching `loop`, which calls a function on each element in order, there and then, and whose
-type fixes `elem`: `list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r` makes the
-`elem` of a `list(int)` an `int`. A signature that needs the element type fixes it by name,
-`[Iterable(c, elem = string)]`.
+by attaching `begin`, which gives a `cursor` where a walk begins, and `step`, which gives the
+element at a cursor and the cursor after it, or `#done` at the end. A cursor is a value, so a
+caller can hold two and step each in turn, and stepping the same one twice gives the same answer.
+Their types fix `elem` and `cursor`: `list.begin: list(a) -> list(a)` and
+`list.step: list(a), list(a) -> #next(a, list(a)) | #done` make the `elem` of a `list(int)` an
+`int`, and its cursor the rest of the list. A signature that needs the element type fixes it by
+name, `[Iterable(c, elem = string)]`.
 
-In `loop(xs, f)`, `f` gives `#continue` to go on to the next element, and anything else it gives
-stops the loop there and is its result. A loop that reaches the end gives `#done`. Over a list it
-is a plain loop, with nothing made for each element. To read the elements as a sequence, or two
-collections side by side, use [`seq.fromIterable`](#sequencefromiterable).
+`effect` is the contexts `begin` and `step` require together: none for a list, `Memory` for a
+mutable array, and a sequence's own for a sequence. A function that requires `Iterable` and
+steps the collection requires its effect where it is called.
+
+To call a function on each element in turn, use [`loop`](#loop).
+
+## `loop`
+
+```nanyx fragment
+def loop: [Iterable(c, elem = a, effect = [b]), k, b] c, ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element of `xs`, in order, through its [`Iterable`](#iterable), until it gives something
+other than `#continue`, which is the result; `#done` when it reaches the end:
+`loop([1, 5, 9], { x -> if x > 3 then #found(x) else #continue })` is `#found(5)`. It requires
+the collection's `effect` where it is called.
 
 ## `seq.toSeq`
 
@@ -169,6 +187,24 @@ def seq.toSeq: seq(a) -> seq(a)
 
 `s` itself.
 
+## `seq.begin`
+
+```nanyx fragment
+def seq.begin: ([k] seq(a)) -> [k] seq(a)
+```
+
+`s` itself, where a walk of it through its [`Iterable`](#iterable) starts: a sequence's cursor is the
+sequence still to pull.
+
+## `seq.step`
+
+```nanyx fragment
+def seq.step: [k] ([k] seq(a)), ([k] seq(a)) -> #next(a, ([k] seq(a))) | #done
+```
+
+The next element of `cursor` and the sequence after it, or `#done`: `cursor.next()`. A sequence
+is [`Iterable`](#iterable) by [`seq.begin`](#sequencebegin) and it, with the contexts its steps require as its `effect`.
+
 ## `seq.loop`
 
 ```nanyx fragment
@@ -176,12 +212,12 @@ def seq.loop: [k] seq(a), ([k] a -> #continue | r) -> #done | r
 ```
 
 `f` called on each element of `s`, in order, until it gives something other than `#continue`,
-which is the result; `#done` when it reaches the end. A sequence is [`Iterable`](#iterable) by it.
+which is the result; `#done` when it reaches the end.
 
 ## `list.fromIterable`
 
 ```nanyx fragment
-def list.fromIterable: [Iterable(c, elem = a)] c -> list(a)
+def list.fromIterable: [Iterable(c, elem = a, effect = [b]), b] c -> list(a)
 ```
 
 The elements of `xs`, in order, as a list, read through its [`Iterable`](#iterable):
@@ -190,7 +226,7 @@ The elements of `xs`, in order, as a list, read through its [`Iterable`](#iterab
 ## `seq.fromIterable`
 
 ```nanyx fragment
-def seq.fromIterable: [Iterable(c, elem = a)] c -> seq(a)
+def seq.fromIterable: [Iterable(c, elem = a, effect = [b]), b] c -> seq(a)
 ```
 
 The elements of `xs`, in order, as a sequence. They are read through its [`Iterable`](#iterable) now, when
@@ -213,7 +249,25 @@ def list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r
 
 `f` called on each element of `xs`, in order, until it gives something other than `#continue`,
 which is the result; `#done` when it reaches the end: `list.loop([1, 5, 9], { x -> if x > 3 then
-#found(x) else #continue })` is `#found(5)`. A list is [`Iterable`](#iterable) by it.
+#found(x) else #continue })` is `#found(5)`.
+
+## `list.begin`
+
+```nanyx fragment
+def list.begin: list(a) -> list(a)
+```
+
+`xs` itself, where a walk of it through its [`Iterable`](#iterable) starts: a list's cursor is the rest of
+the list.
+
+## `list.step`
+
+```nanyx fragment
+def list.step: list(a), list(a) -> #next(a, list(a)) | #done
+```
+
+The first element of `cursor` and the rest of it, or `#done` when it is empty. A list is
+[`Iterable`](#iterable) by [`list.begin`](#listbegin) and it.
 
 ## `seq.fromList`
 
@@ -378,7 +432,7 @@ the next one compares with each of them.
 ## `seq.distinctBy`
 
 ```nanyx fragment
-def seq.distinctBy: [Eq(b), Hash(b)] seq(a), (a -> b) -> seq(a)
+def seq.distinctBy: [Eq(b), Hash(b)] ([c] seq(a)), (a -> b) -> [c] seq(a)
 ```
 
 The elements of `s` without two of the same `key`, each where the first with its key appears. Lazy,

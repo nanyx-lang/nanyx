@@ -117,8 +117,8 @@ def main = {
 let ``Run - a seq block loops over a parameter whose signature names its element type another way`` () =
     // The step is checked apart from the def, and names the element type `elem`, as `Iterable` does, where the
     // signature names it `e`. The sequence holds the instance `again` is given, which its block loads with `use`, so
-    // that it requires none (#4007).
-    """def again: [Iterable(c, elem = e)] c -> seq(e) = { context i: Iterable(c, elem = e), s ->
+    // that it requires none but the instance's `effect`, which stepping `s` as the sequence is pulled does (#4007).
+    """def again: [Iterable(c, elem = e)] c -> [effect] seq(e) = { context i: Iterable(c, elem = e), s ->
   seq {
     use i
     for s | x -> yield x

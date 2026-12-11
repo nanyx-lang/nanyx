@@ -175,9 +175,10 @@ module internal ExpressionRewrites =
             for instance in instances |> Map.tryFind node |> Option.defaultValue [] do
                 match instance |> Option.map ContextInstance.unwrapped with
                 | Some (InstanceSynthesized members) -> found.AddRange(List.map snd members)
-                | Some (InstanceDerived(_, definition, at)) ->
-                    found.Add definition
-                    add at
+                | Some (InstanceDerived members) ->
+                    for _, definition, at in members do
+                        found.Add definition
+                        at |> Option.iter add
                 | _ -> ()
         expr
         |> mapExpressionKinds (fun current kind ->

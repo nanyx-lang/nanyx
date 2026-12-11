@@ -509,3 +509,13 @@ module TypePrinting =
     /// The type variables of `ty` in the order `tyToString` prints them, each once.
     let internal varsInPrintOrder (ty: Ty) : TyVar list =
         varOccurrences ty |> List.distinctBy (fun v -> v.Id)
+
+    /// Of an instance's associated arguments, by name, the variables named after their associated type that `renamed`
+    /// doesn't name, as `cursor` is in `Iterable(α, elem = β)`: a type leaves them out, so they are not names the reader
+    /// sees.
+    let internal associatedLeftOut (associated: (string * Ty) list) (renamed: int -> bool) : Set<int> =
+        associated
+        |> List.choose (function
+            | name, TyVar v when v.Name = Some name && not (renamed v.Id) -> Some v.Id
+            | _ -> None)
+        |> Set.ofList

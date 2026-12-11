@@ -4,19 +4,21 @@ open Xunit
 open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
 
-// `Iterable(c)`, the prelude's context of what can be iterated, with the associated type `elem`: a type gets it by
-// attaching `loop`, whose type fixes `elem` (see docs/src/content/deep-dives/lazy-sequences.md).
+// `Iterable(c)`, the prelude's context of what can be iterated, with the associated types `elem` and `cursor`: a type
+// gets it by attaching `begin` and `step`, whose types fix them (see docs/src/content/deep-dives/lazy-sequences.md).
 
 let private bag =
     """type Bag(a) = protected (items: list(a))
 
-def Bag.loop: [k] Bag(a), ([k] a -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
+def Bag.begin: Bag(a) -> list(a) = { b -> b.items }
+
+def Bag.step: Bag(a), list(a) -> #next(a, list(a)) | #done = { _, cursor -> list.step(cursor, cursor) }
 
 def elements: [Iterable(c)] c -> seq(elem) = { xs -> seq.fromIterable(xs) }
 """
 
 [<Fact>]
-let ``loop fixes elem, for a user's type and for the prelude's`` () =
+let ``step fixes elem, for a user's type and for the prelude's`` () =
     let types =
         definedTypes (
             bag
@@ -117,4 +119,4 @@ def f = for Point(x = 1, y = 2) | p -> p
     let diagnostic = Assert.Single(result.Diagnostics)
     Assert.Equal(DiagnosticCodes.MissingContextMembers.Code, diagnostic.Code)
     Assert.Contains("A `for` loop over a value of type 'Point'", diagnostic.Message)
-    Assert.Contains("'Point.loop' is not defined", diagnostic.Message)
+    Assert.Contains("'Point.begin' and 'Point.step' are not defined", diagnostic.Message)
