@@ -1,0 +1,12 @@
+--| Reckon, a spreadsheet whose cells know their units, for the browser host. The units are in
+  `quantity`, the formulas in `formula`, the sheet and its recalculation in `sheet`, what the user
+  does in `app` and the drawing in `view`.
+module main
+
+import (
+  app
+  view
+)
+
+@entry
+def main = (init = Book.new(), update = Book.update, view = view)
