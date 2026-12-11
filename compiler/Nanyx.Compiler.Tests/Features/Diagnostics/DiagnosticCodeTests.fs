@@ -15,11 +15,12 @@ let ``Every compiler code is distinct and has the NYX form`` () =
         Assert.Matches("^NYX\\d{4}$", code)
 
 [<Fact>]
-let ``The compiler reports only critical and error severities, but for the warnings that a version is unlisted, and that a shipped package differs from the index's or was replaced`` () =
+let ``The compiler reports only critical and error severities, but for the warnings that a version is unlisted, that a shipped package differs from the index's or was replaced, and that a sized number's tag is written by its former name`` () =
     let warnings =
         [ DiagnosticCodes.UnlistedVersion
           DiagnosticCodes.ShippedPackageDiffers
-          DiagnosticCodes.ShippedPackageReplaced ]
+          DiagnosticCodes.ShippedPackageReplaced
+          DiagnosticCodes.FormerDescriptionTag ]
     for code in DiagnosticCodes.all |> List.filter (fun code -> not (List.contains code warnings)) do
         Assert.True(code.Severity = Severity.Critical || code.Severity = Severity.Error, $"{code.Code} is {code.Severity}")
     for code in warnings do

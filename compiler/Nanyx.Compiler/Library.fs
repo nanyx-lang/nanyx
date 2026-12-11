@@ -749,7 +749,7 @@ module Compiler =
                         state.References
                         state.Symbols
                         desugared
-                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans (Hosts.withoutUnsettledTyped mismatchErrors inferErrors)) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans (Hosts.withoutUnsettledTyped mismatchErrors inferErrors)) @ mismatchErrors @ (state.FormerTags |> List.rev |> List.distinctBy _.Span) @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
                 let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn |> FieldDefaults.withFillFixes (normalizeSource source) state.MissingFields
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError
