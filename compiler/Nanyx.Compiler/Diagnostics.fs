@@ -314,9 +314,6 @@ module DiagnosticCodes =
     /// A statement a builder's block would collect, through a `#collect` member, whose type nothing has settled where it
     /// is checked, so whether it is `()`, which is not collected, is not known (see `CollectStatements`).
     let UncollectableStatement = code 340 "Statement whose type isn't known where a block collects it" Severity.Error
-    /// A sized number's tag in a match on a `Type` written by its former name, `#i8` for `#int8`: a warning for now, so
-    /// that nanyx.json 0.6.0 keeps compiling, to be `TypeDescriptionPattern` once it is republished (#4062).
-    let FormerDescriptionTag = code 341 "Sized number's description tag written by its former name" Severity.Warning
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -357,7 +354,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; UncollectableStatement; FormerDescriptionTag
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; UncollectableStatement
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

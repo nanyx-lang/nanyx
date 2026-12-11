@@ -495,9 +495,6 @@ type InferState =
             /// The matches that do not handle every case, each by its node with its diagnostics, the latest first.
             /// Each is typed as if it did.
             UnhandledMatches: (NodeId * Diagnostic list) list;
-            /// The warnings for sized numbers' tags written by their former names in matches on a `Type`, the latest
-            /// first (see `TypeMatches`).
-            FormerTags: Diagnostic list;
             /// The expressions that do something with a value of the error type that needs its type, the latest first:
             /// piping it to a name attached to no type, or reading a member of it. Each is typed as the error type
             /// without another error, since the error that left the value's type unknown has been reported; a debug
@@ -737,7 +734,6 @@ let emptyState =
             UseContextTypes = Map.empty;
             FailedExprs = [];
             UnhandledMatches = [];
-            FormerTags = [];
             UnknownTypeUses = [];
             WorkflowMemberPlaces = Map.empty;
             DelayCalls = Map.empty;
