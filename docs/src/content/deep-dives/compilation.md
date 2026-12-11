@@ -134,6 +134,13 @@ it left were of, and while the constraints since agree, looks at those variables
 every literal again. A function of thousands of such lines checks in time that grows with its length
 ([#2407](https://github.com/nanyx-lang/nanyx/issues/2407)).
 
+The backend lowers a generic local def apart for each type it is used at only where its value is a lambda
+(`CoreIrLowerLocals`); any other value, such as a record or a tuple of functions, is built once. So a local def whose
+value is not a lambda is not generalised over the type variables of a function it holds (`FunctionsInValues.restrict`):
+`def r = (f = { x -> [x, x] })` is used at one type, and a use at another is a type mismatch, where it once ran the
+function compiled for `()` on an `int` ([#4003](https://github.com/nanyx-lang/nanyx/issues/4003)). A top-level def is
+lowered apart for each type it is used at whatever its value, so it stays generic.
+
 # Deferred errors
 
 What deferred errors are for users is in [Deferred errors](../tour/error-handling#deferred-errors). The approach is the

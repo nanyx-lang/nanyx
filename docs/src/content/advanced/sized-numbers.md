@@ -22,9 +22,9 @@ def same: Int64 = total -- no conversion needed
 ```
 
 The types were once written `I8` to `U64`, `F32` and `F64`, and the conversions to them named after those names,
-`int.toI8`. Those names still compile, with the warning
-[`NYX0338`](../standard-tools/errors#nyx0338-sized-number-type-written-by-its-former-name) and a fix that writes the
-type's name, and will be an error in a later release.
+`int.toI8`. A type written by its former name is the error
+[`NYX0114`](../standard-tools/errors#nyx0114-not-a-built-in-type), with a fix that writes the type's name, and a
+conversion called by its former name is an unknown function.
 
 # The same width everywhere
 
