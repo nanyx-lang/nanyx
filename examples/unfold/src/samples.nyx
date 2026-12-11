@@ -1,0 +1,122 @@
+--| The documents Unfold offers to start from, and the queries it suggests for each.
+module samples
+
+--| A document to start from: its name, its text, and queries that show what can be asked of it.
+export type Sample = (name: string, text: string, queries: list(string))
+
+def library: string = '''
+  {
+    "name": "Riverside Library",
+    "open": true,
+    "books": [
+      {
+        "title": "Dune",
+        "author": "Frank Herbert",
+        "year": 1965,
+        "rating": 4.6,
+        "tags": ["science fiction", "classic"],
+        "loaned": null
+      },
+      {
+        "title": "Emma",
+        "author": "Jane Austen",
+        "year": 1815,
+        "rating": 4.1,
+        "tags": ["romance", "classic"],
+        "loaned": "2026-12-01"
+      },
+      {
+        "title": "Ubik",
+        "author": "Philip K. Dick",
+        "year": 1969,
+        "rating": 4.3,
+        "tags": ["science fiction"],
+        "loaned": null
+      },
+      {
+        "title": "Middlemarch",
+        "author": "George Eliot",
+        "year": 1871,
+        "rating": 4.0,
+        "tags": ["classic"],
+        "loaned": "2026-11-20"
+      }
+    ],
+    "hours": {"weekdays": "9–19", "saturday": "10–16", "sunday": null}
+  }
+  '''
+
+def weather: string = '''
+  {
+    "station": "Ben Nevis summit",
+    "elevation m": 1345,
+    "readings": [
+      {"hour": 6, "temperature": -4.5, "wind": {"speed": 61, "direction": "NW"}, "sky": "snow"},
+      {"hour": 9, "temperature": -3.0, "wind": {"speed": 48, "direction": "NW"}, "sky": "cloud"},
+      {"hour": 12, "temperature": -1.5, "wind": {"speed": 35, "direction": "W"}, "sky": "cloud"},
+      {"hour": 15, "temperature": -2.0, "wind": {"speed": 40, "direction": "W"}, "sky": "clear"},
+      {"hour": 18, "temperature": -5.5, "wind": {"speed": 55, "direction": "SW"}, "sky": "snow"}
+    ],
+    "warnings": ["gale", "ice"]
+  }
+  '''
+
+def package: string = '''
+  {
+    "name": "unfold",
+    "version": "0.1.0",
+    "private": true,
+    "dependencies": {"nanyx.json": "0.7", "nanyx.html": "0.82"},
+    "scripts": {"serve": "nanyx run", "test": "nanyx test"},
+    "contributors": [
+      {"name": "Ada", "commits": 120, "admin": true},
+      {"name": "Grace", "commits": 87, "admin": false},
+      {"name": "Alan", "commits": 9}
+    ]
+  }
+  '''
+
+def broken: string = '''
+  {
+    "id": 42,
+    "name": "A document with a mistake",
+    "tags": ["one", "two",],
+    "done": false
+  }
+  '''
+
+--| The documents, the first of which Unfold opens with.
+export def samples: list(Sample) = [
+  Sample(
+    name = "Library"
+    text = library
+    queries = [
+      ".books[0].title"
+      ".books[] | select(.loaned == null) | .title"
+      ".books | sortBy(.year) | map(.title)"
+      ".books | map(.rating) | max"
+      ".books | map(.tags) | flatten | unique"
+    ]
+  )
+  Sample(
+    name = "Weather"
+    text = weather
+    queries = [
+      ".readings | map(.temperature) | min"
+      ".readings[] | select(.sky == \"snow\") | .hour"
+      ".readings | map(.wind.speed) | sum"
+      ".[\"elevation m\"]"
+    ]
+  )
+  Sample(
+    name = "Package"
+    text = package
+    queries = [
+      ".dependencies | keys"
+      ".contributors[] | select(has(\"admin\")) | .name"
+      ".contributors | sortBy(.commits) | last | .name"
+      ".scripts | values"
+    ]
+  )
+  Sample(name = "Broken", text = broken, queries = [".tags | length"])
+]
