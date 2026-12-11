@@ -91,6 +91,51 @@ let ``A pattern that isn't a description's tag is reported`` () =
     Assert.Equal("#integer", at)
 
 [<Fact>]
+let ``A sized number's tag is its name in lower case, and narrows the type to it`` () =
+    compileClean (
+        normalized
+            """def widen: a, Type(a) -> int = { value, t ->
+  match t
+    | #int -> value
+    | #int8 -> Int8.toInt(value)
+    | #int16 -> Int16.toInt(value)
+    | #int32 -> Int32.toInt(value)
+    | #uint8 -> UInt8.toInt(value)
+    | #uint16 -> UInt16.toInt(value)
+    | #uint32 -> UInt32.toInt(value)
+    | #uint64 ->
+      match UInt64.toInt(value)
+        | #some(n) -> n
+        | #outOfRange -> 0
+    | #float32 -> 0
+    | else -> 0
+}
+"""
+    )
+    |> ignore
+
+[<Theory>]
+[<InlineData("i8", "int8")>]
+[<InlineData("u64", "uint64")>]
+[<InlineData("f32", "float32")>]
+let ``A sized number's former tag is a warning whose fix writes its tag, and still matches`` (former: string, tag: string) =
+    let source =
+        normalized
+            $"""def kind: Type(a) -> string = {{ t ->
+  match t
+    | #{former} -> "sized"
+    | else -> "other"
+}}
+"""
+    let result = Compiler.compile source
+    let diagnostic = Assert.Single(result.Diagnostics)
+    Assert.Equal(DiagnosticCodes.FormerDescriptionTag.Code, diagnostic.Code)
+    Assert.Equal(Severity.Warning, diagnostic.Severity)
+    Assert.Equal($"'#{former}' is the former tag of '#{tag}', and will be an error: write '#{tag}'", diagnostic.Message)
+    Assert.Equal(source.Replace($"#{former} ->", $"#{tag} ->"), applyFix source (Assert.Single(diagnostic.Fixes)))
+    Assert.True(result.Typed.IsSome)
+
+[<Fact>]
 let ``A tag's payload is matched by a name`` () =
     let code, at =
         singleError (

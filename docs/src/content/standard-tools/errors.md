@@ -3480,6 +3480,22 @@ To fix it, write the member's call to collect the value, as `emit(f())`, or give
 that says what `f` gives back does: `def results: (() -> int) -> list(int)`. A value of a type variable a signature
 writes, such as the `a` of `(() -> a) -> list(a)`, is collected.
 
+# NYX0341: Sized number's description tag written by its former name
+
+A warning, not an error: the build goes on. A match on a `Type` writes a [sized number](../advanced/sized-numbers)'s
+tag by the name it had before, `#i8` to `#u64` or `#f32`, rather than `#int8` to `#uint64` or `#float32`. The former
+tag still matches the type, and will be an error in a later release.
+
+```nanyx
+def kind: Type(a) -> string = { t ->
+  match t
+    | #u8 -> "a byte" -- warning NYX0341: '#u8' is the former tag of '#uint8', and will be an error: write '#uint8'
+    | else -> "something else"
+}
+```
+
+To fix it, write the tag the type has now, which the warning's fix does.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it
