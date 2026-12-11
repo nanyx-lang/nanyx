@@ -1,0 +1,480 @@
+--| The sheet: what each cell holds, what it is worth, and which cells read which, so that a change
+  works out again only the cells it reaches.
+
+  Each cell's text is read once, when it is typed, into its [`Content`]. The sheet keeps, for each
+  cell, the cells whose formulas read it, its dependents. A change to a cell finds every cell it
+  reaches through them, puts those in an order where each comes after the cells it reads (Kahn's
+  algorithm), and works them out in that order, leaving every other cell as it was. A cell that
+  can't be put in order is in a cycle, or reads from one, and shows `#CYCLE!`.
+module sheet
+
+import (
+  nanyx/math as math
+  cell
+  formula
+  quantity
+)
+
+--| What a cell holds, read from its text: nothing, a number, words, a formula, or a formula that
+  can't be read, and why.
+export type Content =
+  | #blank
+  | #literal(Quantity)
+  | #words(string)
+  | #formula(Expr)
+  | #unreadable(string)
+
+--| Why a cell has no value: its formula can't be read; it is in a cycle, or reads from one; it adds,
+  takes away, compares or converts units of different dimensions; it divides by zero; it takes the
+  square root of units with an odd power; it does arithmetic on a cell of words; it calls a
+  function the sheet doesn't have, or with the wrong arguments; or it uses a span outside a call.
+export type CellError =
+  | #unreadable(string)
+  | #cycle
+  | #mismatch(string, string)
+  | #divideByZero
+  | #oddRoot(string)
+  | #notANumber(Cell)
+  | #unknownFunction(string)
+  | #arguments(string)
+  | #misplacedSpan
+
+--| The short mark a cell with the error `e` shows.
+export def CellError.mark: CellError -> string = { e ->
+  match e
+    | #unreadable(_) -> "#FORMULA!"
+    | #cycle -> "#CYCLE!"
+    | #mismatch(_, _) -> "#UNITS!"
+    | #divideByZero -> "#DIV/0!"
+    | #oddRoot(_) -> "#UNITS!"
+    | #notANumber(_) -> "#VALUE!"
+    | #unknownFunction(_) -> "#NAME?"
+    | #arguments(_) -> "#ARGS!"
+    | #misplacedSpan -> "#SPAN!"
+}
+
+--| What the error `e` means, in words.
+export def CellError.describe: CellError -> string = { e ->
+  match e
+    | #unreadable(why) -> "The formula can't be read: {why}."
+    | #cycle -> "This cell is part of a circular reference, or reads from one."
+    | #mismatch(a, b) -> "Units of different kinds can't be added, compared or converted: {a} and {b}."
+    | #divideByZero -> "Division by zero."
+    | #oddRoot(units) -> "A square root of {units} has no units."
+    | #notANumber(c) -> "{Cell.name(c)} holds words, not a number."
+    | #unknownFunction(name) -> "There is no function called {name}."
+    | #arguments(why) -> "{why}."
+    | #misplacedSpan -> "A span of cells, such as A1:A4, can only be given to a function."
+}
+
+--| `e` as the failure of something that could have worked out to a value: a match whose other arms
+  give `#some` can give it, where it can't give `e` itself (#4117).
+def failed: CellError -> #some(a) | CellError = { e ->
+  e
+}
+
+--| What a cell is worth: a number and its units, words, nothing, or an error.
+export type Value = #number(Quantity) | #words(string) | #empty | #error(CellError)
+
+--| A sheet: the text typed in each cell that isn't blank, what it holds, what it is worth, and the
+  cells that read each.
+export type Sheet = (
+  texts: Map(Cell, string)
+  contents: Map(Cell, Content)
+  values: Map(Cell, Value)
+  dependents: Map(Cell, Set(Cell))
+)
+
+--| What `text` holds: a formula after an `=`, or a number with its units, or words.
+export def Content.read: string -> Content = { text ->
+  def trimmed = string.trim(text)
+
+  if
+    | string.isEmpty(trimmed) -> #blank
+    | string.startsWith(trimmed, "=") ->
+      match Expr.parse(string.skip(trimmed, 1))
+        | #some(expr) -> #formula(expr)
+        | #bad(why) -> #unreadable(why)
+    | else ->
+      match literal(trimmed)
+        | #some(q) -> #literal(q)
+        | #text -> #words(trimmed)
+}
+
+--| The cells `expr` reads, each once.
+export def Expr.reads: Expr -> list(Cell) = { expr ->
+  list.distinct(mentioned(expr))
+}
+
+--| The cells `expr` names, in the order it names them, a cell as often as it is named.
+def mentioned: Expr -> list(Cell) = { expr ->
+  match expr
+    | #quantity(_) -> []
+    | #ref(c) -> [c]
+    | #span(a, b) -> Cell.span(a, b)
+    | #negate(inner) -> mentioned(inner)
+    | #binary(_, l, r) -> [...mentioned(l), ...mentioned(r)]
+    | #power(inner, _) -> mentioned(inner)
+    | #call(_, args) -> args \flatMap(mentioned)
+    | #convert(inner, _) -> mentioned(inner)
+}
+
+--| The cells `content` reads.
+def Content.reads: Content -> list(Cell) = { content ->
+  match content
+    | #formula(expr) -> Expr.reads(expr)
+    | _ -> []
+}
+
+--| The text typed in `cell`, empty if none.
+export def Sheet.text: Sheet, Cell -> string = { sheet, at ->
+  sheet.texts(at) ?? ""
+}
+
+--| What `cell` is worth.
+export def Sheet.value: Sheet, Cell -> Value = { sheet, at ->
+  sheet.values(at) ?? #empty
+}
+
+--| What `cell` holds.
+def Sheet.content: Sheet, Cell -> Content = { sheet, at ->
+  sheet.contents(at) ?? #blank
+}
+
+--| The cells whose formulas read `cell`.
+export def Sheet.dependents: Sheet, Cell -> Set(Cell) = { sheet, at ->
+  sheet.dependents(at) ?? []
+}
+
+--| The cells `cell`'s formula reads.
+export def Sheet.precedents: Sheet, Cell -> list(Cell) = { sheet, at ->
+  Content.reads(Sheet.content(sheet, at))
+}
+
+--| The value of the quantities `values` hold, skipping blanks and words, as a function of a span
+  reads them; the first error among them, if there is one.
+def numbersOf: list(Value) -> #some(list(Quantity)) | CellError = { values ->
+  def none: #some(list(Quantity)) | CellError = #some([])
+
+  values \fold(none) { acc, value ->
+    match acc, value
+      | #some(qs), #number(q) -> #some(list.append(qs, q))
+      | #some(_), #error(e) -> failed(e)
+      | _ -> acc
+  }
+}
+
+--| `qs` combined from the first by `f`, which may fail, or `empty` if there are none.
+def combined
+  : list(Quantity),
+    Quantity,
+    (Quantity, Quantity -> #some(Quantity) | CellError)
+    -> #some(Quantity) | CellError
+  = { qs, empty, f ->
+    match qs
+      | [] -> #some(empty)
+      | [first, ...rest] ->
+        def start: #some(Quantity) | CellError = #some(first)
+        rest \fold(start) { acc, q -> acc \bindSome { a -> f(a, q) } }
+  }
+
+--| The one of `a` and `b` that `less` chooses: the smaller, or with `less` turned round, the larger.
+def least: Quantity, Quantity -> #some(Quantity) | CellError = { a, b ->
+  Quantity.less(b, a) \mapSome { smaller -> if smaller then b else a }
+}
+
+--| `name` called on `qs`, the numbers of its arguments with spans spread.
+def called: string, list(Quantity) -> #some(Quantity) | CellError = { name, qs ->
+  def one = { f ->
+    match qs
+      | [q] -> f(q)
+      | _ -> #arguments("{name} takes one number")
+  }
+
+  def sum = { combined(qs, Quantity.plain(0.0), Quantity.plus) }
+
+  match name
+    | "SUM" -> sum()
+    | "AVERAGE" | "AVG" ->
+      if list.isEmpty(qs) then #arguments("{name} needs a number") else
+        sum() \bindSome { total -> Quantity.over(
+            total
+            Quantity.plain(int.toFloat(list.length(qs)))
+          )
+        }
+    | "MIN" -> combined(qs, Quantity.plain(0.0), least)
+    | "MAX" ->
+      combined(qs, Quantity.plain(0.0)) { a, b ->
+        Quantity.less(a, b) \mapSome { smaller -> if smaller then b else a }
+      }
+    | "COUNT" -> #some(Quantity.plain(int.toFloat(list.length(qs))))
+    | "ABS" -> one { q -> #some(if q.value < 0.0 then Quantity.negate(q) else q) }
+    | "SQRT" -> one(Quantity.sqrt)
+    | "ROUND" -> one { q -> #some(q with (value = int.toFloat(math.round(q.value)))) }
+    | _ -> #unknownFunction(name)
+}
+
+--| The value of `expr`, with the cells it reads worth what `values` says.
+export def Expr.evaluate: Expr, Map(Cell, Value) -> #some(Quantity) | CellError = { expr, values ->
+  def read: Cell -> #some(Quantity) | CellError = { at ->
+    match values(at) ?? #empty
+      | #number(q) -> #some(q)
+      | #empty -> #some(Quantity.plain(0.0))
+      | #words(_) -> #notANumber(at)
+      | #error(e) -> failed(e)
+  }
+
+  def argument = { arg ->
+    match arg
+      | #span(a, b) -> numbersOf(Cell.span(a, b) \map { c -> values(c) ?? #empty })
+      | _ -> Expr.evaluate(arg, values) \mapSome { q -> [q] }
+  }
+
+  match expr
+    | #quantity(q) -> #some(q)
+    | #ref(at) -> read(at)
+    | #span(_, _) -> #misplacedSpan
+    | #negate(inner) -> Expr.evaluate(inner, values) \mapSome(Quantity.negate)
+    | #power(inner, n) -> Expr.evaluate(inner, values) \mapSome { q -> Quantity.toPower(q, n) }
+    | #convert(inner, units) -> Expr.evaluate(inner, values) \bindSome { q -> Quantity.convert(
+        q
+        units
+      )
+    }
+    | #binary(operator, l, r) -> proc {
+      def a = try Expr.evaluate(l, values)
+      def b = try Expr.evaluate(r, values)
+
+      match operator
+        | #add -> (return try Quantity.plus(a, b))
+        | #subtract -> (return try Quantity.minus(a, b))
+        | #multiply -> (return Quantity.times(a, b))
+        | #divide -> return try Quantity.over(a, b)
+    }
+    | #call(name, args) -> proc {
+      def none: #some(list(Quantity)) | CellError = #some([])
+
+      def spread = args \fold(none) { acc, arg ->
+        acc \bindSome { qs -> argument(arg) \mapSome { more -> list.flatten([qs, more]) } }
+      }
+
+      return try called(name, try spread)
+    }
+}
+
+--| What `content` is worth, with the cells it reads worth what `values` says.
+def Content.evaluate: Content, Map(Cell, Value) -> Value = { content, values ->
+  match content
+    | #blank -> #empty
+    | #literal(q) -> #number(q)
+    | #words(w) -> #words(w)
+    | #unreadable(why) -> #error(#unreadable(why))
+    | #formula(expr) ->
+      match Expr.evaluate(expr, values)
+        | #some(q) -> #number(q)
+        | e -> #error(e)
+}
+
+--| Every cell reached from `cells` through the cells that read them, `cells` among them.
+def reached: Sheet, list(Cell) -> Set(Cell) = { sheet, cells ->
+  rec visit = { seen, todo ->
+    match todo
+      | [] -> seen
+      | [next, ...rest] ->
+        if Set.contains(seen, next) then visit(seen, rest) else
+          visit(Set.insert(seen, next), [...rest, ...Sheet.dependents(sheet, next)])
+  }
+
+  visit([], cells)
+}
+
+--| `affected` in an order in which each cell comes after the cells it reads among them, by Kahn's
+  algorithm: the cells that read none of them first, then each cell once the last of those it
+  reads is placed. Those that are never placed, in a cycle or after one, are left out.
+def ordered: Sheet, Set(Cell) -> list(Cell) = { sheet, affected ->
+  def waiting: Map(Cell, int) = affected \toList \map { c ->
+    (c, Sheet.precedents(sheet, c) \count { p -> Set.contains(affected, p) })
+  } \Map.fromList
+
+  rec place = { order, ready, counts ->
+    match ready
+      | [] -> list.reverse(order)
+      | [next, ...rest] ->
+        def readers = Sheet.dependents(sheet, next)
+          \toList
+          \filter { d -> Set.contains(affected, d) }
+
+        def step = readers \fold((rest, counts)) { acc, reader ->
+          def queue, now = acc
+          def left = (Map.get(now, reader) ?? 0) - 1
+          def counted = Map.insert(now, reader, left)
+          if left == 0 then (list.append(queue, reader), counted) else (queue, counted)
+        }
+
+        place([next, ...order], step.0, step.1)
+  }
+
+  def first = waiting \toList \filter { e -> e.1 == 0 } \map { e -> e.0 }
+
+  place([], first, waiting)
+}
+
+--| What a recalculation did: the sheet after it, and the cells it worked out, in the order it
+  worked them out, then those in or after a cycle.
+export type Recalculation = (sheet: Sheet, worked: list(Cell), cyclic: list(Cell))
+
+--| The cells `changed` reaches worked out again, in order, and those in or after a cycle marked so.
+export def Sheet.recalculate: Sheet, list(Cell) -> Recalculation = { sheet, changed ->
+  def affected = reached(sheet, changed)
+  def order = ordered(sheet, affected)
+  def placed: Set(Cell) = Set.fromList(order)
+  def cyclic = affected \toList \filter { c -> not Set.contains(placed, c) }
+
+  def worked = order \fold(sheet.values) { values, c ->
+    Map.insert(values, c, Content.evaluate(Sheet.content(sheet, c), values))
+  }
+
+  def values = cyclic \fold(worked) { acc, c -> Map.insert(acc, c, #error(#cycle)) }
+
+  Recalculation(sheet = sheet with (values = values), worked = order, cyclic = cyclic)
+}
+
+--| `dependents` with `reader` taken off the readers of each of `before` and put on those of each
+  of `after`.
+def rewired
+  : Map(Cell, Set(Cell)), Cell, list(Cell), list(Cell) -> Map(Cell, Set(Cell))
+  = { dependents, reader, before, after ->
+    def without = before \fold(dependents) { acc, c ->
+      Map.update(acc, c) { readers -> Set.remove(readers ?? [], reader) }
+    }
+
+    after \fold(without) { acc, c -> Map.update(acc, c) { readers -> Set.insert(
+          readers ?? []
+          reader
+        )
+      }
+    }
+  }
+
+--| `sheet` with `text` typed into `cell`, and every cell it reaches worked out again.
+export def Sheet.set: Sheet, Cell, string -> Recalculation = { sheet, at, text ->
+  def content = Content.read(text)
+
+  def texts = if string.isEmpty(string.trim(text)) then Map.remove(sheet.texts, at) else
+    Map.insert(sheet.texts, at, text)
+
+  def changed = sheet with (
+    texts = texts
+    contents = Map.insert(sheet.contents, at, content)
+    dependents = rewired(sheet.dependents, at, Sheet.precedents(sheet, at), Content.reads(content))
+  )
+
+  Sheet.recalculate(changed, [at])
+}
+
+--| A sheet with the text of each of `entries` typed into its cell, worked out once at the end.
+export def Sheet.load: list((Cell, string)) -> Sheet = { entries ->
+  -- Written in place: `Sheet.empty`, a value attached to the type, can't be compiled in a test build (#4118).
+  def empty = Sheet(
+    texts = Map.empty
+    contents = Map.empty
+    values = Map.empty
+    dependents = Map.empty
+  )
+
+  def filled = entries \fold(empty) { sheet, entry ->
+    def at, text = entry
+    def content = Content.read(text)
+
+    sheet with (
+      texts = Map.insert(sheet.texts, at, text)
+      contents = Map.insert(sheet.contents, at, content)
+      dependents = rewired(sheet.dependents, at, [], Content.reads(content))
+    )
+  }
+
+  Sheet.recalculate(filled, entries \map { e -> e.0 }).sheet
+}
+
+--| The cell named `name`, which the tests know is on the sheet.
+def at: string -> Cell = { name ->
+  Cell.fromName(name) \orCrash("no cell {name}")
+}
+
+--| What the cell named `name` shows, for the tests: its number and units, or its error.
+def shown: Sheet, string -> string = { sheet, name ->
+  match Sheet.value(sheet, at(name))
+    | #number(q) -> Quantity.toString(q)
+    | #words(w) -> w
+    | #empty -> ""
+    | #error(e) -> CellError.mark(e)
+}
+
+@test
+def `a formula reads the cells it names, with their units` = {
+  def sheet = Sheet.load([(at("A1"), "5 km"), (at("A2"), "25 min"), (at("A3"), "=A1 / A2 to km/h")])
+
+  assert(shown(sheet, "A3") == "12 km/h")
+}
+
+@test
+def `a change works out again only the cells it reaches, each after what it reads` = {
+  def sheet = Sheet.load(
+    [
+      (at("A1"), "1")
+      (at("A2"), "=A1 * 2")
+      (at("A3"), "=A2 + A1")
+      (at("B1"), "7")
+      (at("B2"), "=B1")
+    ]
+  )
+
+  def after = Sheet.set(sheet, at("A1"), "10")
+
+  assert(after.worked == [at("A1"), at("A2"), at("A3")])
+  assert(shown(after.sheet, "A3") == "30")
+  assert(shown(after.sheet, "B2") == "7")
+}
+
+@test
+def `a cycle is found, and the cells after it marked too, until it is broken` = {
+  def sheet = Sheet.load(
+    [(at("A1"), "=A2 + 1"), (at("A2"), "=A1 + 1"), (at("A3"), "=A2"), (at("B1"), "3")]
+  )
+
+  assert(shown(sheet, "A1") == "#CYCLE!")
+  assert(shown(sheet, "A3") == "#CYCLE!")
+  assert(shown(sheet, "B1") == "3")
+
+  def broken = Sheet.set(sheet, at("A2"), "=B1 + 1")
+
+  assert(broken.cyclic == [])
+  assert(shown(broken.sheet, "A3") == "4")
+  assert(shown(broken.sheet, "A1") == "5")
+}
+
+@test
+def `a function adds up a span, and its units must agree` = {
+  def sheet = Sheet.load(
+    [
+      (at("A1"), "1 km")
+      (at("A2"), "500 m")
+      (at("A3"), "Total")
+      (at("A4"), "=SUM(A1:A3)")
+      (at("B1"), "=SUM(A1, 2 s)")
+    ]
+  )
+
+  assert(shown(sheet, "A4") == "1.5 km")
+  assert(Sheet.value(sheet, at("B1")) == #error(#mismatch("km", "s")))
+}
+
+@test
+def `an error is passed on to the cells that read it` = {
+  def sheet = Sheet.load(
+    [(at("A1"), "=1 / 0"), (at("A2"), "=A1 + 1"), (at("A3"), "=A4 * 2"), (at("A4"), "words")]
+  )
+
+  assert(shown(sheet, "A2") == "#DIV/0!")
+  assert(Sheet.value(sheet, at("A3")) == #error(#notANumber(at("A4"))))
+}

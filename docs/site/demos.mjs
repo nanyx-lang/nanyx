@@ -70,6 +70,14 @@ export const demos = [
       "A block breaker: slide a brazier to bounce an ember up into a frozen wall and melt it, block by block, through " +
       "four walls of thicker ice. The arrows or A and D slide it, and on a phone, a pad to hold.",
   },
+  {
+    name: "reckon",
+    package: "examples/reckon",
+    title: "Reckon",
+    description:
+      "A spreadsheet whose cells know their units: 5 km / 25 min is a speed, and 5 km + 25 min an error. A change " +
+      "works out again only the cells that read it, and flashes them; cycles are caught, and every change can be undone.",
+  },
 ];
 
 /** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */

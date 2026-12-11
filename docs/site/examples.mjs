@@ -242,6 +242,7 @@ export const examplePackages = [
   { directory: "glowworm", title: "Glowworm", description: "A game under the browser host: a worm in a cave eating fireflies, a grid it crawls a cell at a time, steered with keys or buttons, its rules tested with @test." },
   { directory: "overdue", title: "Overdue", description: "A game under the browser host drawn in 3D with CSS: a walk through a library at closing time, finding stray books before the doors lock, its shelves one lazy part of the view." },
   { directory: "thaw", title: "Thaw", description: "A game under the browser host: a block breaker, an ember bounced off a brazier to melt a wall of ice, the brazier slid with keys or a pad held down, the wall a lazy part of the view, its rules tested with @test." },
+  { directory: "reckon", title: "Reckon", description: "An app under the browser host: a spreadsheet whose cells carry units, its formulas read by a recursive-descent parser, a change worked out again only in the cells that read it, in dependency order, cycles caught, changes undone and redone, each row a lazy part of the view, its sheet tested with @test." },
 ];
 
 /**

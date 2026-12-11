@@ -654,6 +654,19 @@ const tests = [
         await demoPage.keyboard.press(" ");
         await demoPage.waitForSelector(".ember.flying", { timeout: 10_000 });
       }
+      if (demo.name === "reckon") {
+        // Drawn, with the example's speeds worked out, and a change in the formula bar works out the cells that read it.
+        await demoPage.waitForSelector(".cell.number", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Reckon");
+        await demoPage.click(".row:nth-child(3) .cell:nth-child(3)");
+        await demoPage.fill(".formula", "10 km");
+        await demoPage.press(".formula", "Enter");
+        await demoPage.waitForFunction(
+          () => document.querySelector(".row:nth-child(3) .cell:nth-child(5)")?.textContent === "24 km/h",
+          null,
+          { timeout: 10_000 },
+        );
+      }
       await demoPage.close();
     }
   }],

@@ -1,0 +1,245 @@
+/* Reckon: a ledger-paper spreadsheet. The view lays the grid out as rows of cells; each cell's classes say what it
+   holds (number, words, error, empty) and how it is marked (selected, read by the selected cell's formula, reading it,
+   and worked out by the last change, which flashes). */
+
+:root {
+  --paper: #fbf8f1;
+  --paper-dark: #f1ecdf;
+  --rule: #ddd5c3;
+  --ink: #24303d;
+  --muted: #7d7464;
+  --accent: #2f6f8f;
+  --accent-soft: #d8ebf3;
+  --reads: #e6f4dc;
+  --reads-edge: #6aa84f;
+  --read-by: #fbe9d6;
+  --read-by-edge: #d98a3a;
+  --error: #b3261e;
+  --flash: #fff1a8;
+  --cell-width: 112px;
+  --name-width: 40px;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: #e9e4d8;
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  display: flex;
+  justify-content: center;
+}
+
+.reckon {
+  margin: 24px 12px;
+  width: calc(var(--name-width) + 8 * var(--cell-width) + 2px);
+  max-width: calc(100vw - 24px);
+  background: var(--paper);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(40, 30, 10, 0.18);
+  overflow: hidden;
+}
+
+.toolbar {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.toolbar .title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.toolbar .tagline {
+  flex: 1;
+  color: #b8c3cc;
+  font-size: 13px;
+}
+
+.history {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 10px;
+  border: 1px solid #5d6b78;
+  border-radius: 6px;
+  background: #33414f;
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.history:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.formula-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper-dark);
+}
+
+.cell-name {
+  min-width: 36px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 600 13px ui-monospace, "Cascadia Mono", Menlo, monospace;
+  text-align: center;
+}
+
+.formula {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: white;
+  color: var(--ink);
+  font: 14px ui-monospace, "Cascadia Mono", Menlo, monospace;
+}
+
+.formula:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.grid {
+  overflow-x: auto;
+  font-size: 14px;
+}
+
+.row {
+  display: flex;
+}
+
+.row-name,
+.column-name {
+  flex: none;
+  color: var(--muted);
+  background: var(--paper-dark);
+  font-size: 12px;
+  text-align: center;
+  line-height: 26px;
+  user-select: none;
+}
+
+.row-name {
+  width: var(--name-width);
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+.column-name {
+  width: var(--cell-width);
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+.cell {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--cell-width);
+  height: 27px;
+  padding: 0 6px;
+  line-height: 26px;
+  border-right: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: cell;
+  user-select: none;
+}
+
+.cell.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cell.words {
+  font-weight: 600;
+}
+
+.cell.error {
+  color: var(--error);
+  font-weight: 600;
+  text-align: center;
+}
+
+.cell.reads {
+  background: var(--reads);
+  box-shadow: inset 0 0 0 1px var(--reads-edge);
+}
+
+.cell.read-by {
+  background: var(--read-by);
+  box-shadow: inset 0 0 0 1px var(--read-by-edge);
+}
+
+.cell.selected {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: white;
+}
+
+/* Two animations the same, taken in turn by each change, so a cell two changes in a row work out flashes twice. */
+.cell.worked-0 {
+  animation: worked-0 0.9s ease-out;
+}
+
+.cell.worked-1 {
+  animation: worked-1 0.9s ease-out;
+}
+
+@keyframes worked-0 {
+  from {
+    background-color: var(--flash);
+  }
+}
+
+@keyframes worked-1 {
+  from {
+    background-color: var(--flash);
+  }
+}
+
+.status {
+  padding: 8px 14px;
+  border-top: 1px solid var(--rule);
+  background: var(--paper-dark);
+  font-size: 13px;
+}
+
+.status p {
+  margin: 2px 0;
+}
+
+.status .worked {
+  color: var(--muted);
+}
+
+.help {
+  padding: 4px 14px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.help p {
+  margin: 8px 0 0;
+}
+
+.help code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--paper-dark);
+  color: var(--ink);
+  font-size: 12px;
+}

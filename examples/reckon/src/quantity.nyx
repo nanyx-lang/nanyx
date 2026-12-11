@@ -1,0 +1,312 @@
+--| The units a cell's number can carry, and the arithmetic that keeps track of them.
+
+  A sheet's units are values, read from what is typed, so they are checked as a formula is worked
+  out rather than as the program compiles: `5 km / 25 min` is a speed, and `5 km + 25 min` is an
+  error that names both units. A [`Quantity`] keeps its number in the unit it was written in, so
+  `5 km` shows as `5 km`, and multiplying and dividing put units together, so that `km / h * h`
+  is `km` again. `to` converts a quantity to a unit of the same dimension.
+module quantity
+
+import nanyx/math as math
+
+--| A quantity's dimension: its powers of the three base dimensions, length, time and mass.
+export type Dims = (length: int, time: int, mass: int)
+
+--| The dimension of a plain number.
+export def dimensionless: Dims = Dims(length = 0, time = 0, mass = 0)
+
+--| `a` and `b` multiplied, which adds their powers.
+def Dims.plus: Dims, Dims -> Dims = { a, b ->
+  Dims(length = a.length + b.length, time = a.time + b.time, mass = a.mass + b.mass)
+}
+
+--| `d` to the power `n`.
+def Dims.times: Dims, int -> Dims = { d, n ->
+  Dims(length = d.length * n, time = d.time * n, mass = d.mass * n)
+}
+
+--| A unit the sheet knows: its symbol, how many of the base units it is, and its dimension.
+export type Unit = (symbol: string, factor: float, dims: Dims)
+
+def length: Dims = Dims(length = 1, time = 0, mass = 0)
+def time: Dims = Dims(length = 0, time = 1, mass = 0)
+def mass: Dims = Dims(length = 0, time = 0, mass = 1)
+
+--| Every unit the sheet knows. The base units are the metre, the second and the kilogram.
+export def known: list(Unit) = [
+  Unit(symbol = "m", factor = 1.0, dims = length)
+  Unit(symbol = "km", factor = 1000.0, dims = length)
+  Unit(symbol = "cm", factor = 0.01, dims = length)
+  Unit(symbol = "mm", factor = 0.001, dims = length)
+  Unit(symbol = "mi", factor = 1609.344, dims = length)
+  Unit(symbol = "ft", factor = 0.3048, dims = length)
+  Unit(symbol = "s", factor = 1.0, dims = time)
+  Unit(symbol = "ms", factor = 0.001, dims = time)
+  Unit(symbol = "min", factor = 60.0, dims = time)
+  Unit(symbol = "h", factor = 3600.0, dims = time)
+  Unit(symbol = "day", factor = 86400.0, dims = time)
+  Unit(symbol = "kg", factor = 1.0, dims = mass)
+  Unit(symbol = "g", factor = 0.001, dims = mass)
+  Unit(symbol = "t", factor = 1000.0, dims = mass)
+  Unit(symbol = "L", factor = 0.001, dims = Dims(length = 3, time = 0, mass = 0))
+  Unit(symbol = "Hz", factor = 1.0, dims = Dims(length = 0, time = -1, mass = 0))
+  Unit(symbol = "N", factor = 1.0, dims = Dims(length = 1, time = -2, mass = 1))
+  Unit(symbol = "J", factor = 1.0, dims = Dims(length = 2, time = -2, mass = 1))
+  Unit(symbol = "kJ", factor = 1000.0, dims = Dims(length = 2, time = -2, mass = 1))
+  Unit(symbol = "kcal", factor = 4184.0, dims = Dims(length = 2, time = -2, mass = 1))
+  Unit(symbol = "W", factor = 1.0, dims = Dims(length = 2, time = -3, mass = 1))
+  Unit(symbol = "kW", factor = 1000.0, dims = Dims(length = 2, time = -3, mass = 1))
+]
+
+--| The unit whose symbol is `symbol`.
+export def Unit.named: string -> #some(Unit) | #unknownUnit(string) = { symbol ->
+  match known \find { u -> u.symbol == symbol }
+    | #some(unit) -> #some(unit)
+    | #notFound -> #unknownUnit(symbol)
+}
+
+--| A unit raised to a power, one factor of a compound unit: the `h` of `km/h` is `h` to the -1.
+export type Power = (unit: Unit, power: int)
+
+--| A compound unit, such as `km/h`: its factors, each unit once, in the order they were first
+  written. A plain number's is empty.
+export type Units = list(Power)
+
+--| The units `a` and `b` multiplied: the powers of a unit in both are added, and a unit whose
+  powers cancel is left out, so `km/h` times `h` is `km`.
+export def Units.times: Units, Units -> Units = { a, b ->
+  def added = b \fold(a) { acc, p ->
+    if acc \any { q -> q.unit.symbol == p.unit.symbol }
+      then acc \map { q ->
+        if q.unit.symbol == p.unit.symbol then q with (power = q.power + p.power) else q
+      }
+      else list.append(acc, p)
+  }
+
+  added \filter { p -> p.power != 0 }
+}
+
+--| `units` to the power `n`.
+export def Units.toPower: Units, int -> Units = { units, n ->
+  if n == 0 then [] else units \map { p -> p with (power = p.power * n) }
+}
+
+--| How many of the base units `units` is: `km/h` is 1000 / 3600 metres a second.
+export def Units.factor: Units -> float = { units ->
+  units \fold(1.0) { acc, p -> acc * math.pow(p.unit.factor, p.power) }
+}
+
+--| The dimension of `units`.
+export def Units.dims: Units -> Dims = { units ->
+  units \fold(dimensionless) { acc, p -> Dims.plus(acc, Dims.times(p.unit.dims, p.power)) }
+}
+
+--| A power as it is written after its unit: nothing for 1, `²` and `³`, or `^n`.
+def exponent: int -> string = { n ->
+  match n
+    | 1 -> ""
+    | 2 -> "²"
+    | 3 -> "³"
+    | _ -> "^{n}"
+}
+
+--| The factors written with `·` between them, each with its power.
+def factors: list(Power) -> string = { powers ->
+  powers \map { p -> "{p.unit.symbol}{exponent(p.power)}" } \string.join("·")
+}
+
+--| `units` written as a formula writes them: the units with a positive power, then `/` and those
+  with a negative one, so `km/h`, `m/s²` or `1/s`. A plain number's is empty.
+export def Units.toString: Units -> string = { units ->
+  def above, below = units \partition { p -> p.power > 0 }
+  def over = below \map { p -> p with (power = -p.power) }
+
+  match above, over
+    | [], [] -> ""
+    | _, [] -> factors(above)
+    | [], _ -> "1/{factors(over)}"
+    | _ -> "{factors(above)}/{factors(over)}"
+}
+
+--| A number and its units: `5 km` is 5 and `km`.
+export type Quantity = (value: float, units: Units)
+
+--| The plain number `value`.
+export def Quantity.plain: float -> Quantity = { value ->
+  Quantity(value = value, units = [])
+}
+
+--| Why arithmetic on two quantities fails: their units have different dimensions, which the error
+  names as each was written, or a division by zero.
+export type QuantityError = #mismatch(string, string) | #divideByZero | #oddRoot(string)
+
+--| What a quantity's units are called in an error: its units, or `number` for a plain number.
+def called: Units -> string = { units ->
+  match units
+    | [] -> "number"
+    | _ -> Units.toString(units)
+}
+
+--| `q`'s value in `units`, which have its dimension.
+def valueIn: Quantity, Units -> float = { q, units ->
+  q.value * Units.factor(q.units) / Units.factor(units)
+}
+
+--| `q` converted to `units`, if they have the same dimension: `5 km/min` to `km/h` is 300 km/h.
+export def Quantity.convert
+  : Quantity, Units -> #some(Quantity) | #mismatch(string, string)
+  = { q, units ->
+    if Units.dims(q.units) == Units.dims(units)
+      then #some(Quantity(value = valueIn(q, units), units = units))
+      else #mismatch(called(q.units), called(units))
+  }
+
+--| `a` and `b` added, in `a`'s units, if they have the same dimension: `1 km + 500 m` is 1.5 km.
+export def Quantity.plus: Quantity, Quantity -> #some(Quantity) | QuantityError = { a, b ->
+  match Quantity.convert(b, a.units)
+    | #some(c) -> #some(a with (value = a.value + c.value))
+    | #mismatch(_, _) -> #mismatch(called(a.units), called(b.units))
+}
+
+--| `a` less `b`, in `a`'s units, if they have the same dimension.
+export def Quantity.minus: Quantity, Quantity -> #some(Quantity) | QuantityError = { a, b ->
+  Quantity.plus(a, Quantity.negate(b))
+}
+
+--| `q` with its sign turned over.
+export def Quantity.negate: Quantity -> Quantity = { q ->
+  q with (value = -q.value)
+}
+
+--| `a` times `b`, whose units are multiplied too.
+export def Quantity.times: Quantity, Quantity -> Quantity = { a, b ->
+  Quantity(value = a.value * b.value, units = Units.times(a.units, b.units))
+}
+
+--| `a` divided by `b`, unless `b` is zero.
+export def Quantity.over: Quantity, Quantity -> #some(Quantity) | QuantityError = { a, b ->
+  if b.value == 0.0 then #divideByZero else
+    #some(
+      Quantity(value = a.value / b.value, units = Units.times(a.units, Units.toPower(b.units, -1)))
+    )
+}
+
+--| `q` to the power `n`.
+export def Quantity.toPower: Quantity, int -> Quantity = { q, n ->
+  Quantity(value = math.pow(q.value, n), units = Units.toPower(q.units, n))
+}
+
+--| The square root of `q`, whose units must each have an even power: the root of `9 m²` is `3 m`.
+export def Quantity.sqrt: Quantity -> #some(Quantity) | QuantityError = { q ->
+  if q.units \any { p -> p.power % 2 != 0 } then #oddRoot(called(q.units)) else
+    #some(
+      Quantity(
+        value = math.sqrt(q.value)
+        units = q.units \map { p -> p with (power = p.power // 2) }
+      )
+    )
+}
+
+--| Whether `a` is less than `b`, in `a`'s units, if they have the same dimension.
+export def Quantity.less: Quantity, Quantity -> #some(bool) | QuantityError = { a, b ->
+  match Quantity.convert(b, a.units)
+    | #some(c) -> #some(a.value < c.value)
+    | #mismatch(_, _) -> #mismatch(called(a.units), called(b.units))
+}
+
+--| `text`, a number written with a point, without the zeros at the end of its fraction, nor the
+  point if they were all of it.
+def trimmed: string -> string = { text ->
+  if not string.contains(text, ".") then text else
+    def chars = string.chars(text) \reverse \skipWhile { c -> c == "0" }
+
+    match chars
+      | [".", ...rest] -> string.fromChars(list.reverse(rest))
+      | _ -> string.fromChars(list.reverse(chars))
+}
+
+--| `value` as a cell shows it: to about four significant figures, with fewer places after the
+  point the larger it is, and none from 1000 on; below 1, to four significant figures.
+export def shownNumber: float -> string = { value ->
+  def size = math.abs(value)
+
+  if
+    | size == 0.0 -> "0"
+    | size < 1.0 -> "{value:.4g}"
+    | size < 10.0 -> trimmed(float.format(value, decimals = 3))
+    | size < 100.0 -> trimmed(float.format(value, decimals = 2))
+    | size < 1000.0 -> trimmed(float.format(value, decimals = 1))
+    | else -> float.format(value, decimals = 0)
+}
+
+--| `q` as a cell shows it: its number, to about four significant figures, and its units after a
+  space.
+export def Quantity.toString: Quantity -> string = { q ->
+  match q.units
+    | [] -> shownNumber(q.value)
+    | units -> "{shownNumber(q.value)} {Units.toString(units)}"
+}
+
+--| `value` in the unit called `symbol`, which the tests know.
+def of: float, string -> Quantity = { value, symbol ->
+  match Unit.named(symbol)
+    | #some(unit) -> Quantity(value = value, units = [Power(unit = unit, power = 1)])
+    | #unknownUnit(_) -> crash("no unit {symbol}")
+}
+
+@test
+def `a distance over a time is a speed, written as it was divided` = {
+  def speed = Quantity.over(of(5.0, "km"), of(25.0, "min")) \orCrash("divided")
+
+  assert(Quantity.toString(speed) == "0.2 km/min")
+  assert(Units.dims(speed.units) == Dims(length = 1, time = -1, mass = 0))
+}
+
+@test
+def `units that cancel are left out` = {
+  def speed = Quantity.over(of(60.0, "km"), of(1.0, "h")) \orCrash("divided")
+  def distance = Quantity.times(speed, of(2.0, "h"))
+
+  assert(Quantity.toString(distance) == "120 km")
+}
+
+@test
+def `a sum takes the units of what is added to` = {
+  assert(
+    Quantity.plus(of(1.0, "km"), of(500.0, "m")) \mapSome { q -> Quantity.toString(q) } ==
+      #some("1.5 km")
+  )
+
+  assert(Quantity.plus(of(1.0, "km"), of(5.0, "s")) == #mismatch("km", "s"))
+  assert(Quantity.plus(of(1.0, "km"), Quantity.plain(2.0)) == #mismatch("km", "number"))
+}
+
+@test
+def `a conversion keeps the dimension` = {
+  def pace = Quantity.over(of(5.0, "km"), of(25.0, "min")) \orCrash("divided")
+  def perHour = Units.times(of(1.0, "km").units, Units.toPower(of(1.0, "h").units, -1))
+  def fast = Quantity.convert(pace, perHour) \orCrash("converted")
+
+  assert(Quantity.toString(fast) == "12 km/h")
+  assert(Quantity.convert(pace, of(1.0, "kg").units) == #mismatch("km/min", "kg"))
+}
+
+@test
+def `a square root halves the powers` = {
+  def area = Quantity.times(of(3.0, "m"), of(3.0, "m"))
+
+  assert(Quantity.toString(area) == "9 m²")
+  assert(Quantity.sqrt(area) \mapSome { q -> Quantity.toString(q) } == #some("3 m"))
+  assert(Quantity.sqrt(of(4.0, "s")) == #oddRoot("s"))
+}
+
+@test
+def `a number is shown to about four significant figures` = {
+  assert(shownNumber(43.328032) == "43.33")
+  assert(shownNumber(5.0) == "5")
+  assert(shownNumber(-2.34375) == "-2.344")
+  assert(shownNumber(171.675) == "171.7")
+  assert(shownNumber(12345.6) == "12346")
+  assert(shownNumber(0.000123456) == "0.0001235")
+  assert(shownNumber(0.1 + 0.2) == "0.3")
+}
