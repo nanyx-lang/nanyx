@@ -294,13 +294,15 @@ jobs:
       # The demos the docs site serves under /demos, each a browser app of examples/ that docs/site/demos.mjs names, built
       # by the compiler this run tested, refusing any error, into a directory of the demo's name: the release's
       # nanyx-demos.zip, which the site unpacks from the release its playground runs. Listing them needs none of the
-      # site's dependencies, which aren't installed yet.
+      # site's dependencies, which aren't installed yet. A demo that depends on a package from the index, as Unfold does
+      # on nanyx.json, has it pulled into the package cache first, at the version its lockfile names.
       - name: Build the demos
         run: |
           rm -rf "$RUNNER_TEMP/demos" && mkdir -p "$RUNNER_TEMP/demos"
           listed="$(node ../docs/site/demos.mjs list)"
           while read -r name package; do
             [ -n "$name" ] || continue
+            dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --configuration Release -- pull "../$package"
             dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --configuration Release -- build "../$package" --release
             cp -r "../$package/out" "$RUNNER_TEMP/demos/$name"
           done <<< "$listed"
