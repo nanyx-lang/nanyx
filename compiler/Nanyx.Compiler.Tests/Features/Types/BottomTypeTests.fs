@@ -107,9 +107,9 @@ let ``A function whose result is a variable found nowhere else in its type gives
     // No value of the variable can be made, so the function never returns (#1864).
     let typed =
         compileClean (
-            "def loop = { x -> loop(x) }\ndef curried = { a -> { b -> loop(b) } }\ndef first = { xs: list(int) -> list.head(xs) }\n"
+            "def spin = { x -> spin(x) }\ndef curried = { a -> { b -> spin(b) } }\ndef first = { xs: list(int) -> list.head(xs) }\n"
             + "def empty = { -> [] }\ndef id = { x -> x }\n")
-    Assert.Equal("a -> undefined", asciiTypeIn typed "loop")
+    Assert.Equal("a -> undefined", asciiTypeIn typed "spin")
     Assert.Equal("a -> b -> undefined", asciiTypeIn typed "curried")
     // A result that is in the input's type is as generic as before. A `[]` nothing says the elements of is a
     // `list(undefined)` (#3129).
@@ -119,8 +119,8 @@ let ``A function whose result is a variable found nowhere else in its type gives
 
 [<Fact>]
 let ``A result variable an annotation names stays generic`` () =
-    let typed = compileClean "def loop: a -> b = { x -> loop(x) }\n"
-    Assert.Equal("a -> b", asciiTypeIn typed "loop")
+    let typed = compileClean "def spin: a -> b = { x -> spin(x) }\n"
+    Assert.Equal("a -> b", asciiTypeIn typed "spin")
 
 [<Fact>]
 let ``A call to a function that never returns fits wherever a value is expected`` () =

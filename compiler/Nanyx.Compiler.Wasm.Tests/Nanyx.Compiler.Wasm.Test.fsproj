@@ -224,6 +224,7 @@
     <Compile Include="Features\Loops\RunLoopTests.fs" />
     <Compile Include="Features\Loops\RunSeqLoopTests.fs" />
     <Compile Include="Features\Loops\RunIterableLoopTests.fs" />
+    <Compile Include="Features\Loops\RunIterableStepTests.fs" />
     <Compile Include="Features\Loops\RunWhileBindingTests.fs" />
     <Compile Include="Features\Loops\RunIntervalLoopTests.fs" />
     <Compile Include="Features\Matching\RunMatchingTests.fs" />

@@ -215,7 +215,7 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
                  | Some instance ->
                      match ContextInstance.unwrapped instance with
                      | InstanceSynthesized members -> members |> List.map snd
-                     | InstanceDerived(_, definition, _) -> [ definition ]
+                     | InstanceDerived members -> members |> List.map (fun (_, definition, _) -> definition)
                      | InstanceForVariable _
                      | InstanceInScope _
                      | InstanceBuiltIn -> []

@@ -163,6 +163,25 @@ def PriorityQueue.toSeq: [Ord(p)] PriorityQueue(p, v) -> seq((p, v))
 The entries of `queue`, each a priority and its value, the smallest priority first, as a
 sequence.
 
+## `PriorityQueue.begin`
+
+```nanyx fragment
+def PriorityQueue.begin: PriorityQueue(p, v) -> PriorityQueue(p, v)
+```
+
+`queue` itself, where a walk of it through its `Iterable` starts: its cursor is the queue
+still to take off.
+
+## `PriorityQueue.step`
+
+```nanyx fragment
+def PriorityQueue.step: [Ord(p)] PriorityQueue(p, v), PriorityQueue(p, v) -> #next((p, v), PriorityQueue(p, v)) | #done
+```
+
+The entry with the smallest priority in `cursor`, its priority and value, and the queue of the
+rest, or `#done` when it is empty, as [`PriorityQueue.pop`](#priorityqueuepop) takes them off. A queue is
+`Iterable` by [`PriorityQueue.begin`](#priorityqueuebegin) and it, so a `for` loop walks one.
+
 ## `PriorityQueue.loop`
 
 ```nanyx fragment
@@ -171,8 +190,7 @@ def PriorityQueue.loop: [Ord(p), c] PriorityQueue(p, v), ([c] (p, v) -> #continu
 
 `f` called on each priority and its value in `queue`, the smallest priority first, until it gives
 something other than `#continue`, which is the result; `#done` when it reaches the end. Each
-entry is taken off as it is reached, so a loop that stops early pays only for what it read. A
-queue is `Iterable` by it, so a `for` loop walks one.
+entry is taken off as it is reached, so a loop that stops early pays only for what it read.
 
 ## `` PriorityQueue.`==` ``
 

@@ -86,3 +86,24 @@ let fix (span: SourceSpan) (written: Ty) (union: Ty list) (state: InferState) : 
         match FunctionContexts.fit (fun () -> fst (freshVar state)) span union expected with
         | Ok _ -> Ok (addAssignableConstraintAt span (TyFunc(unit, unit, union)) (TyFunc(unit, unit, expected)) state)
         | Error extra -> Error extra
+
+/// The associated contexts among `instanceArgs`, the arguments of an instance of `ctxName` that a callee requiring it
+/// as `args` writes, that the callee requires bare as the variables `requiredVariables`, as `loop` requires
+/// `Iterable(c)`'s `effect`, which its signature leaves out (see `AssociatedTypes`): what the instance's members require.
+let requiredBare (state: InferState) (ctxName: Identifier) (instanceArgs: Ty list) (args: TypeExpr list) (requiredVariables: Set<Identifier>) : Ty list =
+    if instanceArgs.Length <> args.Length then []
+    else
+        positions state ctxName instanceArgs
+        |> List.filter (fun (_, index) -> match args.[index].Kind with TypeVar variable -> requiredVariables.Contains variable | _ -> false)
+        |> List.map (fun (_, index) -> instanceArgs.[index])
+
+/// Of `bound`, the definitions an instance is built from, by member, the first that requires one of the contexts `used`
+/// names: `Cells.step`, which a call the compiler makes, as a `for` loop's, names as what requires them.
+let requiringDefinition (env: TypeEnv) (state: InferState) (used: Ty list) (bound: (Identifier * Identifier * Ty) list) : Identifier option =
+    let names = used |> List.choose FunctionContexts.contextName |> Set.ofList
+    bound
+    |> List.tryPick (fun (_, definition, _) ->
+        Contexts.contextRequirementsOf env state definition
+        |> Option.defaultValue []
+        |> List.exists (fun ctx -> match ctx.Kind with TypeName name | TypeApply(name, _) -> names.Contains name | _ -> false)
+        |> fun requires -> if requires then Some definition else None)

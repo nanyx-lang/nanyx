@@ -8,8 +8,9 @@ open Xunit
 open TranspilerWasmTestHelpers
 
 [<Fact>]
-let ``A for over an interval of chars counts with next and compare known, and makes no tag for next`` () =
-    // Of chars: a `for` over an `Interval(int)` counts with its bounds instead (#3627).
+let ``A for over an interval of chars steps it with next and compare known`` () =
+    // Of chars: a `for` over an `Interval(int)` counts with its bounds instead (#3627). The loop steps the interval with
+    // `Interval.step` known, and so `next` and `compare`: nothing of `Iterable` or `Enumerable` is passed.
     let source =
         normalized """def first: char = "a"
 
@@ -20,12 +21,16 @@ def printed: [Console] char -> () = { last ->
 printed("c")
 """
     let wat = transpileWat source
-    let loop = functionText "prelude_loopCountedFrom__UInt32__tags___known" wat
-    Assert.DoesNotContain("__ctx_", loop)
-    Assert.DoesNotContain("tag_box", loop)
+    let name =
+        let start = wat.IndexOf "(func $prelude_loopStepping__"
+        Assert.True(start >= 0, "no loopStepping")
+        wat.Substring(start + 7, wat.IndexOf(" ", start + 6) - start - 7)
+    Assert.EndsWith("__known", name)
+    let loop = functionText name wat
+    Assert.DoesNotContain("__ctx_Iterable", loop)
+    Assert.DoesNotContain("__ctx_Enumerable", loop)
     // The one call through a closure left is the loop's body (#3519).
     Assert.Equal(1, (loop.Split "call_indirect").Length - 1)
-    Assert.DoesNotContain("(func $prelude_loopCountedFrom__UInt32__tags_ ", wat)
     runSource source |> assertRan "a\nb\nc\n"
 
 [<Fact>]

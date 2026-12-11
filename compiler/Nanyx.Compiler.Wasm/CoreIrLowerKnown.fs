@@ -24,7 +24,7 @@ type KnownMember =
     /// call to `wrapped` at that type.
     | KnownFunction of wrapper: string * wrapped: string * at: Ty
     /// A closure over `wrapper`, the wrapper of `wrapped`, a definition that requires contexts, derived from the parts
-    /// of a type (`Interval.loop` as `Iterable`'s member for `Interval(int)`), at the type `at`, where every member of
+    /// of a type (`Interval.step` as `Iterable`'s member for `Interval(int)`), at the type `at`, where every member of
     /// the contexts it requires is known, as `inner` says: a call to it is a call to `wrapped` specialised on them.
     | KnownDerived of wrapper: string * wrapped: string * at: Ty * inner: (ContextMemberKey * KnownMember) list
     /// `closure`, the static closure over `lifted`, a lifted lambda that captures nothing: a call to it is a call to
@@ -86,8 +86,8 @@ let rec private withoutOpenRests (ty: Ty) =
 
 /// The contexts without parameters `memberTy`, a context member's type where it is passed, requires: those its declared
 /// type writes, and those an associated context it names stands for there (`first: [effect] c -> int`, see
-/// `NyxCompiler.AssociatedContexts`). A member's own context variable, as `loop`'s `k`, is bound by no call, so it adds
-/// none.
+/// `NyxCompiler.AssociatedContexts`). A member's own context variable, as `k` in `each: [k] (c, [k] elem -> ()) -> ()`,
+/// is bound by no call, so it adds none.
 let private plainContextsOf (memberTy: Ty option) : Ty list =
     match memberTy |> Option.map Unifier.unalias with
     | Some (TyFunc(_, _, contexts)) -> FunctionContexts.flatten contexts |> List.filter (function FunctionContexts.PlainContext _ -> true | _ -> false)
@@ -258,3 +258,32 @@ let knownCaptures (input: LowerInput) (lambda: string) (knownOf: string -> Known
     // environment, and the others keep their places in it.
     let kept = captured |> List.rev |> List.skipWhile (knownCapture >> Option.isSome) |> List.rev
     known, kept
+
+/// Of the members of the instances the lambda of type `lambdaTy` requires, which its callers pass, those the function
+/// that makes it knows as definitions (`knownOf` says what each variable of `members`, the function's members in scope,
+/// is known as), by the lambda's keys: the lambda is specialised on them too, so that what it passes them on to is, as a
+/// `memory` block's loop over a collection its def requires `Iterable` of is. Only a parameterised context's instance
+/// member that is a definition, which is the same wherever the lambda is called: a member a `use` gives is the instance
+/// of the `use` around the call, which may be another. Not for a local function generic in variables of its own, whose
+/// calls find instances at their own types.
+let knownPassed (lambdaTy: IrType) (members: Map<ContextMemberKey, Var>) (knownOf: Var -> KnownMember option) =
+    match lambdaTy with
+    | IrFunction(_, _, required, _) ->
+        required
+        |> List.filter (fun (key, _) -> match key with InstanceMember _ -> true | _ -> false)
+        |> List.choose (fun (key, _) ->
+            // The scope has a generic function's own keys, `Iterable_c_...` where the lambda takes
+            // `Iterable_Countdown_...`: the one member that is the same member at other type arguments.
+            let compatible () =
+                match members |> Map.toList |> List.filter (fst >> ContextMemberKey.sameMember key) |> List.distinctBy (fun (_, var) -> var.Id) with
+                | [ _, var ] -> Some var
+                | _ -> None
+            members
+            |> Map.tryFind key
+            |> Option.orElseWith compatible
+            |> Option.bind knownOf
+            |> Option.bind (fun knownMember ->
+                match knownMember with
+                | KnownFunction _ | KnownDerived _ -> Some (key, knownMember)
+                | _ -> None))
+    | _ -> []

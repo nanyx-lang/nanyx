@@ -79,9 +79,17 @@ def elementsFrom: array(a), int -> seq(a) = { xs, index ->
   )
 }
 
+--| `0`, the index where a walk of `xs` through its [`Iterable`] starts.
+export def array.begin: array(a) -> int = { _ -> 0 }
+
+--| The element of `xs` at the index `at` and the index after it, or `#done` past the end. An array
+  is [`Iterable`] by [`array.begin`] and it, so a `for` loop walks one.
+export def array.step: array(a), int -> #next(a, int) | #done = { xs, at ->
+  if at >= __nanyx_array_length(xs) then #done else #next(__nanyx_array_get(xs, at), at + 1)
+}
+
 --| `f` called on each element of `xs`, in order, until it gives something other than `#continue`,
-  which is the result; `#done` when it reaches the end. An array is [`Iterable`] by it, so a `for`
-  loop walks one.
+  which is the result; `#done` when it reaches the end.
 export def array.loop: [k] array(a), ([k] a -> #continue | r) -> #done | r = { xs, f ->
   loopFrom(xs, 0, f)
 }

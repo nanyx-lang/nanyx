@@ -133,6 +133,24 @@ def Queue.toSeq: Queue(a) -> seq(a)
 
 The values in `queue`, the front one first, as a sequence.
 
+## `Queue.begin`
+
+```nanyx fragment
+def Queue.begin: Queue(a) -> (list(a), list(a))
+```
+
+The front of `queue` and its back, where a walk of it through its `Iterable` starts.
+
+## `Queue.step`
+
+```nanyx fragment
+def Queue.step: Queue(a), (list(a), list(a)) -> #next(a, (list(a), list(a))) | #done
+```
+
+The next value of the front in `cursor`, or of the back once the front is walked, and the front
+and back still to walk, or `#done` when both are. A queue is `Iterable` by [`Queue.begin`](#queuebegin) and
+it, so a `for` loop walks one from the front.
+
 ## `Queue.loop`
 
 ```nanyx fragment
@@ -140,8 +158,7 @@ def Queue.loop: [k] Queue(a), ([k] a -> #continue | r) -> #done | r
 ```
 
 `f` called on each value in `queue`, the front one first, until it gives something other than
-`#continue`, which is the result; `#done` when it reaches the back. A queue is `Iterable` by it,
-so a `for` loop walks one.
+`#continue`, which is the result; `#done` when it reaches the back.
 
 ## `Queue.toList`
 

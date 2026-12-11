@@ -52,8 +52,10 @@ let rec private typeKeyWith (variable: NyxCompiler.TyVar -> TypeKey option) (ty:
     | NyxCompiler.TyMember _
     | NyxCompiler.TyGroup _
     | NyxCompiler.TyParam _
-    | NyxCompiler.TyScope _
     | NyxCompiler.TyContexts _ -> None
+    // A scoped context's scope is nothing at run time, so `Memory` keys alike in every block: an instance whose
+    // associated context is `Memory`, as a mutable array's `Iterable` is, has a key.
+    | NyxCompiler.TyScope _ -> Some (TypeKey("scope", []))
     | NyxCompiler.TyPrimitive "unit" -> Some (TypeKey("()", []))
     | NyxCompiler.TyPrimitive "?error" -> None
     | NyxCompiler.TyPrimitive name

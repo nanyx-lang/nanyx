@@ -131,6 +131,23 @@ def Stack.toSeq: Stack(a) -> seq(a)
 
 The values on `stack`, the top one first, as a sequence.
 
+## `Stack.begin`
+
+```nanyx fragment
+def Stack.begin: Stack(a) -> list(a)
+```
+
+The elements of `stack`, the top first, where a walk of it through its `Iterable` starts.
+
+## `Stack.step`
+
+```nanyx fragment
+def Stack.step: Stack(a), list(a) -> #next(a, list(a)) | #done
+```
+
+The first element of `cursor` and the rest of it, or `#done` when it is empty. A stack is
+`Iterable` by [`Stack.begin`](#stackbegin) and it, so a `for` loop walks one from the top.
+
 ## `Stack.loop`
 
 ```nanyx fragment

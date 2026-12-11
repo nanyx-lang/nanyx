@@ -119,3 +119,32 @@ let ``an associated context is fixed with a list of contexts`` () =
     Assert.Equal(DiagnosticCodes.InvalidAssociatedType.Code, code)
     Assert.Contains("'effect' is an associated context, fixed with a list of contexts in brackets", message)
     Assert.Equal("Console", at)
+
+[<Fact>]
+let ``a memory block's Memory is not the associated context of an instance the def around it requires`` () =
+    // `first` and `total` inside the block require the instance's `effect`, which is the caller's, not the block's.
+    let source =
+        walk
+        + "\ndef inBlock: [Walk(c)] c -> int = { xs -> memory { first(xs) + total(xs) } }\n\ndef loud: [Console] Loud -> int = { l -> inBlock(l) }\n"
+    definedTypes source |> ignore
+    let code, message, _ = onlyDiagnostic (source + "\ndef quietly: Loud -> int = { l -> inBlock(l) }\n")
+    Assert.Equal(DiagnosticCodes.UndeclaredContext.Code, code)
+    Assert.Contains("'inBlock' requires the context 'Console', which 'quietly' does not declare", message)
+
+[<Fact>]
+let ``a signature that leaves the associated context out shows the variables of its associated types apart`` () =
+    // The bare context the def requires is `effect`'s variable, named apart from `c`, not taken for another's.
+    let source =
+        normalized
+            """context Iter(c) = (
+  elem: type
+  effect: context
+  first: [effect] c -> elem
+)
+
+def count: [Iter(c)] c -> int = { xs ->
+  first(xs)
+  1
+}
+"""
+    Assert.Equal(Some "def count: [Iter(c, effect = [a]), a] c -> int", hoverType source "count:")

@@ -13,8 +13,8 @@ sequence's block ([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)), a s
 ([#2731](https://github.com/nanyx-lang/nanyx/issues/2731)), a `for` over only unbounded ranges
 ([#2777](https://github.com/nanyx-lang/nanyx/issues/2777)) and fusing chains of `map` and `filter`
 ([#2773](https://github.com/nanyx-lang/nanyx/issues/2773)). Compiling `seq { }` on async's state machines is on
-[Effect handlers](../work-in-progress/effect-handlers). Making `Iterable` a cursor that is stepped, so that two
-collections can be walked side by side and a sequence that needs contexts is `Iterable`, is on
+[Effect handlers](../work-in-progress/effect-handlers). Making `for` loops and `seq.fromIterable` step cursors, so that
+two collections can be walked side by side without collecting either, is on
 [Pull iteration](../work-in-progress/pull-iteration).
 
 # One type
@@ -103,40 +103,62 @@ A sequence whose steps read a `mut` cell requires `Memory`, so it can't leave it
 # Taking anything that can be iterated
 
 Nanyx has no subtyping, so a `list(a)` is not a `seq(a)`. A function that only walks its argument doesn't need one: it
-needs to be able to call a function on each element. The prelude's `Iterable` context says that:
+needs to be able to find where a walk starts and step it. The prelude's `Iterable` context says that:
 
 ```nanyx fragment
-export context Iterable(c) = (elem: type, loop: ([k] c, ([k] elem -> #continue | r) -> #done | r))
+export context Iterable(c) = (
+  elem: type
+  cursor: type
+  effect: context
+  begin: [effect] c -> cursor
+  step: [effect] (c, cursor) -> #next(elem, cursor) | #done
+)
 ```
 
-`loop(xs, f)` calls `f` on each element in order. `f` gives `#continue` to go on, and anything else stops the loop and
-is its result; a loop that reaches the end gives `#done`. The member has variables of its own, `k` and `r`, which each
-use of it instantiates afresh, as a call to a generic function does, so `f` can print or change a `mut`, and a loop can
-stop with whatever tag it likes. The prelude attaches a `loop` to `list`, `Array`, `Set`, `Map` and `seq`, and the
-standard library's `Slice`, `Stack`, `Queue` and mutable collections attach one too. A mutable collection's requires
-`Memory` and calls `f` on the elements it holds when called.
+`begin(xs)` gives a cursor where a walk of `xs` starts, and `step(xs, cursor)` the element there and the cursor after
+it, or `#done` at the end. A cursor is a value: stepping the same one twice gives the same answer, as a `seq` does, and
+a caller can hold two and step each in turn. It is given apart from the collection, so it can be just a position: a
+list's is the rest of the list and an array's an index.
 
-- **A type gets the context by attaching `loop`.** The compiler builds an instance from a type's attached definitions
-  by member name, as it builds `ToString(a)` from an attached `toString`
+| Type | Cursor | `effect` |
+|---|---|---|
+| `list`, `Stack` | the rest of the list | `[]` |
+| `Array`, `Slice` | an index | `[]` |
+| `[k] seq(a)` | the sequence still to pull | `[k]` |
+| `Interval` of an `Enumerable` type | the next value, or `#last` past the last of its type | `[]` |
+| `Queue`, `Deque` | the front still to walk, and the back | `[]` |
+| `PriorityQueue` | the queue still to take off | `[]` |
+| `SortedMap`, `SortedSet` | the entries still to come, each with the subtree after it | `[]` |
+| `Map`, `Set` | the list `toList` gives | `[]` |
+| `MList`, `MArray`, `MStack`, `MSlice` | the list `toList` gives, made by `begin` | `[Memory]` |
+
+- **A type gets the context by attaching `begin` and `step`.** The compiler builds an instance from a type's attached
+  definitions by member name, as it builds `ToString(a)` from an attached `toString`
   ([Context synthesis](../advanced/contexts#context-synthesis)). It matches each definition against the member's type
-  with the member's own variables made fresh, and the context's parameters with them, since the context was declared in
-  another module whose variable ids can be ones this module has settled (`ContextInstances.contextMemberTypesFresh`).
-- **The element type is an [associated type](../advanced/contexts#associated-types),** `elem`. An instance's `loop`
-  fixes it by unification: `list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r` makes
-  `Iterable(list(int)).elem` an `int`. A signature constrains only the container, and fixes the element type where it
-  needs to, as in `[Iterable(c, elem = string)]`.
-- **Why `loop` and not a sequence.** The context had a `toSeq: c -> seq(elem)` member before `loop`. Reading a list
-  through it made a closure and a `#next` for each element, about 24 times the work of walking the list itself, so a
-  function like `string.join` couldn't take any iterable without slowing down its commonest argument. `loop` makes
-  nothing for each element. It does call its function through a closure, which the compiler doesn't yet specialise on
-  ([#3519](https://github.com/nanyx-lang/nanyx/issues/3519)), and which takes and drops a reference to each capture on
-  every call ([#3520](https://github.com/nanyx-lang/nanyx/issues/3520)). A sequence is still there for what needs one, reading
-  lazily or two collections side by side: `seq.fromIterable(xs)` collects the elements with `loop` and gives them out
-  as a sequence, and each collection keeps its own `toSeq`.
+  with the context's parameters made fresh, since the context was declared in another module whose variable ids can be
+  ones this module has settled (`ContextInstances.contextMemberTypesFresh`). A definition that requires an instance of
+  its own, as `PriorityQueue.step` requires `Ord(p)` and `Interval.step` `Enumerable(a)`, is passed the one a call to
+  it would find (`InstanceDerived`).
+- **The element and cursor types are [associated types](../advanced/contexts#associated-types),** `elem` and
+  `cursor`. An instance's definitions fix them by unification: `list.step: list(a), list(a) -> #next(a, list(a)) | #done`
+  makes `Iterable(list(int)).elem` an `int`. A signature constrains only the container, and fixes the element type where
+  it needs to, as in `[Iterable(c, elem = string)]`.
+- **What the walk requires is an [associated context](../advanced/contexts#associated-contexts),** `effect`: what
+  `begin` and `step` require together. A function that steps a collection without naming it requires it where it is
+  called, so `loop(marr, f)` needs `Memory` there and a walk of a `[Console] seq(int)` needs `Console`.
+- **`loop` is a prelude function over them.** `loop(xs, f)` calls `f` on each element in order: `f` gives `#continue`
+  to go on, and anything else stops the loop and is its result; a loop that reaches the end gives `#done`. Specialised
+  on a known instance, `begin` and `step` are direct calls, so a loop over a list makes nothing for each element. Each
+  collection keeps a `loop` of its own too, `list.loop` and the others, which code can call by name.
+- **Why not a pushing `loop`, or a sequence.** The context had a `toSeq: c -> seq(elem)` member first, which made a
+  closure and a `#next` for each element of a list, and then a `loop` member that called a function on each element.
+  A `loop` pushes: the collection drives, so a caller can't walk two collections side by side, and the contexts its
+  function needs were the member's own variable, so a sequence that needs contexts couldn't be `Iterable`. A cursor
+  that is stepped allows both.
 - **The `seq` functions take a sequence, not any iterable.** They keep their `([c] seq(a))` first parameter, so
   `file.lines` and every sequence whose steps need contexts work with them, and a list or a set goes into one through
-  its `toSeq`: `[1, 2, 3] \list.toSeq \seq.map { * 2 }`. One function can't take both, since Nanyx has no overloading,
-  and `Iterable` stands only for a sequence that needs no contexts, `seq.loop`'s.
+  its `toSeq`: `[1, 2, 3] \list.toSeq \seq.map { * 2 }`. One function can't take both, since Nanyx has no overloading;
+  whether they should take any `Iterable` is open ([#4028](https://github.com/nanyx-lang/nanyx/issues/4028)).
 - **What takes `Iterable`** is a `for` loop, a spread in a collection literal, and any function written to:
   `[Iterable(c)] c -> ...` reads its argument's elements with `loop(xs, f)`, as `string.join` and `string.concat` do.
   Another of a function's contexts can name `elem`, so `[Iterable(c), ToString(elem)] c -> ()` prints each element.
@@ -175,9 +197,9 @@ prelude's `__intRange`, `__intUntil` or `__intFrom`, which count and are passed 
 # `for` loops
 
 A `for` loop walks a `list`, an array, a `seq`, a `Map` or a `Set` as it is, and anything else through `Iterable`, so a
-user's type can be walked by attaching a `loop` (`Loops.inferFor`). A loop over one such collection, whose elements'
+user's type can be walked by attaching `begin` and `step` (`Loops.inferFor`). A loop over one such collection, whose elements'
 type has no variables, is read as the prelude's `__forEach(__iterating(xs), { x -> body })` (`Loops.runsThroughLoop`),
-which calls the collection's `loop` with the loop's own lambda,
+which calls the prelude's `loop` over the collection with the loop's own lambda,
 giving `#continue` after each element (`ForSyntax.forEach`): nothing is made for an element, and the lambda's contexts
 are required where the loop is, as `loop` passes them on. `__iterating(xs)` gives `xs` beside an empty list of its
 elements' type, `(c, list(elem))`: its call finds the `Iterable` of `xs`, which fixes `elem`, before the lambda is
@@ -231,7 +253,7 @@ as the `yield` it was, which passes each element on through one sequence rather 
 `seq.flatMap`'s ([#2208](https://github.com/nanyx-lang/nanyx/issues/2208)). The loop's items are anything `Iterable`, as a
 plain `for` loop's are: the checker reads `__toSeq(items)` as `__seqItself(items)`, the sequence as it is with whatever
 its steps need, when the items are a sequence or a type nothing has settled (`Loops.walksAsSequence`), and through
-their `Iterable` otherwise, so a list, an array, a set or a map is collected by its `loop` first. A step is checked outside the
+their `Iterable` otherwise, so a list, an array, a set or a map is collected through it first. A step is checked outside the
 def it is written in, but a parameterised context it requires of an unannotated def's own variables is the def's, so
 `def again = { s -> seq { for s | x -> yield x } }` is `[Iterable(c, elem = e)] c -> seq(e)` and walks a list as well as a
 sequence ([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)). `seq` is an ordinary prelude

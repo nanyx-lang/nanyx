@@ -2429,7 +2429,7 @@ To fix it, attach a `fromArray` to the type, which takes an `Array` of the items
 # NYX0258: Spread of something that can't be iterated
 
 A spread in a literal, `[...xs, 4]`, copies the elements of something that can be iterated: a list, an array, a set, a
-map, a sequence, or a type that attaches `loop`, which makes it [`Iterable`](../stdlib/prelude-sequences). A record, a
+map, a sequence, or a type that attaches `begin` and `step`, which make it [`Iterable`](../stdlib/prelude-sequences). A record, a
 tag or a function has no elements to spread.
 
 ```nanyx
@@ -2437,8 +2437,8 @@ def p = (x = 1, y = 2)
 def a = Array[...p, 3]  -- error NYX0258: A spread in a square-bracket literal takes something that can be iterated, such as a list, an array, a set or a sequence, not a '(x: int, y: int)'
 ```
 
-To fix it, spread a collection of the values, such as `[p.x, p.y]`. A named type that has no `loop` is reported as
-NYX0205 instead, saying the `loop` is missing: attach one to spread it.
+To fix it, spread a collection of the values, such as `[p.x, p.y]`. A named type that has no `begin` or `step` is
+reported as NYX0205 instead, saying which is missing: attach them to spread it.
 
 # NYX0259: Union with more than one rest variable
 
@@ -2553,7 +2553,7 @@ To fix it, write which one, as the message shows: `Iterable(c).elem` or `Iterabl
 # NYX0267: Associated type the context does not have
 
 A constraint fixes an associated type the context doesn't have, as `Iterable(c, item = int)`, or one of its members that
-isn't a type, as `Iterable(c, loop = int)`; or a signature names the associated type of a context it doesn't require, as
+isn't a type, as `Iterable(c, step = int)`; or a signature names the associated type of a context it doesn't require, as
 `Iterable(d).elem` in a signature whose list has only `Iterable(c)`.
 
 ```nanyx

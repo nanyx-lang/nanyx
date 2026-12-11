@@ -507,28 +507,34 @@ Where a function's operators don't fit one context, its type lists the contexts 
 
 ## Associated types
 
-A context can have a member whose value is a type, an associated type, written `name: type`. Its other members name it as a type. The prelude's `Iterable` has one, the type of the elements a collection holds:
+A context can have a member whose value is a type, an associated type, written `name: type`. Its other members name it as a type. The prelude's `Iterable` has two, the type of the elements a collection holds and the type of the cursor a walk of it holds:
 
 ```nanyx fragment
-export context Iterable(c) = (elem: type, loop: [k] (c, ([k] elem -> #continue | r)) -> #done | r)
+export context Iterable(c) = (
+  elem: type
+  cursor: type
+  effect: context
+  begin: [effect] c -> cursor
+  step: [effect] (c, cursor) -> #next(elem, cursor) | #done
+)
 ```
 
-The element type follows from the container's, so a function constrains only the container. Without an associated type, it would be a second parameter, `Iterable(c, a)`, written in every signature that uses the context.
+(`effect` is an [associated context](#associated-contexts).) The element type follows from the container's, so a function constrains only the container. Without an associated type, it would be a second parameter, `Iterable(c, a)`, written in every signature that uses the context.
 
 A signature names the associated type `Iterable(c).elem`, or just `elem` when no other context in the list has one of that name:
 
 ```nanyx fragment
 def headOr: [Iterable(c)] c, elem -> elem = { items, fallback ->
-  match loop(items, { x -> #found(x) })
-    | #found(x) -> x
+  match step(items, begin(items))
+    | #next(x, _) -> x
     | #done -> fallback
 }
 
 def firstPair
   : [Iterable(c), Iterable(d)] c, d -> #some(Iterable(c).elem, Iterable(d).elem) | #none
   = { xs, ys ->
-    match Iterable(c).loop(xs, { x -> #found(x) }), Iterable(d).loop(ys, { y -> #found(y) })
-      | #found(x), #found(y) -> #some(x, y)
+    match Iterable(c).step(xs, Iterable(c).begin(xs)), Iterable(d).step(ys, Iterable(d).begin(ys))
+      | #next(x, _), #next(y, _) -> #some(x, y)
       | _, _ -> #none
   }
 ```
@@ -555,7 +561,7 @@ def joinAll: [Iterable(c, elem = string)] c -> string = { items ->
 }
 ```
 
-Naming a member the context doesn't have, or one that isn't a type, as in `Iterable(c, loop = int)`, is NYX0267.
+Naming a member the context doesn't have, or one that isn't a type, as in `Iterable(c, step = int)`, is NYX0267.
 
 The same form binds an associated type to a type variable, `[Iterable(c, elem = a)] c, a -> a`, and that is how hover, the info view, `nanyx check` and the error messages write one that the type uses, so it never reads as a type's name. `headOr` above shows as `[Iterable(c, elem = a)] c, a -> a`, its variable the next letter the signature doesn't use, and `def divide = { x, y -> x / y }` as `[Num(α, fraction = β)] α, α -> β`, in the Greek letters of an inferred type. Each associated type gets its own variable, so a type that requires `Iterable` twice binds two. One the type doesn't use is left out: `countAll` shows as `[Iterable(c)] c -> int`. Only how a type is shown changes: a signature can still write the bare `elem`, or `Iterable(c).elem`.
 
@@ -568,7 +574,7 @@ def iterate: [Iterable(i), ToString(elem), Console] i -> () = { seq ->
 }
 ```
 
-An instance's associated type is what its members' types make it. An instance [synthesized](#context-synthesis) from a type's attached definitions finds `Bag.loop` by name, and its type, `[k] Bag, ([k] int -> #continue | r) -> #done | r`, makes the `elem` of `Iterable(Bag)` an `int`. An instance a `use` loads is the same, and a `use` can fix one by name too, as in `use Sized(Bag, elem = int)(...)`. Where no member's type mentions an associated type, the type declares it with an alias attached to it:
+An instance's associated type is what its members' types make it. An instance [synthesized](#context-synthesis) from a type's attached definitions finds `Bag.begin` and `Bag.step` by name, and their types, `Bag -> list(int)` and `Bag, list(int) -> #next(int, list(int)) | #done`, make the `cursor` of `Iterable(Bag)` a `list(int)` and its `elem` an `int`. An instance a `use` loads is the same, and a `use` can fix one by name too, as in `use Sized(Bag, elem = int)(...)`. Where no member's type mentions an associated type, the type declares it with an alias attached to it:
 
 ```nanyx fragment
 context Sized(c) = (elem: type, size: c -> int)
@@ -641,6 +647,7 @@ def main: [Console] () -> () = {
 - **The instance fixes it as what its definitions require together.** Each member may require less than the others: `Loud.first` requires nothing and `Loud.second` requires `Console`, so the `effect` of `Walk(Loud)` is `[Console]`. An instance whose definitions require nothing has `[]`, which is why an associated context has no default (NYX0265). A definition of a type generic in contexts can require the value's own, as `Stream.first: [k] ([k] Stream) -> int` does, and the instance for a `[Console] Stream` then has `[Console]`. An instance a `use` loads has what its lambdas require.
 - **A function that names it nowhere requires it where it is called.** `total`'s type doesn't write `effect`, so it accepts any instance, and a call requires what that instance requires: `total(Loud(n = 2))` needs `Console`, and `quiet` needs nothing. `nanyx check` shows `total` as `[Walk(c, effect = [a]), a] c -> int`, the variable written in the list the instance fixes. A def that writes no type is inferred to require it in the same way.
 - **Named, it is a context variable.** It is written `effect`, or `Walk(c).effect` where two contexts have one, as an associated type is. `[Walk(c), effect] c -> int` writes out what `total`'s type leaves out. Written only in the result, it goes there, as any context variable written only in a result does ([Types generic in contexts](#types-generic-in-contexts)): `def later: [Walk(c)] c -> [Walk(c), effect] () -> int` doesn't require `Console` where it is called, and the function it gives does. The function it gives writes `Walk(c)` too, since a lambda carries the instances it uses ([Contexts are part of the type](#contexts-are-part-of-the-type)).
+- **A lambda that uses the instance requires it too.** A lambda in `total` that calls `first`, or calls a function that requires `Walk(c)`, requires `effect` where it is called, and so does a `memory` block, which is a lambda. So a function generic in [`Iterable`](#associated-types) can step an `MArray`, whose `begin` requires `Memory`, inside a block of its own, and the block's `Memory` is the array's; given a `[Console] seq`, the block doesn't take on its `Console`, which is still required where the function is called.
 - **Fixed, it restricts.** It is fixed with a list of contexts in brackets, `[Walk(c, effect = [Console])]`, or `effect = []` for none. An instance that requires a context the list has no room for is NYX0269, and fixing it with a type, `effect = int`, is NYX0265.
 
 An associated context costs what a context variable does: a function is specialised on the members of what it stands for, and passed them where it is called, and an instance that requires nothing passes nothing.
@@ -1149,7 +1156,7 @@ If any member is missing or has an incompatible type, synthesis fails and the co
 
 An attached definition may require contexts of its own. A generic type's `==`, `hash` or `toString` usually does, since it reads the values the type holds: `def Box.toString: [ToString(a)] Box(a) -> string` is the `ToString(Box(int))` wherever one is needed, in a string hole, inside a list, or passed to a function that requires it, and is passed the `ToString(int)` it requires, found as a call to it would find it.
 
-It may also require contexts its member's type doesn't declare. `MArray.loop` requires `Memory`, where `Iterable`'s `loop` declares only a variable of its own, and a `loop` over a type generic in contexts requires what the value carries, `Console` for a `[Console] Stream(int)`. Those are required where the instance is found, as a call to the definition would require them: passing an `MArray` to `def firstOf: [Iterable(c, elem = int)] c -> int` requires `Memory` at the call, so it is made in a def that declares `Memory`, or inside a `memory { ... }` block, and a def that writes no type is inferred to require it.
+It may also require contexts its member's type doesn't declare. `MArray.begin` requires `Memory`, and the `step` of a type generic in contexts requires what the value carries, `Console` for a `[Console] seq(int)`. Those are what the instance fixes its [associated context](#associated-contexts) as, where the context has one, as `Iterable` does, and are required where the instance is found otherwise, as a call to the definition would require them: passing an `MArray` to `def firstOf: [Iterable(c, elem = int)] c -> int` requires `Memory` at the call, so it is made in a def that declares `Memory`, or inside a `memory { ... }` block, and a def that writes no type is inferred to require it.
 
 A context with more than one parameter is synthesized from the definitions attached to its first parameter's type. Its other parameters need not be known at the call, and nor need its [associated types](#associated-types): the definitions' types settle them. The prelude's [`FromString(a)`](../stdlib/prelude-contexts#reading-from-text) is built for `int` from `int.fromString`, whose type makes its `failure` the tag `#invalidInt`.
 

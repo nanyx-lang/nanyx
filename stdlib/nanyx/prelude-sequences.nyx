@@ -186,22 +186,64 @@ export def seq.unfold: b, ([c] b -> #some(a, b) | #done) -> [c] seq(a) = { state
 
 --| What can be iterated: a value of type `c` whose `elem`s can be walked in order. A `for` loop
   walks anything `Iterable`, and a function can take any collection by requiring it. A type gets it
-  by attaching `loop`, which calls a function on each element in order, there and then, and whose
-  type fixes `elem`: `list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r` makes the
-  `elem` of a `list(int)` an `int`. A signature that needs the element type fixes it by name,
-  `[Iterable(c, elem = string)]`.
+  by attaching `begin`, which gives a `cursor` where a walk begins, and `step`, which gives the
+  element at a cursor and the cursor after it, or `#done` at the end. A cursor is a value, so a
+  caller can hold two and step each in turn, and stepping the same one twice gives the same answer.
+  Their types fix `elem` and `cursor`: `list.begin: list(a) -> list(a)` and
+  `list.step: list(a), list(a) -> #next(a, list(a)) | #done` make the `elem` of a `list(int)` an
+  `int`, and its cursor the rest of the list. A signature that needs the element type fixes it by
+  name, `[Iterable(c, elem = string)]`.
 
-  In `loop(xs, f)`, `f` gives `#continue` to go on to the next element, and anything else it gives
-  stops the loop there and is its result. A loop that reaches the end gives `#done`. Over a list it
-  is a plain loop, with nothing made for each element. To read the elements as a sequence, or two
-  collections side by side, use [`seq.fromIterable`].
-export context Iterable(c) = (elem: type, loop: [k] (c, ([k] elem -> #continue | r)) -> #done | r)
+  `effect` is the contexts `begin` and `step` require together: none for a list, `Memory` for a
+  mutable array, and a sequence's own for a sequence. A function that requires `Iterable` and
+  steps the collection requires its effect where it is called.
+
+  To call a function on each element in turn, use [`loop`].
+export context Iterable(c) = (
+  elem: type
+  cursor: type
+  effect: context
+  begin: [effect] c -> cursor
+  step: [effect] (c, cursor) -> #next(elem, cursor) | #done
+)
+
+--| `f` called on each element of `xs`, in order, through its [`Iterable`], until it gives something
+  other than `#continue`, which is the result; `#done` when it reaches the end:
+  `loop([1, 5, 9], { x -> if x > 3 then #found(x) else #continue })` is `#found(5)`. It requires
+  the collection's `effect` where it is called.
+export def loop: [Iterable(c), k] c, ([k] elem -> #continue | r) -> #done | r = { xs, f ->
+  loopStepping(xs, begin(xs), f)
+}
+
+-- [`loop`] from the cursor `at` on.
+def loopStepping
+  : [Iterable(c), k] c, cursor, ([k] elem -> #continue | r) -> #done | r
+  = { xs, at, f ->
+    match step(xs, at)
+      | #next(x, rest) ->
+        match f(x)
+          | #continue -> loopStepping(xs, rest, f)
+          | stopped -> stopped
+      | #done -> #done
+  }
 
 --| `s` itself.
 export def seq.toSeq: seq(a) -> seq(a) = { s -> s }
 
+--| `s` itself, where a walk of it through its [`Iterable`] starts: a sequence's cursor is the
+  sequence still to pull.
+export def seq.begin: ([k] seq(a)) -> [k] seq(a) = { s -> s }
+
+--| The next element of `cursor` and the sequence after it, or `#done`: `cursor.next()`. A sequence
+  is [`Iterable`] by [`seq.begin`] and it, with the contexts its steps require as its `effect`.
+export def seq.step
+  : [k] ([k] seq(a)), ([k] seq(a)) -> #next(a, ([k] seq(a))) | #done
+  = { _, cursor ->
+    cursor.next()
+  }
+
 --| `f` called on each element of `s`, in order, until it gives something other than `#continue`,
-  which is the result; `#done` when it reaches the end. A sequence is [`Iterable`] by it.
+  which is the result; `#done` when it reaches the end.
 export def seq.loop: [k] seq(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
   match s.next()
     | #next(x, rest) ->
@@ -214,19 +256,14 @@ export def seq.loop: [k] seq(a), ([k] a -> #continue | r) -> #done | r = { s, f 
 --| The elements of `xs`, in order, as a list, read through its [`Iterable`]:
   `list.fromIterable(Array[1, 2])` is `[1, 2]`.
 export def list.fromIterable: [Iterable(c)] c -> list(elem) = { xs ->
-  memory {
-    mut items = []
+  list.reverse(steppedOnto(xs, begin(xs), []))
+}
 
-    loop(
-      xs
-      { x ->
-        items := [x, ...items]
-        #continue
-      }
-    )
-
-    list.reverse(items)
-  }
+-- The elements of `xs` from the cursor `at` on, in reverse order, before `acc`.
+def steppedOnto: [Iterable(c)] c, cursor, list(elem) -> list(elem) = { xs, at, acc ->
+  match step(xs, at)
+    | #next(x, rest) -> steppedOnto(xs, rest, [x, ...acc])
+    | #done -> acc
 }
 
 --| The elements of `xs`, in order, as a sequence. They are read through its [`Iterable`] now, when
@@ -283,7 +320,7 @@ export def list.toSeq: list(a) -> seq(a) = { xs ->
 
 --| `f` called on each element of `xs`, in order, until it gives something other than `#continue`,
   which is the result; `#done` when it reaches the end: `list.loop([1, 5, 9], { x -> if x > 3 then
-  #found(x) else #continue })` is `#found(5)`. A list is [`Iterable`] by it.
+  #found(x) else #continue })` is `#found(5)`.
 export def list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r = { xs, f ->
   match xs
     | [] -> #done
@@ -291,6 +328,18 @@ export def list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r = { xs,
       match f(x)
         | #continue -> list.loop(rest, f)
         | stopped -> stopped
+}
+
+--| `xs` itself, where a walk of it through its [`Iterable`] starts: a list's cursor is the rest of
+  the list.
+export def list.begin: list(a) -> list(a) = { xs -> xs }
+
+--| The first element of `cursor` and the rest of it, or `#done` when it is empty. A list is
+  [`Iterable`] by [`list.begin`] and it.
+export def list.step: list(a), list(a) -> #next(a, list(a)) | #done = { _, cursor ->
+  match cursor
+    | [] -> #done
+    | [x, ...rest] -> #next(x, rest)
 }
 
 --| The elements of `xs`, in order: `seq.fromList([1, 2, 3]) \seq.toList` is `[1, 2, 3]`. The same

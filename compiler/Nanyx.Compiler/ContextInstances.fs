@@ -576,6 +576,9 @@ let private unfixedAssociated (env: TypeEnv) (state: InferState) (madeUp: bool) 
         let rec open' (ty: Ty) =
             match ty with
             | TyVar v -> not (fixedVars.Contains v.Id) && (not madeUp || v.Name.IsNone)
+            // A scoped context's scope, as an associated context that holds `Memory` has, is the block's it runs in, not
+            // something the instance leaves open.
+            | TyScope _ -> false
             | _ -> Ty.exists open' ty
         associated |> List.filter (snd >> resolveSoFar state >> open') |> List.map fst
 
@@ -623,9 +626,9 @@ let private fixedTwoWays (state: InferState) (ctxName: Identifier) (argTys: Ty l
     | None -> None
 
 /// The plain and scoped contexts the definition `definition`, as `env` binds it, requires at `definitionTy`, its type
-/// at an instance, beyond what `memberTy`, the type of the member it is, declares: `Memory` for `MArray.loop` as
-/// `Iterable`'s `loop`, which declares only a variable of its own, and the contexts a type generic in contexts carries
-/// for a `loop` that pulls it. Matching the definition against the member puts them in the member's variable, which
+/// at an instance, beyond what `memberTy`, the type of the member it is, declares: `Memory` for `MArray.begin` as
+/// `Iterable`'s `begin`, which declares only the associated context `effect`, and the contexts a type generic in
+/// contexts carries for a `step` that pulls it. Matching the definition against the member puts them in the member's variable, which
 /// each use of the member makes fresh, so nothing a use of the context requires names them (#3997). A scoped context
 /// is matched by `FunctionContexts.PlainContext` too, by its name. A definition that writes no contexts and whose type
 /// carries none requires nothing beyond any member, so it is not read further: most are, such as `int.+`.
@@ -713,8 +716,8 @@ let private requiredByCallee (env: TypeEnv) (state: InferState) (calleeName: Ide
 /// The instance of `ctxName` applied to `argTys` built from the definitions attached to the type it is for, its first
 /// argument, as `Point.0` and `Point.+` make a `Sum(Point)`, or from the prelude's for the `Default` of
 /// `#some(a) | #none`: each member's name and the definition it is. The definitions' types must be the members' types,
-/// which settles any other argument still open. `calleeName` requires the context at `span`. A context of one member
-/// whose definition requires parameterised contexts of its own, as `Queue.==` requires `Eq(a)`, is that definition
+/// which settles any other argument still open. `calleeName` requires the context at `span`. A definition that requires
+/// parameterised contexts of its own, as `Queue.==` requires `Eq(a)` and `PriorityQueue.step` requires `Ord(p)`, is
 /// passed the instances a call to it at the member's type finds (`InstanceDerived`), as an instance derived from a
 /// type's parts is. The context's associated types are what the definitions' types fix them as, and what an alias
 /// attached to the type, `type Bag.elem = int`, says; one they leave open is an error, as is one they fix two ways. An
@@ -793,23 +796,31 @@ let rec private synthesizeInstance (requireBeyond: bool) (env: TypeEnv) (state: 
                     match requiredByCallee env current calleeName ctxName unions with
                     | [] -> Ok current
                     | used ->
-                        let requirer = if MadeUpNames.isMadeUp calleeName then ctxName else calleeName
+                        // A call the compiler makes, as a `for` loop's, names the definition that requires what is used.
+                        let requirer =
+                            if MadeUpNames.isMadeUp calleeName then AssociatedContexts.requiringDefinition env current used bound |> Option.defaultValue ctxName
+                            else calleeName
                         let requirePlain current ctx = ensureContextAvailable None true env current requirer [ ctx ] None span
                         ContextVariables.require requirePlain requirer span used (LambdaContexts.recordUnsupplied env used current)
                 let required =
                     if requireBeyond then requireBeyondMembers env calleeName span members bound >> Result.bind requireAssociated
                     else Ok
-                match bound with
-                | [ memberName, definition, definitionTy ] ->
-                    // The contexts the definition requires are found as for a call to it, at a node of their own.
-                    let at = Expression.at span (IdentifierExpr definition)
-                    resolveInstancesAt false env next at definition (Some definitionTy) span
-                    |> Result.bind required
-                    |> Result.map (fun next ->
-                        let foundLater = next.PendingContextInstances |> List.exists (fun pending -> pending.Call = at.Id)
-                        if next.ContextInstances.ContainsKey at.Id || foundLater then InstanceDerived(memberName, definition, at.Id), next
-                        else synthesized, next)
-                | _ -> required next |> Result.map (fun next -> synthesized, next))
+                // The parameterised contexts each definition requires are found as for a call to it, at a node of its
+                // own: `PriorityQueue.step` requires `Ord(p)`. An instance with a definition that requires one is derived.
+                bound
+                |> List.fold (fun result (memberName, definition, definitionTy) ->
+                    result
+                    |> Result.bind (fun (members, current) ->
+                        let at = Expression.at span (IdentifierExpr definition)
+                        resolveInstancesAt false env current at definition (Some definitionTy) span
+                        |> Result.map (fun next ->
+                            let foundLater = next.PendingContextInstances |> List.exists (fun pending -> pending.Call = at.Id)
+                            let found = if next.ContextInstances.ContainsKey at.Id || foundLater then Some at.Id else None
+                            members @ [ memberName, definition, found ], next))) (Ok ([], next))
+                |> Result.bind (fun (members, next) -> required next |> Result.map (fun next -> members, next))
+                |> Result.map (fun (members, next) ->
+                    if members |> List.exists (fun (_, _, at) -> at.IsSome) then InstanceDerived members, next
+                    else synthesized, next))
         | _ when InterpolationHoles.isHole calleeName -> fail (InterpolationHoles.noInstance forType)
         | missing ->
             let notDefined = if missing.Length = 1 then "is not defined: define it" else "are not defined: define them"
@@ -846,10 +857,14 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
         // A call in a lambda requires, where the lambda is called, the instance it finds in scope, unless a `use` inside
         // the lambda loads it, as it does a plain context (see `LambdaContexts`). A function named as a value finds it
         // where it is named.
-        let usedInLambda (found: InferState) (ctxName: Identifier) (argTys: Ty list) (next: InferState) =
+        // So does it the instance's associated contexts the callee requires bare.
+        let requiredVariables = contexts |> List.choose (fun ctx -> match ctx.Kind with TypeVar variable -> Some variable | _ -> None) |> Set.ofList
+        let usedInLambda (found: InferState) (ctxName: Identifier) (args: TypeExpr list) (argTys: Ty list) (next: InferState) =
             match nearestOf env found ctxName argTys with
             | Some (binding, _) when not reference ->
-                LambdaContexts.recordUnsupplied env [ resolveSoFar next binding.Context ] next
+                let context = resolveSoFar next binding.Context
+                let associated = match context with TyApply(_, instanceArgs) -> AssociatedContexts.requiredBare next ctxName instanceArgs args requiredVariables | _ -> []
+                LambdaContexts.recordUnsupplied env (context :: associated) next
             | _ -> next
         contexts
         |> List.fold (fun result ctx ->
@@ -895,7 +910,7 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                             instanceInScope env next ctxName argTys
                             |> Option.map (fun inScope ->
                                 found @ [ Some (InstanceInScope inScope) ],
-                                withAssociatedOfInstance env next calleeSpan ctxName argTys argTysAsRead |> usedInLambda next ctxName argTys))
+                                withAssociatedOfInstance env next calleeSpan ctxName argTys argTysAsRead |> usedInLambda next ctxName args argTys))
                     let wellKnown =
                         if reference && not settled && not ofDeclared then None
                         else
@@ -915,7 +930,7 @@ and private resolveInstancesAt (reference: bool) (env: TypeEnv) (state: InferSta
                         else None
                     match instanceInScope env current ctxName argTys, wellKnown |> Option.orElseWith derived with
                     | Some inScope, _ ->
-                        Ok (found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env current calleeSpan ctxName argTys argTysAsRead |> usedInLambda current ctxName argTys)
+                        Ok (found @ [ Some (InstanceInScope inScope) ], withAssociatedOfInstance env current calleeSpan ctxName argTys argTysAsRead |> usedInLambda current ctxName args argTys)
                     // A function named as a value at a type not settled yet, whose context is not in scope by its
                     // members' names, finds its instance once something settles the type, as a call does: in an
                     // unannotated def once the def is inferred, and anywhere else once the module is, such as where

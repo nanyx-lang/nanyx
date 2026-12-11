@@ -319,6 +319,25 @@ def MSlice.toSeq: [Memory] MSlice(a) -> seq(a)
 
 The elements of `s` now, in order, as a sequence: changing them later doesn't change it.
 
+## `MSlice.begin`
+
+```nanyx fragment
+def MSlice.begin: [Memory] MSlice(a) -> list(a)
+```
+
+The elements of `s` as they are now, as [`MSlice.toList`](#mslicetolist) gives them, where a walk of it through
+its `Iterable` starts: a walk doesn't see what is changed after it starts.
+
+## `MSlice.step`
+
+```nanyx fragment
+def MSlice.step: MSlice(a), list(a) -> #next(a, list(a)) | #done
+```
+
+The first of the elements in `cursor` and the rest, or `#done` when there are none left. A
+mutable slice is `Iterable` by [`MSlice.begin`](#mslicebegin) and it, with `Memory` as its `effect`, so a
+`for` loop walks one.
+
 ## `MSlice.loop`
 
 ```nanyx fragment
@@ -327,7 +346,7 @@ def MSlice.loop: [Memory, k] MSlice(a), ([k] a -> #continue | r) -> #done | r
 
 `f` called on each element of `s` as they are now, in order, until it gives something other than
 `#continue`, which is the result; `#done` when it reaches the end. Changing them in `f` doesn't
-change what it is called with. A mutable slice is `Iterable` by it, so a `for` loop walks one.
+change what it is called with.
 
 ## `MSlice.toList`
 

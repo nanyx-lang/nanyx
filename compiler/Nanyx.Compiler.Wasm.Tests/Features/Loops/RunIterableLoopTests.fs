@@ -1,4 +1,4 @@
-/// A `for` loop walks anything `Iterable`: a type that attaches `loop`, an array, a slice, a stack, a mutable array,
+/// A `for` loop walks anything `Iterable`: a type that attaches `begin` and `step`, an array, a slice, a stack, a mutable array,
 /// and a value of a type a signature requires `Iterable` of (see
 /// docs/src/content/deep-dives/lazy-sequences.md).
 module TranspilerWasmTests.Features.Loops.RunIterableLoop
@@ -7,11 +7,13 @@ open Xunit
 open TranspilerWasmTestHelpers
 
 [<Fact>]
-let ``Run - a for loop walks a user's type that attaches loop`` () =
+let ``Run - a for loop walks a user's type that attaches begin and step`` () =
     let source =
         normalized """type Bag = (items: list(string))
 
-def Bag.loop: [k] Bag, ([k] string -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
+def Bag.begin: Bag -> list(string) = { b -> b.items }
+
+def Bag.step: Bag, list(string) -> #next(string, list(string)) | #done = { _, cursor -> list.step(cursor, cursor) }
 
 for Bag(items = ["a", "b"]) | x -> println(x)
 """
@@ -41,7 +43,9 @@ let ``Run - a for loop walks a value of a type its function requires Iterable of
 
 type Bag = (items: list(string))
 
-def Bag.loop: [k] Bag, ([k] string -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
+def Bag.begin: Bag -> list(string) = { b -> b.items }
+
+def Bag.step: Bag, list(string) -> #next(string, list(string)) | #done = { _, cursor -> list.step(cursor, cursor) }
 
 def shout: [Console, Iterable(c, elem = string)] c -> () = { words -> for words | w -> println(w ++ "!") }
 
@@ -72,7 +76,9 @@ let ``Run - an unannotated def that loops over its parameter walks a list, a seq
     let source =
         normalized """type Bag(a) = protected (items: list(a))
 
-def Bag.loop: [k] Bag(a), ([k] a -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
+def Bag.begin: Bag(a) -> list(a) = { b -> b.items }
+
+def Bag.step: Bag(a), list(a) -> #next(a, list(a)) | #done = { _, cursor -> list.step(cursor, cursor) }
 
 def walk = { items -> for items | item -> println("{item}") }
 
@@ -108,19 +114,14 @@ walk([1])
 """
     Assert.Contains("__toSeq", transpileWatNotInlined throughIterable)
 
-/// A user's type whose `loop` counts down from `from` to 1, making nothing; `summed(n)` adds it up in a `for` loop that
+/// A user's type whose `step` counts down from `from` to 1, making nothing; `summed(n)` adds it up in a `for` loop that
 /// writes a `mut`, and `summedThrough(n)` through a function generic in `Iterable`.
 let private countingDown =
     normalized """type Countdown = (from: int)
 
-def countFrom: [k] int, ([k] int -> #continue | r) -> #done | r = { n, f ->
-  if n == 0 then #done else
-    match f(n)
-      | #continue -> countFrom(n - 1, f)
-      | stopped -> stopped
-}
+def Countdown.begin: Countdown -> int = { c -> c.from }
 
-def Countdown.loop: [k] Countdown, ([k] int -> #continue | r) -> #done | r = { c, f -> countFrom(c.from, f) }
+def Countdown.step: Countdown, int -> #next(int, int) | #done = { _, n -> if n == 0 then #done else #next(n, n - 1) }
 
 def summed: int -> int = { n ->
   memory {
@@ -142,7 +143,7 @@ def summedThrough: int -> int = { n -> total(Countdown(from = n)) }
 """
 
 [<Fact>]
-let ``A for loop over a user's type that writes a mut calls its loop, and makes nothing for each element`` () =
+let ``A for loop over a user's type that writes a mut steps it, and makes nothing for each element`` () =
     use program = instantiateWasm countingDown []
     for name in [ "summed"; "summedThrough" ] do
         let atThousand, sum = allocationsOf program name 1000
@@ -162,11 +163,13 @@ for Countdown(from = 3), ["a", "b", "c", "d"] | i, s -> println("{i}{s}")
     runSource source |> assertRan "3a\n2b\n1c\n"
 
 [<Fact>]
-let ``Run - a function over Iterable runs at a generic type whose loop fixes elem`` () =
+let ``Run - a function over Iterable runs at a generic type whose step fixes elem`` () =
     let source =
         normalized """type Bag(a) = protected (items: list(a))
 
-def Bag.loop: [k] Bag(a), ([k] a -> #continue | r) -> #done | r = { b, f -> list.loop(b.items, f) }
+def Bag.begin: Bag(a) -> list(a) = { b -> b.items }
+
+def Bag.step: Bag(a), list(a) -> #next(a, list(a)) | #done = { _, cursor -> list.step(cursor, cursor) }
 
 def count: [Iterable(c)] c -> int = { xs -> list.length(list.fromIterable(xs)) }
 
