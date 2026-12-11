@@ -198,6 +198,20 @@ module Solving =
                     | Ok (subst, nextRestId, Hidden) -> Ok (subst, nextRestId, extension)
                     | _ -> fromCheckpoint ()
                 | _ -> fromCheckpoint ()
+            if System.Environment.GetEnvironmentVariable "NYX_SOLVE_CHECK" = "1" then
+                let fresh = unifyFrom empty 0 constraints
+                match result, fresh with
+                | Ok _, Error (msg, span, _) ->
+                    eprintfn "DIVERGE incremental-ok fresh-error at %d:%d %s" span.StartLine span.StartColumn (messageText Map.empty msg)
+                    if System.Environment.GetEnvironmentVariable "NYX_SOLVE_DUMP" = "1" then
+                        for (l, r, k, o) in constraints do
+                            if o.StartLine >= 4 then eprintfn "  %d:%d-%d  %s  %A  %s" o.StartLine o.StartColumn o.End (tyToString l) k (tyToString r)
+                | Error (_, span, _), Ok _ -> eprintfn "DIVERGE incremental-error fresh-ok at %A" span
+                | Ok (a, _, _), Ok (b, _, _) ->
+                    let vars = varIds constraints Set.empty
+                    let norm s = vars |> Seq.map (fun v -> applySolved s (TyVar (TyVar.ordinary v None)) |> tyToString) |> List.ofSeq
+                    if norm a <> norm b then eprintfn "DIFFTYPES"
+                | _ -> ()
             if solved.Count >= solvedListsKept then solved.Clear()
             let known =
                 match result with

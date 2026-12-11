@@ -833,6 +833,20 @@ module Unifier =
             | TyUnion items, Ok (_, None) -> Some (TyUnion(items @ [ freshRest () ]))
             | TyTag _, Ok (_, None) -> Some (TyUnion [ payload; freshRest () ])
             | _ -> None
+        // A type given where a plain variable is expected, with each closed tag union in it, and in its records'
+        // fields and its tags' payloads, open to more through a rest made up for it (#4038).
+        let rec openedForVar (ty: Ty) =
+            match ty with
+            | TyRecord(fields, order) -> TyRecord(fields |> Map.map (fun _ field -> openedForVar field), order)
+            | TyTag(name, Some payload) -> TyUnion [ TyTag(name, Some (openedForVar payload)); freshRest () ]
+            | TyTag(_, None) -> TyUnion [ ty; freshRest () ]
+            | TyUnion items ->
+                match parseTagsOf ty with
+                | Ok (_, None) ->
+                    let items = items |> List.map (function TyTag(name, Some payload) -> TyTag(name, Some (openedForVar payload)) | item -> item)
+                    TyUnion(items @ [ freshRest () ])
+                | _ -> ty
+            | _ -> ty
         // Where to report that none of a union's members could be the type given for it, at the constraint from
         // `origin`, given how trying each one failed, in the order tried. A member is tried against the constraints
         // after it too, so one whose failure is elsewhere fitted here, and what failed is a constraint further on,
@@ -1310,6 +1324,8 @@ module Unifier =
                         | _, TyVar _ when kind = Assignable && holdsBottom l ->
                             putOff <- (left, right, kind, origin) :: putOff
                             loop subst (rest @ [ alike (left, right, AssignableLater, origin) ])
+                        | _, TyVar v when kind = Assignable && isPlainVar v ->
+                            unifyEqual false origin (openedForVar l) r rest
                         | TyVar _, _
                         | _, TyVar _ ->
                             unifyEqual false origin l r rest
