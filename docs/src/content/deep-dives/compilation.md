@@ -106,6 +106,19 @@ of the checkpoint's variables is solved on top of it, since the two share nothin
 can't show. Otherwise the whole list is solved afresh, newest first, so that the failure reported, and the order in
 which a union's tags are added, are what solving it afresh gives.
 
+Which of two constraints on the same variable is solved first can still show. A type given where a variable is expected
+binds the variable with each closed tag union in its records' fields and its tags' payloads open to more, through a rest
+made up for it (`JoinRests`, a `TyVar` of the kind `JoinRest`). A record given for the variable later then widens the
+field to the join of the two, rather than having to fit what the first fixed: `(subject: #some(string))` and then
+`(subject: #some(string) | #none)` given for one variable make its field `#some(string) | #none` in either order, where
+solving them newest first once failed and solving them on top of a cached list passed
+([#4038](https://github.com/nanyx-lang/nanyx/issues/4038)). A union given for the variable itself is put off to the end
+instead (`AssignableLater`), as it was. A match closes such a rest where it reads the union
+(`ScrutineeRests.resolve`), so it asks for no catch-all arm, and a tag given for the union after it is a mismatch,
+whichever is solved first. Other ways the order shows, such as which of two functions' contexts fix a variable's, are
+not caught yet: a list solved on top of a cached one can give other context rows than it would solved afresh
+([#3974](https://github.com/nanyx-lang/nanyx/issues/3974), [#3975](https://github.com/nanyx-lang/nanyx/issues/3975)).
+
 The types the type checker looks up as it goes come from the list solved past its failures (`Solving.solve`): the
 constraints from where one failed are set aside and the rest solved again, until they agree. It remembers what agreed
 for each list it solved lately, and solves the constraints in front of one with those, rather than the whole list again

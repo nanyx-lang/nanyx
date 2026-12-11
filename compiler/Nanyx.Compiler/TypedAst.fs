@@ -170,6 +170,10 @@ type TyVarKind =
     | CallScope
     /// The scope of the scoped context of this name that a signature writes, shared by every one of that name in it.
     | SignatureScope of context: string
+    /// A rest made up for a closed tag union given where a variable is expected, so that one given for it later widens
+    /// it to their join rather than having to fit the first (see `JoinRests`, #4038). A match on a union with
+    /// one closes it (see `ScrutineeRests`).
+    | JoinRest
 
 /// A dimension a measured value is of: base dimensions, each with its exponent, sorted by dimension and none with the
 /// exponent 0, so that two equal dimensions are equal lists. A dimension declared with `dimension Time` is `Time` with

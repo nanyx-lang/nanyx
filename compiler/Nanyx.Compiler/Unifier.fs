@@ -833,6 +833,11 @@ module Unifier =
             | TyUnion items, Ok (_, None) -> Some (TyUnion(items @ [ freshRest () ]))
             | TyTag _, Ok (_, None) -> Some (TyUnion [ payload; freshRest () ])
             | _ -> None
+        // A rest made up for a closed tag union given where a variable is expected (see `JoinRests`).
+        let freshJoinRest () =
+            let var = TyVar { Id = nextRestId; Name = None; Kind = JoinRest }
+            nextRestId <- nextRestId + 1
+            var
         // Where to report that none of a union's members could be the type given for it, at the constraint from
         // `origin`, given how trying each one failed, in the order tried. A member is tried against the constraints
         // after it too, so one whose failure is elsewhere fitted here, and what failed is a constraint further on,
@@ -1310,6 +1315,9 @@ module Unifier =
                         | _, TyVar _ when kind = Assignable && holdsBottom l ->
                             putOff <- (left, right, kind, origin) :: putOff
                             loop subst (rest @ [ alike (left, right, AssignableLater, origin) ])
+                        // Given for a variable, a closed tag union is open to the join with one given later (#4038).
+                        | _, TyVar v when kind = Assignable && isPlainVar v ->
+                            unifyEqual false origin (JoinRests.opened freshJoinRest l) r rest
                         | TyVar _, _
                         | _, TyVar _ ->
                             unifyEqual false origin l r rest
