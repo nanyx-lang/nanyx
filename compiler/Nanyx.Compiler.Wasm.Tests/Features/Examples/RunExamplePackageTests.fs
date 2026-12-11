@@ -100,6 +100,18 @@ let ``examples/overdue, a first-person game drawn with CSS 3D, builds, and the t
     Assert.Contains("18 passed", tested.StandardOutput)
 
 [<Fact>]
+let ``examples/thaw, a block-breaking game, builds, and the tests of its rules pass`` () =
+    use directory = new TempDirectory()
+    copyExample "thaw" directory.Path
+    let built = nanyxIn directory.Path [ "build" ]
+    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    for file in [ "thaw.wasm"; "index.html"; "program.json"; "thaw.css" ] do
+        Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
+    let tested = nanyxIn directory.Path [ "test" ]
+    Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
+    Assert.Contains("15 passed", tested.StandardOutput)
+
+[<Fact>]
 let ``examples/todo.app, a server and its client sharing a library, builds both, and its project tests all three`` () =
     use directory = new TempDirectory()
     copyExample "todo.app" directory.Path

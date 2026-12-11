@@ -645,6 +645,15 @@ const tests = [
         await demoPage.keyboard.press("ArrowUp");
         await demoPage.waitForSelector(".firefly", { timeout: 10_000 });
       }
+      if (demo.name === "thaw") {
+        // Drawn, and started by a key, which rests the ember on the brazier to be served, and serves it.
+        await demoPage.waitForSelector(".field", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Thaw");
+        await demoPage.keyboard.press(" ");
+        await demoPage.waitForSelector(".banner.hint", { timeout: 10_000 });
+        await demoPage.keyboard.press(" ");
+        await demoPage.waitForSelector(".ember.flying", { timeout: 10_000 });
+      }
       await demoPage.close();
     }
   }],

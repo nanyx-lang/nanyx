@@ -36,7 +36,12 @@ one. How to use it is in [The browser host](../advanced/hosts#the-browser-host),
    doors lock. Its shelves, its books and its pad are lazy parts of the view, so a frame writes only the camera, the
    clock and the lights, about 500 bytes, and on a phone its pad is held with `onPointerDown` and `onPointerUp`. It is
    built, and served at `/demos/overdue` from the first release that has it.
-6. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
+6. **Thaw**, [`examples/thaw`](https://github.com/nanyx-lang/nanyx/tree/main/examples/thaw), the sixth: a block
+   breaker, an ember bounced off a brazier to melt a wall of ice, through four walls. The brazier slides for as long as
+   a key or a pad button is held, on a tick each frame, and the ember moves in slices of at most 4ms, so that it can't
+   pass through a block between two. The wall is a lazy part of the view, keyed by the score, which changes exactly
+   when a block is hit. It is built, and served at `/demos/thaw` from the first release that has it.
+7. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
 Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s, and going back through an app's
