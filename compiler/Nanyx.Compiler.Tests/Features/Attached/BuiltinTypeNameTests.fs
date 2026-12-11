@@ -14,14 +14,6 @@ let private notTypes (source: string) =
         let span = diagnostic.Span.Value
         source.Substring(span.Start, span.End - span.Start), applyFix source (List.exactlyOne diagnostic.Fixes))
 
-/// The `NYX0338` warnings `source` has, each as the text it is reported at and the source its fix makes.
-let private formerNames (source: string) =
-    (Compiler.compile source).Diagnostics
-    |> List.filter (fun diagnostic -> diagnostic.Code = DiagnosticCodes.FormerSizedNumberName.Code)
-    |> List.map (fun diagnostic ->
-        let span = diagnostic.Span.Value
-        source.Substring(span.Start, span.End - span.Start), applyFix source (List.exactlyOne diagnostic.Fixes))
-
 [<Fact>]
 let ``A definition attached to a built-in type is called by the type's alias`` () =
     let typed = compileClean (normalized """def n = int.fromString("42")
@@ -144,18 +136,18 @@ def a = String.trim(" hi ")""".ReplaceLineEndings "\n"
 [<InlineData("U64", "UInt64")>]
 [<InlineData("F32", "Float32")>]
 [<InlineData("F64", "Float64")>]
-let ``A sized number type's former name is a warning whose fix writes its name`` (former: string, name: string) =
+let ``A sized number type's former name is an error whose fix writes its name`` (former: string, name: string) =
     let source = $"def same = {{ (x: {former}) -> x }}"
     let diagnostic = Assert.Single((Compiler.compile source).Diagnostics)
-    Assert.Equal(DiagnosticCodes.FormerSizedNumberName.Code, diagnostic.Code)
-    Assert.Equal(Severity.Warning, diagnostic.Severity)
-    Assert.Equal($"'{former}' is the former name of '{name}', and will be an error: write '{name}'", diagnostic.Message)
+    Assert.Equal(DiagnosticCodes.NotABuiltInType.Code, diagnostic.Code)
+    Assert.Equal(Severity.Error, diagnostic.Severity)
+    Assert.Equal($"'{former}' is the former name of '{name}': write '{name}'", diagnostic.Message)
     let fix = Assert.Single(diagnostic.Fixes)
     Assert.Equal($"Write `{name}`", fix.Title)
     Assert.Equal($"def same = {{ (x: {name}) -> x }}", applyFix source fix)
 
 [<Fact>]
-let ``A sized number type's former name is a warning before a dot and named on its own`` () =
+let ``A sized number type's former name is an error before a dot and named on its own`` () =
     let source =
         """def I32.twice = { (n: Int32) -> n + n }
 def a = U8.toInt
@@ -166,31 +158,18 @@ def c = I8""".ReplaceLineEndings "\n"
           "U8", source.Replace("U8.toInt", "UInt8.toInt")
           "F32", source.Replace("list(F32)", "list(Float32)")
           "I8", source.Replace("def c = I8", "def c = Int8") ],
-        formerNames source)
+        notTypes source)
 
 [<Fact>]
-let ``A program that writes a sized number type's former name compiles, with only the warnings`` () =
+let ``A program that writes a sized number type's former name reports only that, and reads it as the type`` () =
     let result = Compiler.compile "def n: U8 = 200\ndef m = I32.toInt"
-    Assert.Equal<string list>([ DiagnosticCodes.FormerSizedNumberName.Code; DiagnosticCodes.FormerSizedNumberName.Code ], result.Diagnostics |> List.map _.Code)
-    Assert.Equal(TyPrimitive "UInt8", result.Typed.Value.Types.["n"])
+    Assert.Equal<string list>([ DiagnosticCodes.NotABuiltInType.Code; DiagnosticCodes.NotABuiltInType.Code ], result.Diagnostics |> List.map _.Code)
 
 [<Fact>]
-let ``A conversion called by its former name is a warning whose fix writes its name`` () =
-    let source =
-        """def a = int.toI8(5)
-def b = float.toF32
-def c = I8.toI16
-def d = 300 \int.toU8""".ReplaceLineEndings "\n"
-    Assert.Equal<(string * string) list>(
-        [ "toI8", source.Replace("int.toI8", "int.toInt8")
-          "toF32", source.Replace("float.toF32", "float.toFloat32")
-          "I8", source.Replace("I8.toI16", "Int8.toI16")
-          "toI16", source.Replace("I8.toI16", "I8.toInt16")
-          "toU8", source.Replace("int.toU8", "int.toUInt8") ],
-        formerNames source)
-    let result = Compiler.compile source
-    Assert.True(result.Diagnostics |> List.forall (fun diagnostic -> diagnostic.Code = DiagnosticCodes.FormerSizedNumberName.Code), $"%A{result.Diagnostics}")
-    Assert.Equal(TyFunc(TyPrimitive "float", TyPrimitive "Float32", []), result.Typed.Value.Types.["b"])
+let ``A conversion called by its former name is not the conversion`` () =
+    let diagnostic = Assert.Single((Compiler.compile "def a = int.toI8(5)").Diagnostics)
+    Assert.Equal(DiagnosticCodes.UnknownFunction.Code, diagnostic.Code)
+    Assert.Contains("toI8", diagnostic.Message)
 
 [<Fact>]
 let ``A definition of a type of the program's own named as a former conversion is left alone`` () =
@@ -219,7 +198,7 @@ let ``An error for Int is the only one when the alias would check`` () =
     Assert.Equal("A built-in type's name is in lower case: write 'int'", diagnostic.Message)
 
 [<Fact>]
-let ``map and set are deprecated names of Map and Set, a warning whose fix writes Map or Set`` () =
+let ``map and set are former names of Map and Set, an error whose fix writes Map or Set`` () =
     let source =
         """def Map.twice = { (m: Map(string, int)) -> m }
 def map.size = { (m: Map(string, int)) -> Map.length(m) }
@@ -227,24 +206,16 @@ def m: map(string, int) = ["a" => 1]
 def s: set(int) = [1]
 def e = set.fromList([1])
 def n = map.size(m)""".ReplaceLineEndings "\n"
-    let result = Compiler.compile source
-    Assert.DoesNotContain(result.Diagnostics, fun diagnostic -> diagnostic.Severity = Severity.Error)
-    let deprecated =
-        result.Diagnostics
-        |> List.filter (fun diagnostic -> diagnostic.Code = DiagnosticCodes.FormerCollectionName.Code)
-        |> List.map (fun diagnostic ->
-            Assert.Equal(Severity.Warning, diagnostic.Severity)
-            let span = diagnostic.Span.Value
-            source.Substring(span.Start, span.End - span.Start), applyFix source (List.exactlyOne diagnostic.Fixes))
     Assert.Equal<(string * string) list>(
         [ "map", source.Replace("def map.size", "def Map.size")
           "map", source.Replace(": map(string, int) =", ": Map(string, int) =")
           "set", source.Replace(": set(int)", ": Set(int)")
           "set", source.Replace("set.fromList", "Set.fromList")
           "map", source.Replace("map.size(m)", "Map.size(m)") ],
-        deprecated)
+        notTypes source)
+    Assert.DoesNotContain((Compiler.compile source).Diagnostics, fun diagnostic -> diagnostic.Code <> DiagnosticCodes.NotABuiltInType.Code)
     let diagnostic = Assert.Single((Compiler.compile "def s: set(int) = [1]").Diagnostics)
-    Assert.Equal("'set' is the former name of 'Set', and will be an error: write 'Set'", diagnostic.Message)
+    Assert.Equal("'set' is the former name of 'Set': write 'Set'", diagnostic.Message)
 
 [<Fact>]
 let ``Map and Set are what the compiler works with and prints`` () =

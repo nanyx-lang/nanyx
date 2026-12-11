@@ -5,6 +5,6 @@ packages = [
   (package = "nanyx.fs", version = "0.81.0", sha256 = "7a3e19a408cd0de38ad9f375706b219bf437dca6d3696defcb05be10f31bc9aa", dependencies = [])
   (package = "nanyx.http", version = "0.81.0", sha256 = "aa2c7f530e51170b4730a37a95841c3aa537a21fafe49aa633b8254b86e2b70b", dependencies = [])
   (package = "nanyx.http.host", version = "0.81.0", sha256 = "6ce06e5ce8e64aaf9e6fb6bee2463d3ced6b08cf70d2fcb9c310d224b6a38629", dependencies = ["nanyx.http", "nanyx.wasi"])
-  (package = "nanyx.json", version = "0.5.2", sha256 = "90ad02b7460fb4396076f49f5e5c3382e6a5470c631a4a0e5aaaf699c4fd1e40", dependencies = [])
+  (package = "nanyx.json", version = "0.6.0", sha256 = "07794f901024bc70c4a7349a4f14bb0e561b7c5ba307097b2eef1f510f75a2d4", dependencies = [])
   (package = "nanyx.wasi", version = "0.81.0", sha256 = "f4458bc2450a6dfcf4f28cacda60ae96762fea38015c3b606c2452a9ad671409", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
 ]

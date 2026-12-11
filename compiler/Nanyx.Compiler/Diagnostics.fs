@@ -311,12 +311,6 @@ module DiagnosticCodes =
     /// A lazy value whose function can reach the lazy value itself, which would hold the cell that holds it (see
     /// `LazyCycles`).
     let LazySelfReference = code 337 "Lazy value that refers to itself" Severity.Error
-    /// A sized number type written by the name it had before #3894, as `I32` for `Int32`: a warning for now, to be
-    /// `NotABuiltInType` once the published packages that write the former names are republished.
-    let FormerSizedNumberName = code 338 "Sized number type written by its former name" Severity.Warning
-    /// `map` or `set` written for `Map` or `Set`, in a type or before a dot: a warning for now, to be an error once the
-    /// published packages that write them are republished (#3920, #4063).
-    let FormerCollectionName = code 339 "Map or set type written by its former name" Severity.Warning
     /// A statement a builder's block would collect, through a `#collect` member, whose type nothing has settled where it
     /// is checked, so whether it is `()`, which is not collected, is not known (see `CollectStatements`).
     let UncollectableStatement = code 340 "Statement whose type isn't known where a block collects it" Severity.Error
@@ -360,7 +354,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; FormerSizedNumberName; FormerCollectionName; UncollectableStatement
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; UncollectableStatement
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as
