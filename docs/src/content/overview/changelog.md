@@ -54,6 +54,8 @@ programs that failed to compile, or ran at the wrong type, now work.
 - An inferred function generic in a measured value's storage, or in a type alias's arguments, compiles
   ([Units of measure](../advanced/units-of-measure)).
 - An `assert` whose condition passes a qualified function as a value, as `list.length`, runs.
+- A record given for a variable after another, whose field is a tag union the first closed, as `#some(string)` then
+  `#none`, checks: the field's type is the two joined, whichever is solved first.
 
 # 0.81.0
 
