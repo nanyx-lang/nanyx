@@ -658,7 +658,9 @@ const tests = [
         // Drawn, with the example's speeds worked out, and a change in the formula bar works out the cells that read it.
         await demoPage.waitForSelector(".cell.number", { timeout: 60_000 });
         assert.equal(await demoPage.title(), "Reckon");
+        // B2 is selected once the formula bar shows its text, which the bar's field must hold before it is typed over.
         await demoPage.click(".row:nth-child(3) .cell:nth-child(3)");
+        await demoPage.waitForFunction(() => document.querySelector(".formula")?.value === "5 km", null, { timeout: 10_000 });
         await demoPage.fill(".formula", "10 km");
         await demoPage.press(".formula", "Enter");
         await demoPage.waitForFunction(
