@@ -70,7 +70,7 @@ show(zeroOf(type Reading))
 [<Fact>]
 let ``Run - a generic decoder reads JSON into any record, union, list and built-in type`` () =
     let source =
-        """::install nanyx.json 0.6.0
+        """::install nanyx.json 0.7.0
 
 import nanyx.json/json as json
 

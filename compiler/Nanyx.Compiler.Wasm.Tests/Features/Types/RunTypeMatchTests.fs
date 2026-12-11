@@ -144,7 +144,7 @@ println(zeros((n = 3, s = "x", xs = [true], b = false), type (n: int, s: string,
 [<Fact>]
 let ``Run - a generic encoder writes JSON for any record, union, list and built-in type`` () =
     let source =
-        """::install nanyx.json 0.6.0
+        """::install nanyx.json 0.7.0
 
 import nanyx.json/json as json
 
@@ -349,32 +349,12 @@ println("{kind(type Int8)} {kind(type UInt64)} {kind(type Float32)} {kind(type I
 """
     runSource (normalized source) |> assertRan "int8 uint64 float32 int\n"
 
-[<Fact>]
-let ``Run - a sized number's former tag still matches it`` () =
-    // #4062: nanyx.json 0.6.0 matches on `#i8` … `#f32`, which are a warning until it is republished.
-    let source =
-        """def kind: Type(a) -> string = { t ->
-  match t
-    | #i8 -> "int8"
-    | #u64 -> "uint64"
-    | #f32 -> "float32"
-    | else -> "something else"
-}
-
-def run: Type(a) -> string = { t -> kind(t) }
-
-println("{kind(type Int8)} {kind(type UInt64)} {kind(type Float32)} {kind(type Int64)} {run(type UInt64)}")
-"""
-    let outcome = runSource (normalized source)
-    Assert.Equal(0, outcome.ExitCode)
-    Assert.Equal("int8 uint64 float32 something else uint64\n", outcome.StandardOutput)
-    Assert.Contains("warning NYX0341", outcome.StandardError)
 
 [<Fact>]
 let ``Run - json.encode of a record with a char field is an error it gives, not a compile failure`` () =
     // #2658: nanyx.json, since 0.4.2, gives a description kind it doesn't know, such as `#char`, as an EncodeError.
     let source =
-        """::install nanyx.json 0.6.0
+        """::install nanyx.json 0.7.0
 
 import nanyx.json/json as json
 

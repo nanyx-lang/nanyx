@@ -115,25 +115,22 @@ let ``A sized number's tag is its name in lower case, and narrows the type to it
     |> ignore
 
 [<Theory>]
-[<InlineData("i8", "int8")>]
-[<InlineData("u64", "uint64")>]
-[<InlineData("f32", "float32")>]
-let ``A sized number's former tag is a warning whose fix writes its tag, and still matches`` (former: string, tag: string) =
-    let source =
-        normalized
-            $"""def kind: Type(a) -> string = {{ t ->
+[<InlineData("i8")>]
+[<InlineData("u64")>]
+[<InlineData("f32")>]
+let ``A sized number's former tag isn't a description's tag`` (former: string) =
+    let code, at =
+        singleError (
+            normalized
+                $"""def kind: Type(a) -> string = {{ t ->
   match t
     | #{former} -> "sized"
     | else -> "other"
 }}
 """
-    let result = Compiler.compile source
-    let diagnostic = Assert.Single(result.Diagnostics)
-    Assert.Equal(DiagnosticCodes.FormerDescriptionTag.Code, diagnostic.Code)
-    Assert.Equal(Severity.Warning, diagnostic.Severity)
-    Assert.Equal($"'#{former}' is the former tag of '#{tag}', and will be an error: write '#{tag}'", diagnostic.Message)
-    Assert.Equal(source.Replace($"#{former} ->", $"#{tag} ->"), applyFix source (Assert.Single(diagnostic.Fixes)))
-    Assert.True(result.Typed.IsSome)
+        )
+    Assert.Equal(DiagnosticCodes.TypeDescriptionPattern.Code, code)
+    Assert.Equal($"#{former}", at)
 
 [<Fact>]
 let ``A tag's payload is matched by a name`` () =

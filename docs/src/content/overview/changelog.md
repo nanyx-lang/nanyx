@@ -28,7 +28,7 @@ programs that failed to compile, or ran at the wrong type, now work.
   called by its former name, `int.toI8`, is no longer read as `int.toInt8`.
 - A sized number's tag in a type's description is its name in lower case, `#int8` … `#uint64` and `#float32`. The
   former tags, `#i8` … `#f32`, still match, with the warning
-  [`NYX0341`](../standard-tools/errors#nyx0341-sized-numbers-description-tag-written-by-its-former-name), and will be
+  `NYX0341`, and will be
   errors in a later release ([Inspecting a type](../tour/functions#inspecting-a-type)).
 - A `with` on a record gives a field updated from an empty list the type of its new value:
   `(xs = [], n = 0) with (xs = [1])` has `xs: list(int)` ([Types](../tour/types)).

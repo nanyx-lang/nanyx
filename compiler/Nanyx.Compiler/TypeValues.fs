@@ -104,17 +104,6 @@ module TypeValues =
           Chars.name, Chars.ty ]
         @ (SizedInteger.all |> List.map (fun integer -> (SizedInteger.name integer).ToLowerInvariant(), SizedInteger.ty integer))
 
-    /// Each sized number's tag as it was before #4062, `i8` for `int8`, and its tag now. A match on a `Type` that writes
-    /// the former tag is a warning, and matches the type (see `TypeMatches`).
-    let formerTags =
-        Map.ofList (
-            (Float32.formerName.ToLowerInvariant(), Float32.name.ToLowerInvariant())
-            :: (SizedInteger.all |> List.map (fun integer -> (SizedInteger.formerName integer).ToLowerInvariant(), (SizedInteger.name integer).ToLowerInvariant()))
-        )
-
-    /// The tag `written` in a match on a `Type` stands for: itself, or a sized number's tag now for its former one.
-    let currentTag (written: string) = formerTags |> Map.tryFind written |> Option.defaultValue written
-
     /// The tags of a collection's description, each with how many element types it has and the collection of them.
     let collectionDescriptions =
         [ "list", 1, (fun (args: Ty list) -> Lists.ofType args.Head)

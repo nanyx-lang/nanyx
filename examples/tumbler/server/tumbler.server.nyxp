@@ -7,5 +7,5 @@ host = (package = "nanyx.http.host", settings = (client = "../client"))
 
 dependencies = [
   (package = "tumbler.shared", from = #path("../shared"))
-  (package = "nanyx.json", from = #version("0.6"))
+  (package = "nanyx.json", from = #version("0.7"))
 ]

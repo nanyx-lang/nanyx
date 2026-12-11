@@ -104,7 +104,7 @@ let private armFinds (tools: TypeMatchTools) (standsFor: Ty) (pattern: Parser.Pr
     | TagPattern(tag, _) ->
         match tools.ExprTypes |> Map.tryFind pattern.Id with
         | Some narrowed -> packagedIn narrowed standsFor Map.empty
-        | None -> if tagOf standsFor = TypeValues.currentTag tag then Some Map.empty else None
+        | None -> if tagOf standsFor = tag then Some Map.empty else None
     | _ -> cannot "this pattern in a match on a type"
 
 /// The pattern a description's payload of the IR type `payloadTy` is matched by, for `pattern`, with what it binds added
@@ -165,7 +165,7 @@ let lower (tools: TypeMatchTools) (scope: Scope) (expr: Expression) (value: Expr
                         | TagPattern(tag, Some payload) ->
                             let inner, vars = payloadPattern tools (payloadOf tag |> Option.defaultValue IrUnit) payload scope.Vars
                             PTag(tag, Some inner), vars
-                        | TagPattern(tag, None) -> PTag(TypeValues.currentTag tag, None), scope.Vars
+                        | TagPattern(tag, None) -> PTag(tag, None), scope.Vars
                         | _ -> PWildcard, scope.Vars
                     { Patterns = [ matched ]; Body = tools.Branch { scope with Vars = vars } body ty }
                 let lowered = chosen |> List.map lowerArm

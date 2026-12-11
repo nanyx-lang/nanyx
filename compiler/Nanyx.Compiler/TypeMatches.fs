@@ -95,11 +95,6 @@ let private wrongPattern (span: SourceSpan) (detail: string) =
     Diagnostics.at DiagnosticCodes.TypeDescriptionPattern span
         $"{detail}: a match on a `Type` is matched by the tags of the type's description, such as `#int`, `#list(elem)` or `#record(r)`, or `else`"
 
-/// The warning for `#written`, a sized number's former tag, at `span`, with the fix that writes `#tag`.
-let private formerTag (span: SourceSpan) (written: string) (tag: string) : Diagnostic =
-    { Diagnostics.at DiagnosticCodes.FormerDescriptionTag span $"'#{written}' is the former tag of '#{tag}', and will be an error: write '#{tag}'" with
-        Fixes = [ { Title = $"Write `#{tag}`"; Edits = [ { Span = span; NewText = $"#{tag}" } ] } ] }
-
 /// What the pattern `pattern`, of the payload of the type `ty`, binds, in `env` and `state`, for the arm whose body is
 /// `armBody`. A payload is matched by a name or `_`, and a map's by two.
 let rec private bindPayload (armBody: Expression) (pattern: Pattern) (ty: Ty) (env: TypeEnv, state: InferState) =
@@ -147,11 +142,7 @@ let infer
                 | ElsePattern -> Ok (None, env, current, true, None)
                 | IdentifierPattern _ ->
                     bindPayload body pattern scrutineeTy (env, current) |> Result.map (fun (env, next) -> None, env, next, true, None)
-                | TagPattern(written, payload) ->
-                    let tag = currentTag written
-                    let current =
-                        if tag = written then current
-                        else { current with FormerTags = formerTag pattern.Span written tag :: current.FormerTags }
+                | TagPattern(tag, payload) ->
                     match caseOf current standsFor tag, payload with
                     | None, _ -> Error [ wrongPattern pattern.Span $"'#{tag}' is not a tag of a type's description" ]
                     | Some ({ Payload = None }, _), Some written ->
