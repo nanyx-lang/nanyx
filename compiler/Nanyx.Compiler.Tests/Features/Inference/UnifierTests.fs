@@ -137,11 +137,17 @@ let ``Constraints in front of a list whose union was put off give what solving t
     Assert.Equal(afresh, onTop)
 
 /// What `vars` resolve to, and the failure if any, when `newer` is unified in front of `older` once `older` is a
-/// checkpoint, and when the same constraints are unified afresh: a copy of `older` is no checkpoint.
+/// checkpoint, and when the same constraints are unified afresh: a copy of `older` is no checkpoint. The rests the
+/// unifier made up are numbered in the order they are written, as which numbers the two solves gave them doesn't show.
 let private onCheckpointAndAfresh (vars: int list) (newer: ConstraintSet) (older: ConstraintSet) =
+    let renumbered (text: string) =
+        let seen = System.Collections.Generic.Dictionary<string, int>()
+        System.Text.RegularExpressions.Regex.Replace(text, @"t1\d{9}", fun m ->
+            if not (seen.ContainsKey m.Value) then seen[m.Value] <- seen.Count
+            $"rest{seen[m.Value]}")
     let shown result =
         match result with
-        | Ok subst -> vars |> List.map (fun id -> Unifier.tyToString (Unifier.apply subst (TyVar (TyVar.ordinary id None)))) |> String.concat "; "
+        | Ok subst -> vars |> List.map (fun id -> Unifier.tyToString (Unifier.apply subst (TyVar (TyVar.ordinary id None)))) |> String.concat "; " |> renumbered
         | Error (message: string, span: SourceSpan) -> $"{message} at {span.Start}"
     Solving.checkpoint older
     shown (Solving.unify (newer @ older)), shown (Solving.unify (newer @ List.map id older))

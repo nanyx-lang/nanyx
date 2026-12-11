@@ -29,9 +29,10 @@ module Solving =
     /// Which constraints given after a solved list can be solved on top of what it solved to.
     type private Extension =
         | AnyAfter
-        /// Those that reach none of these variables (see `reachesVar`), which the constraints it put off to the end reach.
-        /// Solving them all afresh would solve the later constraints before those put off, but as they share no
-        /// variable, which comes first does not show.
+        /// Those that reach none of these variables (see `reachesVar`): those the constraints it put off to the end
+        /// reach, and those an `Assignable` constraint bound where which constraint binds a variable shows (see
+        /// `SolveOrder.Reaching`). Solving them all afresh would solve the later constraints first, but as they share no
+        /// such variable, which comes first does not show.
         | ApartFrom of HashSet<int>
         /// None: the order its own constraints were solved in showed otherwise.
         | NoneAfter
@@ -40,8 +41,8 @@ module Solving =
     let private extensionOf (subst: Subst) (order: SolveOrder) =
         match order with
         | Hidden -> AnyAfter
-        | PutOff putOff ->
-            let reached = HashSet<int>()
+        | Reaching(putOff, assignableBound) ->
+            let reached = HashSet<int>(assignableBound)
             reachesVar subst (fun id -> reached.Add id |> ignore; false) (sides putOff) |> ignore
             ApartFrom reached
         | Shown -> NoneAfter
@@ -196,6 +197,7 @@ module Solving =
                     // The constraints it put off reach nothing the newer ones bind, so they reach the same still.
                     match unifyFrom subst restFrom newer with
                     | Ok (subst, nextRestId, Hidden) -> Ok (subst, nextRestId, extension)
+                    | Ok (subst, nextRestId, (Reaching([], _) as order)) -> Ok (subst, nextRestId, both extension (extensionOf subst order))
                     | _ -> fromCheckpoint ()
                 | _ -> fromCheckpoint ()
             if System.Environment.GetEnvironmentVariable "NYX_SOLVE_CHECK" = "1" then
@@ -208,9 +210,22 @@ module Solving =
                             if o.StartLine >= 4 then eprintfn "  %d:%d-%d  %s  %A  %s" o.StartLine o.StartColumn o.End (tyToString l) k (tyToString r)
                 | Error (_, span, _), Ok _ -> eprintfn "DIVERGE incremental-error fresh-ok at %A" span
                 | Ok (a, _, _), Ok (b, _, _) ->
-                    let vars = varIds constraints Set.empty
-                    let norm s = vars |> Seq.map (fun v -> applySolved s (TyVar (TyVar.ordinary v None)) |> tyToString) |> List.ofSeq
-                    if norm a <> norm b then eprintfn "DIFFTYPES"
+                    let vars = varIds constraints Set.empty |> Set.filter (fun v -> v < firstMadeUpRest)
+                    let norm s =
+                        let names = Dictionary<int, int>()
+                        let rec rename ty =
+                            match ty with
+                            | TyVar v ->
+                                if not (names.ContainsKey v.Id) then names[v.Id] <- names.Count
+                                TyVar { v with Id = names[v.Id]; Name = None; Kind = Ordinary }
+                            | TyUnion items -> TyUnion (items |> List.map rename |> List.sortBy string)
+                            | TyFunc(i, o, c) -> TyFunc(rename i, rename o, c |> List.map rename |> List.sortBy string)
+                            | _ -> Ty.map rename ty
+                        vars |> Seq.map (fun v -> applySolved s (TyVar (TyVar.ordinary v None)) |> rename |> tyToString) |> List.ofSeq
+                    let na, nb = norm a, norm b
+                    if na <> nb then
+                        let i = List.zip na nb |> List.findIndex (fun (x, y) -> x <> y)
+                        eprintfn "DIFFTYPES %s ||| %s" (na[i].Replace("\n", " ")) (nb[i].Replace("\n", " "))
                 | _ -> ()
             if solved.Count >= solvedListsKept then solved.Clear()
             let known =

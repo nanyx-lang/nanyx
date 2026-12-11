@@ -521,6 +521,14 @@ module Unifier =
         |> List.map (fun (name, v) -> v.Id, TyVar { v with Name = Some name })
         |> Map.ofList
 
+    /// The rests made up for a join (see `JoinRest`) in `ty`, each once.
+    let joinRests (ty: Ty) : TyVar list =
+        let rec collect (acc: TyVar list) ty =
+            match ty with
+            | TyVar ({ Kind = JoinRest } as v) -> if acc |> List.exists (fun seen -> seen.Id = v.Id) then acc else v :: acc
+            | _ -> Ty.fold collect acc ty
+        collect [] ty |> List.rev
+
     /// Replaces the type variables the compiler made up in `ty` with primitives that print as their names for a
     /// reader. They are named in the order they appear, through the Greek (`α`, `β`, ...) or Latin (`a`, `b`, ...)
     /// alphabet, skipping names already taken; variables named in an annotation keep their names. A union's rest
@@ -776,14 +784,6 @@ module Unifier =
         | TyAlias(_, _, underlying) -> occurs varId underlying
         | _ -> Ty.exists (occurs varId) ty
 
-    /// The rests made up for a join (see `JoinRest`) in `ty`, each once.
-    let joinRests (ty: Ty) : TyVar list =
-        let rec collect (acc: TyVar list) ty =
-            match ty with
-            | TyVar ({ Kind = JoinRest } as v) -> if acc |> List.exists (fun seen -> seen.Id = v.Id) then acc else v :: acc
-            | _ -> Ty.fold collect acc ty
-        collect [] ty |> List.rev
-
     /// The highest number of a variable in `constraints`, or 0 when they have none.
     let internal highestVarId (constraints: ConstraintSet) =
         let rec maxId ty =
@@ -796,8 +796,11 @@ module Unifier =
     type internal SolveOrder =
         /// It could not.
         | Hidden
-        /// These constraints were put off to the end (see `AssignableLater`).
-        | PutOff of ConstraintSet
+        /// It could to constraints given after them that reach what these constraints put off to the end reach (see
+        /// `AssignableLater`), or reach one of these variables, which an `Assignable` constraint bound to a type that
+        /// another could fit in more than one way: solved first, such a constraint would have bound the variable itself
+        /// (#3974).
+        | Reaching of putOff: ConstraintSet * assignableBound: int list
         /// A rest variable made up before them took more.
         | Shown
 
@@ -811,6 +814,9 @@ module Unifier =
         // for `start`, takes more, or when a constraint is put off to the end (see `AssignableLater`).
         let mutable restTaken = false
         let mutable putOff = []
+        let mutable assignableBound = []
+        // The rests made up for joins (see `openedForVar`).
+        let mutable joinsMade = []
         let madeUpBefore (var: TyVar) = isMadeUpRest var && var.Id < restFrom
         // Widening a union (below) makes up rest variables. They are numbered past every variable in the
         // constraints, and far past where inference numbers its own, so that they are new to both.
@@ -828,10 +834,12 @@ module Unifier =
         // Whether `attempt`, a trial of more solving, succeeds, leaving this solve's state as it was before it: a trial
         // must not show in the order the constraints were solved, nor take the made-up rests the solving goes on with.
         let fitsWithoutEffect (attempt: unit -> Result<'a, 'b>) =
-            let taken, putOffBefore, nextBefore, place = restTaken, putOff, nextRestId, current
+            let taken, putOffBefore, boundBefore, joinsBefore, nextBefore, place = restTaken, putOff, assignableBound, joinsMade, nextRestId, current
             let fits = (attempt ()).IsOk
             restTaken <- taken
             putOff <- putOffBefore
+            assignableBound <- boundBefore
+            joinsMade <- joinsBefore
             nextRestId <- nextBefore
             current <- place
             fits
@@ -841,13 +849,13 @@ module Unifier =
             | TyUnion items, Ok (_, None) -> Some (TyUnion(items @ [ freshRest () ]))
             | TyTag _, Ok (_, None) -> Some (TyUnion [ payload; freshRest () ])
             | _ -> None
-        // A rest made up for a closed tag union given where a variable is expected (see `JoinRest`).
         let freshJoinRest () =
             let var = TyVar { Id = nextRestId; Name = None; Kind = JoinRest }
             nextRestId <- nextRestId + 1
+            joinsMade <- var :: joinsMade
             var
         // `ty`, given where a plain variable is expected, with each closed tag union in it, and in its records' fields
-        // and its tags' payloads, open to more through a rest made up for it. Bound to the variable, it takes what is
+        // and its tags' payloads, open to more through a rest made up for it. Bound to the variable, it takes a union
         // given for the variable later as its join, rather than whichever of the two came first fixing it, so the order
         // the constraints are solved in does not show (#4038).
         let rec openedForVar (ty: Ty) =
@@ -863,6 +871,15 @@ module Unifier =
                 | Ok (_, None) -> TyUnion((items |> List.map openedTag) @ [ freshJoinRest () ])
                 | _ -> ty
             | _ -> ty
+        // Whether a type bound to a variable by an `Assignable` constraint is one another type could be given for in
+        // more than one way, so that which constraint binds the variable shows: one with a function or a nominal type in
+        // it, whose contexts and arguments are fitted rather than made the same.
+        let fitsMoreWays (ty: Ty) =
+            let rec has ty =
+                match ty with
+                | TyFunc _ | TyNominal _ | TyApply _ -> true
+                | _ -> Ty.exists has ty
+            has ty
         // Where to report that none of a union's members could be the type given for it, at the constraint from
         // `origin`, given how trying each one failed, in the order tried. A member is tried against the constraints
         // after it too, so one whose failure is elsewhere fitted here, and what failed is a constraint further on,
@@ -1340,9 +1357,14 @@ module Unifier =
                         | _, TyVar _ when kind = Assignable && holdsBottom l ->
                             putOff <- (left, right, kind, origin) :: putOff
                             loop subst (rest @ [ alike (left, right, AssignableLater, origin) ])
-                        | _, TyVar v when kind = Assignable && isPlainVar v ->
-                            unifyEqual false origin (openedForVar l) r rest
-                        | TyVar _, _
+                        | _, TyVar v when isPlainVar v ->
+                            let joinsBefore = joinsMade
+                            let opened = openedForVar l
+                            if fitsMoreWays l || not (obj.ReferenceEquals(joinsMade, joinsBefore)) then assignableBound <- v.Id :: assignableBound
+                            unifyEqual false origin opened r rest
+                        | TyVar v, _ ->
+                            if isPlainVar v && fitsMoreWays r then assignableBound <- v.Id :: assignableBound
+                            unifyEqual false origin l r rest
                         | _, TyVar _ ->
                             unifyEqual false origin l r rest
                         // A type's arguments may be read in a function's input, so two references to recursive aliases
@@ -1532,10 +1554,10 @@ module Unifier =
         loop start constraints
         |> Result.map (fun subst ->
             let order =
-                match restTaken, putOff with
-                | true, _ -> Shown
-                | false, [] -> Hidden
-                | false, putOff -> PutOff putOff
+                match restTaken, putOff, assignableBound with
+                | true, _, _ -> Shown
+                | false, [], [] -> Hidden
+                | false, putOff, bound -> Reaching(putOff, bound)
             subst, nextRestId, order)
 
     /// `subst` with each variable named in `declared`, the types defs declare, standing for the made-up variable it
