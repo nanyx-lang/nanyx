@@ -776,6 +776,14 @@ module Unifier =
         | TyAlias(_, _, underlying) -> occurs varId underlying
         | _ -> Ty.exists (occurs varId) ty
 
+    /// The rests made up for a join (see `JoinRest`) in `ty`, each once.
+    let joinRests (ty: Ty) : TyVar list =
+        let rec collect (acc: TyVar list) ty =
+            match ty with
+            | TyVar ({ Kind = JoinRest } as v) -> if acc |> List.exists (fun seen -> seen.Id = v.Id) then acc else v :: acc
+            | _ -> Ty.fold collect acc ty
+        collect [] ty |> List.rev
+
     /// The highest number of a variable in `constraints`, or 0 when they have none.
     let internal highestVarId (constraints: ConstraintSet) =
         let rec maxId ty =
@@ -833,18 +841,26 @@ module Unifier =
             | TyUnion items, Ok (_, None) -> Some (TyUnion(items @ [ freshRest () ]))
             | TyTag _, Ok (_, None) -> Some (TyUnion [ payload; freshRest () ])
             | _ -> None
-        // A type given where a plain variable is expected, with each closed tag union in it, and in its records'
-        // fields and its tags' payloads, open to more through a rest made up for it (#4038).
+        // A rest made up for a closed tag union given where a variable is expected (see `JoinRest`).
+        let freshJoinRest () =
+            let var = TyVar { Id = nextRestId; Name = None; Kind = JoinRest }
+            nextRestId <- nextRestId + 1
+            var
+        // `ty`, given where a plain variable is expected, with each closed tag union in it, and in its records' fields
+        // and its tags' payloads, open to more through a rest made up for it. Bound to the variable, it takes what is
+        // given for the variable later as its join, rather than whichever of the two came first fixing it, so the order
+        // the constraints are solved in does not show (#4038).
         let rec openedForVar (ty: Ty) =
+            let openedTag item =
+                match item with
+                | TyTag(name, Some payload) -> TyTag(name, Some (openedForVar payload))
+                | _ -> item
             match ty with
             | TyRecord(fields, order) -> TyRecord(fields |> Map.map (fun _ field -> openedForVar field), order)
-            | TyTag(name, Some payload) -> TyUnion [ TyTag(name, Some (openedForVar payload)); freshRest () ]
-            | TyTag(_, None) -> TyUnion [ ty; freshRest () ]
+            | TyTag _ -> TyUnion [ openedTag ty; freshJoinRest () ]
             | TyUnion items ->
                 match parseTagsOf ty with
-                | Ok (_, None) ->
-                    let items = items |> List.map (function TyTag(name, Some payload) -> TyTag(name, Some (openedForVar payload)) | item -> item)
-                    TyUnion(items @ [ freshRest () ])
+                | Ok (_, None) -> TyUnion((items |> List.map openedTag) @ [ freshJoinRest () ])
                 | _ -> ty
             | _ -> ty
         // Where to report that none of a union's members could be the type given for it, at the constraint from
