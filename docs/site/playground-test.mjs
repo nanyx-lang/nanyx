@@ -654,6 +654,15 @@ const tests = [
         await demoPage.keyboard.press(" ");
         await demoPage.waitForSelector(".ember.flying", { timeout: 10_000 });
       }
+      if (demo.name === "unfold") {
+        // Drawn with its first sample as a tree, a key clicked runs the query of its path, and a mistake typed is shown.
+        await demoPage.waitForSelector(".tree", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Unfold");
+        await demoPage.locator(".tree .key", { hasText: '"name"' }).first().click();
+        await demoPage.locator(".result", { hasText: "Riverside Library" }).waitFor({ timeout: 10_000 });
+        await demoPage.locator(".source").fill('{"a": [1, 2,]}');
+        await demoPage.locator(".status.bad", { hasText: "Line 1, column 13" }).waitFor({ timeout: 10_000 });
+      }
       await demoPage.close();
     }
   }],

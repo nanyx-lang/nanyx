@@ -1,0 +1,320 @@
+--| How Unfold looks: the editor and what it says of the text on the left, and the document as a
+  tree, as the answer to a query, or as text on the right.
+module view
+
+import (
+  document as document & (Stats)
+  nanyx.json/json as json & (Json, JsonError)
+  query as query
+  samples as samples & (Sample)
+)
+
+--| The views of the document on the right.
+export type Tab = #tree | #query | #text
+
+--| What the reader does: edits the text, opens a sample, rewrites the text formatted, minified or
+  with its keys sorted, picks a view, folds or unfolds a part of the tree, or all of it, types a
+  query, or picks a path in the tree, or a suggested query, to run.
+export type Msg =
+  | #edited(string)
+  | #open(Sample)
+  | #format
+  | #minify
+  | #sortKeys
+  | #show(Tab)
+  | #toggle(string)
+  | #unfoldAll
+  | #foldAll
+  | #queried(string)
+  | #ask(string)
+
+--| What the view shows: the text, what it reads as, the view picked, the query, the paths of the
+  parts of the tree that are folded, the queries to suggest, and `revision`, which counts the
+  changes to what the tree and the text show, so that they are drawn again only when it changes.
+export type Model = (
+  source: string
+  parsed: #some(Json) | JsonError
+  tab: Tab
+  query: string
+  folded: Set(string)
+  suggestions: list(string)
+  revision: int
+)
+
+-- The tree --------------------------------------------------------------------------------------
+
+--| A value that isn't an array or an object, as JSON writes it, styled by its kind.
+def leaf: Json -> Html(Msg) = { value ->
+  span([class("value {query.kindOf(value)}")]) { text(json.print(value)) }
+}
+
+--| What a folded array or object shows in place of what is in it.
+def summary: Json -> string = {
+  | #array(items) -> (if items.length == 1 then "[ 1 item ]" else "[ {items.length} items ]")
+  | #object(members) -> (if members.length == 1 then "\{ 1 key }" else "\{ {members.length} keys }")
+  | _ -> ""
+}
+
+--| The label of a member or an element: its key, which runs the query of its path when clicked.
+def labelOf: string, string -> Html(Msg) = { name, path ->
+  span(
+    [class("key"), title("Query {query.pathQuery(path)}"), onClick(#ask(query.pathQuery(path)))]
+  ) {
+    text(name)
+  }
+}
+
+--| The members or elements of a container, each a node at its path below `path`.
+def childrenOf: Json, string, Set(string) -> list(Html(Msg)) = { value, path, folded ->
+  match value
+    | #array(items) ->
+      items \mapIndexed { i, v ->
+        def step = query.indexPath(i)
+        node(labelOf("{i}", path ++ step), v, path ++ step, folded)
+      }
+    | #object(members) ->
+      members \map { (k, v) ->
+        def step = query.fieldPath(k)
+        node(labelOf(json.print(#string(k)), path ++ step), v, path ++ step, folded)
+      }
+    | _ -> []
+}
+
+--| A value of the tree, at `path`, with `label` before it: a leaf on a line of its own, or an
+  array or object, with a toggle that folds it, its brackets and, unfolded, its members or
+  elements below it.
+def node: Html(Msg), Json, string, Set(string) -> Html(Msg) = { label, value, path, folded ->
+  match value
+    | #array(_) | #object(_) ->
+      def isFolded = Set.contains(folded, path)
+      def opening = if value is #array(_) then "[" else "\{"
+      def closing = if value is #array(_) then "]" else "}"
+
+      div([key(path), class("node")]) {
+        div([class("line")]) {
+          button([class("toggle"), onClick(#toggle(path))]) { text(if isFolded then "▸" else "▾") }
+          label
+
+          if isFolded
+            then span([class("summary"), onClick(#toggle(path))]) { text(summary(value)) }
+            else span([class("bracket")]) { text(opening) }
+        }
+
+        if not isFolded then
+          div([class("children")]) {
+            children(childrenOf(value, path, folded))
+          }
+
+        if not isFolded
+          then div([class("line closing")]) { span([class("bracket")]) { text(closing) } }
+      }
+    | _ ->
+      div([key(path), class("node")]) {
+        div([class("line")]) {
+          span([class("spacer")]) { }
+          label
+          leaf(value)
+        }
+      }
+}
+
+--| The document as a tree, drawn again only when the revision changes.
+def treeView: Model, Json -> Html(Msg) = { model, value ->
+  div([class("pane-body")]) {
+    div([class("tools")]) {
+      button([onClick(#unfoldAll)]) { text("Unfold all") }
+      button([onClick(#foldAll)]) { text("Fold all") }
+      span([class("hint")]) { text("Click a key to query its path") }
+    }
+
+    lazy(
+      key = "tree-{model.revision}"
+      render = {
+        div([class("tree")]) {
+          node(span([class("key root")]) { text("document") }, value, "", model.folded)
+        }
+      }
+    )
+  }
+}
+
+-- The query -------------------------------------------------------------------------------------
+
+--| What `model`'s query gives for `value`: each value, or why the query can't be read or run.
+def answerView: Model, Json -> Html(Msg) = { model, value ->
+  match query.parse(model.query)
+    | #badQuery(at, message) ->
+      div([class("problem")]) {
+        pre([class("pointer")]) { text("{model.query}\n{string.repeat(" ", at)}^") }
+        p([]) { text(message) }
+      }
+    | #some(steps) ->
+      match query.run(steps, value)
+        | #failed(why) -> div([class("problem")]) { p([]) { text(why) } }
+        | #some(values) ->
+          div([class("results")]) {
+            p([class("count")]) {
+              text(if values.length == 1 then "1 result" else "{values.length} results")
+            }
+
+            for values | v -> pre([class("result")]) { text(json.printPretty(v, indent = 2)) }
+          }
+}
+
+--| The query box, the suggested queries, a line on the language, and the answer.
+def queryView: Model, Json -> Html(Msg) = { model, doc ->
+  div([class("pane-body")]) {
+    input(
+      [
+        class("query")
+        value(model.query)
+        placeholder(".books[] | select(.year > 1900) | .title")
+        property("spellcheck", "false")
+        onInput { q -> #queried(q) }
+      ]
+    )
+
+    div([class("suggestions")]) {
+      for model.suggestions | s -> button([class("chip"), onClick(#ask(s))]) { code([]) { text(s) }
+      }
+    }
+
+    p([class("hint")]) {
+      text("Paths: .key  [0]  [-1]  []  [\"any key\"]  · Steps joined by | · ")
+
+      text(
+        "Functions: {string.join(query.functions, " ")} map(…) select(… == …) sortBy(…) has(\"…\")"
+      )
+    }
+
+    answerView(model, doc)
+  }
+}
+
+-- The editor ------------------------------------------------------------------------------------
+
+--| What the text reads as: the counts of its values, or the line its mistake is on, with a caret
+  under where, and why.
+def statusView: Model -> Html(Msg) = { model ->
+  match model.parsed
+    | #some(value) ->
+      def s = document.statsOf(value)
+
+      div([class("status ok")]) {
+        span([class("badge")]) { text("✓ Valid JSON") }
+
+        span([]) {
+          text(
+            "{Stats.total(
+              s
+            )} values · {s.objects} objects · {s.arrays} arrays · {s.strings} strings · {s.numbers} numbers · depth {s.depth}"
+          )
+        }
+      }
+    | #invalidJson(position, line, column, message) ->
+      div([class("status bad")]) {
+        span([class("badge")]) { text("✗ Line {line}, column {column}") }
+        span([]) { text(message) }
+
+        pre([class("pointer")]) {
+          text("{document.lineOf(model.source, line)}\n{string.repeat(" ", column - 1)}^")
+        }
+
+        span([class("offset")]) { text("at byte {position}") }
+      }
+}
+
+--| The samples, the editor, the buttons that rewrite its text, and what the text reads as.
+def editorView: Model -> Html(Msg) = { model ->
+  def valid = model.parsed is #some(_)
+
+  section([class("pane editor")]) {
+    div([class("pane-head")]) {
+      h2([]) { text("JSON") }
+
+      div([class("tools")]) {
+        button([onClick(#format), disabled(not valid)]) { text("Format") }
+        button([onClick(#minify), disabled(not valid)]) { text("Minify") }
+        button([onClick(#sortKeys), disabled(not valid)]) { text("Sort keys") }
+      }
+    }
+
+    element(
+      "textarea"
+      [
+        class("source")
+        value(model.source)
+        property("spellcheck", "false")
+        onInput { text -> #edited(text) }
+      ]
+      []
+    )
+
+    statusView(model)
+  }
+}
+
+--| The tabs over the right-hand pane.
+def tabs: Tab -> Html(Msg) = { current ->
+  def tab = { t, name ->
+    button([class(if t == current then "tab on" else "tab"), onClick(#show(t))]) { text(name) }
+  }
+
+  nav([class("tabs")]) {
+    tab(#tree, "Tree")
+    tab(#query, "Query")
+    tab(#text, "Formatted")
+  }
+}
+
+--| The right-hand pane: the view picked, or, while the text isn't JSON, a word on what to do.
+def outputView: Model -> Html(Msg) = { model ->
+  section([class("pane output")]) {
+    div([class("pane-head")]) { tabs(model.tab) }
+
+    match model.parsed
+      | #invalidJson(_) ->
+        div([class("pane-body empty")]) { p([]) { text(
+              "Fix the mistake on the left to see the document."
+            )
+          }
+        }
+      | #some(value) ->
+        match model.tab
+          | #tree -> treeView(model, value)
+          | #query -> queryView(model, value)
+          | #text ->
+            lazy(
+              key = "text-{model.revision}"
+              render = {
+                div([class("pane-body")]) { pre([class("formatted")]) { text(
+                      json.printPretty(value, indent = 2)
+                    )
+                  }
+                }
+              }
+            )
+  }
+}
+
+--| The whole page: the title and the samples, and the two panes.
+export def view: Model -> Html(Msg) = { model ->
+  div([class("app")]) {
+    header([class("top")]) {
+      h1([]) {
+        text("Unfold")
+        span([class("tagline")]) { text("a JSON playground, written in Nanyx") }
+      }
+
+      div([class("samples")]) {
+        span([]) { text("Samples:") }
+        for samples.samples | s -> button([onClick(#open(s))]) { text(s.name) }
+      }
+    }
+
+    div([class("panes")]) {
+      editorView(model)
+      outputView(model)
+    }
+  }
+}

@@ -70,6 +70,14 @@ export const demos = [
       "A block breaker: slide a brazier to bounce an ember up into a frozen wall and melt it, block by block, through " +
       "four walls of thicker ice. The arrows or A and D slide it, and on a phone, a pad to hold.",
   },
+  {
+    name: "unfold",
+    package: "examples/unfold",
+    title: "Unfold",
+    description:
+      "A JSON playground: paste or type JSON and see where it goes wrong as you type, fold it as a tree, format, " +
+      "minify or sort it, and ask it questions in a small query language, `.books[] | select(.year > 1900) | .title`.",
+  },
 ];
 
 /** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */

@@ -1,0 +1,120 @@
+--| What Unfold reads from a document: counts of its values, its keys sorted, the paths of its
+  arrays and objects, and the line of the text a mistake is on.
+module document
+
+import (
+  nanyx.json/json as json & (Json)
+  query as query
+)
+
+--| How many values a document holds, of each kind, and how deeply its arrays and objects nest.
+export type Stats = (
+  objects: int
+  arrays: int
+  strings: int
+  numbers: int
+  booleans: int
+  nulls: int
+  depth: int
+)
+
+--| No values at all.
+def none: Stats = Stats(
+  objects = 0
+  arrays = 0
+  strings = 0
+  numbers = 0
+  booleans = 0
+  nulls = 0
+  depth = 0
+)
+
+--| `a` and `b` together, the deeper of their depths.
+def plus: Stats, Stats -> Stats = { a, b ->
+  Stats(
+    objects = a.objects + b.objects
+    arrays = a.arrays + b.arrays
+    strings = a.strings + b.strings
+    numbers = a.numbers + b.numbers
+    booleans = a.booleans + b.booleans
+    nulls = a.nulls + b.nulls
+    depth = if a.depth > b.depth then a.depth else b.depth
+  )
+}
+
+--| The stats of `values`, each a level below the array or object that holds them.
+def statsOfAll: list(Json) -> Stats = { values ->
+  def inner = values \fold(none) { total, v -> plus(total, statsOf(v)) }
+  inner with (depth = inner.depth + 1)
+}
+
+--| The stats of `value` and everything in it.
+export def statsOf: Json -> Stats = {
+  | #null -> none with (nulls = 1)
+  | #bool(_) -> none with (booleans = 1)
+  | #number(_) -> none with (numbers = 1)
+  | #string(_) -> none with (strings = 1)
+  | #array(items) -> statsOfAll(items) \plus(none with (arrays = 1))
+  | #object(members) -> statsOfAll(members \map { (_, v) -> v }) \plus(none with (objects = 1))
+}
+
+--| How many values `stats` counts, of every kind.
+export def Stats.total: Stats -> int = { s ->
+  s.objects + s.arrays + s.strings + s.numbers + s.booleans + s.nulls
+}
+
+--| `value` with the members of each of its objects sorted by key, at every depth.
+export def sortKeys: Json -> Json = {
+  | #array(items) -> #array(items \map(sortKeys))
+  | #object(members) ->
+    def sorted = members \sortWith { (a, _), (b, _) -> string.compare(a, b) }
+    #object(sorted \map { (k, v) -> (k, sortKeys(v)) })
+  | other -> other
+}
+
+--| The paths of the arrays and objects in `value`, which is at `path`, but not `value` itself: what
+  the tree collapses to show only the top level.
+export def innerPaths: Json, string -> list(string) = { value, path ->
+  def each = { step, v ->
+    match v
+      | #array(_) | #object(_) -> [path ++ step, ...innerPaths(v, path ++ step)]
+      | _ -> []
+  }
+
+  match value
+    | #array(items) -> items \mapIndexed { i, v -> each(query.indexPath(i), v) } \flatten
+    | #object(members) -> members \flatMap { (k, v) -> each(query.fieldPath(k), v) }
+    | _ -> []
+}
+
+--| Line `line` of `text`, counting from 1, or nothing past its end.
+export def lineOf: string, int -> string = { text, line ->
+  list.at(string.lines(text), line - 1) ?? ""
+}
+
+@test
+def `stats count each kind of value, and how deep they nest` = {
+  def stats = statsOf(
+    json.parse('{"a": [1, 2, {"b": null}], "c": "x", "d": true}') \orCrash("JSON")
+  )
+
+  assert(
+    stats ==
+      Stats(objects = 2, arrays = 1, strings = 1, numbers = 2, booleans = 1, nulls = 1, depth = 3)
+  )
+
+  assert(Stats.total(stats) == 8)
+  assert(statsOf(#number(1.0)).depth == 0)
+}
+
+@test
+def `sorting keys sorts every object, and leaves arrays in order` = {
+  def sorted = sortKeys(json.parse('{"b": [{"z": 1, "y": 2}, 3], "a": 1}') \orCrash("JSON"))
+  assert(json.print(sorted) == '{"a":1,"b":[{"y":2,"z":1},3]}')
+}
+
+@test
+def `the inner paths are those of each array and object below the top` = {
+  def value = json.parse('{"a": [1, {"b": []}], "two words": {}, "c": 3}') \orCrash("JSON")
+  assert(innerPaths(value, "") == [".a", ".a[1]", ".a[1].b", "[\"two words\"]"])
+}
