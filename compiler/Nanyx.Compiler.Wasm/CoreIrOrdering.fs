@@ -7,9 +7,12 @@
 /// inside a tuple, or a list the operator's type did not show was one where it is written, that a function requiring
 /// `Ord(a)` orders by its structure rather than through the instance (see the equality design page's `What is
 /// implemented`): it is then ordered field by field, in the order the fields are stored. Tags reach here only through
-/// the prelude's `__compare`, which orders the keys of a map whose hashes are the same (`keyOrder` in
+/// the prelude's `__compare`, which orders the keys of a map whose hashes are the same (`placedEntry` in
 /// `prelude-maps.nyx`): they are ordered by their numbers, then by their payloads, a recursive type as what it is
-/// made of, and an array, inside the store of a map that is a key, element by element. A tag's number is the program's own, so that order is the same throughout a run but not from one program to
+/// made of, and an array, inside the store of a map that is a key, element by element. Two functions are equal, so
+/// that a key that holds one, as a `Lazy` does, can share a bucket: its type has an `==` of its own, so its map is
+/// compared by the order-free `==` the compiler derives, which doesn't read a bucket's order. A tag's number is the
+/// program's own, so that order is the same throughout a run but not from one program to
 /// another: nothing may rely on it beyond a run. An ordering function only reads its operands: it borrows them, as
 /// every runtime helper does.
 module Transpiler.Wasm.CoreIrOrdering
@@ -214,7 +217,11 @@ let private compareBody (tagId: string -> int option) (ty: IrType) : string list
           "end"
           yield! comparePayloads
           "i32.const 0" ]
-    | IrFunction _
+    | IrFunction _ ->
+        // A function has no order, and only a bucket's order reaches one: a key that holds a function has an `==`
+        // of its own, so its map is compared by the order-free `==` the compiler derives, and two functions are
+        // equal here.
+        [], [ "i32.const 0" ]
     | IrBox
     | IrError
     | IrRecursive _

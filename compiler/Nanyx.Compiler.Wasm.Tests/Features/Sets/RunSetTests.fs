@@ -149,3 +149,37 @@ let ``Run - Set.find and Set.selectOne give an element that passes, or #notFound
           """println(s \Set.selectOne { n -> if n > 10 then yield n })""" ]
     |> runSource
     |> assertRan "#some(8)\n#notFound\n#some(16)\n#notFound\n"
+[<Fact>]
+let ``Run - a set of a type that holds a function and has its own equality and hash`` () =
+    // Issue #4020: the order a bucket keeps its keys in met the function and stopped with NYX0302.
+    program
+        [ "type Box = private (f: () -> int)"
+          "def Box.compare: Box, Box -> #less | #equal | #greater = { a, b -> int.compare(a.f(), b.f()) }"
+          "def Box.`==`: Box, Box -> bool = { a, b -> a.f() == b.f() }"
+          "def Box.hash: Box -> int = { b -> b.f() }"
+          "type Clash = private (f: () -> int)"
+          "def Clash.`==`: Clash, Clash -> bool = { a, b -> a.f() == b.f() }"
+          "def Clash.hash: Clash -> int = { _ -> 0 }" ]
+        [ """println("{Set.fromList([Box(f = { 2 }), Box(f = { 1 })]) \length}")"""
+          // Every key's hash is the same, so they share one bucket.
+          """def clashes = Set.fromList([Clash(f = { 1 }), Clash(f = { 2 }), Clash(f = { 1 }), Clash(f = { 3 })])"""
+          """println("{Set.length(clashes)}")"""
+          """println(show(Set.contains(clashes, Clash(f = { 2 }))))"""
+          """println(show(Set.fromList([Clash(f = { 1 }), Clash(f = { 2 })]) == Set.fromList([Clash(f = { 2 }), Clash(f = { 1 })])))""" ]
+    |> runSource
+    |> assertRan "2\n3\nT\nT\n"
+
+[<Fact>]
+let ``Run - a set of a type that holds a Lazy and has its own equality and hash`` () =
+    // Issue #4020: a lazy value holds a function until it is read.
+    program
+        [ "type Cell = private (n: int, l: Lazy(int))"
+          "def Cell.`==`: Cell, Cell -> bool = { a, b -> a.n == b.n }"
+          "def Cell.hash: Cell -> int = { _ -> 0 }"
+          "def cell = { n -> Cell(n = n, l = lazy({ n * 10 })) }" ]
+        [ "def cells = Set.fromList([cell(1), cell(2), cell(1), cell(3)])"
+          """println("{Set.length(cells)}")"""
+          """println(show(Set.contains(cells, cell(3))))"""
+          """println(show(Set.remove(cells, cell(2)) \contains(cell(2))))""" ]
+    |> runSource
+    |> assertRan "3\nT\nF\n"

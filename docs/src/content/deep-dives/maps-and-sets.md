@@ -53,8 +53,12 @@ the official linter's [`duplicateItems`](../standard-tools/official-linter#item-
   or by `Map.filter`, is that bucket in the node above instead. The
   keys in a bucket are in the compiler's own order of their structure, which the backend has for every type
   a key can be (`CoreIrOrdering.fs`): tags by their numbers and then their payloads, and a recursive type as what it is
-  made of, though neither has an `Ord`, so `<` on them is still an error. So the same keys make the same trie however
-  they were added and removed, and its walk gives them in one order: by the lowest five bits of their hashes, then the
+  made of, though neither has an `Ord`, so `<` on them is still an error. Two functions are equal in it, so a key
+  that holds one, as a `Lazy` does, can share a bucket; it ignores the key's own `compare`. Such a key's type has an
+  `==` of its own, since the compiler's can't compare functions, so its map is compared by the derived `==`, which
+  reads the entries in any order ([#4020](https://github.com/nanyx-lang/nanyx/issues/4020)). So the same keys make the
+  same trie however they were added and removed, but for keys that hash alike and differ only in their functions, which
+  stay in the order they were added. Its walk gives the keys in one order: by the lowest five bits of their hashes, then the
   five above those, and so on. That order is not one a program can rely on, and the docs call it unspecified. A tag's
   number, and so its hash too, is the program's own: the order is the same throughout a run, but not from one program to
   another, and nothing may rely on it beyond a run.
