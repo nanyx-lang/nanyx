@@ -1,0 +1,291 @@
+/* Thaw: a wall of ice on a winter night, drawn with plain elements. The game places the blocks, the brazier and the
+   ember with `translate`, from the field's top left corner; each is a box of the size the rules give it. */
+
+:root {
+  --night: #0b1330;
+  --night-low: #1a1640;
+  --frost: #cfe8ff;
+  --ice-deep: #4f8fd6;
+  --ice-mid: #86bdf0;
+  --ice-thin: #c7e6ff;
+  --iron: #3b3845;
+  --iron-edge: #5b5666;
+  --ember: #ffb347;
+  --ember-hot: #fff1c9;
+  --ember-dark: #e0531f;
+  --text: #eaf2ff;
+  --muted: #9cb2d8;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #060a1c;
+  color: var(--text);
+  font-family: ui-rounded, "Segoe UI", system-ui, sans-serif;
+}
+
+.thaw {
+  width: 480px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 4px 8px;
+  font-family: ui-monospace, "Cascadia Mono", monospace;
+  letter-spacing: 0.08em;
+}
+
+.title {
+  color: var(--ember);
+  font-weight: 700;
+}
+
+.scores {
+  color: var(--muted);
+  white-space: pre;
+}
+
+/* The embers left: one spark for each, dark once spent. */
+.embers {
+  display: flex;
+  gap: 6px;
+}
+
+.spark {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #2a2c44;
+}
+
+.spark.lit {
+  background: radial-gradient(circle at 40% 35%, var(--ember-hot), var(--ember) 50%, var(--ember-dark));
+  box-shadow: 0 0 8px rgba(255, 160, 60, 0.7);
+}
+
+.field {
+  position: relative;
+  width: 480px;
+  height: 560px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--night) 0%, var(--night-low) 70%, #2a1a2e 100%);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* Stars, and a rime of frost around the edge. */
+.frost {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.7) 0 1px, transparent 1.5px),
+    radial-gradient(circle, rgba(200, 225, 255, 0.5) 0 1px, transparent 1.5px);
+  background-size: 97px 89px, 61px 53px;
+  background-position: 13px 7px, 41px 29px;
+  box-shadow: inset 0 0 40px rgba(207, 232, 255, 0.25);
+  pointer-events: none;
+}
+
+.wall {
+  position: absolute;
+  inset: 0;
+}
+
+.block,
+.brazier,
+.ember {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* A block of ice, 40px by 18px: the thicker, the deeper its blue and the more it shines. */
+.block {
+  width: 40px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  animation: settle 0.25s ease-out;
+}
+
+.ice-3 {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0 18%, transparent 30%),
+    linear-gradient(180deg, var(--ice-mid), var(--ice-deep));
+  box-shadow: inset 0 -3px 0 rgba(20, 50, 110, 0.45), 0 0 6px rgba(120, 180, 255, 0.35);
+}
+
+/* Thinner ice, cracked. */
+.ice-2 {
+  background:
+    linear-gradient(115deg, transparent 0 46%, rgba(255, 255, 255, 0.8) 47% 50%, transparent 51%),
+    linear-gradient(60deg, transparent 0 70%, rgba(255, 255, 255, 0.6) 71% 73%, transparent 74%),
+    linear-gradient(180deg, var(--ice-thin), var(--ice-mid));
+  box-shadow: inset 0 -2px 0 rgba(40, 80, 140, 0.35);
+}
+
+/* Frost, nearly melted. */
+.ice-1 {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.9) 0 1px, transparent 1.5px),
+    linear-gradient(180deg, rgba(240, 250, 255, 0.7), rgba(200, 228, 250, 0.4));
+  background-size: 7px 6px, 100% 100%;
+  border: 1px dashed rgba(255, 255, 255, 0.8);
+}
+
+@keyframes settle {
+  from {
+    filter: brightness(1.8);
+  }
+}
+
+/* The brazier, 84px by 14px: an iron trough with coals glowing in it. */
+.brazier {
+  width: 84px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 3px 3px 10px 10px;
+  border: 2px solid var(--iron-edge);
+  background: var(--iron);
+  box-shadow: 0 -6px 18px rgba(255, 140, 40, 0.45);
+}
+
+.coals {
+  position: absolute;
+  inset: 1px 4px auto;
+  height: 5px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(90deg, var(--ember) 0 6px, var(--ember-dark) 6px 9px);
+  animation: glow 0.9s ease-in-out infinite alternate;
+}
+
+.brazier.out {
+  box-shadow: none;
+}
+
+.brazier.out .coals {
+  background: #4a4250;
+  animation: none;
+}
+
+@keyframes glow {
+  to {
+    filter: brightness(1.35);
+  }
+}
+
+/* The ember, 14px across. */
+.ember {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, var(--ember-hot), var(--ember) 45%, var(--ember-dark));
+  box-shadow: 0 0 12px 3px rgba(255, 150, 50, 0.7);
+}
+
+.ember.flying {
+  box-shadow: 0 0 18px 5px rgba(255, 150, 50, 0.75);
+}
+
+.banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  pointer-events: none;
+}
+
+.banner.full {
+  inset: 0;
+  padding: 170px 40px 0;
+  background: rgba(6, 10, 28, 0.65);
+}
+
+/* Between serves: which wall this is, low on the field, clear of the blocks. */
+.banner.hint {
+  top: 380px;
+}
+
+.banner h1 {
+  margin: 0 0 10px;
+  font-size: 1.8rem;
+  color: var(--frost);
+  text-shadow: 0 0 14px rgba(160, 210, 255, 0.6);
+}
+
+.banner.hint h1 {
+  font-size: 1.2rem;
+}
+
+.banner p {
+  margin: 6px 0;
+  color: var(--muted);
+}
+
+/* The pad, for phones: hold an arrow to slide; the middle serves, and the pause beside it. */
+.pad {
+  display: none;
+  grid-template-columns: 1fr 1fr 64px 1fr;
+  grid-template-areas: "left serve pause right";
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.pad button {
+  height: 60px;
+  border: 2px solid var(--iron-edge);
+  border-radius: 12px;
+  background: var(--iron);
+  color: var(--ember);
+  font-size: 1.4rem;
+  touch-action: none;
+}
+
+.pad button:active {
+  background: #5a3a2a;
+}
+
+.pad-left {
+  grid-area: left;
+}
+
+.pad-serve {
+  grid-area: serve;
+}
+
+.pad-pause {
+  grid-area: pause;
+  font-size: 0.9rem !important;
+}
+
+.pad-right {
+  grid-area: right;
+}
+
+@media (pointer: coarse) {
+  .pad {
+    display: grid;
+  }
+}
+
+/* On a narrow screen the whole game is drawn smaller, field and all. */
+@media (max-width: 500px) {
+  .thaw {
+    zoom: 0.78;
+  }
+}
+
+@media (max-width: 380px) {
+  .thaw {
+    zoom: 0.68;
+  }
+}

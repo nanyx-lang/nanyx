@@ -1,0 +1,69 @@
+--| Thaw, a wall of ice melted by an ember bounced off a brazier, for the browser host. The rules
+  are in `game`, the walls in `levels` and the drawing in `view`; here the game is driven by the
+  controls held and by a tick each frame, which `later` sends while the game is being played.
+module main
+
+import (
+  game
+  view
+)
+
+--| The model: the game, and the clock's time at its last tick, which the next measures from.
+type Model = (game: Game, last: Time(int))
+
+--| `game` after `msg`, a player's: a control pressed or let go, a serve, or a pause.
+def played: Game, Msg -> Game = { game, msg ->
+  match msg
+    | #press(control) -> Game.press(game, control)
+    | #release(control) -> Game.release(game, control)
+    | #serve -> Game.serve(game)
+    | #pause -> Game.togglePause(game)
+    | _ -> game
+}
+
+--| Asks for the tick of `run` a frame from now.
+def tickOf: [Async, Clock, Later(Msg)] int -> () = { run ->
+  later(
+    {
+      sleep(16ms)
+      #tick(run)
+    }
+  )
+}
+
+--| What a message does: a tick of the game's current run steps it on by the time since the last;
+  a tick of an earlier run, from before a pause or a new game, is dropped; and a player's message
+  changes the game. Whenever the game is left being played, the next tick is asked for: after a
+  tick of the run, or when the message started a new run.
+def update: [Async, Clock, Later(Msg)] Model, Msg -> Model = { model, msg ->
+  def now = ticks()
+
+  def next =
+    match msg
+      | #tick(run) ->
+        if run != model.game.run
+          then model
+          else Model(game = Game.step(model.game, now - model.last), last = now)
+      | _ ->
+        def game = played(model.game, msg)
+
+        if game.run != model.game.run
+          then Model(game = game, last = now)
+          else model with (game = game)
+
+  def continues =
+    match msg
+      | #tick(run) -> run == model.game.run
+      | _ -> next.game.run != model.game.run
+
+  if continues and Game.ticking(next.game) then tickOf(next.game.run)
+
+  next
+}
+
+@entry
+def main = (
+  init = Model(game = Game.new(0), last = 0ms)
+  update = update
+  view = { model -> view(model.game) }
+)

@@ -449,6 +449,8 @@ two keys. In a scene of 1,000 walls under one key, with a camera and three sprit
 471 bytes rather than 133 KB, and the page takes 0.14 ms rather than 0.92 to draw it.
 [`examples/overdue`](https://github.com/nanyx-lang/nanyx/tree/main/examples/overdue), a first-person walk through a
 library drawn so, keeps its shelves, its books and its on-screen pad in three lazy parts.
+[`examples/thaw`](https://github.com/nanyx-lang/nanyx/tree/main/examples/thaw), a block breaker, keys its wall by the
+score, which changes exactly when a block is hit, so the wall is drawn again only then.
 
 ## Effects in `update`
 

@@ -62,6 +62,14 @@ export const demos = [
       "A walk through a library at closing time, drawn in 3D with CSS: find the eight stray books and bring them back " +
       "to the returns desk before the doors lock. WASD and the arrows walk and turn, and on a phone, a pad to hold.",
   },
+  {
+    name: "thaw",
+    package: "examples/thaw",
+    title: "Thaw",
+    description:
+      "A block breaker: slide a brazier to bounce an ember up into a frozen wall and melt it, block by block, through " +
+      "four walls of thicker ice. The arrows or A and D slide it, and on a phone, a pad to hold.",
+  },
 ];
 
 /** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */
