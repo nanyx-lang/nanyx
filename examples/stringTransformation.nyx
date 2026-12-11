@@ -1,4 +1,4 @@
-::install nanyx.regex 0.1.5
+::install nanyx.regex 0.2.0
 
 module casing
 
