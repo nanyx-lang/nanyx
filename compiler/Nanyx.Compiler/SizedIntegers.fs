@@ -27,7 +27,7 @@ module SizedInteger =
         | SizedInteger.UInt32 -> "UInt32"
         | SizedInteger.UInt64 -> "UInt64"
 
-    /// The name the type had before #3894, which is a warning with a fix that writes `name` (see `BuiltinTypeNames`).
+    /// The name the type had before #3894, which is an error with a fix that writes `name` (see `BuiltinTypeNames`).
     let formerName (integer: SizedInteger) =
         match integer with
         | SizedInteger.Int8 -> "I8"
@@ -79,7 +79,7 @@ module SizedInteger =
 module Float32 =
     let name = "Float32"
 
-    /// The name the type had before #3894, which is a warning with a fix that writes `name` (see `BuiltinTypeNames`).
+    /// The name the type had before #3894, which is an error with a fix that writes `name` (see `BuiltinTypeNames`).
     let formerName = "F32"
 
     let ty = TyPrimitive name
@@ -114,17 +114,11 @@ module SizedNumber =
     let isName (typeName: string) = typeName = Float32.name || (SizedInteger.tryOfName typeName).IsSome
 
     /// Each name a sized number type had before #3894, `I32` or `F64`, and the name it has now, `Int32` or `Float64`. A
-    /// former name is a warning with a fix that writes the new one (see `BuiltinTypeNames`).
+    /// former name is an error with a fix that writes the new one (see `BuiltinTypeNames`).
     let formerNames : (string * string) list =
         (SizedInteger.all |> List.map (fun integer -> SizedInteger.formerName integer, SizedInteger.name integer))
         @ [ "I64", WideNumberNames.int64; Float32.formerName, Float32.name; "F64", WideNumberNames.float64 ]
 
-    /// Each former name of a conversion to a sized number, `toI8`, and its name now, `toInt8`: a conversion is named after
-    /// the type it converts to (`int.toInt8`). A former name, called on `int`, `float` or a sized number, is a warning
-    /// with a fix that writes the new one (see `BuiltinTypeNames`).
-    let formerConversionNames : (string * string) list =
-        (SizedInteger.all |> List.map (fun integer -> "to" + SizedInteger.formerName integer, "to" + SizedInteger.name integer))
-        @ [ "to" + Float32.formerName, "to" + Float32.name ]
 
 /// Matches the types of the sized numbers.
 [<AutoOpen>]

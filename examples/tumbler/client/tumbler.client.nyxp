@@ -10,7 +10,7 @@ host = (
 
 dependencies = [
   (package = "tumbler.shared", from = #path("../shared"))
-  (package = "nanyx.json", from = #version("0.5"))
+  (package = "nanyx.json", from = #version("0.6"))
   (package = "nanyx.http")
 ]
 

@@ -1268,7 +1268,10 @@ To fix it, rename or remove one of the definitions.
 # NYX0114: Not a built-in type
 
 A type is written `Int`, `Float`, `Bool`, `Char` or `String`, or `unit` or `Unit`. Those are not types: the built-in types
-are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), and the type of `()` is written `()`. An editor offers to write the right name.
+are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), and the type of `()` is written `()`. Or a type is
+written by a name it once had: a [sized number](../advanced/sized-numbers) by `I8` to `U64`, `F32` or `F64` rather than
+`Int8` to `UInt64`, `Float32` or `Float64`, or a map or a set by `map` or `set`, in a type or before a dot, rather than
+`Map` or `Set`. An editor offers to write the right name.
 
 ```nanyx
 def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: write 'int'
@@ -1278,7 +1281,16 @@ def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: w
 def nothing: unit -> int = { _ -> 0 }  -- error NYX0114: The type of `()` is written '()', not 'unit'
 ```
 
-To fix it, write the type in lower case, or write `()`.
+```nanyx
+def small: U8 = 200  -- error NYX0114: 'U8' is the former name of 'UInt8': write 'UInt8'
+```
+
+```nanyx
+def seen: set(int) = []  -- error NYX0114: 'set' is the former name of 'Set': write 'Set'
+```
+
+To fix it, write the type in lower case, write `()`, or write the type's name now. A value named `map` or `set`, as a
+parameter can be, is the value, and isn't reported.
 
 # NYX0115: Initialisation cycle
 
@@ -3447,32 +3459,6 @@ def ones = {
 
 To fix it, make the recursion go through a function, as a function that makes the next lazy value, or use a
 [`seq`](../deep-dives/lazy-sequences), whose tails are functions. A lazy value that reads another lazy value is fine.
-
-# NYX0338: Sized number type written by its former name
-
-A warning, not an error: the build goes on. A [sized number](../advanced/sized-numbers) type is written by the name it
-had before it was spelled out, `I8` to `U64`, `F32` or `F64`, rather than `Int8` to `UInt64`, `Float32` or `Float64`,
-or a conversion to one is called by its former name, `int.toI8` rather than `int.toInt8`. The former names will be
-errors in a later release.
-
-```nanyx
-def small: U8 = 200 -- warning NYX0338: 'U8' is the former name of 'UInt8', and will be an error: write 'UInt8'
-```
-
-To fix it, write the type's name, which the warning's fix does.
-
-# NYX0339: Map or set type written by its former name
-
-A warning, not an error: the build goes on. A type is written `map` or `set`, in a type or before a dot, as in
-`map.fromList`, rather than `Map(k, v)` or `Set(a)`, whose functions are attached to `Map` and `Set`. The lowercase
-names still mean the types, so that packages published with them keep compiling, and will be errors in a later release.
-
-```nanyx
-def seen: set(int) = [] -- warning NYX0339: 'set' is the former name of 'Set', and will be an error: write 'Set'
-```
-
-To fix it, write `Map` or `Set`, which the warning's fix does. A value named `map` or `set`, as a parameter can be, is
-the value, and isn't reported.
 
 # NYX0340: Statement whose type isn't known where a block collects it
 

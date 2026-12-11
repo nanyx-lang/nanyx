@@ -23,11 +23,11 @@ strings build with fewer allocations, matches test their arms with less code, an
   the compiler prints them so. `int` is still `Int64` and `float` still `Float64`, and the conversions follow the
   names: `int.toInt8`, `Int32.toInt`, `float.toFloat32`. The former names, `I8` … `U64`, `F32`, `F64` and
   `int.toI8`, still compile, with the warning
-  [`NYX0338`](../standard-tools/errors#nyx0338-sized-number-type-written-by-its-former-name) and a fix that writes the
+  `NYX0338` and a fix that writes the
   new name. They will be errors in a later release ([Sized numbers](../advanced/sized-numbers)).
 - The map and set types are written `Map(k, v)` and `Set(a)`, and their functions are `Map.fromList`, `Set.insert` and
   the rest. `map` and `set` as a type's name still work, with the warning
-  [`NYX0339`](../standard-tools/errors#nyx0339-map-or-set-type-written-by-its-former-name) and a fix that writes `Map`
+  `NYX0339` and a fix that writes `Map`
   or `Set` ([Built-in type names](../tour/types#built-in-type-names)).
 - A function can build a square-bracket literal of a type variable by requiring the new prelude context
   `FromArray(c)`, so generic code can build whichever collection it is called at

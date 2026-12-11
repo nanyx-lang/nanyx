@@ -179,7 +179,7 @@ whose every connection is answered by a Redis kept in memory, starting empty, so
 same works in a script:
 
 ```nanyx
-::install nanyx.redis 0.1.2
+::install nanyx.redis 0.2.0
 
 import (
   nanyx.redis/fake as fake
