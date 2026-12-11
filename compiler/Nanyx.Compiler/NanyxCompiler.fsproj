@@ -31,6 +31,7 @@
     <Compile Include="Seqs.fs" />
     <Compile Include="TypePrinting.fs" />
     <Compile Include="MismatchPaths.fs" />
+    <Compile Include="JoinRests.fs" />
     <Compile Include="Unifier.fs" />
     <Compile Include="Solving.fs" />
     <Compile Include="Lists.fs" />

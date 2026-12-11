@@ -315,7 +315,8 @@ let internal inferMatch
             |> List.choose (fun (patterns, _) ->
                 if index < patterns.Length then Some patterns.[index] else None)
         // For the exhaustiveness check, the scrutinees' types are resolved before the arms add their constraints.
-        let resolvedScrutineeTypes = ScrutineeRests.resolve env current scrutineeTypes
+        let resolvedScrutineeTypes, closedJoins = ScrutineeRests.resolve env current scrutineeTypes
+        current <- closedJoins
         // A tag whose payload only `undefined` has been given for has no values, as it won't once the def is generalised
         // (see `LowerBounds`), so the match needs no arm for it.
         let missingWitnesses =
