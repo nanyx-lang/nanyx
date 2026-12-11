@@ -39,6 +39,7 @@
     <Compile Include="Sets.fs" />
     <Compile Include="LazyCells.fs" />
     <Compile Include="Boxes.fs" />
+    <Compile Include="FunctionsInValues.fs" />
     <Compile Include="TypeValues.fs" />
     <Compile Include="Variances.fs" />
     <Compile Include="TaskWork.fs" />
