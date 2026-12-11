@@ -513,7 +513,7 @@ See [Formatter](./formatter) for the style, the settings and what happens to a f
 `nanyx new acme.demo` makes a package in a new directory, named for the last part of the package's name, `demo`,
 unless you give another: `nanyx new acme.demo tools/demo`. The directory must be new or empty. The package has a
 manifest, `acme.demo.nyxp`, with the official linter on and the console host, neither naming a version, so each is the copy whichever compiler builds it ships, the
-compiler's minor version as the oldest the package builds with, `nanyx = "0.81"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
+compiler's minor version as the oldest the package builds with, `nanyx = "0.82"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
 
 `--host` names another host the compiler ships to make the package on. `nanyx new my_server --host nanyx.http.host`
 makes a web server: its manifest names the [HTTP host](../walkthroughs/http-server), serving on port 3000,

@@ -8,6 +8,53 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.82.0
+
+*11 December 2026*
+
+The old names of the sized number types and of `Map` and `Set` are now errors, and the types' descriptions use the new
+names. `Iterable` walks a collection with a cursor, through `begin` and `step`, rather than through `loop`. Several
+programs that failed to compile, or ran at the wrong type, now work.
+
+**Language**
+
+- **This breaks code** that attaches `loop` to make a type iterable: `Iterable`'s members are now `begin`, which gives
+  a cursor, and `step`, which gives `#next(element, cursor)` or `#done`. Calling `loop(xs, f)` still works, as a prelude
+  function over them ([Iterable](../stdlib/prelude-sequences#iterable)).
+- **This breaks code** that writes the former names: `I8` … `U64`, `F32` and `F64`, and `map` and `set` as a type's
+  name or before a dot, are now the error
+  [`NYX0114`](../standard-tools/errors#nyx0114-not-a-built-in-type), with a fix that writes the name
+  ([Sized numbers](../advanced/sized-numbers), [Built-in type names](../tour/types#built-in-type-names)). A conversion
+  called by its former name, `int.toI8`, is no longer read as `int.toInt8`.
+- A sized number's tag in a type's description is its name in lower case, `#int8` … `#uint64` and `#float32`. The
+  former tags, `#i8` … `#f32`, still match, with the warning
+  [`NYX0341`](../standard-tools/errors#nyx0341-sized-numbers-description-tag-written-by-its-former-name), and will be
+  errors in a later release ([Inspecting a type](../tour/functions#inspecting-a-type)).
+- A `with` on a record gives a field updated from an empty list the type of its new value:
+  `(xs = [], n = 0) with (xs = [1])` has `xs: list(int)` ([Types](../tour/types)).
+- A `not` in scope hides the built-in `not` in the checker, as it already did when the program ran.
+- A generic function kept in a local record, a tuple or a destructuring def has one type, rather than running at the
+  wrong one ([Type inference](../tour/type-inference-and-annotations)).
+
+**Standard library**
+
+- `string.padStart` and `padEnd` pad to a width in characters rather than bytes, so `"£5"` padded to 4 is `"  £5"`
+  ([string](../stdlib/string)).
+- A set's or map's key can hold a function or a `Lazy`, given its own `==` and `hash`.
+
+**Tools**
+
+- `nanyx test` runs a script's doc test that starts with an `import`, and reports what the backend can't compile as a
+  diagnostic rather than crashing.
+
+**Fixes**
+
+- A function that requires a context at a list, a tuple or a record of its type variable, as `Show(list(p))`, compiles
+  rather than failing with `NYX0301`.
+- An inferred function generic in a measured value's storage, or in a type alias's arguments, compiles
+  ([Units of measure](../advanced/units-of-measure)).
+- An `assert` whose condition passes a qualified function as a value, as `list.length`, runs.
+
 # 0.81.0
 
 *10 December 2026*
