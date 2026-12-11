@@ -571,7 +571,7 @@ module internal ModuleLinking =
         let rec renameInstance instance =
             match instance with
             | InstanceSynthesized members -> InstanceSynthesized(members |> List.map (fun (memberName, definition) -> memberName, rename definition))
-            | InstanceDerived(memberName, definition, at) -> InstanceDerived(memberName, rename definition, at)
+            | InstanceDerived members -> InstanceDerived(members |> List.map (fun (memberName, definition, at) -> memberName, rename definition, at))
             | InstanceForVariable(context, inner) -> InstanceForVariable(context, renameInstance inner)
             | InstanceInScope _
             | InstanceBuiltIn -> instance

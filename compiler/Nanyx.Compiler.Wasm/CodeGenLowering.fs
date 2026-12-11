@@ -90,7 +90,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         |> Map.values
         |> Seq.collect (List.map (Option.map ContextInstance.unwrapped) >> List.choose (function
             | Some (InstanceSynthesized members) -> Some (List.map snd members)
-            | Some (InstanceDerived(_, definition, _)) -> Some [ definition ]
+            | Some (InstanceDerived members) -> Some (members |> List.map (fun (_, definition, _) -> definition))
             | _ -> None) >> List.concat)
         |> Set.ofSeq
     // Each record type's fields, in the order a record stores them, and their types, which lifting leaves as they are.
@@ -248,7 +248,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               DefinitionTypes = typed.Types
               ContextParameters =
                 functionContextRequirements
-                |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts allExprTypes (LambdaLifting.liftedFrom liftedOrigins) name)
+                |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts allExprTypes typed.AssociatedArguments (LambdaLifting.liftedFrom liftedOrigins) name)
               ContextArguments =
                 fun name callId scopeKeys passed ->
                     try

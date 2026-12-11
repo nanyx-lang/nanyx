@@ -816,8 +816,8 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
         match qualifiedName.LastIndexOf '.' with
         | dot when dot > 0 -> Some (qualifiedName.Substring(0, dot))
         | _ -> None
-    // Only the member itself, where it is known, or the ambient instance's: `list.loop`, attached to `list`, is not
-    // `Iterable`'s `loop` in scope for `list.fromIterable` (#3603).
+    // Only the member itself, where it is known, or the ambient instance's: `list.step`, attached to `list`, is not
+    // `Iterable`'s `step` in scope for the prelude's `loop` (#3603).
     let inScopeAs (ctx: TypeExpr) (memberName: Identifier) (symbol: SymbolId option) =
         let ctxQualifier =
             match ctx.Kind with

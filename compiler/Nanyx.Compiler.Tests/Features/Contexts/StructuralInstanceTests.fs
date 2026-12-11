@@ -96,7 +96,7 @@ let private derivedInstances (typed: TypedModule) =
     |> Map.values
     |> Seq.concat
     |> Seq.choose (function
-        | Some (InstanceDerived(memberName, definition, at)) when own.Contains definition ->
+        | Some (InstanceDerived [ memberName, definition, Some at ]) when own.Contains definition ->
             Some (memberName, definition, typed.ContextInstances.[at])
         | _ -> None)
     |> List.ofSeq

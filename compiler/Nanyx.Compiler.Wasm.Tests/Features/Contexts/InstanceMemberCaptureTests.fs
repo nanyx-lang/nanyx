@@ -1,5 +1,5 @@
 /// A member of an instance built from attached definitions whose definition has a context variable the instance's
-/// type fixes, as `Stream.loop: [c, k] ([c] Stream(a)), …` does for `Iterable([Console] Stream(int))`, is a closure that
+/// type fixes, as `Stream.step: [c] ([c] Stream(a)), …` does for `Iterable([Console] Stream(int))`, is a closure that
 /// captures that context's members where the instance is found, where the type checker requires them (#3997, #3998).
 module TranspilerWasmTests.Features.Contexts.InstanceMemberCapture
 
@@ -9,14 +9,9 @@ open TranspilerWasmTestHelpers
 let private stream =
     """type Stream(a) = [k] protected (next: [k] () -> #next(a, Stream(a)) | #done)
 
-def Stream.loop: [c, k] ([c] Stream(a)), ([k] a -> #continue | r) -> #done | r = { s, f ->
-  match s.next()
-    | #next(x, rest) ->
-      match f(x)
-        | #continue -> Stream.loop(rest, f)
-        | stopped -> stopped
-    | #done -> #done
-}
+def Stream.begin: ([c] Stream(a)) -> [c] Stream(a) = { s -> s }
+
+def Stream.step: [c] ([c] Stream(a)), ([c] Stream(a)) -> #next(a, ([c] Stream(a))) | #done = { _, cursor -> cursor.next() }
 
 def count: [Console] int, int -> [Console] Stream(int) = { i, n ->
   Stream(

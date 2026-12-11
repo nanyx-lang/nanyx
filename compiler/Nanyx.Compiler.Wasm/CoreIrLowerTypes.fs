@@ -392,6 +392,9 @@ and private bindSchemeWith (rests: bool) (bindings: Map<int, Ty>) (scheme: Ty) (
     | TyNominal(nominal, _, underlying, _), TyNominal(nominal', _, underlying', _) when nominal = nominal' ->
         bindScheme bindings underlying underlying'
     | TyMeasure(dimension, storage), TyMeasure(dimension', storage') when dimension = dimension' -> bindScheme bindings storage storage'
+    // A part the use holds boxed, as an associated type its function names nowhere is (see
+    // `CodeGenContextParameters`), binds nothing: `PriorityQueue.step`'s cursor passed as `Iterable`'s `step` there.
+    | _, instance when instance = boxedTy -> bindings
     | _ -> cannot "a generic definition's type does not fit how it is used"
 
 /// `bindings` with the context variables among `contexts`, those of a function type or a type generic in contexts in a

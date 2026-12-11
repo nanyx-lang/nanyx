@@ -84,8 +84,8 @@ let rec valueOfKnown (tools: MemberTools) (knownMember: KnownMember) (k: Atom ->
 /// What a closure over `wrapper`, the wrapper of a definition an instance built from attached definitions gives as a
 /// member of type `memberTy`, found by the call at `node`, captures: the definition's own type, at the instance's types
 /// with the contexts they carry, and the members of the contexts the definition's context variables stand for there that
-/// a value of `memberTy` doesn't take from its callers. `Stream.loop: [c, k] ([c] Stream(a)), ([k] a -> …) -> …`, as
-/// `Iterable`'s `loop: [k] (c, ([k] elem -> …)) -> …` for a `[Console] Stream(int)`, captures `Console`'s members, found
+/// a value of `memberTy` doesn't take from its callers. `seq.step: [k] ([k] seq(a)), ([k] seq(a)) -> …`, as
+/// `Iterable`'s `step: [effect] (c, cursor) -> …` for a `[Console] seq(int)`, captures `Console`'s members, found
 /// where the instance is found, as the type checker requires them there (#3998). None for a definition whose members all
 /// come from its callers.
 let private capturedByMember (tools: MemberTools) (node: NodeId) (wrapper: string) (memberTy: Ty option) : (Ty * (ContextMemberKey * IrType) list) option =
@@ -174,6 +174,29 @@ let rec differInContexts (given: IrType) (wanted: IrType) : bool =
         givenBodies.Length = wantedBodies.Length && List.exists2 differInContexts givenBodies wantedBodies
     | _ -> false
 
+/// The members that adapting a value of `given` to `expected` (see `adaptParts`) captures, in the order they are first
+/// found: those of each function in its records, tags and recursive bodies that the function `expected` has there does
+/// not pass it (see `coerce`). A recursive type's adapter (`ValueAdapting`) is passed them, as it has no scope of its own
+/// to find them in: a `[Console] Stream` held where a value of a type that requires nothing is wanted.
+let adaptingMembers (given: IrType) (expected: IrType) : (ContextMemberKey * IrType) list =
+    let rec collect (given: IrType) (expected: IrType) : (ContextMemberKey * IrType) list =
+        match given, expected with
+        | _ when given = expected -> []
+        | IrFunction(_, _, givenMembers, _), IrFunction(_, _, wantedMembers, _) ->
+            givenMembers |> List.filter (fun (key, _) -> (ContextMemberKey.passedFor givenMembers wantedMembers key).IsNone)
+        | IrRecord givenFields, IrRecord wantedFields when List.map fst givenFields = List.map fst wantedFields ->
+            List.map2 (fun (_, givenTy) (_, wantedTy) -> collect givenTy wantedTy) givenFields wantedFields |> List.concat
+        | IrTags givenTags, IrTags wantedTags ->
+            givenTags
+            |> List.collect (fun (name, payload) ->
+                match payload, wantedTags |> List.tryFind (fst >> (=) name) |> Option.bind snd with
+                | Some givenPayload, Some wantedPayload -> collect givenPayload wantedPayload
+                | _ -> [])
+        | IrRecursive(_, givenBodies), IrRecursive(_, wantedBodies) when givenBodies.Length = wantedBodies.Length ->
+            List.map2 collect givenBodies wantedBodies |> List.concat
+        | _ -> []
+    collect given expected |> List.distinctBy fst
+
 /// Whether `given` is a function that never returns, whose result is `undefined`, the empty union, as
 /// `{ crash(message) }`'s is, and `wanted` one that gives a value: called through `wanted`'s signature, it would be the
 /// wrong type at the indirect call (#3482).
@@ -202,7 +225,8 @@ let rec coerce (tools: MemberTools) (scope: Scope) (atom: Atom) (expected: IrTyp
     | givenTy, _ when CoreIrLowerBoxes.needsConversion givenTy expected -> CoreIrLowerBoxes.convert (boxTools tools scope) atom expected k
     | IrRecursive _ as givenTy, IrRecursive _ when differInContexts givenTy expected ->
         let name = tools.Request (SpecKey.plain $"__adapt_{IrType.mangle givenTy}_to_{IrType.mangle expected}" []) (tools.Subst ()) (ValueAdapting(givenTy, expected))
-        tools.BindTemp (Expr.make (Call(name, [ atom ])) expected) k
+        memberAtoms tools scope None (adaptingMembers givenTy expected) (fun members ->
+            tools.BindTemp (Expr.make (Call(name, atom :: members)) expected) k)
     | givenTy, _ when differInContexts givenTy expected -> adaptParts tools scope atom givenTy expected k
     | _ -> k atom
 
@@ -212,13 +236,20 @@ let rec coerce (tools: MemberTools) (scope: Scope) (atom: Atom) (expected: IrTyp
 and adaptParts (tools: MemberTools) (scope: Scope) (atom: Atom) (given: IrType) (expected: IrType) (k: Atom -> Expr) : Expr =
     match given, expected with
     | IrRecord givenFields, IrRecord wantedFields ->
-        // The record is read once for each field, so it waits in a local.
+        // The record is read once for each field, so it waits in a local. A field read before one that is adapted
+        // waits in a local too, as adapting a function makes a closure, a store, which a temporary can't wait under.
         tools.Settle (Expr.make (Atom atom) (atomType atom)) (fun record ->
+            let adaptedLater (index: int) =
+                List.zip givenFields wantedFields
+                |> List.skip (index + 1)
+                |> List.exists (fun ((_, givenTy), (_, wantedTy)) -> givenTy <> wantedTy)
             let rec fields (index: int) (adapted: Atom list) =
                 if index = givenFields.Length then tools.BindTemp (Expr.make (MakeRecord(List.zip (List.map fst wantedFields) (List.rev adapted))) expected) k
                 else
                     tools.BindTemp (Expr.make (Field(record, index)) (snd givenFields.[index])) (fun field ->
-                        coerce tools scope field (snd wantedFields.[index]) (fun field -> fields (index + 1) (field :: adapted)))
+                        coerce tools scope field (snd wantedFields.[index]) (fun field ->
+                            if adaptedLater index then tools.Settle (Expr.make (Atom field) (atomType field)) (fun field -> fields (index + 1) (field :: adapted))
+                            else fields (index + 1) (field :: adapted)))
             fields 0 [])
     | IrTags givenTags, IrTags wantedTags ->
         let value = tools.NewVar (tools.UniqueName "__adapting") Local (atomType atom)
@@ -238,13 +269,15 @@ and adaptParts (tools: MemberTools) (scope: Scope) (atom: Atom) (given: IrType) 
     | _ -> internalError $"an adaptation from '{IrType.show given}' to '{IrType.show expected}'"
 
 /// The function `functionName` that makes a value of the recursive type `given` a value of `expected` (see `coerce`):
-/// its parts, each adapted.
+/// its parts, each adapted. It takes the value, then the members adapting it captures (see `adaptingMembers`).
 and valueAdapter (tools: MemberTools) (scope: Scope) (functionName: string) (given: IrType) (expected: IrType) : Function =
     let value = tools.NewVar "__value" Param given
+    let members = adaptingMembers given expected |> List.map (fun (key, ty) -> key, tools.NewVar (Identifiers.contextMemberParameter key) Param ty)
+    let scope = { scope with Members = members |> List.fold (fun acc (key, var) -> acc |> Map.add key var) scope.Members }
     { Name = functionName
       Source = functionName
       TypeArguments = []
-      Params = [ value ]
+      Params = value :: List.map snd members
       Result = expected
       Body = adaptParts tools scope (AVar value) (IrType.unfold given) (IrType.unfold expected) (fun atom -> Expr.make (Atom atom) expected)
       Place = None }

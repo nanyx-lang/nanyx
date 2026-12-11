@@ -184,6 +184,13 @@ let contextMemberKeys (defs: (string * TypeExpr option * Expression) list) (layo
         if keys.IsEmpty then None else Some (name, keys))
     |> Map.ofList
 
+/// The member of an instance built from attached definitions that is the definition `definition`: a function, passed as
+/// a closure over its wrapper, or a value, passed as it is.
+let private synthesizedMember (functionWrappers: Map<string, string>) (definition: string) =
+    match functionWrappers |> Map.tryFind definition with
+    | Some wrapper -> CoreIrLowerInput.ClosureOverWrapper wrapper
+    | None -> CoreIrLowerInput.DefinitionValue definition
+
 /// Where a call finds the member `memberName` of a parameterised context that the type checker found as `instance`
 /// (see `TypedModule.ContextInstances`), given the keys of the members in scope there (`scopeKeys`), and the key of the
 /// member in scope it is, if it is one: none for an instance found any other way.
@@ -204,15 +211,17 @@ let rec foundMember
     // its wrapper, or a value passed as it is.
     | InstanceSynthesized members ->
         let definition = members |> List.find (fun (n, _) -> n = memberName) |> snd
-        match functionWrappers |> Map.tryFind definition with
-        | Some wrapper -> Some (Choice2Of2 (CoreIrLowerInput.ClosureOverWrapper wrapper))
-        | None -> Some (Choice2Of2 (CoreIrLowerInput.DefinitionValue definition))
-    // An instance derived from the parts of a type with variables in it: a closure over its definition and the
-    // instances the definition requires.
-    | InstanceDerived(_, definition, at) ->
-        match functionWrappers |> Map.tryFind definition with
-        | Some wrapper -> Some (Choice2Of2 (CoreIrLowerInput.DerivedClosure(wrapper, at)))
-        | None -> CoreIr.internalError $"the derived definition '{definition}' has no wrapper"
+        Some (Choice2Of2 (synthesizedMember functionWrappers definition))
+    // A member of an instance derived from the parts of a type with variables in it, or built from definitions that
+    // require instances of their own: a closure over its definition and the instances the definition requires. One
+    // whose definition requires none is passed as a synthesized instance's is.
+    | InstanceDerived members ->
+        match members |> List.find (fun (n, _, _) -> n = memberName) with
+        | _, definition, Some at ->
+            match functionWrappers |> Map.tryFind definition with
+            | Some wrapper -> Some (Choice2Of2 (CoreIrLowerInput.DerivedClosure(wrapper, at)))
+            | None -> CoreIr.internalError $"the derived definition '{definition}' has no wrapper"
+        | _, definition, None -> Some (Choice2Of2 (synthesizedMember functionWrappers definition))
     | InstanceBuiltIn -> None
     | InstanceForVariable(_, instance) -> foundMember functionWrappers scopeKeys memberName instance
 

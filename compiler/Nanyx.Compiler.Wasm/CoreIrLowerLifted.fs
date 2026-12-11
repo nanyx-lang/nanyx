@@ -51,6 +51,9 @@ type LiftedTools =
       /// Records the members the function being lowered takes after its other parameters, which a `rec` local
       /// function passes on when it calls itself.
       SetSelfMembers: (ContextMemberKey * IrType) list -> unit
+      /// Notes that the parameter holds a member the function is specialised on, which a call to it calls directly
+      /// (see `CoreIrLowerKnown`), if it is specialised on the member of this key.
+      NoteKnownParameter: ContextMemberKey -> Var -> unit
       /// Lowers an expression in tail position.
       Tail: Scope -> Expression -> Expr }
 
@@ -108,6 +111,9 @@ let liftedCapturing (tools: LiftedTools) (name: string) (parameterNames: string 
     let members =
         tools.MembersOf (requiredContexts lambdaTy) |> List.map (fun (key, ty) -> key, tools.NewVar (tools.UniqueName (contextMemberParameter key)) Param ty)
     tools.SetSelfMembers (members |> List.map (fun (key, var) -> key, var.Type))
+    // A member the function that makes the lambda knows is known in it too: its callers still pass it, but a call to it
+    // is a direct call, and a call passing it on is specialised on it (see `Closure`).
+    members |> List.iter (fun (key, var) -> tools.NoteKnownParameter key var)
     // A parameterised context's members are in scope by the key its type writes too, which its body finds them by, or,
     // for a lambda whose type writes none, by the key of the context at the type variables of its owner's it is written
     // at, which a lambda inside it captures them by (see `CodeGen.passedMembers`).
@@ -203,7 +209,23 @@ let private adapting (tools: LiftedTools) (functionName: string) (fromMember: Co
                 // result wanted (#3482).
                 if givenOutput = IrTags [] && result <> givenOutput then Expr.make (Do(called, Expr.make (Crash([], false)) result)) result
                 elif CoreIrLowerBoxes.needsConversion givenOutput result || CoreIrLowerMembers.differInContexts givenOutput result then
-                    tools.BindTemp called (fun value -> tools.Coerce scope value result (fun atom -> Expr.make (Atom atom) result))
+                    // A result that holds functions which require the members this adapter captured, as a
+                    // `[Console] Stream` given back where one that requires nothing is wanted, is adapted with them.
+                    let captured = CoreIrLowerMembers.adaptingMembers givenOutput result |> List.filter (fun (key, _) -> missing |> List.exists (fst >> (=) key))
+                    let coerceResult (scope: Scope) (value: Atom) = tools.Coerce scope value result (fun atom -> Expr.make (Atom atom) result)
+                    if captured.IsEmpty then tools.BindTemp called (coerceResult scope)
+                    else
+                        tools.BindLocal "__result" called (fun value ->
+                            let rec bindCaptured (remaining: (ContextMemberKey * IrType) list) (scope: Scope) =
+                                match remaining with
+                                | [] -> coerceResult scope value
+                                | (key, ty) :: rest ->
+                                    let index = missing |> List.findIndex (fst >> (=) key)
+                                    tools.BindLocal "__member" (Expr.make (Field(AVar environment, index + 2)) ty) (fun atom ->
+                                        match atom with
+                                        | AVar var -> bindCaptured rest { scope with Members = scope.Members |> Map.add key var }
+                                        | _ -> internalError "a captured member bound to something other than a local")
+                            bindCaptured captured scope)
                 else { called with Type = result }
             match givenValueTys, valueTys with
             | _ when givenValueTys.Length = values.Length -> tools.CoerceAll scope arguments givenValueTys call

@@ -121,9 +121,19 @@ def foldWhileFrom
       | #notFound -> #some(acc)
   }
 
+--| `0`, the index where a walk of `s` through its [`Iterable`] starts.
+export def Slice.begin: Slice(a) -> int = { _ -> 0 }
+
+--| The element of `s` at the index `at` and the index after it, or `#done` past the end. A slice is
+  [`Iterable`] by [`Slice.begin`] and it, so a `for` loop walks one.
+export def Slice.step: Slice(a), int -> #next(a, int) | #done = { s, at ->
+  match Slice.at(s, at)
+    | #some(element) -> #next(element, at + 1)
+    | #notFound -> #done
+}
+
 --| `f` called on each element of `s`, in order, until it gives something other than `#continue`,
-  which is the result; `#done` when it reaches the end. A slice is [`Iterable`] by it, so a `for`
-  loop walks one.
+  which is the result; `#done` when it reaches the end.
 export def Slice.loop: [k] Slice(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
   loopFrom(s, 0, f)
 }

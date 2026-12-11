@@ -109,15 +109,32 @@ def map.toSeq: Map(k, v) -> seq((k, v))
 
 The entries of `m` as a sequence of key-value pairs, in the order [`Map.toList`](#maptolist) gives them.
 
+## `map.begin`
+
+```nanyx fragment
+def map.begin: Map(k, v) -> list((k, v))
+```
+
+The entries of `m`, as [`Map.toList`](#maptolist) gives them, where a walk of it through its `Iterable`
+starts.
+
+## `map.step`
+
+```nanyx fragment
+def map.step: Map(k, v), list((k, v)) -> #next((k, v), list((k, v))) | #done
+```
+
+The first of the entries in `cursor` and the rest, or `#done` when there are none left. A map
+is `Iterable` by [`Map.begin`](#mapbegin) and it, so a `for` loop walks one.
+
 ## `map.loop`
 
 ```nanyx fragment
 def map.loop: [c] Map(k, v), ([c] (k, v) -> #continue | r) -> #done | r
 ```
 
-`f` called on each entry of `m`, in the order [`Map.toList`](#maptolist) gives them, until it gives something
-other than `#continue`, which is the result; `#done` when it reaches the end. A map is
-`Iterable` by it.
+`f` called on each entry of `m`, in the order [`Map.toList`](#maptolist) gives them, until it gives
+something other than `#continue`, which is the result; `#done` when it reaches the end.
 
 ## `map.at`
 
@@ -388,6 +405,24 @@ def set.toSeq: Set(a) -> seq(a)
 
 The elements of `s` as a sequence, in the order [`Set.toList`](#settolist) gives them.
 
+## `set.begin`
+
+```nanyx fragment
+def set.begin: Set(a) -> list(a)
+```
+
+The elements of `s`, as [`Set.toList`](#settolist) gives them, where a walk of it through its `Iterable`
+starts.
+
+## `set.step`
+
+```nanyx fragment
+def set.step: Set(a), list(a) -> #next(a, list(a)) | #done
+```
+
+The first of the elements in `cursor` and the rest, or `#done` when there are none left. A set
+is `Iterable` by [`Set.begin`](#setbegin) and it, so a `for` loop walks one.
+
 ## `set.loop`
 
 ```nanyx fragment
@@ -395,8 +430,7 @@ def set.loop: [k] Set(a), ([k] a -> #continue | r) -> #done | r
 ```
 
 `f` called on each element of `s`, in the order [`Set.toList`](#settolist) gives them, until it gives
-something other than `#continue`, which is the result; `#done` when it reaches the end. A set is
-`Iterable` by it.
+something other than `#continue`, which is the result; `#done` when it reaches the end.
 
 ## `set.contains`
 

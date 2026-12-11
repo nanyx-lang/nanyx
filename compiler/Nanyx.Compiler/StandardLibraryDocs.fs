@@ -111,8 +111,10 @@ let private typeSignature (typed: TypedModule) (symbol: Symbol) (info: TypeDefIn
         | TyRecord(fields, _) when info.IsContext && not members.IsEmpty ->
             let written = members |> List.choose (fun memberSymbol -> fields |> Map.tryFind memberSymbol.Name |> Option.map (fun ty -> memberSymbol.Name, ty))
             let types = Unifier.tysToDisplayStringsIn typeDefs Source (List.map snd written)
-            // A context's associated types come first, as it declares them (see `AssociatedTypes`).
-            let associated = info.AssociatedTypes |> List.map (fun name -> $"  {name}: type")
+            // A context's associated types come first, as it declares them, an associated context's as `context` (see
+            // `AssociatedTypes`).
+            let kind name = if List.contains name info.AssociatedContexts then "context" else "type"
+            let associated = info.AssociatedTypes |> List.map (fun name -> $"  {name}: {kind name}")
             let lines = associated @ List.map2 (fun (name, _) ty -> $"  {Names.written name}: {ty}") written types
             "(\n" + String.concat "\n" lines + "\n)"
         | _ -> Unifier.tyToDisplayStringIn typeDefs Source shape

@@ -99,7 +99,7 @@ let private countedInterval (expr: Expression) (iterable: Expression) (lambdaExp
 /// `for xs, ys | arms`, at `expr`: the parser passes the iterables and a lambda of one element of each. Each iterable
 /// is anything `Iterable`, and the loop is unit. A `list(a)`, an `Array(a)`, a `seq(a)`, a `Map(k, v)` and a `Set(a)` are walked as
 /// they are. A loop over one of anything else, whose elements' type has no variables, is read as the prelude's
-/// `__forEach(__iterating(xs), { x -> ... })`, which calls the loop's lambda on each element through `Iterable`'s `loop`,
+/// `__forEach(__iterating(xs), { x -> ... })`, which calls the loop's lambda on each element through the prelude's `loop` over `Iterable`,
 /// so that nothing is made for each element (#3521, see `runsThroughLoop`); any other reads it as `__toSeq(xs)`, its
 /// sequence. So is a type nothing has settled where
 /// something can require `Iterable` of it (see `readsThroughIterable`): an unannotated def that loops over its

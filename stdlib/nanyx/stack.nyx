@@ -76,6 +76,15 @@ export def Stack.toSeq: Stack(a) -> seq(a) = { Stack(items) ->
   list.toSeq(items)
 }
 
+--| The elements of `stack`, the top first, where a walk of it through its [`Iterable`] starts.
+export def Stack.begin: Stack(a) -> list(a) = { Stack(items) -> items }
+
+--| The first element of `cursor` and the rest of it, or `#done` when it is empty. A stack is
+  [`Iterable`] by [`Stack.begin`] and it, so a `for` loop walks one from the top.
+export def Stack.step: Stack(a), list(a) -> #next(a, list(a)) | #done = { _, cursor ->
+  list.step(cursor, cursor)
+}
+
 --| `f` called on each value on `stack`, the top one first, until it gives something other than
   `#continue`, which is the result; `#done` when it reaches the bottom. A stack is [`Iterable`] by
   it, so a `for` loop walks one.

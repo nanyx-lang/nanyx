@@ -234,11 +234,14 @@ module FunctionContexts =
             // calls a function it is not told the type of, as `{ mk -> memory { mk() } }` does, gives it the block's
             // `Memory`. The variable of `expected` takes only what it has besides, so the call that supplies the
             // context does not require it too.
+            // A variable a signature writes, as an associated context's `effect` is, stands for the caller's contexts,
+            // never the block's: it goes into the variable of `expected` with the rest.
             let scoped = expectedExtra |> List.filter (function ScopedContext _ -> true | _ -> false)
-            match givenVars with
+            let madeUp, written = givenVars |> List.partition (function TyVar v -> v.Name.IsNone | _ -> true)
+            match madeUp with
             | _ :: _ when not scoped.IsEmpty ->
                 let rest = fresh ()
-                Ok (arguments @ solveTo origin givenVars (scoped @ [ rest ]) @ solveTo origin expectedVars (givenExtra @ [ rest; fresh () ]))
+                Ok (arguments @ solveTo origin madeUp (scoped @ [ rest ]) @ solveTo origin expectedVars (givenExtra @ written @ [ rest; fresh () ]))
             // A function that requires nothing leaves alone a variable the type of the def it is in writes, which
             // would otherwise be solved to a made-up one, as where a constructor's field has taken it (#1701).
             | [] when givenExtra.IsEmpty && expectedVars |> List.exists (function TyVar v -> v.Name.IsSome | _ -> false) ->

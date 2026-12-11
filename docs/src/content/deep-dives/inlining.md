@@ -116,7 +116,10 @@ tests and the tags the arms before it tested and failed. From that:
   binds those values, when nothing else uses the record; then nothing reads it, and it is not made. A function whose
   lone parameter is a tuple takes the tuple's elements and makes the tuple of them, so `{ p -> p.0 }` and
   `{ (a, _) -> a }` allocate nothing (#1884). A record that is passed or read whole is left alone, since what it is
-  passed to may write it, as a cell's or an `MList`'s helpers do.
+  passed to may write it, as a cell's or an `MList`'s helpers do. The exception is a record read once, as the payload
+  of a tag the function makes (`onlyTagged` in `CoreIrSimplify`): the tag owns it, so nothing else writes it, and once
+  case-of-case has taken the tag apart where it is made, as `list.step`'s `#next(x, rest)` in a loop that steps a
+  list, neither the tag nor the record is made.
 - **Constants.** A variable bound to a literal (an int, a sized integer or `char`, a `bool` or a string) is read as
   that literal, so a parameter given one by the call it was inlined at needs no local. Then an operator whose operands
   are literals is worked out (`CoreIrConstants.operator`): `not`, `and` and `or`, the comparisons, and `+`, `-`, `*`,

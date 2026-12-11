@@ -30,13 +30,19 @@ def data = [1, 2, 3]
 for data | item -> println(item)
 ```
 
-A `for` loop walks anything that can be iterated: a list, a sequence, a map, a set, an array, a stack, a queue, a slice or a mutable collection, and a type of your own that attaches a `loop`. Attaching one gives the type the prelude's [`Iterable`](../stdlib/prelude-sequences) context, whose element type, `elem`, is what `loop` calls its function with. The function gives `#continue` to go on to the next element, and anything else stops the loop and is its result:
+A `for` loop walks anything that can be iterated: a list, a sequence, a map, a set, an array, a stack, a queue, a slice or a mutable collection, and a type of your own that attaches `begin` and `step`. Attaching them gives the type the prelude's [`Iterable`](../stdlib/prelude-sequences) context. `begin` gives a cursor, where a walk starts, and `step` the element at a cursor and the cursor after it, or `#done` at the end:
 
 ```nanyx
 type Playlist = protected (songs: list(string))
 
-def Playlist.loop: [k] Playlist, ([k] string -> #continue | r) -> #done | r = { p, f ->
-  list.loop(p.songs, f)
+def Playlist.begin: Playlist -> list(string) = { p ->
+  p.songs
+}
+
+def Playlist.step: Playlist, list(string) -> #next(string, list(string)) | #done = { _, rest ->
+  match rest
+    | [] -> #done
+    | [song, ...others] -> #next(song, others)
 }
 
 for Playlist(songs = ["Intro", "Outro"]) | song -> println(song)

@@ -767,6 +767,11 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             | Some var -> match known.TryGetValue var.Id with | true, (_, knownMember) -> Some knownMember | _ -> None
             | None -> None
         let knownCaptured, kept = CoreIrLowerKnown.knownCaptures input target knownOf captured
+        let knownPassed =
+            if bindings.IsEmpty && typeArguments.IsEmpty then
+                CoreIrLowerKnown.knownPassed ty scope.Members (fun var -> match known.TryGetValue var.Id with | true, (_, knownMember) -> Some knownMember | _ -> None)
+            else []
+        let knownCaptured = knownCaptured @ (knownPassed |> List.filter (fun (key, _) -> not (knownCaptured |> List.exists (fst >> (=) key))))
         let captured = if bindings.IsEmpty && typeArguments.IsEmpty then kept else captured
         this.Atoms scope captured (fun atoms ->
             CoreIrLowerLocals.capturedInstances this.LocalTools scope target bindings captured atoms (fun atoms capturedLocals ->
@@ -1477,4 +1482,9 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
           BindingsAt = bindingsAt
           VariableMembers = variableMembers
           SetSelfMembers = fun members -> selfMembers <- members
+          NoteKnownParameter =
+            fun key var ->
+                match self.Known |> List.tryFind (fst >> (=) key) with
+                | Some (_, knownMember) when not (KnownMember.isPassed knownMember) -> known.[var.Id] <- (var, knownMember)
+                | _ -> ()
           Tail = this.Tail }

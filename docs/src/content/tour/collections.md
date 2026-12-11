@@ -124,7 +124,7 @@ println("{StringTrie.withPrefix(commands, "gi")}")
 
 A square-bracket literal of plain items, `[1, 2, 3]`, is a `list(a)`, and one of `key => value` entries, `["a" => 1]`, is a `Map(k, v)`, unless something says it's another type: the type expected where it's written, or the type's name written before the brackets. See [Syntax](#syntax).
 
-Every collection can be iterated: it has the prelude's `Iterable` context, which a type gets by attaching `loop`, so a `for` loop walks it and a function can take any collection by requiring `Iterable(c)`, as `string.join` does. The context's associated type `elem` is the element type, and a function fixes it where it needs to, `[Iterable(c, elem = string)]` (see [Loops](./loops#looping-collections)).
+Every collection can be iterated: it has the prelude's `Iterable` context, which a type gets by attaching `begin` and `step`, so a `for` loop walks it and a function can take any collection by requiring `Iterable(c)`, as `string.join` does. The context's associated type `elem` is the element type, and a function fixes it where it needs to, `[Iterable(c, elem = string)]` (see [Loops](./loops#looping-collections)).
 
 # Syntax
 
@@ -175,7 +175,7 @@ println(l)
 
 A literal expected as a type variable without `FromArray` stays a list. See [FromArray(c)](../advanced/contexts#fromarrayc).
 
-Anything that can be iterated can be spread into a literal: a list, an array, a set, a map, a slice, a sequence, or a type of your own that attaches `loop`. A sequence is pulled when the literal is built, and spreading one whose steps need a context makes the literal need it:
+Anything that can be iterated can be spread into a literal: a list, an array, a set, a map, a slice, a sequence, or a type of your own that attaches `begin` and `step`. A sequence is pulled when the literal is built, and spreading one whose steps need a context makes the literal need it:
 
 ```nanyx
 import nanyx/collections

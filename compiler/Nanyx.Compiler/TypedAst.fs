@@ -624,11 +624,14 @@ type ContextInstance =
     /// An instance the compiler builds from the definitions attached to the type: each member's name, and the
     /// definition it is (`+`, `Point.+`).
     | InstanceSynthesized of (string * string) list
-    /// An instance the compiler derives from the parts of a type with type variables in it (see
-    /// `StructuralInstances`): its one member, `memberName`, is the definition `definition`, which requires the context
-    /// of each variable and finds them as a call at the node `at` would (`TypedModule.ContextInstances`). The backend
-    /// passes it as a closure over the definition and those instances.
-    | InstanceDerived of memberName: string * definition: string * at: NodeId
+    /// An instance whose members are definitions that require instances of their own: one the compiler derives from the
+    /// parts of a type with type variables in it (see `StructuralInstances`), whose one member's definition requires the
+    /// context of each variable, or one built from attached definitions of which some require parameterised contexts,
+    /// as `PriorityQueue.step` requires `Ord(p)`. Each member is its name, the definition it is, and the node where the
+    /// definition finds the instances it requires, as a call there would (`TypedModule.ContextInstances`), or none for a
+    /// definition that requires none. The backend passes such a member as a closure over the definition and those
+    /// instances, and any other as `InstanceSynthesized` passes it.
+    | InstanceDerived of members: (string * string * NodeId option) list
     /// The compiler's own `ToString` of a built-in type, at an interpolation hole (see `InterpolationHoles`): the
     /// backend writes the value itself.
     | InstanceBuiltIn

@@ -80,12 +80,14 @@ another name; `negate` moves to `Negate`.
 
 # Counting through one
 
-An interval is [`Iterable`](../stdlib/prelude-sequences) when its element type is `Enumerable`, by an attached `loop` that
-requires it:
+An interval is [`Iterable`](../stdlib/prelude-sequences) when its element type is `Enumerable`, by an attached `begin`
+and `step` that require it:
 
 ```nanyx fragment
-def Interval.loop
-  : [Enumerable(a), k] Interval(a), ([k] a -> #continue | r) -> #done | r
+def Interval.begin: [Enumerable(a)] Interval(a) -> #some(a) | #last
+
+def Interval.step
+  : [Enumerable(a)] Interval(a), #some(a) | #last -> #next(a, #some(a) | #last) | #done
 ```
 
 [Context synthesis](../advanced/contexts#context-synthesis) already lets an attached definition require contexts of its
@@ -113,7 +115,7 @@ stays a counting loop that makes nothing (built in step 4). A `for` over an `Int
 too: the type checker reads it as the loop over the range from the interval's first value to its last, which the
 prelude's `__intervalCounted` gives from its bounds, written in place (`Loops.inferFor`,
 [#3627](https://github.com/nanyx-lang/nanyx/issues/3627)). A `for` over an `Interval(char)` value is still walked
-through `Interval.loop`, its `Iterable`, since counting through `char`s has to step over the surrogates
+through its `Iterable`, `Interval.begin` and `Interval.step`, since counting through `char`s has to step over the surrogates
 ([#4068](https://github.com/nanyx-lang/nanyx/issues/4068)).
 
 # Collection literals

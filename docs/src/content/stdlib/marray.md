@@ -111,6 +111,25 @@ def MArray.toSeq: [Memory] MArray(a) -> seq(a)
 
 The elements of `xs` now, in order, as a sequence: changing `xs` later doesn't change it.
 
+## `MArray.begin`
+
+```nanyx fragment
+def MArray.begin: [Memory] MArray(a) -> list(a)
+```
+
+The elements of `xs` as they are now, as [`MArray.toList`](#marraytolist) gives them, where a walk of it
+through its `Iterable` starts: a walk doesn't see what is changed after it starts.
+
+## `MArray.step`
+
+```nanyx fragment
+def MArray.step: MArray(a), list(a) -> #next(a, list(a)) | #done
+```
+
+The first of the elements in `cursor` and the rest, or `#done` when there are none left. A
+mutable array is `Iterable` by [`MArray.begin`](#marraybegin) and it, with `Memory` as its `effect`, so a
+`for` loop walks one.
+
 ## `MArray.loop`
 
 ```nanyx fragment
@@ -119,8 +138,7 @@ def MArray.loop: [Memory, k] MArray(a), ([k] a -> #continue | r) -> #done | r
 
 `f` called on each element `xs` holds now, in order, until it gives something other than
 `#continue`, which is the result; `#done` when it reaches the end. Changing `xs` in `f` doesn't
-change which elements it is called on. A mutable array is `Iterable` by it, so a `for` loop
-walks one.
+change which elements it is called on.
 
 ## `MArray.toList`
 
