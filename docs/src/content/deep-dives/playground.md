@@ -115,8 +115,9 @@ browser's storage (`nanyx.playground.files`, a JSON array of `[path, text]` pair
 example, the tour's hello world (the `@entry` section of [Attributes](../tour/attributes)).
 
 **Share links.** Share writes the program into the link's fragment, compressed with raw deflate
-(`CompressionStream("deflate-raw")`) and written in base64url, and copies the link to the clipboard. A program of one
-file is `/playground#code=` and its code; a program of several is `/playground#files=` and a JSON array of its files'
+(`CompressionStream("deflate-raw")`) and written in base64url, and copies the link to the clipboard. If clipboard access
+fails, the playground shows a copyable link in a prompt. A program of one file is `/playground#code=` and its code;
+a program of several is `/playground#files=` and a JSON array of its files'
 `[path, text]` pairs, in the tree's order, which deflate shrinks to little more than the code. The build writes the
 same two forms for the links it makes (`shareFragment` and `filesFragment`, `docs/site/playground-examples.mjs`). A
 fragment isn't sent to the server, so the code isn't in its logs and has no length limit there; a store for programs
@@ -126,6 +127,12 @@ to the browser's storage, and takes the fragment out of the address, so that a r
 link opened while the page is open asks before it replaces a changed program. A link to an example the playground shows
 read-only opens it read-only, as the Examples menu does. A link that doesn't decode opens the default example, and
 says so.
+
+**Check a link before forwarding it.** Select **Share** and open the copied link in a private window or a
+[separate Chrome session](https://cloudbrowser.tv/browser-in-browser#browser-profiles). For a package such as Greeter,
+the file tree should contain the manifest and both `.nyx` files, and the output should prompt you to press Run.
+The address bar becomes `/playground` after the link opens. Use **Share** again to forward the program from that page.
+Keep the whole generated link, including its fragment, when sending it through another app.
 
 **An older compiler.** The page tells whether the compiler it loaded has `CompileFiles` (`canCompileFiles`). One
 released before it compiles a program of one file through `Compile`, and says of a program of several that it needs a
